@@ -13,7 +13,7 @@ on:
         type: string
         default: ""
       milestone_exit:
-        description: "A milestone-exit run for this milestone (e.g. M0; empty: an ordinary run). Fails while an invariant, backlog item or fixme test due by it is still open (roadmap §3.2)"
+        description: "A milestone-exit run for this milestone (S, a lane such as L-A, Platform, or v0.4; empty: an ordinary run). Fails while an invariant, backlog item or fixme test due by it is still open (roadmap §3.2)"
         type: string
         default: ""
   workflow_call:

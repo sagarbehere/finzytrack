@@ -687,3 +687,81 @@ def test_a_changed_entry_is_never_answered_until_entry_old_can_show_it(rig: Undo
     r = rig.post({"change_id": cid(1)})
     _, code, _ = refusal(r)
     assert (r.status_code, code) == (500, "INTERNAL")
+
+
+# -- T9 (S0276, W2d; policy 1 (a)): a save of the workspace starting, with no record yet ---------------------------
+
+
+@pytest.mark.parametrize("phase", ["queued", "started"])
+def test_t9_an_undo_asked_while_a_save_is_queued_or_started_is_not_settled_naming_it(rig: UndoRig, phase: str) -> None:
+    """The owner's policy 1 (a): while any save of the workspace is queued, or started without its pending record
+    (the trail's scan cannot see it; it may be an undo of C), every undo answers `CHANGE_NOT_SETTLED` naming that save,
+    before the engine is asked. Must not pass: a second undo of C planned while U is queued or started."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.memory.queued(K, cid(9))
+    if phase == "started":
+        assert rig.memory.start(K, cid(9))
+    assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(9)})
+    assert_not_planned(rig)
+
+
+def test_t9_once_the_save_ended_before_its_record_the_undo_is_planned_again(rig: UndoRig) -> None:
+    """@regression-guard (T9's must-pass: it holds on the base): a save that ended with nothing saved holds no undo."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.memory.queued(K, cid(9))
+    assert rig.memory.end_if_queued(K, cid(9), ErrorCode.JOB_CANCELLED)
+    rig.ok(1)
+
+
+def test_t9_with_its_record_written_an_undo_in_flight_refuses_by_w2a(rig: UndoRig) -> None:
+    """@regression-guard (it holds on the base): from its pending record on, U is in the scan as `pending`, and W2a's
+    rule refuses C `cannot_tell` (as before)."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.memory.queued(K, cid(2))
+    assert rig.memory.start(K, cid(2))
+    rig.record(2, f(ROOT, 1, 0), undoes=[1], status=None)
+    rig.memory.recorded(K, cid(2))
+    assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(1)})
+    assert_not_planned(rig)
+
+
+def test_t9_a_save_of_another_workspace_is_not_this_ones(rig: UndoRig) -> None:
+    """@regression-guard (T9's must-pass: it holds on the base): the memory is read for this workspace only."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.memory.queued("aaaaaaaaaaaaaaaa", cid(9))
+    rig.ok(1)
+
+
+def test_t9_the_memory_is_read_before_the_scan_so_a_record_written_meanwhile_is_never_missed(
+    rig: UndoRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """U is started when the propose begins and writes its record (then reads `pending`) after the scan listed the
+    trail: neither the scan nor a memory read after it would see U. Must not pass: the memory read after the scan (a
+    second undo of C planned)."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.memory.queued(K, cid(2))
+    assert rig.memory.start(K, cid(2))
+    scan = TrailFiles.scan
+
+    def scan_then_record(self: TrailFiles, workspace: str, keep: Any) -> Any:
+        out = scan(self, workspace, keep)
+        if rig.memory.get(K, cid(2)) == ("started", None, None):
+            rig.record(2, f(ROOT, 1, 0), undoes=[1], status=None)
+            rig.memory.recorded(K, cid(2))
+        return out
+
+    monkeypatch.setattr(TrailFiles, "scan", scan_then_record)
+    assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(2)})
+    assert_not_planned(rig)
+
+
+def test_t9_a_refusal_the_scan_proves_is_answered_before_it(rig: UndoRig) -> None:
+    """@regression-guard (it holds on the base; pins T9's place after W2a's refusals): a save starting changes nothing
+    that is already recorded: an undone change answers `CHANGE_ALREADY_UNDONE`, an
+    undo `CHANGE_IS_AN_UNDO` (each true whatever the save in flight is: a second undo is refused by the save's own
+    check, policy 2)."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 0), undoes=[1])
+    rig.memory.queued(K, cid(9))
+    assert rig.refused(1) == ("CHANGE_ALREADY_UNDONE", {"undone_by": cid(2)})
+    assert rig.refused(2) == ("CHANGE_IS_AN_UNDO", None)

@@ -39,7 +39,7 @@ export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | '
 }
 
 /** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
-export function saveLabel(warnings: number): string {
+function saveLabel(warnings: number): string {
   return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
 }
 
@@ -54,7 +54,7 @@ export function savedToast(p: Pick<Proposal, 'entries' | 'summary'>): { title: s
 }
 
 const NOTHING_SAVED = 'Nothing was saved.'
-export const CANNOT_TELL = 'Finzytrack cannot tell whether this change was saved.'
+const CANNOT_TELL = 'Finzytrack cannot tell whether this change was saved.'
 export const FILES_SAFE = 'Your ledger files are safe.'
 /** The review after a check that still could not tell (owner, 2026-12-08). */
 export const LAST_CANNOT_TELL = 'Finzytrack cannot tell whether your last save went through.'
@@ -72,14 +72,14 @@ export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
 /** The stale state's sentence: why the plan no longer holds (the cause best effort), then the outcome. `PLAN_UNKNOWN`
  * says no outcome (fix round 1, red team RT-5): the server does not know the plan, and its registry words say an earlier
  * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
-export function staleLine(error: AppError): string {
+function staleLine(error: AppError): string {
   if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
   const gone = error.code === 'PLAN_EXPIRED'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
 }
 
 /** A refusal's reason: the registry's words, or one generic text for a status with none. */
-export function notSavedReason(error: AppError | null): string {
+function notSavedReason(error: AppError | null): string {
   return error?.message ?? 'Finzytrack did not save this change.'
 }
 
@@ -127,3 +127,68 @@ export function shownOfProposal(p: Proposal): ShownChange {
     diff_truncated: false,
   }
 }
+
+/** Which write a flow makes (S0280): a save (ProposalReview, "Review before saving") or an undo (the Undo preview). */
+export type FlowKind = 'save' | 'undo'
+
+/** The dialog's and the outcome toasts' words for one kind of flow (S0280, S-U2 Part A "Undo": the preview's "stale,
+ * saving and failed states as ProposalReview", in the undo's words). The save's words are the ones above, unchanged. */
+export interface FlowWords {
+  readonly title: string
+  reason(r: ReviewReason): string
+  /** The primary button before its key: "Save", "Save with 2 warnings", "Undo", "Undo with 1 warning". */
+  action(warnings: number): string
+  /** The primary button while the apply runs. */
+  readonly busy: string
+  /** A refusal that proves nothing was saved: its title. */
+  readonly notDone: string
+  /** A refusal's reason for a status with no words. */
+  notDoneReason(error: AppError | null): string
+  stale(error: AppError): string
+  /** Cannot tell: its title, and the line under it in the dialog. */
+  readonly cannotTell: string
+  readonly cannotTellLine: string
+}
+
+const SAVE_WORDS: FlowWords = {
+  title: 'Review before saving',
+  reason: reasonLine,
+  action: saveLabel,
+  busy: 'Saving…',
+  notDone: 'Not saved.',
+  notDoneReason: notSavedReason,
+  stale: staleLine,
+  cannotTell: CANNOT_TELL,
+  cannotTellLine: 'Open Activity to check whether it was saved. Your next save checks it first.',
+}
+
+/** The undo's why-lines: only a warning opens its preview (`decideUndo`). */
+function undoReasonLine(r: ReviewReason): string {
+  switch (r.kind) {
+    case 'breaks':
+      return r.count === 1
+        ? 'This undo breaks a balance that matched your statement.'
+        : `This undo breaks ${formatCount(r.count)} balances that matched your statements.`
+    case 'errors':
+      return r.count === 1
+        ? 'This undo adds a new ledger error.'
+        : `This undo adds ${formatCount(r.count)} new ledger errors.`
+    case 'offscreen':
+      return 'This undo changes transactions that are not on screen.'
+  }
+}
+
+const UNDO_WORDS: FlowWords = {
+  title: 'Undo preview',
+  reason: undoReasonLine,
+  action: (warnings) => (warnings === 0 ? 'Undo' : `Undo with ${plural(warnings, 'warning', 'warnings')}`),
+  busy: 'Undoing…',
+  notDone: 'Not undone.',
+  notDoneReason: (error) => error?.message ?? 'Finzytrack did not undo this change.',
+  stale: (error) =>
+    error.code === 'PLAN_UNKNOWN' ? staleLine(error) : staleLine(error).replace(NOTHING_SAVED, 'Nothing was undone.'),
+  cannotTell: 'Finzytrack cannot tell whether this change was undone.',
+  cannotTellLine: 'Open Activity to check whether it was undone.',
+}
+
+export const flowWords = (kind: FlowKind): FlowWords => (kind === 'undo' ? UNDO_WORDS : SAVE_WORDS)

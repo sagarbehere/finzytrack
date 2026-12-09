@@ -60,3 +60,17 @@ export function decideSave(p: Facts, screen: ScreenFacts): Decision {
   }
   return reasons.length === 0 ? { kind: 'direct' } : { kind: 'review', reasons }
 }
+
+/** The undo's rule for acting at once (S0280, S-U2 U2-10; Part A "Undo", D5, Q2 (a): "the same everywhere"): (a)
+ * "nothing has touched those transactions since" is the server's (`changes.propose_undo` refuses
+ * `CHANGE_TOUCHED_LATER` otherwise, so a plan that arrives passed it); (b) "the undo adds no warning" is here: at once
+ * only when the plan breaks no reconciled balance and adds no new ledger error (`warningsOf`, the count a press
+ * acknowledges), else the Undo preview with those reasons. Rows on screen do not matter (the person picked the change),
+ * and a plan that lists no transactions still acts at once: its toast names the undone change instead. */
+export function decideUndo(p: Warned): Decision {
+  const reasons: ReviewReason[] = []
+  const warned = warningsOf(p)
+  if (warned.breaks > 0) reasons.push({ kind: 'breaks', count: warned.breaks })
+  if (warned.errors > 0) reasons.push({ kind: 'errors', count: warned.errors })
+  return reasons.length === 0 ? { kind: 'direct' } : { kind: 'review', reasons }
+}

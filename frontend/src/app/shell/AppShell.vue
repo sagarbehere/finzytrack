@@ -28,6 +28,8 @@
 // reviewed (`ActivityAlerts.vue`, one per open, S0257); the open's drive notices (S0212: saves there are best effort); the bell's entries are every toast (the
 // toasts' recorder, set here) and every error the error dialog shows (recorded read); a change of the open workspace
 // clears the bell as it closes the toasts; entries older than an hour are pruned every minute.
+// Undo (S0280, U2-10): one `UndoHost` per open workspace runs the window's undo flow and draws the Undo preview; every
+// Undo press (a saved toast, Activity, a change's page) reaches it through `requestUndo`.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 
@@ -63,6 +65,7 @@ import type { ChoiceAction, ProblemScreen, Strip } from '../switch/view'
 import AppSidebar from './AppSidebar.vue'
 import type { ShortcutAction } from './keymap'
 import ActivityAlerts from './ActivityAlerts.vue'
+import { UndoHost } from '../../features/changes'
 import LoadErrorsNotice from './LoadErrorsNotice.vue'
 import NoticeBand from './NoticeBand.vue'
 import { provideOpenWorkspace } from './openWorkspace'
@@ -565,6 +568,8 @@ useShortcuts(apple, run)
       />
       <!-- The band's and the bell's agent changes that broke a reconciled balance (S0257), one per open. -->
       <ActivityAlerts v-if="ready?.key" :key="ready.key" :ws="ready.key" />
+      <!-- The window's one undo flow and its Undo preview (S0280, U2-10), one per open workspace. -->
+      <UndoHost v-if="ready?.key" :key="ready.key" :ws="ready.key" />
     </div>
   </TooltipProvider>
 </template>

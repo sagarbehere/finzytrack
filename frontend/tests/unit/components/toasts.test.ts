@@ -65,6 +65,43 @@ describe('[L8.M-15] [CAP-NOTIFY-TOASTS] how long a toast stays (D4b)', () => {
     expect(titles()).toHaveLength(4)
   })
 
+  it('S0280: a success toast with an action that says `timed` closes after TOAST_DURATION_MS, not before (owner, 2026-12-09: "Close after 5 s"); paused like any timed toast', () => {
+    const id = showToast({
+      tone: 'success',
+      title: 'Saved 1 transaction.',
+      action: { label: 'Undo', run: () => undefined },
+      timed: true,
+    })
+    vi.advanceTimersByTime(1000)
+    pauseToast(id, 'focus', true)
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 10)
+    expect(titles()).toEqual(['Saved 1 transaction.'])
+    pauseToast(id, 'focus', false)
+    vi.advanceTimersByTime(TOAST_DURATION_MS - 1)
+    expect(titles()).toEqual(['Saved 1 transaction.'])
+    vi.advanceTimersByTime(1)
+    expect(titles()).toEqual([])
+  })
+
+  it('S0280 fix round 2 (V3), narrowed in round 3 (X1): must not pass: two toasts whose action is about different things merge, so one press runs only the newer action', () => {
+    const undone: string[] = []
+    // as the saved toast does: its key names the change its Undo undoes
+    const undo = (id: string) => ({ key: `undo:${id}`, action: { label: 'Undo', run: () => undone.push(id) } })
+    showToast({ tone: 'success', title: 'Saved 1 transaction.', timed: true, ...undo('A') })
+    showToast({ tone: 'success', title: 'Saved 1 transaction.', timed: true, ...undo('B') })
+    expect(toastEntries.value).toHaveLength(2)
+    expect(toastEntries.value.map((t) => t.count)).toEqual([1, 1])
+    for (const t of toastEntries.value) t.action?.run()
+    expect(undone.sort()).toEqual(['A', 'B'])
+  })
+
+  it('S0280: must not pass: `timed` makes an error or a warning close', () => {
+    showToast({ tone: 'error', title: 'E', action: { label: 'Retry', run: () => undefined }, timed: true })
+    showToast({ tone: 'warning', title: 'W', timed: true })
+    vi.advanceTimersByTime(TOAST_DURATION_MS * 20)
+    expect(titles()).toHaveLength(2)
+  })
+
   it('a pause (pointer or focus) stops the clock; when the last pause ends the toast has its whole time again', () => {
     const id = showToast({ tone: 'info', title: 'Paused' })
     vi.advanceTimersByTime(1000)

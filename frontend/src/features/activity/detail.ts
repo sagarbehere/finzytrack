@@ -1,6 +1,6 @@
 // What a change's page says in its header (S0263, S-U2 U2-6; Part A "A change's detail page", "Words used on these
 // screens", D9, D10; boards 2, 3), pure (INV-12). Status is said as the server says it (INV-22): "Cannot tell" is never
-// "Not saved", and nothing here names an undo, which U2-10 adds with its own rules (an undo once per change, S-W2).
+// "Not saved". S0280 (U2-10): whether the change is undone, as the server's undone rule says (`undone`, S0261).
 import type { ChangeAnswer } from '../../api/schemas'
 import { whoParts } from './rows'
 
@@ -55,3 +55,14 @@ export const NOT_FOUND = {
   title: 'This workspace has no record of that change.',
   body: 'Activity keeps only the newest changes, up to a set size. Older changes are removed. The link may also be from another workspace.',
 } as const
+
+/** Whether the change is undone (S0280; S0261's rule as `changes.get` answers it): "Undone" with the undo to open, or
+ * "Cannot tell whether undone" (an undo of it whose outcome is not known, or a later record by a newer Finzytrack:
+ * one text true for both until BL-0465); null when it is not undone. */
+export function undoneStatus(
+  answer: Pick<ChangeAnswer, 'undone' | 'undone_by'>,
+): { readonly text: string; readonly by: string | null } | null {
+  if (answer.undone === true) return { text: 'Undone', by: answer.undone_by }
+  if (answer.undone === null) return { text: 'Cannot tell whether undone', by: null }
+  return null
+}

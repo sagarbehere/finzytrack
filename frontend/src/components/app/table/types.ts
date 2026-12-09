@@ -131,3 +131,14 @@ export interface TablePaging {
   loadNext(): void
   loadPrevious(): void
 }
+
+/** One item of the DataTable's ⋯ menu (`RowMenu.vue`, S0233). */
+export interface RowMenuItem {
+  readonly label: string
+  /** The item's key, shown beside it (the page runs it as one of its keys too). */
+  readonly keys?: KeyChord
+  readonly disabled?: boolean
+  /** A line under the label (S0280: why a disabled Undo is not offered), seen and heard with the item. */
+  readonly note?: string
+  run(): void
+}

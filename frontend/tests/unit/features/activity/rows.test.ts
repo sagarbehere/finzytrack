@@ -240,3 +240,17 @@ describe('an outside row (board 1, 7)', () => {
     ])
   })
 })
+
+describe('S0280: whether a change is undone (the Status cell)', () => {
+  it('"Undone" for an undone change, without "Breaks balance"; "Cannot tell whether undone" when it cannot be told', () => {
+    expect(
+      markers(change({ undone: true, undone_by: 'u1', undo_refused: 'undone', breaks_reconciled: 1 })).map(
+        (m) => m.text,
+      ),
+    ).toEqual(['Undone'])
+    expect(
+      markers(change({ undone: null, undo_refused: 'cannot_tell', breaks_reconciled: 1 })).map((m) => m.text),
+    ).toEqual(['Breaks balance', 'Cannot tell whether undone'])
+    expect(markers(change()).map((m) => m.text)).toEqual([])
+  })
+})

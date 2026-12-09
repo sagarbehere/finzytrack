@@ -22,9 +22,10 @@ import sys
 import threading
 import time
 import tomllib
+from collections import deque
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import Any, override
+from typing import IO, Any, override
 
 import pytest
 
@@ -224,6 +225,35 @@ def held_exit_report(monkeypatch: pytest.MonkeyPatch) -> Iterator[HeldExitReport
     held = HeldExitReport(monkeypatch)
     yield held
     held.released.set()  # a test that failed before its asks were used never leaves the engine's reaper held
+
+
+class HeldStderrReader:
+    """A late stderr reader, played on every run (BL-0482): each engine's `engine-stderr` thread waits for `release()`
+    before it reads anything. The client never waits for that thread (an ended engine is let go to its reaper since
+    S0057), so a call can answer an engine's end before its last stderr line is in the tail, as a loaded machine
+    showed twice. A client that waited for its stderr reader would wait here for ever (the hang guard names it).
+    Install it before the engine starts; the fixture releases it at teardown, so no reader stays held."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self._real = engine_client_module._pump_stderr  # pyright: ignore[reportPrivateUsage]
+        self._released = threading.Event()
+        self.readers = 0
+        monkeypatch.setattr(engine_client_module, "_pump_stderr", self._pump)
+
+    def release(self) -> None:
+        self._released.set()
+
+    def _pump(self, pipe: IO[bytes], tail: deque[str], sink: Callable[[str], None] | None) -> None:
+        self.readers += 1
+        self._released.wait()
+        self._real(pipe, tail, sink)
+
+
+@pytest.fixture
+def held_stderr_reader(monkeypatch: pytest.MonkeyPatch) -> Iterator[HeldStderrReader]:
+    held = HeldStderrReader(monkeypatch)
+    yield held
+    held.release()
 
 
 def kill(pid: int) -> None:
@@ -579,15 +609,37 @@ def test_a_restart_policy_without_finite_bounds_is_refused(policy: dict[str, Any
         RestartPolicy(**policy)
 
 
-def test_the_stderr_of_an_engine_that_failed_to_start_is_kept(fake_time: FakeTime) -> None:
-    """S0035 independent verifier F4: the stderr tail is the only diagnosis of a crash; it outlives the run."""
-    script = "import sys; sys.stderr.write('marker: cannot start\\n'); sys.stderr.flush(); sys.exit(3)"
-    c = EngineClient(stand_in(script), monotonic=fake_time.monotonic, pause=fake_time.pause)
+CANNOT_START = "import sys; sys.stderr.write('marker: cannot start\\n'); sys.stderr.flush(); sys.exit(3)"
+
+
+def test_the_held_stderr_reader_holds_the_line_until_released(
+    fake_time: FakeTime, held_stderr_reader: HeldStderrReader
+) -> None:
+    """The double (BL-0482): the engine's reader went through it, and nothing was read while it was held."""
+    c = EngineClient(stand_in(CANNOT_START), monotonic=fake_time.monotonic, pause=fake_time.pause)
+    try:
+        assert isinstance(c.start(), EngineFailure)
+        assert held_stderr_reader.readers == 1
+        assert c.stderr_tail() == ""
+        held_stderr_reader.release()
+        assert wait_until(lambda: c.stderr_tail() == "marker: cannot start")
+    finally:
+        c.close()
+
+
+def test_the_stderr_of_an_engine_that_failed_to_start_is_kept(
+    fake_time: FakeTime, held_stderr_reader: HeldStderrReader
+) -> None:
+    """S0035 independent verifier F4: the stderr tail is the only diagnosis of a crash; it outlives the run. The line
+    is in it once the engine's stderr reader has read it, which may be after `start()` has answered (BL-0482): the
+    held reader plays that on every run, and the test waits for the reader, never for a time."""
+    c = EngineClient(stand_in(CANNOT_START), monotonic=fake_time.monotonic, pause=fake_time.pause)
     try:
         out = c.start()
         assert isinstance(out, EngineFailure)
         assert c.pid is None
-        assert "marker: cannot start" in c.stderr_tail()
+        held_stderr_reader.release()
+        assert wait_until(lambda: "marker: cannot start" in c.stderr_tail())
     finally:
         c.close()
 
@@ -605,14 +657,18 @@ sys.exit(7)
 """
 
 
-def test_the_stderr_of_an_engine_that_crashed_mid_request_is_kept_until_the_next_start(fake_time: FakeTime) -> None:
+def test_the_stderr_of_an_engine_that_crashed_mid_request_is_kept_until_the_next_start(
+    fake_time: FakeTime, held_stderr_reader: HeldStderrReader
+) -> None:
+    """As the failed start: the reader is held until the crash is answered (BL-0482), then waited for."""
     c = EngineClient(stand_in(DIES_ON_PING), monotonic=fake_time.monotonic, pause=fake_time.pause)
     try:
         assert isinstance(c.start(), EngineInfo)
         out = c.ping()
         assert isinstance(out, EngineFailure)
         assert out.kind == "crashed"
-        assert "marker: died on ping" in c.stderr_tail()
+        held_stderr_reader.release()
+        assert wait_until(lambda: "marker: died on ping" in c.stderr_tail())
         assert isinstance(c.start(), EngineInfo)  # a new run: its own tail
         assert "marker: died on ping" not in c.stderr_tail()
     finally:

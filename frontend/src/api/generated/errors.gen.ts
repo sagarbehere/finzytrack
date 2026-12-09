@@ -56,7 +56,6 @@ export const serverErrorClasses = {
   TRAIL_SET_ASIDE_FAILED: 'unavailable',
   TRAIL_UNAVAILABLE: 'unavailable',
   TRAIL_UNREADABLE: 'unavailable',
-  UNDO_APPLY_NOT_YET: 'forbidden',
   UNDO_ORDER_UNKNOWN: 'conflict',
   UNPROMOTED_MUTATOR_ON_REAL_LEDGER: 'forbidden',
   VALIDATION_FAILED: 'invalid',

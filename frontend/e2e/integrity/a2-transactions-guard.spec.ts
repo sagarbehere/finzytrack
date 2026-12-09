@@ -24,7 +24,7 @@ async function expectGuardThenCancel(page: Page): Promise<void> {
 
 test.fixme(
   'A2: Apply filter, global search, route leave and reload all guard unsaved edits',
-  fixme({ id: 'BL-0065', due: 'M5', reason: 'capability not built' }),
+  fixme({ id: 'BL-0065', due: 'L-A', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/transactions`)
     await editOnePayee(page)

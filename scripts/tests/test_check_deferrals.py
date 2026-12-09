@@ -36,77 +36,133 @@ def problems(base_rows: list[str], tip_rows: list[str] | None) -> list[str]:
 
 
 class Refused(unittest.TestCase):
-    def test_a_later_milestone_without_a_citation(self) -> None:  # plant E10: M6 to M12
-        self.assertTrue(problems([row("L4-03", "M6")], [row("L4-03", "M12")]))
-        self.assertTrue(problems([row("L4-03", "M6", "in-progress")], [row("L4-03", "M7", "in-progress")]))
+    """@regression-guard: S0033's refusals, carried to S0275's values (the base refuses them too, reading every
+    new value as no milestone); the new behaviour is pinned by Allowed and the S0275-marked tests."""
 
-    def test_a_bare_m1_counts_as_m1a(self) -> None:
-        self.assertTrue(problems([row("I2", "M1")], [row("I2", "M1b")]))
-        self.assertEqual(problems([row("I2", "M1")], [row("I2", "M1a")]), [])
+    def test_a_later_milestone_without_a_citation(self) -> None:  # plant E10, in S0275's values
+        self.assertTrue(problems([row("L4-03", "S")], [row("L4-03", "L-A")]))
+        self.assertTrue(problems([row("L4-03", "S")], [row("L4-03", "Platform")]))
+        self.assertTrue(problems([row("L4-03", "L-A", "in-progress")], [row("L4-03", "post-v0.4", "in-progress")]))
+        self.assertTrue(problems([row("L4-03", "Platform (agent)")], [row("L4-03", "post-v0.4")]))
+
+    def test_an_old_milestone_moved_past_v0_4(self) -> None:  # S0275: the re-tag may not hide a deferral
+        self.assertTrue(problems([row("I2", "M6")], [row("I2", "post-v0.4")]))
+        self.assertTrue(problems([row("I2", "—")], [row("I2", "post-v0.4 (agent)")]))
+
+    def test_a_move_back_to_an_old_milestone(self) -> None:  # S0275: no longer a milestone, so no exit at all
+        for cell in ("M2", "M6", "M1a", "M12"):
+            with self.subTest(cell=cell):
+                self.assertTrue(problems([row("BL-0001", "L-A")], [row("BL-0001", cell)]))
 
     def test_parking_deferring_or_removing_without_a_citation(self) -> None:
-        for status, cell in (("parked", "—"), ("post-v0.4", "—"), ("removed", "M6"), ("parked", "M6")):
+        for status, cell in (("parked", "—"), ("post-v0.4", "—"), ("removed", "S"), ("parked", "S")):
             with self.subTest(status=status):
-                self.assertTrue(problems([row("BL-0001", "M6")], [row("BL-0001", cell, status)]))
+                self.assertTrue(problems([row("BL-0001", "S")], [row("BL-0001", cell, status)]))
 
     def test_an_open_item_losing_its_milestone(self) -> None:
-        self.assertTrue(problems([row("BL-0001", "M6")], [row("BL-0001", "—")]))
-        self.assertTrue(problems([row("BL-0001", "M6")], [row("BL-0001", "later")]))
+        self.assertTrue(problems([row("BL-0001", "S")], [row("BL-0001", "—")]))
+        self.assertTrue(problems([row("BL-0001", "S")], [row("BL-0001", "later")]))
+        self.assertTrue(problems([row("BL-0001", "L-A")], [row("BL-0001", "L-Nowhere")]))
 
     def test_a_deleted_row_even_with_a_citation_elsewhere(self) -> None:
-        self.assertTrue(problems([row("BL-0001", "M6"), row("BL-0002", "M6")],
-                                 [row("BL-0002", "M6", ref='owner: "drop BL-0001", `ADR-0058`')]))
+        self.assertTrue(problems([row("BL-0001", "S"), row("BL-0002", "S")],
+                                 [row("BL-0002", "S", ref='owner: "drop BL-0001", `ADR-0058`')]))
 
     def test_a_deleted_backlog_file(self) -> None:
-        self.assertTrue(problems([row("BL-0001", "M6")], None))
+        self.assertTrue(problems([row("BL-0001", "S")], None))
 
     def test_a_citation_already_on_the_row_is_not_new(self) -> None:
-        self.assertTrue(problems([row("BL-0001", "M6", ref="`ADR-0058`")], [row("BL-0001", "M9", ref="`ADR-0058`")]))
-        quote = 'owner: "keep it at M6"'
-        self.assertTrue(problems([row("BL-0001", "M6", ref=quote)], [row("BL-0001", "M9", ref=quote)]))
+        self.assertTrue(problems([row("BL-0001", "S", ref="`ADR-0058`")], [row("BL-0001", "L-A", ref="`ADR-0058`")]))
+        quote = 'owner: "keep it in S"'
+        self.assertTrue(problems([row("BL-0001", "S", ref=quote)], [row("BL-0001", "L-A", ref=quote)]))
 
     def test_an_adr_that_does_not_exist_or_a_quote_that_is_not_one(self) -> None:
         for ref in ("`ADR-0099`", "ADR-58", "owner", 'owner: ""', "owner: later", "(owner, 2026-10-26)", 'Owner says "ok"'):
             with self.subTest(ref=ref):
-                self.assertTrue(problems([row("BL-0001", "M6")], [row("BL-0001", "M9", ref=ref)]))
+                self.assertTrue(problems([row("BL-0001", "S")], [row("BL-0001", "L-A", ref=ref)]))
 
     def test_a_citation_on_another_row_does_not_count(self) -> None:
-        self.assertTrue(problems([row("BL-0001", "M6"), row("BL-0002", "M6")],
-                                 [row("BL-0001", "M9"), row("BL-0002", "M6", ref="`ADR-0058`")]))
+        self.assertTrue(problems([row("BL-0001", "S"), row("BL-0002", "S")],
+                                 [row("BL-0001", "L-A"), row("BL-0002", "S", ref="`ADR-0058`")]))
 
     def test_an_id_on_two_rows_at_the_tip(self) -> None:  # S0033 verifier F2
         # a done row first and an open duplicate at a later milestone: whichever row a reader keeps, refused
-        self.assertTrue(problems([row("L4-03", "M6")], [row("L4-03", "M6", "done"), row("L4-03", "M12")]))
-        self.assertTrue(problems([row("L4-03", "M6")], [row("L4-03", "M12"), row("L4-03", "M6", "done")]))
+        self.assertTrue(problems([row("L4-03", "L-A")], [row("L4-03", "L-A", "done"), row("L4-03", "post-v0.4")]))
+        self.assertTrue(problems([row("L4-03", "L-A")], [row("L4-03", "post-v0.4"), row("L4-03", "L-A", "done")]))
         self.assertTrue(any("more than one row" in p for p in problems(
-            [row("L4-03", "M6")], [row("L4-03", "M6"), row("L4-03", "M6")])))
-        self.assertTrue(problems([row("L4-03", "M6")], [row("L4-03", "M6"), row("BL-0002", "M6", "done"),
-                                                       row("BL-0002", "M6", "done")]))
+            [row("L4-03", "L-A")], [row("L4-03", "L-A"), row("L4-03", "L-A")])))
+        self.assertTrue(problems([row("L4-03", "L-A")], [row("L4-03", "L-A"), row("BL-0002", "L-A", "done"),
+                                                        row("BL-0002", "L-A", "done")]))
 
     def test_every_deferred_item_is_named(self) -> None:
-        found = problems([row("BL-0001", "M6"), row("BL-0002", "M6")], [row("BL-0001", "M9"), row("BL-0002", "M9")])
+        found = problems([row("BL-0001", "S"), row("BL-0002", "S")], [row("BL-0001", "L-A"), row("BL-0002", "L-B")])
         self.assertEqual(len(found), 2)
         self.assertIn("BL-0001", found[0])
         self.assertIn("BL-0002", found[1])
 
 
+class LaneMovesRefused(unittest.TestCase):
+    """S0275 verifier V1-2 (owner, 2026-12-09: "Count it as later (Cleanest, Recommended)"): the lanes run side by
+    side, but a row moved off its lane leaves that lane's exit run, so the move needs a citation like any deferral."""
+
+    def test_a_move_to_another_lane_or_to_platform_without_a_citation(self) -> None:
+        for was, now in (("L-A", "L-B"), ("L-A", "Platform"), ("L-A", "L-Settings"), ("L-Accounts", "L-Workspaces"),
+                         ("L-Investments", "L-Settings"), ("L-Assistant", "L-Workspaces (agent)"),
+                         ("L-B (agent)", "Platform (agent)"), ("L-Workspaces", "L-A")):
+            with self.subTest(was=was, now=now):
+                found = problems([row("BL-0473", was)], [row("BL-0473", now)])
+                self.assertTrue(found)
+                self.assertIn("BL-0473", found[0])
+
+    def test_a_lane_move_behind_a_consumer_on_another_lane(self) -> None:
+        self.assertTrue(problems([row("BL-0355", "L-A"), row("I1", "L-Accounts")],
+                                 [row("BL-0355", "L-B", ref=moves_with("I1")), row("I1", "L-Accounts")]))
+        # a consumer that itself left its lane uncited anchors nothing
+        found = problems([row("BL-0355", "L-A"), row("I1", "L-A")],
+                         [row("BL-0355", "Platform", ref=moves_with("I1")), row("I1", "Platform")])
+        self.assertTrue(any("BL-0355" in p for p in found))
+        self.assertTrue(any("I1" in p for p in found))
+
+
 class Allowed(unittest.TestCase):
     def test_a_later_move_citing_a_new_adr_or_owner_quote(self) -> None:
-        self.assertEqual(problems([row("BL-0001", "M6")], [row("BL-0001", "M9", ref="`review:1`, `ADR-0058`")]), [])
-        self.assertEqual(problems([row("BL-0001", "M6")],
-                                  [row("BL-0001", "M9", title='A thing; owner: "after the import work"')]), [])
-        self.assertEqual(problems([row("BL-0001", "M0")], [row("BL-0001", "—", "parked", ref="`ADR-0058`")]), [])
+        self.assertEqual(problems([row("BL-0001", "S")], [row("BL-0001", "L-A", ref="`review:1`, `ADR-0058`")]), [])
+        self.assertEqual(problems([row("BL-0001", "L-A")],
+                                  [row("BL-0001", "post-v0.4", title='A thing; owner: "after v0.4"')]), [])
+        self.assertEqual(problems([row("BL-0001", "S")], [row("BL-0001", "—", "parked", ref="`ADR-0058`")]), [])
 
     def test_earlier_closed_new_and_untouched_rows(self) -> None:
-        self.assertEqual(problems([row("BL-0001", "M6")], [row("BL-0001", "M2")]), [])
-        self.assertEqual(problems([row("BL-0001", "M6")], [row("BL-0001", "M6", "done")]), [])
-        self.assertEqual(problems([row("BL-0001", "M6")], [row("BL-0001", "M6"), row("BL-0002", "M12")]), [])
-        self.assertEqual(problems([row("BL-0001", "—", "parked")], [row("BL-0001", "M12", "parked")]), [])
-        self.assertEqual(problems([row("BL-0001", "M6", "done")], [row("BL-0001", "M12", "done")]), [])
-        self.assertEqual(problems([row("BL-0001", "M6", "in-progress")], [row("BL-0001", "M6", "open")]), [])
+        self.assertEqual(problems([row("BL-0001", "L-A")], [row("BL-0001", "S")]), [])
+        self.assertEqual(problems([row("BL-0001", "post-v0.4")], [row("BL-0001", "Platform")]), [])
+        self.assertEqual(problems([row("BL-0001", "S")], [row("BL-0001", "S", "done")]), [])
+        self.assertEqual(problems([row("BL-0001", "S")], [row("BL-0001", "S"), row("BL-0002", "post-v0.4")]), [])
+        self.assertEqual(problems([row("BL-0001", "—", "parked")], [row("BL-0001", "post-v0.4", "parked")]), [])
+        self.assertEqual(problems([row("BL-0001", "S", "done")], [row("BL-0001", "post-v0.4", "done")]), [])
+        self.assertEqual(problems([row("BL-0001", "S", "in-progress")], [row("BL-0001", "S", "open")]), [])
+
+    def test_a_move_into_s_or_from_platform_to_a_lane_is_not_later(self) -> None:  # @regression-guard (S0275 V1-2)
+        # into Phase S is earlier; Platform work is scheduled when a lane needs it (roadmap §1), so a lane may take it
+        for was, now in (("L-A", "S"), ("Platform", "S (agent)"), ("post-v0.4", "S"), ("Platform", "L-Accounts"),
+                         ("Platform (agent)", "L-Workspaces"), ("post-v0.4", "L-B"), ("L-A", "L-A (agent)")):
+            with self.subTest(was=was, now=now):
+                self.assertEqual(problems([row("BL-0001", was)], [row("BL-0001", now)]), [])
+
+    def test_a_move_to_another_lane_with_its_consumer_or_a_decision(self) -> None:  # @regression-guard (S0275 V1-2)
+        consumer = row("I1", "L-Accounts")
+        self.assertEqual(problems([row("BL-0355", "L-A"), consumer],
+                                  [row("BL-0355", "L-Accounts", ref=moves_with("I1")), consumer]), [])
+        self.assertEqual(problems([row("BL-0001", "L-A")], [row("BL-0001", "Platform", ref='owner: "not lane work"')]),
+                         [])
+        self.assertEqual(problems([row("BL-0001", "L-B")], [row("BL-0001", "L-Settings", ref="`ADR-0058`")]), [])
+
+    def test_the_one_time_re_tag_from_an_old_milestone(self) -> None:  # S0275: M-values become phases and lanes
+        for was, now in (("M2", "S"), ("M2 (lane shared-fe)", "S"), ("M6", "L-A"), ("M3 (agent)", "L-Workspaces (agent)"),
+                         ("M11", "Platform"), ("M12", "Platform"), ("M1", "L-A")):
+            with self.subTest(was=was, now=now):
+                self.assertEqual(problems([row("BL-0001", was)], [row("BL-0001", now)]), [])
 
     def test_no_backlog_at_the_base(self) -> None:
-        self.assertEqual(cd.problems(None, backlog(row("BL-0001", "M6")), lambda adr: False), [])
+        self.assertEqual(cd.problems(None, backlog(row("BL-0001", "S")), lambda adr: False), [])
 
 
 RULE = "IMP-0070"  # PROCESS.md §5: a row moves with its first consumer by rule (P6, owner 2026-11-12)
@@ -120,108 +176,116 @@ class MovesWithItsConsumer(unittest.TestCase):
     """P6 (IMP-0070): a row may move to the milestone of its first consumer, a named open backlog row."""
 
     def test_a_row_follows_its_consumer_to_the_consumers_milestone(self) -> None:
-        consumer = row("BL-0126", "M2")
-        self.assertEqual(problems([row("BL-0114", "M1a"), consumer],
-                                  [row("BL-0114", "M2", ref=moves_with("BL-0126")), consumer]), [])
-        self.assertEqual(problems([row("BL-0114", "M1a", "in-progress"), consumer],
-                                  [row("BL-0114", "M2", "in-progress", ref=moves_with("BL-0126")), consumer]), [])
+        consumer = row("BL-0126", "L-A")
+        self.assertEqual(problems([row("BL-0114", "S"), consumer],
+                                  [row("BL-0114", "L-A", ref=moves_with("BL-0126")), consumer]), [])
+        self.assertEqual(problems([row("BL-0114", "S", "in-progress"), consumer],
+                                  [row("BL-0114", "L-A", "in-progress", ref=moves_with("BL-0126")), consumer]), [])
 
-    def test_a_review_id_consumer_and_a_bare_m1(self) -> None:
-        consumer = row("L4-03", "M7")
+    def test_a_review_id_consumer_and_an_old_milestone(self) -> None:
+        consumer = row("L4-03", "post-v0.4")
         self.assertEqual(problems([row("BL-0082", "M1"), consumer],
-                                  [row("BL-0082", "M7", ref=moves_with("L4-03")), consumer]), [])
+                                  [row("BL-0082", "post-v0.4", ref=moves_with("L4-03")), consumer]), [])
 
     def test_a_consumer_that_moved_later_on_a_decision_of_its_own(self) -> None:
-        self.assertEqual(problems([row("BL-0114", "M1a"), row("BL-0126", "M2")],
-                                  [row("BL-0114", "M3", ref=moves_with("BL-0126")),
-                                   row("BL-0126", "M3", ref='owner: "M3 with the shell"')]), [])
+        self.assertEqual(problems([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                                  [row("BL-0114", "post-v0.4", ref=moves_with("BL-0126")),
+                                   row("BL-0126", "post-v0.4", ref='owner: "after v0.4"')]), [])
 
     def test_the_citation_already_on_the_row_still_follows_the_consumer(self) -> None:
         # it can only ever follow its consumer, whose own move is checked
-        self.assertEqual(problems([row("BL-0114", "M2", ref=moves_with("BL-0126")), row("BL-0126", "M2")],
-                                  [row("BL-0114", "M3", ref=moves_with("BL-0126")),
-                                   row("BL-0126", "M3", ref="`ADR-0058`")]), [])
+        self.assertEqual(problems([row("BL-0114", "L-A", ref=moves_with("BL-0126")), row("BL-0126", "L-A")],
+                                  [row("BL-0114", "post-v0.4", ref=moves_with("BL-0126")),
+                                   row("BL-0126", "post-v0.4", ref="`ADR-0058`")]), [])
 
 
 class MovesWithRefused(unittest.TestCase):
-    """Must not pass: every shape of the rule's citation that does not tie the row to an anchored consumer."""
+    """Must not pass: every shape of the rule's citation that does not tie the row to an anchored consumer.
+    @regression-guard since S0275 moved the fixtures to the new values (the base refuses those values outright)."""
 
     def refused(self, base_rows: list[str], tip_rows: list[str]) -> None:
         self.assertTrue(problems(base_rows, tip_rows), (base_rows, tip_rows))
 
     def test_a_consumer_on_another_milestone(self) -> None:
-        self.refused([row("BL-0114", "M1a"), row("BL-0126", "M2")],
-                     [row("BL-0114", "M3", ref=moves_with("BL-0126")), row("BL-0126", "M2")])
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                     [row("BL-0114", "post-v0.4", ref=moves_with("BL-0126")), row("BL-0126", "L-A")])
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                     [row("BL-0114", "L-B", ref=moves_with("BL-0126")), row("BL-0126", "L-A")])
 
     def test_a_consumer_that_is_missing(self) -> None:
-        self.refused([row("BL-0114", "M1a")], [row("BL-0114", "M2", ref=moves_with("BL-0126"))])
+        self.refused([row("BL-0114", "S")], [row("BL-0114", "L-A", ref=moves_with("BL-0126"))])
 
     def test_a_consumer_that_is_new_in_the_range(self) -> None:
-        self.refused([row("BL-0114", "M1a")],
-                     [row("BL-0114", "M12", ref=moves_with("BL-0999")), row("BL-0999", "M12")])
+        self.refused([row("BL-0114", "S")],
+                     [row("BL-0114", "post-v0.4", ref=moves_with("BL-0999")), row("BL-0999", "post-v0.4")])
 
     def test_a_consumer_that_is_not_open(self) -> None:
-        for base_status, tip_status, cell in (("open", "done", "M2"), ("open", "parked", "M2"),
-                                              ("open", "removed", "M2"), ("parked", "open", "M2"),
-                                              ("done", "open", "M2"), ("open", "post-v0.4", "M2")):
+        for base_status, tip_status, cell in (("open", "done", "L-A"), ("open", "parked", "L-A"),
+                                              ("open", "removed", "L-A"), ("parked", "open", "L-A"),
+                                              ("done", "open", "L-A"), ("open", "post-v0.4", "L-A")):
             with self.subTest(base=base_status, tip=tip_status):
-                self.refused([row("BL-0114", "M1a"), row("BL-0126", "M2", base_status)],
-                             [row("BL-0114", "M2", ref=moves_with("BL-0126")),
+                self.refused([row("BL-0114", "S"), row("BL-0126", "L-A", base_status)],
+                             [row("BL-0114", "L-A", ref=moves_with("BL-0126")),
                               row("BL-0126", cell, tip_status, ref='owner: "closed"')])
 
     def test_a_consumer_that_itself_moved_by_the_rule(self) -> None:
         # two rows naming each other could otherwise move anywhere
-        self.refused([row("BL-0001", "M2"), row("BL-0002", "M2")],
-                     [row("BL-0001", "M12", ref=moves_with("BL-0002")), row("BL-0002", "M12", ref=moves_with("BL-0001"))])
-        self.refused([row("BL-0001", "M2"), row("BL-0002", "M2"), row("BL-0003", "M2")],
-                     [row("BL-0001", "M9", ref=moves_with("BL-0002")), row("BL-0002", "M9", ref=moves_with("BL-0003")),
-                      row("BL-0003", "M2")])
+        self.refused([row("BL-0001", "L-A"), row("BL-0002", "L-A")],
+                     [row("BL-0001", "post-v0.4", ref=moves_with("BL-0002")),
+                      row("BL-0002", "post-v0.4", ref=moves_with("BL-0001"))])
+        self.refused([row("BL-0001", "L-A"), row("BL-0002", "L-A"), row("BL-0003", "L-A")],
+                     [row("BL-0001", "post-v0.4", ref=moves_with("BL-0002")),
+                      row("BL-0002", "post-v0.4", ref=moves_with("BL-0003")), row("BL-0003", "L-A")])
 
     def test_a_consumer_that_moved_later_without_any_citation(self) -> None:
-        found = problems([row("BL-0114", "M1a"), row("BL-0126", "M2")],
-                         [row("BL-0114", "M3", ref=moves_with("BL-0126")), row("BL-0126", "M3")])
+        found = problems([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                         [row("BL-0114", "post-v0.4", ref=moves_with("BL-0126")), row("BL-0126", "post-v0.4")])
         self.assertTrue(any("BL-0126" in p for p in found))
         self.assertTrue(any("BL-0114" in p for p in found))
 
     def test_the_row_naming_itself(self) -> None:
-        self.refused([row("BL-0114", "M1a")], [row("BL-0114", "M2", ref=moves_with("BL-0114"))])
+        self.refused([row("BL-0114", "S")], [row("BL-0114", "L-A", ref=moves_with("BL-0114"))])
 
     def test_a_wrong_or_missing_rule_id_or_a_loose_wording(self) -> None:
-        consumer = row("BL-0126", "M2")
+        consumer = row("BL-0126", "L-A")
         for ref in (moves_with("BL-0126", "IMP-0069"), "moves with BL-0126", "moves with BL-0126 IMP-0070",
                     "moves with `BL-0126` (IMP-0070)", "Moves With BL-0126 (IMP-0070)", "moves along BL-0126 (IMP-0070)",
                     "moves with (IMP-0070)"):
             with self.subTest(ref=ref):
-                self.refused([row("BL-0114", "M1a"), consumer], [row("BL-0114", "M2", ref=ref), consumer])
+                self.refused([row("BL-0114", "S"), consumer], [row("BL-0114", "L-A", ref=ref), consumer])
 
     def test_a_status_change_is_not_a_move(self) -> None:
-        consumer = row("BL-0126", "M2")
-        for status, cell in (("parked", "M2"), ("post-v0.4", "M2"), ("removed", "M2"), ("parked", "—")):
+        consumer = row("BL-0126", "L-A")
+        for status, cell in (("parked", "L-A"), ("post-v0.4", "L-A"), ("removed", "L-A"), ("parked", "—")):
             with self.subTest(status=status):
-                self.refused([row("BL-0114", "M1a"), consumer],
+                self.refused([row("BL-0114", "S"), consumer],
                              [row("BL-0114", cell, status, ref=moves_with("BL-0126")), consumer])
 
     def test_a_row_losing_its_milestone(self) -> None:
         consumer = row("BL-0126", "—")
-        self.refused([row("BL-0114", "M1a"), consumer], [row("BL-0114", "—", ref=moves_with("BL-0126")), consumer])
+        self.refused([row("BL-0114", "S"), consumer], [row("BL-0114", "—", ref=moves_with("BL-0126")), consumer])
 
     def test_to_no_milestone_behind_a_consumer_that_went_there_on_a_decision(self) -> None:  # S0107 verifier F4
         # the consumer may lose its milestone on the owner's words; a row may not follow it there by the rule
-        self.refused([row("BL-0114", "M1a"), row("BL-0126", "M2")],
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")],
                      [row("BL-0114", "—", ref=moves_with("BL-0126")), row("BL-0126", "—", ref='owner: "later"')])
 
+    def test_to_an_old_milestone_behind_a_consumer_that_went_there_on_a_decision(self) -> None:  # S0275
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                     [row("BL-0114", "M6", ref=moves_with("BL-0126")), row("BL-0126", "M6", ref='owner: "later"')])
+
     def test_a_look_alike_word_before_with(self) -> None:  # S0107 verifier F4
-        consumer = row("BL-0126", "M2")
+        consumer = row("BL-0126", "L-A")
         for ref in ("removes with BL-0126 (IMP-0070)", "re-moves with BL-0126 (IMP-0070)"):
             with self.subTest(ref=ref):
-                self.refused([row("BL-0114", "M1a"), consumer], [row("BL-0114", "M2", ref=ref), consumer])
+                self.refused([row("BL-0114", "S"), consumer], [row("BL-0114", "L-A", ref=ref), consumer])
 
     def test_a_deleted_row(self) -> None:
-        self.refused([row("BL-0114", "M1a"), row("BL-0126", "M2")], [row("BL-0126", "M2", ref=moves_with("BL-0114"))])
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")], [row("BL-0126", "L-A", ref=moves_with("BL-0114"))])
 
     def test_the_citation_on_the_consumer_not_the_moved_row(self) -> None:
-        self.refused([row("BL-0114", "M1a"), row("BL-0126", "M2")],
-                     [row("BL-0114", "M2"), row("BL-0126", "M2", ref=moves_with("BL-0126") + " BL-0114")])
+        self.refused([row("BL-0114", "S"), row("BL-0126", "L-A")],
+                     [row("BL-0114", "L-A"), row("BL-0126", "L-A", ref=moves_with("BL-0126") + " BL-0114")])
 
 
 class TheRuleIsWritten(unittest.TestCase):
@@ -249,7 +313,7 @@ class OnARange(unittest.TestCase):
         for k in (*git_env.LOCATING, *git_env.KEPT):  # S0229: every variable that points git at a repository
             self.env.pop(k, None)
         self.git("init", "-q", "-b", "next")
-        self.base = self.commit(backlog(row("L4-03", "M6")), "first", adr=True)
+        self.base = self.commit(backlog(row("L4-03", "S")), "first", adr=True)
 
     def tearDown(self) -> None:
         self.tmp.cleanup()
@@ -273,24 +337,24 @@ class OnARange(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_a_move_in_the_range_is_refused_and_a_cited_one_passes(self) -> None:
-        moved = self.commit(backlog(row("L4-03", "M12")), "move")
+        moved = self.commit(backlog(row("L4-03", "L-A")), "move")
         r = self.check("--range", f"{self.base}..{moved}")
         self.assertEqual(r.returncode, 1, r.stderr)
         self.assertIn("L4-03", r.stderr)
-        cited = self.commit(backlog(row("L4-03", "M12", ref="`ADR-0058`")), "cite")
+        cited = self.commit(backlog(row("L4-03", "L-A", ref="`ADR-0058`")), "cite")
         self.assertEqual(self.check("--range", f"{self.base}..{cited}").returncode, 0)  # cited later in the same push
 
     def test_the_adr_must_exist_at_the_tip(self) -> None:
-        cited = self.commit(backlog(row("L4-03", "M12", ref="`ADR-0059`")), "cite a missing ADR")
+        cited = self.commit(backlog(row("L4-03", "L-A", ref="`ADR-0059`")), "cite a missing ADR")
         self.assertEqual(self.check("--range", f"{self.base}..{cited}").returncode, 1)
 
     def test_a_move_undone_inside_the_range_passes(self) -> None:
-        self.commit(backlog(row("L4-03", "M12")), "move")
-        back = self.commit(backlog(row("L4-03", "M6")), "back")
+        self.commit(backlog(row("L4-03", "L-A")), "move")
+        back = self.commit(backlog(row("L4-03", "S")), "back")
         self.assertEqual(self.check("--range", f"{self.base}..{back}").returncode, 0)
 
     def test_a_whole_history_spec_has_no_base_and_a_bad_spec_is_an_error(self) -> None:
-        moved = self.commit(backlog(row("L4-03", "M12")), "move")
+        moved = self.commit(backlog(row("L4-03", "L-A")), "move")
         self.assertEqual(self.check("--range", moved).returncode, 0)
         self.assertEqual(self.check("--range", "next").returncode, 2)
 

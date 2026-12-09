@@ -70,6 +70,12 @@ describe('which changes count', () => {
     ]
     expect(flaggedAgentChanges(rows)).toEqual([])
   })
+
+  it('S0280: must not pass: an undone change is still told (the band leaves on undo; Part A, the band and the bell)', () => {
+    const rows = [row('a', { undone: true, undone_by: 'u1', undo_refused: 'undone' }), row('b', { undone: null })]
+    // undone: gone; cannot tell whether undone: still told (its balance may still be broken)
+    expect(flaggedAgentChanges(rows).map((c) => c.change_id)).toEqual(['b'])
+  })
 })
 
 describe('the band and the bell', () => {

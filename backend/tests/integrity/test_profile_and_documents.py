@@ -30,7 +30,7 @@ from tests.integrity.planned import planned
 APP = Path(__file__).resolve().parents[2] / "src" / "app"
 
 
-@pytest.mark.fixme(id="L3-14", due="M4", reason="capability not built")
+@pytest.mark.fixme(id="L3-14", due="L-Accounts", reason="capability not built")
 def test_the_unknown_account_comes_from_the_profile(tmp_path: Path) -> None:
     ledger_profile = planned("app.accounts.usecases", "ledger_profile")
     (tmp_path / ".finzytrack").mkdir()
@@ -47,7 +47,7 @@ def test_the_unknown_account_comes_from_the_profile(tmp_path: Path) -> None:
     assert [p for p in APP.rglob("*.py") if "Expenses:Unknown" in p.read_text()] == []
 
 
-@pytest.mark.fixme(id="L11.M-2", due="M5", reason="capability not built")
+@pytest.mark.fixme(id="L11.M-2", due="L-A", reason="capability not built")
 def test_document_cleanup_never_offers_ledger_include_or_sidecar_files(tmp_path: Path) -> None:
     orphan_scan = planned("app.documents.usecases", "orphan_scan")
     delete_orphans = planned("app.documents.usecases", "delete_orphans")

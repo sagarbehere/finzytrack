@@ -27,7 +27,7 @@ import pytest
 
 import app.workspaces.applies as applies_module
 from app.changes.operations import answer_of
-from app.changes.undone import Undone
+from app.changes.undone import Undone, undone_of
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
@@ -636,30 +636,155 @@ def test_a_real_workspace_is_refused_before_any_record(rig: ApplyRig) -> None:
 UNDO_BINDING = dataclasses.replace(BINDING, op="changes.propose_undo@1", summary="Undo 1 change.", undoes=("c-0",))
 
 
-@pytest.mark.parametrize(
-    ("new_errors", "acks"),
-    [((), frozenset[str]()), ((KEY_A,), frozenset({KEY_A})), ((KEY_A,), frozenset[str]())],
-    ids=["no new error", "a new error acknowledged", "a new error not acknowledged yet"],
-)
-def test_an_undo_plan_is_refused_before_any_record_until_w2d_records_undoes(
-    rig: ApplyRig, new_errors: tuple[str, ...], acks: frozenset[str]
-) -> None:
-    """S0267 round 1, V1 (INV-13: an undo itself is never undone): until W2d records `undoes` in the change's record
-    (BL-0453), an undo applied would be recorded as a plain change, which W2a's rule would let be undone (a redo).
-    So `changes.apply` refuses a plan whose binding undoes a change, after the confirm's plan checks and before any
-    claim, record or save, and before the acknowledgements are asked for (nothing to acknowledge for a plan that
-    cannot be applied); a repeat is refused the same; a plan that undoes nothing still applies (must pass)."""
-    p = rig.propose(rig.answer_v3(new_errors=new_errors), binding=UNDO_BINDING)
-    for _ in range(2):
-        assert code(rig.apply(p, acks=acks)) == ErrorCode.UNDO_APPLY_NOT_YET
-    assert (rig.trail.pending, rig.trail.outcomes, rig.saves()) == ({}, {}, 0)
-    assert rig.plans.change_of(W1, p.plan_id) is None
-    assert rig.plans.find(W1, p.plan_id) is not None  # still kept: nothing was claimed
-    rig.services.plans.workspace_closed()
-    rig.services.plans.workspace_opened(W1)
-    q = rig.propose()
+def undo_binding(change_id: str) -> Binding:
+    return dataclasses.replace(UNDO_BINDING, undoes=(change_id,))
+
+
+def applied_change(rig: ApplyRig) -> str:
+    """A plain change C, applied: its id."""
+    p = rig.propose()
     rig.script_saved()
-    assert isinstance(rig.apply(q), Applied)
+    out = rig.apply(p)
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    return out.change_id
+
+
+def undone(rig: ApplyRig, applies: WorkspaceApplies | None = None) -> dict[str, Undone]:
+    """W2a's one rule over the list the apply's trail answers (`changes.list`, `changes.get`, the propose)."""
+    listed = (applies or rig.applies).listed(W1)
+    assert not isinstance(listed, DomainError), listed
+    return undone_of(listed)
+
+
+def test_an_undo_plan_applied_is_recorded_with_undoes_before_its_save_and_reads_its_change_undone(
+    rig: ApplyRig,
+) -> None:
+    """S0276 (BL-0453; S0267 round 1, V1's acceptance): an undo's plan applies through `changes.apply`; its pending
+    record, written before the save, names the change it undoes (from the plan's binding), so W2a reads C undone by U,
+    and U an undo (never undone: INV-13). Must not pass: the undo recorded with `undoes: []`; the old refusal
+    `UNDO_APPLY_NOT_YET`."""
+    c = applied_change(rig)
+    p = rig.propose(binding=undo_binding(c))
+    rig.script_saved()
+    out = rig.apply(p)
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    u = out.change_id
+    record = rig.trail.pending[u]
+    assert record.undoes == (c,)
+    assert (record.op, record.summary) == ("changes.propose_undo@1", "Undo 1 change.")
+    assert rig.trail.saves_at == {"pending": 1, "outcome": 2}  # U's record before its save (C's save was the first)
+    assert rig.trail.outcomes[u].status == "applied"
+    assert known(rig.applies, u).status == "applied"
+    rule = undone(rig)
+    assert rule[c] == Undone(True, u, "undone")
+    assert rule[u] == Undone(False, None, "an_undo")
+    assert rig.apply(p) == Applied(u, "applied")  # a repeat (a held plan re-sent) answers U's own status
+
+
+@pytest.mark.parametrize(
+    ("new_errors", "acks", "answer"),
+    [((KEY_A,), frozenset[str](), ErrorCode.ACK_REQUIRED), ((), frozenset({KEY_A}), ErrorCode.ACK_UNEXPECTED)],
+    ids=["a new error not acknowledged", "an acknowledgement where none is listed"],
+)
+def test_an_undo_plan_goes_through_the_confirms_checks_as_any_plan(
+    rig: ApplyRig, new_errors: tuple[str, ...], acks: frozenset[str], answer: ErrorCode
+) -> None:
+    """S0276: with rule 8 gone, the acknowledgements are asked of an undo's plan as of any (ADR-0067); a refusal
+    records nothing, and the plan acknowledged applies."""
+    p = rig.propose(rig.answer_v3(new_errors=new_errors), binding=UNDO_BINDING)
+    assert code(rig.apply(p, acks=acks)) == answer
+    assert (rig.trail.pending, rig.saves(), rig.plans.change_of(W1, p.plan_id)) == ({}, 0, None)
+    rig.script_saved()
+    out = rig.apply(p, acks=frozenset(new_errors))
+    assert isinstance(out, Applied), out
+    assert rig.trail.pending[out.change_id].undoes == ("c-0",)
+
+
+def test_an_undo_refused_before_its_record_leaves_its_change_undoable(rig: ApplyRig) -> None:
+    """Neighbour, after an internal error: a bug of ours in the record's writer before U's save: `not_applied`, no
+    record, nothing saved, and C still reads not undone (Undo offered again)."""
+    c = applied_change(rig)
+    p = rig.propose(binding=undo_binding(c))
+    rig.trail.raise_.add("pending")
+    out = rig.apply(p)
+    assert code(out) == ErrorCode.TRAIL_UNAVAILABLE
+    assert (len(rig.trail.pending), rig.saves()) == (1, 1)  # C's only
+    assert undone(rig)[c] == Undone(False, None, None)
+
+
+def test_an_undo_whose_save_could_not_tell_reads_its_change_cannot_tell_until_settled(
+    rig: ApplyRig, tmp_path: Path
+) -> None:
+    """Policy 3 (a) (a crash, or a journal left open, mid-undo): U's pending record with no outcome reads C "cannot
+    tell" (Undo refused `cannot_tell`, so `CHANGE_NOT_SETTLED`), in this session and after a restart; once the next open
+    settles U from its journal entry (an outcome record, `app.workspaces.settling`), C is undone (`.closed`) or
+    undoable again (`.resolved`). Must not pass: C read undone, or undoable, while U's outcome is not known."""
+    c = applied_change(rig)
+    p = rig.propose(binding=undo_binding(c))
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
+    assert code(rig.apply(p)) == ErrorCode.WRITES_PAUSED
+    [u] = [i for i in rig.trail.pending if i != c]
+    assert rig.trail.pending[u].undoes == (c,)
+    assert u not in rig.trail.outcomes
+    assert undone(rig)[c] == Undone(None, u, "cannot_tell")
+    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    assert undone(rig, restarted)[c] == Undone(None, u, "cannot_tell")
+    rig.trail.outcomes[u] = OutcomeRecord(u, AT, "applied", None)  # settled from `.closed`
+    assert undone(rig, restarted)[c] == Undone(True, u, "undone")
+    rig.trail.outcomes[u] = OutcomeRecord(u, AT, "not_applied", ErrorCode.CHANGE_NOT_SAVED)  # from `.resolved`
+    assert undone(rig, restarted)[c] == Undone(False, None, None)
+
+
+def test_two_undo_plans_of_one_change_the_second_is_refused_by_the_saves_check(rig: ApplyRig) -> None:
+    """Policy 2 (a): two undo plans of C, both kept (the toast's and Activity's); the first applied moves the
+    published generation (its rebuild), so the second is refused in its job before any record (`PREVIEW_STALE`), never
+    a second undo; C stays undone by the first."""
+    c = applied_change(rig)
+    first = rig.propose(binding=undo_binding(c))
+    second = rig.propose(binding=dataclasses.replace(undo_binding(c), reason="pressed again"))
+    rig.script_saved()
+    one = rig.apply(first)
+    assert isinstance(one, Applied), one
+    assert one.status == "applied"
+    rig.generation += 1  # the first undo's rebuild published
+    assert code(rig.apply(second)) == ErrorCode.PREVIEW_STALE
+    assert (len(rig.trail.pending), rig.saves()) == (2, 2)  # C and the first undo only
+    assert undone(rig)[c] == Undone(True, one.change_id, "undone")
+
+
+def test_the_memory_names_a_save_of_the_workspace_queued_or_started_before_its_record() -> None:
+    """T9 (policy 1 (a)): `ChangeMemory.unrecorded` names the oldest change of the workspace that is queued or started
+    (its pending record not yet written, so the trail's scan cannot see it); none once it is `pending` (its record is
+    there) or ended, and never another workspace's. Must not pass: a started change not named; a pending or ended one
+    named."""
+    m = ChangeMemory()
+    assert m.unrecorded(W1) is None
+    m.queued(W1, "a")
+    m.queued("other", "x")
+    assert m.unrecorded(W1) == "a"
+    assert m.start(W1, "a")
+    assert m.unrecorded(W1) == "a"
+    m.queued(W1, "b")
+    assert m.unrecorded(W1) == "a"
+    m.recorded(W1, "a")
+    assert m.unrecorded(W1) == "b"
+    assert m.end_if_queued(W1, "b", ErrorCode.JOB_CANCELLED)
+    assert m.unrecorded(W1) is None
+    assert m.unrecorded("other") == "x"
+    assert m.forget_if_queued("other", "x")
+    assert m.unrecorded("other") is None
+    m.end(W1, "a", "applied", None)
+    assert m.unrecorded(W1) is None
+
+
+def test_a_plain_plans_record_names_no_undo(rig: ApplyRig) -> None:
+    """@regression-guard (it holds on the base). Must not pass: a plain change recorded with `undoes` (it would read
+    as an undo, and its change as undone)."""
+    c = applied_change(rig)
+    assert rig.trail.pending[c].undoes == ()
+    assert undone(rig)[c] == Undone(False, None, None)
 
 
 def test_an_open_without_a_lineage_applies_nothing(rig: ApplyRig) -> None:

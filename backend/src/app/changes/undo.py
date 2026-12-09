@@ -2,11 +2,11 @@
 `design/specs/verticals/S-U2-changes-activity.md` B.2 item 7; ADR-0073, ADR-0074, ADR-0014; INV-13, INV-22).
 
 It plans undoing one change Finzytrack saved and answers an `UndoProposal`; it writes nothing (INV-13): the plan is
-kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it. Until W2d records `undoes` in the
-change's record (BL-0453), that apply is refused `UNDO_APPLY_NOT_YET` before any record or write (S0267 round 1, V1:
-recorded with no `undoes`, the undo would read as a plain change, and could be undone); W2d lifts it, and W2e promotes
-`data.undo` (until then its plans are confirmed only on test copies, ADR-0014). One change at a time, and an undo is
-never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, on the generation the call pinned:
+kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it, which records the change it undoes
+(`undoes`, from the plan's binding; S0276, W2d, BL-0453), so W2a's rule reads that change undone and the undo is never
+undone. W2e promotes `data.undo` (until then its plans are confirmed only on test copies, ADR-0014). One change at a
+time, and an undo is never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, on the
+generation the call pinned:
 
 1. **One read of the trail** (`WorkspaceContainer.undo_scan`; BL-0464's rule: the status and the refusal come from
    the same read): every change with its status by the list's rule, and the recorded files with their splices of the
@@ -20,6 +20,11 @@ never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, 
      `cannot_tell` (an undo of it cut off, or a record by a newer Finzytrack after it: policy 4's own reason is
      BL-0465) → `CHANGE_NOT_SETTLED {change_id}`; `newer` → `CHANGE_RECORDED_BY_NEWER`; `an_undo` →
      `CHANGE_IS_AN_UNDO`; `undone` → `CHANGE_ALREADY_UNDONE {undone_by}`;
+   - **T9** (S0276; owner, 2026-12-09, policy 1 (a): "Refuse any undo for the few seconds another save is
+     starting."): a save of the workspace queued, or started with no pending record, when the scan began
+     (`UndoScan.unrecorded`): `CHANGE_NOT_SETTLED {change_id}` naming that save. The trail's scan cannot see it, and it
+     may be an undo of this change; after W2a's refusals, which the records already prove whatever that save is (a
+     second undo of an undone change is refused by the save's own check, policy 2 (a));
    - a later change naming one of its files whose outcome is not known (policy 1 (a), owner, 2026-12-08: "Refuse,
      try later (Cheapest, Recommended)"): `CHANGE_NOT_SETTLED {change_id}` naming that change
      (`app.changes.undo_request`).
@@ -174,6 +179,8 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
     refused = _refusal(inp.change_id, undone[inp.change_id])
     if refused is not None:
         raise refused
+    if scan.unrecorded is not None:  # T9 (S0276): a save the scan cannot see may be an undo of it
+        raise error(ErrorCode.CHANGE_NOT_SETTLED, ChangeNotSettledDetails(scan.unrecorded))
     target = order[at]
     summary = target.summary
     files = scan.files.get(inp.change_id, ())

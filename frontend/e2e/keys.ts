@@ -125,11 +125,11 @@ export async function movedSince(page: Page): Promise<boolean> {
 }
 
 /** The Activity page's own first reads (S0252): its list and the account field's accounts. Call it before the key that
- * opens the page and await it before leaving: a flow that leaves at once would abort them, which the harness counts as
- * failed requests. It waits for each request to **finish** (its body read), not for its response: a response is its
+ * opens the page and await it before leaving: a flow that leaves at once would abort them. It waits for each request to **finish** (its body read), not for its response: a response is its
  * headers, and leaving while the body still streams aborts the read (S0257: `shell.spec.ts` "⌘1-⌘8", an aborted
  * `accounts.list`, seen in S0258 and S0257). The list is the page's own read, never the shell's Activity alerts read
- * (`kind=agent`, S0257). */
+ * (`kind=agent`, S0257). Since S0279 the harness no longer counts a read ended by leaving its page (the third
+ * sighting of that abort); this wait stays so the flow leaves a loaded page. */
 export function activityRead(page: Page): Promise<unknown> {
   const finished = (wanted: (url: string) => boolean) => page.waitForEvent('requestfinished', (r) => wanted(r.url()))
   return Promise.all([

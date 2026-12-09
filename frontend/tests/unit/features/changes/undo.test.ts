@@ -1,0 +1,332 @@
+// [CAP-DATA-UNDO] [INV-22] [INV-13] Undo's pure parts (S0280, S-U2 U2-10; Part A "Undo": the rule for acting at once,
+// the outcomes said as they are, when Undo is not offered; D4, D8): `decideUndo`, the undone toast, the disabled Undo's
+// reasons (every value of the contract's `Refused`), the propose's refusal toast with the later changes named, the
+// preview's line, the chain's choice of changes and its summary.
+// Must not pass: an undo with a warning acting at once; "Undone" words from anything but a plan's entries or the
+// change's summary; `cannot_tell` told as a cut-off undo alone; `CHANGE_TOUCHED_LATER_UNDONE` saying "Undo it first";
+// the later changes named oldest first; a chain that takes an older change, another agent's, a window change saved by
+// the agent, or one with nothing to undo.
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+
+import { describe, expect, it } from 'vitest'
+
+import { AppError } from '../../../../src/api/errors'
+import type { ActivityRow, ChangeParty, ListedChange, UndoProposal, UndoRefused } from '../../../../src/api/schemas'
+import { decideUndo } from '../../../../src/features/changes/decideSave'
+import { flowWords } from '../../../../src/features/changes/reviewWords'
+import { chainOf } from '../../../../src/features/changes/undoChain'
+import {
+  chainQuestion,
+  chainToast,
+  laterIds,
+  refusalToast,
+  undoingLine,
+  undoneToast,
+  undoReason,
+} from '../../../../src/features/changes/undoWords'
+import { BALANCE_ERROR, breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
+
+const refusal = (code: string, message: string, nextStep: string, details: unknown = null) =>
+  new AppError({
+    code: code as AppError['code'],
+    errorClass: 'conflict',
+    message,
+    dataSafe: true,
+    nextStep,
+    issues: [],
+    retryable: false,
+    retryAfterMs: null,
+    details,
+    correlationId: 'corr',
+    status: 409,
+  })
+
+describe('[CAP-DATA-UNDO] decideUndo: when an undo acts at once (D5, Q2 (a))', () => {
+  it('an undo with no warning acts at once, whatever it lists (rows on screen do not matter)', () => {
+    expect(decideUndo(proposal())).toEqual({ kind: 'direct' })
+    expect(decideUndo(proposal({ entries: null }))).toEqual({ kind: 'direct' })
+    expect(decideUndo(proposal({ entries: [entry({ change: 'removed', key_digest: 'k-not-held' })] }))).toEqual({
+      kind: 'direct',
+    })
+  })
+
+  // must-not-pass: each cause below acting at once
+  it('a broken reconciled balance opens the preview', () => {
+    expect(decideUndo(breaking())).toEqual({ kind: 'review', reasons: [{ kind: 'breaks', count: 1 }] })
+  })
+
+  it('a new ledger error opens the preview; so does `ack_required` alone', () => {
+    expect(decideUndo(proposal({ new_errors: [OTHER_ERROR], ack_required: true }))).toEqual({
+      kind: 'review',
+      reasons: [{ kind: 'errors', count: 1 }],
+    })
+    expect(decideUndo(proposal({ new_errors: [OTHER_ERROR], ack_required: false }))).toEqual({
+      kind: 'review',
+      reasons: [{ kind: 'errors', count: 1 }],
+    })
+    expect(decideUndo(proposal({ ack_required: true }))).toEqual({
+      kind: 'review',
+      reasons: [{ kind: 'errors', count: 1 }],
+    })
+    expect(decideUndo(breaking({ new_errors: [BALANCE_ERROR, OTHER_ERROR] }))).toEqual({
+      kind: 'review',
+      reasons: [
+        { kind: 'breaks', count: 1 },
+        { kind: 'errors', count: 1 },
+      ],
+    })
+  })
+})
+
+describe('[CAP-DATA-UNDO] [INV-22] the words after an undo (S0276’s table)', () => {
+  const S = 'Add 3 transactions dated 2026-11-28 to 2026-11-30.'
+  it('"Undone." with the plan’s counts by kind', () => {
+    const removed = [entry({ change: 'removed' }), entry({ change: 'removed' }), entry({ change: 'removed' })]
+    expect(undoneToast(proposal({ entries: removed }), S)).toEqual({
+      title: 'Undone.',
+      body: '3 transactions removed.',
+    })
+    expect(undoneToast(proposal({ entries: [entry({ change: 'added' })] }), S)).toEqual({
+      title: 'Undone.',
+      body: '1 transaction put back.',
+    })
+    expect(undoneToast(proposal({ entries: [entry({ change: 'removed' }), entry({ change: 'added' })] }), S).body).toBe(
+      '1 transaction removed. 1 transaction put back.',
+    )
+    expect(undoneToast(proposal({ entries: [entry({ change: 'changed' })] }), S).body).toBe(
+      '1 transaction changed back.',
+    )
+  })
+
+  it('a plan that lists no transactions: "Undone." with the undone change’s own summary (S0276 policy 4)', () => {
+    expect(undoneToast(proposal({ entries: null }), S)).toEqual({ title: 'Undone.', body: S })
+    expect(undoneToast(proposal({ entries: [] }), S)).toEqual({ title: 'Undone.', body: S })
+  })
+
+  it('the preview’s words: Undo, Undoing…, Not undone., Nothing was undone., cannot tell whether undone', () => {
+    const w = flowWords('undo')
+    expect(w.title).toBe('Undo preview')
+    expect(w.action(0)).toBe('Undo')
+    expect(w.action(1)).toBe('Undo with 1 warning')
+    expect(w.action(2)).toBe('Undo with 2 warnings')
+    expect(w.busy).toBe('Undoing…')
+    expect(w.notDone).toBe('Not undone.')
+    expect(w.cannotTell).toBe('Finzytrack cannot tell whether this change was undone.')
+    const stale = refusal('PREVIEW_STALE', 'This preview is out of date.', 'Preview the change again.')
+    expect(w.stale(stale)).toBe('The ledger changed since this preview. Nothing was undone.')
+    const unknown = refusal('PLAN_UNKNOWN', 'Finzytrack does not know this preview.', 'Check your ledger first.')
+    // PLAN_UNKNOWN claims no outcome (S0264 RT-5)
+    expect(w.stale(unknown)).toBe('This preview is no longer available.')
+    expect(w.reason({ kind: 'breaks', count: 1 })).toBe('This undo breaks a balance that matched your statement.')
+    expect(w.reason({ kind: 'errors', count: 2 })).toBe('This undo adds 2 new ledger errors.')
+    // the save's words are unchanged
+    expect(flowWords('save').title).toBe('Review before saving')
+    expect(flowWords('save').notDone).toBe('Not saved.')
+  })
+})
+
+describe('[CAP-DATA-UNDO] when Undo is not offered (the server’s `undo_refused`)', () => {
+  const contract = (): string[] => {
+    const path = resolve(import.meta.dirname, '../../../../../contracts/openapi.json')
+    const doc = JSON.parse(readFileSync(path, 'utf8')) as {
+      components: { schemas: { Refused: { enum: string[] } } }
+    }
+    return doc.components.schemas.Refused.enum
+  }
+  const expected: Record<UndoRefused, string> = {
+    not_applied: 'Nothing to undo: this change was not saved.',
+    not_settled: 'Undo is not available: Finzytrack cannot tell whether this change was saved.',
+    newer: 'Open it in the newer Finzytrack to undo it.',
+    an_undo: 'An undo cannot be undone. To get the change back, apply it again.',
+    undone: 'Already undone.',
+    cannot_tell: 'Undo is not available: Finzytrack cannot tell whether this change was already undone.',
+  }
+  it('every value the contract declares has its words (a new value fails here until it has some)', () => {
+    expect(contract().sort()).toEqual(Object.keys(expected).sort())
+    for (const r of contract()) expect(undoReason(r as UndoRefused)).toBe(expected[r as UndoRefused])
+  })
+  it('cannot_tell never says the earlier undo was cut off (it may be a newer record instead; BL-0465)', () => {
+    expect(undoReason('cannot_tell')).not.toMatch(/earlier undo/)
+  })
+})
+
+describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', () => {
+  it('the registry’s reason and next step', () => {
+    const e = refusal('CHANGE_CHANGED_OUTSIDE', 'This file was changed outside Finzytrack since.', 'Undo it by hand.')
+    expect(refusalToast(e)).toEqual({
+      title: 'Not undone.',
+      body: 'This file was changed outside Finzytrack since. Undo it by hand.',
+    })
+    expect(refusalToast(null)).toEqual({ title: 'Not undone.', body: 'Finzytrack did not undo this change.' })
+  })
+
+  it('CHANGE_TOUCHED_LATER: the later changes newest first, at most three named, the rest counted (D4)', () => {
+    const e = refusal('CHANGE_TOUCHED_LATER', 'A later change edited these entries.', 'Undo it first.', {
+      later: ['c-old', 'c-mid', 'c-new'],
+    })
+    expect(laterIds(e)).toEqual(['c-new', 'c-mid', 'c-old'])
+    const one = refusalToast(e, [
+      { id: 'c-new', named: { summary: 'Add 1 transaction', who: 'Claude Desktop (agent)', when: '2026-12-02 14:40' } },
+    ])
+    expect(one.body).toBe(
+      'A later change edited these entries. Undo it first: “Add 1 transaction” (Claude Desktop (agent), 2026-12-02 14:40).',
+    )
+    const five = refusalToast(e, [
+      { id: 'a', named: { summary: 'A', who: 'You', when: 't5' } },
+      { id: 'b', named: null },
+      { id: 'c', named: { summary: 'C', who: 'You', when: 't3' } },
+      { id: 'd', named: null },
+      { id: 'e', named: null },
+    ])
+    expect(five.body).toBe(
+      'A later change edited these entries. Undo them first, newest first: “A” (You, t5); a change Finzytrack could ' +
+        'not read; “C” (You, t3); and 2 more.',
+    )
+  })
+
+  it('CHANGE_TOUCHED_LATER_UNDONE keeps "Undo this change by hand." and never says "Undo it first"', () => {
+    const e = refusal(
+      'CHANGE_TOUCHED_LATER_UNDONE',
+      'A later change edited these entries and was undone since.',
+      'Undo this change by hand.',
+      { later: ['c-new'] },
+    )
+    expect(laterIds(e)).toEqual([])
+    const t = refusalToast(e, [])
+    expect(t.body).toBe('A later change edited these entries and was undone since. Undo this change by hand.')
+    expect(t.body).not.toContain('Undo it first')
+  })
+})
+
+const party = (kind: 'window' | 'agent' | 'assistant', client: string | null): ChangeParty =>
+  ({ kind, client, conversation: null }) as ChangeParty
+
+describe('[CAP-DATA-UNDO] the preview’s line (board 5)', () => {
+  it('names the change it undoes, who and when, in the computer’s time', () => {
+    const u = {
+      change_id: 'c1',
+      at: '2026-12-02T14:32:00Z',
+      proposer: party('agent', 'Claude Desktop'),
+      applier: party('agent', 'Claude Desktop'),
+      summary: 'Add 3 transactions dated 2026-11-28 to 2026-11-30.',
+    } as UndoProposal['undoing']
+    expect(undoingLine(u, 'UTC')).toBe(
+      'Undo “Add 3 transactions dated 2026-11-28 to 2026-11-30.” (Claude Desktop (agent), 2026-12-02 14:32)',
+    )
+    expect(undoingLine({ ...u, applier: party('window', null) }, 'UTC')).toContain(
+      '(Claude Desktop (agent), saved by You, 2026-12-02 14:32)',
+    )
+  })
+})
+
+const row = (id: string, over: Partial<ListedChange> = {}): ActivityRow =>
+  ({
+    id,
+    at: '2026-12-02T14:32:00Z',
+    newer: false,
+    outside: null,
+    change: {
+      change_id: id,
+      status: 'applied',
+      code: null,
+      proposer: party('agent', 'Claude Desktop'),
+      applier: party('agent', 'Claude Desktop'),
+      reason: null,
+      summary: `summary ${id}`,
+      net_effect: [],
+      net_effect_more: 0,
+      breaks_reconciled: 0,
+      entries: 1,
+      reviewed: false,
+      undone: false,
+      undone_by: null,
+      undo_refused: null,
+      ...over,
+    },
+  }) as ActivityRow
+
+describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8)', () => {
+  const rows = [
+    row('c5'),
+    row('c4', { proposer: party('agent', 'Budget Helper'), applier: party('agent', 'Budget Helper') }),
+    row('c3', { proposer: party('window', null), applier: party('agent', 'Claude Desktop') }),
+    row('c2', { undo_refused: 'undone', undone: true, undone_by: 'u1' }),
+    row('u1', { undo_refused: 'an_undo' }),
+    row('c1b', { undo_refused: 'not_applied', status: 'not_applied' }),
+    row('c1a', { undo_refused: 'not_settled', status: 'unknown' }),
+    row('c1'),
+    row('c0'),
+  ]
+  it('newest first, from the top down to the picked change, only this agent’s own, skipping nothing to undo', () => {
+    const clear = rows.filter((r) => r.id !== 'c1a')
+    expect(chainOf(clear, 'c1', 'Claude Desktop')).toEqual({
+      found: true,
+      steps: [
+        { changeId: 'c5', summary: 'summary c5' },
+        { changeId: 'c1', summary: 'summary c1' },
+      ],
+      blocked: null,
+    })
+  })
+  it('F5: a change it cannot undo now ends the list there: the ones above it, and it named (never skipped)', () => {
+    expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
+      found: true,
+      steps: [{ changeId: 'c5', summary: 'summary c5' }],
+      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled' },
+    })
+  })
+  it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
+    const ids = chainOf(rows, 'c1', 'Claude Desktop').steps.map((t) => t.changeId)
+    expect(ids).not.toContain('c0')
+    expect(ids).not.toContain('c4')
+    expect(ids).not.toContain('c3')
+    expect(ids).not.toContain('c2')
+    expect(ids).not.toContain('u1')
+    expect(ids).not.toContain('c1b')
+  })
+  it('a picked change not in the read: nothing', () => {
+    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, steps: [], blocked: null })
+  })
+  it('the question and the summary', () => {
+    expect(chainQuestion(4, 'Claude Desktop (agent)')).toEqual({
+      title: 'Undo 4 changes by Claude Desktop (agent)?',
+      body:
+        'Finzytrack undoes them one at a time, newest first. It stops before any change whose undo would add a ' +
+        'warning or that cannot be undone; you undo that one on its own. An undo cannot be undone.',
+      action: 'Undo 4 changes',
+    })
+    expect(chainQuestion(1, 'X').action).toBe('Undo 1 change')
+    expect(chainToast(4, 4, 'X', { kind: 'done' })).toEqual({ tone: 'success', title: 'Undone 4 changes by X.' })
+    const e = refusal('CHANGE_NOT_SETTLED', 'Finzytrack cannot tell yet.', 'Try again in a moment.')
+    expect(chainToast(1, 4, 'X', { kind: 'refused', summary: 'S', error: e })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 4 changes by X.',
+      body: 'Stopped at “S”: Finzytrack cannot tell yet. Try again in a moment.',
+    })
+    // fix round 3 (B): a change whose undo needs a look is never applied by the chain: it stops before it, named
+    expect(chainToast(1, 4, 'X', { kind: 'look', changeId: 'c5', summary: 'S' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 4 changes by X.',
+      body: 'Stopped before “S”: undoing it would add a warning. Undo it on its own, with its preview.',
+      link: { label: 'Open it', changeId: 'c5' },
+    })
+    // fix round 3 (red team F2): a step whose outcome is not known is never told "not undone", nor counted
+    expect(chainToast(1, 4, 'X', { kind: 'unknown', summary: 'S', undoId: 'u9' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 4 changes by X.',
+      body: 'Cannot tell whether “S” was undone. Open Activity to check it.',
+      link: { label: 'Open in Activity', changeId: 'u9' },
+    })
+    expect(chainToast(0, 4, 'X', { kind: 'stale', summary: 'S' }).body).toBe(
+      'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
+    )
+    expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”. R.')
+    expect(chainToast(1, 3, 'X', { kind: 'left' })).toEqual({
+      tone: 'warning',
+      title: 'Undid 1 of 3 changes by X.',
+      body: 'Stopped: the workspace was closed.',
+    })
+    expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”\. R\.$/)
+  })
+})

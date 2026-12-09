@@ -59,8 +59,9 @@ def pending_record(
     journal_tag: str,
     seq: int,
 ) -> PendingRecord:
-    """The record written before `plan`'s save (format 2): what the propose bound, the plan's files with their splices
-    and hunks, the new errors acknowledged with their texts, the accounts' kinds. `ValueError` when the splices do not
+    """The record written before `plan`'s save (format 2): what the propose bound (an undo's `undoes` included, so the
+    propose's measure and the apply's record agree), the plan's files with their splices and hunks, the new errors
+    acknowledged with their texts, the accounts' kinds. `ValueError` when the splices do not
     make hunks (`diff.hunks`)."""
     b = plan.binding
     texts = {e.key: e for e in plan.new_errors}
@@ -86,7 +87,7 @@ def pending_record(
         journal_tag=journal_tag,
         seq=seq,
         breaks_reconciled=b.breaks_reconciled,
-        undoes=(),  # BL-0453 (W2d): plan.binding.undoes (the binding holds it since S0267; the apply refuses an undo)
+        undoes=b.undoes,  # S0276 (W2d, BL-0453): the change an undo's plan undoes, as the propose bound it
         diff=tuple(RecordedDiff(f.path, tuple(hunks(f.text, f.splices))) for f in plan.files),
         acknowledged_errors=tuple(
             AckedError(k, texts[k].type, texts[k].message, texts[k].account, texts[k].date)

@@ -2,11 +2,16 @@
 // recommended. Make sure the toast duration (D4) is tunable so we can reduce the duration to a lower value if 5s feels
 // too long."). One store, app-wide (as useConfirm's), drawn by the one `ToastHost` through vue-sonner.
 // - What stays: info and success close after TOAST_DURATION_MS (the one place the time is written: change it here);
-//   errors, warnings, sticky toasts and toasts with an action stay until dismissed (D4b). A timer waits while the
+//   errors, warnings, sticky toasts and toasts with an action stay until dismissed (D4b). One exception, by the owner
+//   (2026-12-09, S0280 Q2, asked whether the saved toast with its Undo should stay: "Close after 5 s"): an info or
+//   success toast with an action that says `timed` closes like one without (the window save's "Saved 3 transactions."
+//   with Undo; Undo stays on Activity and ⌥Z). A timer waits while the
 //   pointer is over the toasts, while focus is anywhere in them, and while a modal dialog is open (D6i), and then runs
 //   its whole time again.
 // - A repeat shows again (L8.M-15): the same tone, title, body and key while shown is replaced by a fresh toast with
-//   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one.
+//   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one. A
+//   toast whose action is about one thing names that thing in its `key`, so two of them never merge (the saved
+//   toast's Undo is keyed by its change; S0280 fix round 3, X1); an error's Try again repeats as ×N.
 // - At most MAX_TOASTS at once; the next one closes the oldest (D2a, INV-10).
 // - vue-sonner never times a toast (each lasts forever there; ours closes it). It keeps every id it was ever given in
 //   a module history it never trims, so ids are reused: an id handed over is busy until the host sees vue-sonner's
@@ -68,7 +73,10 @@ export interface ToastOptions {
   action?: ToastAction
   /** Stays until dismissed, whatever its tone. */
   sticky?: boolean
-  /** Tells apart toasts with the same words (an error's code); never shown. */
+  /** An info or success toast with an action that still closes after `TOAST_DURATION_MS` (the exception to D4b; owner,
+   * 2026-12-09: "Close after 5 s", for the saved toast's Undo). An error or a warning stays whatever this says. */
+  timed?: boolean
+  /** Tells apart toasts with the same words (an error's code; the change a saved toast's Undo undoes); never shown. */
   key?: string
   /** The error's code and reference, for its bell entry's details; never shown on the toast. */
   facts?: ToastFacts
@@ -189,8 +197,12 @@ export function showToast(options: ToastOptions): string {
       repeated?.record ?? null,
     ) ?? null
   const onRead = options.onRead
+  // an error or a warning stays whatever `timed` says (the last two terms)
   const sticky =
-    options.sticky === true || options.action !== undefined || options.tone === 'error' || options.tone === 'warning'
+    options.sticky === true ||
+    (options.action !== undefined && options.timed !== true) ||
+    options.tone === 'error' ||
+    options.tone === 'warning'
   const entry: ToastEntry = {
     id: `t${String(serial)}`,
     tone: options.tone,

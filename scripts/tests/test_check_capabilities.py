@@ -43,12 +43,45 @@ class CutAndDeferredRows(unittest.TestCase):
                 self.assertNotEqual(cc.check([r], ADRS, None)[0], [])
 
     def test_a_planned_row_needs_no_adr(self) -> None:
-        self.assertEqual(cc.check([row("planned", [], milestone="M8", release_blocking="yes")], ADRS, None)[0], [])
+        self.assertEqual(cc.check([row("planned", [], milestone="L-Investments", release_blocking="yes")], ADRS, None)[0], [])
 
     def test_the_committed_map_passes(self) -> None:
         caps = tomllib.loads((cc.ROOT / "design/capabilities.toml").read_text())["capability"]
         adr_ids = {p.name[:8] for p in (cc.ROOT / "design/decisions").glob("ADR-*.md")}
         self.assertEqual(cc.check(caps, adr_ids, None)[0], [])
+
+
+class Milestones(unittest.TestCase):
+    """S0275 (IMP-0116): a planned or partial row is due in a phase or lane of the plan (roadmap §1); a built row keeps
+    the milestone it was built in, an M-value as history."""
+
+    def errors(self, status: str, milestone: str | None) -> list[str]:
+        r = row(status, [], release_blocking="yes", **({} if milestone is None else {"milestone": milestone}))
+        return [e for e in cc.check([r], ADRS, None, tags={"CAP-X-Y": ["t"]})[0] if "milestone" in e]
+
+    def test_the_new_values_pass(self) -> None:
+        for status in ("planned", "partial", "built"):
+            for value in ("S", "L-A", "L-B", "L-Accounts", "L-Investments", "L-Assistant", "L-Settings",
+                          "L-Workspaces", "Platform", "post-v0.4"):
+                with self.subTest(status=status, value=value):
+                    self.assertEqual(self.errors(status, value), [])
+
+    def test_an_old_milestone_is_refused_on_a_row_still_to_build(self) -> None:
+        for status in ("planned", "partial"):
+            for value in ("M0", "M1", "M1a", "M2", "M8", "M12"):
+                with self.subTest(status=status, value=value):
+                    self.assertNotEqual(self.errors(status, value), [])
+
+    def test_a_built_row_keeps_its_old_milestone(self) -> None:
+        for value in ("M0", "M1", "M2", "M10", "M12"):
+            with self.subTest(value=value):
+                self.assertEqual(self.errors("built", value), [])
+
+    def test_values_that_must_not_pass(self) -> None:
+        for status in ("planned", "partial", "built"):
+            for value in (None, "", "M13", "M99", "S0275", "L-Nowhere", "l-A", "Platform (agent)", "v0.4", "M2a"):
+                with self.subTest(status=status, value=value):
+                    self.assertNotEqual(self.errors(status, value), [])
 
 
 class Writes(unittest.TestCase):
@@ -90,7 +123,7 @@ class PathsExist(unittest.TestCase):
         self.tmp.cleanup()
 
     def errors(self, **fields: object) -> list[str]:
-        r = {**row("planned", [], milestone="M8", release_blocking="yes"), **fields}
+        r = {**row("planned", [], milestone="L-Investments", release_blocking="yes"), **fields}
         return cc.check([r], ADRS, None, root=self.root, tags={})[0]
 
     def test_existing_files_and_folders_pass(self) -> None:
@@ -117,7 +150,7 @@ class PathsExist(unittest.TestCase):
 
     def test_paths_are_compared_with_gits_tracked_files(self) -> None:  # S0105 round 1, L2
         tracked = {"engine/src/a.py", "engine/tests/test_a.py"}
-        r = {**row("planned", [], milestone="M8", release_blocking="yes")}
+        r = {**row("planned", [], milestone="L-Investments", release_blocking="yes")}
         self.assertEqual(cc.path_errors({**r, "code": ["engine/src/a.py", "engine/src/"]}, self.root, tracked), [])
         (self.root / "engine/src/ignored.py").write_text("")  # on disk, not tracked (an ignored or new file)
         for p in ("Engine/src/a.py", "engine/src/A.py", "engine/src/ignored.py", "Engine/src/", "engine/srcx/"):
@@ -198,7 +231,7 @@ class TaggedTestsAreRealTests(unittest.TestCase):
                 self.assertEqual(self.built(rel, text), [], name)
 
     def test_tags_that_must_not_pass(self) -> None:
-        fixme = 'pytest.mark.fixme(id="BL-0001", due="M2", reason="r")'
+        fixme = 'pytest.mark.fixme(id="BL-0001", due="S", reason="r")'
         cases = {
             "a comment": ("backend/tests/test_a.py", PY_HEAD + "# CAP-X-Y\ndef test_x():\n    pass\n"),
             "an engine comment": ("engine/tests/test_a.py", PY_HEAD + "# CAP-X-Y\ndef test_x():\n    pass\n"),
@@ -245,7 +278,7 @@ class TaggedTestsAreRealTests(unittest.TestCase):
                                    "  it('a', () => {})\n})\n"),
             "a todo test": ("frontend/tests/unit/a.test.ts", "test.todo('[CAP-X-Y] x')\n"),
             "a fixme test (vitest)": ("frontend/tests/unit/a.test.ts",
-                                      "fixme({ id: 'BL-0001', due: 'M2', reason: 'r' }, '[CAP-X-Y] x', () => {})\n"),
+                                      "fixme({ id: 'BL-0001', due: 'S', reason: 'r' }, '[CAP-X-Y] x', () => {})\n"),
             "a helper call with the title": ("frontend/tests/unit/a.test.ts", "label('[CAP-X-Y] x')\ntest('a', () => {})\n"),
             "a TypeScript file that is not a test": ("frontend/src/a.ts", "describe('[CAP-X-Y] x', () => {})\n"),
             # S0105 round 1, F3: the switched-off rules apply to e2e files too

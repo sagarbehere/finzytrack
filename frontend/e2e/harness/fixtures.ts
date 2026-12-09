@@ -26,10 +26,11 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 
 import AxeBuilder from '@axe-core/playwright'
-import { test as base, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { test as base, expect, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test'
 
 import { movedSince, settled, watchMotion } from '../keys'
 import { checkRealClock, parseReady, requestAllowed, type Run } from './policy'
+import { failureProblem } from './requestFailures'
 import { endTest, guardRoute, type Ending } from './routeGuard'
 
 export { expect }
@@ -154,6 +155,16 @@ export async function checkA11y(page: Page): Promise<void> {
 /** How many axe runs `checkA11y` makes on a page that moves during them before it fails. */
 const AXE_RUNS = 5
 
+/** The URL of the page a request belongs to, or undefined when it has none (a service worker) or it is closed. */
+function pageUrl(req: Request): string | undefined {
+  try {
+    const page = req.frame().page()
+    return page.isClosed() ? undefined : page.url()
+  } catch {
+    return undefined
+  }
+}
+
 async function arm(
   context: BrowserContext,
   ours: string[],
@@ -189,8 +200,25 @@ async function arm(
     if (msg.type() === 'error') problems.push(`console error: ${msg.text()}`)
   })
   context.on('weberror', (err) => problems.push(`uncaught page error: ${err.error().message}`))
+  // S0279: a read the app ended because its page was left is not a failure (requestFailures.ts); the page's URL at
+  // each request's start is kept for that, and every record names it
+  const startedOn = new WeakMap<Request, string>()
+  context.on('request', (req) => {
+    const at = pageUrl(req)
+    if (at !== undefined) startedOn.set(req, at)
+  })
   context.on('requestfailed', (req) => {
-    if (requestAllowed(req.url(), ours)) problems.push(`request failed: ${req.url()} ${req.failure()?.errorText ?? ''}`)
+    const problem = failureProblem(
+      {
+        url: req.url(),
+        method: req.method(),
+        errorText: req.failure()?.errorText ?? '',
+        pageAtStart: startedOn.get(req),
+        pageAtFailure: pageUrl(req),
+      },
+      ours,
+    )
+    if (problem !== null) problems.push(problem)
   })
   context.on('response', (res) => {
     if (res.status() >= 400) problems.push(`HTTP ${String(res.status())}: ${res.url()}`)

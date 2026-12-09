@@ -17,11 +17,25 @@
 // S0263: `changes.get` answers a whole record (entries added, changed and removed, the net effect, an accepted warning,
 // the diff, an undo's `undoes`), as format 2 or, with `format1`, as format 1; `newer` adds a record by a newer
 // Finzytrack to the list; `failGets` fails the next record reads.
+// S0280 (U2-10): every change row carries the undone rule's fields as the sidecar answers them (S0261: `undone`,
+// `undone_by`, `undo_refused`; change 1 is an undo of change 6, so 6 reads undone and 1 `an_undo`; a change not saved
+// `not_applied`, one that cannot be told `not_settled`; change 11 reads "cannot tell whether undone"), and it answers
+// `changes.propose_undo` (a plan removing what the change added, putting back what it removed; its registry refusal
+// by `undo_refused`; a test queues other answers with `proposeUndo`, such as a plan with a warning or
+// `CHANGE_TOUCHED_LATER`) and `changes.apply` of such a plan (default `applied`: the change then reads undone and the
+// ledger moves on; a test queues refusals and statuses with `applyUndo`).
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
   readonly path:
-    'changes.list' | 'changes.set_aside_damaged' | 'accounts.list' | 'changes.mark_reviewed' | 'changes.get'
+    | 'changes.list'
+    | 'changes.set_aside_damaged'
+    | 'accounts.list'
+    | 'changes.mark_reviewed'
+    | 'changes.get'
+    | 'changes.propose_undo'
+    | 'changes.apply'
+    | 'workspace.version'
   readonly query: Readonly<Record<string, string>>
   /** A POST's body (`changes.mark_reviewed`). */
   readonly body?: unknown
@@ -34,6 +48,57 @@ const json = (status: number, body: unknown) =>
 
 /** The registry's words (backend `app.platform.errors.registry`), as the sidecar answers them. */
 const ERRORS = {
+  CHANGE_NOT_APPLIED: {
+    message: 'Nothing to undo: this change was not saved.',
+    next_step: 'Choose a change that was saved.',
+    retryable: false,
+  },
+  CHANGE_NOT_SETTLED: {
+    message: 'Finzytrack cannot tell yet whether this change, or a change after it, was saved.',
+    next_step: 'Try again in a moment. If it keeps happening, undo the change by hand.',
+    retryable: true,
+  },
+  CHANGE_IS_AN_UNDO: {
+    message: 'An undo cannot be undone.',
+    next_step: 'To get the change back, apply it again.',
+    retryable: false,
+  },
+  CHANGE_ALREADY_UNDONE: {
+    message: 'Already undone.',
+    next_step: 'Nothing more to do. To see the undo, open it in Activity.',
+    retryable: false,
+  },
+  CHANGE_TOUCHED_LATER: {
+    message: 'A later change edited these entries.',
+    next_step: 'Undo it first.',
+    retryable: false,
+  },
+  CHANGE_CHANGED_OUTSIDE: {
+    message: 'This file was changed outside Finzytrack since.',
+    next_step: 'Undo it by hand.',
+    retryable: false,
+  },
+  PREVIEW_STALE: {
+    message: 'This preview is out of date, so Finzytrack did not save the change.',
+    next_step: 'Preview the change again.',
+    retryable: false,
+  },
+  CHANGE_OUTCOME_UNKNOWN: {
+    message: 'The ledger engine stopped before it finished, so Finzytrack does not know yet whether it was done.',
+    next_step: 'Check your files before you try again: trying again could do it twice.',
+    retryable: false,
+  },
+  INTERNAL: {
+    message: 'Something went wrong inside Finzytrack.',
+    next_step: 'Copy the diagnostics and report a problem.',
+    retryable: false,
+  },
+  TRAIL_UNAVAILABLE: {
+    message: 'Finzytrack could not record this change in its activity list, so it did not save it.',
+    next_step:
+      'Preview the change again. If it keeps happening, check that your disk has free space, or copy the diagnostics and report a problem.',
+    retryable: false,
+  },
   TRAIL_UNREADABLE: {
     message: 'Finzytrack could not read its activity list.',
     next_step: 'Try again in a moment. If it keeps happening, copy the diagnostics and report a problem.',
@@ -56,19 +121,31 @@ const ERRORS = {
   },
 } as const
 
-function failure(code: keyof typeof ERRORS): Response {
+type ActivityErrorCode = keyof typeof ERRORS
+
+function failure(code: ActivityErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
-  return json(code === 'CHANGE_NOT_FOUND' ? 404 : 503, {
+  const conflict = code.startsWith('CHANGE_') && code !== 'CHANGE_NOT_FOUND' && code !== 'CHANGE_OUTCOME_UNKNOWN'
+  const klass =
+    code === 'INTERNAL'
+      ? 'internal'
+      : code === 'CHANGE_NOT_FOUND'
+        ? 'not_found'
+        : conflict || code === 'PREVIEW_STALE'
+          ? 'conflict'
+          : 'unavailable'
+  const status = { internal: 500, not_found: 404, conflict: 409, unavailable: 503 }[klass]
+  return json(status, {
     error: {
       code,
-      class: code === 'CHANGE_NOT_FOUND' ? 'not_found' : 'unavailable',
+      class: klass,
       message: e.message,
-      data_safe: true,
+      data_safe: code !== 'CHANGE_OUTCOME_UNKNOWN',
       next_step: e.next_step,
       issues: [],
       retryable: e.retryable,
       retry_after_ms: null,
-      details: null,
+      details,
       correlation_id: 'invented-correlation-id',
     },
   })
@@ -191,13 +268,37 @@ function recordEntries(i: number, format1: boolean) {
 const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
 const two = (n: number) => String(n).padStart(2, '0')
 
+type Refused = 'not_applied' | 'not_settled' | 'newer' | 'an_undo' | 'undone' | 'cannot_tell'
+
+/** The undone rule's fields of change `i` (S0280): change 1 is an undo of change 6; change 11 cannot be told;
+ * `undone` holds the undos the server applied since (change id → the undo's id). */
+function undoFields(
+  i: number,
+  status: string,
+  undone: ReadonlyMap<string, string>,
+): { undone: boolean | null; undone_by: string | null; undo_refused: Refused | null } {
+  const by = undone.get(`c${String(i)}`) ?? (i === 6 ? 'c1' : null)
+  if (status === 'not_applied') return { undone: false, undone_by: null, undo_refused: 'not_applied' }
+  if (status !== 'applied') return { undone: false, undone_by: null, undo_refused: 'not_settled' }
+  if (i === 1) return { undone: false, undone_by: null, undo_refused: 'an_undo' }
+  if (by !== null) return { undone: true, undone_by: by, undo_refused: 'undone' }
+  if (i === 11) return { undone: null, undone_by: null, undo_refused: 'cannot_tell' }
+  return { undone: false, undone_by: null, undo_refused: null }
+}
+
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
  * `flaggedEvery`-th agent change breaks a reconciled balance (S0257). */
-function changeRow(i: number, agents: readonly string[] = AGENTS, flaggedEvery = 1) {
+function changeRow(
+  i: number,
+  agents: readonly string[] = AGENTS,
+  flaggedEvery = 1,
+  undone: ReadonlyMap<string, string> = new Map(),
+) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
   const proposer = k === 0 ? party('agent', agent) : k === 4 ? party('assistant', null) : party('window', null)
   const applier = k === 0 && i % 10 === 5 ? party('window', null) : proposer
+  const status = k === 2 ? 'unknown' : k === 3 ? 'not_applied' : 'applied'
   const minute = 59 - (i % 60)
   const hour = 23 - (Math.floor(i / 60) % 24)
   const day = 28 - (Math.floor(i / 1440) % 27)
@@ -208,7 +309,7 @@ function changeRow(i: number, agents: readonly string[] = AGENTS, flaggedEvery =
     outside: null,
     change: {
       change_id: `c${String(i)}`,
-      status: k === 2 ? 'unknown' : k === 3 ? 'not_applied' : 'applied',
+      status,
       code: k === 3 ? 'LEDGER_EXTERNALLY_CHANGED' : null,
       proposer,
       applier,
@@ -219,6 +320,7 @@ function changeRow(i: number, agents: readonly string[] = AGENTS, flaggedEvery =
       breaks_reconciled: k === 0 && Math.floor(i / 5) % flaggedEvery === 0 ? 1 : 0,
       entries: 1,
       reviewed: k === 0 ? false : k === 4 ? null : true,
+      ...undoFields(i, status, undone),
     },
   }
 }
@@ -260,6 +362,28 @@ export interface ActivityServerOptions {
   newer?: boolean
 }
 
+/** S0280: an answer of `changes.propose_undo` a test queues: a plan (`warn`: it breaks the card's reconciled balance)
+ * or a refusal with its details. */
+export type UndoProposeAnswer =
+  | { plan: 'plain' | 'warn' | 'unlisted' }
+  | { error: ActivityErrorCode; details?: unknown }
+  /** S0280 fix round 1: the connection is lost before an answer (nothing proposed). */
+  | { network: true }
+/** S0280: an answer of `changes.apply` of an undo's plan a test queues. */
+export type UndoApplyAnswer =
+  | { status: 'applied' | 'not_applied' | 'unknown' }
+  | { error: ActivityErrorCode }
+  /** S0280 fix round 1: the connection is lost (`saved`: after the undo was saved). */
+  | { network: true; saved?: boolean }
+
+/** The undo's net effect: the change's lines, signs turned (fixed strings, EP-23: nothing computed). */
+const UNDO_LINES = [
+  { account: 'Liabilities:Card', commodity: 'EUR', delta: '100.35' },
+  { account: 'Expenses:Food:Groceries', commodity: 'EUR', delta: '-96.15' },
+  { account: 'Expenses:Food:Coffee', commodity: 'EUR', delta: '-4.20' },
+]
+const TURNED: Readonly<Record<string, string>> = { added: 'removed', removed: 'added', changed: 'changed' }
+
 export function createActivityServer(options: ActivityServerOptions) {
   const workspace = options.workspace ?? HARNESS_WORKSPACE
   let generation = 1
@@ -273,8 +397,28 @@ export function createActivityServer(options: ActivityServerOptions) {
   const marked = new Set<string>()
   const refused = new Set<string>()
   let markRefusedAll = false
+  /** S0280: the undos applied (change id → undo id), the plans proposed and the answers a test queued. */
+  const undone = new Map<string, string>()
+  const undoPlans = new Map<string, { target: string; hash: string; status: string | null; undoId: string }>()
+  const undoProposes: UndoProposeAnswer[] = []
+  const undoApplies: UndoApplyAnswer[] = []
+  let undoSerial = 0
+  /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
+  const unsettled = new Set<string>()
   const rowOf = (i: number) => {
-    const r = changeRow(i, options.agents, options.flaggedEvery)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone)
+    const r = unsettled.has(made.change.change_id)
+      ? {
+          ...made,
+          change: {
+            ...made.change,
+            status: 'unknown',
+            undone: false,
+            undone_by: null,
+            undo_refused: 'not_settled' as const,
+          },
+        }
+      : made
     return marked.has(r.change.change_id) ? { ...r, change: { ...r.change, reviewed: true } } : r
   }
   const meta = () => ({
@@ -390,6 +534,107 @@ export function createActivityServer(options: ActivityServerOptions) {
     return json(200, { data: { marked: done, not_marked: not, left_flagged: left }, meta: meta() })
   }
 
+  /** `changes.propose_undo` (S0280): the queued answer, else the registry's refusal by `undo_refused`, else a plan. */
+  function proposeUndoAnswer(id: string): Response {
+    const queued = undoProposes.shift()
+    if (queued !== undefined && 'network' in queued) throw new TypeError('Failed to fetch')
+    if (queued !== undefined && 'error' in queued) return failure(queued.error, queued.details ?? null)
+    const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
+    if (i === undefined) return failure('CHANGE_NOT_FOUND')
+    const row = rowOf(i)
+    const c = row.change
+    if (queued === undefined && c.undo_refused !== null) {
+      const code: ActivityErrorCode =
+        c.undo_refused === 'not_applied'
+          ? 'CHANGE_NOT_APPLIED'
+          : c.undo_refused === 'an_undo'
+            ? 'CHANGE_IS_AN_UNDO'
+            : c.undo_refused === 'undone'
+              ? 'CHANGE_ALREADY_UNDONE'
+              : 'CHANGE_NOT_SETTLED'
+      return failure(code, code === 'CHANGE_ALREADY_UNDONE' ? { undone_by: c.undone_by } : null)
+    }
+    undoSerial += 1
+    const planId = `undo-plan-${String(undoSerial)}`
+    const hash = `undo-hash-${String(undoSerial)}`
+    undoPlans.set(planId, { target: id, hash, status: null, undoId: `u${String(undoSerial)}` })
+    const kind = queued?.plan ?? 'plain'
+    const warn = kind === 'warn'
+    const breaks = warn
+      ? [
+          {
+            key: 'err-undo-balance',
+            account: 'Liabilities:Card',
+            date: '2026-12-01',
+            commodity: 'EUR',
+            expected: '-1240.00',
+            actual: '-1139.65',
+            off_by: '100.35',
+          },
+        ]
+      : []
+    const entries =
+      kind === 'unlisted'
+        ? null
+        : recordEntries(i, false).map((e) => ({ ...e, change: TURNED[e.change] ?? e.change, old: null }))
+    return json(200, {
+      data: {
+        plan_id: planId,
+        preview_hash: hash,
+        summary: `Undo of “${c.summary}”`,
+        net_effect: UNDO_LINES,
+        entries,
+        diff: [{ path: 'main.beancount', hunks: [DIFF_HUNK.replaceAll('\n+', '\n-')] }],
+        new_errors: warn
+          ? [
+              {
+                key: 'err-undo-balance',
+                type: 'BalanceError',
+                message: 'Balance failed for Liabilities:Card',
+                account: 'Liabilities:Card',
+                date: '2026-12-01',
+              },
+            ]
+          : [],
+        ack_required: warn,
+        breaks_reconciled: breaks,
+        warnings: [],
+        expires_at: '2026-12-02T15:00:00Z',
+        undoing: { change_id: id, at: row.at, proposer: c.proposer, applier: c.applier, summary: c.summary },
+      },
+      meta: meta(),
+    })
+  }
+
+  /** `changes.apply` of an undo's plan (S0280): a repeat of a plan answers its status; a queued answer, else
+   * `applied`, which makes the change read undone and moves the ledger on. */
+  function applyUndoAnswer(body: Readonly<Record<string, unknown>>): Response {
+    const plan = undoPlans.get(String(body['plan_id']))
+    if (plan === undefined) return failure('PREVIEW_STALE')
+    if (plan.hash !== body['preview_hash']) return failure('PREVIEW_STALE')
+    if (plan.status !== null)
+      return json(200, { data: { change_id: plan.undoId, status: plan.status, link: null }, meta: meta() })
+    const next = undoApplies.shift() ?? { status: 'applied' as const }
+    if ('network' in next) {
+      if (next.saved === true) {
+        plan.status = 'applied'
+        undone.set(plan.target, plan.undoId)
+        generation += 1
+      }
+      throw new TypeError('Failed to fetch')
+    }
+    if ('error' in next) {
+      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') plan.status = 'unknown'
+      return failure(next.error)
+    }
+    plan.status = next.status
+    if (next.status === 'applied') {
+      undone.set(plan.target, plan.undoId)
+      generation += 1
+    }
+    return json(200, { data: { change_id: plan.undoId, status: next.status, link: null }, meta: meta() })
+  }
+
   /** `changes.get` (S0257, S0263): the record of change `id` as format 2 holds it (`format1`: as format 1, with no
    * diff, no error texts, no kinds and no old values), with its broken balance when it is flagged; `c-newer` is a
    * record by a newer Finzytrack, `c-unreadable` one that cannot be read. */
@@ -438,6 +683,9 @@ export function createActivityServer(options: ActivityServerOptions) {
         code: c.code,
         newer: false,
         reviewed: c.reviewed, // S0263 fix round 1: the change's own mark, as the list tells it
+        undone: c.undone,
+        undone_by: c.undone_by,
+        undo_refused: c.undo_refused,
         change: {
           at: rowOf(i).at,
           proposer: c.proposer,
@@ -488,9 +736,21 @@ export function createActivityServer(options: ActivityServerOptions) {
         ? 'accounts.list'
         : url.pathname.endsWith('/changes.mark_reviewed')
           ? 'changes.mark_reviewed'
-          : url.pathname.endsWith('/changes.get')
-            ? 'changes.get'
-            : 'changes.list'
+          : url.pathname.endsWith('/workspace.version')
+            ? 'workspace.version'
+            : url.pathname.endsWith('/changes.propose_undo')
+              ? 'changes.propose_undo'
+              : url.pathname.endsWith('/changes.apply')
+                ? 'changes.apply'
+                : url.pathname.endsWith('/changes.get')
+                  ? 'changes.get'
+                  : 'changes.list'
+    if (path === 'changes.propose_undo' || path === 'changes.apply') {
+      const body = (await input.json()) as Readonly<Record<string, unknown>>
+      reads.push({ path, query, body })
+      await wait(options.delay ?? 0, input.signal)
+      return path === 'changes.apply' ? applyUndoAnswer(body) : proposeUndoAnswer(String(body['change_id']))
+    }
     if (path === 'changes.mark_reviewed') {
       const body = (await input.json()) as Readonly<Record<string, unknown>>
       reads.push({ path, query, body })
@@ -502,6 +762,9 @@ export function createActivityServer(options: ActivityServerOptions) {
     reads.push({ path, query })
     await wait(options.delay ?? 0, input.signal)
     if (path === 'changes.get') return getAnswer(query['change_id'] ?? '')
+    // S0280: the ledger's version now (the window asks after a write)
+    if (path === 'workspace.version')
+      return json(200, { data: { ledger_version: meta().ledger_version }, meta: meta() })
     if (path === 'accounts.list')
       return json(200, {
         data: { items: [], next_cursor: null, prev_cursor: null, total: 0 },
@@ -557,6 +820,20 @@ export function createActivityServer(options: ActivityServerOptions) {
       if (ids === 'all') markRefusedAll = true
       else for (const id of ids) refused.add(id)
     },
+    /** S0280: the next `changes.propose_undo` answers. */
+    proposeUndo(...answers: UndoProposeAnswer[]): void {
+      undoProposes.push(...answers)
+    },
+    /** S0280: the next `changes.apply` answers for an undo's plan. */
+    applyUndo(...answers: UndoApplyAnswer[]): void {
+      undoApplies.push(...answers)
+    },
+    /** S0280 fix round 1: change `id`'s own outcome reads unknown from now on (Undo `not_settled`). */
+    unsettle(id: string): void {
+      unsettled.add(id)
+    },
+    /** S0280: the changes undone so far (change id → undo id). */
+    undone: (): ReadonlyMap<string, string> => new Map(undone),
     /** The changes marked reviewed so far (S0257). */
     marked: (): readonly string[] => [...marked],
   }

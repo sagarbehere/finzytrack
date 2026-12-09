@@ -32,7 +32,8 @@ export function flaggedAgentChanges(rows: readonly ActivityRow[]): FlaggedChange
   const out: FlaggedChange[] = []
   for (const r of rows) {
     const c = r.change
-    if (c === null || !byAgent(c) || c.status !== 'applied' || c.reviewed === true) continue
+    // S0280: an undone change no longer breaks the balance, so the band leaves on undo (Part A, the band and the bell)
+    if (c === null || !byAgent(c) || c.status !== 'applied' || c.reviewed === true || c.undone === true) continue
     if (c.breaks_reconciled === null || c.breaks_reconciled < 1) continue
     out.push({ ...c, at: r.at })
   }

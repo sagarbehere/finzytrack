@@ -96,7 +96,7 @@ const altKey = async (w: VueWrapper, code: 'KeyR' | 'KeyN') => {
 }
 
 describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
-  it('the header, the broken balance in plain words, the warning, the pills and the tabs; no Undo', async () => {
+  it('the header, the broken balance in plain words, the warning, the pills and the tabs; Undo (S0280)', async () => {
     const { w } = await open(`/w/${WS}/activity/c0`)
     const t = text(w)
     expect(w.find('h1').text()).toBe('Add 3 transactions dated 2026-11-28 to 2026-11-30.')
@@ -133,8 +133,8 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Transactions (3)', 'File diff (1 file)'])
     expect(t).toContain('Market Hall')
     expect(t).toContain('Files: main.beancount')
-    // must-not-pass: an Undo offered before U2-10
-    expect(t).not.toMatch(/undo/i)
+    // S0280 (U2-10) offers Undo here (⌥Z); with no UndoHost mounted the page still draws it (the press says so)
+    expect(t).toContain('Undo ⌥Z')
   })
 
   it('"1 more" shows every pill in place, "Show fewer" closes them', async () => {

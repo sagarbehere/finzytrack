@@ -33,7 +33,7 @@ from tests.integrity.planned import planned
 PARSE = "app.domain.parse"
 
 
-@pytest.mark.fixme(id="L3-11", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L3-11", due="L-A", reason="capability not built")
 @pytest.mark.parametrize(
     ("text", "style", "expected"),
     [
@@ -59,7 +59,7 @@ def test_amounts_keep_every_sign_form_and_their_written_scale(text: str, style: 
     assert got.as_tuple().exponent == expected.as_tuple().exponent  # 10.50 stays 10.50 (INV-06)
 
 
-@pytest.mark.fixme(id="L3-11", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L3-11", due="L-A", reason="capability not built")
 def test_impossible_dates_are_refused_and_month_names_parse() -> None:
     parse_date = planned(PARSE, "parse_date")
     parse_error = planned(PARSE, "ParseError")
@@ -81,7 +81,7 @@ def _nl_draft(from_model: Any, payload: dict[str, Any], profile: Any) -> Any:
     return from_model(payload, profile)
 
 
-@pytest.mark.fixme(id="L6-12", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L6-12", due="L-A", reason="capability not built")
 def test_nl_transaction_checks_are_per_currency_and_default_to_the_profile_currency() -> None:
     check = planned("app.importing.core.nl", "check")
     from_model = planned("app.importing.core.nl", "from_model")

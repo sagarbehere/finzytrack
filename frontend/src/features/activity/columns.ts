@@ -4,7 +4,7 @@
 // text (Vue's text nodes; never as markup, INV-09). Amounts are drawn by MoneyText as the server sent them (EP-23).
 // An outside row (board 7) is drawn in the same columns: its words in Status ("Outside change, no Undo") and What (the
 // sentence, and its details once opened), not across the table on `muted` as board 7 draws it (S0252, Decisions).
-import { CircleHelp, CircleX, FileWarning, LoaderCircle, TriangleAlert } from '@lucide/vue'
+import { CircleHelp, CircleX, FileWarning, LoaderCircle, TriangleAlert, Undo2 } from '@lucide/vue'
 import { h, type FunctionalComponent, type VNode } from 'vue'
 
 import type { ListedChange } from '../../api/schemas'
@@ -48,6 +48,8 @@ const ICONS: Readonly<Record<Marker['id'], typeof TriangleAlert>> = {
   unknown: CircleHelp,
   'not-saved': CircleX,
   saving: LoaderCircle,
+  undone: Undo2,
+  'undone-unknown': CircleHelp,
 }
 function marker(m: Marker): VNode {
   return h(

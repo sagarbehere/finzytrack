@@ -1117,8 +1117,9 @@ def test_an_ai_undo_preview_the_engine_refuses_as_a_bad_request_frees_the_slot(r
     assert isinstance(p.preview(W1, ledger, 7, "data.undo", {"change": {}, "later": []}, ai=True), Previewed)
 
 
-def test_the_s0117_confirm_refuses_an_undo_plan_too(rig: Rig) -> None:
-    """S0267 round 1, V1: the refusal sits in the confirm's checks, so no path saves an undo's plan before W2d."""
+def test_the_confirms_checks_take_an_undo_plan_as_any_plan(rig: Rig) -> None:
+    """S0276 (BL-0453): rule 8 (`UNDO_APPLY_NOT_YET`) is gone; an undo's plan passes the confirm's checks as any plan
+    and its save runs (`changes.apply` records its `undoes`, `test_applies.py`)."""
     rig.engine.scripted["preview"].append(rig.answer())
     binding = Binding(op="changes.propose_undo@1", summary="Undo 1 change.", undoes=("c-0",))
     ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, binding)
@@ -1126,8 +1127,9 @@ def test_the_s0117_confirm_refuses_an_undo_plan_too(rig: Rig) -> None:
     done = ticket.wait(DEADLINE)
     assert isinstance(done, Done)
     assert isinstance(done.value, Previewed)
-    assert code_of(rig.confirm(done.value)) == ErrorCode.UNDO_APPLY_NOT_YET
-    assert rig.saves() == 0
+    rig.script_saved()
+    assert isinstance(rig.confirm(done.value), Saved)
+    assert rig.saves() == 1
 
 
 # -- S0239: the reconciled-balance guard runs before the plan is kept --------------------------------------------------

@@ -23,37 +23,47 @@
 // After an answer, focus moves to the state's next step (Preview again, Open in Activity), since the button that had it
 // is disabled; after Preview again, and after a refusal that may pass, to the table, so a reflex Enter never saves (fix
 // round 1, verifier V6). Every ledger text is drawn as text (INV-09).
-import { computed, nextTick, onBeforeUnmount, onMounted, useId, useTemplateRef, watch } from 'vue'
+// S0280 (U2-10): an undo's flow draws the Undo preview in Undo's words (`flowWords`: "Undo preview", "Undo ⌘↵",
+// "Undo with 1 warning ⌘↵", "Undoing…", "Not undone.", "Nothing was undone.", "Finzytrack cannot tell whether this
+// change was undone."), with the line "Undo “<summary>” (<who>, <when>)" under the title (board 5).
+import { computed, nextTick, onBeforeUnmount, useId, useTemplateRef, watch } from 'vue'
 
 import ChangeView from '../../components/app/change/ChangeView.vue'
 import DialogShell from '../../components/app/DialogShell.vue'
 import { Button } from '../../components/ui/button'
+import type { UndoProposal } from '../../api/schemas'
+import { systemTimeZone } from '../../platform/timeZone'
 import {
-  CANNOT_TELL,
   CHECK_ACTIVITY,
   FILES_SAFE,
+  flowWords,
   KEEPS_CHECKING,
   LAST_CANNOT_TELL,
-  notSavedReason,
   STILL_CHECKING,
   STILL_RUNNING,
-  reasonLine,
   saveKey,
-  saveLabel,
   shownOfProposal,
-  staleLine,
   warningCount,
 } from './reviewWords'
+import { undoingLine } from './undoWords'
 import type { Heard } from './proposalMachine'
 import { activityLink, type ProposalFlow } from './useProposal'
 
-const props = defineProps<{ flow: ProposalFlow }>()
+const props = defineProps<{
+  flow: ProposalFlow
+  /** An undo's flow: the change its plan undoes (the line under the title). */
+  undoing?: UndoProposal['undoing'] | null
+}>()
+
+const words = computed(() => flowWords(props.flow.kind))
+const zone = systemTimeZone()
+const undoLine = computed(() => (props.undoing == null ? null : undoingLine(props.undoing, zone)))
 
 const state = computed(() => props.flow.state.value)
 const open = computed(() => props.flow.open.value)
 const shown = computed(() => (state.value.tag === 'idle' ? null : state.value.shown))
 const change = computed(() => (shown.value === null ? null : shownOfProposal(shown.value.proposal)))
-const reasons = computed(() => (shown.value?.reasons ?? []).map(reasonLine))
+const reasons = computed(() => (shown.value?.reasons ?? []).map((r) => words.value.reason(r)))
 /** A save in flight: Esc, Cancel and an outside click do nothing (Preview again may be cancelled). A check of a held
  * plan may be closed: the hold stays, and the next Save asks again (fix round 2, owner 2026-12-08). */
 const busy = computed(() => state.value.tag === 'applying')
@@ -84,20 +94,20 @@ const outcome = computed((): { title: string; lines: string[] } | null => {
       if (s.unsure !== null) return { title: LAST_CANNOT_TELL, lines: [CHECK_ACTIVITY] }
       return s.tag === 'proposing' && s.shown !== null ? { title: 'Previewing again…', lines: [] } : null
     case 'stale':
-      return { title: staleLine(s.error), lines: [s.error.nextStep] }
+      return { title: words.value.stale(s.error), lines: [s.error.nextStep] }
     case 'notSaved':
       return {
-        title: 'Not saved.',
+        title: words.value.notDone,
         lines: [
-          notSavedReason(s.error),
+          words.value.notDoneReason(s.error),
           ...(s.error?.dataSafe === true ? [FILES_SAFE] : []),
           ...(s.error === null ? [] : [s.error.nextStep]),
         ],
       }
     case 'unknown':
       return {
-        title: CANNOT_TELL,
-        lines: ['Open Activity to check whether it was saved. Your next save checks it first.'],
+        title: words.value.cannotTell,
+        lines: [words.value.cannotTellLine],
       }
     default:
       return null
@@ -157,24 +167,25 @@ function onKey(e: KeyboardEvent): void {
     if (!e.repeat) props.flow.confirm()
   }
 }
-onMounted(() => {
-  window.addEventListener('keydown', onKey, true)
-})
+// Listening only while open (S0280): the shell mounts the Undo preview for good (`UndoHost`), and the shell keeps one
+// window key listener while no dialog is open (L8-29).
+watch(
+  open,
+  (now) => {
+    if (now) window.addEventListener('keydown', onKey, true)
+    else window.removeEventListener('keydown', onKey, true)
+  },
+  { immediate: true },
+)
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey, true)
 })
 </script>
 
 <template>
-  <DialogShell
-    :open="open"
-    title="Review before saving"
-    wide
-    :busy="busy"
-    :initial-focus="startFocus"
-    @update:open="onOpen"
-  >
+  <DialogShell :open="open" :title="words.title" wide :busy="busy" :initial-focus="startFocus" @update:open="onOpen">
     <template v-if="shown !== null && change !== null">
+      <p v-if="undoLine !== null" class="text-muted-foreground text-sm [overflow-wrap:anywhere]">{{ undoLine }}</p>
       <ul v-if="reasons.length > 0" class="flex flex-col gap-0.5 text-sm font-semibold">
         <li v-for="line in reasons" :key="line">{{ line }}</li>
       </ul>
@@ -216,9 +227,9 @@ onBeforeUnmount(() => {
             Preview again
           </Button>
           <Button v-if="offersSave" :disabled="!canSave" @click="props.flow.confirm()">
-            <template v-if="state.tag === 'applying'">Saving…</template>
+            <template v-if="state.tag === 'applying'">{{ words.busy }}</template>
             <template v-else>
-              {{ saveLabel(warnings) }} <span class="text-xs opacity-80">{{ key }}</span>
+              {{ words.action(warnings) }} <span class="text-xs opacity-80">{{ key }}</span>
             </template>
           </Button>
         </div>
