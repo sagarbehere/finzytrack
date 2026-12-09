@@ -310,6 +310,51 @@ class BacklogAtMilestoneExit(unittest.TestCase):
                 self.assertEqual(ci.main(), 1)
 
 
+class MovesWithSitsOnItsConsumer(unittest.TestCase):
+    """S0275 verifier V1-1: an open row whose text says `moves with <ID> (IMP-0070)` is due where its open consumer
+    is; 20 rows re-tagged by area contradicted their own citation. A closed consumer is history and not compared."""
+
+    HEAD = "| ID | Item | Area | Milestone | Status | Ref |\n|---|---|---|---|---|---|\n"
+
+    def table(self, *rows: tuple[str, str, str, str]) -> str:
+        return self.HEAD + "".join(f"| {bid} | x | WS-QA | {cell} | {status} | {ref} |\n" for bid, cell, status, ref in rows)
+
+    def moves_errors(self, *rows: tuple[str, str, str, str]) -> list[str]:
+        return [e for e in ci.check_backlog(self.table(*rows), None) if "moves with" in e]
+
+    def test_a_row_on_another_milestone_than_its_consumer_is_refused(self) -> None:
+        for cell, consumer_cell, status in (("Platform", "L-Accounts", "open"), ("L-A", "L-Accounts", "in-progress"),
+                                            ("S", "L-A", "open"), ("L-A (agent)", "Platform", "open"),
+                                            ("L-Workspaces", "post-v0.4", "open")):
+            with self.subTest(cell=cell, consumer=consumer_cell):
+                found = self.moves_errors(("BL-0355", cell, status, "`S0201`; moves with I1 (IMP-0070)"),
+                                          ("I1", consumer_cell, "open", "r"))
+                self.assertEqual(len(found), 1)
+                self.assertIn("BL-0355", found[0])
+                self.assertIn("I1", found[0])
+
+    def test_a_consumer_that_is_not_a_row_is_refused(self) -> None:
+        self.assertTrue(self.moves_errors(("BL-0355", "L-A", "open", "moves with I99 (IMP-0070)")))
+
+    def test_each_citation_is_checked(self) -> None:
+        self.assertTrue(self.moves_errors(
+            ("BL-0122", "L-A", "open", "moves with L3-02 (IMP-0070); moves with L3-08 (IMP-0070)"),
+            ("L3-02", "L-A", "open", "r"), ("L3-08", "L-Accounts", "in-progress", "r")))
+
+    def test_a_row_on_its_consumers_milestone_passes(self) -> None:  # @regression-guard (S0275 V1-1)
+        self.assertEqual(self.moves_errors(("BL-0355", "L-Accounts", "open", "moves with I1 (IMP-0070)"),
+                                           ("I1", "L-Accounts (agent)", "in-progress", "r")), [])
+
+    def test_history_is_not_compared(self) -> None:  # @regression-guard (S0275 V1-1)
+        # a closed row's cell, a closed consumer, and loose words that are not the rule's citation
+        self.assertEqual(self.moves_errors(("BL-0355", "M4", "done", "moves with I1 (IMP-0070)"),
+                                           ("I1", "L-Accounts", "open", "r")), [])
+        self.assertEqual(self.moves_errors(("BL-0355", "L-A", "open", "moves with I1 (IMP-0070)"),
+                                           ("I1", "M4", "done", "r")), [])
+        self.assertEqual(self.moves_errors(("BL-0355", "L-A", "open", "moves with I1; Moves with I1 (IMP-0070)"),
+                                           ("I1", "L-Accounts", "open", "r")), [])
+
+
 FIXME_BACKLOG = """
 | ID | Title | Sev | Area | Milestone | Status | Doubles | Ref |
 |---|---|---|---|---|---|---|---|

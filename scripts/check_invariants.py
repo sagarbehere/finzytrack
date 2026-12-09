@@ -28,7 +28,8 @@ Rules:
     (`L-A`, `L-B`, `L-Accounts`, `L-Investments`, `L-Assistant`, `L-Settings`, `L-Workspaces`), `Platform` and
     `post-v0.4`; a cell may add a note after the value (`Platform (agent)`). RANK orders them: S first, the lanes
     and Platform side by side, post-v0.4 last. The old M0-M12 values are history: refused wherever an item is due
-    (an open row, a fixme, a pending invariant), unread on a closed row;
+    (an open row, a fixme, a pending invariant), unread on a closed row; an open row citing `moves with <ID>
+    (IMP-0070)` must sit on that row's milestone while it is open (S0275 verifier V1-1, `moves_with_problems`);
   - `pending`: the backlog item exists in design/backlog.md and is not marked done; with FT_MILESTONE_EXIT set (a
     milestone-exit run; one of EXITS: a milestone other than post-v0.4, or `v0.4` for the release), a pending
     invariant due by that exit fails (`due_by`: the exit itself or a lower rank; `v0.4`: anything before post-v0.4);
@@ -73,6 +74,10 @@ PENDING = re.compile(r"^pending \((BL-\d{4}), by ([^\s()]+)\)$")
 PATH_TOKEN = re.compile(r"`([^`\s]+)`")
 STATUSES = {"open", "in-progress", "done", "removed", "post-v0.4", "parked"}
 DUE = re.compile(r"^(" + "|".join(re.escape(m) for m in MILESTONES) + r")(?=$| \()")
+# A row's move with its first consumer (PROCESS.md §5, IMP-0070): read here (the row must sit on its open consumer's
+# milestone, S0275 verifier V1-1) and by the deferral check (the move itself).
+MOVES_WITH_RULE = "IMP-0070"
+MOVES_WITH = re.compile(r"(?<![\w-])moves with ([A-Z][\w.-]*) \(" + MOVES_WITH_RULE + r"\)")
 # The git hooks that run checks (S0031, M4): a check run only by the manual CI does not count as enforcing.
 RUNNERS = [".githooks/pre-commit", ".githooks/pre-push"]
 # Test folders, and the text in .githooks/pre-push that runs each (S0031): a test counts as enforcement only
@@ -222,6 +227,7 @@ def check_backlog(backlog: str, milestone_exit: str | None) -> list[str]:
     errors: list[str] = []
     rows = table_rows(backlog, errors)
     errors += [f"backlog {bid!r}: the ID is on more than one row; an item has exactly one" for bid in duplicate_ids(rows)]
+    by_id = {r.get("ID", ""): r for r in rows}
     for row in rows:
         bid, status, cell = row.get("ID", ""), row.get("Status", ""), row.get("Milestone", "")
         if status not in STATUSES:
@@ -232,9 +238,27 @@ def check_backlog(backlog: str, milestone_exit: str | None) -> list[str]:
         due = due_milestone(cell)
         if due not in MILESTONES:
             errors.append(f"backlog {bid}: {status} item needs a milestone (one of {', '.join(MILESTONES)}), not {cell!r}")
-        elif due_by(due, milestone_exit):
+            continue
+        if due_by(due, milestone_exit):
             errors.append(f"backlog {bid}: still {status} at the exit of {milestone_exit} (due by {due})")
+        errors += moves_with_problems(bid, due, " | ".join(row.values()), by_id)
     return errors
+
+
+def moves_with_problems(bid: str, due: str, text: str, by_id: dict[str, dict[str, str]]) -> list[str]:
+    """S0275 verifier V1-1: an open row that says it `moves with <ID> (IMP-0070)` is due where that consumer is, while
+    the consumer is open; a closed consumer is history (the row's milestone is then its own). An ID that names no row
+    is refused: the citation would anchor nothing."""
+    out: list[str] = []
+    for m in MOVES_WITH.finditer(text):
+        consumer = by_id.get(m.group(1))
+        if consumer is None:
+            out.append(f"backlog {bid}: moves with {m.group(1)}, which is not a row of the backlog")
+        elif consumer.get("Status") in ("open", "in-progress") \
+                and due_milestone(consumer.get("Milestone", "")) != due:
+            out.append(f"backlog {bid}: moves with {m.group(1)} ({MOVES_WITH_RULE}), so it is due where "
+                       f"{m.group(1)} is ({consumer.get('Milestone')!r}), not in {due!r}")
+    return out
 
 
 # Fixme markers (S0029; review:27 §1(d)). A test written before its capability exists carries

@@ -101,6 +101,29 @@ class Refused(unittest.TestCase):
         self.assertIn("BL-0002", found[1])
 
 
+class LaneMovesRefused(unittest.TestCase):
+    """S0275 verifier V1-2 (owner, 2026-12-09: "Count it as later (Cleanest, Recommended)"): the lanes run side by
+    side, but a row moved off its lane leaves that lane's exit run, so the move needs a citation like any deferral."""
+
+    def test_a_move_to_another_lane_or_to_platform_without_a_citation(self) -> None:
+        for was, now in (("L-A", "L-B"), ("L-A", "Platform"), ("L-A", "L-Settings"), ("L-Accounts", "L-Workspaces"),
+                         ("L-Investments", "L-Settings"), ("L-Assistant", "L-Workspaces (agent)"),
+                         ("L-B (agent)", "Platform (agent)"), ("L-Workspaces", "L-A")):
+            with self.subTest(was=was, now=now):
+                found = problems([row("BL-0473", was)], [row("BL-0473", now)])
+                self.assertTrue(found)
+                self.assertIn("BL-0473", found[0])
+
+    def test_a_lane_move_behind_a_consumer_on_another_lane(self) -> None:
+        self.assertTrue(problems([row("BL-0355", "L-A"), row("I1", "L-Accounts")],
+                                 [row("BL-0355", "L-B", ref=moves_with("I1")), row("I1", "L-Accounts")]))
+        # a consumer that itself left its lane uncited anchors nothing
+        found = problems([row("BL-0355", "L-A"), row("I1", "L-A")],
+                         [row("BL-0355", "Platform", ref=moves_with("I1")), row("I1", "Platform")])
+        self.assertTrue(any("BL-0355" in p for p in found))
+        self.assertTrue(any("I1" in p for p in found))
+
+
 class Allowed(unittest.TestCase):
     def test_a_later_move_citing_a_new_adr_or_owner_quote(self) -> None:
         self.assertEqual(problems([row("BL-0001", "S")], [row("BL-0001", "L-A", ref="`review:1`, `ADR-0058`")]), [])
@@ -117,11 +140,20 @@ class Allowed(unittest.TestCase):
         self.assertEqual(problems([row("BL-0001", "S", "done")], [row("BL-0001", "post-v0.4", "done")]), [])
         self.assertEqual(problems([row("BL-0001", "S", "in-progress")], [row("BL-0001", "S", "open")]), [])
 
-    def test_a_move_between_lanes_or_to_platform_is_not_later(self) -> None:  # S0275: the lanes run side by side
-        for was, now in (("L-A", "L-B"), ("L-A", "Platform"), ("Platform", "L-Accounts"), ("L-Investments", "L-Settings"),
-                         ("L-Assistant", "L-Workspaces (agent)")):
+    def test_a_move_into_s_or_from_platform_to_a_lane_is_not_later(self) -> None:  # @regression-guard (S0275 V1-2)
+        # into Phase S is earlier; Platform work is scheduled when a lane needs it (roadmap §1), so a lane may take it
+        for was, now in (("L-A", "S"), ("Platform", "S (agent)"), ("post-v0.4", "S"), ("Platform", "L-Accounts"),
+                         ("Platform (agent)", "L-Workspaces"), ("post-v0.4", "L-B"), ("L-A", "L-A (agent)")):
             with self.subTest(was=was, now=now):
                 self.assertEqual(problems([row("BL-0001", was)], [row("BL-0001", now)]), [])
+
+    def test_a_move_to_another_lane_with_its_consumer_or_a_decision(self) -> None:  # @regression-guard (S0275 V1-2)
+        consumer = row("I1", "L-Accounts")
+        self.assertEqual(problems([row("BL-0355", "L-A"), consumer],
+                                  [row("BL-0355", "L-Accounts", ref=moves_with("I1")), consumer]), [])
+        self.assertEqual(problems([row("BL-0001", "L-A")], [row("BL-0001", "Platform", ref='owner: "not lane work"')]),
+                         [])
+        self.assertEqual(problems([row("BL-0001", "L-B")], [row("BL-0001", "L-Settings", ref="`ADR-0058`")]), [])
 
     def test_the_one_time_re_tag_from_an_old_milestone(self) -> None:  # S0275: M-values become phases and lanes
         for was, now in (("M2", "S"), ("M2 (lane shared-fe)", "S"), ("M6", "L-A"), ("M3 (agent)", "L-Workspaces (agent)"),

@@ -6,9 +6,10 @@ Usage: python3 scripts/check_deferrals.py --range BASE..TIP | TIP     (the pre-p
 
 `design/backlog.md` at BASE (what the remote has) is compared with TIP (what is pushed). An item that was `open` or
 `in-progress` at BASE is refused at TIP when it
-  - has a later milestone, or none (S0275, IMP-0116: `check_invariants.RANK`, so Phase S, then the lanes and
-    Platform side by side, then post-v0.4; a move between two lanes, or a lane and Platform, is not later, since
-    neither runs after the other; stated limit: such a move leaves the old lane's exit run without a citation),
+  - has a later milestone, or none (S0275, IMP-0116; owner, 2026-12-09: "Count it as later (Cleanest,
+    Recommended)"): any move off Phase S, off a lane (to another lane or to Platform), or to post-v0.4 is later,
+    since it takes the row out of that milestone's exit run; free are a move into Phase S, from Platform to a lane
+    (a lane takes up the platform work it needs, roadmap §1), and any move from post-v0.4,
   - is now `parked`, `post-v0.4` or `removed`,
   - is gone (rows are never deleted; `removed` keeps the record), or the whole file is gone,
 unless the item's row at TIP carries a citation it did not carry at BASE: an `ADR-nnnn` whose file exists in
@@ -26,7 +27,11 @@ move and is refused here.
 
 The one-time re-tag (S0275): a row whose BASE cell names no milestone of today's (an old M0-M12 value, or none) moved
 to `S`, a lane or Platform is not checked here (the record check refuses an open row left in an old value), but moved
-to post-v0.4 it is a deferral like any other.
+to post-v0.4 it is a deferral like any other. Stated limit (S0275 verifier V1-3): the exemption holds for every push
+range whose BASE predates S0275: a branch cut before it (lane/engine, lane/import) passes its re-tag unchecked in the
+push that brings S0275 in, and so does a new branch whose remote base is a commit before S0275; whether such a re-tag
+follows the roadmap is read in review. The record check (check_invariants.py, S0275 V1-1) still holds every open row
+that cites `moves with <ID>` on its open consumer's milestone.
 
 Only BASE and TIP are compared: a move undone inside the range passes. A bare TIP (no base: a push with no remote
 `next` below the v0.4 floor) has nothing to compare and passes. Stated limit: whether the cited ADR or quote says what
@@ -42,15 +47,13 @@ import sys
 from collections.abc import Callable
 
 import git_range
-from check_invariants import MILESTONES, RANK, due_milestone, duplicate_ids, table_rows
+from check_invariants import LANES, MILESTONES, MOVES_WITH, MOVES_WITH_RULE, due_milestone, duplicate_ids, table_rows
 
 BACKLOG = "design/backlog.md"
 OPEN = ("open", "in-progress")
 DEFERRED = ("parked", "post-v0.4", "removed")
 ADR = re.compile(r"(?<![\w-])ADR-(\d{4})(?!\d)")
 OWNER_QUOTE = re.compile(r"(?<![\w-])owner:\s*\"([^\"\n|]*[^\"\s|][^\"\n|]*)\"")
-MOVES_WITH_RULE = "IMP-0070"
-MOVES_WITH = re.compile(r"(?<![\w-])moves with ([A-Z][\w.-]*) \(" + MOVES_WITH_RULE + r"\)")
 
 
 def citations(line: str, adr_exists: Callable[[str], bool]) -> set[str]:
@@ -65,7 +68,11 @@ def later(base_cell: str, tip_cell: str) -> bool:
         return True
     if base_due is None:  # the one-time re-tag from an old value (S0275): only a move past v0.4 is a deferral
         return tip_due == "post-v0.4"
-    return RANK[tip_due] > RANK[base_due]
+    if tip_due == base_due or tip_due == "S" or base_due == "post-v0.4":
+        return False
+    if base_due == "Platform" and tip_due in LANES:  # a lane takes up platform work it needs (roadmap §1)
+        return False
+    return True  # off Phase S, off a lane (to another lane or to Platform), or past v0.4 (S0275 V1-2)
 
 
 def problems(base: str | None, tip: str | None, adr_exists: Callable[[str], bool]) -> list[str]:
