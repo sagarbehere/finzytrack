@@ -12,8 +12,9 @@
 //   - a request to the preview server's own `/api/...` goes to the run's sidecar (S0175), so the page reads the
 //     run's backend from its own origin, with the page's own headers and the sidecar's `Host`;
 //   - a route step that fails once the end-of-test checks are done (the contexts close under a request the app is still
-//     making) is let go; before that it fails the test, and a foreign request is refused and recorded either way
-//     (S0273, routeGuard.ts);
+//     making) is let go; before that it fails the test (S0273, routeGuard.ts). A foreign request is always refused,
+//     but one that arrives after the last check is recorded where no one reads it, so it no longer fails the test
+//     (as before S0273);
 //   - every page gets the run's shell token as the desktop window does, `window.__FT_SHELL__ = {token}` before its
 //     scripts run (S0194, BL-0115), and so sends it on its API requests (src/api/client.ts);
 //   - axe runs on every page still open at the end (call `checkA11y(page)` for pages a flow passes through);
@@ -29,7 +30,7 @@ import { test as base, expect, type Browser, type BrowserContext, type Page } fr
 
 import { settled } from '../keys'
 import { checkRealClock, parseReady, requestAllowed, type Run } from './policy'
-import { guardRoute, type Ending } from './routeGuard'
+import { endTest, guardRoute, type Ending } from './routeGuard'
 
 export { expect }
 
@@ -243,7 +244,9 @@ export const test = base.extend<
       } finally {
         browser.newContext = original
       }
-      try {
+      // S0273: the checks, then the end is marked (routeGuard.ts endTest); the contexts close next, under any request
+      // still in the route guard
+      await endTest(ending, async () => {
         for (const page of armed.flatMap((c) => c.pages())) {
           if (!page.isClosed() && (page.url() !== 'about:blank' || (await page.content()) !== EMPTY_PAGE)) {
             await checkA11y(page)
@@ -251,10 +254,7 @@ export const test = base.extend<
         }
         expect((await llmCalls(run)).unscripted, 'LLM calls with no scripted reply').toEqual([])
         expect(problems, 'console errors, page errors, failed or foreign requests').toEqual([])
-      } finally {
-        // S0273: the checks are done and the contexts close next, under any request still in the route guard
-        ending.ended = true
-      }
+      })
     },
     { auto: true },
   ],

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { apiForward, checkRealClock, OWNER_PORT, parseReady, requestAllowed } from '../../e2e/harness/policy'
-import { guardRoute, type RouteLike } from '../../e2e/harness/routeGuard'
+import { endTest, guardRoute, type RouteLike } from '../../e2e/harness/routeGuard'
 
 const ours = ['http://localhost:4173', 'http://127.0.0.1:51234']
 
@@ -203,5 +203,33 @@ describe('S0273: a route still in flight when the test ends', () => {
     ending.ended = true
     release()
     await expect(handled).resolves.toBe(undefined)
+  })
+})
+
+describe("S0273: the guard's end of a test", () => {
+  it('marks the end only after the checks have run (must not pass: the end marked before the a11y check)', async () => {
+    const ending = { ended: false }
+    const seen: boolean[] = []
+    await endTest(ending, () => {
+      seen.push(ending.ended)
+      return Promise.resolve()
+    })
+    expect(seen).toEqual([false])
+    expect(ending.ended).toBe(true)
+  })
+
+  it('marks the end when a check throws, and passes the failure on', async () => {
+    const ending = { ended: false }
+    const failed = new Error('axe on http://localhost:4173/')
+    const seen: boolean[] = []
+    await expect(
+      endTest(ending, async () => {
+        await Promise.resolve()
+        seen.push(ending.ended)
+        throw failed
+      }),
+    ).rejects.toBe(failed)
+    expect(seen).toEqual([false])
+    expect(ending.ended).toBe(true)
   })
 })

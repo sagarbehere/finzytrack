@@ -18,6 +18,19 @@ export interface Ending {
   ended: boolean
 }
 
+/**
+ * The guard's end of a test (S0273): run its end-of-test checks, then mark the end, also when a check fails. The end
+ * is marked only after the checks, so a route step failing while they run (the a11y check drives the page) still
+ * fails the test.
+ */
+export async function endTest(ending: Ending, checks: () => Promise<void>): Promise<void> {
+  try {
+    await checks()
+  } finally {
+    ending.ended = true
+  }
+}
+
 export interface GuardRule {
   ours: string[]
   forward: { preview: string; backend: string }

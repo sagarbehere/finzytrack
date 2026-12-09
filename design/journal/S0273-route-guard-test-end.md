@@ -28,5 +28,12 @@
 - Runs (each started at load below 12 and free memory 87%): base harness, the original CSP test in WebKit, `--repeat-each 60`, 4 workers: 60 passed (no reproduction at load about 6-10). Base harness, the new S0273 test, `--repeat-each 10`, Chromium and WebKit: 10 failed of 20 (6 WebKit, 4 Chromium; 9 "route.fetch: Test ended.", 1 "route.fulfill: Fetch response has been disposed"); with 16 request loops instead of 4: 10 failed of 20 again. With the fix, the S0273 test and the CSP test, `--repeat-each 30`, both projects: 120 passed (the run drove the load to 55).
 
 ## Verifier
+Round 1 (head 83841487): PASS WITH FINDINGS, Low only. Evidence (kill specs and mutant fixtures) in the session scratchpad, `s0273-v1/e2e/`.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| F1 | Low (c) | No test kills the mutant that sets `ending.ended = true` before the a11y and problems checks. | Fixed: the end sequence is `endTest(ending, checks)` in `routeGuard.ts` (the checks, then the end marked in a `finally`); the guard fixture calls it. Unit tests "marks the end only after the checks have run" (a check sees `ended` false) and "marks the end when a check throws, and passes the failure on". Mutants on `endTest`: end marked before the checks (both tests fail), end marked without `finally` (the second fails): 2 killed. Stated limit: the fixture's one call to `endTest` is not itself pinned (a fixture that also set `ended` beforehand would pass); it is the only place `ended` is set (`grep ended = true e2e/`). |
+| F2 | Low (d) | The fixtures.ts header's "refused and recorded either way" overstates it. | Fixed: the header now says a foreign request is always refused, but one arriving after the last check is recorded where no one reads it, so it no longer fails the test, as before S0273 (the same limit `routeGuard.ts` states). |
+| (new row) | - | The e2e harnesses' fixed ports (4173, 5299) let only one checkout run browser tests at a time. | BL-0481 (WS-QA, M2 (lane shared-fe); `check_invariants` needs a milestone on an open row, and the shared-fe lane's rows use this tag). |
 
 ## Retro
