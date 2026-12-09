@@ -156,6 +156,16 @@ table.k td:first-child{white-space:nowrap;width:150px}
 .unl th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:6px 10px;border-bottom:1px solid var(--grid-line)}
 .unl td{padding:7px 10px;border-top:1px solid var(--hairline);vertical-align:top;color:var(--foreground)}
 .unl td:first-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+.itabs{padding:0;margin:0 0 14px;gap:28px}
+.itabs span{font-size:15px}
+.aipanel{background:#fff;border:1px solid var(--card-outline);border-radius:12px;padding:16px 18px;margin-bottom:14px;font-size:15px;line-height:1.5}
+.aipanel .req{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0}
+.aipanel .req code{font:14px/1.5 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:8px;padding:8px 12px;flex:1;min-width:0;word-break:break-word}
+.paste{border:1px solid var(--input);border-radius:8px;background:#fff;padding:8px 10px;font:13.5px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;min-height:84px;color:#374151}
+.later{border:2px dashed var(--block-line);border-radius:14px;padding:2px 0 0}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:2px 8px;background:#1f2937;color:#fff;vertical-align:middle;margin-left:6px}
+.tag.l{background:var(--warn-fg)}
+.st2b>h4 span.tag{color:#fff;font-weight:700}
 @media (max-width:900px){.four{grid-template-columns:repeat(2,minmax(0,1fr))}.side2a{grid-template-columns:1fr}.overpanel{border-left:0;border-top:1px solid var(--border)}}
 @media (max-width:560px){
  .four{grid-template-columns:1fr}
@@ -184,7 +194,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
 </head>
 <body>
 <h1 class="top">Import: mock-up for the design pass (S0277 draft)</h1>
-<p class="lead">Ten boards. Board 1 is <b>faithful</b> (v0.3's page in v0.4's look); boards 2-7 are <b>re-imagined</b> (improvement candidates IC1-IC10 of <code>A-import.md</code>); boards 2a and 2b revise board 2 after the owner's discussion: 2a is the page before any file, 2b gives each file v0.3's four choices, pre-filled and always visible, and both put Register in a bar pinned to the window's bottom; board 8 is the keyboard map. The same eight checking lines and three card lines appear on every board. All names and amounts are invented. Where a board depends on a discussion point, it shows the recommended option and says so.</p>
+<p class="lead">Eleven boards. Board 1 is <b>faithful</b> (v0.3's page in v0.4's look); boards 2-7 are <b>re-imagined</b> (improvement candidates IC1-IC10 of <code>A-import.md</code>); boards 2a and 2b revise board 2 after the owner's discussion: 2a is the page before any file, 2b gives each file v0.3's four choices, pre-filled and always visible, and both put Register in a bar pinned to the window's bottom; board 2c is the With AI tab, now and later; board 8 is the keyboard map. The same eight checking lines and three card lines appear on most boards. All names and amounts are invented. Where a board depends on a discussion point, it shows the recommended option and says so.</p>
 
 <!-- ============================================================ BOARD 1 -->
 <section class="board">
@@ -272,6 +282,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
  <div class="pinwrap">
   <div class="main2a">
    <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+   <div class="tabs itabs" role="tablist"><span class="on" role="tab" aria-selected="true">With rules</span><span role="tab">With AI</span></div>
    <div class="bigdrop" role="region" aria-label="Drop statements here">
     <span class="glyph" aria-hidden="true">⇩</span>
     <span class="big">Drop statements here</span>
@@ -292,10 +303,10 @@ table.k td:first-child{white-space:nowrap;width:150px}
    <span class="big">Drop the files to add them</span>
    <span>Each file gets its own row, read at once</span>
   </div>
-  <div class="small muted">The whole page takes the drop, not only this area; the area lights up to show it. Files that are not statements are refused one by one ("This file could not be read: …", board 7); the others are added.</div>
+  <div class="small muted">The whole page takes the drop, not only this area; the area lights up to show it. Every dropped file gets its row; a file no rule can read says so and offers "Try with AI →" (board 2c).</div>
  </div>
 </div>
-<div class="notes"><b>What it answers</b> (owner, 2026-12-09: "how it looks before the user uploads a file"): the empty page is one large drop area, filling most of the page, with "Choose files… ⌥F" in it and "Add a transaction by hand ⌥B" under it. The page header has no button. <b>Register lives in a bar pinned to the window's bottom</b> (owner: "Footer pinned to the window's bottom (Recommended)"), here disabled with its reason "Add a statement to start", so it is in the same place on every state. Once a file is added, the large area becomes the thin "Add more statements" strip above the file rows (board 2b); dropping anywhere on the page still works. After a Register the page returns to this state, with the "Last import" line. <b>Keyboard:</b> the focus starts on "Choose files…" in the drop area; <kbd>Enter</kbd> on it, or <kbd>⌥F</kbd> anywhere, opens the system's file dialog; <kbd>⌥B</kbd> adds a transaction by hand; <kbd>⌘S</kbd> does nothing here.</div>
+<div class="notes"><b>What it answers</b> (owner, 2026-12-09: "how it looks before the user uploads a file"): the empty page is one large drop area, filling most of the page, with "Choose files… ⌥F" in it and "Add a transaction by hand ⌥B" under it. The page header has no button. <b>Two tabs</b> under it (owner: "'With rules' / 'With AI' (Recommended)"): With rules is this page; With AI is board 2c. Only the way lines come in changes with the tab: the file rows, the banner, the table, its checks and the Register bar are the same under both. <b>Register lives in a bar pinned to the window's bottom</b> (owner: "Footer pinned to the window's bottom (Recommended)"), here disabled with its reason "Add a statement to start", so it is in the same place on every state. Once a file is added, the large area becomes the thin "Add more statements" strip above the file rows (board 2b); dropping anywhere on the page still works. After a Register the page returns to this state, with the "Last import" line. <b>Keyboard:</b> the focus starts on "Choose files…" in the drop area; <kbd>Enter</kbd> on it, or <kbd>⌥F</kbd> anywhere, opens the system's file dialog; <kbd>⌥B</kbd> adds a transaction by hand; <kbd>⌘S</kbd> does nothing here.</div>
 </section>
 
 <!-- ============================================================ BOARD 2b -->
@@ -307,6 +318,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
 <div class="st2b pinwrap"><h4>(a) Everything detected <span>· the daily case: drop two files, glance, give categories, Register</span></h4>
 <div class="main">
  <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="tabs itabs" role="tablist"><span class="on" role="tab" aria-selected="true">With rules</span><span role="tab">With AI</span></div>
  <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
   <div class="fn"><span><b>march-checking.csv</b> <span class="muted small">485 bytes</span></span><button class="btn ghost small">Remove…</button></div>
@@ -357,6 +369,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
 <div class="st2b pinwrap"><h4>(b) Nothing detected <span>· the worst case is v0.3's form, empty</span></h4>
 <div class="main">
  <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="tabs itabs" role="tablist"><span class="on" role="tab" aria-selected="true">With rules</span><span role="tab">With AI</span></div>
  <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
   <div class="fn"><span><b>statement-export.txt</b> <span class="muted small">2 KB</span></span><button class="btn ghost small">Remove…</button></div>
@@ -366,7 +379,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
    <div class="dd"><span class="lab">Account</span><div class="sel choose"><span>Choose…</span><span>▾</span></div><span class="why">comes with the rule, or choose it</span></div>
    <div class="dd"><span class="lab">Currency</span><div class="sel choose"><span>Choose…</span><span>▾</span></div><span class="why">comes with the account, or choose it</span></div>
   </div>
-  <div class="status r">✕ No rule fits this file: choose a rule to read it, or <u>make a rule…</u></div>
+  <div class="status r">✕ No rule fits this file: choose a rule to read it, or <u>make a rule…</u>, or <button class="btn small">Try with AI →</button></div>
   <p class="small" style="margin:8px 0 0">The file's first line, to help you choose: <code>Txn Date;Value;Details;Ref</code></p>
  </div>
  <div class="banner"><span class="ic">!</span><div><b>1 thing needs your attention before Register:</b><ul><li>statement-export.txt is not read yet: choose a rule. <u>Go to it</u></li></ul></div></div>
@@ -435,6 +448,7 @@ table.k td:first-child{white-space:nowrap;width:150px}
 <div class="st2b pinwrap"><h4>(d) Partly unreadable, and an OFX file with no known account <span>· every unreadable line listed; one "Leave these out"; the banner lists what stops Register</span></h4>
 <div class="main">
  <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="tabs itabs" role="tablist"><span class="on" role="tab" aria-selected="true">With rules</span><span role="tab">With AI</span></div>
  <div class="addmore"><b>Add more statements</b><span>drop them anywhere on this page, or <u>choose files…</u> <kbd>⌥F</kbd></span><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span></div>
  <div class="srow">
   <div class="fn"><span><b>march-savings.csv</b> <span class="muted small">512 bytes</span></span><button class="btn ghost small">Remove…</button></div>
@@ -502,6 +516,92 @@ table.k td:first-child{white-space:nowrap;width:150px}
  <span class="act"><button class="btn p dis" disabled>Register 5 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">2 things need your attention first.</span> <u>Show</u></span></span>
 </div></div>
 <div class="notes"><b>The banner</b> lists only what is in the files: a file not read yet (a choice missing), a line that could not be read, a statement that does not add up. Each item is cleared by fixing it or by one explicit choice ("Leave these out", one button for all the file's unreadable lines, the same words whatever their number: the status then says "3 lines left out by you"); "Go to it" moves the focus to the control that needs you. <b>The Register bar</b>, pinned to the window's bottom, says what is still open (the banner's items, lines that need a category, possible duplicates) and why Register is disabled, with "Show" moving the focus to the banner; empty categories disable it with Register's own words and "Put the remaining N in…" (Q2 A); an undecided possible duplicate does not disable it and stays a warning in the review (Q3 A). The page keeps a bottom space of the bar's height, so the bar never covers the table's last row. <b>Each dropdown</b> is an ordinary select: Format (CSV, XLS/XLSX, OFX/QFX), Rule (the workspace's rules for that format, each with its account, and "Make a rule…"; for OFX "Not needed"), Account (open Assets and Liabilities accounts, F8), Currency (the account's currencies first). A change reads the file again at once and keeps the categories on lines that stay the same (IC11). <b>The file's details</b> (board 3) stay closed behind "Details" when the status is green, and open by themselves under the row, problem first, when a line cannot be read or the statement check is off (owner, 2026-12-09). <b>Keyboard:</b> Tab goes Format → Rule → Account → Currency, then the status's link, then the next file (board 8); ⌘S works from anywhere on the page, and while Register is disabled it moves the focus to the first thing still open. <b>Cost:</b> as IC1 + IC2; IC11 moves from the ⋯ menu into the dropdowns (its +1 d stays).</div>
+</section>
+
+<!-- ============================================================ BOARD 2c -->
+<section class="board pin" id="board-2c">
+<header><b>2c · The With AI tab: now (through your AI agent) and later (the built-in assistant)</b><span>owner's discussion 2026-12-09 · Q5 settled · IC7 · CAP-IMP-AI-PARSE, CAP-IMP-NL</span></header>
+<div class="notes" style="border-top:0;border-bottom:1px solid var(--border)"><b>What it answers</b> (owner, 2026-12-09: "a tab for importing without AI ... and a tab for AI import"): the Import page has two tabs, <b>With rules</b> (boards 2a, 2b) and <b>With AI</b>. AI is another way of reading lines in, never a separate import: what it reads becomes a file row marked "Read by …", and its lines go into the same table, with the same checks (duplicates, categories, "Leave these out") and the same Register bar. Three steps, top to bottom: a file no rule can read, the With AI tab <b>now</b>, and the With AI tab <b>later</b>, once the built-in assistant lane lands.</div>
+
+<!-- (1) -->
+<div class="st2b"><h4>(1) With rules: a file no rule can read <span>· one way on: Try with AI</span></h4>
+<div class="main">
+ <div class="srow">
+  <div class="fn"><span><b>scan.pdf</b> <span class="muted small">1.2 MB</span></span><button class="btn ghost small">Remove…</button></div>
+  <div class="four">
+   <div class="dd"><span class="lab">Format</span><div class="sel choose"><span>PDF</span><span>▾</span></div><span class="why bad">no rule reads PDF files</span></div>
+   <div class="dd"><span class="lab">Rule (bank)</span><div class="sel off"><span>None for PDF</span><span></span></div><span class="why">rules read CSV, XLS, XLSX</span></div>
+   <div class="dd"><span class="lab">Account</span><div class="sel off"><span>—</span><span></span></div><span class="why">after the file is read</span></div>
+   <div class="dd"><span class="lab">Currency</span><div class="sel off"><span>—</span><span></span></div><span class="why">after the file is read</span></div>
+  </div>
+  <div class="status r">✕ No rule can read this file. <button class="btn small">Try with AI →</button></div>
+ </div>
+ <div class="arrow">↓ "Try with AI →" switches to the With AI tab, carrying scan.pdf. The row stays here until the file's lines come back.</div>
+</div></div>
+
+<!-- (2) -->
+<div class="st2b pinwrap"><h4>(2) With AI, now: through your AI agent <span class="tag">Now</span> <span>· nothing to set up in Finzytrack; the lines come back to this page</span></h4>
+<div class="main">
+ <div class="ph"><div><h2>Import</h2><p>Add statements, check every line, then register them.</p></div></div>
+ <div class="tabs itabs" role="tablist"><span role="tab">With rules</span><span class="on" role="tab" aria-selected="true">With AI</span></div>
+ <div class="aipanel">
+  <b>AI import runs through your AI agent</b> (for example Claude Desktop). Ask it to read the file; the lines it reads come back to this page as a file row marked "Read by Claude Desktop", checked like any other file. Nothing is registered until you press Register.
+  <div class="req"><code>Read ~/Downloads/scan.pdf and add its lines to my open import in Finzytrack.</code><button class="btn">Copy request</button></div>
+  <div class="small muted">It works for a PDF, a screenshot, pasted text, or a sentence such as "I paid 45.00 for dinner on the card yesterday". Without a file, the request is "Add these lines to my open import in Finzytrack: …".</div>
+  <div class="strip" style="margin:10px 0 0">When AI agents are not allowed in this workspace: "AI agents are not allowed yet. <u>Allow AI agents…</u>" (Settings).</div>
+ </div>
+ <div class="srow">
+  <div class="fn"><span><b>scan.pdf</b> <span class="muted small">Read by Claude Desktop · 14:52</span></span><button class="btn ghost small">Remove…</button></div>
+  <div class="four">
+   <div class="dd"><span class="lab">Format</span><div class="sel off"><span>Read by Claude Desktop</span><span></span></div><span class="why">no rule used</span></div>
+   <div class="dd"><span class="lab">Rule (bank)</span><div class="sel off"><span>Not needed</span><span></span></div><span class="why">the agent gave the lines</span></div>
+   <div class="dd"><span class="lab">Account</span><div class="sel"><span>Liabilities:Card</span><span>▾</span></div><span class="why">chosen by Claude Desktop</span></div>
+   <div class="dd"><span class="lab">Currency</span><div class="sel"><span>EUR</span><span>▾</span></div><span class="why">from the account</span></div>
+  </div>
+  <div class="status g">✓ 3 lines read by Claude Desktop · the agent gave no statement balance, so there is nothing to check them against. <u>Details</u></div>
+ </div>
+ <div class="chips"><span class="chip on">All 3</span><span class="chip">Needs review · 0</span><span class="chip">Needs a category · 1</span><span class="chip">Already in your ledger · 0</span><span class="chip">Left out · 0</span><span style="flex:1"></span><button class="btn">Suggest categories <kbd>⌥C</kbd></button><button class="btn">Put the remaining 1 in…</button></div>
+ <div class="card tw"><table class="g">
+  <tr><th></th><th>Status</th><th>#</th><th>Date</th><th>Payee</th><th>Account</th><th style="text-align:right">Amount</th><th>Currency</th></tr>
+  <tr class="p1"><td>☐</td><td class="st"></td><td>1</td><td class="ro">2026-04-02</td><td>PETROL STATION</td><td class="ro">Liabilities:Card</td><td class="n neg">−58.20</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Car:Fuel <span class="sug">· last 9 times</span></td><td class="n pos">58.20</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"></td><td>2</td><td class="ro">2026-04-05</td><td>PHARMACY</td><td class="ro">Liabilities:Card</td><td class="n neg">−23.40</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td>Expenses:Health <span class="sug">· your rule</span></td><td class="n pos">23.40</td><td>EUR</td></tr>
+  <tr class="p1"><td>☐</td><td class="st"><span class="ic w">◌</span> category</td><td>3</td><td class="ro">2026-04-09</td><td>ONLINE BOOKS</td><td class="ro">Liabilities:Card</td><td class="n neg">−31.90</td><td>EUR</td></tr>
+  <tr class="p2"><td></td><td></td><td></td><td></td><td></td><td><span class="empty">Choose a category</span></td><td class="n pos">31.90</td><td>EUR</td></tr>
+ </table>
+ <div class="foot"><span>Liabilities:Card (EUR): Out <b>−113.50</b></span><span>3 lines · 0 left out · 3 to register</span></div></div>
+ <p class="xs muted">The file row, the chips, the table and the Register bar are the same under both tabs; switching tabs changes only the panel at the top. The agent's lines are checked with the same parsers and rules as a file's (a date that does not exist or an amount that is not a number is listed as "could not be read", with the reason), matched for duplicates, and given categories the same way.</p>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> 1 line needs a category</span>
+ <span class="act"><button class="btn p dis" disabled>Register 3 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">1 line needs a category first.</span> <u>Put the remaining 1 in…</u></span></span>
+</div></div>
+
+<!-- (3) -->
+<div class="st2b pinwrap"><h4>(3) With AI, later: in the tab itself <span class="tag l">Later</span> <span>· once the built-in assistant lane lands; not built in this vertical</span></h4>
+<div class="main">
+ <div class="tabs itabs" role="tablist"><span role="tab">With rules</span><span class="on" role="tab" aria-selected="true">With AI</span></div>
+ <div class="aipanel">
+  <b>Read a statement with AI.</b> Drop a file (PDF, image, text) or paste text; Finzytrack's assistant reads the lines and adds them below, checked like any file.
+  <div class="grid2" style="margin-top:10px">
+   <div class="bigdrop" style="min-height:120px;flex:0 0 auto"><span class="big" style="font-size:17px">Drop a file here</span><span class="small">PDF, PNG, JPG, TXT · or <u>choose a file…</u></span></div>
+   <div><div class="small" style="margin-bottom:4px">or paste text</div><div class="paste">Apr 11  DINNER AT LUIGI'S     45.00
+Apr 12  TAXI TO STATION       18.50</div></div>
+  </div>
+  <div class="row" style="margin-top:10px"><div class="dd" style="min-width:240px"><span class="lab">Account</span><div class="sel"><span>Liabilities:Card</span><span>▾</span></div></div><button class="btn p" style="margin-top:22px">Read with AI</button><u class="small" style="margin-top:22px">Open in assistant</u><span class="small muted" style="margin-top:22px">for a conversation about the file</span></div>
+ </div>
+ <div class="srow">
+  <div class="fn"><span><b>Pasted text</b> <span class="muted small">Read by Finzytrack's assistant · 15:10</span></span><button class="btn ghost small">Remove…</button></div>
+  <div class="status g">✓ 2 lines read by the assistant. <u>Details</u></div>
+ </div>
+ <p class="xs muted">The rows appear in the same table as on (2), with the same chips, checks and Register bar (not repeated here). Before the assistant lane, this panel is (2).</p>
+</div>
+<div class="regbar">
+ <span class="open"><span class="lab">Still open:</span> 2 lines need a category</span>
+ <span class="act"><button class="btn p dis" disabled>Register 2 transactions <kbd>⌘S</kbd></button><span class="regwhy"><span class="why2">2 lines need a category first.</span> <u>Put the remaining 2 in…</u></span></span>
+</div></div>
+<div class="notes"><b>Settled</b> (owner, 2026-12-09): two tabs, named "With rules" and "With AI" ("'With rules' / 'With AI' (Recommended)"); Q5 is settled by this discussion: AI works through your agent now, and the in-tab reading comes with the built-in assistant lane. <b>Open for the technical review:</b> how the agent's lines find the import open in this window (<code>import_stage_rows</code> into this window's session, Part B) and whether the copied request can name the file's full path (a dropped file's path is known only where the app can read it). <b>Keyboard:</b> the tabs are an ordinary tab list (board 8); "Copy request" and "Read with AI" are buttons.</div>
 </section>
 
 <!-- ============================================================ BOARD 3 -->
@@ -634,7 +734,7 @@ sign: as_written</pre>
   <div><div class="bigdrop" style="min-height:200px"><span class="big" style="font-size:18px">Drop statements here</span><span class="small">CSV, XLS, XLSX, OFX, QFX · or <u>choose files…</u> <kbd>⌥F</kbd></span></div><div class="under small" style="margin:8px 0 0"><span><u>Add a transaction by hand</u> <kbd>⌥B</kbd></span><span>Last import: 10 transactions, 2026-03-15 at 14:32. <u>Show in Activity</u></span></div><div class="xs muted" style="margin-top:4px">Empty: the whole page as board 2a, with Register disabled in the bar ("Add a statement to start").</div></div>
   <div>
    <div class="card src" style="margin-bottom:10px"><div class="t"><span>april-checking.csv</span></div><div class="muted">Reading… (after 2 s: Still reading…)</div></div>
-   <div class="card src"><div class="t"><span>scan.pdf</span><span class="muted">⋯</span></div><div class="bad">This file could not be read: Finzytrack does not read PDF files.</div><div class="muted small">Ask your AI agent to read it, or export the statement as CSV, XLS or OFX.</div><button class="btn" style="margin-top:6px">Remove</button></div>
+   <div class="card src"><div class="t"><span>scan.pdf</span><span class="muted">⋯</span></div><div class="bad">No rule can read this file.</div><div class="row" style="margin-top:6px"><button class="btn">Try with AI →</button><button class="btn ghost">Remove</button></div><div class="muted small" style="margin-top:4px">Try with AI switches to the With AI tab, carrying this file (board 2c).</div></div>
   </div>
  </div>
  <div class="strip info" style="margin-top:14px">Import in progress since 2026-03-15 at 14:02: 2 files, 11 lines. Continue below, or <u>Discard import…</u></div>
@@ -650,9 +750,10 @@ sign: as_written</pre>
 <header><b>8 · Keyboard map (INV-33)</b><span>page letters take ⌥, as the grid's (owner, 2026-12-04)</span></header>
 <div class="main"><div class="card" style="padding:6px 10px;max-width:900px"><table class="k">
  <tr><td><kbd>⌥F</kbd></td><td>Choose files to import</td></tr>
+ <tr><td><kbd>←</kbd> <kbd>→</kbd> on the tabs</td><td>With rules · With AI (an ordinary tab list: Tab reaches it, the arrows switch, the panel follows); "Try with AI →" on a file switches too, carrying the file</td></tr>
  <tr><td><kbd>⌥B</kbd></td><td>Add a blank transaction by hand (⌥A stays the grid's "add a posting")</td></tr>
  <tr><td><kbd>⌘S</kbd></td><td>Register, from anywhere on the page (the button is in the bar pinned to the window's bottom; the review opens instead when something needs a look). While Register is disabled, ⌘S moves the focus to the first thing still open</td></tr>
- <tr><td><kbd>Tab</kbd></td><td>Board 2a: Choose files… → Add a transaction by hand → Show in Activity. Board 2b: Add more statements → file rows → banner → chips → table → the Register bar; the table is one Tab stop</td></tr>
+ <tr><td><kbd>Tab</kbd></td><td>Board 2a: the tabs → Choose files… → Add a transaction by hand → Show in Activity. Board 2b: the tabs → Add more statements → file rows → banner → chips → table → the Register bar; the table is one Tab stop</td></tr>
  <tr><td><kbd>Tab</kbd> in a source row (board 2b)</td><td>Format → Rule → Account → Currency, then the status's link (Details, Show), then the next file; Rule is skipped for OFX. Each is an ordinary dropdown: <kbd>↓</kbd> or <kbd>Space</kbd> opens it, typing filters, <kbd>Enter</kbd> picks (the file is read again), <kbd>Esc</kbd> closes it unchanged</td></tr>
  <tr><td>"Go to it" in the banner (board 2b)</td><td><kbd>Enter</kbd> moves the focus to the control that needs you; "Show" in the Register bar moves it to the banner</td></tr>
  <tr><td>In a file's unreadable lines (board 2b, d)</td><td>Edit rule… · Leave these out (all the file's unreadable lines, one button) · <kbd>⌥B</kbd> add one by hand</td></tr>
