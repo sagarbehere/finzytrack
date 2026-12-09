@@ -95,9 +95,19 @@
   vitest run cannot run in its copies). Each conjunct of the rule has its own must-not-pass case above, so dropping
   any one of them fails a named case.
 - Population: none claimed.
+- Gates at 23a792fb (load 2.5-5.6, free memory 82%): check_invariants, check_capabilities, check_generated green;
+  meta-tests 1155 OK; frontend typecheck, lint, format, knip green; unit 115 files, 2841 passed (6 expected fail);
+  e2e `harness`, `shell`, `activity` specs, Chromium and WebKit: 78 passed; the S0279 cases `--repeat-each 10` in both
+  browsers: 80 passed; the "⌘1-⌘8" test `--repeat-each 10` in chromium, webkit and chromium-kolkata: 30 passed (it
+  was rare before too, so this shows no harm, not the cure). Full e2e suite not run (the change is the harness's
+  failed-request rule, exercised by the specs above).
 - Neighbour runs: the nested self-test (`harness.spec.ts` "a problem left at the end of a test fails it") still finds
   `request failed: http://localhost:4173/fail.js`.
 
 ## Verifier
 
 ## Retro
+- Build 25 min, fix 0 min (before review), verifier rounds pending, findings pending. Cheaper gate: at the second
+  sighting (S0257) the fix could have gone to the harness rule, where the product's policy lives, rather than into one
+  test's waits; a third CI sighting cost a slice. Process checks: privacy scan 0 catch / 1 false positive (a CI run
+  number read as an account number; the number was dropped).
