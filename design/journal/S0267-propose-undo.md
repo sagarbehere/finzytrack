@@ -165,3 +165,18 @@ Not offered: the cheaper relief for ties noted in S0262 (send whether each later
 - **Self-mutation** (plan `s0267-w-plan.toml` in the session scratchpad; the real-engine test left out of its command, since the copy has no engine environment): 4 tried, 4 killed (every entry `added`; the `changed` refusal off; the refusal widened to `removed`; `txn.add`'s guard off).
 - **Verifier round 2, F1** (as relayed by the orchestrator): the docstring of `app.changes.undo` still said policy 6 answers for a named change "not in the scan"; since round 1 such a change is one the request did not send, `INTERNAL`, checked first. Fixed: step 3 states the `INTERNAL` check first and policy 6 for a sent change whose `undo_refused` is set; step 4 states the list.
 - **Docs:** shared-layer §3.3 (S0267's bullet: the list), BL-0474 (in-progress), the docstrings of `app.ops.proposal` and `app.changes.undo`.
+
+## Verifier
+- Round 1, head fc64ea22 (verifier and data-safety red team run 1): PASS WITH FINDINGS each; findings and dispositions in "Fix round 1" above.
+- Round 2, head 4c987011 (fix round 1's range fc64ea22..4c987011): PASS WITH FINDINGS, Low only (as relayed by the orchestrator).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | `app.changes.undo`'s docstring said policy 6 answers for a named change "not in the scan", the `INTERNAL` check since round 1. Fixed in c6b7b721 (docs only, no further round). |
+| F2 | Low | n/a | Noted on BL-0453 (W2d) by the orchestrator; the finding's text was not relayed to the implementer, so its class is not recorded here. |
+
+- Round 3, head c6b7b721 (the wiring, 255bde71..c6b7b721: BL-0474 and F1): PASS, no findings. Attacks: 54 fuzzed undos checked against an entries oracle (each removed and added transaction as the ledger booked it), all right; 10 loosening mutants of `proposal_from` and the wiring, all killed. Note: the `INTERNAL` guard on a `changed` entry is unreachable today (no operation answered through `proposal_from` plans one); when the Accounts lane or Lane A's first edit operation answers changed entries, it must become a real Changed row with the trail's old values, never a refusal of the list (BL-0473, BL-0474 say so).
+
+## Retro
+- Build about 85 min (brief to hand-off, 22:45 to 00:09), fix about 30 min (round 1) and about 50 min (round 2: BL-0474's wiring after the merge of lane/engine, planned at the brief, plus F1's docstring); 3 verifier rounds + 1 data-safety red team run, 2 fix rounds; findings by round: R1 0H/1M/4L (+2 questions) and red team 0H/0M/1L (RT-1, the same gap as V3), R2 0H/0M/2L, R3 none. Policy at the brief: eight policy questions were settled before code (four answered by the owner, four by the option marked both Cheapest and Recommended), and this Full slice then needed 1 product fix round for findings (round 1, V1); round 2 was the planned wiring of BL-0474, not a finding fix. Cheaper gate: V1 (an undo's plan applied as a plain change) was a missing Neighbours entry, "every way in: `changes.apply` naming the propose's plan". Process checks: invariants 0 catch / 0 false positive, capabilities 0 / 0, generated 0 / 0, push gate 0 / 0, staged-file guard 0 catch / 1 false positive (the `Proposal`'s examples read as a bank statement; the examples were reordered, the guard not loosened), pyright 1 catch / 0 (fix round 1's untyped acknowledgement sets, 4c987011).
+- For the owner: policy options at the brief worked here: one fix round for findings on a Full write-path slice, and the one real finding (an undo plan saved as a plain change) is now refused until W2d records it.
