@@ -9,7 +9,8 @@
 //   pointer is over the toasts, while focus is anywhere in them, and while a modal dialog is open (D6i), and then runs
 //   its whole time again.
 // - A repeat shows again (L8.M-15): the same tone, title, body and key while shown is replaced by a fresh toast with
-//   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one.
+//   its count (×N), so it is announced again and its timer starts again; after it closed it shows again from one. A
+//   toast with an action is never a repeat (S0280 fix round 2, V3: its action is about one thing; `keyOf`).
 // - At most MAX_TOASTS at once; the next one closes the oldest (D2a, INV-10).
 // - vue-sonner never times a toast (each lasts forever there; ours closes it). It keeps every id it was ever given in
 //   a module history it never trims, so ids are reused: an id handed over is busy until the host sees vue-sonner's
@@ -124,7 +125,18 @@ const busy = new Set<number>()
 export const toastEntries = computed((): readonly ToastEntry[] => live.value.map((l) => l.entry))
 
 const slotId = (slot: number) => `ft-toast-${String(slot)}`
-const keyOf = (o: ToastOptions) => JSON.stringify([o.tone, o.title, o.body ?? '', o.key ?? ''])
+/** A toast with an action never repeats another (S0280 fix round 2, V3): its action is a function about one thing (the
+ * saved toast's Undo names one change), and two functions cannot be told equal, so a merged toast would run only the
+ * newer one's. Each such toast gets a key of its own. */
+let actionSerial = 0
+const keyOf = (o: ToastOptions) =>
+  JSON.stringify([
+    o.tone,
+    o.title,
+    o.body ?? '',
+    o.key ?? '',
+    o.action === undefined ? '' : `action-${String(++actionSerial)}`,
+  ])
 
 /** Focus is somewhere in the toasts (the host reports it): every clock waits (D4b). */
 const focused = shallowRef(false)

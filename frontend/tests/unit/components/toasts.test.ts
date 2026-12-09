@@ -83,6 +83,17 @@ describe('[L8.M-15] [CAP-NOTIFY-TOASTS] how long a toast stays (D4b)', () => {
     expect(titles()).toEqual([])
   })
 
+  it('S0280 fix round 2 (V3): must not pass: two toasts with an action and the same words merge, so one press runs only the newer action', () => {
+    const undone: string[] = []
+    const undo = (id: string) => ({ label: 'Undo', run: () => undone.push(id) })
+    showToast({ tone: 'success', title: 'Saved 1 transaction.', timed: true, action: undo('A') })
+    showToast({ tone: 'success', title: 'Saved 1 transaction.', timed: true, action: undo('B') })
+    expect(toastEntries.value).toHaveLength(2)
+    expect(toastEntries.value.map((t) => t.count)).toEqual([1, 1])
+    for (const t of toastEntries.value) t.action?.run()
+    expect(undone.sort()).toEqual(['A', 'B'])
+  })
+
   it('S0280: must not pass: `timed` makes an error or a warning close', () => {
     showToast({ tone: 'error', title: 'E', action: { label: 'Retry', run: () => undefined }, timed: true })
     showToast({ tone: 'warning', title: 'W', timed: true })

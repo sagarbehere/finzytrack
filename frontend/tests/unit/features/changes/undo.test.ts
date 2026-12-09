@@ -311,13 +311,13 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(chainToast(1, 4, 'X', { kind: 'looked', summary: 'S', undone: false }).body).toBe(
       'Stopped at “S”: it needed a look, and it was not undone.',
     )
-    expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”: R.')
+    expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”. R.')
     expect(chainToast(1, 3, 'X', { kind: 'left' })).toEqual({
       tone: 'warning',
       title: 'Undid 1 of 3 changes by X.',
       body: 'Stopped: the workspace was closed.',
     })
-    expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”: R\.$/)
+    expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”\. R\.$/)
     expect(chainToast(0, 4, 'X', { kind: 'stopped', summary: 'S' }).body).toBe('Stopped at “S”.')
   })
 })

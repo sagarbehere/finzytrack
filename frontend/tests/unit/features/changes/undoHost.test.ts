@@ -625,6 +625,52 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
   })
 
+  it('V1 (fix round 2): the workspace closed while a step’s Preview again proposes: the summary is still told', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    // step 1 undone; step 2's apply is stale, so the dialog offers Preview again
+    server.applyUndo({ status: 'applied' }, { error: 'PREVIEW_STALE' })
+    leaveAt(server, 'changes.propose_undo', 3)
+    await startChain(w)
+    expect(dialogText()).toContain('Nothing was undone.')
+    ;[...(dialog()?.querySelectorAll('button') ?? [])].find((b) => b.textContent.includes('Preview again'))?.click()
+    await settle()
+    expect(proposes(server)).toHaveLength(3)
+    expect(applies(server)).toHaveLength(2)
+    expect(toasts()).toEqual(['Undid 1 of 3 changes by Claude Desktop (agent). Stopped: the workspace was closed.'])
+  })
+
+  it('V2 (fix round 2): the newest change from the picked one on cannot be undone now: an error "Not undone." saying why', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    server.unsettle('c0')
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(proposes(server)).toHaveLength(0)
+    expect(toastEntries.value.map((t) => t.tone)).toEqual(['error'])
+    expect(toasts()).toEqual([
+      'Not undone. “Add 3 transactions dated 2026-11-28 to 2026-11-30.”, a later change by Claude Desktop (agent), ' +
+        'cannot be undone now, so the chain stops before it and nothing was undone. Undo is not available: ' +
+        'Finzytrack cannot tell whether this change was saved.',
+    ])
+  })
+
+  it('fix round 2: the workspace closed while the chain reads its list: no question is asked, nothing is proposed', async () => {
+    const { w, server } = await open(`/w/${WS}/activity`, agents)
+    const push = server.reads.push.bind(server.reads)
+    server.reads.push = (...items: (typeof server.reads)[number][]) => {
+      for (const it of items) if (it.path === 'changes.list' && it.query['client'] !== undefined) hostOn.value = false
+      return push(...items)
+    }
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    menuItem('Undo this and every later change by Claude Desktop (agent)…')?.click()
+    await settle()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(proposes(server)).toHaveLength(0)
+  })
+
   it('F2: the chain’s list read failing: "Not undone." with the read’s reason; nothing proposed', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     await focusRow(w, 'c10')
@@ -669,8 +715,9 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     await settle()
     const q = alertText()
     expect(q).toContain('Undo 1 change by Claude Desktop (agent)?')
-    expect(q).toContain('It stops before “')
-    expect(q).toContain('Undo is not available: Finzytrack cannot tell whether this change was saved.')
+    expect(q).toMatch(
+      /It stops before “[^”]*”\. Undo is not available: Finzytrack cannot tell whether this change was saved\./,
+    )
     ;[...document.querySelectorAll<HTMLElement>('[role="alertdialog"] button')]
       .find((b) => b.textContent.includes('Undo 1 change'))
       ?.click()

@@ -123,7 +123,7 @@ export function chainQuestion(
     body:
       'Finzytrack undoes them one at a time, newest first, and stops at the first one that needs a look or cannot ' +
       'be undone. An undo cannot be undone.' +
-      (blocked === null ? '' : ` It stops before “${blocked.summary}”: ${blocked.reason}`),
+      (blocked === null ? '' : ` It stops before “${blocked.summary}”. ${blocked.reason}`),
     action: `Undo ${changes}`,
   }
 }
@@ -171,7 +171,7 @@ export function chainToast(
     case 'stopped':
       return { tone: 'warning', title, body: `Stopped at “${stop.summary}”.` }
     case 'blocked':
-      return { tone: 'warning', title, body: `Stopped before “${stop.summary}”: ${stop.reason}` }
+      return { tone: 'warning', title, body: `Stopped before “${stop.summary}”. ${stop.reason}` }
     case 'left':
       return { tone: 'warning', title, body: 'Stopped: the workspace was closed.' }
   }

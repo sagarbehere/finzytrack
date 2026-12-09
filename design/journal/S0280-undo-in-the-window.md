@@ -261,6 +261,20 @@ frontend's `features/changes/`, `features/activity/`, `useToasts`, `useConfirm`,
 | F5 | Low | d | The question counted changes the chain knew it could not undo. Fixed: `chainOf` ends the list before the first change that cannot be undone now (`blocked`), the question counts only the rest and names it ("It stops before “S”: <reason>"), the summary says "Stopped before …"; `undo.test.ts` "F5", `undoHost.test.ts` "F5". |
 | F6 | Low | d | The change page's ⌥Z acted anywhere outside a field; the spec said the table or the header's buttons. The spec is amended for the change page: its three keys (⌥R, ⌥N, ⌥Z) act anywhere on the page but in a field, since that page has no filter field and a single rule is easier to learn; Activity keeps ⌥Z a table key (T8). |
 
+- Round 2, head 1b1101f6: PASS WITH FINDINGS (1 Medium, 2 Low, 1 doc Low, 1 question). Fix round 2 below; EP-30 first: the
+  second miss in the chain's close handling came from a second definition of "a call is running", so that definition
+  is removed, not given another case.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | A close while a chain step's Preview again proposed hung the chain (no summary): `useUndo` judged "in flight" itself, unlike `useProposal`. Fixed by one definition: `useProposal` exposes `calling` (its own `inFlight`) and `ended()` reads it; test "V1 (fix round 2) …". |
+| V2 | Low | d | A chain blocked at its first change said an info "Not undone." naming a change the person did not pick, and "…”: Undo is not available: …" doubled the colon. Fixed: an error toast that says the chain stops before that later change (or "This change cannot be undone now." when it is the picked one), and ". " before the reason in the question and the summary; test "V2 (fix round 2) …". |
+| V3 | Low | d | Two saves with the same words merged into "×2", whose Undo undid only the second. Fixed by the simpler rule: a toast with an action never repeats another (each gets a key of its own), since two actions cannot be told equal; putting a target in the key would need every caller to name one. Must-not-pass in `toasts.test.ts` "S0280 fix round 2 (V3) …". |
+| D1 | Low | d | `visual-language.md` and CAP-NOTIFY-TOASTS still stated D4b with no exception. Both now cite the ADR-0035 amendment of 2026-12-09 (capabilities.md has no notes, so it is unchanged). |
+| Q | — | e | A close while the chain reads its list still asked its question. Fixed (cheap): the chain returns before the question when the workspace was closed; test "fix round 2: the workspace closed while the chain reads its list …". |
+
+Fix round 2's mutants (plan `s0280-fr2-mutants.toml`, on the changed lines: `ended()`'s condition, `calling`, the blocked toast's tone, the toast key of an action, the close check before the question): 5 tried, 5 killed.
+
 **The owner's answers to the policy questions** (2026-12-09, in session, through the orchestrator), verbatim:
 - Q1, asked: "Undo (S0280) Q1: "Undo this and every later change by <agent>" can undo many changes at once, and an undo cannot itself be undone. Ask first?" Options: "Confirm first (Recommended)" / "Start at once". Owner: "Confirm first (Recommended)". Already built.
 - Q2, asked: "Undo (S0280) Q2: the 'Saved' toast now carries an Undo button. Your toast rule (D4b, S0198) keeps any toast with an action on screen until dismissed, so frequent saves can stack up to 5 toasts. Keep that?" Options: "Keep the rule (Recommended)" / "Close after 5 s" (this one toast closes like a plain success toast; Undo stays on Activity and ⌥Z; an exception to D4b). Owner: "Close after 5 s". Built in fix round 1: `showToast`'s `timed` (an info or success toast with an action that still closes after `TOAST_DURATION_MS`, paused by pointer, focus and a dialog like any timed toast); recorded in ADR-0035's amendment of 2026-12-09, `useToasts.ts`'s header and `frontend/CLAUDE.md`; `toasts.test.ts` "S0280: …" on fake timers, with its must-not-pass for an error or a warning.

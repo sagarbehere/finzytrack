@@ -124,9 +124,9 @@ export function useUndo(ws: string): UndoFlow {
   const ended = () =>
     new Promise<void>((resolve) => {
       const stop = watch(
-        () => [flow.state.value.tag, left.value] as const,
-        ([tag, out]) => {
-          const calling = tag === 'applying' || tag === 'checking' || tag === 'proposing'
+        () => [flow.state.value.tag, left.value, flow.calling.value] as const,
+        ([tag, out, calling]) => {
+          // `calling` is useProposal's own (V1: one definition of a call in flight, never a second one here)
           if (tag !== 'idle' && !(out && !calling)) return
           queueMicrotask(() => {
             stop()
@@ -240,6 +240,8 @@ export function useUndo(ws: string): UndoFlow {
         await tellRefusal(e instanceof AppError ? e : null)
         return
       }
+      // the workspace was closed while the list was read: nothing was done, and no question is asked for it
+      if (gone()) return
       const plan = chainOf(rows, start.changeId, start.client)
       if (!plan.found) {
         showToast({
@@ -259,7 +261,15 @@ export function useUndo(ws: string): UndoFlow {
                 tone: 'info',
                 title: `Nothing to undo: every change by ${start.label} from this one on is undone or was not saved.`,
               }
-            : { tone: 'info', title: NOT_UNDONE, body: `“${blocked.summary}”: ${blocked.reason}` },
+            : {
+                tone: 'error',
+                title: NOT_UNDONE,
+                body:
+                  plan.blocked?.changeId === start.changeId
+                    ? `This change cannot be undone now. ${blocked.reason}`
+                    : `“${blocked.summary}”, a later change by ${start.label}, cannot be undone now, so the ` +
+                      `chain stops before it and nothing was undone. ${blocked.reason}`,
+              },
         )
         return
       }

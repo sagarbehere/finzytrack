@@ -124,6 +124,10 @@ export interface ProposalFlow {
   readonly open: ComputedRef<boolean>
   /** A plan whose save cannot be told is held: Review… is disabled (only Save, which checks it, is offered). */
   readonly held: Readonly<ShallowRef<boolean>>
+  /** A call whose answer is still to be told is in flight (S0280 fix round 2, V1: the one definition, which also
+   * decides when a caller that left lets the actor stop; a propose with the dialog open is not one: its answer is
+   * dropped once the caller has left). */
+  readonly calling: ComputedRef<boolean>
   /** ⌘ is the command key (the dialog's key hints and ⌘↵). */
   readonly apple: boolean
   /** ⌘S, Save, Register: save at once when nothing needs a look, else open the review (a held plan is checked first). */
@@ -342,6 +346,7 @@ export function useProposal(ws: MaybeRefOrGetter<string>, source: SaveSource | U
 
   return {
     kind,
+    calling: computed(() => inFlight(state.value)),
     state,
     open: computed(() => isOpen(state.value)),
     held,
