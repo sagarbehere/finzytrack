@@ -193,7 +193,7 @@ frontend's `features/changes/`, `features/activity/`, `useToasts`, `useConfirm`,
   the machine (the decision, the words) and one step after a closed Cannot tell (below).
 - **No hold for an undo** (agent): after a save's Cannot tell, S0264 holds the plan and re-sends it before the next
   save, because the draft still holds the same edits and a fresh plan could save them twice. An undo has no draft: the
-  next press is usually of another change, and a second undo of the same change is refused by the server's one rule
+  next press is usually of another change, and a second undo of the same change is refused by the server's undone rule
   (`CHANGE_NOT_SETTLED` while its undo is pending or unknown, T9 while it is queued, `CHANGE_ALREADY_UNDONE` once
   applied). Re-sending the old plan on the next press would tell C's outcome when D was asked. So an undo flow lets
   the plan go when its Cannot tell is closed (`DISCARD`, the machine's own event).

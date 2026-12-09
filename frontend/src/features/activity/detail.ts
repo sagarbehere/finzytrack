@@ -1,6 +1,6 @@
 // What a change's page says in its header (S0263, S-U2 U2-6; Part A "A change's detail page", "Words used on these
 // screens", D9, D10; boards 2, 3), pure (INV-12). Status is said as the server says it (INV-22): "Cannot tell" is never
-// "Not saved". S0280 (U2-10): whether the change is undone, as the server's one rule says (`undone`, S0261).
+// "Not saved". S0280 (U2-10): whether the change is undone, as the server's undone rule says (`undone`, S0261).
 import type { ChangeAnswer } from '../../api/schemas'
 import { whoParts } from './rows'
 

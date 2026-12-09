@@ -61,7 +61,7 @@ const UNDONE_UNKNOWN: Marker = {
 
 /** The Status cell's markers, problems first; none for a saved change. A change that was not saved broke no balance
  * (its plan's flag says what saving it would have done), so it shows "Not saved" alone (S0252, Decisions). S0280
- * (U2-10): the server's `undone` (S0261's one rule) adds "Undone" (true) or "Cannot tell whether undone" (null: an
+ * (U2-10): the server's `undone` (S0261's undone rule) adds "Undone" (true) or "Cannot tell whether undone" (null: an
  * undo of it whose outcome is not known, or a later record by a newer Finzytrack; one text true for both until
  * BL-0465); an undone change no longer breaks a balance in the ledger, so it shows "Undone" without "Breaks balance". */
 export function markers(c: ListedChange): Marker[] {

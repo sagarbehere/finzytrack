@@ -27,7 +27,7 @@
 //   rule is `decideUndo` (at once unless the undo adds a warning), the words are Undo's (`flowWords`), the saved toast is
 //   the caller's (`undoneToast`: "Undone. 3 transactions removed.", or none inside a chain), and **no plan is held**:
 //   when its Cannot tell is closed the plan is let go (the machine's `DISCARD`), since the next press is of another
-//   change and a second undo of this one is refused by the server's one rule (`CHANGE_NOT_SETTLED`, T9,
+//   change and a second undo of this one is refused by the server's undone rule (`CHANGE_NOT_SETTLED`, T9,
 //   `CHANGE_ALREADY_UNDONE`), so re-sending it would tell an outcome nobody asked for.
 // - **settled** (not saved, stale, Cannot tell): the dialog shows it (a direct save's dialog opens on it). When the
 //   caller has left meanwhile (its scope disposed: a route change, a closed panel), the outcome is still told, as a
