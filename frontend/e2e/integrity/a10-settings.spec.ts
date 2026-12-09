@@ -9,7 +9,7 @@ import { fixme } from '../fixme'
 
 test.fixme(
   'A10: section saves keep other edits; rules A to B never show stale content; tab and workspace switches guard',
-  fixme({ id: 'BL-0069', due: 'M10', reason: 'capability not built' }),
+  fixme({ id: 'BL-0069', due: 'L-Settings', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/settings?tab=general`)
     const display = page.getByRole('region', { name: 'Display' })

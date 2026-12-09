@@ -3,8 +3,8 @@ demo copy marked as a test copy (S0267, S-W2 part W2c, BL-0452; S0276, W2d, BL-0
 amended, ADR-0074; INV-13, INV-01).
 
 Changes are applied through `transactions.add` and `changes.apply`, undos through `changes.propose_undo` and
-`changes.apply` (S0276); the changes this build cannot make yet (an edit of an entry, a deletion: M4) are written by
-the test as Finzytrack would: the file's
+`changes.apply` (S0276); the changes this build cannot make yet (an edit of an entry, a deletion: lane L-A) are
+written by the test as Finzytrack would: the file's
 new bytes and the change's records in the trail, with the real hashes and splices. Then `workspace.version` rebuilds
 the mirror (the focus check), and the undo is proposed. The engine refuses `changed_outside` for any break of the
 hash chain, so a plan here also proves W2c sent every later record, in order (S0262 round 2, V2-1).

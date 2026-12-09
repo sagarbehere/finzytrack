@@ -21,7 +21,7 @@ interface SaleRequest {
 
 describe('sale form (P1)', () => {
   fixme(
-    { id: 'L3-01', due: 'M8', reason: 'capability not built' },
+    { id: 'L3-01', due: 'L-Investments', reason: 'capability not built' },
     'selling all submits the exact units, not a 2-decimal rounding',
     async () => {
       const SaleForm = (await planned<{ default: Component }>('/src/features/investments/components/SaleForm.vue'))

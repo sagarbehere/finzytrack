@@ -21,52 +21,52 @@ PLANTED = """import pytest
 from tests.integrity.planned import planned
 
 
-@pytest.mark.fixme(id="L4-01", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-01", due="L-A", reason="capability not built")
 def test_module_not_built_yet() -> None:
     planned("app_not_built.core.sources", "adapt_tabular")
 
 
-@pytest.mark.fixme(id="L4-02", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-02", due="L-A", reason="capability not built")
 def test_submodule_not_built_yet() -> None:
     planned("present.not_built", "x")
 
 
-@pytest.mark.fixme(id="L4-03", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-03", due="L-A", reason="capability not built")
 def test_name_not_built_yet() -> None:
     planned("present", "not_built")
 
 
-@pytest.mark.fixme(id="L4-06", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L4-06", due="L-A", reason="capability not built")
 def test_already_passes() -> None:
     assert planned("present", "VALUE") == 1
 
 
-@pytest.mark.fixme(id="I5", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="I5", due="L-A", reason="capability not built")
 def test_built_but_wrong() -> None:
     assert planned("present", "VALUE") == 2
 
 
-@pytest.mark.fixme(id="L3-11", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L3-11", due="L-A", reason="capability not built")
 def test_import_error_raised_by_hand() -> None:
     raise ImportError("app.importing")
 
 
-@pytest.mark.fixme(id="L3-14", due="M4", reason="capability not built")
+@pytest.mark.fixme(id="L3-14", due="L-Accounts", reason="capability not built")
 def test_module_not_found_raised_by_hand() -> None:
     raise ModuleNotFoundError("app.importing", name="app.importing")
 
 
-@pytest.mark.fixme(id="L6-12", due="M6", reason="capability not built")
+@pytest.mark.fixme(id="L6-12", due="L-A", reason="capability not built")
 def test_built_module_with_a_missing_dependency() -> None:
     planned("broken", "x")
 
 
-@pytest.mark.fixme(id="L10-02", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L10-02", due="L-Workspaces", reason="capability not built")
 def test_built_module_whose_import_fails() -> None:
     planned("raising", "x")
 
 
-@pytest.mark.fixme(id="L10-06", due="M3", reason="capability not built")
+@pytest.mark.fixme(id="L10-06", due="L-Workspaces", reason="capability not built")
 def test_built_module_importing_a_missing_name_from_its_package() -> None:
     planned("half.sub", "x")
 """
@@ -128,5 +128,5 @@ def test_a_fixme_test_may_fail_only_while_its_planned_module_is_missing(tmp_path
         "test_built_module_importing_a_missing_name_from_its_package": "FAILED",
     }, run.stdout
     assert "XPASS(strict)" in run.stdout
-    assert "fixme L4-01 (due M6): capability not built" in run.stdout
+    assert "fixme L4-01 (due L-A): capability not built" in run.stdout
     assert "7 failed, 3 xfailed" in run.stdout

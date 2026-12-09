@@ -56,7 +56,7 @@ const row = (b: EditBuffer, id: string): Row | undefined => b.rows().find((r) =>
 
 describe('Transactions edit buffer (P1)', () => {
   fixme(
-    { id: 'L8-01', due: 'M5', reason: 'capability not built' },
+    { id: 'L8-01', due: 'L-A', reason: 'capability not built' },
     're-running the query asks before it discards unsaved edits',
     async () => {
       const { useEditBuffer } = await planned<BufferModule>(BUFFER)
@@ -92,7 +92,7 @@ describe('Transactions edit buffer (P1)', () => {
   )
 
   fixme(
-    { id: 'L8-02', due: 'M5', reason: 'capability not built' },
+    { id: 'L8-02', due: 'L-A', reason: 'capability not built' },
     'edits typed while Save is in flight stay modified and are sent next time',
     async () => {
       const { useEditBuffer } = await planned<BufferModule>(BUFFER)
@@ -111,7 +111,7 @@ describe('Transactions edit buffer (P1)', () => {
   )
 
   fixme(
-    { id: 'L8.M-1', due: 'M5', reason: 'capability not built' },
+    { id: 'L8.M-1', due: 'L-A', reason: 'capability not built' },
     'undo reverses only its own operation and undone changes never come back',
     async () => {
       const { useEditBuffer } = await planned<BufferModule>(BUFFER)

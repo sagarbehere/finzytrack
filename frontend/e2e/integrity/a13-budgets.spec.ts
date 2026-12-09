@@ -8,7 +8,7 @@ import { fixme } from '../fixme'
 
 test.fixme(
   'A13: a partial save failure keeps failed drafts; drafts survive changing the as-of date',
-  fixme({ id: 'BL-0070', due: 'M7', reason: 'capability not built' }),
+  fixme({ id: 'BL-0070', due: 'L-B', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/budgets`)
     const grid = page.getByRole('grid', { name: 'Budgets' })

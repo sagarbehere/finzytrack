@@ -9,7 +9,7 @@ import { fixme } from '../fixme'
 
 test.fixme(
   'A1: a deep link loads the rows; Save sends only modified rows; rows edited during Save stay dirty',
-  fixme({ id: 'BL-0064', due: 'M5', reason: 'capability not built' }),
+  fixme({ id: 'BL-0064', due: 'L-A', reason: 'capability not built' }),
   async ({ page, demo }) => {
     await page.goto(`/w/${demo.key}/transactions?accountContains=Expenses:Food&dateFrom=2026-01-01`)
     const grid = page.getByRole('grid', { name: 'Transactions' })

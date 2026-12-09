@@ -128,6 +128,45 @@ async function shell(server: ActivityServer, path = `/w/${WS}/transactions`): Pr
   return { w, router, notices: () => need(store), client: () => need(qc), shown }
 }
 
+/** The band's reads (`kind: agent`) held until the test lets each go (S0278): each answers the trail as it was when
+ * the read was asked, and arrives when the test says, so a loaded run cannot change the order. */
+function holdBandReads(server: ActivityServer) {
+  const respond = server.respond as unknown as (input: Request) => Promise<Response>
+  const held: (() => void)[] = []
+  let holding = true
+  const fetch = (async (input: Request) => {
+    const res = await respond(input)
+    if (holding && new URL(input.url).searchParams.get('kind') === 'agent')
+      await new Promise<void>((r) => {
+        held.push(r)
+      })
+    return res
+  }) as unknown as typeof globalThis.fetch
+  return {
+    server: { ...server, respond: fetch },
+    /** How many band reads wait now. */
+    held: () => held.length,
+    /** The oldest waiting band read answers. */
+    releaseOldest: () => {
+      held.shift()?.()
+    },
+    /** Every waiting band read answers, and later ones answer at once. */
+    releaseAll: () => {
+      holding = false
+      for (const r of held.splice(0)) r()
+    },
+  }
+}
+
+/** ⌥R on the Activity page's first row (c0), then everything settles. */
+async function markFirst(w: VueWrapper): Promise<void> {
+  const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
+  ;(cell.element as HTMLElement).focus()
+  await cell.trigger('focus')
+  await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
+  await settle()
+}
+
 const bandLines = () => [...document.querySelectorAll('[role="status"]')].filter((e) => e.querySelector('strong'))
 const bandText = () => bandLines().map((e) => e.textContent.replace(/\s+/g, ' ').trim())
 
@@ -181,51 +220,50 @@ describe('the band (board 1)', () => {
     expect(bandText()).toEqual([])
   })
 
+  // @regression-guard (S0278, BL-0483): Q1b and Q1 held the band's reads for a fixed 300 ms, so under a loaded full
+  // run the first read answered before the mark (twice seen; a 350 ms stall replays it). The reads are now held until
+  // the test lets each go, so the order is the test's, never the clock's; the product is unchanged.
   it('Q1b (verifier round 4): must not pass: a mark answered during the band’s first read leaves the band empty while flagged changes remain', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 0 })
-    const respond = server.respond as unknown as (input: Request) => Promise<Response>
-    let slow = true
-    const fetch = (async (input: Request) => {
-      const res = await respond(input)
-      if (slow && new URL(input.url).searchParams.get('kind') === 'agent') await new Promise((r) => setTimeout(r, 300))
-      return res
-    }) as unknown as typeof globalThis.fetch
-    const { w } = await shell({ ...server, respond: fetch }, `/w/${WS}/activity`)
+    const band = holdBandReads(server)
+    const { w, client } = await shell(band.server, `/w/${WS}/activity`)
+    // the band's first read (c0 and c10) is held: no band yet
+    expect(band.held()).toBe(1)
     expect(bandText()).toEqual([])
-    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
-    ;(cell.element as HTMLElement).focus()
-    await cell.trigger('focus')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await settle()
-    slow = false
+    await markFirst(w)
     expect(server.marked()).toEqual(['c0'])
-    await new Promise((r) => setTimeout(r, 400))
+    // the mark's answer cancelled the held read and read again (held too)
+    expect(band.held()).toBe(2)
+    // the read from before the mark answers first: it is not kept
+    band.releaseOldest()
     await settle()
+    expect(bandText()).toEqual([])
+    band.releaseAll()
+    await settle()
+    expect(client().isFetching()).toBe(0)
+    // c10 is still flagged and not reviewed
     expect(bandText()).toHaveLength(1)
+    expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
   })
 
   it('Q1 (fix round 3): ⌥R answered while the band’s first read runs: that read is not kept; the band leaves', async () => {
     const server = createActivityServer({ count: 3, markDelay: 0 })
-    const respond = server.respond as unknown as (input: Request) => Promise<Response>
-    let slow = true
-    const fetch = (async (input: Request) => {
-      const res = await respond(input)
-      if (slow && new URL(input.url).searchParams.get('kind') === 'agent') await new Promise((r) => setTimeout(r, 300))
-      return res
-    }) as unknown as typeof globalThis.fetch
-    const { w } = await shell({ ...server, respond: fetch }, `/w/${WS}/activity`)
-    // the band's first read (300 ms) still runs: no band yet
+    const band = holdBandReads(server)
+    const { w, client } = await shell(band.server, `/w/${WS}/activity`)
+    // the band's first read (c0) is held: no band yet
+    expect(band.held()).toBe(1)
     expect(bandText()).toEqual([])
-    const cell = w.find('tbody[id$="-b-c0"] [role="gridcell"]')
-    ;(cell.element as HTMLElement).focus()
-    await cell.trigger('focus')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await settle()
-    slow = false
+    await markFirst(w)
     expect(server.marked()).toEqual(['c0'])
-    await new Promise((r) => setTimeout(r, 400))
+    expect(band.held()).toBe(2)
+    // the read that saw the trail before the mark answers: it was cancelled, so it is not kept
+    band.releaseOldest()
     await settle()
-    // the read that saw the trail before the mark was cancelled and read again: nothing to tell
+    expect(bandText()).toEqual([])
+    band.releaseAll()
+    await settle()
+    expect(client().isFetching()).toBe(0)
+    // read again after the mark: nothing to tell
     expect(bandText()).toEqual([])
   })
 
