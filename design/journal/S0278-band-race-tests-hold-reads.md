@@ -29,5 +29,13 @@
 - Population: none claimed (the sibling inventory for BL-0484 is above: 15 tests with a fixed wait in one file, 14 in, 1 out).
 
 ## Verifier
+Round 1 (head `1377b1c79aa087fca43d289a0e63869f4bcf1cdf`): **PASS WITH FINDINGS**; product confirmed (the band's cancel-then-read-again holds); Low only. Light: dispositions, then the landing with no further round.
+
+| ID | Sev / class | Finding | Disposition |
+|---|---|---|---|
+| V1 | Low (c) | Three of BL-0484's tests fail under a stall replay exactly as Q1b did: `activityPage.test.ts` "a press while the rows on screen are another filter's" (line 673), "V1, another filter's cached list shown again while it reads" (737), "A3" (963) | Recorded in BL-0484: ranked first as exposed to flaking, with the verifier's stall-replay repro; the row stays open (S) |
+| V2 | Low (d) | BL-0484's wording did not say which tests can flake and which would pass vacuously | BL-0484 now names the three that can flake, the seven whose end states also hold when the clock loses the race (P, P2, R1, R1b, R1c, R2, the second ⌥R while the first mark runs: a lost check, not a flake), and the four not yet ranked (F, A4, A7, F2) |
+
+Verifier's note, recorded: Q1's empty outcome is vacuous without its `held()).toBe(2)` count; mutant M2 (the re-read's predicate narrowed) is killed in Q1 only by that count, so the count stays.
 
 ## Retro
