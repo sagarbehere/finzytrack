@@ -35,5 +35,11 @@
 - Population: the tail reads in `test_engine_client.py` on the base (`grep "stderr_tail()"`): 21; 15 are `wait_until` waits, 3 read a line right after waiting for that same line, 1 is an absence check after a new start (`not in`, kept: a late line of the old run cannot reach the new run's tail), and 2 read at once with no wait (the two changed). The head has 23: the two changed reads became waits, and the double's test adds 2.
 
 ## Verifier
+Round 1 (head d0650d447d4d8b1560f60806b9a5b77a6623ab73): PASS WITH FINDINGS; the product is correct, the fix test-only. Evidence (attack tests and mutant fixtures) in the session scratchpad, `s0274-v1/`.
+
+| # | Severity | Finding | Disposition |
+|---|---|---|---|
+| F1 | Low (d), pre-existing | A late `engine.stderr` line can be logged after the next engine's `engine.ready`, and `engine.stderr` carries no engine serial, so a log reader may attribute it to the wrong engine. It needs the stderr reader descheduled past the restart delay, so it is rare. | Stated limit: one clause in the module's Stderr bullet (`engine_client.py`) and in ARCHITECTURE §2's stderr-tail sentence. No backlog row unless a person meets it (the verifier's recommendation). |
+| (note) | - | First sighting (IMP-0095) of a fail-then-pass: `scripts/tests/test_git_isolation.py::...test_a_push_from_a_linked_worktree_leaves_the_shared_repository_unchanged`, in the verifier's run; its load was not given in the report. | Recorded here as a first sighting; no row. The verifier's leads for the next sighting: `snapshot()` includes `objects/`, `packed-refs` and `worktrees/lane/*` (such as `ORIG_HEAD`, `FETCH_HEAD`), which other git activity in the shared repository can change; check `hook_env`'s git isolation and `git gc --auto`. A second sighting is a fault, fixed or quarantined with a row then. |
 
 ## Retro

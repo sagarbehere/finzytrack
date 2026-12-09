@@ -72,8 +72,10 @@ ARCHITECTURE.md §2.0, §5, §7; `design/specs/engine-jobs.md` §5.1-§5.5 since
   (S0038). A callback that raises is dropped for the rest of that engine's run; the tail goes on. The engine's
   stderr thread reads to the end of the pipe on its own; nothing waits for it (BL-0482): a call can answer an
   engine's end before that engine's last line is in the tail or with `on_stderr`, which get it once it is read.
-  Stated limit: `close()` waits for the drain, not for this thread, so a line the engine writes just before the
-  sidecar itself exits may be lost.
+  Stated limits: `close()` waits for the drain, not for this thread, so a line the engine writes just before the
+  sidecar itself exits may be lost; and a late line can reach `on_stderr` after the next engine's `engine.ready`,
+  while `engine.stderr` carries no engine serial, so a log reader may take it for the next engine's (rare: the
+  thread must stay unscheduled past the restart delay; S0274 verifier F1).
 - **Bounded state** (INV-10, INV-11): one engine process with four threads (writer, reader, stderr, reaper), the
   previous engine until it is drained, one request in flight, the last `STDERR_LINES` stderr lines, one bytecode fill,
   one supervision state holding at most `max_crashes` stop times. The client is owned by the user container
