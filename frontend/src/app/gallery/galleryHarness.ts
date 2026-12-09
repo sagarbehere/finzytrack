@@ -135,7 +135,9 @@ export async function mountHarness(
       accounts: Math.max(0, Math.min(20_000, extra || 0)),
     })
     // `fail`: the page's own read and the one the field's first opening makes both fail (opening after a failure reads
-    // again, S0241 fix round 1), so the field shows the failure; the next read (Try again, or opening again) succeeds
+    // again, S0241 fix round 1), so the field shows the failure; the next read (Try again, or opening again) succeeds.
+    // A test opens the field only once the page's read has failed (`#accounts-read` says `error`; S0271, BL-0479):
+    // opened while that read is still out, the field reads nothing, and its next read would be the second failure
     if (accountsParam === 'fail') server.failAccounts(2)
     if (accountsParam === 'slow') server.accountsTake(4000)
     // `?totals=slow`: the first totals read takes 4 s (P10: the rows are drawn meanwhile); `?totals=fail`: it fails

@@ -10,6 +10,7 @@ import path from 'node:path'
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
+import { movedSince, settled, watchMotion } from './keys'
 
 const PAGE = '<html lang="en"><head><title>t</title></head><body><main><h1>t</h1></main></body></html>'
 
@@ -239,6 +240,169 @@ test('axe fails on a page that keeps moving through its runs (S0271)', async ({ 
   await page.evaluate(() => {
     Object.defineProperty(window, 'axe', { configurable: true, writable: true, value: undefined })
   })
+})
+
+// S0271 fix round 1 (verifier F1, F2): fades whose timing the tests set, not the machine. A held fade keeps the button
+// at half its opacity (`steps(1, end)` over 60 s, or keyframes that hold 0.5), so axe measures 2.5:1 whenever it runs
+// during it; the test then ends it at a chosen point. `dim` is the button's class or its `disabled` state.
+const HELD = 'opacity 60s steps(1,end)'
+async function heldFadePage(page: Page, dim: 'class' | 'disabled'): Promise<void> {
+  const rule = dim === 'class' ? 'button.dim{opacity:.5}' : 'button:disabled{opacity:.5}'
+  const attr = dim === 'class' ? 'class="dim"' : 'disabled'
+  await page.setContent(
+    '<html lang="en"><head><title>t</title><style>button{background:#4338ca;color:#fff;border:0;' +
+      `transition:${HELD}}${rule}</style></head><body><main><h1>t</h1>` +
+      `<button id="b" ${attr}>Save</button></main></body></html>`,
+  )
+}
+
+/** Hooks axe's measurement on the page (`axe.runPartial`, which `@axe-core/playwright` calls in each frame; wrapped
+ * when it is read, since axe defines it only after it is put on the page). `start`: what putting axe on the page does
+ * to the disabled Save, once: nothing, or enable it with a held fade (a CSS transition, a script's `Element.animate`,
+ * or an animation built with `new Animation()`, which fires no event and is not `Element.animate`). `end`: when every
+ * finite animation ends: inside the run, once axe has measured and two frames have passed (any start event is sent),
+ * or only once the check has looked at the page after the run (its first `getAnimations` after axe measured). */
+async function hookAxe(
+  page: Page,
+  start: 'nothing' | 'a CSS transition' | 'Element.animate' | 'new Animation()',
+  end: 'after measuring' | 'after the check looked',
+): Promise<void> {
+  await page.evaluate(
+    ([start, end]) => {
+      interface Axe {
+        runPartial: (...args: unknown[]) => Promise<unknown>
+      }
+      const b = document.getElementById('b') as HTMLButtonElement
+      const endAll = () => {
+        for (const a of document.getAnimations()) if (a.effect?.getTiming().iterations !== Infinity) a.finish()
+      }
+      let measured = false
+      const own = document.getAnimations.bind(document)
+      document.getAnimations = () => {
+        const all = own()
+        if (measured && end === 'after the check looked') {
+          measured = false
+          for (const a of all) a.finish()
+        }
+        return all
+      }
+      let axe: Axe | undefined
+      let hooked: Axe | undefined
+      Object.defineProperty(window, 'axe', {
+        configurable: true,
+        get: () => {
+          if (axe !== undefined && axe !== hooked && typeof axe.runPartial === 'function') {
+            hooked = axe
+            const measure = axe.runPartial.bind(axe)
+            axe.runPartial = async (...args: unknown[]) => {
+              const partial = await measure(...args)
+              measured = true
+              if (end === 'after measuring') {
+                await new Promise<void>((resolve) => {
+                  requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                      resolve()
+                    })
+                  })
+                })
+                endAll()
+              }
+              return partial
+            }
+          }
+          return axe
+        },
+        set: (v: Axe) => {
+          axe = v
+          if (start === 'nothing' || !b.disabled) return
+          if (start !== 'a CSS transition') b.style.transition = 'none'
+          const held = [{ opacity: 0.5 }, { opacity: 0.5 }]
+          if (start === 'Element.animate') b.animate(held, 60_000)
+          if (start === 'new Animation()') new Animation(new KeyframeEffect(b, held, 60_000), document.timeline).play()
+          b.disabled = false
+        },
+      })
+    },
+    [start, end] as const,
+  )
+}
+
+// F2: a fade that starts inside axe's run and ends inside it too, after axe measured it: nothing still runs when the
+// run is checked, so only its start tells (a CSS transition's `transitionrun`; a script's `Element.animate`, which
+// fires no event). Must-not-pass: a check that looks only at what still runs.
+for (const fade of ['a CSS transition', 'Element.animate'] as const)
+  test(`axe measures again when a fade starts and ends inside its run: ${fade} (S0271 F2)`, async ({ page }) => {
+    await heldFadePage(page, 'disabled')
+    await hookAxe(page, fade, 'after measuring')
+    await checkA11y(page)
+    await expect(page.locator('#b')).toBeEnabled()
+  })
+
+// F2: a script builds an animation with `new Animation()` (no event, no `Element.animate`) inside axe's run, and it
+// still runs when the run is checked: only "still runs" tells. Must-not-pass: a check that counts only starts.
+test('axe measures again when an animation built with new Animation() still runs after its run (S0271 F2)', async ({
+  page,
+}) => {
+  await heldFadePage(page, 'disabled')
+  await hookAxe(page, 'new Animation()', 'after the check looked')
+  await checkA11y(page)
+  await expect(page.locator('#b')).toBeEnabled()
+})
+
+// F1: an answer lands after `settled` last looked and starts a fade, and its `transitionrun` goes out before the watch
+// listens (a frame passes between the two); the fade then ends during the measurement. Nothing starts during the watch
+// and nothing runs at its end, so only what already ran at its start tells. Must-not-pass: the watch of 130000b4.
+test('the watch counts a fade that began before it and ends while it lasts (S0271 F1)', async ({ page }) => {
+  await heldFadePage(page, 'class')
+  await settled(page)
+  await page.evaluate(async () => {
+    const b = document.getElementById('b') as HTMLButtonElement
+    b.classList.remove('dim')
+    getComputedStyle(b).getPropertyValue('opacity') // brings style up to date: the fade starts now
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          resolve()
+        })
+      })
+    })
+  })
+  await watchMotion(page)
+  // the measurement, during which the fade ends
+  await page.evaluate(() => {
+    for (const a of document.getAnimations()) a.finish()
+  })
+  expect(await movedSince(page)).toBe(true)
+})
+
+// F1 through `checkA11y`: the answer lands on `settled`'s last look (its `getAnimations`), the page lets no
+// `transitionrun` reach the document (as when it went out before the watch listened), and the fade ends inside axe's
+// run, after axe measured the half-faded Save. Must-not-pass: the `checkA11y` of 130000b4 (contrast 2.5).
+test('axe measures again when a fade began after settled returned, its start unseen (S0271 F1)', async ({ page }) => {
+  await heldFadePage(page, 'class')
+  await page.evaluate(() => {
+    const b = document.getElementById('b') as HTMLButtonElement
+    window.addEventListener(
+      'transitionrun',
+      (e) => {
+        e.stopPropagation()
+      },
+      true,
+    )
+    const own = document.getAnimations.bind(document)
+    let answered = false
+    document.getAnimations = () => {
+      const all = own()
+      if (!answered && all.length === 0) {
+        answered = true
+        b.classList.remove('dim')
+      }
+      return all
+    }
+  })
+  await hookAxe(page, 'nothing', 'after measuring')
+  await checkA11y(page)
+  await expect(page.locator('#b')).not.toHaveClass(/dim/)
 })
 
 test('an LLM call with no scripted reply is recorded; a scripted one is answered', async ({ llm, run }) => {

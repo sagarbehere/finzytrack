@@ -125,9 +125,12 @@ export interface Demo {
  * end-of-test check in WebKit (S0247: #9e98e4 is the primary at about 0.52 opacity, not the settled 0.5 of a disabled
  * button, which axe skips). `settled` sees only what already moves: an answer that lands after it, while axe is put on
  * the page or runs, enables a button whose fade then starts inside axe's run (S0271, BL-0478: the review's Save after
- * its preview's answer, in full WebKit runs). So a watch spans each axe run, and a run during which a transition or
- * finite animation started, or one still runs, is not judged: the page settles and axe runs again, at most
- * `AXE_RUNS` times (a count, not a time budget); a page still moving after the last run fails the check. */
+ * its preview's answer, in full WebKit runs). So a watch (`watchMotion`) spans each axe run, and a run is not judged
+ * when a transition or finite animation ran as the watch started (one that began after `settled` returned), started
+ * during the run (its `transitionrun` or `animationstart`, or a script's `Element.animate`), or still runs after it:
+ * the page settles and axe runs again, at most `AXE_RUNS` times (a count, not a time budget); a page still moving
+ * after the last run fails the check. Not caught: an animation a script builds with `new Animation()` and plays during
+ * the run, and that ends before the run's end is checked. */
 export async function checkA11y(page: Page): Promise<void> {
   for (let run = 1; ; run++) {
     await settled(page)
