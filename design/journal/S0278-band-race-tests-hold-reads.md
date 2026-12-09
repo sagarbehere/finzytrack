@@ -39,3 +39,5 @@ Round 1 (head `1377b1c79aa087fca43d289a0e63869f4bcf1cdf`): **PASS WITH FINDINGS*
 Verifier's note, recorded: Q1's empty outcome is vacuous without its `held()).toBe(2)` count; mutant M2 (the re-read's predicate narrowed) is killed in Q1 only by that count, so the count stays.
 
 ## Retro
+- S0278 (Light, test-only): build about 64 min (S0275's landing to the hand-off), fix 0 min (dispositions only, records), 1 verifier round, findings H0/M0/L2 (both on BL-0484's wording and ranking); the cheaper gate: the brief's sibling inventory could have replayed the same stall on the 14 siblings at once and ranked them, instead of listing them unranked. Checks: privacy 0 catch / 0 false positive, invariants 0/0, deferrals 0/0, push gate 0/0.
+- For the owner's batch: BL-0483's flaky band test is fixed (the test now holds the reads instead of racing a 300 ms clock); three sibling tests in the Activity page suite are shown to flake the same way under load and are first in BL-0484 (open, Phase S).
