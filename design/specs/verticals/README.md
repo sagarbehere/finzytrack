@@ -1,6 +1,6 @@
 # Vertical designs
 
-One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the re-plan of 2026-12-03 orders work by lanes, the lane's letter takes the milestone's place, e.g. `A-transactions.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on.
+One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the re-plan of 2026-12-03 orders work by lanes, the lane's letter takes the milestone's place, e.g. `A-transactions.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on. **Authors write against [`../conventions.md`](../conventions.md); reviewers check against it** (the words, colours, signs, operation names, keys and draft rules every page shares; a departure cites the owner's words).
 
 ## Template
 
@@ -10,6 +10,8 @@ One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the
 - Status: draft | in review | picked (the owner's picks quoted below) | building | done
 - Capabilities: CAP-… (every row the vertical builds, from the capability map)
 - ADRs and invariants relied on: ADR-…, INV-…
+- Conventions: written against `specs/conventions.md`; any departure named here, with the owner's words
+- Neighbour designs: the verticals that share a component, an operation family or a hand-off with this one (for the joint review)
 
 ## Part A: what the user can do, and how
 - Jobs: one line per thing the user can get done ("record a refund against the original purchase"), each with its capability row.
@@ -29,4 +31,5 @@ One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the
 ## Reviews
 - UX and finance review (`.claude/agents/design-reviewer.md`, Part A): date, head, the proposals in a table (ID, what changes for the user, cost, the reviewer's rank), and the owner's answer for each, quoted.
 - Technical review (`.claude/agents/tech-reviewer.md`, Part B): date, head, the findings in a table (ID, severity, class, cites, disposition).
+- Joint review with <neighbour> (PROCESS.md §3, IMP-0118): date, the seams found by both reviewers, the owner's picks quoted, and the entries added to `conventions.md`.
 ```

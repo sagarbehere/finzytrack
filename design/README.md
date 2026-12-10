@@ -13,7 +13,8 @@ Everything that explains Finzytrack v0.4 (why it is built this way, what exists,
 7. [`specs/roadmap.md`](specs/roadmap.md): the milestone order, what each milestone delivers, and where we are now.
 8. [`backlog.md`](backlog.md): the work list and the review's finding index.
 9. [`glossary.md`](glossary.md): the vocabulary.
-10. `specs/` (per area, each with an Orientation block) and `journal/` (one record per slice) as needed.
+10. [`specs/conventions.md`](specs/conventions.md): the rules every page shares (words, colours, signs, operation names, keys, drafts and undo). Authors of a vertical design write against it; reviewers check against it.
+11. `specs/` (per area, each with an Orientation block) and `journal/` (one record per slice) as needed.
 
 For a concrete change, use the `orient` skill first: it pulls the relevant rows, ADRs, specs and backlog items for you.
 

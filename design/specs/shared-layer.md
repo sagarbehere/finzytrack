@@ -1,6 +1,6 @@
 # The shared layer of Finzytrack v0.4: design (revision 3)
 
-- **Status:** revision 3, 2026-12-03. Revision 3 adds the full text of the UX decisions D1–D10. It adopts the technical review (T1–T10 and its overflow), the owner's answers of 2026-12-03 and the orchestrator's decisions. All three are recorded in §10, "Reviews". **Amended 2026-12-03 after revision 3** (S0218) with the owner's answers on the transaction table: direct save for the window and for agents, the totals rule, the band and bell, one table with two modes, Query leaving the sidebar in S-U1, and the correction of §7.3 (§10 D). The design decides nothing by itself: the decisions are ADR-0072, ADR-0073 and the ADRs cited below.
+- **Status:** revision 3, 2026-12-03. Revision 3 adds the full text of the UX decisions D1–D10. It adopts the technical review (T1–T10 and its overflow), the owner's answers of 2026-12-03 and the orchestrator's decisions. All three are recorded in §10, "Reviews". **Amended 2026-12-03 after revision 3** (S0218) with the owner's answers on the transaction table: direct save for the window and for agents, the totals rule, the band and bell, one table with two modes, Query leaving the sidebar in S-U1, and the correction of §7.3 (§10 D). **Amended 2026-12-10 by the joint review of the Import and Transactions designs** (spec only; nothing built): staged state's one owner and one bound with `request_id` (§2.8, §2.1), window-only fields (§2.1), `review_reasons` (§2.4 item 3), one read-by-path port (§4.3), the instruction lines on agent-read imports (ADR-0033 stands) and on stage tools (§4.4), and one owner and order for the trail format, the engine protocol and the mirror DDL (§7.2); the owner's picks are quoted in `verticals/A-transactions.md`, Reviews. The design decides nothing by itself: the decisions are ADR-0072, ADR-0073 and the ADRs cited below.
 - **Repo state read:** `next` at 184a009c. The legacy v0.3 code and the review archive were read as evidence only.
 - **Scope:** the thin foundation that must exist before 2-3 vertical lanes run in parallel (ADR-0072 decision 7; ADR-0073, Consequences).
 - **Working rule:** reuse what exists, and add a mechanism only where an ADR asks for it. Anything that can wait for its first lane is marked **(waits)**.
@@ -136,9 +136,10 @@ OPERATIONS = (ADD, LIST)
 - **`idempotent`**: follows from the kind.
   - `query` is idempotent.
   - `propose` makes a new plan each call.
-  - `stage` is keyed by its session id.
+  - `stage` is keyed by its `request_id` (**joint review B-J13**, 2026-12-10): the kernel requires one on every stage input, §2.8.
   - `apply` is used once, and a repeat answers the trail's status (T1, §2.4).
 - **`agents`**: whether the op is offered to agents; `True` by default.
+- **Window-only fields** (**joint review B-J14**, 2026-12-10): an output field may be annotated `x-ft-window-only` (a field-level mark, as `x-ft-type`), such as an import's raw line (A-import T15). The kernel leaves it out of every answer to an AI caller and out of the MCP `outputSchema`; a test lists every such field and holds its absence from agent answers. A whole operation that agents must not call is `agents=False` (as `documents.read`, A-transactions B.2.2).
 - **`run`**: receives an `OpContext`, never a FastAPI or MCP object.
 
 **`OpContext`:**
@@ -213,6 +214,7 @@ backend/src/app/
 **3. The answer is a `Proposal`:**
 - `{plan_id, preview_hash, summary, net_effect, entries, diff, new_errors, ack_required, warnings, breaks_reconciled, expires_at}` (`entries` added as a shape in S0230: `app.ops.proposal.ProposalEntry`);
 - `diff` is per-file hunks derived from the splices.
+- **`review_reasons`** (joint review B-J9, 2026-12-10; waits for the first operation that sets one, A-transactions TS6): the reasons the server knows a save must open the review (`rebase`, `scope_count_changed`, `first_attachment`, `attach_by_agent`, an import's `possible_duplicates` and `statement_off`, `agent_read`, §4.4), each from the plan itself, bound by the preview hash, recorded with the change and answered to agents too; `decideSave` opens the review when it is not empty.
 - **As built (S0236, `transactions.add`):** `{plan_id, preview_hash, summary, net_effect, entries, diff, new_errors, ack_required, warnings, expires_at}`. `summary` is in Finzytrack's own words from the input (no payee, narration or account); every ledger text (accounts, payee, narration, tags, links, an error's message, a file's path, the hunks, a warning naming a file) is `UntrustedText`, so agents get it wrapped; `entries` is null when the plan does more than add transactions (S0235); each new error carries `type`, `account`, `date`; `ack_required` is true exactly when there is a new error; `expires_at` is the latest the store keeps the plan (newer plans can let it go sooner). The hunks are `diff -u`'s (`app.workspaces.diff`, held to `difflib`), made from the new text and the splices; splices that do not hold together raise (no diff that is not the plan's). The plan store's new fields and per-caller quotas (item 2) are built in S0238. **`breaks_reconciled` since S0239** (§3.4's guard): `[{key, account, date, commodity, expected, actual, off_by}]`, the accounts untrusted and the amounts `Money`; computed before the plan is kept, so the plan's binding holds it and the preview hash covers it; a plan made with no guard (only the S0117 confirm's tools) holds `None` and is never answered as a `Proposal` (`INTERNAL`), so no list that was never computed claims "breaks nothing". `ack_required` is unchanged: each row is a new error, whose key the apply must acknowledge.
 
 **4. Apply** (`changes.apply {workspace, plan_id, preview_hash, acknowledged_error_keys, reason?}`):
@@ -280,6 +282,14 @@ backend/src/app/
 - **Behaviour:** looks from the last `balance` assertion to `as_of`, and matches one-to-one.
 - **Output:** `{ledger_balance, statement_balance, matched, missing_in_ledger, missing_on_statement, amount_differs, pending_before_as_of, residual, assertion_offered, why_not?}`, all computed in `Decimal`.
 - **Next step:** `reconcile.propose_fix` → `recon.proceed`.
+
+### 2.8 Staged state: one owner, one bound (joint review, 2026-12-10)
+
+The joint review of the Import and Transactions designs (B-J12, B-J13; the owner's J-D1, "One writer (Recommended)") gives every `stage` operation one access rule and one bound, held by the kernel rather than by each slice. Spec only; built by BL-0498 with the first stage operation of lane A.
+- **Owned by its caller; no shared import session.** Staged state (an import session, a Transactions draft, any later working state) belongs to the caller that created it: the same `Caller` (kind, claimed name, conversation), as S0286's proposer rule for plans. Only its owner stages into it, proposes from it or discards it; another caller's id answers as unknown (`SESSION_UNKNOWN`, `DRAFT_UNKNOWN`), so its existence is not told. One exception, one way: the window may **take over** an agent's import session when the user opens it (A-import, J-D1); from then on it is the window's, and the agent's next stage into it is unknown. Until then the window shows it live and read-only. An agent never stages into the window's state.
+- **One bound for all staged state** (INV-10). Staged state is kept on disk in the workspace's machine-local folder (`local/<key>/`, ADR-0017) and read per call, never held in memory beyond one call, so its size is never refused and costs no resident memory. What is bounded is the number of open staged objects per caller, declared once in the kernel for every stage family: the window one import session and one kept draft per workspace; each AI client at most 4 import sessions (as the plan quotas) and one staged draft. A stage call that would pass it is refused with the family's `…_FULL` code ("Finish or discard one first."), never by evicting another's state. The queues and indexes that serve staged state in memory are registered in `platform/state_registry.py` with their bound and eviction, as today.
+- **`request_id` on every stage call** (B-J13). The registry refuses a `stage` operation whose input has no required `request_id` (a UUID the caller makes). A repeat of a `request_id` already applied by that caller answers the first result and changes nothing; one architecture test runs it over every registered stage operation. MCP marks a stage `idempotentHint: true` on that basis.
+- **Revision.** A stage family whose state can be changed by more than one call keeps a revision; a call naming an older `expected_revision` is refused (`SESSION_STALE`, `DRAFT_STALE`), and the caller reads again.
 
 ---
 
@@ -444,11 +454,12 @@ There is **one implementation**: `app.mcp`, framework-free and built on `mcp-typ
 
 ### 4.3 Files
 
-**By path, on desktop and loopback only.**
-- The path must be absolute and name a regular file, with no link followed out of its folder, at most 50 MB.
-- The extension must be in the importers' list.
+**By path, on desktop and loopback only, through one port** (amended by the joint review, B-J15, 2026-12-10; the owner's no-limits rule of 2026-12-09):
+- One read-by-path port in `platform/` serves every operation that reads a file the caller names (Import's statements, Transactions' attachments): the path must be absolute and name a regular file, with no link followed out of its folder; the file is streamed (hashed as it is read, O(f) time and O(1) memory beyond the stream), so **there is no size cap** (the first design's 50 MB is removed).
+- **Each operation declares its own extension list** (Import: its readers' types; an attach: the document types its design names). A path outside the list is refused before it is opened.
+- **One error code:** `FILE_UNREADABLE {why}` (`not_absolute`, `missing`, `not_a_file`, `link_out`, `extension`, `unreadable`, `changed`), for every caller and operation.
 - The file is read by the sidecar and **never echoed back raw**: only parsed fields or a reason are returned.
-- Its hash goes into the trail.
+- Its hash goes into the plan's `source_files` and the trail.
 
 **By upload (headless) (waits):** `files.upload` over multipart HTTP, returning `upload_id`. MCP base64 arguments are not used.
 
@@ -460,6 +471,8 @@ There is **one implementation**: `app.mcp`, framework-free and built on `mcp-typ
   - writes are propose, then `changes_apply`;
   - when the user asked for the change, apply it directly (propose, then `changes_apply`), then reply with the summary, the net effect and the change's Activity link;
   - ask the user first only when the proposal has warnings: `ack_required` (a broken reconciled balance, a new ledger error) must be acknowledged in `changes_apply` (owner, 2026-12-03, in session, on direct save: "Yes to the direct save with one comment. The same rule should also apply for an AI agent. I don't foresee myself reviewing every single edit proposed by an AI agent.");
+  - **except an import whose lines the agent read itself** (a PDF, a screenshot, pasted text): **ADR-0033 stands** ("A session that has read untrusted content cannot auto-apply anything."; joint review J-D7, owner, 2026-12-10: "Keep ADR-0033 (Recommended)"). Such a plan carries the review reason `agent_read` (§2.4 item 3) and waits for the user's review in the window; the agent replies that it is waiting there, with the link. A file read by a saved rule and a single `transactions_add` apply directly, as above. U2-11's brief carries this rule, with J-D1 (one writer per import session, §2.8; BL-0499);
+  - **stage tools** (joint review B-J30): a `stage` tool changes only working state that is yours (an import you started, a draft you staged); send a new `request_id` with each call and the same one only to retry it;
   - figures come from tools.
 - `tools/list` and `tools/call`, with `inputSchema`, `outputSchema`, `structuredContent` and a text block holding the same JSON.
 - Tool annotations: `readOnlyHint` on query and propose, `destructiveHint` on `changes_apply` and on a stage (S0240 round 4: the set-aside moves records out of the activity list), and `idempotentHint`.
@@ -617,6 +630,7 @@ Changing an existing shared file is a shared slice.
   - backlog: shared BL-0380–BL-0499, A BL-0500–, B BL-0600–, C BL-0700–;
   - ADR and IMP numbers come only from the integrator.
 - **Capability and intent rows** are edited only by the lane that owns them.
+- **Three versioned shared records have one owner and one order** (joint review B-J8, 2026-12-10): the trail's record format (`platform/trail.py`, `FORMAT`), the engine protocol (`PROTOCOL_VERSION`, `protocol/`) and the mirror's DDL (`contracts/mirror-ddl.sql`, `EXPORT_VERSION`). **Owner:** the integrator; a lane slice that changes one of them is a shared slice for that part (§7.1). **Order:** one change to each at a time, taking the next version number when it lands on `next`, never when it starts; a lane slice that needs a bump merges `next` first and is not started while another lane's bump to the same record is in flight. The order planned on 2026-12-10, confirmed by the integrator at each landing: mirror DDL: A-transactions TS1 (as-written columns), the index slice BL-0122, TS32 (running balance), then Import's; engine protocol: TS5 (the change list), TS28 (the copy-file step), then Import's `import.commit`; trail format: TS9 and TS10 (records in parts), then the config target (A-import I12), with Import's I8, I10b and I17 after TS9 and TS10 (B-J2).
 - **Generated files are never merged by hand**: `openapi.json`, `operations.json`, `frontend/src/api/generated/*`, `capabilities.md`, `intent-table.md`, `design/generated/*`. On a conflict, regenerate with the existing commands; `check_generated.py` proves the result.
 - **Roadmap §1 and the shared rows' status** are edited only by the integrator.
 - **Integration with no force-push:**
