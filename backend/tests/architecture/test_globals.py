@@ -16,6 +16,7 @@ from pathlib import Path
 
 import pytest
 
+from app.domain.parse import Unreadable
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
@@ -34,6 +35,7 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # S0228: the operations kernel's records: an operation (`Op`), the caller, the registry (its own check runs when it is
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
 # S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
+# S0282: the import parsers' reasons (`app.domain.parse.Unreadable`), frozen, slotted, of two texts.
 RECORD_CALLS = frozenset(
     {
         "StateEntry",
@@ -46,6 +48,7 @@ RECORD_CALLS = frozenset(
         "SurfaceColumn",
         "PlanCaller",
         "Binding",
+        "Unreadable",
     }
 )
 # In a class body, a per-instance default is not class state.
@@ -388,6 +391,7 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "SurfaceColumn": SurfaceColumn,
         "PlanCaller": PlanCaller,
         "Binding": Binding,
+        "Unreadable": Unreadable,
     }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():

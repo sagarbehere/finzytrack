@@ -85,10 +85,8 @@ DATE_NO_SUCH_DAY: Final = Unreadable("date_no_such_day", "There is no such date 
 DATE_NOT_IN_FORMAT: Final = Unreadable("date_not_in_format", "The date does not fit the rule's date format.")
 
 _MINUS: Final = frozenset("-\u2212\u2013\ufe63\uff0d")
-_GROUP_MARKS: Final[dict[str, frozenset[str]]] = {
-    ".": frozenset(",'\u2019 \u00a0\u2007\u2009\u202f"),
-    ",": frozenset(".'\u2019 \u00a0\u2007\u2009\u202f"),
-}
+_GROUPS_AFTER_DOT: Final = frozenset(",'\u2019 \u00a0\u2007\u2009\u202f")
+_GROUPS_AFTER_COMMA: Final = frozenset(".'\u2019 \u00a0\u2007\u2009\u202f")
 _DR_CR_START: Final = re.compile(r"(?i)^(dr|cr)\.?(?![a-z])")
 _DR_CR_END: Final = re.compile(r"(?i)(?<![a-z])(dr|cr)\.?$")
 _CODE_START: Final = re.compile(r"^(?:[A-Z]{3}|Rs\.?)(?![A-Za-z])")
@@ -158,7 +156,7 @@ def _peel(text: str) -> tuple[str, list[int]]:
 
 def _number(body: str, decimal_mark: DecimalMark) -> str | Unreadable:
     """`body` as plain `digits[.digits]`, its groups checked against the decimal mark; or why not."""
-    groups = _GROUP_MARKS[decimal_mark]
+    groups = _GROUPS_AFTER_DOT if decimal_mark == "." else _GROUPS_AFTER_COMMA
     if any(not (c.isascii() and c.isdigit()) and c != decimal_mark and c not in groups for c in body):
         return AMOUNT_NOT_A_NUMBER
     whole, mark, fraction = body.partition(decimal_mark)
