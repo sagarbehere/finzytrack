@@ -5,7 +5,7 @@ file lands in exactly one of three, and the counts add up.
 - `NotTransaction`: a row that holds no money, recognised and named: `header` and `footer` (the rows the rule's
   `skip_lines_start` and `skip_lines_end` skip, when they do not read as a line), `blank` (every cell empty),
   `no_amount` (no digit in any amount cell and no readable date: a column title row, a note; or a date, empty amount
-  cells and a number in the Balance column: an opening or closing balance line, whose balance it keeps).
+  cells and a Balance cell that reads as a number: an opening or closing balance line, whose balance it keeps).
 - `Rejected`: a row with an amount that cannot be read as a line, with the column and the reason. Its `raw_line` is
   the row as the file has it, for the window only (A-import T15): an agent gets the row, the column and the reason,
   which quote nothing of the file.
@@ -64,12 +64,13 @@ class Line:
 
 @dataclass(frozen=True, slots=True)
 class NotTransaction:
-    """A row that holds no money. `balance` is set on a `no_amount` row with a date, empty amount cells and a number in
-    the Balance column (an opening or closing balance line): the statement check reads it (owner, 2026-12-10)."""
+    """A row that holds no money. `balance` is set on a `no_amount` row with a date, empty amount cells and a Balance
+    cell that reads as a number (an opening or closing balance line): the statement check reads it (owner,
+    2026-12-10). A Balance cell that does not read is no balance: that row is listed (S0282 RT8-F3)."""
 
     row: int
     why: NotTransactionWhy
-    balance: Decimal | Unreadable | None = None
+    balance: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)

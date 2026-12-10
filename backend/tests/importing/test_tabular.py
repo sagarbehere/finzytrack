@@ -180,6 +180,15 @@ def test_a_dash_placeholder_beside_a_balance_is_a_balance_only_row() -> None:
     assert out == NotTransaction(1, NO_AMOUNT, Decimal("12.00"))
 
 
+@pytest.mark.parametrize("balance", ["see note 1", '"1.000.000,00"', "12-34"])
+def test_a_dated_row_whose_balance_cell_does_not_read_as_a_number_is_listed(balance: str) -> None:
+    """S0282 RT8-F3 (B.2: a balance-only row is "a dated row whose amount cells are empty and whose Balance cell holds
+    a number"): a Balance cell with a digit that does not read as an amount is no balance, so the row is a dated row
+    with no amount and is listed (`amount_missing`), never set aside as an opening or closing balance line."""
+    out = read_csv(f"02/02/2026,SHOP,,{balance}\n", {**BALANCE_RULE, "date_format": "%d/%m/%Y", "skip_lines_start": 0})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(1, AMOUNT_MISSING.why)]
+
+
 def test_a_column_title_row_the_rule_does_not_skip_is_not_a_transaction() -> None:
     """The NRE rule skips 19 rows; row 20 holds the column titles, with no digit where the money goes."""
     out = read_csv(statements.AXIS_NRE_CSV, statements.AXIS_NRE_RULE)
@@ -565,6 +574,50 @@ def test_a_skipped_row_that_reads_as_a_line_is_listed(text: str, skip_start: int
     assert [(r.row, r.why) for r in rejected(out).values()] == [(row, SKIPPED_READS_AS_LINE.why)]
 
 
+@pytest.mark.parametrize(
+    ("data", "body"),
+    [
+        (  # the date in column 2, debit and credit
+            {
+                "column_count": 6,
+                "columns": {"date": 2, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
+            },
+            "1,01/02/2026,CAFE,4.50,,995.50\n2,03/02/2026,SHOP,,50.00,1045.50\n",
+        ),
+        (  # an indicator column
+            {
+                "column_count": 4,
+                "columns": {"date": 1, "payee": 2, "amount": 3, "dr_cr": 4},
+                "dr_cr_values": {"debit": "Dr", "credit": "Cr"},
+            },
+            "01/02/2026,CAFE,4.50,Dr\n03/02/2026,SALARY,1000.00,Cr\n",
+        ),
+        (  # every row ending with a separator, the count the rows' number of cells
+            {"column_count": 4, "columns": {"date": 1, "payee": 2, "amount": 3}},
+            "01/02/2026,CAFE,-4.50,\n03/02/2026,SHOP,-50.00,\n",
+        ),
+    ],
+)
+@pytest.mark.parametrize("where", ["header", "footer"])
+def test_a_clean_transaction_in_a_skip_region_one_too_long_is_listed(
+    data: dict[str, Any], body: str, where: str
+) -> None:
+    """Owner, round 8 ("Stop guessing (Recommended)": "a skipped row that reads completely as a transaction under the
+    rule is listed. That catches a skip count that is simply wrong."): a skip count one too large over an undamaged
+    transaction lists it, in a header or a footer, in each layout. @regression-guard (listed on 4cc97b9b too; the
+    rule round 8 keeps)."""
+    first, second = body.splitlines()
+    if where == "header":  # the transaction right after the title, the rule skipping it too
+        text = f"Title\n{second}\n{first}\nEnd of statement\n"
+        skip, target = {"skip_lines_start": 2, "skip_lines_end": 2}, 2
+    else:  # the last transaction before the footer, the rule skipping it too
+        text = f"Title\n{first}\n{second}\nEnd of statement\n"
+        skip, target = {"skip_lines_start": 1, "skip_lines_end": 3}, 3
+    out = read_csv(text, {"name": "c", "date_format": "%d/%m/%Y", **skip, **data})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(target, SKIPPED_READS_AS_LINE.why)]
+    assert len(lines(out)) == 1
+
+
 def test_a_large_amount_keeps_every_digit_through_the_flip_and_the_debit_column() -> None:
     """S0282 RT-F8: beyond 28 digits the sign is applied exactly."""
     digits = "12345678901234567890123456789.12"
@@ -654,24 +707,16 @@ def test_a_credit_of_minus_zero_beside_a_debit_reads_the_debit() -> None:
     assert line.amount == Decimal("-500.00")
 
 
-@pytest.mark.parametrize(
-    ("text", "row", "why"),
-    [
-        ("2026-03-02,-1.00\n2026-02-30,-5.00\n", 2, "date_no_such_day"),  # round 2 F4
-        ("Title,x\n2026-03-02,-1.00\n", 3, None),  # the empty record after the break stays a footer
-    ],
-)
-def test_a_skipped_row_with_a_date_and_an_amount_is_listed_with_its_reason(
-    text: str, row: int, why: str | None
-) -> None:
-    """S0282 round 2 F4: a skipped row with a date in the rule's format (even one that does not exist) and a number
-    in an amount cell may move money, so it is listed with its reason; a title or a total without a date is not."""
-    out = {o.row: o for o in read_csv(text, {"name": "s", "skip_lines_end": 2, "columns": {"date": 1, "amount": 2}})}
-    if why is None:
-        assert isinstance(out[row], NotTransaction)
-    else:
-        assert isinstance(out[row], Rejected)
-        assert out[row].why == why  # type: ignore[union-attr]
+def test_a_skipped_row_with_an_impossible_date_and_an_amount_stays_a_footer() -> None:
+    """Owner, round 8 ("Stop guessing (Recommended)"; it supersedes round 2's F4 rule): a skipped row is listed only
+    when it reads completely as a transaction under the rule; one with an impossible date does not, so it stays a
+    footer (a damaged row inside a miscounted footer is two faults: A-import IR12 p)."""
+    out = read_csv(
+        "2026-03-02,-1.00\n2026-02-30,-5.00\n", {"name": "s", "skip_lines_end": 2, "columns": {"date": 1, "amount": 2}}
+    )
+    assert not rejected(out)
+    assert whys(out) == {2: FOOTER, 3: FOOTER}
+    assert [ln.row for ln in lines(out)] == [1]
 
 
 def test_a_skipped_title_row_with_an_amount_and_no_date_stays_a_header() -> None:
@@ -1204,12 +1249,14 @@ def test_without_a_title_row_a_tie_proposes_the_smaller_count() -> None:
 )
 def test_a_row_with_fewer_cells_than_the_column_count_is_listed(text: str, cols: dict[str, int], count: int) -> None:
     """Owner, round 4 ("so malformed rows are detected") and round 5 ("Yes, B as chosen"): a row with fewer cells
-    than `column_count` lost a separator or was cut short; it is listed, with the re-export advice."""
+    than `column_count` lost a separator or was cut short; it is listed, the message naming its cells and the rule's
+    count only (owner, round 8: "Drop the hint")."""
     out = read_csv(text, {"name": "s", "date_format": "%d/%m/%Y", "column_count": count, "columns": cols})
     assert [ln.row for ln in lines(out)] == [1]
     ((row, why, message),) = [(r.row, r.why, r.message) for r in rejected(out).values()]
     assert (row, why) == (2, ROW_WIDTH_WHY)
-    assert "export" in message
+    cells = text.splitlines()[1].count(",") + 1
+    assert message == f"The row has {cells} cells; the rule says {count}."
 
 
 def test_a_short_row_is_listed_before_it_could_be_a_balance_only_row() -> None:
@@ -1234,12 +1281,13 @@ def test_empty_cells_beyond_the_count_list_the_row() -> None:
 
 
 def test_a_ragged_export_lists_its_short_rows() -> None:
-    """IR12 (e): an export that drops trailing empty cells lists those rows; the message says to export the file
-    again with every column."""
+    """IR12 (e): an export that drops trailing empty cells lists those rows in the body; the message names the row's
+    cells and the rule's count (owner, round 8: "Drop the hint")."""
     data = {"name": "s", "column_count": 5, "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4}}
     out = read_csv("2026-03-02,A,5.00,,R1\n2026-03-03,B,,7.00\n", data)
     assert [ln.row for ln in lines(out)] == [1]
     assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(2, 5, ROW_WIDTH_WHY)]
+    assert rejected(out)[2].message == "The row has 4 cells; the rule says 5."
 
 
 def test_short_rows_do_not_vote_on_the_debits_signs() -> None:
@@ -1409,64 +1457,91 @@ SKIP4 = {"date": 1, "payee": 2, "amount": 3, "balance": 4}
 
 
 @pytest.mark.parametrize(
-    ("text", "skip_start", "skip_end", "row"),
+    ("data", "text", "skip_start", "skip_end", "row"),
     [
-        (  # RT6-F2 F2a: the bank's footer is one line shorter than the rule's skip_lines_end
+        (  # RT6-F2 F2a: the bank's footer one line shorter than the rule's skip_lines_end, over a shifted row
+            {"column_count": 4, "columns": SKIP4},
             "Date,Description,Amount,Balance\n01/02/2026,CAFE,-100.00,900.00\n"
             "02/02/2026,HOTEL, PARIS,-450.00,450.00\nGenerated on 03/02/2026\n",
             1,
             3,
             3,
         ),
-        (  # RT6-F2 F2b: an export without its title row, the rule skipping one
+        (  # RT6-F2 F2b: an export without its title row, the rule skipping one, the first row shifted
+            {"column_count": 4, "columns": SKIP4},
             "02/02/2026,HOTEL, PARIS,-450.00,450.00\n03/02/2026,CAFE,-100.00,350.00\n",
             1,
             0,
             1,
         ),
         (  # a separator lost in a skipped row: fewer cells than the count
+            {"column_count": 4, "columns": SKIP4},
             "Date,Description,Amount,Balance\n02/02/2026,HOTEL PARIS-450.00,450.00\n03/02/2026,CAFE,-100.00,350.00\n",
             2,
             0,
             2,
         ),
+        (  # RT6-F2 (fuzz2 'start'): a shift into the empty last Ref column keeps the width
+            {"column_count": 5, "columns": SKIP4},
+            "Date,Description,Amount,Balance,Ref\n01/02/2026,SHOP, SEATTLE,-50.00,850.00\n"
+            "02/02/2026,CAFE,-1.00,849.00,\n",
+            2,
+            0,
+            2,
+        ),
+        (  # R7V-F1: a lost separator moved the money left of the amount column
+            {"column_count": 4, "columns": {"date": 1, "payee": 2, "narration": 3, "amount": 4}},
+            "01/03/2026,CAFE,Lunch,-5.00\n30/03/2026,SHOP Groceries,-50.00\n",
+            0,
+            2,
+            2,
+        ),
+        (  # R7V-F1 with an indicator column
+            {
+                "column_count": 5,
+                "columns": {"date": 1, "payee": 2, "narration": 3, "amount": 4, "dr_cr": 5},
+                "dr_cr_values": {"debit": "Dr", "credit": "Cr"},
+            },
+            "01/03/2026,CAFE,Lunch,5.00,Dr\n30/03/2026,SALARY ACME,1000.00,Cr\n",
+            0,
+            2,
+            2,
+        ),
+        (  # R7V-F3: a ragged row two cells short
+            {"column_count": 5, "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "memo": 5}},
+            "01/03/2026,CAFE,5.00,,ref1\n30/03/2026,SHOP,50.00\n",
+            0,
+            2,
+            2,
+        ),
+        (  # RT8-F1: the separator after the date lost, the date in column 2
+            {
+                "column_count": 6,
+                "columns": {"date": 2, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
+            },
+            "Sl No,Date,Description,Debit,Credit,Balance\n1,01/02/2026,CAFE,4.50,,995.50\n"
+            "2,03/02/2026SHOP,50.00,,945.50\nEnd of statement\n",
+            1,
+            3,
+            3,
+        ),
     ],
 )
-def test_a_dated_row_with_money_in_the_skipped_area_is_listed_when_its_width_is_wrong(
-    text: str, skip_start: int, skip_end: int, row: int
+def test_a_damaged_row_in_a_miscounted_header_or_footer_is_set_aside(
+    data: dict[str, Any], text: str, skip_start: int, skip_end: int, row: int
 ) -> None:
-    """S0282 RT6-F2 (owner, 2026-12-10: "All in round 6 (Recommended)"): a skip count one off that falls on a
-    shifted transaction no longer sets it aside quietly as a header or footer: it is listed as the same row in the
-    body would be."""
-    data = {
-        "name": "s",
-        "date_format": "%d/%m/%Y",
-        "skip_lines_start": skip_start,
-        "skip_lines_end": skip_end,
-        "column_count": 4,
-        "columns": SKIP4,
-    }
-    out = read_csv(text, data)
-    assert rejected(out)[row].why == ROW_WIDTH_WHY
-
-
-def test_a_dated_skipped_row_shifted_into_an_empty_last_column_is_listed() -> None:
-    """S0282 RT6-F2 (the red team's fuzz2, 'start' and 'end'): a shift into the empty last Ref column keeps the row's
-    width; its Amount cell holds the payee's tail and its money sits in Balance. In the body it is listed
-    (`amount_missing`); in the skipped area it is listed the same way."""
-    text = (
-        "Date,Description,Amount,Balance,Ref\n01/02/2026,SHOP, SEATTLE,-50.00,850.00\n02/02/2026,CAFE,-1.00,849.00,\n"
+    """Owner, round 8 ("Stop guessing (Recommended)"; it supersedes round 6's "All in round 6" skipped-row rule and
+    round 7's narrowing): a skipped row is listed only when it reads completely as a transaction under the rule. A
+    transaction row that is damaged (shifted, a separator lost, cut short) and also falls inside a header or footer
+    the rule miscounts is two faults at once: it is set aside, a stated limit (A-import IR12 p); the review shows the
+    set-aside rows, so a wrong skip count is visible there. @regression-guard for the R7V-F1, R7V-F3 and RT8-F1 cases
+    (set aside on 4cc97b9b too; they hold the stated limit); the round-6 cases fail on 4cc97b9b, which listed them."""
+    out = read_csv(
+        text,
+        {"name": "s", "date_format": "%d/%m/%Y", "skip_lines_start": skip_start, "skip_lines_end": skip_end, **data},
     )
-    data = {
-        "name": "s",
-        "date_format": "%d/%m/%Y",
-        "skip_lines_start": 2,
-        "column_count": 5,
-        "columns": SKIP4,
-    }
-    out = read_csv(text, data)
-    assert rejected(out)[2].why == AMOUNT_MISSING.why
-    assert [ln.row for ln in lines(out)] == [3]
+    assert row not in rejected(out)
+    assert whys(out)[row] == (HEADER if row <= skip_start else FOOTER)
 
 
 @pytest.mark.parametrize(
@@ -1501,8 +1576,9 @@ def test_skipped_rows_without_money_in_a_dated_row_stay_set_aside(skipped: str) 
 
 
 # Round 7 (owner, 2026-12-10: "Exact count (Recommended)"): `column_count` is every row's exact number of cells, a
-# trailing separator's empty cell included; a data row with any other number is listed. A dated skipped row is
-# listed only when it holds money where the money goes (R6V-F1, RT7-F2).
+# trailing separator's empty cell included; a data row with any other number is listed. Round 8 (owner, 2026-12-10:
+# "Stop guessing (Recommended)"): a skipped row is listed only when it reads completely as a line under the rule; the
+# round-7 controls below (dated preamble and footer lines that are no line) stay set aside.
 
 RT7_RULE = {
     "name": "t",
@@ -1522,13 +1598,12 @@ RT7_FILE = (  # the red team's repro_f1: every row ends with a separator; rows 3
 def test_a_padded_export_that_lost_a_separator_is_never_read_shifted() -> None:
     """S0282 RT7-F1 (High): with padding allowed, the title row's count of 5 read the clean rows and row 4, whose lost
     separator moved its 1,000.00 credit into the Debit column, as a debit: nothing was listed. Under the exact count
-    the title row's 5 lists every clean row, each naming its 6 cells and the count to change; with the rows' 6, the
-    two damaged rows are listed and the others read."""
+    the title row's 5 lists every clean row, each naming its 6 cells and the rule's 5 (owner, round 8: "Drop the
+    hint"); with the rows' 6, the two damaged rows are listed and the others read."""
     out = read_csv(RT7_FILE, {**RT7_RULE, "column_count": 5})
     listed = rejected(out)
     assert [(n, listed[n].why) for n in (2, 5)] == [(2, ROW_WIDTH_WHY), (5, ROW_WIDTH_WHY)]
-    assert listed[2].message.startswith("The row has 6 cells; the rule says 5.")
-    assert "change the rule's column count to 6" in listed[2].message
+    assert listed[2].message == "The row has 6 cells; the rule says 5."
     assert [ln.row for ln in lines(out)] == [4]  # at a count no clean row has, only the damaged row fits it
     out = read_csv(RT7_FILE, {**RT7_RULE, "column_count": 6})
     assert [(ln.row, ln.amount) for ln in lines(out)] == [(2, Decimal("-100.00")), (5, Decimal("-5.00"))]
@@ -1537,7 +1612,8 @@ def test_a_padded_export_that_lost_a_separator_is_never_read_shifted() -> None:
 
 def test_a_chase_style_export_lists_every_row_until_the_count_is_the_rows_number_of_cells() -> None:
     """S0282 round 7, the owner's stated cost: Chase's title row has 7 cells and its rows 8 (each ends with a
-    separator). Confirming the title row's 7 lists every row with the two counts and what to change; 8 reads them."""
+    separator). Confirming the title row's 7 lists every row with the two counts (owner, round 8: "Drop the hint":
+    the user works out the fix in the rule editor); 8 reads them."""
     text = (
         "Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\n"
         "DEBIT,03/02/2026,CAFE,-5.00,DEBIT_CARD,995.00,,\n"
@@ -1555,25 +1631,45 @@ def test_a_chase_style_export_lists_every_row_until_the_count_is_the_rows_number
     messages = {r.message for r in rejected(out).values()}
     assert len(messages) == 1
     (message,) = messages
-    assert message.startswith("The row has 8 cells; the rule says 7.")
-    assert message.endswith("If every row has 8 cells, change the rule's column count to 8.")
+    assert message == "The row has 8 cells; the rule says 7."
     out = read_csv(text, {**data, "column_count": 8})
     assert [ln.statement_amount for ln in lines(out)] == [Decimal("-5.00"), Decimal("100.00")]
     assert not rejected(out)
 
 
-def test_a_short_row_names_its_cells_and_the_count_to_change_only_when_the_rule_can_take_it() -> None:
-    """S0282 round 7: a row with fewer cells names both counts and the re-export advice; the count to change is
-    offered only when the rule's columns fit in it (a file the separator does not split has one cell a row)."""
-    data = {"name": "s", "column_count": 5, "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4}}
-    out = read_csv("2026-03-02,A,5.00,,R1\n2026-03-03,B,,7.00\n", data)
-    message = rejected(out)[2].message
-    assert message.startswith("The row has 4 cells; the rule says 5.")
-    assert "export the file again with every column" in message
-    assert "change the rule's column count to 4" in message
-    out = read_csv("Date;Payee;Amount\n2026-03-01;CAFE;-10.00\n", {**SINGLE3, "name": "s"})
-    assert rejected(out)[2].message.startswith("The row has 1 cell; the rule says 3.")
-    assert "column count to 1" not in rejected(out)[2].message
+@pytest.mark.parametrize(
+    ("text", "data", "row", "message"),
+    [
+        (  # a short row
+            "2026-03-02,A,5.00,,R1\n2026-03-03,B,,7.00\n",
+            {"column_count": 5, "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4}},
+            2,
+            "The row has 4 cells; the rule says 5.",
+        ),
+        (  # a file the separator does not split: one cell a row
+            "Date;Payee;Amount\n2026-03-01;CAFE;-10.00\n",
+            SINGLE3,
+            2,
+            "The row has 1 cell; the rule says 3.",
+        ),
+        (  # S0282 R7V-F2: every amount grouped and unquoted; a count of 4 would read each thousands group as the amount
+            "Date,Payee,Amount\n2026-03-01,RENT,-85,000\n2026-03-02,SALARY,250,000\n",
+            {**SINGLE3, "column_count": 3},
+            2,
+            "The row has 4 cells; the rule says 3.",
+        ),
+    ],
+)
+def test_the_width_message_names_the_rows_cells_and_the_rules_count_only(
+    text: str, data: dict[str, Any], row: int, message: str
+) -> None:
+    """Owner, round 8 ("Drop the hint": "Always say only 'the row has N cells, the rule says M'. The user works out
+    the fix in the rule editor."): round 7's "If every row has N cells, change the rule's column count to N" was
+    wrong advice on unquoted grouped amounts (R7V-F2: following it reads every amount as its thousands group), and
+    the re-export advice for a short row cannot tell a dropped empty cell from a lost separator or a count set too
+    high; the message offers neither."""
+    out = read_csv(text, {"name": "s", **data})
+    assert rejected(out)[row].message == message
 
 
 def test_blank_rows_and_the_last_empty_record_stay_blank_whatever_their_number_of_cells() -> None:
@@ -1600,7 +1696,8 @@ R6V_RULE = {
 )
 def test_a_dated_preamble_whose_digits_are_left_of_the_money_stays_a_header(preamble: str) -> None:
     """S0282 R6V-F1, the verifier's proposed test: a dated preamble whose only other digits are a page, account or
-    customer number left of the money columns holds no money; it stays a header, whatever its number of cells."""
+    customer number left of the money columns does not read as a line; it stays a header, whatever its number of
+    cells. @regression-guard (passes on 4cc97b9b; a control round 8 keeps)."""
     out = read_csv(f"{preamble}\nDate,Narration,Debit,Credit,Balance,Ref\n05/02/2026,CAFE,5.00,,995.00,R1\n", R6V_RULE)
     assert not rejected(out)
     assert whys(out) == {1: HEADER, 2: HEADER, 4: BLANK}
@@ -1636,11 +1733,10 @@ RT7_BODY2 = "Sl No,Date,Description,Debit,Credit,Balance\n1,02/03/2026,CAFE,100.
 def test_dated_preamble_and_footer_lines_without_money_where_the_money_goes_stay_set_aside(
     skipped: str, data: dict[str, Any]
 ) -> None:
-    """@regression-guard for the two Opening Balance cases with Balance mapped (they pass on 73d22599 as balance-only
-    rows; they hold what the round must keep). S0282 RT7-F2 and R6V-F1 (owner, round 6: "a dated row with money in the
-    skipped header or footer area is listed"): a skipped dated row is listed only when a cell at or right of the first
-    amount column reads as an amount; a second date, a time or an identifier is no money, and a balance line whose
-    amount cells are empty stays set aside whether or not the rule maps its Balance column."""
+    """@regression-guard (they pass on 4cc97b9b; controls the round must keep). S0282 RT7-F2 and R6V-F1, kept under
+    round 8's rule (owner: "Stop guessing (Recommended)"): none of these dated preamble and footer lines reads as a
+    line under the rule (a second date, a time or an identifier where the amount goes, or no amount: a balance line,
+    its Balance column mapped or not), so each stays set aside."""
     head = read_csv(f"{skipped}\n{RT7_BODY1}", {**data, "skip_lines_start": 2})
     foot = read_csv(f"{RT7_BODY1}{skipped}\n", {**data, "skip_lines_start": 1, "skip_lines_end": 2})
     assert not rejected(head)
@@ -1662,38 +1758,38 @@ def test_dated_preamble_and_footer_lines_without_money_where_the_money_goes_stay
     ],
 )
 def test_preamble_lines_dated_in_the_second_column_stay_set_aside(skipped: str) -> None:
-    """@regression-guard for `Statement Date`, `Opening Balance as on` and `Account Open Date` (they pass on 73d22599;
-    controls the round must keep). S0282 RT7-F2: banks that number their rows put the date in column 2; preamble lines
-    dated there stay headers. A line two or more cells short of the count is no transaction row that lost a separator:
-    its width does not list it (the owner's "Exact count" applies to data rows)."""
+    """@regression-guard (they pass on 4cc97b9b; controls the round must keep). S0282 RT7-F2: banks that number their
+    rows put the date in column 2; preamble lines dated there do not read as a line under the rule (round 8: "Stop
+    guessing (Recommended)"), so they stay headers."""
     out = read_csv(f"{skipped}\n{RT7_BODY2}", {**RT7_R2, "skip_lines_start": 2})
     assert not rejected(out)
     assert whys(out) == {1: HEADER, 2: HEADER, 4: BLANK}
 
 
 @pytest.mark.parametrize(
-    ("skipped", "why"),
+    ("skipped", "listed"),
     [
-        ("31/03/2026,Total,-100.00,", SKIPPED_READS_AS_LINE.why),  # it reads as a line
-        ("01/03/2026,Opening Balance,1000.00", ROW_WIDTH_WHY),  # an amount where the money goes, one cell short
-        ("01/03/2026,HOTEL, PARIS,-450.00,", ROW_WIDTH_WHY),  # one cell more, money in it
-        ("01/03/2026,SHOP SEATTLE,-50.00", ROW_WIDTH_WHY),
+        ("31/03/2026,Total,-100.00,", True),  # it reads as a line under the rule: listed
+        ("01/03/2026,Opening Balance,1000.00", False),  # an amount where the money goes, one cell short
+        ("01/03/2026,HOTEL, PARIS,-450.00,", False),  # one cell more, money in it
+        ("01/03/2026,SHOP SEATTLE,-50.00", False),
     ],
 )
-def test_a_dated_skipped_row_with_money_where_the_money_goes_is_listed(skipped: str, why: str) -> None:
-    """@regression-guard for every case but `HOTEL, PARIS` (they pass on 73d22599; they kill the narrowed rule's
-    loosenings). S0282 round 7, the narrowed rule's must-not-pass side (owner, round 6: "a dated row with money in the
-    skipped header or footer area is listed"): an amount at or right of the first amount column, in a row the exact
-    count could have shifted by one cell, is listed as the body would list it."""
+def test_a_skipped_row_is_listed_only_when_it_reads_as_a_line(skipped: str, *, listed: bool) -> None:
+    """Owner, round 8 ("Stop guessing (Recommended)": "a skipped row that reads completely as a transaction under the
+    rule is listed. That catches a skip count that is simply wrong. Remove the guessing about damaged rows."): a
+    footer row of the count's width that reads as a line is listed; rows of another width are set aside, whatever
+    money they hold (round 7 listed them). @regression-guard for the `Total` case (listed on 4cc97b9b too)."""
     out = read_csv(f"{RT7_BODY1}{skipped}\n", {**RT7_R1_NO_BALANCE, "skip_lines_start": 1, "skip_lines_end": 2})
-    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, why)]
+    assert [(r.row, r.why) for r in rejected(out).values()] == ([(3, SKIPPED_READS_AS_LINE.why)] if listed else [])
+    assert whys(out).get(3) == (None if listed else FOOTER)
 
 
 def test_a_balance_line_with_its_balance_unmapped_is_set_aside_when_skipped_and_listed_in_the_body() -> None:
     """S0282 round 7: a dated row with empty amount cells and a number in a column the rule does not read. In the
     body it is listed (`amount_missing`, the owner's "List it; balance-only rows quiet": quiet only when the rule maps
-    the Balance column); in the area the rule skips it stays set aside, since nothing in it says the skip count is
-    wrong: no amount where the rule reads one and the row's width is the count."""
+    the Balance column); in the area the rule skips it stays set aside: it does not read as a line (round 8: "Stop
+    guessing (Recommended)")."""
     row = "01/03/2026,Opening Balance,,1000.00"
     body = read_csv(f"{row}\n{RT7_BODY1}", {**RT7_R1_NO_BALANCE, "skip_lines_start": 0})
     assert [(r.row, r.why) for r in rejected(body).values()] == [(1, AMOUNT_MISSING.why)]
@@ -1713,10 +1809,10 @@ DC5 = {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 
             "31/03/2026,Total,100.00,",
             SKIPPED_READS_AS_LINE.why,
         ),
-        (  # an empty payee fragment (`ACME,`) shifted the credit out of the amount columns, leaving them empty
+        (  # an empty payee fragment (`ACME,`) shifted the credit out of the amount columns: 6 cells, set aside
             {"columns": DC5, "column_count": 5},
             "31/03/2026,ACME,,,50.00,950.00",
-            ROW_WIDTH_WHY,
+            None,
         ),
         (  # a date and an account number left of the money, the account type where the debit goes
             {"columns": DC5, "column_count": 5},
@@ -1730,13 +1826,12 @@ DC5 = {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 
         ),
     ],
 )
-def test_the_skipped_rows_money_is_at_or_right_of_the_first_amount_column_and_never_its_date(
-    data: dict[str, Any], skipped: str, why: str | None
-) -> None:
-    """@regression-guard for every case but the account number's (they pass on 73d22599; each kills a loosening of
-    the narrowed rule). S0282 round 7, the narrowed skipped-row rule's edges: money is read from the first amount
-    column rightwards, the date column excluded; a row whose width a shift changed is listed even when its
-    amount cells are empty (only a balance line of the count's width stays set aside)."""
+def test_a_skipped_row_is_read_as_the_body_would_read_it(data: dict[str, Any], skipped: str, why: str | None) -> None:
+    """Owner, round 8 ("Stop guessing (Recommended)"): a skipped row is listed only when the data-row steps read it as
+    a line: a total in the Debit column of a row of the count's width is listed; a shifted row of another width, an
+    account type where the debit goes and a date that reads as a number elsewhere are not (round 7's edges of its
+    money rule, kept as controls). @regression-guard for every case but the `ACME,` one (they hold on 4cc97b9b too);
+    that one fails there, which listed it for its width."""
     body = "01/03/2026,CAFE,5.00,,995.00\n" if data["column_count"] == 5 else "01/03/2026,CAFE,5.00,\n"
     if data.get("date_format") == "%Y%m%d":
         body = "-5.00,CAFE,20260301\n"
