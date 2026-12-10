@@ -203,7 +203,18 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await open(page, '&accounts=1500')
     await openField(page)
     await expect(listbox(page).getByRole('option').first()).toBeVisible()
-    for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
+    // Home starts at the first option (Reka may or may not highlight it as the popup opens); each ↓ then lands on
+    // exactly the next one, so a lost or skipped press fails here (S0285 verifier F1). Like ↑ in the End and Home
+    // flow, each press waits until its option is drawn (Reka's ↓ moves only among the options drawn)
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    for (let at = 0; at < 40; at += 1) {
+      await expect(listbox(page).locator(`[role="option"][data-index="${String(at + 1)}"]`)).toBeAttached()
+      await page.keyboard.press('ArrowDown')
+      await expect(highlighted(page)).toHaveAttribute('data-index', String(at + 1))
+    }
+    // the 40 presses reached option 40, well past the first drawn window: the first option is no longer drawn
+    await expect(listbox(page).locator('[role="option"][data-index="0"]')).not.toBeAttached()
     await expect(highlighted(page)).toBeInViewport()
     expect(await listbox(page).getByRole('option').count()).toBeLessThan(80)
     await page.keyboard.type('item 1499')

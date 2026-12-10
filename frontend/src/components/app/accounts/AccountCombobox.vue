@@ -14,10 +14,11 @@
 // - Keys (B.1.9, INV-33): Enter, Space, ↓ or Alt+↓ on the button opens it with focus in the search box; ↑/↓ move; Home
 //   and End go to the list's ends (ours, S0245: Reka's stop at the last option drawn in a long list). ↑/↓ are Reka's:
 //   they move among the options drawn (the visible ones and 12 beyond each edge), so a press that comes before the
-//   list has drawn the next option, faster than a person types or a key repeats, does nothing (S0285); Enter picks; Esc
-//   closes and focus returns to the button; Tab and Shift+Tab move between the popup's own controls (the search box,
-//   "Try again"), and past them close it and move on from the button, as if it had never opened (the popup is drawn in
-//   the popup layer, elsewhere in the page).
+//   list has drawn the next option does nothing: faster than a person types or a key repeats while the page draws,
+//   but on a page stalled about 350 ms or more a held ↑ or ↓ can lose presses (only the press is lost) (S0285);
+//   Enter picks; Esc closes and focus returns to the button; Tab and Shift+Tab move between the popup's own controls
+//   (the search box, "Try again"), and past them close it and move on from the button, as if it had never opened
+//   (the popup is drawn in the popup layer, elsewhere in the page).
 // - The catalog's read is the field's: "Loading accounts…", or "Could not read the accounts." with Try again (the
 //   query keeps its error as state, never a toast); opening the field again after a failed read reads again.
 // - Drawn in the popup layer of its landmark or dialog (`popupLayer.ts`, L9.M-6), in place when there is none.
