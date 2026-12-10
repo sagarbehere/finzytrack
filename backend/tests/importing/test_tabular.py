@@ -1272,7 +1272,9 @@ def type_rule(debit: object, credit: object, **more: Any) -> dict[str, Any]:
         (["Debit", "DR"], ["Credit", "CR"]),
     ],
 )
-def test_an_indicator_column_stated_in_the_rule_signs_each_unsigned_amount(debit: object, credit: object) -> None:
+def test_an_indicator_column_stated_in_the_rule_signs_each_unsigned_amount(
+    debit: str | list[str], credit: str | list[str]
+) -> None:
     """BL-0502, S0282 RT6-F1 (High; the red team's L8 layout): the rule names the column and the texts that mean
     debit and credit; a debit is money out, a credit money in. Before, every debit read as money in."""
     first = (debit if isinstance(debit, str) else debit[0]).lower()  # case is ignored
