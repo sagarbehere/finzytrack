@@ -596,7 +596,13 @@ def test_the_sidecar_never_resolves_the_copys_folder(rig: Rig, monkeypatch: pyte
     assert asked == [str(rig.main)]
 
 
-def test_a_promoted_mutators_save_is_not_confined(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_s0281_v3_a_promoted_mutators_save_is_unconfined_only_on_a_workspace_with_no_mark(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0281 round 1 (V1, V3, RT-F2): promotion lifts only the refusal on a workspace with no test-copy mark; on a
+    test copy a promoted mutator's save is confined to the copy's folder as its mark recorded it, like any other's
+    (S0117's RT-F1: else a link to a real ledger swapped into the copy is written through). Must not pass: the copy's
+    save sent with no `confine`."""
     monkeypatch.setattr(writes, "PROMOTED", frozenset({MUTATOR}))
     for copy in (None, rig.target.copy):
         target = dataclasses.replace(rig.target, copy=copy)
@@ -604,7 +610,23 @@ def test_a_promoted_mutators_save_is_not_confined(rig: Rig, monkeypatch: pytest.
         rig.script_saved()
         assert isinstance(rig.confirm(p, target=target), Saved)
     sent = [params for _, op, params in rig.engine.params if op == "save"]
-    assert [s["confine"] for s in sent] == [None, None]
+    assert rig.target.copy is not None
+    assert sent[0]["confine"] is None
+    assert sent[1]["confine"] is not None
+    assert sent[1]["confine"]["path"] == rig.target.copy.path
+
+
+def test_s0281_v1_a_promoted_mutators_plan_on_a_test_copy_with_a_file_outside_it_is_refused(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0281 round 1 (V1): on a test copy the guard's early look holds every plan, promoted or not, to the copy's
+    folder. Must not pass: a promoted plan writing outside the copy let through."""
+    monkeypatch.setattr(writes, "PROMOTED", frozenset({MUTATOR}))
+    elsewhere = dataclasses.replace(rig.target, copy=mark(tmp_path / "another"))
+    (tmp_path / "another").mkdir()
+    p = rig.preview(target=elsewhere)
+    assert code_of(rig.confirm(p, target=elsewhere)) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert rig.saves() == 0
 
 
 def test_every_file_of_the_plan_must_lie_in_the_copy(tmp_path: Path) -> None:

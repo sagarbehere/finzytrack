@@ -24,7 +24,12 @@ change to the file now: the change's `post_sha` is the first later record's `pre
 any break is an edit made outside Finzytrack since, refused `changed_outside` (W2c's text: "This file was changed
 outside Finzytrack since. Undo it by hand."). Later records out of order, or one left out, break the chain the same
 way: the records cannot tell them from an outside edit, and a request the sidecar built wrong is W2c's fault, for
-W2c's tests (verifier V2-1, S0262 round 2).
+W2c's tests (verifier V2-1, S0262 round 2). **The chain walked back** (S0281 round 1, red team RT-F1): the forward
+chain holds only the hashes after each record, so a record whose `old` texts are wrong (damaged or hand-edited, of the
+right shape) would put back text that never stood there. So, once the undo is planned for a file, the text now with
+each later record's splices undone, newest first, then the change's own, must hash to each record's `pre_sha` in turn
+(`_rewound`); else `changed_outside`. A later change and its undo left out together cancel in the bytes and need no
+step.
 Each span the change wrote (`at` to `at + len(new)` of its new text) is then carried forward through the later
 changes' splices by their length changes (a splice ending at or before the span shifts it, except a later insert at
 the very place an empty span stands, which goes after it; one starting at or after its end does not) and must then
@@ -91,6 +96,7 @@ account) as advice before the user applies it; the user fixes the account by han
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -478,6 +484,33 @@ def _chain(change: Change, later: Sequence[Change], path: str, sha_now: str) -> 
     return None
 
 
+def _unapplied(text: str, splices: Sequence[Splice]) -> str | None:
+    """A change's old text from its new text: each splice's new text, at its own place (`at`), replaced by its old
+    text, right to left; None when a splice's new text does not stand there."""
+    for s, at in reversed(with_at(splices)):
+        if text[at : at + len(s.new)] != s.new:
+            return None
+        text = text[:at] + s.old + text[at + len(s.new) :]
+    return text
+
+
+def _rewound(change: Change, later: Sequence[Change], path: str, now: str) -> se.Refusal | None:
+    """The chain walked back (S0281 red team RT-F1): from the text now, each later record's splices undone, newest
+    first, then the change's own; each result must hash to that record's `pre_sha`. `_chain` holds only the hashes
+    after each record, so a record whose `old` texts are not what the file held (a damaged or hand-edited record of
+    the right shape) would otherwise put back text that never stood there, and the undo would read "undone". A break
+    is refused `changed_outside`, as the forward chain's: the records no longer tell the file's past. A later change
+    and its undo left out together (`undo_request`) cancel in the bytes, so the walk needs neither."""
+    text = now
+    for c in [*reversed(later), change]:
+        f = c.files[path]
+        back = _unapplied(text, f.splices)
+        if back is None or hashlib.sha256(back.encode("utf-8")).hexdigest() != f.pre_sha:
+            return se.Refusal(se.Reason.CHANGED_OUTSIDE, path, OUTSIDE)
+        text = back
+    return None
+
+
 def _plan_file(
     snapshot: se.Snapshot, after: se.Snapshot, path: str, working: _Working
 ) -> tuple[list[se.Restore], list[sd.Removal], list[sd.Insertion]] | se.Refusal:
@@ -540,6 +573,12 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
             continue
         if isinstance(done, se.Refusal):
             return done
+        text = snapshot.text(path)
+        if isinstance(text, se.Refusal):
+            return text
+        rewound = _rewound(r.change, later, path, text.text)
+        if rewound is not None:
+            return rewound
         result, after, tied = done
         if tied:
             tie = tie or path

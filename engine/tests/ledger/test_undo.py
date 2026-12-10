@@ -930,6 +930,43 @@ def test_an_outside_edit_after_the_last_later_change_is_refused_as_changed_outsi
     refusal(lg.produce(c), se.Reason.CHANGED_OUTSIDE)
 
 
+INJECTED = '\n2024-02-04 * "Injected" "not in the ledger before"\n  Expenses:Food  999.00 USD\n  Assets:Cash\n'
+
+
+def claims_it_replaced(record: dict[str, Any], old: str) -> dict[str, Any]:
+    """The record with its first file's first splice claiming it replaced `old` (an insert made a replace), its shape
+    still valid: the range as long as `old`, its place in the new text unchanged (a damaged or hand-edited record)."""
+    f = record["files"][0]
+    s = f["splices"][0]
+    assert s["old"] == ""
+    return {**record, "files": [{**f, "splices": [{**s, "end": s["start"] + len(old), "old": old}, *f["splices"][1:]]}]}
+
+
+def test_s0281_rt_f1_a_change_whose_old_text_never_stood_there_is_changed_outside_never_planned(
+    tmp_path: Path,
+) -> None:
+    """S0281 red team RT-F1 (c to a): the hashes chained only forward, so a record of the right shape whose `old`
+    text is not what the file held put that text back, and the undo was planned, prepared and would read "undone".
+    The chain is now walked back too: the text now with the change's splices undone must hash to its `pre_sha`.
+    Must not pass: planned, or refused for any other reason."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    record = claims_it_replaced(lg.history[0], INJECTED)
+    assert refusal(lg.produce(c, later=[], record=record), se.Reason.CHANGED_OUTSIDE).path == lg.root
+
+
+def test_s0281_rt_f1_a_later_record_whose_old_text_never_stood_there_is_changed_outside(tmp_path: Path) -> None:
+    """The same walk through the later records, newest first: a later change (here one that touches nothing of the
+    change's) whose recorded `old` text is wrong breaks the chain back, so its record no longer tells the file's past.
+    Must not pass: planned (the untampered request is, below)."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2, dinner(day=4, narration="Second"))
+    assert isinstance(lg.produce(c), sd.Produced)
+    later = [claims_it_replaced(lg.history[1], INJECTED)]
+    assert refusal(lg.produce(c, later=later), se.Reason.CHANGED_OUTSIDE).path == lg.root
+
+
 def test_a_last_post_sha_that_is_not_the_file_now_is_changed_outside(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     c = lg.add(1)
