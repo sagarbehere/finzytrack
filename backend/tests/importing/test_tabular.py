@@ -37,9 +37,10 @@ from app.importing.core.tabular import (
     CELL_HAS_LINE_BREAK,
     DEBIT_AND_CREDIT,
     DEBIT_SIGN_MIXED,
+    DR_CR_UNKNOWN,
     ROW_WIDTH_WHY,
     SIGN_CONTRADICTS_COLUMN,
-    SIGN_MARKER_UNMAPPED,
+    SIGN_CONTRADICTS_DR_CR,
     SKIPPED_READS_AS_LINE,
     ColumnsNotConfirmed,
     read_rows,
@@ -1059,23 +1060,14 @@ def test_an_untitled_marker_column_is_not_proposed_so_its_rows_are_listed() -> N
 
 
 @pytest.mark.parametrize("marker", ["Dr", "Cr", "DR", "cr", "Dr.", "CR.", " dr "])
-def test_a_dr_or_cr_marker_in_an_unmapped_column_lists_the_row(marker: str) -> None:
-    """S0282 V5-F2: with the count changed by hand to take the marker column in, the marker is in a column the rule
-    does not map: the row's sign is written there, which the rule cannot read (BL-0502), so the row is listed."""
-    text = f"2026-03-02,A,1.00,{marker}\n"
-    out = read_csv(text, {"name": "k", "column_count": 4, "columns": {"date": 1, "payee": 2, "amount": 3}})
-    assert not lines(out)
-    ((row, column, why, message),) = [(r.row, r.column, r.why, r.message) for r in rejected(out).values()]
-    assert (row, column, why) == (1, 4, SIGN_MARKER_UNMAPPED.why)
-    assert "BL-0502" in message
-
-
-@pytest.mark.parametrize("cell", ["DRAFT", "Dr 5", "CR CARD", "D", "Drs", "Cr:", "-", "DEBIT", "CREDIT", "Dr/Cr"])
-def test_a_cell_that_is_not_a_bare_dr_or_cr_marker_reads(cell: str) -> None:
-    """@regression-guard (passes on f997ebb6; it holds what the round must keep): The marker is a cell holding only Dr
-    or Cr (any case, a dot allowed): other text in an unmapped column reads."""
-    out = read_csv(f'2026-03-02,A,-1.00,"{cell}"\n', {"name": "k", "column_count": 4, "columns": SINGLE3["columns"]})
-    assert [ln.statement_amount for ln in lines(out)] == [Decimal("-1.00")]
+def test_without_a_dr_cr_column_a_dr_or_cr_in_an_unmapped_column_is_just_an_unmapped_cell(marker: str) -> None:
+    """Owner, 2026-12-10 ("Rule states it (Recommended)": "Why is it even trying to guess anything based on
+    spellings?"): round 5's Dr/Cr spelling check is gone. The rule states the layout: a column it does not map is not
+    read, and its single amount column is read with its signs as written, as `date_format` is taken as given
+    (A-import IR12 c). A file whose sign is in a column of its own is read with `columns.dr_cr` (BL-0502)."""
+    out = read_csv(f"2026-03-02,A,1.00,{marker}\n", {"name": "k", "column_count": 4, "columns": SINGLE3["columns"]})
+    assert [ln.statement_amount for ln in lines(out)] == [Decimal("1.00")]
+    assert not rejected(out)
 
 
 def test_a_dr_or_cr_in_a_mapped_column_is_its_text() -> None:
@@ -1086,26 +1078,29 @@ def test_a_dr_or_cr_in_a_mapped_column_is_its_text() -> None:
     assert (line.payee.text, line.memo.text) == ("Dr", "CR")
 
 
-def test_a_dr_marker_in_a_column_beside_the_balance_lists_the_row() -> None:
-    """The Kotak-like export with a Dr/Cr column after its amount and after its balance, the count confirmed as the
-    title row's 9: each row's sign is in a column the rule cannot read, so every row is listed until BL-0502."""
-    text = (
-        "Account Statement,,,,,,,\nSl. No.,Transaction Date,Value Date,Description,Chq / Ref number,Amount,Dr / Cr,"
-        "Balance,Dr / Cr\n1,01-03-2026,01-03-2026,UPI/CAFE,123,5.00,DR,995.00,CR\n"
-        "2,02-03-2026,02-03-2026,NEFT SALARY,456,1500.00,CR,2495.00,CR\n"
-    )
+KOTAK_LIKE = (
+    "Account Statement,,,,,,,\nSl. No.,Transaction Date,Value Date,Description,Chq / Ref number,Amount,Dr / Cr,"
+    "Balance,Dr / Cr\n1,01-03-2026,01-03-2026,UPI/CAFE,123,5.00,DR,995.00,CR\n"
+    "2,02-03-2026,02-03-2026,NEFT SALARY,456,1500.00,CR,2495.00,CR\n"
+)
+
+
+def test_a_dr_cr_column_stated_in_the_rule_reads_the_kotak_like_export() -> None:
+    """BL-0502 (owner, 2026-12-10: "Rule states it (Recommended)"): the export with a Dr/Cr column after its amount
+    reads once the rule names that column and its debit and credit texts; the count is the title row's 9."""
     data = {
         "skip_lines_start": 2,
         "date_format": "%d-%m-%Y",
-        "columns": {"date": 2, "narration": 4, "amount": 6, "balance": 8},
+        "columns": {"date": 2, "narration": 4, "amount": 6, "dr_cr": 7, "balance": 8},
+        "dr_cr_values": {"debit": "DR", "credit": "CR"},
     }
-    asked, out = confirm_proposal(text, data)
+    asked, out = confirm_proposal(KOTAK_LIKE, data)
     assert asked.proposal == 9
-    assert not lines(out)
-    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [
-        (3, 7, SIGN_MARKER_UNMAPPED.why),
-        (4, 7, SIGN_MARKER_UNMAPPED.why),
+    assert [(ln.row, ln.amount, ln.balance) for ln in lines(out)] == [
+        (3, Decimal("-5.00"), Decimal("995.00")),
+        (4, Decimal("1500.00"), Decimal("2495.00")),
     ]
+    assert not rejected(out)
 
 
 def test_the_title_row_holds_letters_never_an_asterisk_row() -> None:
@@ -1125,17 +1120,39 @@ def test_the_title_row_holds_letters_never_an_asterisk_row() -> None:
 def test_a_two_cell_key_value_row_is_no_title_row() -> None:
     """@regression-guard (passes on f997ebb6; it holds what the round must keep): A preamble's `Account Number,on file`
     holds two cells with letters but does not reach the rule's columns."""
-    text = "Account Number,on file\n2026-03-02,A,-1.00,9.00,R1\n2026-03-03,B,-2.00,8.00,\n"
+    text = "Account Number,on file\n2026-03-02,A,-1.00,9.00,R1\n2026-03-03,B,-2.00,8.00,R2\n"
     asked = propose(text, {"skip_lines_start": 1, "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4}})
     assert asked == ColumnsNotConfirmed(5, (), None)
 
 
-def test_without_a_title_row_the_proposal_counts_every_cell_of_the_rows() -> None:
-    """Round 5: with no title row, the most common number of cells of the rows holding a digit, empty last cells
-    counted (a Chase card export's empty Memo)."""
+def test_without_a_title_row_the_proposal_counts_to_the_last_filled_cell() -> None:
+    """S0282 V6-F1, RT6-F3 (owner, 2026-12-10: "All in round 6 (Recommended)"): with no title row, the proposal is the
+    most common last filled column of the rows holding a digit, as the title row's width is: a Chase card export's
+    empty last Memo is padding, so it proposes 6 (a row with a memo is then listed, and the user changes the count)."""
     text = "03/01/2026,03/02/2026,CAFE,Food,Sale,-5.00,\n03/02/2026,03/03/2026,UBER,Travel,Sale,-20.00,\n"
     asked = propose(text, {"date_format": "%m/%d/%Y", "columns": {"date": 1, "payee": 3, "amount": 6}})
-    assert asked == ColumnsNotConfirmed(7, (), None)
+    assert asked == ColumnsNotConfirmed(6, (), None)
+
+
+def test_a_headerless_padded_export_never_reads_a_shifted_payee_fragment() -> None:
+    """S0282 V6-F1 (High), the verifier's proposed test: a headerless export padded with empty cells; one payee holds
+    an unquoted comma and a number. Counting the padding proposed 6, and confirming it read row 3 as +42 (the truth is
+    -20.00); counting to the last filled cell proposes 3 and lists row 3."""
+    text = "2026-03-01,CAFE,-5.00,,,\n2026-03-02,BAKERY,-7.00,,,\n2026-03-03,SHOP, 42,-20.00,,,\n"
+    asked, out = confirm_proposal(text, {"columns": {"date": 1, "payee": 2, "amount": 3}})
+    assert asked.proposal == 3
+    assert [ln.statement_amount for ln in lines(out)] == [Decimal("-5.00"), Decimal("-7.00")]
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, ROW_WIDTH_WHY)]
+
+
+def test_the_title_rows_width_ignores_its_empty_trailing_cells() -> None:
+    """@regression-guard (passes on 34fa431b; it kills a mutant): S0282 V6-F2, the verifier's proposed test: it kills
+    the surviving mutant that took a title row's width as its number of cells: a padded title row is 3 titles
+    wide."""
+    text = "Date,Payee,Amount,,,\n2026-03-01,CAFE,-5.00,,,\n2026-03-03,SHOP, 42,-20.00,,,\n"
+    asked, out = confirm_proposal(text, SINGLE3)
+    assert asked.proposal == 3
+    assert [ln.statement_amount for ln in lines(out)] == [Decimal("-5.00")]
 
 
 def test_without_a_title_row_the_proposal_is_never_below_the_rules_columns() -> None:
@@ -1223,13 +1240,248 @@ def test_short_rows_do_not_vote_on_the_debits_signs() -> None:
     assert {r.why for r in rejected(out).values()} == {ROW_WIDTH_WHY}
 
 
-def test_rows_with_a_dr_marker_do_not_vote_on_the_debits_signs() -> None:
-    """Rows listed for a sign marker do not decide how the file writes its debits either."""
-    data = {"name": "s", "column_count": 5, "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4}}
+# Round 6 (owner, 2026-12-10: "Rule states it (Recommended)" and "All in round 6 (Recommended)"): a rule may name a
+# debit/credit indicator column and its texts (BL-0502); nothing is guessed from spellings; a dated row with money in
+# the skipped header or footer area is listed when a data row would be.
+
+TYPE5 = {"date": 1, "payee": 2, "amount": 3, "dr_cr": 4, "balance": 5}
+
+
+def type_rule(debit: object, credit: object, **more: Any) -> dict[str, Any]:
+    return {
+        "name": "t",
+        "date_format": "%d/%m/%Y",
+        "columns": TYPE5,
+        "dr_cr_values": {"debit": debit, "credit": credit},
+        **more,
+    }
+
+
+@pytest.mark.parametrize(
+    ("debit", "credit"),
+    [
+        ("Debit", "Credit"),
+        ("D", "C"),
+        ("DR", "CR"),
+        ("Dr.", "Cr."),
+        ("DB", "CR"),
+        ("S", "H"),  # Soll/Haben
+        ("WITHDRAWAL", "DEPOSIT"),
+        ("W", "D"),  # one bank's D is another's credit: only the rule says which
+        ("-", "+"),
+        (["Debit", "DR"], ["Credit", "CR"]),
+    ],
+)
+def test_an_indicator_column_stated_in_the_rule_signs_each_unsigned_amount(debit: object, credit: object) -> None:
+    """BL-0502, S0282 RT6-F1 (High; the red team's L8 layout): the rule names the column and the texts that mean
+    debit and credit; a debit is money out, a credit money in. Before, every debit read as money in."""
+    first = (debit if isinstance(debit, str) else debit[0]).lower()  # case is ignored
+    last = credit if isinstance(credit, str) else credit[-1]
+    text = f"01/02/2026,GROCER,100.00, {first} ,900.00\n02/02/2026,PAYROLL,500.00,{last},1400.00\n"
+    out = read_csv(text, type_rule(debit, credit))
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [
+        (Decimal("-100.00"), Decimal("-100.00")),
+        (Decimal("500.00"), Decimal("500.00")),
+    ]
+    assert not rejected(out)
+
+
+@pytest.mark.parametrize("cell", ["", "Debit ", "Dr", "C", "REV", "N/A", "-"])
+def test_an_indicator_value_the_rule_does_not_name_lists_the_row(cell: str) -> None:
+    """BL-0502: any other value in the indicator column, an empty one included, lists the row at that column; no
+    spelling is built in, so `Dr` under a rule that says `D` is not a debit."""
+    out = read_csv(f'01/02/2026,GROCER,100.00,"{cell}",900.00\n', type_rule("D", ["Credit", "+"]))
+    assert not lines(out)
+    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 4, DR_CR_UNKNOWN.why)]
+
+
+@pytest.mark.parametrize(
+    ("amount", "side"),
+    [
+        ("+100.00", "D"),  # a plus on a debit contradicts it
+        ("100.00 Cr", "D"),
+        ("-100.00", "C"),  # a minus on a credit: listed, never read as money in or out
+        ("(100.00)", "C"),
+        ("100.00 Dr", "C"),
+    ],
+)
+def test_an_amount_whose_sign_contradicts_its_indicator_lists_the_row(amount: str, side: str) -> None:
+    """BL-0502: as in a debit or credit column (S0282 RT-F5), a sign written on the amount that contradicts the side
+    the indicator states lists the row at the amount's column."""
+    out = read_csv(f'01/02/2026,P,"{amount}",{side},900.00\n', type_rule("D", "C"))
+    assert not lines(out)
+    assert [(r.column, r.why) for r in rejected(out).values()] == [(3, SIGN_CONTRADICTS_DR_CR.why)]
+
+
+@pytest.mark.parametrize(
+    ("amount", "side", "result"),
+    [
+        ("-100.00", "D", Decimal("-100.00")),  # a minus on a debit agrees
+        ("(100.00)", "D", Decimal("-100.00")),
+        ("100.00 Dr", "D", Decimal("-100.00")),
+        ("+100.00", "C", Decimal("100.00")),
+        ("100.00 Cr", "C", Decimal("100.00")),
+        ("-0.00", "C", Decimal("0.00")),  # a zero has no sign to contradict its side
+        ("+0.00", "D", Decimal("0.00")),
+        ("12,50", "D", AMOUNT_SEPARATORS.why),  # an amount the rule cannot read is listed at its column
+    ],
+)
+def test_an_amount_whose_sign_agrees_with_its_indicator_reads(amount: str, side: str, result: object) -> None:
+    """@regression-guard (passes on 34fa431b, where these amounts read as written; it holds what the round must keep
+    and kills the contradiction check's loosening the other way): a sign that agrees with the indicator's side reads,
+    and a zero has no sign to contradict it."""
+    out = read_csv(f'01/02/2026,P,"{amount}",{side},900.00\n', type_rule("D", "C"))
+    if isinstance(result, Decimal):
+        assert [ln.statement_amount for ln in lines(out)] == [result]
+    else:
+        assert not lines(out)
+        assert [(r.column, r.why) for r in rejected(out).values()] == [(3, result)]
+
+
+@pytest.mark.parametrize(
+    ("debits", "listed"),
+    [
+        (["500.00", "20.00", "-42.50"], {3}),  # the minus is the fewer kind: a likely reversal
+        (["-500.00", "-20.00", "42.50"], {3}),
+        (["500.00", "-42.50"], {1, 2}),  # as many of each: both listed
+        (["500.00 Dr", "20.00", "30.00"], {1}),  # Dr counts as a minus
+    ],
+)
+def test_debits_by_the_indicator_mix_their_signs_as_debit_columns_do(debits: list[str], listed: set[int]) -> None:
+    """BL-0502 and the owner's "List it when signs are mixed (Recommended)": the rows the indicator calls debits are
+    surveyed as a debit column's amounts are; credits (here a signed `+`) do not vote."""
+    text = "".join(f'0{n}/02/2026,P{n},"{d}",D,\n' for n, d in enumerate(debits, 1)) + "09/02/2026,C,+7.00,C,\n"
+    out = read_csv(text, type_rule("D", "C"))
+    assert {r.row for r in rejected(out).values() if r.why == DEBIT_SIGN_MIXED.why} == listed
+    assert lines(out)[-1].amount == Decimal("7.00")
+
+
+def test_rows_whose_indicator_is_unknown_do_not_vote_on_the_debits_signs() -> None:
+    """Rows listed for their indicator are not debits: two minus amounts with an unknown indicator do not make the
+    two unsigned debits the fewer kind."""
     text = (
-        "2026-03-02,A,5.00,,R\n2026-03-03,B,6.00,,R\n"
-        "2026-03-04,C,-7.00,,Dr\n2026-03-05,D,-8.00,,Dr\n2026-03-06,E,-9.00,,Dr\n"
+        "01/02/2026,A,5.00,D,\n02/02/2026,B,6.00,D,\n"
+        "03/02/2026,C,-7.00,X,\n04/02/2026,D,-8.00,X,\n05/02/2026,E,-9.00,X,\n"
     )
-    out = read_csv(text, data)
+    out = read_csv(text, type_rule("D", "C"))
     assert [ln.amount for ln in lines(out)] == [Decimal("-5.00"), Decimal("-6.00")]
-    assert {r.why for r in rejected(out).values()} == {SIGN_MARKER_UNMAPPED.why}
+    assert {r.why for r in rejected(out).values()} == {DR_CR_UNKNOWN.why}
+
+
+def test_an_indicator_rule_flips_and_keeps_balance_only_rows() -> None:
+    """The indicator gives the file's own sign; the rule's `sign: flip` then flips it as for any amount, and a dated
+    row with no amount and a balance (an opening balance line) stays a balance-only row, its indicator unread."""
+    text = "01/02/2026,OPENING,,,1000.00\n02/02/2026,SHOP,40.00,D,960.00\n"
+    out = read_csv(text, type_rule("D", "C", sign="flip"))
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("40.00"), Decimal("-40.00"))]
+    assert out[0] == NotTransaction(1, NO_AMOUNT, Decimal("1000.00"))
+
+
+def test_a_dr_cr_column_mapped_as_memo_is_read_as_its_text() -> None:
+    """@regression-guard (passes on 34fa431b; it holds what the round must keep): S0282 RT6-F1's memo case, as the
+    owner chose: a column the rule maps as memo is the memo; the amounts read as
+    written (A-import IR12 c names what shows it: the preview's amounts are all positive, and a mapped Balance column
+    breaks the statement check on every debit)."""
+    text = "01/02/2026,GROCER,100.00,DR\n02/02/2026,PAYROLL,500.00,CR\n"
+    out = read_csv(
+        text, {"name": "m", "date_format": "%d/%m/%Y", "columns": {"date": 1, "payee": 2, "amount": 3, "memo": 4}}
+    )
+    assert [(ln.statement_amount, ln.memo.text) for ln in lines(out)] == [
+        (Decimal("100.00"), "DR"),
+        (Decimal("500.00"), "CR"),
+    ]
+
+
+SKIP4 = {"date": 1, "payee": 2, "amount": 3, "balance": 4}
+
+
+@pytest.mark.parametrize(
+    ("text", "skip_start", "skip_end", "row"),
+    [
+        (  # RT6-F2 F2a: the bank's footer is one line shorter than the rule's skip_lines_end
+            "Date,Description,Amount,Balance\n01/02/2026,CAFE,-100.00,900.00\n"
+            "02/02/2026,HOTEL, PARIS,-450.00,450.00\nGenerated on 03/02/2026\n",
+            1,
+            3,
+            3,
+        ),
+        (  # RT6-F2 F2b: an export without its title row, the rule skipping one
+            "02/02/2026,HOTEL, PARIS,-450.00,450.00\n03/02/2026,CAFE,-100.00,350.00\n",
+            1,
+            0,
+            1,
+        ),
+        (  # a separator lost in a skipped row: fewer cells than the count
+            "Date,Description,Amount,Balance\n02/02/2026,HOTEL PARIS-450.00,450.00\n03/02/2026,CAFE,-100.00,350.00\n",
+            2,
+            0,
+            2,
+        ),
+    ],
+)
+def test_a_dated_row_with_money_in_the_skipped_area_is_listed_when_its_width_is_wrong(
+    text: str, skip_start: int, skip_end: int, row: int
+) -> None:
+    """S0282 RT6-F2 (owner, 2026-12-10: "All in round 6 (Recommended)"): a skip count one off that falls on a
+    shifted transaction no longer sets it aside quietly as a header or footer: it is listed as the same row in the
+    body would be."""
+    data = {
+        "name": "s",
+        "date_format": "%d/%m/%Y",
+        "skip_lines_start": skip_start,
+        "skip_lines_end": skip_end,
+        "column_count": 4,
+        "columns": SKIP4,
+    }
+    out = read_csv(text, data)
+    assert rejected(out)[row].why == ROW_WIDTH_WHY
+
+
+def test_a_dated_skipped_row_shifted_into_an_empty_last_column_is_listed() -> None:
+    """S0282 RT6-F2 (the red team's fuzz2, 'start' and 'end'): a shift into the empty last Ref column keeps the row's
+    width; its Amount cell holds the payee's tail and its money sits in Balance. In the body it is listed
+    (`amount_missing`); in the skipped area it is listed the same way."""
+    text = (
+        "Date,Description,Amount,Balance,Ref\n01/02/2026,SHOP, SEATTLE,-50.00,850.00\n02/02/2026,CAFE,-1.00,849.00,\n"
+    )
+    data = {
+        "name": "s",
+        "date_format": "%d/%m/%Y",
+        "skip_lines_start": 2,
+        "column_count": 5,
+        "columns": SKIP4,
+    }
+    out = read_csv(text, data)
+    assert rejected(out)[2].why == AMOUNT_MISSING.why
+    assert [ln.row for ln in lines(out)] == [3]
+
+
+@pytest.mark.parametrize(
+    "skipped",
+    [
+        "Date,Description,Amount,Balance",  # the title row
+        "Generated on 03/02/2026 at 10:22",  # no date in the date column
+        "03/02/2026,Generated by the bank",  # a date and no other digit: no money
+        "03/02/2026",
+        "Opening Balance,01/02/2026,,1000.00",  # the date is not in the date column
+        "28/02/2026,Closing balance,,1000.00",  # a dated balance-only row: no amount, its balance kept
+        "Page 1 of 2,,,",
+    ],
+)
+def test_skipped_rows_without_money_in_a_dated_row_stay_set_aside(skipped: str) -> None:
+    """@regression-guard (passes on 34fa431b; it holds what the round must keep): controls for S0282 RT6-F2:
+    titles, notes, a 'Generated' line and a balance-only line in the skipped area stay `header` and `footer`, whatever
+    their width."""
+    text = f"{skipped}\n01/02/2026,CAFE,-100.00,900.00\n{skipped}\n"
+    data = {
+        "name": "s",
+        "date_format": "%d/%m/%Y",
+        "skip_lines_start": 1,
+        "skip_lines_end": 2,
+        "column_count": 4,
+        "columns": SKIP4,
+    }
+    out = read_csv(text, data)
+    assert not rejected(out)
+    assert whys(out) == {1: HEADER, 3: FOOTER, 4: FOOTER}
+    assert [ln.row for ln in lines(out)] == [2]

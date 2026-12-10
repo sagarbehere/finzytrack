@@ -24,6 +24,13 @@ Added (A-import B.2; D2):
   2026-12-10: "B: Rule states its columns (Recommended)"); at least the rule's rightmost mapped column. A rule
   without it reads no lines: the reader answers the proposal to confirm (`app.importing.core.tabular`). The key is
   `column_count`, not `columns`, which names the column mapping in v0.3's format.
+- `columns.dr_cr` with `dr_cr_values: {debit: [...], credit: [...]}` (BL-0502; owner, 2026-12-10: "Rule states it
+  (Recommended)"): for an export that writes every amount unsigned and says in a column of its own whether the row is
+  a debit or a credit. Only with one `amount` column. The column is not one the rule maps for anything else; the
+  values are the exact cell texts that mean debit and credit, compared after trimming spaces and ignoring case (case
+  never changes what a bank's indicator means; a case-only difference would list every row for no safety), each set
+  non-empty and the two disjoint. No spelling is built in and nothing is inferred: the reader lists a row whose cell
+  holds any other value (`app.importing.core.tabular`). Each needs the other.
 
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
@@ -41,7 +48,17 @@ from typing import Final, cast
 
 from app.domain.parse import DateFormat, DecimalMark, Unreadable, date_format
 
-__all__ = ["Columns", "DebitCredit", "RuleInvalid", "RuleRead", "RuleWarning", "Sign", "TabularRule", "read_rule"]
+__all__ = [
+    "Columns",
+    "DebitCredit",
+    "DrCrValues",
+    "RuleInvalid",
+    "RuleRead",
+    "RuleWarning",
+    "Sign",
+    "TabularRule",
+    "read_rule",
+]
 
 
 class Sign(StrEnum):
@@ -58,8 +75,17 @@ class DebitCredit:
 
 
 @dataclass(frozen=True, slots=True)
+class DrCrValues:
+    """The texts of the `dr_cr` column that mean debit (money out) and credit (money in), trimmed and case-folded."""
+
+    debit: frozenset[str]
+    credit: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
 class Columns:
-    """1-based column numbers. `amount` is one column, or the debit and credit pair."""
+    """1-based column numbers. `amount` is one column, or the debit and credit pair; `dr_cr` the column that says
+    whether a one-column amount is a debit or a credit (BL-0502)."""
 
     date: int
     amount: int | DebitCredit
@@ -67,13 +93,16 @@ class Columns:
     narration: int | None
     memo: int | None
     balance: int | None
+    dr_cr: int | None = None
 
     @property
     def mapped(self) -> frozenset[int]:
         """The columns the rule maps."""
         amount = (self.amount.debit, self.amount.credit) if isinstance(self.amount, DebitCredit) else (self.amount,)
         return frozenset(
-            c for c in (self.date, *amount, self.payee, self.narration, self.memo, self.balance) if c is not None
+            c
+            for c in (self.date, *amount, self.payee, self.narration, self.memo, self.balance, self.dr_cr)
+            if c is not None
         )
 
     @property
@@ -97,6 +126,7 @@ class TabularRule:
     sign: Sign
     balance_sign: Sign
     column_count: int | None = None
+    dr_cr_values: DrCrValues | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,10 +165,21 @@ _KEYS: Final = frozenset(
         "sign",
         "balance_sign",
         "column_count",
+        "dr_cr_values",
     }
 )
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
-_COLUMN_KEYS: Final = ("date", "amount", "amount_debit", "amount_credit", "payee", "narration", "memo", "balance")
+_COLUMN_KEYS: Final = (
+    "date",
+    "amount",
+    "amount_debit",
+    "amount_credit",
+    "payee",
+    "narration",
+    "memo",
+    "balance",
+    "dr_cr",
+)
 _NUMBER_COLUMNS: Final = ("date", "amount", "amount_debit", "amount_credit", "balance")
 
 
@@ -208,6 +249,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             sign=sign,
             balance_sign=balance_sign,
             column_count=_column_count(data, columns),
+            dr_cr_values=_dr_cr_values(data, columns),
         ),
         tuple(warnings),
     )
@@ -257,6 +299,15 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
     used = [numbers[k] for k in _NUMBER_COLUMNS if numbers[k] is not None]
     if len(used) != len(set(used)):
         raise _Invalid("columns", "The date, amount and balance columns must be different columns.")
+    dr_cr = numbers["dr_cr"]
+    if dr_cr is not None:
+        if isinstance(amount, DebitCredit):
+            raise _Invalid(
+                "columns.dr_cr",
+                "A debit/credit column goes with one amount column, not with amount_debit and amount_credit.",
+            )
+        if dr_cr in (numbers[k] for k in _COLUMN_KEYS if k != "dr_cr"):
+            raise _Invalid("columns.dr_cr", "The debit/credit column must be a column the rule reads for nothing else.")
     return Columns(
         date=date,
         amount=amount,
@@ -264,7 +315,36 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         narration=numbers["narration"],
         memo=numbers["memo"],
         balance=numbers["balance"],
+        dr_cr=dr_cr,
     )
+
+
+def _dr_cr_values(data: Mapping[str, object], columns: Columns) -> DrCrValues | None:
+    """The `dr_cr` column's debit and credit texts (BL-0502): both sets, non-empty and disjoint, or neither key."""
+    if "dr_cr_values" not in data:
+        if columns.dr_cr is not None:
+            raise _Invalid("dr_cr_values", "With a debit/credit column, the rule needs dr_cr_values: debit and credit.")
+        return None
+    if columns.dr_cr is None:
+        raise _Invalid("dr_cr_values", "dr_cr_values needs columns.dr_cr, the column they are written in.")
+    raw = data["dr_cr_values"]
+    if not isinstance(raw, Mapping):
+        raise _Invalid("dr_cr_values", "dr_cr_values needs debit and credit, each a text or a list of texts.")
+    values = cast("Mapping[object, object]", raw)
+    if set(values) != {"debit", "credit"}:
+        raise _Invalid("dr_cr_values", "dr_cr_values needs exactly debit and credit, each a text or a list of texts.")
+    debit, credit = _texts(values["debit"], "dr_cr_values.debit"), _texts(values["credit"], "dr_cr_values.credit")
+    if debit & credit:
+        raise _Invalid("dr_cr_values", "A text cannot mean both debit and credit (case is ignored).")
+    return DrCrValues(debit, credit)
+
+
+def _texts(value: object, key: str) -> frozenset[str]:
+    items = cast("list[object]", value) if isinstance(value, list) else [value]
+    texts = [v.strip().casefold() for v in items if isinstance(v, str)]
+    if not items or len(texts) != len(items) or not all(texts):
+        raise _Invalid(key, f"{key} must be a text, or a list of texts, none of them empty.")
+    return frozenset(texts)
 
 
 def _column_count(data: Mapping[str, object], columns: Columns) -> int | None:

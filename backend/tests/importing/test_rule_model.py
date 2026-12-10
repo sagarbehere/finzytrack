@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from app.importing.rules.model import Columns, DebitCredit, RuleInvalid, RuleRead, Sign, read_rule
+from app.importing.rules.model import Columns, DebitCredit, DrCrValues, RuleInvalid, RuleRead, Sign, read_rule
 from tests.importing import statements
 
 pytestmark = pytest.mark.cap("CAP-IMP-RULES-TABULAR")
@@ -213,3 +213,67 @@ def test_the_column_count_is_the_rules_own_and_no_rule_states_it_by_default() ->
     assert read(with_(MINIMAL, column_count=2)).rule.column_count == 2
     assert read(with_(MINIMAL, column_count=9)).rule.column_count == 9
     assert read(with_(statements.TEMPLATE_RULE, column_count=...)).rule.column_count is None  # v0.3's own key set
+
+
+INDICATOR: dict[str, Any] = {
+    "name": "Indicator",
+    "columns": {"date": 1, "amount": 2, "dr_cr": 3},
+    "dr_cr_values": {"debit": "Debit", "credit": "Credit"},
+}
+
+
+def test_an_indicator_column_and_its_values_are_read_trimmed_and_case_folded() -> None:
+    """BL-0502 (owner, 2026-12-10: "Rule states it (Recommended)"): the rule names the column and the texts that mean
+    debit and credit, each a text or a list; they are compared trimmed and in any case."""
+    rule = read(INDICATOR).rule
+    assert rule.columns.dr_cr == 3
+    assert rule.columns.highest == 3
+    assert rule.dr_cr_values == DrCrValues(frozenset({"debit"}), frozenset({"credit"}))
+    listed = read(with_(INDICATOR, dr_cr_values={"debit": [" DR ", "D"], "credit": ["Cr.", "c"]})).rule
+    assert listed.dr_cr_values == DrCrValues(frozenset({"dr", "d"}), frozenset({"cr.", "c"}))
+    assert read(INDICATOR).warnings == ()
+
+
+@pytest.mark.parametrize("file", sorted(statements.SEED_RULES))
+def test_v03_rules_name_no_indicator_column(file: str) -> None:
+    """Copied v0.3 rules keep reading unchanged: no indicator column, so a single amount column is read as
+    written."""
+    rule = read(statements.SEED_RULES[file]).rule
+    assert (rule.columns.dr_cr, rule.dr_cr_values) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"columns": {"date": 1, "amount_debit": 2, "amount_credit": 4, "dr_cr": 3}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "dr_cr": 2}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "dr_cr": 1}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "balance": 3, "dr_cr": 3}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "payee": 3, "dr_cr": 3}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "narration": 3, "dr_cr": 3}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "memo": 3, "dr_cr": 3}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "dr_cr": 0}}, "columns.dr_cr"),
+        ({"columns": {"date": 1, "amount": 2, "dr_cr": "3"}}, "columns.dr_cr"),
+        ({"dr_cr_values": ...}, "dr_cr_values"),
+        ({"columns": {"date": 1, "amount": 2}}, "dr_cr_values"),
+        ({"dr_cr_values": "Debit"}, "dr_cr_values"),
+        ({"dr_cr_values": {"debit": "D"}}, "dr_cr_values"),
+        ({"dr_cr_values": {"debit": "D", "credit": "C", "other": "X"}}, "dr_cr_values"),
+        ({"dr_cr_values": {"debit": "D", "credit": "d"}}, "dr_cr_values"),
+        ({"dr_cr_values": {"debit": ["D", "Dr"], "credit": ["C", " DR "]}}, "dr_cr_values"),
+        ({"dr_cr_values": {"debit": "", "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": "  ", "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": [], "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": ["D", ""], "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": 1, "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": ["D", 2], "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": None, "credit": "C"}}, "dr_cr_values.debit"),
+        ({"dr_cr_values": {"debit": "D", "credit": None}}, "dr_cr_values.credit"),
+        ({"dr_cr_values": {"debit": "D", "credit": []}}, "dr_cr_values.credit"),
+        ({"column_count": 2}, "column_count"),
+    ],
+)
+def test_an_indicator_the_rule_cannot_use_makes_it_invalid_naming_the_key(changes: dict[str, Any], key: str) -> None:
+    """BL-0502: the indicator goes with one amount column, in a column the rule reads for nothing else and within
+    `column_count`; its values are both stated, none empty, and no text means both (case ignored)."""
+    assert refused(with_(INDICATOR, **changes)).key == key
