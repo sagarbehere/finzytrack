@@ -315,10 +315,13 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await page.keyboard.press('End')
     await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
     for (let i = 0; i < 25; i += 1) {
-      // each press waits for the one before to move the highlight (the list redraws as it scrolls)
-      const before = (await highlighted(page).textContent()) ?? ''
+      // Reka's ↑ moves only among the options drawn, and the list draws more only once the browser has told it of the
+      // scroll; a press as soon as the highlight moved outran a browser that draws rarely (WebKit under load) and was
+      // lost at the first option drawn (S0285, a second sighting): each press waits until its option is drawn
+      const at = Number(await highlighted(page).getAttribute('data-index'))
+      await expect(listbox(page).locator(`[role="option"][data-index="${String(at - 1)}"]`)).toBeAttached()
       await page.keyboard.press('ArrowUp')
-      await expect(highlighted(page)).not.toHaveText(before)
+      await expect(highlighted(page)).toHaveAttribute('data-index', String(at - 1))
     }
     await settled(page)
     await expect(highlighted(page)).toHaveText(/^Expenses:Invented:Item 1/)
