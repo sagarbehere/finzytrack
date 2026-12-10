@@ -576,20 +576,23 @@ test.describe('phone width (visual-language §16, EP-31)', () => {
     await open(page)
     await expect(page.getByText(/^Showing 100 of/)).toBeVisible()
     // the gallery page itself is wider than 360 px (its table's columns, before this slice); the popup adds nothing
-    const before = await page.evaluate(() => document.documentElement.scrollWidth)
     await openField(page)
     await page.keyboard.type('long-name')
     await expect(highlighted(page)).toHaveCount(1)
+    // S0287 (a second sighting, after S0260's): the page's own width still changes as its table is laid out (389,
+    // 399, then 389 px wide), so a width read before opening was no fair base ("Expected <= 360, Received 389").
+    // The popup's own share is read at one instant: the page's width with the popup, then with it hidden
     const fit = await page.evaluate(() => {
-      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
-      return {
-        right: list?.getBoundingClientRect().right ?? Infinity,
-        width: window.innerWidth,
-        scroll: document.documentElement.scrollWidth,
-      }
+      const list = document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Choose an account"]')
+      const layer = list?.closest<HTMLElement>('[data-reka-popper-content-wrapper]') ?? list
+      const withIt = document.documentElement.scrollWidth
+      if (layer) layer.style.display = 'none'
+      const without = document.documentElement.scrollWidth
+      if (layer) layer.style.display = ''
+      return { right: list?.getBoundingClientRect().right ?? Infinity, width: window.innerWidth, withIt, without }
     })
     expect(fit.right).toBeLessThanOrEqual(fit.width)
-    expect(fit.scroll).toBeLessThanOrEqual(before)
+    expect(fit.withIt).toBe(fit.without)
     await page.keyboard.press('Enter')
     await expect(chips(page)).toHaveText([/^Account: Expenses:Projects:Long-Name-/])
     await expect(page.getByRole('button', { name: /^Remove filter: Account: Expenses:Projects/ })).toBeFocused()
