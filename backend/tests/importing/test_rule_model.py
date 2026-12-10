@@ -105,6 +105,10 @@ def test_the_balance_column_and_its_sign_are_read() -> None:
         ({"separator": '"'}, "separator"),
         ({"separator": "\n"}, "separator"),
         ({"separator": 1}, "separator"),
+        ({"column_count": 1}, "column_count"),
+        ({"column_count": "5"}, "column_count"),
+        ({"column_count": True}, "column_count"),
+        ({"column_count": None}, "column_count"),
         ({"separator": "3"}, "separator"),
         ({"separator": ".", "decimal_separator": ","}, "separator"),
         ({"separator": "'"}, "separator"),
@@ -200,3 +204,12 @@ def test_a_known_key_raises_no_warning() -> None:
 def test_a_tab_separator_reads() -> None:
     """A tab is not written inside numbers, so it stays a separator (round 2, F-V2-04's rule)."""
     assert read(with_(MINIMAL, separator="\t")).rule.separator == "\t"
+
+
+def test_the_column_count_is_the_rules_own_and_no_rule_states_it_by_default() -> None:
+    """Round 4 (owner, 2026-12-10: "B: Rule states its columns (Recommended)"): `column_count` is read as given, at
+    least the rule's rightmost mapped column; v0.3's rules state none, so they read no lines until it is confirmed."""
+    assert read(MINIMAL).rule.column_count is None
+    assert read(with_(MINIMAL, column_count=2)).rule.column_count == 2
+    assert read(with_(MINIMAL, column_count=9)).rule.column_count == 9
+    assert read(with_(statements.TEMPLATE_RULE, column_count=...)).rule.column_count is None  # v0.3's own key set

@@ -35,7 +35,7 @@ from app.domain.parse import (
 )
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.csv_rows import csv_rows
-from app.importing.core.tabular import read_rows
+from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
 from app.importing.rules.model import RuleRead, TabularRule, read_rule
 from tests.importing import statements
 
@@ -129,7 +129,9 @@ def rule_of(name: str) -> TabularRule:
 def read_v04(name: str) -> list[RowOutcome]:
     rule = rule_of(name)
     data = FILES[name][0].encode(rule.encoding)
-    return list(read_rows(lambda: csv_rows([data], rule.encoding, rule.separator), rule))
+    out = read_rows(lambda: csv_rows([data], rule.encoding, rule.separator), rule)
+    assert not isinstance(out, ColumnsNotConfirmed), out
+    return list(out)
 
 
 def payee_of(outcome: Line | Rejected, rule: TabularRule) -> str:

@@ -2,10 +2,12 @@
 amount and date here is made up). They live in test code, not as `.csv` files, so the staged-file guard's export
 rule never sees them (it leaves source code to the privacy scan, scripts/check_staged.py).
 
-Each rule is transcribed key for key from v0.3's shipped seed rules, plus one key: `columns.balance`, where the
-bank's export has a running balance column (BofA's column 4, Axis's column 6; S0282 round 2, F3: v0.4's seed rules
-map it, slice I11, so a dated opening or closing balance row stays quiet, the owner's answer of 2026-12-10). The
-source files: legacy worktree HEAD 0b2f855d, `backend/resources/seed_config/csv_rules/*.yaml`, and
+Each rule is transcribed key for key from v0.3's shipped seed rules, plus two keys: `column_count`, the number of
+cells in the invented file (S0282 round 4: the rule states its columns, owner, "B: Rule states its columns
+(Recommended)"; the true seed values come with real exports, slice I11), and `columns.balance`, where the bank's
+export has a running balance column (BofA's column 4, Axis's column 6; S0282 round 2, F3: v0.4's seed rules map it,
+slice I11, so a dated opening or closing balance row stays quiet, the owner's answer of 2026-12-10). The source
+files: legacy worktree HEAD 0b2f855d, `backend/resources/seed_config/csv_rules/*.yaml`, and
 `backend/app/templates/rules/csv-template.yaml`, as YAML loads them; reading the YAML files themselves comes with
 the RuleStore (A-import slice I11). The files follow the layout each rule was written for (BofA: six summary lines
 and a header row with a running balance; Axis: nineteen preamble lines, a header row, Dr and Cr columns and a
@@ -29,6 +31,7 @@ BOFA_CHECKING_RULE: Final[dict[str, object]] = {
     "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4},
     "default_account": "Assets:Liquid:Checking:BofA",
     "default_currency": "USD",
+    "column_count": 4,
 }
 
 BOFA_SAVINGS_RULE: Final[dict[str, object]] = {
@@ -43,6 +46,7 @@ BOFA_SAVINGS_RULE: Final[dict[str, object]] = {
     "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4},
     "default_account": "Assets:Liquid:Savings:BofA",
     "default_currency": "USD",
+    "column_count": 4,
 }
 
 AXIS_NRE_RULE: Final[dict[str, object]] = {
@@ -57,6 +61,7 @@ AXIS_NRE_RULE: Final[dict[str, object]] = {
     "columns": {"date": 1, "memo": 2, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
     "default_account": "Assets:Liquid:Savings:AxisBank:NRE",
     "default_currency": "INR",
+    "column_count": 7,
 }
 
 AXIS_NRO_RULE: Final[dict[str, object]] = {
@@ -71,6 +76,7 @@ AXIS_NRO_RULE: Final[dict[str, object]] = {
     "columns": {"date": 1, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
     "default_account": "Assets:Liquid:Savings:AxisBank:NRO",
     "default_currency": "INR",
+    "column_count": 7,
 }
 
 TEMPLATE_RULE: Final[dict[str, object]] = {
@@ -85,6 +91,7 @@ TEMPLATE_RULE: Final[dict[str, object]] = {
     "default_account": "Assets:Bank:Checking",
     "default_currency": "USD",
     "negate_amounts": False,
+    "column_count": 4,
 }
 
 SEED_RULES: Final = {
@@ -155,6 +162,7 @@ EDGE_RULE: Final[dict[str, object]] = {
     "columns": {"date": 1, "amount": 2, "payee": 3, "narration": 4},
     "default_account": "Assets:Bank:Checking",
     "default_currency": "EUR",
+    "column_count": 4,
 }
 
 EDGE_CSV: Final = """Date,Amount,Payee,Narration
@@ -183,6 +191,7 @@ COMMA_RULE: Final[dict[str, object]] = {
     "date_format": "%d.%m.%Y",
     "decimal_separator": ",",
     "columns": {"date": 1, "amount": 2, "payee": 3},
+    "column_count": 3,
 }
 
 COMMA_CSV: Final = """Datum;Betrag;Empfaenger
@@ -196,6 +205,7 @@ MONTHS_RULE: Final[dict[str, object]] = {
     "name": "Month names",
     "date_format": "%d-%b-%Y",
     "columns": {"date": 1, "amount": 2, "payee": 3},
+    "column_count": 3,
 }
 
 MONTHS_CSV: Final = """05-Oct-2026,-20.00,SHOP S

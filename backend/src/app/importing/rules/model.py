@@ -20,6 +20,10 @@ Added (A-import B.2; D2):
 - `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
 - `columns.balance`: the running balance after each row, read for the statement check only;
 - `balance_sign` [`as_written`]: `flip` for a file whose Balance column counts the other way from its amounts.
+- `column_count` (none): the number of cells in the bank's export, which the user confirms once per bank (owner,
+  2026-12-10: "B: Rule states its columns (Recommended)"); at least the rule's rightmost mapped column. A rule
+  without it reads no lines: the reader answers the proposal to confirm (`app.importing.core.tabular`). The key is
+  `column_count`, not `columns`, which names the column mapping in v0.3's format.
 
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
@@ -64,6 +68,13 @@ class Columns:
     memo: int | None
     balance: int | None
 
+    @property
+    def highest(self) -> int:
+        """The rightmost column the rule maps."""
+        amount = (self.amount.debit, self.amount.credit) if isinstance(self.amount, DebitCredit) else (self.amount,)
+        mapped = (self.date, *amount, self.payee, self.narration, self.memo, self.balance)
+        return max(c for c in mapped if c is not None)
+
 
 @dataclass(frozen=True, slots=True)
 class TabularRule:
@@ -79,6 +90,7 @@ class TabularRule:
     default_currency: str | None
     sign: Sign
     balance_sign: Sign
+    column_count: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +128,7 @@ _KEYS: Final = frozenset(
         "negate_amounts",
         "sign",
         "balance_sign",
+        "column_count",
     }
 )
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
@@ -188,6 +201,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             default_currency=_optional_text(data, "default_currency"),
             sign=sign,
             balance_sign=balance_sign,
+            column_count=_column_count(data, columns),
         ),
         tuple(warnings),
     )
@@ -245,6 +259,18 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         memo=numbers["memo"],
         balance=numbers["balance"],
     )
+
+
+def _column_count(data: Mapping[str, object], columns: Columns) -> int | None:
+    if "column_count" not in data:
+        return None
+    value = data["column_count"]
+    if isinstance(value, bool) or not isinstance(value, int) or value < columns.highest:
+        raise _Invalid(
+            "column_count",
+            f"column_count must be a whole number of cells, at least {columns.highest} (the rule's columns).",
+        )
+    return value
 
 
 def _text(data: Mapping[str, object], key: str, default: str) -> str:
