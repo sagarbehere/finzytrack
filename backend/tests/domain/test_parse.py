@@ -8,6 +8,7 @@ must read sits beside one that must not (EP-29).
 
 from __future__ import annotations
 
+import time
 from datetime import date
 from decimal import Decimal
 
@@ -16,6 +17,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from app.domain.parse import (
+    AMOUNT_CURRENCIES,
     AMOUNT_EMPTY,
     AMOUNT_NOT_A_NUMBER,
     AMOUNT_SCIENTIFIC,
@@ -31,6 +33,7 @@ from app.domain.parse import (
     has_digit,
     parse_amount,
     parse_date,
+    parse_signed_amount,
 )
 
 pytestmark = [pytest.mark.closes("L3-11"), pytest.mark.cap("CAP-IMP-RULES-TABULAR")]
@@ -328,3 +331,59 @@ def test_property_every_existing_date_reads_back_in_every_format(day: date, form
         .replace("%B", months[day.month - 1])
     )
     assert parse_date(text, fmt(format_)) == day
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["500 DBT", "CHQ 000101", "ABC 500", "500 XYZ", "TOTAL 500", "BAL 500", "REF 12345", "500 EURO", "1,234.00 DEB"],
+)
+def test_a_word_beside_the_number_that_is_not_an_iso_4217_code_is_refused(text: str) -> None:
+    """S0282 RT-F4: only ISO 4217 codes (and Rs) are read as a currency mark; any other word keeps the cell from
+    being read as an amount, never dropped."""
+    assert parse_amount(text, ".") == AMOUNT_NOT_A_NUMBER
+
+
+def test_two_different_currency_codes_are_refused_and_iso_codes_read() -> None:
+    """S0282 RT-F4."""
+    assert parse_amount("USD 500 EUR", ".") == AMOUNT_CURRENCIES
+    assert parse_amount("CHF 1'234.50", ".") == Decimal("1234.50")
+    assert parse_amount("500.00 GBP", ".") == Decimal("500.00")
+    assert parse_amount("EUR500", ".") == Decimal("500")
+
+
+def test_three_currency_marks_are_refused() -> None:
+    assert parse_amount("$$$5", ".") == AMOUNT_NOT_A_NUMBER
+
+
+@pytest.mark.parametrize(("text", "format_"), [("2026031", "%Y%m%d"), ("2026125", "%Y%m%d"), ("2026311", "%Y%d%m")])
+def test_a_compact_date_never_guesses_a_one_digit_month_or_day(text: str, format_: str) -> None:
+    """S0282 V-04, RT-F7 (L3-11 "never guessed"): `2026125` may be 25 January or 5 December."""
+    assert parse_date(text, fmt(format_)) == DATE_NOT_IN_FORMAT
+
+
+def test_an_amount_beyond_28_digits_is_exact_with_its_sign() -> None:
+    """S0282 RT-F8: the sign is applied with copy_negate, never rounded to the context's 28 digits."""
+    digits = "12345678901234567890123456789.12"
+    assert str(parse_amount("-" + digits, ".")) == "-" + digits
+    assert str(parse_amount(digits + " Dr", ".")) == "-" + digits
+    assert parse_signed_amount(digits + " Cr", ".") == (Decimal(digits), 1)
+    assert parse_signed_amount(digits, ".") == (Decimal(digits), 0)
+
+
+def _seconds(text: str) -> float:
+    best = float("inf")
+    for _ in range(5):
+        start = time.perf_counter()
+        parse_amount(text, ".")
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize("unit", ["-", "$", " ", "(", "Dr ", "USD "])
+def test_reading_an_amount_is_linear_in_its_length(unit: str) -> None:
+    """S0282 V-02 (A-import B.2 "What each step costs"; B.3: a hostile cell never exhausts the sidecar): a hostile
+    cell four times as long takes at most about four times as long (the quadratic peel took sixteen). Relative, never
+    a fixed number of seconds (the owner's rule): the best of five runs at 25k and at 100k repeats, against twice the
+    linear ratio."""
+    small, large = _seconds(unit * 25_000 + "5"), _seconds(unit * 100_000 + "5")
+    assert large < 8 * small + 0.002, (small, large)

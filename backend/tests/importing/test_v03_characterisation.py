@@ -160,9 +160,13 @@ def test_v04_reads_every_row_v03_read_correctly_and_differs_only_where_listed(na
 
 
 def test_the_rows_v03_dropped_are_named_or_rejected_never_lost() -> None:
-    """F1 (V 3.13): EDGE's rows with no amount, no date and a word for an amount."""
+    """F1 (V 3.13): EDGE's rows with no amount, no date and a word for an amount, each listed as could not be read
+    (owner, 2026-12-10: a dated row with no number where the money goes is listed)."""
     out = {o.row: o for o in read_v04("EDGE")}
-    assert out[8] == NotTransaction(8, NotTransactionWhy.NO_AMOUNT)  # 07/03/2026, no amount
-    assert isinstance(out[9], Rejected)  # no date, 13.00
-    assert (out[9].column, out[9].why) == (1, "date_empty")
-    assert out[10] == NotTransaction(10, NotTransactionWhy.NO_AMOUNT)  # "abc" in the amount column
+    assert all(isinstance(out[n], Rejected) for n in (8, 9, 10))
+    assert {n: (out[n].column, out[n].why) for n in (8, 9, 10)} == {  # type: ignore[union-attr]
+        8: (2, "amount_missing"),  # 07/03/2026, no amount
+        9: (1, "date_empty"),  # no date, 13.00
+        10: (2, "amount_missing"),  # "abc" in the amount column
+    }
+    assert out[1] == NotTransaction(1, NotTransactionWhy.HEADER)

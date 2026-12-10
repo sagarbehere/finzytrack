@@ -18,19 +18,21 @@ The sign may be written one way, never two:
 - parentheses around the amount (`(12.00)`, accounting style);
 - `Dr` or `Cr` before or after it, any case, with an optional dot (`1,234.00 Dr` is -1234.00, `500 Cr` is +500):
   a debit is money out of the statement's account, on a bank and on a card statement alike.
-A currency symbol (`$`, `₹`, `€`, any of Unicode's currency signs), a three-letter code in capitals (`INR`) or `Rs`
+A currency symbol (`$`, `₹`, `€`, any of Unicode's currency signs), an ISO 4217 code in capitals (`INR`) or `Rs`
 may stand before or after the number, outside or inside the sign; it is not read (stated limit: a currency named in
 a cell is not compared with the account's; A-import D10 refuses a foreign-currency line where the file says so in a
 currency column or an OFX field). Refused, each with its reason: no digit at all, scientific notation (`1.23E+05`:
-the file has lost digits), two signs, marks that do not fit the decimal mark, any other character. A zero is never
-negative (`-0.00` is `0.00`).
+the file has lost digits), two signs, two different currency codes, more than two currency marks, marks that do not
+fit the decimal mark, any other character (so `500 DBT` and `CHQ 000101` are refused: neither word is a
+currency). A zero is never negative (`-0.00` is `0.00`).
 
 **Dates** (`date_format`, then `parse_date`): a rule's `date_format` in strftime's tokens, read once into a
 `DateFormat`. Tokens: `%Y` (four digits), `%y` (two digits: 00-69 are 2000-2069, 70-99 are 1970-1999, as v0.3 read
-them), `%m` and `%d` (one or two digits, exactly two when another number token follows with nothing between), `%b`
-(Jan to Dec) and `%B` (January to December), any case, `%H`, `%M`, `%S` (two digits; the time is checked and
-dropped), `%%`. Every other character must be in the text as written. A format names one year, one month and one
-day. The date must exist: `31/02/2026` is refused, never read as some day in March (L3-11).
+them), `%m` and `%d` (one or two digits, exactly two when another number token is beside it with nothing between, on
+either side: `%Y%m%d` never reads `2026125`), `%b` (Jan to Dec) and `%B` (January to December), any case, `%H`,
+`%M`, `%S` (two digits; the time is checked and dropped), `%%`. Every other character must be in the text as
+written. A format names one year, one month and one day. The date must exist: `31/02/2026` is refused, never read as
+some day in March (L3-11).
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from decimal import Decimal
 from typing import Final, Literal
 
 __all__ = [
+    "AMOUNT_CURRENCIES",
     "AMOUNT_EMPTY",
     "AMOUNT_NOT_A_NUMBER",
     "AMOUNT_SCIENTIFIC",
@@ -58,6 +61,7 @@ __all__ = [
     "has_digit",
     "parse_amount",
     "parse_date",
+    "parse_signed_amount",
 ]
 
 type DecimalMark = Literal[".", ","]
@@ -80,6 +84,7 @@ AMOUNT_TWO_SIGNS: Final = Unreadable("amount_two_signs", "The amount has more th
 AMOUNT_SEPARATORS: Final = Unreadable(
     "amount_separators", "The amount's separators do not fit the rule's decimal separator."
 )
+AMOUNT_CURRENCIES: Final = Unreadable("amount_currencies", "The amount names more than one currency.")
 DATE_EMPTY: Final = Unreadable("date_empty", "There is no date.")
 DATE_NO_SUCH_DAY: Final = Unreadable("date_no_such_day", "There is no such date (such as 31 February).")
 DATE_NOT_IN_FORMAT: Final = Unreadable("date_not_in_format", "The date does not fit the rule's date format.")
@@ -89,8 +94,196 @@ _GROUPS_AFTER_DOT: Final = frozenset(",'\u2019 \u00a0\u2007\u2009\u202f")
 _GROUPS_AFTER_COMMA: Final = frozenset(".'\u2019 \u00a0\u2007\u2009\u202f")
 _DR_CR_START: Final = re.compile(r"(?i)^(dr|cr)\.?(?![a-z])")
 _DR_CR_END: Final = re.compile(r"(?i)(?<![a-z])(dr|cr)\.?$")
-_CODE_START: Final = re.compile(r"^(?:[A-Z]{3}|Rs\.?)(?![A-Za-z])")
-_CODE_END: Final = re.compile(r"(?<![A-Za-z])(?:[A-Z]{3}|Rs\.?)$")
+_ISO_4217: Final = frozenset(
+    [
+        "AED",
+        "AFN",
+        "ALL",
+        "AMD",
+        "ANG",
+        "AOA",
+        "ARS",
+        "AUD",
+        "AWG",
+        "AZN",
+        "BAM",
+        "BBD",
+        "BDT",
+        "BGN",
+        "BHD",
+        "BIF",
+        "BMD",
+        "BND",
+        "BOB",
+        "BOV",
+        "BRL",
+        "BSD",
+        "BTN",
+        "BWP",
+        "BYN",
+        "BZD",
+        "CAD",
+        "CDF",
+        "CHE",
+        "CHF",
+        "CHW",
+        "CLF",
+        "CLP",
+        "CNY",
+        "COP",
+        "COU",
+        "CRC",
+        "CUC",
+        "CUP",
+        "CVE",
+        "CZK",
+        "DJF",
+        "DKK",
+        "DOP",
+        "DZD",
+        "EGP",
+        "ERN",
+        "ETB",
+        "EUR",
+        "FJD",
+        "FKP",
+        "GBP",
+        "GEL",
+        "GHS",
+        "GIP",
+        "GMD",
+        "GNF",
+        "GTQ",
+        "GYD",
+        "HKD",
+        "HNL",
+        "HTG",
+        "HUF",
+        "IDR",
+        "ILS",
+        "INR",
+        "IQD",
+        "IRR",
+        "ISK",
+        "JMD",
+        "JOD",
+        "JPY",
+        "KES",
+        "KGS",
+        "KHR",
+        "KMF",
+        "KPW",
+        "KRW",
+        "KWD",
+        "KYD",
+        "KZT",
+        "LAK",
+        "LBP",
+        "LKR",
+        "LRD",
+        "LSL",
+        "LYD",
+        "MAD",
+        "MDL",
+        "MGA",
+        "MKD",
+        "MMK",
+        "MNT",
+        "MOP",
+        "MRU",
+        "MUR",
+        "MVR",
+        "MWK",
+        "MXN",
+        "MXV",
+        "MYR",
+        "MZN",
+        "NAD",
+        "NGN",
+        "NIO",
+        "NOK",
+        "NPR",
+        "NZD",
+        "OMR",
+        "PAB",
+        "PEN",
+        "PGK",
+        "PHP",
+        "PKR",
+        "PLN",
+        "PYG",
+        "QAR",
+        "RON",
+        "RSD",
+        "RUB",
+        "RWF",
+        "SAR",
+        "SBD",
+        "SCR",
+        "SDG",
+        "SEK",
+        "SGD",
+        "SHP",
+        "SLE",
+        "SLL",
+        "SOS",
+        "SRD",
+        "SSP",
+        "STN",
+        "SVC",
+        "SYP",
+        "SZL",
+        "THB",
+        "TJS",
+        "TMT",
+        "TND",
+        "TOP",
+        "TRY",
+        "TTD",
+        "TWD",
+        "TZS",
+        "UAH",
+        "UGX",
+        "USD",
+        "USN",
+        "UYI",
+        "UYU",
+        "UYW",
+        "UZS",
+        "VED",
+        "VES",
+        "VND",
+        "VUV",
+        "WST",
+        "XAF",
+        "XAG",
+        "XAU",
+        "XBA",
+        "XBB",
+        "XBC",
+        "XBD",
+        "XCD",
+        "XCG",
+        "XDR",
+        "XOF",
+        "XPD",
+        "XPF",
+        "XPT",
+        "XSU",
+        "XTS",
+        "XUA",
+        "XXX",
+        "YER",
+        "ZAR",
+        "ZMW",
+        "ZWG",
+        "ZWL",
+    ]
+)
+"""The currency codes of ISO 4217 (the list of 2026-01): a code in an amount cell is one of these, so a word such as
+`DBT`, `CHQ` or `REF` beside a number is never taken for a currency and dropped (S0282 red team RT-F4)."""
+_CODE_START: Final = re.compile(r"^([A-Z]{3}|Rs\.?)(?![A-Za-z])")
+_CODE_END: Final = re.compile(r"(?<![A-Za-z])([A-Z]{3}|Rs\.?)$")
 _EXPONENT: Final = re.compile(r"\d[eE][+\-\u2212]?\d")
 
 
@@ -101,37 +294,60 @@ def has_digit(text: str) -> bool:
 
 def parse_amount(text: str, decimal_mark: DecimalMark) -> Decimal | Unreadable:
     """The amount `text` writes, exact and with its written scale, or why it cannot be read (module docstring)."""
+    read = parse_signed_amount(text, decimal_mark)
+    return read if isinstance(read, Unreadable) else read[0]
+
+
+def parse_signed_amount(text: str, decimal_mark: DecimalMark) -> tuple[Decimal, int] | Unreadable:
+    """As `parse_amount`, with the sign as written: -1 (a minus, parentheses, Dr), +1 (a plus, Cr) or 0 (none). A
+    debit and a credit column use it to refuse a sign that contradicts the column (S0282 RT-F5)."""
     if not has_digit(text):
         return AMOUNT_EMPTY
     if _EXPONENT.search(text):
         return AMOUNT_SCIENTIFIC
-    body, signs = _peel(text.strip())
-    if len(signs) > 1:
-        return AMOUNT_TWO_SIGNS
+    peeled = _peel(text.strip())
+    if isinstance(peeled, Unreadable):
+        return peeled
+    body, sign = peeled
     number = _number(body, decimal_mark)
     if isinstance(number, Unreadable):
         return number
     value = Decimal(number)  # exact: digits, one '.' and nothing else, built by _number
-    if signs and signs[0] < 0 and value != 0:
-        return -value
-    return value
+    # copy_negate is exact at any length; unary minus rounds to the context's 28 digits (RT-F8)
+    return (value.copy_negate() if sign < 0 and value != 0 else value), sign
 
 
-def _peel(text: str) -> tuple[str, list[int]]:
-    """The number left after taking off the currency marks and the signs around it, and the signs taken (-1 or +1).
-    Peeling goes from both ends until nothing more comes off, so `$(1,234.00)` and `(1,234.00) USD` read alike."""
+def _peel(text: str) -> tuple[str, int] | Unreadable:
+    """The number left after taking off the currency marks and the sign around it, and the sign taken (-1, +1 or 0
+    for none). Peeling goes from both ends until nothing more comes off, so `$(1,234.00)` and `(1,234.00) USD` read
+    alike. It stops at a second sign or a third currency mark, each already a refusal, so its rounds are few and the
+    cost is linear in the cell, however many marks a hostile cell repeats (S0282 V-02)."""
     signs: list[int] = []
+    codes: set[str] = set()
+    marks = 0
     while True:
+        if len(signs) > 1:
+            return AMOUNT_TWO_SIGNS
+        if marks > 2:
+            return AMOUNT_NOT_A_NUMBER
+        if len(codes) > 1:
+            return AMOUNT_CURRENCIES
         before = text
         text = text.strip()
         if text[:1] and unicodedata.category(text[0]) == "Sc":
             text = text[1:]
+            marks += 1
         elif text[-1:] and unicodedata.category(text[-1]) == "Sc":
             text = text[:-1]
-        elif m := _CODE_START.match(text):
+            marks += 1
+        elif (m := _CODE_START.match(text)) and _is_code(m.group(1)):
             text = text[m.end() :]
-        elif m := _CODE_END.search(text):
+            marks += 1
+            codes.add(m.group(1).upper().rstrip("."))
+        elif (m := _CODE_END.search(text)) and _is_code(m.group(1)):
             text = text[: m.start()]
+            marks += 1
+            codes.add(m.group(1).upper().rstrip("."))
         elif m := _DR_CR_START.match(text):
             signs.append(-1 if m.group(1).lower() == "dr" else 1)
             text = text[m.end() :]
@@ -151,7 +367,11 @@ def _peel(text: str) -> tuple[str, list[int]]:
             signs.append(-1)
             text = text[1:-1]
         if text == before:
-            return text, signs
+            return text, (signs[0] if signs else 0)
+
+
+def _is_code(word: str) -> bool:
+    return word in _ISO_4217 or word.rstrip(".") == "Rs"
 
 
 def _number(body: str, decimal_mark: DecimalMark) -> str | Unreadable:
@@ -234,7 +454,10 @@ def date_format(text: str) -> DateFormat | Unreadable:
         if not token:
             pattern += re.escape(literal)
             continue
-        follows_number = n + 1 < len(tokens) and tokens[n + 1] in _NUMBER_TOKENS
+        # a number token beside another number token (either side, nothing between) has its full width: never guessed
+        follows_number = (n + 1 < len(tokens) and tokens[n + 1] in _NUMBER_TOKENS) or (
+            n > 0 and tokens[n - 1] in _NUMBER_TOKENS
+        )
         pattern += {
             "Y": r"(\d{4})",
             "y": r"(\d{2})",

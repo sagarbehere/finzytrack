@@ -5,7 +5,8 @@ files is the RuleStore's (slice I11).
 
 The keys, as v0.3 read them (defaults in brackets):
 - `name` (required, text);
-- `separator` [`,`], one character; `encoding` [`utf-8`], a text encoding Python knows;
+- `separator` [`,`], one character, not a quote, a line break, a digit or the decimal mark; `encoding` [`utf-8`], a
+  text encoding Python knows;
 - `skip_lines_start`, `skip_lines_end` [0]: rows of the file, counted as v0.3 counted them (`importing.core.csv_rows`);
 - `date_format` [`%Y-%m-%d`] (`app.domain.parse.date_format`); `decimal_separator` [`.`], `.` or `,`;
 - `columns` (required): 1-based column numbers: `date` (required), either `amount` or both `amount_debit` and
@@ -143,6 +144,8 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     separator = _text(data, "separator", ",")
     if len(separator) != 1 or separator in '"\r\n':
         raise _Invalid("separator", "The separator must be one character other than a quote or a line break.")
+    if separator.isdigit():
+        raise _Invalid("separator", "The separator cannot be a digit.")
     encoding = _text(data, "encoding", "utf-8")
     try:
         "a".encode(encoding)
@@ -155,6 +158,8 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     if mark not in (".", ","):
         raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
     decimal_mark: DecimalMark = "." if mark == "." else ","
+    if separator == decimal_mark:
+        raise _Invalid("separator", "The separator cannot be the decimal separator: amounts would split in two.")
     sign = _sign(data)
     columns = _columns(data, warnings)
     balance_sign = Sign(_choice(data, "balance_sign"))

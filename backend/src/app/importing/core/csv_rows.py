@@ -9,8 +9,10 @@ line is a row, and so is the empty record after a file's last line break, so a v
 skips the same rows (A-import inventory V 3.10, 3.12; S0282's characterisation).
 
 A file that cannot be read raises `UnreadableFile`, with a reason that quotes nothing of the file: bytes that are
-not text in the encoding, or a cell the CSV reader refuses (one beyond `csv.field_size_limit()`, 128 KiB: a quote
-never closed, or not a statement at all; A-import B.3: a hostile file never exhausts the sidecar).
+not text in the encoding, or text the CSV reader refuses in strict mode: a quote still open at the end of the file
+(it would swallow every row after it into one cell, S0282 V-01), a stray quote inside a quoted cell, or one cell
+beyond `csv.field_size_limit()`, 128 KiB (A-import B.3: a hostile file never exhausts the sidecar). A quote closed
+later than it should be, so that one cell holds whole rows, is the reader's to refuse (`tabular`, `cell_holds_rows`).
 """
 
 from __future__ import annotations
@@ -39,12 +41,12 @@ def csv_rows(chunks: Iterable[bytes], encoding: str, separator: str) -> Iterator
     text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
     ends = _LastLine(text)
     try:
-        yield from csv.reader(ends, delimiter=separator)
+        yield from csv.reader(ends, delimiter=separator, strict=True)
     except UnicodeDecodeError:
         msg = "The file is not text in the rule's encoding."
         raise UnreadableFile(msg) from None
     except csv.Error:
-        msg = "The file is not a CSV file this rule can read (a cell is far too long, or a quote is never closed)."
+        msg = "The file is not a CSV file this rule can read (a quote is not closed, or a cell is far too long)."
         raise UnreadableFile(msg) from None
     if ends.last.endswith(("\r", "\n")):
         yield []

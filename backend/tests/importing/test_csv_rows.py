@@ -106,3 +106,18 @@ def test_rows_stream_from_the_chunks() -> None:
     stream = csv_rows(chunks(), "utf-8", ",")
     assert next(stream) == ["2026-03-02", "1.00"]
     assert len(read) < 10
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'01/03/2026,-10.00,"ACME\n02/03/2026,-20.00,SHOP\n03/03/2026,-30.00,CAFE\n',
+        b'01/03/2026,-10.00,"ACME',
+        b'01/03/2026,"-10.00"x,ACME\n',
+    ],
+)
+def test_a_quote_that_is_never_closed_or_is_followed_by_text_makes_the_file_unreadable(data: bytes) -> None:
+    """S0282 V-01, RT-F1 (INV-14): an open quote at the end of the file would swallow every row after it into one
+    cell; strict mode refuses the file instead of hiding the rows."""
+    with pytest.raises(UnreadableFile, match="quote"):
+        rows(data)
