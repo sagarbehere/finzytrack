@@ -612,8 +612,12 @@ def test_s0281_v3_a_promoted_mutators_save_is_unconfined_only_on_a_workspace_wit
     sent = [params for _, op, params in rig.engine.params if op == "save"]
     assert rig.target.copy is not None
     assert sent[0]["confine"] is None
-    assert sent[1]["confine"] is not None
-    assert sent[1]["confine"]["path"] == rig.target.copy.path
+    assert sent[1]["confine"] == {
+        "path": rig.target.copy.path,
+        "volume": IDENTITY[0],
+        "fs_type": IDENTITY[1],
+        "born": IDENTITY[2],
+    }
 
 
 def test_s0281_v1_a_promoted_mutators_plan_on_a_test_copy_with_a_file_outside_it_is_refused(
