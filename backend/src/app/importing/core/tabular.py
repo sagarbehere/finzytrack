@@ -2,16 +2,19 @@
 reader on the kernel parsers"; INV-14; CAP-IMP-CSV, CAP-IMP-BUCKETS; inventory V 3.12-3.18 and F1, F6).
 
 **The rule states its columns** (owner, 2026-12-10: "B: Rule states its columns (Recommended)"): a rule's
-`column_count` is the number of cells in the bank's export, confirmed by the user once per bank. The reader takes it
+`column_count` is the exact number of cells of every row of the bank's export, a trailing separator's empty cell
+included (owner, 2026-12-10: "Exact count (Recommended)"), confirmed by the user once per bank. The reader takes it
 as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)` answers:
 - **`ColumnsNotConfirmed`** when the rule has no `column_count` (a v0.3 rule, a seed, a new rule): no row is read, so
-  nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's width with its
-  titles, never widened (the title row is the last skipped row with at least two cells holding a letter, reaching the
-  rule's rightmost mapped column; never a row of asterisks), else the most common last filled column of the rows that
-  hold a digit (the smaller on a tie), never below the rule's rightmost mapped column (owner, 2026-12-10: "Yes, B as
-  chosen; no heuristic (Recommended)"; S0282 V5-F1: a proposal widened to the rows' width read shifted amounts). Both
-  count to a row's last filled cell, never its empty padding (S0282 V6-F1: a proposal that counted padding read a
-  shifted row's cells as its columns).
+  nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's number of cells
+  with its titles, never widened to the rows' (the title row is the last skipped row with at least two cells holding
+  a letter, its last filled cell reaching the rule's rightmost mapped column; never a row of asterisks), else the
+  number of cells most rows holding a digit have (the smaller on a tie), never below the rule's rightmost mapped
+  column (owner, 2026-12-10: "Yes, B as chosen; no heuristic (Recommended)"; S0282 V5-F1: a proposal widened to the
+  rows' width read shifted amounts). Both count every cell, empty trailing ones included, as the check does (S0282
+  round 7): a row one cell off the count is listed, so a padded row is no longer read past a shift (V6-F1). An export
+  whose rows end with a separator its title row lacks (Chase) lists every row on its first import, naming both
+  counts, until the user sets the rows' count (the cost the owner accepted).
   Confirming writes `column_count` into the rule (the Import screen and the rule editor, A-import slices I10 and I13);
   a count the user changes by hand is taken as given;
 - else the outcomes, one per row of the file `open_rows()` gives, numbered from 1. `open_rows` is called twice (a
@@ -22,22 +25,28 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
 row is decided in this order:
 1. within the first `skip_lines_start` rows: `header`; within the last `skip_lines_end`: `footer`; but a skipped row
    whose cell holds a line break and a date in the rule's format is listed (`cell_has_line_break`: a swallowed row),
-   and a skipped row with a date in the rule's format (even one that does not exist) in its date column and a digit
-   in another cell is listed when the steps below would read it as a line (`skipped_row_reads_as_line`) or list it
-   (with that step's reason: its width, an amount missing, …): a skip count one too large never hides a transaction,
-   shifted or not (S0282 RT-F3, RT6-F2). A title, a note or a total with no date in the date column, and a dated row
-   whose only digits are its date, stay `header` or `footer`;
+   and a dated row with money in the skipped area is listed (owner, 2026-12-10: "All in round 6 (Recommended)";
+   S0282 RT-F3, RT6-F2): its date column holds a date in the rule's format (even one that does not exist), a cell at
+   or right of the first amount column reads as an amount (money where the money goes, or where a shift moved it;
+   a second date, a time, a page or account number left of the money is none, S0282 R6V-F1, RT7-F2), it has at least
+   `column_count` - 1 cells (one cell short is a row that lost a separator; two or more short is a preamble line,
+   which its width alone never lists), and the steps below would read it as a line (`skipped_row_reads_as_line`) or
+   list it (with that step's reason), except for an amount missing while every amount cell is empty: a balance line,
+   whether or not the rule maps its Balance column (the rule's skip count is taken as given unless the row shows
+   money where the rule reads it, text there, or a width a shift gives). A title, a note or a total with no date in
+   the date column stays `header` or `footer`;
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
    (Recommended)"); a quote still open at the end of the file makes it unreadable (`csv_rows`);
 4. no digit in any cell: `no_amount` (a legend, a disclaimer, a note): with no digit the row has no date and no
    amount, whatever its width;
-5. a value beyond the rule's `column_count`, or fewer cells than `column_count`: listed (`row_width`), before the
-   no-amount step below (S0282 RT5-F4): a separator inside a cell has shifted the row, one was lost, or the row is cut
-   short (owner, 2026-12-10: "so malformed rows are detected", and round 5's "Yes, B as chosen"). Empty cells beyond
-   `column_count` are padding and read. An export that drops a row's empty last cells is listed the same way, with
-   the advice to export it again with every column (A-import IR12 e);
+5. any number of cells but `column_count`: listed (`row_width`, the message naming the row's count and the rule's),
+   before the no-amount step below (S0282 RT5-F4): a separator inside a cell has shifted the row, one was lost, or
+   the row is cut short (owner, 2026-12-10: "so malformed rows are detected", round 5's "Yes, B as chosen", and round
+   7's "Exact count (Recommended)": empty cells beyond the count are cells, so a lost separator in an export that
+   ends each row with one is listed, S0282 RT7-F1). An export that drops a row's empty last cells is listed the same
+   way, with the advice to export it again with every column (A-import IR12 e);
 6. no digit in any amount cell (`amount`, or both `amount_debit` and `amount_credit`): with no readable date, not a
    transaction (`no_amount`); with a readable date, empty amount cells (or placeholders) and a number in the Balance
    column, `no_amount` keeping that balance (an opening or closing balance line, for the statement check); any other
@@ -60,9 +69,9 @@ row is decided in this order:
    the rule's `sign` is `flip`); the payee, narration and memo cells trimmed; the balance cell read when the rule
    maps one (`Line.balance`), times `balance_sign`.
 
-Stated limit (A-import IR12 d): a shift that moves a value into a column that is empty on that row, leaving no value
-beyond `column_count`, reads wrong (an empty last column such as `Ref` taking a shifted amount). Signs are
-flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
+Stated limit (A-import IR12 d): a row that gained a separator and lost one keeps `column_count` cells and reads
+with its cells shifted. Signs are flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of
+digits.
 """
 
 from __future__ import annotations
@@ -134,19 +143,22 @@ _DASHES: Final = frozenset("-\N{EN DASH}\N{EM DASH}")
 _PLACEHOLDER_WORDS: Final = frozenset({"NIL", "N.A.", "N/A"})
 
 
-def _beyond(columns: int) -> Unreadable:
-    return Unreadable(
-        ROW_WIDTH_WHY,
-        f"The row has a value beyond the rule's {columns} columns: a separator inside a cell may have shifted it.",
+def _width(cells: int, columns: int, rule: TabularRule) -> Unreadable:
+    """A row of `cells` cells against the rule's `columns`; the count to change is offered when the rule fits in it."""
+    count = f"The row has {cells} cell{'' if cells == 1 else 's'}; the rule says {columns}."
+    if cells > columns:
+        cause = " A separator inside a cell may have shifted it."
+    else:
+        cause = (
+            " A separator may be lost or the row cut short. If the bank's export leaves out empty cells at the end of a"
+            " row, export the file again with every column."
+        )
+    change = (
+        f" If every row has {cells} cells, change the rule's column count to {cells}."
+        if cells >= rule.columns.highest
+        else ""
     )
-
-
-def _short(columns: int) -> Unreadable:
-    return Unreadable(
-        ROW_WIDTH_WHY,
-        f"The row has fewer cells than the rule's {columns} columns: a separator may be lost or the row cut short. If"
-        " the bank's export leaves out empty cells at the end of a row, export the file again with every column.",
-    )
+    return Unreadable(ROW_WIDTH_WHY, count + cause + change)
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,9 +209,8 @@ def _read(open_rows: Callable[[], Iterable[Sequence[str]]], rule: TabularRule, c
 
 
 def _proposal(rows: Iterable[Sequence[str]], rule: TabularRule) -> ColumnsNotConfirmed:
-    """The column count to confirm: the title row's width, never widened; else the most common last filled column of
-    the rows holding a digit, the smaller on a tie; never below the rule's rightmost mapped column (module
-    docstring)."""
+    """The column count to confirm: the title row's number of cells, never widened; else the number of cells most rows
+    holding a digit have, the smaller on a tie; never below the rule's rightmost mapped column (module docstring)."""
     title: tuple[int, Sequence[str]] | None = None
     widths: Counter[int] = Counter()
     held: deque[Sequence[str]] = deque()
@@ -212,11 +223,10 @@ def _proposal(rows: Iterable[Sequence[str]], rule: TabularRule) -> ColumnsNotCon
         if len(held) > rule.skip_end:
             body = held.popleft()
             if any(has_digit(c) for c in body):
-                widths[_last_filled(body)] += 1
+                widths[len(body)] += 1
     if title is not None:
-        row, cells = title
-        width = _last_filled(cells)  # at least the rule's columns: the title row reaches them
-        return ColumnsNotConfirmed(width, tuple(UntrustedText(c.strip()) for c in cells[:width]), row)
+        row, cells = title  # at least the rule's columns: its last filled cell reaches them
+        return ColumnsNotConfirmed(len(cells), tuple(UntrustedText(c.strip()) for c in cells), row)
     if not widths:
         return ColumnsNotConfirmed(None, (), None)
     most = max(widths.values())
@@ -240,7 +250,7 @@ def _survey(rows: Iterable[Sequence[str]], rule: TabularRule, columns: int) -> t
         if len(held) <= rule.skip_end:
             continue
         body = held.popleft()
-        if _width_fault(body, columns) is not None:
+        if _width_fault(body, columns, rule) is not None:
             continue  # listed for its width; it does not vote
         minus = _debit_minus(body, rule)
         if minus is not None:
@@ -283,22 +293,32 @@ def _cell(cells: Sequence[str], column: int | None) -> str:
 
 
 def _skipped(row: int, cells: Sequence[str], rule: TabularRule, columns: int, why: NotTransactionWhy) -> RowOutcome:
-    """A header or footer row: set aside, unless a cell holds a line break and a date, or the row is dated, holds a
-    digit outside its date and would be read or listed as a data row (step 1)."""
+    """A header or footer row: set aside, unless a cell holds a line break and a date, or the row is a dated row with
+    money that would be read or listed as a data row (step 1)."""
     for n, text in enumerate(cells, 1):
         if ("\n" in text or "\r" in text) and _holds_date(text, rule):
             return _rejected(row, n, CELL_HAS_LINE_BREAK, cells, rule)
     when = parse_date(_cell(cells, rule.columns.date), rule.date_format)
     if not (isinstance(when, date) or when == DATE_NO_SUCH_DAY):
         return NotTransaction(row, why)
-    if not any(has_digit(c) for n, c in enumerate(cells, 1) if n != rule.columns.date):
-        return NotTransaction(row, why)  # its only digits are its date: a "Generated on" line, never money
+    amount_columns = _amount_columns(rule)
+    first = min(amount_columns)
+    if not any(n >= first and n != rule.columns.date and _is_amount(text, rule) for n, text in enumerate(cells, 1)):
+        return NotTransaction(row, why)  # no money where the money goes: a period, a time, a page or account number
+    if len(cells) < columns - 1:
+        return NotTransaction(row, why)  # two or more cells short: a preamble line, not a row that lost a separator
     read = _read_row(row, cells, rule, columns, _Listed.NONE)
     if isinstance(read, Line):
         return _rejected(row, rule.columns.date, SKIPPED_READS_AS_LINE, cells, rule)
-    if isinstance(read, Rejected):
+    if isinstance(read, Rejected) and not (
+        read.why == AMOUNT_MISSING.why and not any(_filled(_cell(cells, c)) for c in amount_columns)
+    ):
         return read
-    return NotTransaction(row, why)
+    return NotTransaction(row, why)  # a balance line, its balance mapped or not
+
+
+def _is_amount(text: str, rule: TabularRule) -> bool:
+    return has_digit(text) and not isinstance(parse_amount(text, rule.decimal_mark), Unreadable)
 
 
 def _read_row(row: int, cells: Sequence[str], rule: TabularRule, columns: int, listed: _Listed) -> RowOutcome:
@@ -309,19 +329,18 @@ def _read_row(row: int, cells: Sequence[str], rule: TabularRule, columns: int, l
         return line_break
     if not any(has_digit(c) for c in cells):
         return NotTransaction(row, NotTransactionWhy.NO_AMOUNT)
-    fault = _width_fault(cells, columns)
+    fault = _width_fault(cells, columns, rule)
     if fault is not None:
         return _rejected(row, fault[0], fault[1], cells, rule)
     return _read_fields(row, cells, rule, listed)
 
 
-def _width_fault(cells: Sequence[str], columns: int) -> tuple[int, Unreadable] | None:
-    """Step 5: a value beyond `column_count`, or fewer cells than it; the column at fault and why."""
-    if _last_filled(cells) > columns:
-        return columns + 1, _beyond(columns)
-    if len(cells) < columns:
-        return len(cells) + 1, _short(columns)
-    return None
+def _width_fault(cells: Sequence[str], columns: int, rule: TabularRule) -> tuple[int, Unreadable] | None:
+    """Step 5: any number of cells but `column_count`; the column at fault (the first cell beyond the count, or the
+    first missing one) and why."""
+    if len(cells) == columns:
+        return None
+    return min(len(cells), columns) + 1, _width(len(cells), columns, rule)
 
 
 def _line_break(row: int, cells: Sequence[str], rule: TabularRule) -> Rejected | None:
