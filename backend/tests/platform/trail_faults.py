@@ -11,12 +11,14 @@ These helpers hook the form this OS runs, so the same test checks the same rule 
   real write; `folder_sync()` runs before each sync of a folder (it raises to fail that sync: on POSIX the `fsync` of a
   folder's descriptor, on Windows the folder opened again for its flush; S0258, the Windows runner's red job of
   S0254's test, which hooked only `FileCalls.sync`).
-- `trail_logged(app, before=...)`: this OS's trail with every call it makes logged as one step, in the same words on
-  both forms (S0283, BL-0491), so a test of the order of the calls or of a failure at one of them runs on every OS:
-  `make <name>` (a folder made), `open <name>` (a folder or a file opened by its name), `list <folder>`,
-  `create <name>`, `write <name>`, `link <name>`, `rename <name>`, `remove <name>`, `sync <name>` (a folder's or a
-  file's sync; `app` is the app folder). `before(step)` runs before the call and may raise to fail it (the step is
-  logged first). `windows=` runs the Windows form over the given calls on any OS (a model of them, as
+- `trail_logged(app, before=...)`: this OS's trail with each call that makes, lists, writes, removes or syncs an entry
+  logged as one step, in the same words on both forms (S0283, BL-0491), so a test of the order of those calls or of a
+  failure at one of them runs on every OS: `make <name>` (a folder made), `open <name>` (a folder opened by its name;
+  on Windows also a record or marker opened to read it, which the POSIX form reads outside its calls), `list
+  <folder>`, `create <name>`, `write <name>`, `link <name>`, `rename <name>`, `remove <name>`, `sync <name>` (a
+  folder's or a file's sync; `app` is the app folder). Not logged: holding the app folder, the share check, reading
+  bytes or attributes, and closing. `before(step)` runs before the call and may raise to fail it (the step is logged
+  first). `windows=` runs the Windows form over the given calls on any OS (a model of them, as
   `test_trail_windows_fake.py`'s); on Windows the real calls are the default.
 - `folder_link(at, target)`: a link to a folder that the trail must never enter: a symbolic link on macOS and Linux,
   a junction on Windows (symbolic links need a privilege there; junctions do not, S0246).

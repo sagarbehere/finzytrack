@@ -27,5 +27,13 @@
 - Population: the file tests of `test_trail_trim.py` marked `@posix` at the base: 12 functions (18 test items with their parameters); 12 unmarked after, 0 skips left in the file (`grep -c posix` = 0).
 
 ## Verifier
+- Round 1, head 3e9d9bf3: PASS, 3 Low. The CI run on 3e9d9bf3: its `backend-windows` job is the proof of the Windows half: green, `test_trail_trim.py` 44 passed and none skipped on the Windows runner (8631 passed, 212 skipped in the job). The run's `frontend` job was red on one WebKit gallery test (`e2e/gallery/notices.spec.ts:142`, "the notices fit a phone"); no frontend file changed since 01bce238, whose CI run was green; reported to the orchestrator.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | No committed test ran `trail_logged`'s Windows mapping off Windows. Added `test_trail_trim_windows_fake.py`: the five tests that log or fail calls rerun over `FakeWin` (7 items); it kills H3 (the `remove` step dropped from `_logged_win`: 4 fail). |
+| F2 | Low | c | `test_trim_race.py` (INV-13) still skips on Windows and no Windows-form race test exists: BL-0492 (lane S), listed as planned on INV-13's line. |
+| F3 | Low | d | (a) INV-13's planned AI rule and dashboard changes now cite L6-03 (open, L-Assistant), noted in its row; (b) `trail_faults`' docstring says which calls `trail_logged` logs and which it does not. |
 
 ## Retro
+- Build 45 min, fix 15 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: the Windows model run belonged in the hand-off as a committed test, not a scratch plugin (F1). Process checks: check_invariants 1 catch (the enforcement line's path rule, D4) / 0 false positives; pyright on Windows 1 catch (3e9d9bf3).
