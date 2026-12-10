@@ -37,3 +37,7 @@ The owner logs transactions during the month (for example from nightly email ale
 ## References
 
 review:12 §2, §3 Q4, §4; review:14 L5-16..22 (reconciled-through indicator); ADR-0027, ADR-0032; INV-14; CAP-RECON-STATEMENT, CAP-RECON-AUTO-ACCEPT, CAP-RECON-THROUGH.
+
+## Amendment (2026-12-10): where reconciliation starts
+The owner, in session (verbatim): "Regarding how the Reconciliation UI is reached: Finzytrack has an Accounts view. I was thinking that's where the Reconciliation user flow would start from. Pick an account, select a reconciliation action, which brings up a reconciliation UI and proceed. Reconciliation does not happen via Transactions or Import views. What do you think? We'll of course need to have a whole design discussion around the Accounts view, and we will, but this is where is generally see reconciliation fitting it." The orchestrator agreed. Reconciliation is reached from the Accounts view (an account → Reconcile…); the Transactions and Import pages have no reconciliation action (Transactions' "Find what is missing" removed, owner: "Remove it"). The reconciliation view still takes a statement file (through Import's readers and rules) or a typed closing balance, as decided above. The Accounts and Reconciliation designs start from this; whether Import offers a hand-off link after Register is left to the reconciliation design.
+
