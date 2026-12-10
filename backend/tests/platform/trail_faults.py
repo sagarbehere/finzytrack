@@ -152,10 +152,10 @@ def trail_logged(
         if before is not None:
             before(what)
 
-    if windows is None and sys.platform == "win32":
-        windows = real_win_calls()
     if windows is not None:
         return TrailFiles(app, windows=_logged_win(windows, step, names)), log
+    if sys.platform == "win32":
+        return TrailFiles(app, windows=_logged_win(real_win_calls(), step, names)), log
     return TrailFiles(app, _logged_posix(step, names)), log
 
 
