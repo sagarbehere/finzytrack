@@ -137,7 +137,9 @@ backend/src/app/
                  (their only constructors live in ledger), dates.civil_date (today),
                  rounding policy, metadata vocabulary, PriceIndex,
                  the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
-                 the five canonical account kinds' one display order (S0251)
+                 the five canonical account kinds' one display order (S0251),
+                 parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
+                 checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
                  Llm, SecretResolver, Locks, ProcessInfo, EnginePort), the registry base
                  (self-describing catalogs), observability (log context, @timed), the PlanStore,
@@ -286,7 +288,12 @@ backend/src/app/
                  by `changes.apply` and recorded with `undoes` (S0276)
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
-                 RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers
+                 RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
+                 Built (S0282): `core/buckets.py` (lines, not transactions, rejected rows; `tally`),
+                 `core/csv_rows.py` (a CSV file's rows as v0.3 counted them, streamed from its bytes),
+                 `core/tabular.py` (`read_rows`: a rule's rows into outcomes, every row in one bucket),
+                 `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
+                 the kernel's (`domain/parse.py`)
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step
                  measures, transforms, compute functions, viz registry + viz-input adapters, BQL steps,
                  ad-hoc query (Analyze)

@@ -1,0 +1,101 @@
+"""The buckets (INV-14; CAP-IMP-BUCKETS; `design/specs/verticals/A-import.md` B.2 "The buckets"): every row of a
+file lands in exactly one of three, and the counts add up.
+
+- `Line`: a row that is a transaction to import.
+- `NotTransaction`: a row that holds no money, recognised and named: `header` and `footer` (the rows the rule's
+  `skip_lines_start` and `skip_lines_end` skip), `blank` (every cell empty), `no_amount` (no digit in any amount
+  cell: a column title row, the bank's own "beginning balance" row, a note).
+- `Rejected`: a row with an amount that cannot be read as a line, with the column and the reason. Its `raw_line` is
+  the row as the file has it, for the window only (A-import T15): an agent gets the row, the column and the reason,
+  which quote nothing of the file.
+
+`tally` counts a reader's outcomes: `rows == lines + len(not_transactions) + len(rejected)`, and the rows are
+numbered 1 to `rows` with none missing or repeated (it refuses a stream that breaks this, so a reader that drops or
+doubles a row fails loudly).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+
+from app.domain.parse import Unreadable
+from app.domain.text import UntrustedText
+
+__all__ = ["Buckets", "Line", "NotTransaction", "NotTransactionWhy", "Rejected", "RowOutcome", "tally"]
+
+
+class NotTransactionWhy(StrEnum):
+    HEADER = "header"
+    FOOTER = "footer"
+    BLANK = "blank"
+    NO_AMOUNT = "no_amount"
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    """A transaction row. `amount` is in the ledger's sign (after the rule's `sign`), `statement_amount` in the
+    file's own sign (what the statement check adds up, A-import D2). `balance` is the row's Balance cell (times the
+    rule's `balance_sign`): `None` when the rule has no balance column or the cell has no digit, an `Unreadable` when
+    it cannot be read (a break for the statement check, never a reason to reject the line; A-import B.2)."""
+
+    row: int
+    date: date
+    amount: Decimal
+    statement_amount: Decimal
+    payee: UntrustedText
+    narration: UntrustedText
+    memo: UntrustedText
+    balance: Decimal | Unreadable | None
+
+
+@dataclass(frozen=True, slots=True)
+class NotTransaction:
+    row: int
+    why: NotTransactionWhy
+
+
+@dataclass(frozen=True, slots=True)
+class Rejected:
+    """A row that could not be read: `column` is the 1-based column of the cell at fault, `why` and `message` say
+    what is wrong (`app.domain.parse`'s reasons, and `amount_debit_and_credit`)."""
+
+    row: int
+    column: int
+    why: str
+    message: str
+    raw_line: UntrustedText
+
+
+type RowOutcome = Line | NotTransaction | Rejected
+
+
+@dataclass(frozen=True, slots=True)
+class Buckets:
+    rows: int
+    lines: int
+    not_transactions: tuple[NotTransaction, ...]
+    rejected: tuple[Rejected, ...]
+
+
+def tally(outcomes: Iterable[RowOutcome]) -> Buckets:
+    """The counts of a reader's outcomes; a `ValueError` when its rows are not 1, 2, 3, … in order."""
+    rows = lines = 0
+    not_transactions: list[NotTransaction] = []
+    rejected: list[Rejected] = []
+    for outcome in outcomes:
+        rows += 1
+        if outcome.row != rows:
+            msg = f"row {outcome.row} where row {rows} was expected: a row was dropped or counted twice"
+            raise ValueError(msg)
+        match outcome:
+            case Line():
+                lines += 1
+            case NotTransaction():
+                not_transactions.append(outcome)
+            case Rejected():
+                rejected.append(outcome)
+    return Buckets(rows, lines, tuple(not_transactions), tuple(rejected))

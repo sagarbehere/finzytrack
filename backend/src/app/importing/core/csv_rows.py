@@ -1,0 +1,89 @@
+"""A CSV file's rows, read as a stream from its bytes (A-import slice I1; B.2 "What each step costs": linear in the
+rows, never the whole file in memory).
+
+`csv_rows(chunks, encoding, separator)` decodes the bytes in the rule's encoding (strictly: a byte that is not text
+in it makes the file unreadable, never a replacement character in an amount) and splits them into rows with
+Python's `csv` module (double quotes; a quoted cell may hold the separator or a line break). A UTF-8 byte order mark
+at the start is dropped. **Rows are counted as v0.3 counted them** (PapaParse with blank lines kept): every blank
+line is a row, and so is the empty record after a file's last line break, so a v0.3 rule's `skip_lines_end` still
+skips the same rows (A-import inventory V 3.10, 3.12; S0282's characterisation).
+
+A file that cannot be read raises `UnreadableFile`, with a reason that quotes nothing of the file: bytes that are
+not text in the encoding, or a cell the CSV reader refuses (one beyond `csv.field_size_limit()`, 128 KiB: a quote
+never closed, or not a statement at all; A-import B.3: a hostile file never exhausts the sidecar).
+"""
+
+from __future__ import annotations
+
+import codecs
+import csv
+import io
+from collections.abc import Buffer, Iterable, Iterator
+from typing import override
+
+__all__ = ["UnreadableFile", "csv_rows"]
+
+
+class UnreadableFile(Exception):
+    """The file cannot be read as the rule says; `message` says why, quoting nothing of the file."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+def csv_rows(chunks: Iterable[bytes], encoding: str, separator: str) -> Iterator[list[str]]:
+    """The rows of the CSV file whose bytes `chunks` yields, in order (module docstring)."""
+    if codecs.lookup(encoding).name == "utf-8":
+        encoding = "utf-8-sig"
+    text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
+    ends = _LastLine(text)
+    try:
+        yield from csv.reader(ends, delimiter=separator)
+    except UnicodeDecodeError:
+        msg = "The file is not text in the rule's encoding."
+        raise UnreadableFile(msg) from None
+    except csv.Error:
+        msg = "The file is not a CSV file this rule can read (a cell is far too long, or a quote is never closed)."
+        raise UnreadableFile(msg) from None
+    if ends.last.endswith(("\r", "\n")):
+        yield []
+
+
+class _LastLine:
+    """The text's lines, as they are (line breaks kept), remembering the last one."""
+
+    def __init__(self, text: Iterable[str]) -> None:
+        self._text = text
+        self.last = ""
+
+    def __iter__(self) -> Iterator[str]:
+        for line in self._text:
+            self.last = line
+            yield line
+
+
+class _Chunks(io.RawIOBase):
+    """The byte chunks as a raw stream, read in order, each byte once."""
+
+    def __init__(self, chunks: Iterable[bytes]) -> None:
+        super().__init__()
+        self._chunks = iter(chunks)
+        self._chunk = memoryview(b"")
+
+    @override
+    def readable(self) -> bool:
+        return True
+
+    @override
+    def readinto(self, buffer: Buffer, /) -> int:
+        view = memoryview(buffer).cast("B")
+        while not self._chunk:
+            chunk = next(self._chunks, None)
+            if chunk is None:
+                return 0
+            self._chunk = memoryview(chunk)
+        n = min(len(view), len(self._chunk))
+        view[:n] = self._chunk[:n]
+        self._chunk = self._chunk[n:]
+        return n

@@ -1392,8 +1392,8 @@ id = "CAP-IMP-CSV"
 area = "Import"
 capability = "CSV import with a rule: rule picker, invalid-rule banner, Reload, 5-row preview, \"account not in ledger\" hint, Proceed"
 v04 = "change"
-v04_note = "one backend tabular reader on the L3 parser (`0.00` in the empty column and `-` handled; \"Dr\", U+2212, exponents); upload before a rule when rules auto-match (review:12 §2; L4-03; L3-11)"
-status = "planned"
+v04_note = "one backend tabular reader on the L3 parser (`0.00` in the empty column and `-` handled; \"Dr\", U+2212, exponents); upload before a rule when rules auto-match (review:12 §2; L4-03; L3-11) **S0282 (A-import I1):** the backend reader: a CSV file's rows as v0.3 counted them (strict decoding in the rule's encoding), each row a line, a named non-transaction or rejected with its column and reason; amounts by the one kernel parser (`Dr`/`Cr`, U+2212, trailing minus, parentheses; `0.00` beside a real debit gives the debit; `-` is no amount; scientific notation refused). Picking, preview and Proceed come with the Import page (I4b, I10)"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "none"
@@ -1401,9 +1401,9 @@ doc = "views/import.md#csv"
 legacy_entry = "`components/import/CSVFilePicker.vue`; `composables/useFilePicker.ts`, `useCsvParser.ts`"
 demo = "no"
 backlog = ["L4-03", "L3-11"]
-adrs = []
-code = []
-tests = []
+adrs = ["ADR-0027"]
+code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/core/buckets.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/core/tabular.py", "backend/src/app/importing/rules/model.py"]
+tests = ["backend/tests/importing/test_tabular.py", "backend/tests/importing/test_csv_rows.py", "backend/tests/importing/test_v03_characterisation.py"]
 
 [[capability]]
 id = "CAP-IMP-XLS"
@@ -1428,8 +1428,8 @@ id = "CAP-IMP-RULES-TABULAR"
 area = "Import"
 capability = "CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup, accounting negatives, debit/credit columns, negate), skip lines start/end, encoding, sheet, row filtering and error handling"
 v04 = "change"
-v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2)"
-status = "planned"
+v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2) **S0282 (A-import I1):** the format read from a rule's mapping: every v0.3 key and default except the USD currency default (F7), `sign`, `columns.balance` and `balance_sign` added, unknown keys warned and not read; the date formats (`%Y %y %m %d %b %B %H %M %S`) and the amount parser in `app.domain.parse`. The files (RuleStore, YAML), the sheet keys and saving come with I2, I11 and I13"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "config"
@@ -1437,9 +1437,9 @@ doc = "reference/file-import-rules.md"
 legacy_entry = "`core/csv_rules_manager.py`, `core/xls_rules_manager.py`; `/api/import/csv-rules`, `/xls-rules` (list, get, raw, create, update, delete)"
 demo = "no"
 backlog = ["L4-12", "L3-11"]
-adrs = []
-code = []
-tests = []
+adrs = ["ADR-0027"]
+code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/rules/model.py"]
+tests = ["backend/tests/importing/test_rule_model.py", "backend/tests/domain/test_parse.py"]
 
 [[capability]]
 id = "CAP-IMP-RULE-EDITOR"
@@ -1716,8 +1716,8 @@ id = "CAP-IMP-BUCKETS"
 area = "Import"
 capability = "Every row of a file is accounted for: a line, rejected with a reason, or a recognised non-transaction, with the counts shown"
 v04 = "new"
-v04_note = "(review:12 §2 principle 3)"
-status = "planned"
+v04_note = "(review:12 §2 principle 3) **S0282 (A-import I1):** the bucket model and the CSV reader's buckets: lines, not transactions (`header`, `footer`, `blank`, `no_amount`) and rejected rows (row, column, reason, the raw line for the window only); `rows = lines + not transactions + rejected` held by a property test. The counts on screen come with the Import page (I10)"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "none"
@@ -1725,9 +1725,9 @@ doc = "—"
 legacy_entry = "—"
 demo = "no"
 backlog = ["L4-04"]
-adrs = []
-code = []
-tests = []
+adrs = ["ADR-0027"]
+code = ["backend/src/app/importing/core/buckets.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/core/tabular.py"]
+tests = ["backend/tests/importing/test_tabular.py", "backend/tests/importing/test_v03_characterisation.py"]
 
 [[capability]]
 id = "CAP-IMP-ANCHOR-CHECK"

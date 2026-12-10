@@ -1,0 +1,191 @@
+"""A tabular rule: v0.3's rule format read unchanged, with `sign`, `columns.balance` and `balance_sign` added
+(`app.importing.rules.model`; A-import B.2 "Rules", D2; inventory V 3.10; CAP-IMP-RULES-TABULAR "typo warnings
+first"; F7: no currency default).
+
+Every shipped v0.3 rule reads (characterised from the seed files, `tests/importing/statements.py`); every value the
+format does not allow is refused with its key; every key it does not know is a warning, not a refusal.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from app.importing.rules.model import Columns, DebitCredit, RuleInvalid, RuleRead, Sign, read_rule
+from tests.importing import statements
+
+pytestmark = pytest.mark.cap("CAP-IMP-RULES-TABULAR")
+
+
+def read(data: dict[str, Any]) -> RuleRead:
+    result = read_rule(data)
+    assert isinstance(result, RuleRead), result
+    return result
+
+
+def refused(data: dict[str, Any]) -> RuleInvalid:
+    result = read_rule(data)
+    assert isinstance(result, RuleInvalid), result
+    return result
+
+
+def with_(base: dict[str, Any], **changes: Any) -> dict[str, Any]:
+    out = dict(base)
+    for key, value in changes.items():
+        if value is ...:
+            out.pop(key, None)
+        else:
+            out[key] = value
+    return out
+
+
+MINIMAL: dict[str, Any] = {"name": "Minimal", "columns": {"date": 1, "amount": 2}}
+
+
+@pytest.mark.parametrize("file", sorted(statements.SEED_RULES))
+def test_every_shipped_v03_rule_reads_without_warnings(file: str) -> None:
+    """@characterization: v0.3's shipped seed rules and template (legacy HEAD 0b2f855d) read in v0.4 unchanged."""
+    result = read(statements.SEED_RULES[file])
+    assert result.warnings == ()
+
+
+def test_a_v03_rule_reads_key_for_key() -> None:
+    rule = read(statements.AXIS_NRE_RULE).rule
+    assert rule.name == "Axis Bank NRE Savings"
+    assert (rule.separator, rule.encoding, rule.skip_start, rule.skip_end) == (",", "utf-8", 19, 20)
+    assert rule.date_format.text == "%d-%m-%Y"
+    assert rule.decimal_mark == "."
+    assert rule.columns == Columns(
+        date=1, amount=DebitCredit(debit=4, credit=5), payee=3, narration=None, memo=2, balance=None
+    )
+    assert (rule.default_account, rule.default_currency) == ("Assets:Liquid:Savings:AxisBank:NRE", "INR")
+    assert (rule.sign, rule.balance_sign) == (Sign.AS_WRITTEN, Sign.AS_WRITTEN)
+
+
+def test_the_defaults_are_v03s_except_the_currency() -> None:
+    """V 3.10's defaults; F7 and L4.M3: a rule without a currency has none (v0.3 assumed USD)."""
+    rule = read(MINIMAL).rule
+    assert (rule.separator, rule.encoding, rule.skip_start, rule.skip_end) == (",", "utf-8", 0, 0)
+    assert (rule.date_format.text, rule.decimal_mark) == ("%Y-%m-%d", ".")
+    assert (rule.default_account, rule.default_currency) == (None, None)
+    assert (rule.sign, rule.balance_sign) == (Sign.AS_WRITTEN, Sign.AS_WRITTEN)
+    assert rule.columns.amount == 2
+
+
+@pytest.mark.parametrize(
+    ("changes", "sign"),
+    [
+        ({"negate_amounts": True}, Sign.FLIP),
+        ({"negate_amounts": False}, Sign.AS_WRITTEN),
+        ({"sign": "flip"}, Sign.FLIP),
+        ({"sign": "as_written"}, Sign.AS_WRITTEN),
+        ({"sign": "flip", "negate_amounts": True}, Sign.FLIP),
+        ({"sign": "as_written", "negate_amounts": False}, Sign.AS_WRITTEN),
+    ],
+)
+def test_sign_and_negate_amounts_are_one_switch(changes: dict[str, Any], sign: Sign) -> None:
+    assert read(with_(MINIMAL, **changes)).rule.sign is sign
+
+
+def test_the_balance_column_and_its_sign_are_read() -> None:
+    rule = read(with_(MINIMAL, columns={"date": 1, "amount": 2, "balance": 4}, balance_sign="flip")).rule
+    assert rule.columns.balance == 4
+    assert rule.balance_sign is Sign.FLIP
+
+
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"name": ...}, "name"),
+        ({"name": "  "}, "name"),
+        ({"name": 3}, "name"),
+        ({"separator": ";;"}, "separator"),
+        ({"separator": ""}, "separator"),
+        ({"separator": '"'}, "separator"),
+        ({"separator": "\n"}, "separator"),
+        ({"separator": 1}, "separator"),
+        ({"encoding": "no-such-encoding"}, "encoding"),
+        ({"encoding": "base64"}, "encoding"),
+        ({"encoding": None}, "encoding"),
+        ({"skip_lines_start": -1}, "skip_lines_start"),
+        ({"skip_lines_start": "7"}, "skip_lines_start"),
+        ({"skip_lines_start": True}, "skip_lines_start"),
+        ({"skip_lines_start": 1.5}, "skip_lines_start"),
+        ({"skip_lines_end": -2}, "skip_lines_end"),
+        ({"date_format": "%d/%m"}, "date_format"),
+        ({"date_format": "%Y-%m-%d %I"}, "date_format"),
+        ({"date_format": 20260101}, "date_format"),
+        ({"decimal_separator": ";"}, "decimal_separator"),
+        ({"decimal_separator": ""}, "decimal_separator"),
+        ({"negate_amounts": "yes"}, "negate_amounts"),
+        ({"negate_amounts": 1}, "negate_amounts"),
+        ({"sign": "negative"}, "sign"),
+        ({"sign": "flip", "negate_amounts": False}, "sign"),
+        ({"sign": "as_written", "negate_amounts": True}, "sign"),
+        ({"balance_sign": "minus"}, "balance_sign"),
+        ({"default_account": 12}, "default_account"),
+        ({"default_account": ""}, "default_account"),
+        ({"default_currency": ["USD"]}, "default_currency"),
+        ({"columns": ...}, "columns"),
+        ({"columns": [1, 2]}, "columns"),
+        ({"columns": {"amount": 2}}, "columns.date"),
+        ({"columns": {"date": 0, "amount": 2}}, "columns.date"),
+        ({"columns": {"date": "1", "amount": 2}}, "columns.date"),
+        ({"columns": {"date": True, "amount": 2}}, "columns.date"),
+        ({"columns": {"date": 1}}, "columns.amount"),
+        ({"columns": {"date": 1, "amount_debit": 2}}, "columns.amount"),
+        ({"columns": {"date": 1, "amount_credit": 2}}, "columns.amount"),
+        ({"columns": {"date": 1, "amount": 2, "amount_debit": 3, "amount_credit": 4}}, "columns.amount"),
+        ({"columns": {"date": 1, "amount": 2, "amount_debit": 3}}, "columns.amount"),
+        ({"columns": {"date": 1, "amount": 1}}, "columns"),
+        ({"columns": {"date": 1, "amount": 2, "balance": 2}}, "columns"),
+        ({"columns": {"date": 1, "amount_debit": 2, "amount_credit": 2}}, "columns"),
+        ({"columns": {"date": 1, "amount": 2, "balance": -1}}, "columns.balance"),
+        ({"columns": {"date": 1, "amount": 2, "payee": 0}}, "columns.payee"),
+    ],
+)
+def test_a_value_the_format_does_not_allow_makes_the_rule_invalid_naming_the_key(
+    changes: dict[str, Any], key: str
+) -> None:
+    assert refused(with_(MINIMAL, **changes)).key == key
+
+
+def test_text_columns_may_share_a_column() -> None:
+    """v0.3 allowed it (the payee and the narration from one description column)."""
+    rule = read(with_(MINIMAL, columns={"date": 1, "amount": 2, "payee": 3, "narration": 3})).rule
+    assert (rule.columns.payee, rule.columns.narration) == (3, 3)
+
+
+def test_a_key_the_format_does_not_know_is_a_warning_and_the_rule_still_reads() -> None:
+    """CAP-IMP-RULES-TABULAR: typo warnings first."""
+    result = read(with_(MINIMAL, negate_amount=True, columns={"date": 1, "amount": 2, "payees": 3}))
+    assert [w.key for w in result.warnings] == ["negate_amount", "columns.payees"]
+    assert result.rule.sign is Sign.AS_WRITTEN  # the typo is not read
+    assert result.rule.columns.payee is None
+
+
+def test_balance_sign_without_a_balance_column_is_a_warning() -> None:
+    result = read(with_(MINIMAL, balance_sign="flip"))
+    assert [w.key for w in result.warnings] == ["balance_sign"]
+
+
+def test_a_known_key_raises_no_warning() -> None:
+    full = with_(
+        MINIMAL,
+        separator=";",
+        encoding="latin-1",
+        skip_lines_start=1,
+        skip_lines_end=1,
+        date_format="%d.%m.%Y",
+        decimal_separator=",",
+        default_account="Assets:Bank",
+        default_currency="EUR",
+        negate_amounts=True,
+        sign="flip",
+        balance_sign="flip",
+        columns={"date": 1, "amount": 2, "payee": 3, "narration": 4, "memo": 5, "balance": 6},
+    )
+    result = read(full)
+    assert result.warnings == ()
+    assert result.rule.encoding == "iso8859-1"
