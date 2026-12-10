@@ -517,7 +517,7 @@ def test_a_row_shifted_by_an_unquoted_separator_is_listed(data: dict[str, int], 
     out = read_csv(text + normal + "\n" + normal + "\n", {"name": "t", "skip_lines_start": 1, "columns": data})
     bad = rejected(out)
     assert [(r.row, r.why) for r in bad.values()] == [(2, ROW_WIDTH_WHY)]
-    assert "cells where the file's rows have" in bad[2].message
+    assert "cells" in bad[2].message or "titled columns" in bad[2].message
     assert len(lines(out)) == 3
 
 
@@ -687,26 +687,250 @@ def test_a_skipped_title_row_with_an_amount_and_no_date_stays_a_header() -> None
     assert whys(out) | {} == {**dict.fromkeys(range(1, 8), HEADER), 8: NO_AMOUNT, 17: BLANK}
 
 
-@pytest.mark.parametrize(
-    ("text", "columns"),
-    [
-        (
-            "Date,Payee,Dr,Cr,Bal,Remarks\n2026-03-02,SHOP, INC,42.50,,3690.45,\n",
-            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
-        ),
-        (
+def test_a_single_shifted_row_with_a_value_past_the_header_is_never_read() -> None:
+    """S0282 round 2 F1, round 3 (owner, 2026-12-10: "(a) Trust the header (Recommended)"): one data row whose values
+    run past the header's titled columns is the file's only count, which disagrees with the header: refused, never
+    read as a credit. (A shift absorbed by an empty last titled column, such as an empty `Remarks` or `Ref`, reads
+    wrong: A-import IR12's stated limit.)"""
+    columns = {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5}
+    with pytest.raises(UnreadableFile, match="titled columns"):
+        read_csv(
             "Date,Payee,Dr,Cr,Bal,,,\n2026-03-02,SHOP, INC,42.50,,3690.45,,,\n",
-            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+            {"name": "t", "skip_lines_start": 1, "columns": columns},
+        )
+
+
+R3_DC = {
+    "skip_lines_start": 1,
+    "date_format": "%d/%m/%Y",
+    "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+}
+R3_SINGLE = {
+    "skip_lines_start": 1,
+    "date_format": "%d/%m/%Y",
+    "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4},
+}
+
+
+def _read_or_refused(text: str, data: dict[str, Any]) -> list[RowOutcome] | None:
+    try:
+        return read_csv(text, {"name": "x", **data})
+    except UnreadableFile:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("text", "data", "truth"),
+    [
+        (  # debits from a recurring merchant with an unquoted comma: most rows shifted
+            "Date,Description,Debit,Credit,Balance\n"
+            "01/04/2026,ACME, INC,500.00,,1000.00\n02/04/2026,ACME, INC,200.00,,800.00\n",
+            R3_DC,
+            {2: Decimal("-500.00"), 3: Decimal("-200.00")},
         ),
-        (
-            "Date,Payee,Amount,Ref\n2026-03-02,MOBILE RECHARGE, 9876543210,-199.00,\n",
-            {"date": 1, "payee": 2, "amount": 3},
+        (  # every amount of 1,000 or more written with an unquoted thousands comma
+            "Date,Description,Amount,Balance\n01/04/2026,RENT,-1,500.00,8,500.00\n"
+            "02/04/2026,SALARY,5,000.00,13,500.00\n03/04/2026,CAFE,-4.50,13,495.50\n"
+            "04/04/2026,EMI,-2,000.00,11,495.50\n",
+            R3_SINGLE,
+            {2: Decimal("-1500.00"), 3: Decimal("5000.00"), 4: Decimal("-4.50"), 5: Decimal("-2000.00")},
+        ),
+        (  # the amount column lands on text, the date column on the amount
+            "Payee,Memo,Amount,Date\nACME, INC,ref,-500.00,01/04/2026\nACME, INC,ref,-200.00,02/04/2026\n",
+            {
+                "skip_lines_start": 1,
+                "date_format": "%d/%m/%Y",
+                "columns": {"payee": 1, "memo": 2, "amount": 3, "date": 4},
+            },
+            {2: Decimal("-500.00"), 3: Decimal("-200.00")},
         ),
     ],
 )
-def test_a_single_shifted_row_against_its_header_is_listed(text: str, columns: dict[str, int]) -> None:
-    """S0282 round 2 F1 (the verifier's proposed tests): one data row and its header split the count one to one; the
-    header's count wins the tie, so the shifted row is listed, never read as a credit or as the payee's tail."""
-    out = read_csv(text, {"name": "t", "skip_lines_start": 1, "columns": columns})
+def test_a_majority_of_shifted_rows_against_the_header_is_never_read(
+    text: str, data: dict[str, Any], truth: dict[int, Decimal]
+) -> None:
+    """S0282 R3-01 (owner, 2026-12-10: "(a) Trust the header (Recommended)"): when most rows are shifted the same
+    way, their values run past the header's titled columns, so they are listed or the file is refused; no true
+    transaction is read with a wrong amount or set aside."""
+    out = _read_or_refused(text, data)
+    if out is None:
+        return
+    by_row = {o.row: o for o in out}
+    for row, amount in truth.items():
+        assert not isinstance(by_row[row], NotTransaction), by_row[row]
+        line = by_row[row]
+        if isinstance(line, Line):
+            assert line.amount == amount
+
+
+def test_rows_padded_past_the_header_with_empty_cells_still_read() -> None:
+    """@regression-guard (passes on 519b8537; it kills a mutant or holds what the round must keep): Round 3: a usual
+    count above the header's, every extra cell empty, is padding (an export that ends each row with separators):
+    it reads."""
+    text = "Date,Payee,Amount\n01/03/2026,A,-1.00,,\n02/03/2026,B,-2.00,,\n"
+    out = read_csv(
+        text,
+        {
+            "name": "p",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert [ln.amount for ln in lines(out)] == [Decimal("-1.00"), Decimal("-2.00")]
+
+
+def test_a_tie_goes_to_the_count_whose_extra_cells_are_empty() -> None:
+    """S0282 RT3-F4: one row padded, one row shifted past the header: the padded count is the usual one and the
+    shifted row is listed."""
+    text = "Date,Payee,Amount\n01/03/2026,A,-1.00,,\n02/03/2026,ACME, INC,-2.00\n"
+    out = read_csv(
+        text,
+        {
+            "name": "p",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert [ln.amount for ln in lines(out)] == [Decimal("-1.00")]
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, ROW_WIDTH_WHY)]
+
+
+def test_rows_without_a_digit_do_not_vote_and_are_not_transactions() -> None:
+    """S0282 RT3-F2: legends, disclaimers and "Page 1 of 1"-like notes with no digit set no count and are set aside;
+    a note with a digit is a row like any other."""
+    text = (
+        "Date,Payee,Amount\n01/03/2026,A,-1.00\n02/03/2026,B,-2.00\nLegends: UPI - unified payments\n"
+        "NEFT - national transfer\nIMPS - immediate\nThis is a computer generated statement\n"
+    )
+    out = read_csv(
+        text,
+        {
+            "name": "l",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert len(lines(out)) == 2
+    assert not rejected(out)
+    assert set(whys(out).values()) == {HEADER, NO_AMOUNT, BLANK}
+
+
+def test_zero_debits_do_not_count_as_unsigned_debits() -> None:
+    """@regression-guard (passes on 519b8537; it kills a mutant or holds what the round must keep): S0282 R3-04 (owner,
+    "List it when signs are mixed"): a file whose debits all carry a minus reads normally; the 0.00 debit cells
+    of its credit rows are no unsigned debits."""
+    text = (
+        "01/04/2026,CAFE,-5.00,,995.00\n02/04/2026,SAL,0.00,100.00,1095.00\n"
+        "03/04/2026,SAL,0.00,100.00,1195.00\n04/04/2026,SHOP,-6.00,,1189.00\n"
+    )
+    out = read_csv(text, {"name": "z", **R3_DC, "skip_lines_start": 0})
+    assert not rejected(out)
+
+
+def test_the_debits_signs_are_counted_in_the_usual_count_only() -> None:
+    """@regression-guard (passes on 519b8537; it kills a mutant or holds what the round must keep): S0282 R3-04 (`signs-
+    all-widths`): debits of a listed, shifted width do not vote on how the file writes them."""
+    text = (
+        "Date,Payee,Debit,Credit\n01/04/2026,A,5.00,\n02/04/2026,B,6.00,\n03/04/2026,C,7.00,\n"
+        "04/04/2026,D, X,-8.00,\n05/04/2026,E, Y,-9.00,\n"
+    )
+    out = read_csv(
+        text,
+        {
+            "name": "s",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4},
+        },
+    )
+    assert [ln.amount for ln in lines(out)] == [Decimal("-5.00"), Decimal("-6.00"), Decimal("-7.00")]
+    assert {r.why for r in rejected(out).values()} == {ROW_WIDTH_WHY}
+
+
+def test_a_late_closed_quote_in_a_cr_only_file_is_listed() -> None:
+    """@regression-guard (passes on 519b8537; it kills a mutant or holds what the round must keep): S0282 R3-05: a CR-
+    only file's swallowing cell holds a lone CR."""
+    text = '01/04/2026,"ACME\r02/04/2026,SHOP",5.00,,995.00\r03/04/2026,CAFE,6.00,,989.00\r04/04/2026,X,1.00,,988.00\r'
+    out = read_csv(text, {"name": "c", **R3_DC, "skip_lines_start": 0})
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == CELL_HAS_LINE_BREAK.why
+
+
+def test_a_statement_with_no_transactions_is_not_refused() -> None:
+    """S0282 R3-06: only a preamble whose last line is a key-value pair; nothing to read is no wrong separator."""
+    out = read_csv("Bank,X\nAccount,123\nPeriod,April 2026\n", {"name": "e", **R3_DC, "skip_lines_start": 3})
     assert not lines(out)
-    assert [(r.row, r.why) for r in rejected(out).values()] == [(2, ROW_WIDTH_WHY)]
+    assert not rejected(out)
+
+
+def test_rows_opened_once_are_refused_never_read_as_empty() -> None:
+    """S0282 R3-03: `open_rows` must give the rows each time; a one-shot iterator gives none the second time, and
+    the reader raises instead of reading an empty file."""
+    r = rule({"name": "x", "columns": {"date": 1, "amount": 2}})
+    once = csv_rows([b"2026-03-02,-5.00\n2026-03-03,-6.00\n"], r.encoding, r.separator)
+    with pytest.raises(ValueError, match="same rows each time"):
+        list(read_rows(lambda: once, r))
+
+
+def test_a_skipped_preamble_with_a_multi_line_address_stays_a_header() -> None:
+    """S0282 R3-02, RT3-F5: a skipped row's cell with a line break is listed only when it holds a date in the rule's
+    format (a swallowed row); a quoted multi-line address in the preamble stays a header row."""
+    text = '"Address :- FLAT 1\nSOME ROAD"\nDate,Payee,Amount\n01/03/2026,A,-1.00\n'
+    out = read_csv(
+        text,
+        {
+            "name": "a",
+            "skip_lines_start": 2,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert whys(out)[1] == HEADER
+    swallowed = 'Date,Payee,"Amount\n01/03/2026,A,-1.00"\n02/03/2026,B,-2.00\n'
+    out = read_csv(
+        swallowed,
+        {
+            "name": "a",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(1, CELL_HAS_LINE_BREAK.why)]
+
+
+def test_a_shifted_row_of_the_usual_count_is_listed_by_the_header() -> None:
+    """Round 3 (owner, "(a) Trust the header"): the header ends with an untitled column, so a row shifted into it has
+    the usual count; its value past the titled columns lists it."""
+    text = "Date,Payee,Amount,\n01/03/2026,A,-1.00,\n02/03/2026,B,-2.00,\n03/03/2026,ACME, INC,-3.00\n"
+    out = read_csv(
+        text,
+        {
+            "name": "u",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "columns": {"date": 1, "payee": 2, "amount": 3},
+        },
+    )
+    assert [ln.amount for ln in lines(out)] == [Decimal("-1.00"), Decimal("-2.00")]
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(4, ROW_WIDTH_WHY)]
+    assert "titled columns" in rejected(out)[4].message
+
+
+def test_three_counts_held_by_as_many_rows_refuse_the_file_even_with_one_padded() -> None:
+    """@regression-guard (passes on 519b8537; it kills a mutant or holds what the round must keep): Round 3: only a tie
+    between two counts is settled (by padding, then the header); three refuse the file."""
+    text = "Date,Payee,Amount\n01/03/2026,A,-1.00,,,\n02/03/2026,B, X,-2.00\n03/03/2026,C, Y, Z,-3.00\n"
+    with pytest.raises(UnreadableFile, match="usual number of cells"):
+        read_csv(
+            text,
+            {
+                "name": "t",
+                "skip_lines_start": 1,
+                "date_format": "%d/%m/%Y",
+                "columns": {"date": 1, "payee": 2, "amount": 3},
+            },
+        )

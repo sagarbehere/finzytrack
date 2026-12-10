@@ -121,3 +121,9 @@ def test_a_quote_that_is_never_closed_or_is_followed_by_text_makes_the_file_unre
     cell; strict mode refuses the file instead of hiding the rows."""
     with pytest.raises(UnreadableFile, match="quote"):
         rows(data)
+
+
+def test_an_unclosed_quote_is_named_by_the_line_where_its_row_starts() -> None:
+    """S0282 R3-07: the refusal names the line where the row with the open quote starts, not the file's end."""
+    with pytest.raises(UnreadableFile, match="starts at line 2 of the file"):
+        rows(b'01/03/2026,-1.00,A\n02/03/2026,-2.00,"B\n03/03/2026,-3.00,C\n04/03/2026,-4.00,D\n')
