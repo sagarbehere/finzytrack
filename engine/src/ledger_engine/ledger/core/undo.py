@@ -29,7 +29,10 @@ chain holds only the hashes after each record, so a record whose `old` texts are
 right shape) would put back text that never stood there. So, once the undo is planned for a file, the text now with
 each later record's splices undone, newest first, then the change's own, must hash to each record's `pre_sha` in turn
 (`_rewound`); else `changed_outside`. A later change and its undo left out together cancel in the bytes and need no
-step.
+step. Stated limit (S0281 round 2, verifier F2): this catches a record whose `old` text is wrong only while its
+`pre_sha` is still the one the save wrote; a record edited with its `pre_sha` recomputed to match passes. The trail is
+the app's own machine-local record, so this guards against damage, not against a deliberate edit of it; the way out is
+the sidecar's check of each record's `pre_sha` against the previous record's `post_sha` (BL-0490).
 Each span the change wrote (`at` to `at + len(new)` of its new text) is then carried forward through the later
 changes' splices by their length changes (a splice ending at or before the span shifts it, except a later insert at
 the very place an empty span stands, which goes after it; one starting at or after its end does not) and must then
@@ -499,7 +502,8 @@ def _rewound(change: Change, later: Sequence[Change], path: str, now: str) -> se
     first, then the change's own; each result must hash to that record's `pre_sha`. `_chain` holds only the hashes
     after each record, so a record whose `old` texts are not what the file held (a damaged or hand-edited record of
     the right shape) would otherwise put back text that never stood there, and the undo would read "undone". A break
-    is refused `changed_outside`, as the forward chain's: the records no longer tell the file's past. A later change
+    is refused `changed_outside`, as the forward chain's: the records no longer tell the file's past. It catches a
+    wrong `old` only while the record's `pre_sha` is the one the save wrote (the module's stated limit). A later change
     and its undo left out together (`undo_request`) cancel in the bytes, so the walk needs neither."""
     text = now
     for c in [*reversed(later), change]:
