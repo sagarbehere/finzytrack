@@ -69,11 +69,17 @@ class Columns:
     balance: int | None
 
     @property
+    def mapped(self) -> frozenset[int]:
+        """The columns the rule maps."""
+        amount = (self.amount.debit, self.amount.credit) if isinstance(self.amount, DebitCredit) else (self.amount,)
+        return frozenset(
+            c for c in (self.date, *amount, self.payee, self.narration, self.memo, self.balance) if c is not None
+        )
+
+    @property
     def highest(self) -> int:
         """The rightmost column the rule maps."""
-        amount = (self.amount.debit, self.amount.credit) if isinstance(self.amount, DebitCredit) else (self.amount,)
-        mapped = (self.date, *amount, self.payee, self.narration, self.memo, self.balance)
-        return max(c for c in mapped if c is not None)
+        return max(self.mapped)
 
 
 @dataclass(frozen=True, slots=True)

@@ -6,10 +6,12 @@ reader on the kernel parsers"; INV-14; CAP-IMP-CSV, CAP-IMP-BUCKETS; inventory V
 as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)` answers:
 - **`ColumnsNotConfirmed`** when the rule has no `column_count` (a v0.3 rule, a seed, a new rule): no row is read, so
   nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's width with its
-  titles (the last skipped row with at least two filled cells reaching the rule's rightmost mapped column), or the
-  most common width of the rows that hold a digit when that is wider (an untitled column, its title empty), else that
-  most common width alone. Confirming writes `column_count` into the rule (the Import screen
-  and the rule editor, A-import slices I10 and I13);
+  titles, never widened (the title row is the last skipped row with at least two cells holding a letter, reaching the
+  rule's rightmost mapped column; never a row of asterisks), else the most common number of cells of the rows that
+  hold a digit (the smaller count on a tie), never below the rule's rightmost mapped column (owner, 2026-12-10: "Yes, B
+  as chosen; no heuristic (Recommended)"; S0282 V5-F1: a proposal widened to the rows' width read shifted amounts).
+  Confirming writes `column_count` into the rule (the Import screen and the rule editor, A-import slices I10 and I13);
+  a count the user changes by hand is taken as given;
 - else the outcomes, one per row of the file `open_rows()` gives, numbered from 1. `open_rows` is called twice (a
   first pass finds how the file's debits are written; the second must see as many rows, else `ValueError`, S0282
   R3-03). Both passes are linear in the rows and hold back only the last `skip_lines_end` rows.
@@ -24,29 +26,34 @@ row is decided in this order:
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
    (Recommended)"); a quote still open at the end of the file makes it unreadable (`csv_rows`);
-4. no digit in any cell: `no_amount` (a legend, a disclaimer, a note);
-5. a value beyond the rule's `column_count`, or fewer cells than the rule's rightmost mapped column: listed
-   (`row_width`): a separator inside a cell has shifted the row, or the row is cut short. Empty cells beyond
-   `column_count` are padding and read;
-6. no digit in any amount cell (`amount`, or both `amount_debit` and `amount_credit`): with no readable date, not a
+4. no digit in any cell: `no_amount` (a legend, a disclaimer, a note): with no digit the row has no date and no
+   amount, whatever its width;
+5. a value beyond the rule's `column_count`, or fewer cells than `column_count`: listed (`row_width`), before the
+   no-amount step below (S0282 RT5-F4): a separator inside a cell has shifted the row, one was lost, or the row is cut
+   short (owner, 2026-12-10: "so malformed rows are detected", and round 5's "Yes, B as chosen"). Empty cells beyond
+   `column_count` are padding and read. An export that drops a row's empty last cells is listed the same way, with
+   the advice to export it again with every column (A-import IR12 e);
+6. a cell that is only `Dr` or `Cr` (any case, a dot allowed) in a column the rule does not map: listed
+   (`sign_marker_unmapped`): the row's sign is written there, and the rule cannot read it (BL-0502; S0282 V5-F2);
+7. no digit in any amount cell (`amount`, or both `amount_debit` and `amount_credit`): with no readable date, not a
    transaction (`no_amount`); with a readable date, empty amount cells (or placeholders) and a number in the Balance
    column, `no_amount` keeping that balance (an opening or closing balance line, for the statement check); any other
    dated row is listed (`amount_missing`) (owner, 2026-12-10: "List it; balance-only rows quiet (Recommended)");
-7. the date: empty or not readable in the rule's `date_format`: listed at the date column;
-8. the amount: not readable: listed at its column. With debit and credit columns, a cell that holds text with no
+8. the date: empty or not readable in the rule's `date_format`: listed at the date column;
+9. the amount: not readable: listed at its column. With debit and credit columns, a cell that holds text with no
    digit and is no placeholder (`-`, a dash, NIL, N.A., N/A) is listed (`amount_not_a_number`: a shifted payee
    landed there, S0282 RT4-F1); a debit is money out (-), a credit money in (+), each taken by its size; a sign that
    contradicts its column is listed (`amount_sign_contradicts_column`); when the file's debits mix amounts written
-   with a minus (or in parentheses) and amounts written without, the fewer kind is listed (`debit_sign_mixed`), and
-   both kinds when they are as many (owner, 2026-12-10: "List it when signs are mixed (Recommended)"); when both
-   cells hold an amount, a zero in one gives the other (L4-03), and two non-zero amounts are listed
-   (`amount_debit_and_credit`);
-9. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
-   the rule's `sign` is `flip`); the payee, narration and memo cells trimmed; the balance cell read when the rule maps
-   one (`Line.balance`), times `balance_sign`.
+   with a minus, in parentheses or with Dr and amounts written without (S0282 RT5-F6), the fewer kind is listed
+   (`debit_sign_mixed`), and both kinds when they are as many (owner, 2026-12-10: "List it when signs are mixed
+   (Recommended)"); when both cells hold an amount, a zero in one gives the other (L4-03), and two non-zero amounts
+   are listed (`amount_debit_and_credit`);
+10. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
+    the rule's `sign` is `flip`); the payee, narration and memo cells trimmed; the balance cell read when the rule
+    maps one (`Line.balance`), times `balance_sign`.
 
-Stated limit (A-import IR12): a shift that moves a value into a column that is empty on that row, leaving the row
-within `column_count` cells, reads wrong (an empty last column such as `Ref` taking a shifted amount). Signs are
+Stated limit (A-import IR12 d): a shift that moves a value into a column that is empty on that row, leaving no value
+beyond `column_count`, reads wrong (an empty last column such as `Ref` taking a shifted amount). Signs are
 flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
 """
 
@@ -83,6 +90,7 @@ __all__ = [
     "DEBIT_SIGN_MIXED",
     "ROW_WIDTH_WHY",
     "SIGN_CONTRADICTS_COLUMN",
+    "SIGN_MARKER_UNMAPPED",
     "SKIPPED_READS_AS_LINE",
     "ColumnsNotConfirmed",
     "read_rows",
@@ -103,11 +111,17 @@ CELL_HAS_LINE_BREAK: Final = Unreadable(
     "cell_has_line_break", "A cell holds a line break: a quote in the file may be closed too late."
 )
 ROW_WIDTH_WHY: Final = "row_width"
+SIGN_MARKER_UNMAPPED: Final = Unreadable(
+    "sign_marker_unmapped",
+    "A column the rule does not read says Dr or Cr: the row's sign may be written there, which the rule cannot read"
+    " yet (BL-0502, a Dr/Cr indicator column).",
+)
 SKIPPED_READS_AS_LINE: Final = Unreadable(
     "skipped_row_reads_as_line", "The rule skips this row, but it reads as a transaction."
 )
 _DASHES: Final = frozenset("-\N{EN DASH}\N{EM DASH}")
 _PLACEHOLDER_WORDS: Final = frozenset({"NIL", "N.A.", "N/A"})
+_SIGN_MARKERS: Final = frozenset({"DR", "CR", "DR.", "CR."})
 
 
 def _beyond(columns: int) -> Unreadable:
@@ -119,7 +133,9 @@ def _beyond(columns: int) -> Unreadable:
 
 def _short(columns: int) -> Unreadable:
     return Unreadable(
-        ROW_WIDTH_WHY, f"The row has fewer cells than the rule's {columns} columns need: it may be cut short."
+        ROW_WIDTH_WHY,
+        f"The row has fewer cells than the rule's {columns} columns: a separator may be lost or the row cut short. If"
+        " the bank's export leaves out empty cells at the end of a row, export the file again with every column.",
     )
 
 
@@ -171,29 +187,34 @@ def _read(open_rows: Callable[[], Iterable[Sequence[str]]], rule: TabularRule, c
 
 
 def _proposal(rows: Iterable[Sequence[str]], rule: TabularRule) -> ColumnsNotConfirmed:
-    """The column count to confirm: the title row's, else the most common width of the rows holding a digit."""
+    """The column count to confirm: the title row's width, never widened; else the most common number of cells of the
+    rows holding a digit, the smaller on a tie; never below the rule's rightmost mapped column (module docstring)."""
     title: tuple[int, Sequence[str]] | None = None
     widths: Counter[int] = Counter()
     held: deque[Sequence[str]] = deque()
     for number, cells in enumerate(rows, 1):
         if number <= rule.skip_start:
-            filled = _last_filled(cells)
-            if sum(1 for c in cells if c.strip()) >= 2 and filled >= rule.columns.highest:
+            if sum(1 for c in cells if _has_letter(c)) >= 2 and _last_filled(cells) >= rule.columns.highest:
                 title = (number, cells)
             continue
         held.append(cells)
         if len(held) > rule.skip_end:
             body = held.popleft()
             if any(has_digit(c) for c in body):
-                widths[_last_filled(body)] += 1
-    common = widths.most_common(1)[0][0] if widths else None
+                widths[len(body)] += 1
     if title is not None:
         row, cells = title
-        # the rows may carry an untitled column past the titles (a Dr/Cr marker): the wider count is proposed
-        width = max(_last_filled(cells), common or 0)
-        titles = [c.strip() for c in cells[:width]] + [""] * (width - len(cells))
-        return ColumnsNotConfirmed(width, tuple(UntrustedText(t) for t in titles), row)
-    return ColumnsNotConfirmed(common, (), None)
+        width = _last_filled(cells)  # at least the rule's columns: the title row reaches them
+        return ColumnsNotConfirmed(width, tuple(UntrustedText(c.strip()) for c in cells[:width]), row)
+    if not widths:
+        return ColumnsNotConfirmed(None, (), None)
+    most = max(widths.values())
+    common = min(w for w, n in widths.items() if n == most)
+    return ColumnsNotConfirmed(max(common, rule.columns.highest), (), None)
+
+
+def _has_letter(text: str) -> bool:
+    return any(c.isalpha() for c in text)
 
 
 def _survey(rows: Iterable[Sequence[str]], rule: TabularRule, columns: int) -> tuple[int, _Listed]:
@@ -208,8 +229,8 @@ def _survey(rows: Iterable[Sequence[str]], rule: TabularRule, columns: int) -> t
         if len(held) <= rule.skip_end:
             continue
         body = held.popleft()
-        if _last_filled(body) > columns or len(body) < rule.columns.highest:
-            continue  # listed for its width; it does not vote
+        if _shape_fault(body, rule, columns) is not None:
+            continue  # listed for its width or a sign marker; it does not vote
         minus = _debit_minus(body, rule)
         if minus is not None:
             signs[minus] += 1
@@ -229,7 +250,8 @@ def _last_filled(cells: Sequence[str]) -> int:
 
 
 def _debit_minus(cells: Sequence[str], rule: TabularRule) -> bool | None:
-    """Whether the row's debit is written with a minus (or in parentheses); None when it has no non-zero debit."""
+    """Whether the row's debit is written with a minus (or in parentheses, or Dr); None when it has no non-zero
+    debit."""
     if not isinstance(rule.columns.amount, DebitCredit):
         return None
     text = _cell(cells, rule.columns.amount.debit)
@@ -238,7 +260,7 @@ def _debit_minus(cells: Sequence[str], rule: TabularRule) -> bool | None:
     read = parse_signed_amount(text, rule.decimal_mark)
     if isinstance(read, Unreadable) or read[0] == 0 or read[1] in (WrittenSign.PLUS, WrittenSign.CR):
         return None
-    return read[1] is WrittenSign.MINUS
+    return read[1].negative  # a minus, parentheses or Dr (S0282 RT5-F6)
 
 
 def _cell(cells: Sequence[str], column: int | None) -> str:
@@ -269,11 +291,24 @@ def _read_row(row: int, cells: Sequence[str], rule: TabularRule, columns: int, l
         return line_break
     if not any(has_digit(c) for c in cells):
         return NotTransaction(row, NotTransactionWhy.NO_AMOUNT)
-    if _last_filled(cells) > columns:
-        return _rejected(row, columns + 1, _beyond(columns), cells, rule)
-    if len(cells) < rule.columns.highest:
-        return _rejected(row, len(cells) + 1, _short(rule.columns.highest), cells, rule)
+    fault = _shape_fault(cells, rule, columns)
+    if fault is not None:
+        return _rejected(row, fault[0], fault[1], cells, rule)
     return _read_fields(row, cells, rule, listed)
+
+
+def _shape_fault(cells: Sequence[str], rule: TabularRule, columns: int) -> tuple[int, Unreadable] | None:
+    """Steps 5 and 6: a value beyond `column_count`, fewer cells than it, or a Dr/Cr marker in an unmapped column;
+    the column at fault and why."""
+    if _last_filled(cells) > columns:
+        return columns + 1, _beyond(columns)
+    if len(cells) < columns:
+        return len(cells) + 1, _short(columns)
+    mapped = rule.columns.mapped
+    for n, text in enumerate(cells[:columns], 1):
+        if n not in mapped and text.strip().upper() in _SIGN_MARKERS:
+            return n, SIGN_MARKER_UNMAPPED
+    return None
 
 
 def _line_break(row: int, cells: Sequence[str], rule: TabularRule) -> Rejected | None:
@@ -301,7 +336,7 @@ def _amount_columns(rule: TabularRule) -> tuple[int, ...]:
 
 
 def _read_fields(row: int, cells: Sequence[str], rule: TabularRule, listed: _Listed) -> RowOutcome:
-    """Steps 5-8: the date, the amount and the other fields of a row."""
+    """Steps 7-9: the date, the amount and the other fields of a row."""
     cols = rule.columns
     amount_columns = _amount_columns(rule)
     when = parse_date(_cell(cells, cols.date), rule.date_format)
@@ -356,7 +391,7 @@ def _amount(
     if credit is not None and credit[1].negative and credit[0] != 0:
         return SIGN_CONTRADICTS_COLUMN, credit_column
     if debit is not None and debit[0] != 0 and listed is not _Listed.NONE:
-        minus = debit[1] is WrittenSign.MINUS
+        minus = debit[1].negative
         if listed is _Listed.BOTH or minus == (listed is _Listed.MINUS):
             return DEBIT_SIGN_MIXED, debit_column
     out = debit[0] if debit is not None else None
