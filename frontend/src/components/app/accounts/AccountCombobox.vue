@@ -16,6 +16,8 @@
 //   they move among the options drawn (the visible ones and 12 beyond each edge), so a press that comes before the
 //   list has drawn the next option does nothing: faster than a person types or a key repeats while the page draws,
 //   but on a page stalled about 350 ms or more a held ↑ or ↓ can lose presses (only the press is lost) (S0285);
+//   Nothing is highlighted until the user moves or types, however the popup was opened; the option a key moved to is
+//   held until the user's next act, so a highlight Reka or we ask for a frame later never undoes it (S0287);
 //   Enter picks; Esc closes and focus returns to the button; Tab and Shift+Tab move between the popup's own controls
 //   (the search box, "Try again"), and past them close it and move on from the button, as if it had never opened
 //   (the popup is drawn in the popup layer, elsewhere in the page).
@@ -112,6 +114,8 @@ function retry(): void {
 /** Tab and Shift+Tab move between the popup's own controls (the search box, "Try again"); from its last (first)
  * one they leave the popup as if it had never opened: focus moves on from the button (fix round 1, F1). */
 function onContentKey(e: KeyboardEvent): void {
+  // S0287: after Reka has moved the highlight on ↑ or ↓, it is held until the user's next act (`HighlightFirst`)
+  if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.isComposing) ends.value?.holdCurrent()
   if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
   const side = e.shiftKey ? 'before' : 'after'
   const at = e.target instanceof HTMLElement ? e.target : null
@@ -128,8 +132,10 @@ function onContentKey(e: KeyboardEvent): void {
 }
 /** Home and End go to the list's ends (`HighlightFirst.toEnd`), before Reka's own handling sees them (S0245). Any
  * other key ends a Home or End still holding its end, so the later key is never undone by it (fix round 1). While the
- * accounts load, or when nothing matches, the keys are not taken (there is no list to go through). */
+ * accounts load, or when nothing matches, the keys are not taken (there is no list to go through). Every key first
+ * ends the highlight's hold (S0287): what the key does is the user's act. */
 function onEndsKey(e: KeyboardEvent): void {
+  ends.value?.release()
   const end = (e.key === 'Home' || e.key === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
   const shown = e.target instanceof HTMLInputElement && listShown.value && names.value.length > 0
   const list = scroller.value
