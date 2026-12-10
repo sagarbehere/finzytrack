@@ -4211,6 +4211,7 @@
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
                 "PLAN_EXPIRED": "#/components/schemas/PlanExpiredError",
+                "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
@@ -4312,6 +4313,9 @@
               },
               {
                 "$ref": "#/components/schemas/PlanUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/PlanNotProposedByCallerError"
               },
               {
                 "$ref": "#/components/schemas/PlanAlreadyConfirmedError"
@@ -6808,6 +6812,76 @@
           "correlation_id"
         ],
         "title": "PlanExpiredError",
+        "type": "object"
+      },
+      "PlanNotProposedByCallerError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PLAN_NOT_PROPOSED_BY_CALLER",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "PlanNotProposedByCallerError",
         "type": "object"
       },
       "PlanUnknownError": {

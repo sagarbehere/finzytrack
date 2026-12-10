@@ -235,7 +235,8 @@ backend/src/app/
                  generation and hash, the acknowledgements, the plan's own checks and the promotion guard
                  (ADR-0014), then the save job (§9.2, S0117); `WorkspacePreviews`, a propose's preview for the open
                  workspace's container (S0236)
-    applies.py   `changes.apply`'s use case: the confirm's checks, a change id claimed for the plan, the trail's
+    applies.py   `changes.apply`'s use case: an AI caller applies only its own plan (S0286, `may_apply`), the
+                 confirm's checks, a change id claimed for the plan, the trail's
                  pending record before the save and its outcome after, a repeat answered from the trail; the
                  change's status for `changes.get` (S0238)
     settling.py  the open's settling of the trail (S0259, BL-0423): a change a crash left without an outcome

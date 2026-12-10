@@ -61,6 +61,7 @@ const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   LEDGER_EXTERNALLY_CHANGED: 'stale',
   MIRROR_UNAVAILABLE: 'not-saved', // the run's read, before the apply
   PLAN_EXPIRED: 'stale',
+  PLAN_NOT_PROPOSED_BY_CALLER: 'not-saved', // S0286: an AI caller's apply of another's plan, before anything
   PLAN_UNKNOWN: 'stale',
   PREVIEW_STALE: 'stale',
   TRAIL_RECORD_UNREADABLE: 'not-saved', // refused before the pending record

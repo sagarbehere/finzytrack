@@ -11,6 +11,8 @@
   `MCP_WAIT` (25 s) for its save, then answers the status of that moment (`queued` or `pending`) and the save goes on
   (`app.workspaces.applies`; reachable once U2-11 lifts the refusal below).
   An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until U2-11).
+  Behind it already (S0286, BL-0476): an AI caller applies only a plan it proposed itself (the same kind, claimed
+  name and conversation), else `PLAN_NOT_PROPOSED_BY_CALLER` before anything; the window applies any plan.
   `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), so the window's apply saves on a
   real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` there. An undo's plan
   (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it undoes, from the plan's
@@ -873,6 +875,7 @@ APPLY: Final[Op[Any, Any]] = Op(
     errors=(
         ErrorCode.PLAN_EXPIRED,
         ErrorCode.PLAN_UNKNOWN,
+        ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER,
         ErrorCode.PREVIEW_STALE,
         ErrorCode.ACK_REQUIRED,
         ErrorCode.ACK_UNEXPECTED,

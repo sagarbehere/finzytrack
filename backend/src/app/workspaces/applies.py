@@ -3,6 +3,16 @@
 
 `WorkspaceApplies.apply` is `changes.apply`'s use case. In order:
 
+0. **The proposer rule** (S0286, BL-0476; S0269 verifier F3; INV-13; `may_apply`): an AI caller (an agent or the
+   assistant) applies only a plan it proposed itself, the same `PlanCaller` (kind, claimed name, conversation), else
+   `PLAN_NOT_PROPOSED_BY_CALLER`; the window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
+   "Claude Desktop, saved by You"). It is asked of the plan store before anything else (`PlanStore.proposer_of`: a
+   held plan, claimed or not, or one taken), so a refused caller is never told a repeat's change, a stale hash or
+   anything of the plan, and nothing is claimed or recorded. A plan the store neither holds nor remembers has no
+   proposer to compare: the confirm's checks answer it as before. An id is used once, so its proposer cannot change
+   between this check and the claim. Stated limit: agents share one token and name themselves (T6), so an agent
+   that knows another agent's plan id and hash, and claims its name, passes; the plan id and hash are told only to
+   the caller whose propose made them.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
    (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
@@ -176,6 +186,7 @@ __all__ = [
     "WorkspaceApplies",
     "change_link",
     "listed_of",
+    "may_apply",
     "no_mark",
     "settled_of",
     "summary_of",
@@ -472,6 +483,12 @@ class ChangeMemory:
             return None if f is None else (f.phase, f.status, f.code)
 
 
+def may_apply(proposer: PlanCaller, applier: PlanCaller) -> bool:
+    """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
+    proposed itself, the same kind, claimed name and conversation."""
+    return applier.kind == "window" or applier == proposer
+
+
 def no_mark(_key: str) -> CopyMark | None:
     """The product's test-copy marks: none (no workspace carries one before CAP-WS-TEST-COPY, M3, BL-0267)."""
     return None
@@ -532,6 +549,9 @@ class WorkspaceApplies:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         target = WriteTarget(key, ledger.root, ledger.lineage, self.app_local_data, self.app_cache, self.mark(key))
         services = self.services
+        proposer = services.plans.proposer_of(key, plan_id)
+        if proposer is not None and not may_apply(proposer, applier):
+            return error(ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER)  # step 0: before the repeat, the checks, the claim
         repeat = self._repeat(key, plan_id, preview_hash)
         if repeat is not None:
             return repeat
