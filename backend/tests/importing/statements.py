@@ -2,13 +2,14 @@
 amount and date here is made up). They live in test code, not as `.csv` files, so the staged-file guard's export
 rule never sees them (it leaves source code to the privacy scan, scripts/check_staged.py).
 
-Each rule is transcribed key for key from v0.3's shipped seed rules (legacy worktree HEAD 0b2f855d,
-`backend/resources/seed_config/csv_rules/*.yaml`, and `backend/app/templates/rules/csv-template.yaml`), as YAML
-loads them; reading the YAML files themselves comes with the RuleStore (A-import slice I11). The files follow the
-layout each rule was written for (BofA: six summary lines and a header row with a running balance; Axis: nineteen
-preamble lines, a header row, Dr and Cr columns and a balance column, twenty footer rows counting the empty record
-after the last line break, as v0.3 counted them).
-"""
+Each rule is transcribed key for key from v0.3's shipped seed rules, plus one key: `columns.balance`, where the
+bank's export has a running balance column (BofA's column 4, Axis's column 6; S0282 round 2, F3: v0.4's seed rules
+map it, slice I11, so a dated opening or closing balance row stays quiet, the owner's answer of 2026-12-10). The
+source files: legacy worktree HEAD 0b2f855d, `backend/resources/seed_config/csv_rules/*.yaml`, and
+`backend/app/templates/rules/csv-template.yaml`, as YAML loads them; reading the YAML files themselves comes with
+the RuleStore (A-import slice I11). The files follow the layout each rule was written for (BofA: six summary lines
+and a header row with a running balance; Axis: nineteen preamble lines, a header row, Dr and Cr columns and a
+balance column, twenty footer rows counting the empty record after the last line break, as v0.3 counted them)."""
 
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ BOFA_CHECKING_RULE: Final[dict[str, object]] = {
     "date_format": "%m/%d/%Y",
     "decimal_separator": ".",
     "negate_amounts": False,
-    "columns": {"date": 1, "payee": 2, "amount": 3},
+    "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4},
     "default_account": "Assets:Liquid:Checking:BofA",
     "default_currency": "USD",
 }
@@ -39,7 +40,7 @@ BOFA_SAVINGS_RULE: Final[dict[str, object]] = {
     "date_format": "%m/%d/%Y",
     "decimal_separator": ".",
     "negate_amounts": False,
-    "columns": {"date": 1, "payee": 2, "amount": 3},
+    "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4},
     "default_account": "Assets:Liquid:Savings:BofA",
     "default_currency": "USD",
 }
@@ -53,7 +54,7 @@ AXIS_NRE_RULE: Final[dict[str, object]] = {
     "date_format": "%d-%m-%Y",
     "decimal_separator": ".",
     "negate_amounts": False,
-    "columns": {"date": 1, "memo": 2, "payee": 3, "amount_debit": 4, "amount_credit": 5},
+    "columns": {"date": 1, "memo": 2, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
     "default_account": "Assets:Liquid:Savings:AxisBank:NRE",
     "default_currency": "INR",
 }
@@ -67,7 +68,7 @@ AXIS_NRO_RULE: Final[dict[str, object]] = {
     "date_format": "%d-%m-%Y",
     "decimal_separator": ".",
     "negate_amounts": False,
-    "columns": {"date": 1, "payee": 3, "amount_debit": 4, "amount_credit": 5},
+    "columns": {"date": 1, "payee": 3, "amount_debit": 4, "amount_credit": 5, "balance": 6},
     "default_account": "Assets:Liquid:Savings:AxisBank:NRO",
     "default_currency": "INR",
 }

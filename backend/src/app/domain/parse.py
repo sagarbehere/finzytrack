@@ -19,12 +19,12 @@ The sign may be written one way, never two:
 - `Dr` or `Cr` before or after it, any case, with an optional dot (`1,234.00 Dr` is -1234.00, `500 Cr` is +500):
   a debit is money out of the statement's account, on a bank and on a card statement alike.
 A currency symbol (`$`, `₹`, `€`, any of Unicode's currency signs), an ISO 4217 code in capitals (`INR`) or `Rs`
-may stand before or after the number, outside or inside the sign; it is not read (stated limit: a currency named in
-a cell is not compared with the account's; A-import D10 refuses a foreign-currency line where the file says so in a
-currency column or an OFX field). Refused, each with its reason: no digit at all, scientific notation (`1.23E+05`:
-the file has lost digits), two signs, two different currency codes, more than two currency marks, marks that do not
-fit the decimal mark, any other character (so `500 DBT` and `CHQ 000101` are refused: neither word is a
-currency). A zero is never negative (`-0.00` is `0.00`).
+(any case, the same code as `INR`) may stand before or after the number, outside or inside the sign; it is not read
+(stated limit: a currency named in a cell is not compared with the account's; A-import D10 refuses a foreign-
+currency line where the file says so in a currency column or an OFX field). Refused, each with its reason: no digit
+at all, scientific notation (`1.23E+05`: the file has lost digits), two signs, two different currency codes, more
+than two currency marks, marks that do not fit the decimal mark, any other character (so `500 DBT` and `CHQ 000101`
+are refused: neither word is a currency). A zero is never negative (`-0.00` is `0.00`).
 
 **Dates** (`date_format`, then `parse_date`): a rule's `date_format` in strftime's tokens, read once into a
 `DateFormat`. Tokens: `%Y` (four digits), `%y` (two digits: 00-69 are 2000-2069, 70-99 are 1970-1999, as v0.3 read
@@ -42,6 +42,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
+from enum import StrEnum
 from typing import Final, Literal
 
 __all__ = [
@@ -57,6 +58,7 @@ __all__ = [
     "DateFormat",
     "DecimalMark",
     "Unreadable",
+    "WrittenSign",
     "date_format",
     "has_digit",
     "parse_amount",
@@ -65,6 +67,20 @@ __all__ = [
 ]
 
 type DecimalMark = Literal[".", ","]
+
+
+class WrittenSign(StrEnum):
+    """How an amount's sign is written: none, a minus (or parentheses), a plus, Dr or Cr."""
+
+    NONE = "none"
+    MINUS = "minus"
+    PLUS = "plus"
+    DR = "dr"
+    CR = "cr"
+
+    @property
+    def negative(self) -> bool:
+        return self in (WrittenSign.MINUS, WrittenSign.DR)
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,7 +100,7 @@ AMOUNT_TWO_SIGNS: Final = Unreadable("amount_two_signs", "The amount has more th
 AMOUNT_SEPARATORS: Final = Unreadable(
     "amount_separators", "The amount's separators do not fit the rule's decimal separator."
 )
-AMOUNT_CURRENCIES: Final = Unreadable("amount_currencies", "The amount names more than one currency.")
+AMOUNT_CURRENCIES: Final = Unreadable("amount_currencies", "The amount names two different currency codes.")
 DATE_EMPTY: Final = Unreadable("date_empty", "There is no date.")
 DATE_NO_SUCH_DAY: Final = Unreadable("date_no_such_day", "There is no such date (such as 31 February).")
 DATE_NOT_IN_FORMAT: Final = Unreadable("date_not_in_format", "The date does not fit the rule's date format.")
@@ -282,8 +298,8 @@ _ISO_4217: Final = frozenset(
 )
 """The currency codes of ISO 4217 (the list of 2026-01): a code in an amount cell is one of these, so a word such as
 `DBT`, `CHQ` or `REF` beside a number is never taken for a currency and dropped (S0282 red team RT-F4)."""
-_CODE_START: Final = re.compile(r"^([A-Z]{3}|Rs\.?)(?![A-Za-z])")
-_CODE_END: Final = re.compile(r"(?<![A-Za-z])([A-Z]{3}|Rs\.?)$")
+_CODE_START: Final = re.compile(r"^([A-Z]{3}|[Rr][Ss]\.?)(?![A-Za-z])")
+_CODE_END: Final = re.compile(r"(?<![A-Za-z])([A-Z]{3}|[Rr][Ss]\.?)$")
 _EXPONENT: Final = re.compile(r"\d[eE][+\-\u2212]?\d")
 
 
@@ -298,9 +314,9 @@ def parse_amount(text: str, decimal_mark: DecimalMark) -> Decimal | Unreadable:
     return read if isinstance(read, Unreadable) else read[0]
 
 
-def parse_signed_amount(text: str, decimal_mark: DecimalMark) -> tuple[Decimal, int] | Unreadable:
-    """As `parse_amount`, with the sign as written: -1 (a minus, parentheses, Dr), +1 (a plus, Cr) or 0 (none). A
-    debit and a credit column use it to refuse a sign that contradicts the column (S0282 RT-F5)."""
+def parse_signed_amount(text: str, decimal_mark: DecimalMark) -> tuple[Decimal, WrittenSign] | Unreadable:
+    """As `parse_amount`, with the sign as written (`WrittenSign`). A debit and a credit column use it to refuse a sign
+    that contradicts the column, and to find the debits written with a minus (S0282 RT-F5; owner, 2026-12-10)."""
     if not has_digit(text):
         return AMOUNT_EMPTY
     if _EXPONENT.search(text):
@@ -314,15 +330,15 @@ def parse_signed_amount(text: str, decimal_mark: DecimalMark) -> tuple[Decimal, 
         return number
     value = Decimal(number)  # exact: digits, one '.' and nothing else, built by _number
     # copy_negate is exact at any length; unary minus rounds to the context's 28 digits (RT-F8)
-    return (value.copy_negate() if sign < 0 and value != 0 else value), sign
+    return (value.copy_negate() if sign.negative and value != 0 else value), sign
 
 
-def _peel(text: str) -> tuple[str, int] | Unreadable:
-    """The number left after taking off the currency marks and the sign around it, and the sign taken (-1, +1 or 0
-    for none). Peeling goes from both ends until nothing more comes off, so `$(1,234.00)` and `(1,234.00) USD` read
-    alike. It stops at a second sign or a third currency mark, each already a refusal, so its rounds are few and the
-    cost is linear in the cell, however many marks a hostile cell repeats (S0282 V-02)."""
-    signs: list[int] = []
+def _peel(text: str) -> tuple[str, WrittenSign] | Unreadable:
+    """The number left after taking off the currency marks and the sign around it, and the sign taken. Peeling goes from
+    both ends until nothing more comes off, so `$(1,234.00)` and `(1,234.00) USD` read alike. It stops at a
+    second sign or a third currency mark, each already a refusal, so its rounds are few and the cost is linear in
+    the cell, however many marks a hostile cell repeats (S0282 V-02)."""
+    signs: list[WrittenSign] = []
     codes: set[str] = set()
     marks = 0
     while True:
@@ -343,35 +359,40 @@ def _peel(text: str) -> tuple[str, int] | Unreadable:
         elif (m := _CODE_START.match(text)) and _is_code(m.group(1)):
             text = text[m.end() :]
             marks += 1
-            codes.add(m.group(1).upper().rstrip("."))
+            codes.add(_code(m.group(1)))
         elif (m := _CODE_END.search(text)) and _is_code(m.group(1)):
             text = text[: m.start()]
             marks += 1
-            codes.add(m.group(1).upper().rstrip("."))
+            codes.add(_code(m.group(1)))
         elif m := _DR_CR_START.match(text):
-            signs.append(-1 if m.group(1).lower() == "dr" else 1)
+            signs.append(WrittenSign.DR if m.group(1).lower() == "dr" else WrittenSign.CR)
             text = text[m.end() :]
         elif m := _DR_CR_END.search(text):
-            signs.append(-1 if m.group(1).lower() == "dr" else 1)
+            signs.append(WrittenSign.DR if m.group(1).lower() == "dr" else WrittenSign.CR)
             text = text[: m.start()]
         elif text[:1] in _MINUS and text[:1]:
-            signs.append(-1)
+            signs.append(WrittenSign.MINUS)
             text = text[1:]
         elif text[:1] == "+":
-            signs.append(1)
+            signs.append(WrittenSign.PLUS)
             text = text[1:]
         elif text[-1:] in _MINUS and text[-1:]:
-            signs.append(-1)
+            signs.append(WrittenSign.MINUS)
             text = text[:-1]
         elif text.startswith("(") and text.endswith(")") and len(text) > 1:
-            signs.append(-1)
+            signs.append(WrittenSign.MINUS)
             text = text[1:-1]
         if text == before:
-            return text, (signs[0] if signs else 0)
+            return text, (signs[0] if signs else WrittenSign.NONE)
 
 
 def _is_code(word: str) -> bool:
-    return word in _ISO_4217 or word.rstrip(".") == "Rs"
+    return word in _ISO_4217 or word.rstrip(".").lower() == "rs"
+
+
+def _code(word: str) -> str:
+    """The code a currency mark names: `Rs`, in any case, is the rupee's `INR` (S0282 RT2-F5)."""
+    return "INR" if word.rstrip(".").lower() == "rs" else word
 
 
 def _number(body: str, decimal_mark: DecimalMark) -> str | Unreadable:

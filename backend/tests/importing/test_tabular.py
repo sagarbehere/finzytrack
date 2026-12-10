@@ -21,13 +21,22 @@ from hypothesis import strategies as st
 
 from app.domain.parse import AMOUNT_NOT_A_NUMBER, AMOUNT_SEPARATORS, DATE_NO_SUCH_DAY, DATE_NOT_IN_FORMAT, Unreadable
 from app.domain.text import UntrustedText
-from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome, tally
+from app.importing.core.buckets import (
+    Line,
+    NotTransaction,
+    NotTransactionWhy,
+    Rejected,
+    RowOutcome,
+    UnreadableFile,
+    tally,
+)
 from app.importing.core.csv_rows import csv_rows
 from app.importing.core.tabular import (
     AMOUNT_MISSING,
-    CELL_HOLDS_ROWS,
+    CELL_HAS_LINE_BREAK,
     DEBIT_AND_CREDIT,
-    ROW_WIDTH,
+    DEBIT_SIGN_MIXED,
+    ROW_WIDTH_WHY,
     SIGN_CONTRADICTS_COLUMN,
     SKIPPED_READS_AS_LINE,
     read_rows,
@@ -58,7 +67,7 @@ def rule(data: dict[str, Any]) -> TabularRule:
 
 def read_csv(text: str, data: dict[str, Any]) -> list[RowOutcome]:
     r = rule(data)
-    return list(read_rows(csv_rows([text.encode(r.encoding)], r.encoding, r.separator), r))
+    return list(read_rows(lambda: csv_rows([text.encode(r.encoding)], r.encoding, r.separator), r))
 
 
 def lines(outcomes: list[RowOutcome]) -> list[Line]:
@@ -101,8 +110,11 @@ def test_the_worked_example_reads_every_line_with_its_balance() -> None:
 
 
 def test_a_rule_without_a_balance_column_reads_no_balance() -> None:
-    out = read_csv(statements.BOFA_CHECKING_CSV, statements.BOFA_CHECKING_RULE)
+    columns = {"date": 1, "payee": 2, "amount": 3}
+    out = read_csv(statements.BOFA_CHECKING_CSV, {**statements.BOFA_CHECKING_RULE, "columns": columns})
     assert {ln.balance for ln in lines(out)} == {None}
+    # without its Balance column the bank's dated beginning-balance row is listed (owner, 2026-12-10)
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(8, AMOUNT_MISSING.why)]
 
 
 def test_debit_and_credit_columns_and_the_footer_counted_as_v03_counted_it() -> None:
@@ -116,12 +128,10 @@ def test_debit_and_credit_columns_and_the_footer_counted_as_v03_counted_it() -> 
         (25, date(2026, 3, 6), Decimal("-25000.00")),
         (27, date(2026, 3, 7), Decimal("312.40")),
     ]
-    assert whys(out) == {**dict.fromkeys(range(1, 21), HEADER), **dict.fromkeys(range(28, 48), FOOTER)}
+    assert whys(out) == {**dict.fromkeys(range(1, 21), HEADER), 21: NO_AMOUNT, **dict.fromkeys(range(28, 48), FOOTER)}
     bad = rejected(out)
-    assert list(bad) == [21, 26]
+    assert list(bad) == [26]
     assert (bad[26].column, bad[26].why) == (1, DATE_NO_SUCH_DAY.why)
-    # the seed rule maps no Balance column, so the bank's dated opening row is listed (owner, 2026-12-10)
-    assert (bad[21].column, bad[21].why) == (4, AMOUNT_MISSING.why)
     assert tally(out).rows == 47
 
 
@@ -140,9 +150,8 @@ def test_a_dated_row_with_empty_amounts_and_a_balance_is_not_a_transaction_keepi
         "2026-03-02,n/a,SHOP,12.00",
         "2026-03-02,,SHOP,",
         "2026-03-02,PENDING,SHOP,12.00",
-        "2026-03-02,,SHOP",
-        "2026-03-02,-,SHOP",
-        "2026-03-02",
+        "2026-03-02,,SHOP,n/a",
+        "2026-03-02,-,SHOP,",
     ],
 )
 def test_a_dated_row_without_an_amount_is_listed_unless_only_its_balance_is_written(row: str) -> None:
@@ -151,6 +160,14 @@ def test_a_dated_row_without_an_amount_is_listed_unless_only_its_balance_is_writ
     (out,) = read_csv(row, {"name": "b", "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}})
     assert isinstance(out, Rejected)
     assert (out.column, out.why) == (2, AMOUNT_MISSING.why)
+
+
+def test_a_dash_placeholder_beside_a_balance_is_a_balance_only_row() -> None:
+    """S0282 F7 (a surviving mutant): `-` is a placeholder, so the row is the quiet balance-only kind."""
+    (out,) = read_csv(
+        "2026-03-02,-,SHOP,12.00", {"name": "b", "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}}
+    )
+    assert out == NotTransaction(1, NO_AMOUNT, Decimal("12.00"))
 
 
 def test_a_column_title_row_the_rule_does_not_skip_is_not_a_transaction() -> None:
@@ -313,13 +330,13 @@ def test_a_row_with_a_digit_where_the_money_goes_is_never_a_not_transaction(row:
     assert isinstance(outcome, Rejected)
 
 
-def test_a_short_row_reads_its_missing_cells_as_empty() -> None:
-    out = read_csv(
-        "2026-03-02,-5.00\n2026-03-03\n", {"name": "s", "columns": {"date": 1, "amount": 2, "payee": 5, "balance": 6}}
-    )
-    assert [(o.row, type(o).__name__) for o in out] == [(1, "Line"), (2, "Rejected"), (3, "NotTransaction")]
-    (line,) = lines(out)
-    assert (line.payee.text, line.balance) == ("", None)
+def test_a_row_of_the_usual_count_reads_a_column_beyond_it_as_empty() -> None:
+    """The rule may map a column some rows leave out; a row of the usual count reads it as an empty cell, and the
+    row that has it is listed for its other count."""
+    data = {"name": "s", "columns": {"date": 1, "amount": 2, "payee": 3, "memo": 4}}
+    out = read_csv("2026-03-02,-5.00,A\n2026-03-03,-6.00,B\n2026-03-04,-7.00,C,REF\n", data)
+    assert [(ln.row, ln.memo.text) for ln in lines(out)] == [(1, ""), (2, "")]
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, ROW_WIDTH_WHY)]
 
 
 def test_skip_counts_larger_than_the_file_bucket_every_row_once() -> None:
@@ -337,20 +354,22 @@ def test_the_header_count_wins_over_the_footer_count_for_a_row_in_both() -> None
     assert whys(out) == {1: HEADER, 2: HEADER, 3: FOOTER, 4: FOOTER}
 
 
-def test_the_reader_streams_holding_back_only_the_footer() -> None:
-    """A-import B.2 "What each step costs": the reader yields each row's outcome before reading far ahead; it holds
-    only the last `skip_lines_end` rows."""
-    taken: list[int] = []
+def test_the_reader_reads_the_file_twice_streaming_holding_back_only_the_footer() -> None:
+    """A-import B.2 "What each step costs": a first pass surveys the file (the usual cell count, the debits' signs),
+    then the second yields each row's outcome before reading far ahead; it holds only the last `skip_lines_end`
+    rows (S0282 fix round 2: two linear passes, never the file in memory)."""
+    taken: list[list[int]] = []
 
     def rows() -> Iterator[Sequence[str]]:
-        for n in range(1, 1_000_001):
-            taken.append(n)
+        taken.append([])
+        for n in range(1, 10_001):
+            taken[-1].append(n)
             yield ["2026-03-02", "1.00"]
 
-    stream = read_rows(rows(), rule({"name": "s", "skip_lines_end": 3, "columns": {"date": 1, "amount": 2}}))
+    stream = read_rows(rows, rule({"name": "s", "skip_lines_end": 3, "columns": {"date": 1, "amount": 2}}))
     first = next(stream)
     assert first.row == 1
-    assert len(taken) == 4  # row 1 and the three rows that might be its footer
+    assert [len(t) for t in taken] == [10_000, 4]  # the whole survey, then row 1 and the three that might be its footer
 
 
 ROW_CELLS = st.lists(
@@ -388,8 +407,8 @@ ROW_CELLS = st.lists(
 def test_property_every_row_lands_in_exactly_one_bucket(
     rows: list[list[str]], skip_start: int, skip_end: int, split: bool, balance: bool, flip: bool
 ) -> None:
-    """Property (INV-14): whatever the rows and the rule, one outcome per row, numbered 1 to n in order, and
-    `rows = lines + not transactions + rejected`."""
+    """Property (INV-14): whatever the rows and the rule, the file is refused as a whole, or there is one outcome per
+    row, numbered 1 to n in order, and `rows = lines + not transactions + rejected`."""
     columns: dict[str, int] = {"date": 1, "payee": 4}
     columns |= {"amount_debit": 2, "amount_credit": 3} if split else {"amount": 2}
     if balance:
@@ -401,7 +420,10 @@ def test_property_every_row_lands_in_exactly_one_bucket(
         "sign": "flip" if flip else "as_written",
         "columns": columns,
     }
-    out = list(read_rows(rows, rule(data)))
+    try:
+        out = list(read_rows(lambda: rows, rule(data)))
+    except UnreadableFile:
+        return
     assert [o.row for o in out] == list(range(1, len(rows) + 1))
     buckets = tally(out)
     assert buckets.rows == len(rows) == buckets.lines + len(buckets.not_transactions) + len(buckets.rejected)
@@ -424,45 +446,116 @@ def test_a_cell_that_holds_rows_is_listed_never_hiding_them() -> None:
     """S0282 RT-F1 repro 2: a quote closed late swallows the rows between into one cell; the row is listed with the
     cell's column, so the user sees the file needs fixing."""
     rule_data = {"name": "q", "date_format": "%d/%m/%Y", "columns": {"date": 1, "amount": 2, "narration": 3}}
-    text = '01/03/2026,-10.00,"ACME\n02/03/2026,-20.00,SHOP\n03/03/2026,-30.00,CAFE"\n04/03/2026,500.00,SALARY\n'
+    text = (
+        '01/03/2026,-10.00,"ACME\n02/03/2026,-20.00,SHOP\n03/03/2026,-30.00,CAFE"\n04/03/2026,500.00,SALARY\n'
+        "05/03/2026,-1.00,CAFE\n"
+    )
     out = read_csv(text, rule_data)
-    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 3, CELL_HOLDS_ROWS.why)]
-    assert [ln.amount for ln in lines(out)] == [Decimal("500.00")]
-
-
-def test_a_cell_with_a_line_break_and_no_date_after_it_still_reads() -> None:
-    out = read_csv('2026-03-02,-1.00,"two\nlines"\n', {"name": "q", "columns": {"date": 1, "amount": 2, "memo": 3}})
-    assert [ln.memo.text for ln in lines(out)] == ["two\nlines"]
+    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 3, CELL_HAS_LINE_BREAK.why)]
+    assert [ln.amount for ln in lines(out)] == [Decimal("500.00"), Decimal("-1.00")]
 
 
 @pytest.mark.parametrize(
-    ("data", "text", "column"),
+    "columns", [{"date": 1, "amount": 2, "narration": 3}, {"date": 2, "narration": 3, "amount": 4}]
+)
+def test_any_cell_with_a_line_break_is_listed_whatever_the_column_order(columns: dict[str, int]) -> None:
+    """Owner, 2026-12-10 ("B: Simplify by policy (Recommended)"): a late-closed quote swallows rows whether or not
+    the date is the first column (S0282 round 2, F2); a real multi-line narration is listed too (stated)."""
+    first = columns == {"date": 1, "amount": 2, "narration": 3}
+    text = (
+        '01/03/2026,-10.00,"ACME\n02/03/2026,-20.00,SHOP"\n04/03/2026,500.00,SALARY\n05/03/2026,-1.00,CAFE\n'
+        if first
+        else '1,01/03/2026,"ACME,-10.00\n2,02/03/2026,SHOP,-20.00\n3,03/03/2026,CAFE 12",-30.00\n'
+        "4,04/03/2026,SALARY,500.00\n5,05/03/2026,CAFE,-1.00\n"
+    )
+    out = read_csv(text, {"name": "q", "date_format": "%d/%m/%Y", "columns": columns})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(1, CELL_HAS_LINE_BREAK.why)]
+    assert [ln.amount for ln in lines(out)] == [Decimal("500.00"), Decimal("-1.00")]
+    assert (
+        read_csv(
+            '2026-03-02,-1.00,"two\nlines"\n2026-03-03,-1.00,one\n',
+            {"name": "q", "columns": {"date": 1, "amount": 2, "memo": 3}},
+        )[0].row
+        == 1
+    )
+
+
+@pytest.mark.parametrize(
+    ("data", "text"),
     [
-        (
-            {"name": "t", "columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4}},
+        (  # RT-F2
+            {"date": 1, "payee": 2, "amount": 3, "balance": 4},
             "Date,Payee,Amount,Balance\n2026-03-02,SHOP, INC,-42.50,3690.45\n2026-03-03,CAFE,-10.00,3680.45\n",
-            5,
         ),
-        (
-            {"name": "t", "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5}},
+        (  # RT-F2, debit read as a credit
+            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
             "Date,Payee,Dr,Cr,Bal\n2026-03-02,SHOP, INC,42.50,,3690.45\n2026-03-03,CAFE,10.00,,3680.45\n",
-            6,
+        ),
+        (  # round 2 F1: the last column empty on the shifted row
+            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+            "Date,Payee,Dr,Cr,Bal,Remarks\n2026-03-02,SHOP, INC,42.50,,3690.45,\n2026-03-03,CAFE,10.00,,3680.45,\n",
+        ),
+        (  # round 2 F1: every row padded with trailing separators
+            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+            "Date,Payee,Dr,Cr,Bal,,,\n2026-03-02,SHOP, INC,42.50,,3690.45,,,\n2026-03-03,CAFE,10.00,,3680.45,,,\n",
+        ),
+        (  # round 2 F1: the payee's tail is a number
+            {"date": 1, "payee": 2, "amount": 3},
+            "Date,Payee,Amount,Ref\n2026-03-02,MOBILE RECHARGE, 9876543210,-199.00,\n2026-03-03,CAFE,-10.00,\n",
+        ),
+        (  # RT2: a payee ending in a comma
+            {"date": 1, "payee": 2, "amount": 3, "balance": 4},
+            "Date,Payee,Amount,Balance\n2026-03-02,ACME,,-500.00,490.00\n2026-03-03,CAFE,-10.00,3680.45\n",
         ),
     ],
 )
-def test_a_row_shifted_by_an_unquoted_separator_is_listed(data: dict[str, Any], text: str, column: int) -> None:
-    """S0282 RT-F2: `SHOP, INC` unquoted pushes every cell one column right, so the amount column would read the
-    payee's tail or the balance; the row is wider than the header and is listed, never read with a wrong amount."""
-    out = read_csv(text, {**data, "skip_lines_start": 1})
-    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(2, column, ROW_WIDTH.why)]
-    assert [ln.amount for ln in lines(out)] == [Decimal("-10.00")]
+def test_a_row_shifted_by_an_unquoted_separator_is_listed(data: dict[str, int], text: str) -> None:
+    """S0282 RT-F2, round 2 F1 (owner, 2026-12-10: "B: Simplify by policy (Recommended)"): an unquoted separator
+    gives the row another cell count than the file's usual one, so it is listed, never read with a wrong amount;
+    two more normal rows make the usual count a majority."""
+    normal = text.splitlines()[-1]
+    out = read_csv(text + normal + "\n" + normal + "\n", {"name": "t", "skip_lines_start": 1, "columns": data})
+    bad = rejected(out)
+    assert [(r.row, r.why) for r in bad.values()] == [(2, ROW_WIDTH_WHY)]
+    assert "cells where the file's rows have" in bad[2].message
+    assert len(lines(out)) == 3
 
 
-def test_the_first_row_sets_the_width_when_nothing_is_skipped_and_trailing_empty_cells_do_not_count() -> None:
+def test_the_usual_count_is_the_one_most_rows_share_trailing_empty_cells_included() -> None:
+    """Round 2 (owner's policy): the usual count is the majority's raw count; a first row, a row with an extra
+    trailing separator and a short row are each listed when they differ, a blank row is exempt."""
     data = {"name": "t", "columns": {"date": 1, "payee": 2, "amount": 3}}
-    out = read_csv("2026-03-02,A,-1.00\n2026-03-03,B,-2.00,,\n2026-03-04,C, D,-3.00\n", data)
-    assert [ln.row for ln in lines(out)] == [1, 2]
-    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, ROW_WIDTH.why)]
+    text = "2026-03-01,A, B,-1.00\n\n2026-03-02,A,-1.00\n2026-03-03,B,-2.00,\n2026-03-04,C\n2026-03-05,D,-3.00\n"
+    out = read_csv(text + "2026-03-06,E,-4.00\n2026-03-07,F,-5.00\n", data)
+    assert [ln.row for ln in lines(out)] == [3, 6, 7, 8]
+    assert [(r.row, r.why) for r in rejected(out).values()] == [
+        (1, ROW_WIDTH_WHY),
+        (4, ROW_WIDTH_WHY),
+        (5, ROW_WIDTH_WHY),
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026-03-01,A,-1.00\n2026-03-02,B,-2.00,X\n",  # a tie: one row of 3, one of 4
+        "2026-03-01,A,-1.00\n2026-03-02,B,-2.00,X\n2026-03-03,C,-3.00,Y,Z\n",  # no count above half
+    ],
+)
+def test_a_file_whose_rows_share_no_usual_count_is_refused(text: str) -> None:
+    """Round 2 (owner's policy): when no cell count is held by more than half of the rows, a tie included, the reader
+    cannot tell which rows are shifted, so the file is refused with the reason."""
+    with pytest.raises(UnreadableFile, match="usual number of cells"):
+        read_csv(text, {"name": "t", "columns": {"date": 1, "payee": 2, "amount": 3}})
+
+
+def test_a_file_narrower_than_the_rules_columns_is_refused_naming_the_separator() -> None:
+    """S0282 RT2-F6: a semicolon file under a comma rule is one cell a row; the rule's separator is named."""
+    with pytest.raises(UnreadableFile, match="fewer cells than the rule's columns: check the rule's separator"):
+        read_csv(
+            "Date;Payee;Amount\n2026-03-01;CAFE;-10.00\n2026-03-02;SHOP;-5.00\n",
+            {"name": "t", "columns": {"date": 1, "payee": 2, "amount": 3}},
+        )
 
 
 @pytest.mark.parametrize(
@@ -509,7 +602,8 @@ def test_property_every_record_of_a_csv_file_lands_in_exactly_one_bucket(
     rows: list[list[str]], skip_start: int, skip_end: int
 ) -> None:
     """Property (INV-14), through the CSV reader (S0282 V-01): whatever the cells (quotes, separators and line breaks
-    inside them), every record the file holds is one outcome, numbered 1 to n, and the counts add up."""
+    inside them), the file is refused as a whole, or every record it holds is one outcome, numbered 1 to n, and the
+    counts add up."""
     out = io.StringIO()
     csv.writer(out, lineterminator="\n").writerows(rows)
     data = {
@@ -518,7 +612,10 @@ def test_property_every_record_of_a_csv_file_lands_in_exactly_one_bucket(
         "skip_lines_end": skip_end,
         "columns": {"date": 1, "amount": 2, "payee": 3},
     }
-    outcomes = read_csv(out.getvalue(), data)
+    try:
+        outcomes = read_csv(out.getvalue(), data)
+    except UnreadableFile:
+        return
     records = len(rows) + (1 if rows else 0)  # and the empty record after the last line break, as v0.3 counted it
     assert [o.row for o in outcomes] == list(range(1, records + 1))
     buckets = tally(outcomes)
@@ -530,4 +627,86 @@ def test_a_skipped_row_whose_cell_holds_rows_is_listed() -> None:
     text = 'Date,"Notes\n2026-03-02,-1.00"\n2026-03-03,-2.00\n'
     data = {"name": "s", "skip_lines_start": 1, "columns": {"date": 1, "amount": 2}}
     out = read_csv(text, data)
-    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 2, CELL_HOLDS_ROWS.why)]
+    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 2, CELL_HAS_LINE_BREAK.why)]
+
+
+DC_RULE = {"name": "dc", "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4}}
+
+
+@pytest.mark.parametrize(
+    ("debits", "listed"),
+    [
+        (["500.00", "20.00", "-42.50"], {3}),  # the minus is the fewer kind: a likely reversal
+        (["-500.00", "-20.00", "42.50"], {3}),  # the unsigned one is the fewer kind
+        (["500.00", "(42.50)", "30.00"], {2}),  # parentheses count as a minus
+        (["500.00", "-42.50"], {1, 2}),  # as many of each: both listed
+        (["-500.00", "-20.00", "-42.50"], set[int]()),  # every debit with a minus: read as money out
+        (["500.00 Dr", "20.00", "30.00"], set[int]()),  # Dr is no minus
+        (["-500.00", "-20.00", "30.00 Dr"], {3}),  # so a Dr among minus debits is the fewer, unsigned kind
+    ],
+)
+def test_debits_mixing_minus_and_unsigned_list_the_fewer_kind(debits: list[str], listed: set[int]) -> None:
+    """Owner, 2026-12-10 ("List it when signs are mixed (Recommended)"): a minus on a debit in a file whose debits are
+    otherwise unsigned is often a reversal (money back in), so the fewer kind is listed; a tie lists both kinds."""
+    text = "".join(f'2026-03-0{n},P{n},"{d}",\n' for n, d in enumerate(debits, 1))
+    out = read_csv(text, DC_RULE)
+    assert {r.row for r in rejected(out).values() if r.why == DEBIT_SIGN_MIXED.why} == listed
+    assert {ln.amount < 0 for ln in lines(out)} <= {True}
+
+
+def test_a_credit_of_minus_zero_beside_a_debit_reads_the_debit() -> None:
+    """S0282 F7 (a surviving mutant): a zero has no sign to contradict its column."""
+    (line,) = lines(read_csv("2026-03-02,P,500.00,-0.00\n", DC_RULE))
+    assert line.amount == Decimal("-500.00")
+
+
+@pytest.mark.parametrize(
+    ("text", "row", "why"),
+    [
+        ("2026-03-02,-1.00\n2026-02-30,-5.00\n", 2, "date_no_such_day"),  # round 2 F4
+        ("Title,x\n2026-03-02,-1.00\n", 3, None),  # the empty record after the break stays a footer
+    ],
+)
+def test_a_skipped_row_with_a_date_and_an_amount_is_listed_with_its_reason(
+    text: str, row: int, why: str | None
+) -> None:
+    """S0282 round 2 F4: a skipped row with a date in the rule's format (even one that does not exist) and a number
+    in an amount cell may move money, so it is listed with its reason; a title or a total without a date is not."""
+    out = {o.row: o for o in read_csv(text, {"name": "s", "skip_lines_end": 2, "columns": {"date": 1, "amount": 2}})}
+    if why is None:
+        assert isinstance(out[row], NotTransaction)
+    else:
+        assert isinstance(out[row], Rejected)
+        assert out[row].why == why  # type: ignore[union-attr]
+
+
+def test_a_skipped_title_row_with_an_amount_and_no_date_stays_a_header() -> None:
+    """BofA's summary rows ("Beginning balance as of 03/01/2026,,3,732.95") carry a number but no date in the date
+    column's format: they stay header rows."""
+    out = read_csv(statements.BOFA_CHECKING_CSV, BALANCE_RULE)
+    assert whys(out) | {} == {**dict.fromkeys(range(1, 8), HEADER), 8: NO_AMOUNT, 17: BLANK}
+
+
+@pytest.mark.parametrize(
+    ("text", "columns"),
+    [
+        (
+            "Date,Payee,Dr,Cr,Bal,Remarks\n2026-03-02,SHOP, INC,42.50,,3690.45,\n",
+            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+        ),
+        (
+            "Date,Payee,Dr,Cr,Bal,,,\n2026-03-02,SHOP, INC,42.50,,3690.45,,,\n",
+            {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4, "balance": 5},
+        ),
+        (
+            "Date,Payee,Amount,Ref\n2026-03-02,MOBILE RECHARGE, 9876543210,-199.00,\n",
+            {"date": 1, "payee": 2, "amount": 3},
+        ),
+    ],
+)
+def test_a_single_shifted_row_against_its_header_is_listed(text: str, columns: dict[str, int]) -> None:
+    """S0282 round 2 F1 (the verifier's proposed tests): one data row and its header split the count one to one; the
+    header's count wins the tie, so the shifted row is listed, never read as a credit or as the payee's tail."""
+    out = read_csv(text, {"name": "t", "skip_lines_start": 1, "columns": columns})
+    assert not lines(out)
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(2, ROW_WIDTH_WHY)]

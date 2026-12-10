@@ -77,3 +77,40 @@ Owner decision of 2026-12-10 (verbatim, through the orchestrator): asked: "Impor
 | Doc | Low | d | B.7's I1 row is marked built at landing. |
 
 Fix round 1 (tests first): on 4895d932, `test_parse.py` and `test_tabular.py` fail at collection (the new names `AMOUNT_CURRENCIES`, `parse_signed_amount` and the reader's new reasons), and of the other files 7 tests fail (the unclosed-quote refusals, the separator refusals, the listed EDGE rows); the verifier's five proposed tests fail there too and pass now; a 100,000-character hostile cell takes minutes on 4895d932's quadratic peel. Self-mutation on the fix's lines (20 loosening mutants, one per new check, IMP-0096): 19 killed; `skipped-swallow-set-aside` survived → `test_a_skipped_row_whose_cell_holds_rows_is_listed`, killed on re-run.
+
+- Round 2, head 8ed99ce5: **FAIL** (verifier F1-F9; finance red team RT2-F1..F7, two Highs: a stray unquoted comma could still turn a debit into a credit, a stray quote could still swallow rows when the date is not column 1). A second fix round on one mechanism (the CSV row checks), so the owner decided it by an options note.
+
+Owner decisions of 2026-12-10 (verbatim, through the orchestrator):
+- Asked: "Import I1, second fix round on the CSV row checks (two Highs remain: a stray unquoted comma can still flip a debit to a credit; a stray quote can still swallow rows when the date isn't column 1). Which way?", offered "B: Simplify by policy (Recommended): every row must have the file's usual cell count (the count most rows share), else listed; any cell with a line break makes its row unreadable. Loud, never silent; rare real multi-line narrations get listed. Removes the reference-row logic and its false refusals." and "A: Patch the checks". Answered: "B: Simplify by policy (Recommended)".
+- Asked: "Import I1: in a Debit/Credit CSV whose debits are normally unsigned, a debit written '−42.50' or '(42.50)' is often a reversal (money back in). Today it's read as money out. What should Import do?", offered "List it when signs are mixed (Recommended)" (if a file's Debit column mixes signed and unsigned amounts, the minority-signed rows are listed 'could not be read'; a file whose debits are all written with '−' reads normally), "Always list a signed debit" and "Read as money out". Answered: "List it when signs are mixed (Recommended)".
+
+Decisions in round 2 (agent, inside the owner's answers):
+- **The usual cell count counts the header** (the last skipped row, when it has more than one cell), and when exactly two counts are held by as many rows the header's wins; any other split refuses the file. Without the header in the count, a file with one data row could not show that row shifted (the verifier's three proposed tests); a one-cell preamble line is not a header. A tie between two data counts with no header refuses the file (it cannot tell which rows are shifted).
+- **The mixed-debit tie lists both kinds** (the orchestrator asked for the tie to be decided): neither kind is the usual one, so neither is read unasked. Only a minus or parentheses count as signed; `Dr` in a debit column is how such columns are written and counts as unsigned.
+- **A line break lists the row in skipped rows too**: the owner's words ("any cell with a line break makes its row unreadable") cover them, and a quote closed late in a header would otherwise swallow data rows unseen.
+- **F3: v0.4's seed rules map the Balance column wherever the bank's export has one** (BofA column 4, Axis column 6; the fixtures now carry it, I11 builds the seeds): the owner's answer keeps a dated balance-only row quiet only when the rule maps the Balance column, so a seed without it would list the bank's own opening row on every import.
+- **F4: a skipped row is listed** when it reads as a line, or when its date cell holds a date in the rule's format (even one that does not exist) and an amount cell a number; a title or total row without such a date stays a header or footer (BofA's summary rows carry numbers and stay quiet). The reader's headline claim now says exactly this.
+- **Separators**: a separator may not be a digit, `.`, the decimal mark, an apostrophe or a space (each is written inside numbers); a tab is allowed (F-V2-04).
+- **F9**: the two-codes refusal's message names codes only; a symbol beside a code still reads (stated limit, not compared).
+- **RT2-F7, F8**: the strict-CSV message names the file's line where the reader stopped and the three possible causes together; Python's `csv` does not say which (stated in `csv_rows`).
+- **Reading is two linear passes** over the file (`read_rows` takes a function that opens the rows again): the usual count and the debits' signs are known only after the last row; memory stays the last `skip_lines_end` rows and a count per cell width.
+
+| ID | Class | Disposition |
+|---|---|---|
+| F1, RT2-F1 (High) | b | Shifted rows that kept the header's width (an empty last column, padded rows, a numeric payee tail). Every row of another count than the usual one is listed (`row_width`, naming both counts); the verifier's three proposed tests pass (`test_a_single_shifted_row_against_its_header_is_listed`, `test_a_row_shifted_by_an_unquoted_separator_is_listed`). |
+| F2, RT2-F2 (High) | a | A late-closed quote swallowed rows when the date is not column 1. Any cell with a line break lists its row (`cell_has_line_break`), skipped rows included; `test_any_cell_with_a_line_break_is_listed_whatever_the_column_order`. |
+| F3 | a | The Axis seed's opening row listed on every import: the seeds map the Balance column (decision above). |
+| F4 | a | A skipped row with an impossible date and an amount was set aside: listed with its reason; `test_a_skipped_row_with_a_date_and_an_amount_is_listed_with_its_reason`. |
+| F5, RT2-F3 | e | The reference-row logic refused good files (a blank or one-cell first row, a key-value preamble): removed; the usual count replaces it. |
+| F6, IR12 | d | Stated limits restated for the new rules (A-import IR12 a-h). |
+| F7 | c | Two surviving mutants: `test_a_credit_of_minus_zero_beside_a_debit_reads_the_debit`, `test_a_dash_placeholder_beside_a_balance_is_a_balance_only_row`. |
+| F8, RT2-F7 | d | The strict-CSV message: it names the line and the three causes. |
+| F9 | d | The currencies message names codes only. |
+| RT2-F5 | b | `Rs` in any case is INR: `test_rs_is_the_rupee_in_any_case`. |
+| RT2-F6 | a | A file narrower than the rule's columns (the wrong separator) is refused naming the separator: `test_a_file_narrower_than_the_rules_columns_is_refused_naming_the_separator`. |
+| V2-04 | b | `.` as a separator under a `,` rule: refused (rule refusals). |
+| Owner 2 | b | Mixed debit signs: `test_debits_mixing_minus_and_unsigned_list_the_fewer_kind` (the tie lists both). |
+
+The red team's fuzz (`fuzz_rt2.py`, adapted to the two-pass call, 6,000 files with one unquoted comma or one stray quote): 0 silent errors; 2,976 files refused (a quote open to the end), 3,024 read with the corrupted row listed.
+
+Fix round 2 (tests first): on 8ed99ce5, `test_parse.py` and `test_tabular.py` fail at collection (the new `WrittenSign`, `DEBIT_SIGN_MIXED`, `CELL_HAS_LINE_BREAK`, `ROW_WIDTH_WHY`, `UnreadableFile` from the bucket module), `test_rule_model.py` fails 3 (the new separator refusals) and the characterisation 7 (the two-pass `read_rows`); the verifier's six proposed tests failed there and pass now (with the two-pass call). Self-mutation on the round's lines (19 loosening mutants, one or more per new rule): 16 killed; `narrow-file-read` survived (the test's file also split its counts, so the other refusal fired) → the test now has a one-cell file and matches the narrower message, killed; `dr-counted-as-minus` survived → a mixed-debit case with a Dr among minus debits, killed; `tie-any-count-wins` was equivalent (the header is always among the two tied counts when there is one) → the redundant condition is removed, and the tie's own mutant (`tie-without-header-picks-top`) is killed.

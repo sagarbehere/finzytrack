@@ -128,7 +128,8 @@ def rule_of(name: str) -> TabularRule:
 
 def read_v04(name: str) -> list[RowOutcome]:
     rule = rule_of(name)
-    return list(read_rows(csv_rows([FILES[name][0].encode(rule.encoding)], rule.encoding, rule.separator), rule))
+    data = FILES[name][0].encode(rule.encoding)
+    return list(read_rows(lambda: csv_rows([data], rule.encoding, rule.separator), rule))
 
 
 def payee_of(outcome: Line | Rejected, rule: TabularRule) -> str:

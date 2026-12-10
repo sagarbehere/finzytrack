@@ -29,6 +29,7 @@ from app.domain.parse import (
     DateFormat,
     DecimalMark,
     Unreadable,
+    WrittenSign,
     date_format,
     has_digit,
     parse_amount,
@@ -366,8 +367,8 @@ def test_an_amount_beyond_28_digits_is_exact_with_its_sign() -> None:
     digits = "12345678901234567890123456789.12"
     assert str(parse_amount("-" + digits, ".")) == "-" + digits
     assert str(parse_amount(digits + " Dr", ".")) == "-" + digits
-    assert parse_signed_amount(digits + " Cr", ".") == (Decimal(digits), 1)
-    assert parse_signed_amount(digits, ".") == (Decimal(digits), 0)
+    assert parse_signed_amount(digits + " Cr", ".") == (Decimal(digits), WrittenSign.CR)
+    assert parse_signed_amount(digits, ".") == (Decimal(digits), WrittenSign.NONE)
 
 
 def _seconds(text: str) -> float:
@@ -387,3 +388,35 @@ def test_reading_an_amount_is_linear_in_its_length(unit: str) -> None:
     linear ratio."""
     small, large = _seconds(unit * 25_000 + "5"), _seconds(unit * 100_000 + "5")
     assert large < 8 * small + 0.002, (small, large)
+
+
+@pytest.mark.parametrize(
+    ("text", "sign"),
+    [
+        ("12.00", WrittenSign.NONE),
+        ("-12.00", WrittenSign.MINUS),
+        ("(12.00)", WrittenSign.MINUS),
+        ("12.00-", WrittenSign.MINUS),
+        ("+12.00", WrittenSign.PLUS),
+        ("12.00 Dr", WrittenSign.DR),
+        ("Cr 12.00", WrittenSign.CR),
+    ],
+)
+def test_the_written_sign_is_told_apart(text: str, sign: WrittenSign) -> None:
+    """Round 2 (owner, 2026-12-10, mixed debit signs): a minus or parentheses is told apart from Dr, which a debit
+    column writes as a matter of course."""
+    read = parse_signed_amount(text, ".")
+    assert not isinstance(read, Unreadable)
+    assert read[1] is sign
+
+
+@pytest.mark.parametrize("text", ["Rs 500", "rs 500", "RS. 500", "500 Rs.", "INR 500 Rs", "Rs. 500 INR"])
+def test_rs_is_the_rupee_in_any_case(text: str) -> None:
+    """S0282 RT2-F5: `Rs`, in any case, is the same code as INR, so `INR 500 Rs` names one currency."""
+    assert parse_amount(text, ".") == Decimal("500")
+
+
+def test_a_symbol_beside_a_code_reads_and_the_reason_names_codes_only() -> None:
+    """S0282 F9: the refusal is for two different codes; a symbol and a code read (stated: not compared)."""
+    assert parse_amount("$500 INR", ".") == Decimal("500")
+    assert "codes" in AMOUNT_CURRENCIES.message

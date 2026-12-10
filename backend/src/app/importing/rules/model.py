@@ -5,7 +5,8 @@ files is the RuleStore's (slice I11).
 
 The keys, as v0.3 read them (defaults in brackets):
 - `name` (required, text);
-- `separator` [`,`], one character, not a quote, a line break, a digit or the decimal mark; `encoding` [`utf-8`], a
+- `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
+  space (each is written inside numbers; a tab is allowed); `encoding` [`utf-8`], a
   text encoding Python knows;
 - `skip_lines_start`, `skip_lines_end` [0]: rows of the file, counted as v0.3 counted them (`importing.core.csv_rows`);
 - `date_format` [`%Y-%m-%d`] (`app.domain.parse.date_format`); `decimal_separator` [`.`], `.` or `,`;
@@ -117,6 +118,7 @@ _KEYS: Final = frozenset(
         "balance_sign",
     }
 )
+_NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
 _COLUMN_KEYS: Final = ("date", "amount", "amount_debit", "amount_credit", "payee", "narration", "memo", "balance")
 _NUMBER_COLUMNS: Final = ("date", "amount", "amount_debit", "amount_credit", "balance")
 
@@ -158,8 +160,15 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     if mark not in (".", ","):
         raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
     decimal_mark: DecimalMark = "." if mark == "." else ","
-    if separator == decimal_mark:
-        raise _Invalid("separator", "The separator cannot be the decimal separator: amounts would split in two.")
+    if (
+        separator == decimal_mark
+        or separator == "."
+        or separator in _NUMBER_MARKS
+        or (separator.isspace() and separator != "\t")
+    ):
+        raise _Invalid(
+            "separator", "The separator cannot be a mark written inside numbers: amounts would split in two."
+        )
     sign = _sign(data)
     columns = _columns(data, warnings)
     balance_sign = Sign(_choice(data, "balance_sign"))

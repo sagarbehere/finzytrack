@@ -10,9 +10,12 @@ skips the same rows (A-import inventory V 3.10, 3.12; S0282's characterisation).
 
 A file that cannot be read raises `UnreadableFile`, with a reason that quotes nothing of the file: bytes that are
 not text in the encoding, or text the CSV reader refuses in strict mode: a quote still open at the end of the file
-(it would swallow every row after it into one cell, S0282 V-01), a stray quote inside a quoted cell, or one cell
-beyond `csv.field_size_limit()`, 128 KiB (A-import B.3: a hostile file never exhausts the sidecar). A quote closed
-later than it should be, so that one cell holds whole rows, is the reader's to refuse (`tabular`, `cell_holds_rows`).
+(it would swallow every row after it into one cell, S0282 V-01), text after a closing quote in the same cell
+(`"ACME" INC`), or one cell beyond `csv.field_size_limit()`, 128 KiB (A-import B.3: a hostile file never exhausts the
+sidecar). The message names the line of the file where the reader stopped (`csv.reader.line_num`, a physical line)
+and the three causes together, since the module does not say which one it met (stated limit; S0282 RT2-F7). A quote
+closed later than it should be, so that one cell holds whole rows, is the reader's to list (`tabular`,
+`cell_has_line_break`).
 """
 
 from __future__ import annotations
@@ -23,15 +26,9 @@ import io
 from collections.abc import Buffer, Iterable, Iterator
 from typing import override
 
+from app.importing.core.buckets import UnreadableFile
+
 __all__ = ["UnreadableFile", "csv_rows"]
-
-
-class UnreadableFile(Exception):
-    """The file cannot be read as the rule says; `message` says why, quoting nothing of the file."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(message)
-        self.message = message
 
 
 def csv_rows(chunks: Iterable[bytes], encoding: str, separator: str) -> Iterator[list[str]]:
@@ -40,13 +37,17 @@ def csv_rows(chunks: Iterable[bytes], encoding: str, separator: str) -> Iterator
         encoding = "utf-8-sig"
     text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
     ends = _LastLine(text)
+    reader = csv.reader(ends, delimiter=separator, strict=True)
     try:
-        yield from csv.reader(ends, delimiter=separator, strict=True)
+        yield from reader
     except UnicodeDecodeError:
         msg = "The file is not text in the rule's encoding."
         raise UnreadableFile(msg) from None
     except csv.Error:
-        msg = "The file is not a CSV file this rule can read (a quote is not closed, or a cell is far too long)."
+        msg = (
+            f"The file is not a CSV file this rule can read, at line {reader.line_num} of the file: a quote is not "
+            "closed, text follows a closing quote, or a cell is far too long."
+        )
         raise UnreadableFile(msg) from None
     if ends.last.endswith(("\r", "\n")):
         yield []

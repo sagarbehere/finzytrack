@@ -57,7 +57,7 @@ def test_a_v03_rule_reads_key_for_key() -> None:
     assert rule.date_format.text == "%d-%m-%Y"
     assert rule.decimal_mark == "."
     assert rule.columns == Columns(
-        date=1, amount=DebitCredit(debit=4, credit=5), payee=3, narration=None, memo=2, balance=None
+        date=1, amount=DebitCredit(debit=4, credit=5), payee=3, narration=None, memo=2, balance=6
     )
     assert (rule.default_account, rule.default_currency) == ("Assets:Liquid:Savings:AxisBank:NRE", "INR")
     assert (rule.sign, rule.balance_sign) == (Sign.AS_WRITTEN, Sign.AS_WRITTEN)
@@ -106,6 +106,9 @@ def test_the_balance_column_and_its_sign_are_read() -> None:
         ({"separator": "\n"}, "separator"),
         ({"separator": 1}, "separator"),
         ({"separator": "3"}, "separator"),
+        ({"separator": ".", "decimal_separator": ","}, "separator"),
+        ({"separator": "'"}, "separator"),
+        ({"separator": " "}, "separator"),
         ({"separator": ",", "decimal_separator": ","}, "separator"),
         ({"separator": ".", "decimal_separator": "."}, "separator"),
         ({"encoding": "no-such-encoding"}, "encoding"),
@@ -192,3 +195,8 @@ def test_a_known_key_raises_no_warning() -> None:
     result = read(full)
     assert result.warnings == ()
     assert result.rule.encoding == "iso8859-1"
+
+
+def test_a_tab_separator_reads() -> None:
+    """A tab is not written inside numbers, so it stays a separator (round 2, F-V2-04's rule)."""
+    assert read(with_(MINIMAL, separator="\t")).rule.separator == "\t"

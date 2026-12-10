@@ -26,7 +26,16 @@ from enum import StrEnum
 from app.domain.parse import Unreadable
 from app.domain.text import UntrustedText
 
-__all__ = ["Buckets", "Line", "NotTransaction", "NotTransactionWhy", "Rejected", "RowOutcome", "tally"]
+__all__ = [
+    "Buckets",
+    "Line",
+    "NotTransaction",
+    "NotTransactionWhy",
+    "Rejected",
+    "RowOutcome",
+    "UnreadableFile",
+    "tally",
+]
 
 
 class NotTransactionWhy(StrEnum):
@@ -104,3 +113,11 @@ def tally(outcomes: Iterable[RowOutcome]) -> Buckets:
             case Rejected():
                 rejected.append(outcome)
     return Buckets(rows, lines, tuple(not_transactions), tuple(rejected))
+
+
+class UnreadableFile(Exception):
+    """The file cannot be read as the rule says; `message` says why, quoting nothing of the file."""
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
