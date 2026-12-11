@@ -100,3 +100,6 @@ Written at base 6bd519a1 before any edit (PROCESS.md §3 step 2), after `orient`
 ## Fix round 3 (tests only)
 - Range 60d7e561..(this commit): `test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call` reads the keep-alive with a bound probe socket (F2); `test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_connections_wait` bounds its tolerance (F1; mutant C1, the verifier's m5 that cuts a client whose first bytes are not a whole head).
 - Mutants (`s0299/plan7.toml`; load 11.4): C1 killed by the 300-connection test alone. The four real-sidecar BL-0449 tests: 5 of 5 runs passed.
+
+## Retro
+- Build ~40 min, fix ~65 min over 3 rounds (round 1 product: RT-1's admitted-caller exemption; round 2 product: the listen queue restored, found by the round's own suite; round 3 tests only: Windows' unbound-socket refusal). Findings H0/M5/L9 (verifier rounds 1-3 and the security red team). Cheaper gate: the red team's bridge-phase repro (hello, flood, call) found what the slice's own tests could not see; real-sidecar tests need CI on all three OSes before a verifier round, not after. CI on ead6d877 green on every job, Windows included. verifier 7 catch / 0 false positive; red team 3 catch (1 Medium, 2 pre-existing Lows; BL-0514); privacy scan 0.
