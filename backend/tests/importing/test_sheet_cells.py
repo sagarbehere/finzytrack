@@ -1,31 +1,43 @@
 """A sheet's cells as the text the tabular reader reads, and the sheet's table (`app.importing.core.sheet_rows`;
-A-import slice I2, IR9; S0296).
+A-import slice I2, IR9, IR13; S0296).
 
 A typed cell is a fact the file states, so it is read as what it is, never as the sheet happens to show it: a number
-from its digits at Excel's 15 significant digits (INV-06: never a float), at the scale its number format shows, in
-the rule's decimal mark; a date cell as its day, written in the rule's own `date_format` so the reader reads it back
-to that day. v0.3 read every cell as the sheet showed it (SheetJS `raw: false`), the characterisation in the journal.
+from its own digits (the cell's text, never a float) at Excel's 15 significant digits, at the scale its number format
+shows, in the rule's decimal mark; a date cell as its day, written in the rule's own `date_format` so the reader reads
+it back to that day. v0.3 read every cell as the sheet showed it (SheetJS `raw: false`), the characterisation in the
+journal. The table is counted from the sheet's stated range, as v0.3 counted it (fix round 1, V2).
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from app.domain.parse import DateFormat, date_format, parse_amount, parse_date, write_date
+from app.domain.parse import DateFormat, Unreadable, date_format, parse_amount, parse_date, write_date
 from app.importing.core.buckets import UnreadableFile
+from app.importing.core.rows import GridRow
 from app.importing.core.sheet_rows import (
+    FORMULA_NOT_SAVED,
     MAX_CELL,
     MAX_COLUMNS,
+    MAX_ROW_TEXT,
     MAX_ROWS,
-    Extent,
+    SIGN_SHOWN_DIFFERS,
+    Range,
+    SheetCell,
+    SheetRow,
     cell_text,
     decimals_shown,
     extent,
+    is_date_format,
+    number_value,
+    parse_range,
+    serial_datetime,
+    shown_sign,
     table,
 )
 from app.importing.rules.model import RuleRead, TabularRule, read_rule
@@ -40,69 +52,90 @@ def rule(**keys: object) -> TabularRule:
 
 
 DOT = rule(date_format="%d-%m-%Y")
-COMMA = rule(date_format="%d-%m-%Y", decimal_separator=",")
+COMMA = rule(date_format="%d-%m-%Y", decimal_separator=",", separator=";")
+
+
+def num(text: str) -> Decimal:
+    value = number_value(text)
+    assert value is not None, text
+    return value
 
 
 # --- numbers --------------------------------------------------------------------------------------------------------
 
 NUMBERS = [
-    # (value, number format, text under a "." rule, text under a "," rule)
-    (1234.5, "General", "1234.5", "1234,5"),
-    (1234.5, "#,##0.00", "1234.50", "1234,50"),
-    (-1234.5, "#,##0.00;(#,##0.00)", "-1234.50", "-1234,50"),
-    (-5, "#,##0.00;[Red]-#,##0.00", "-5.00", "-5,00"),
-    (0.1 + 0.2, "0.00", "0.30", "0,30"),  # float noise past the 15th digit is not the bank's
-    (2.9999999999999996, "0.00", "3.00", "3,00"),
-    (1234.567, "0.00", "1234.567", "1234,567"),  # more decimals than shown: the cell's value, never rounded
-    (7, "0.00", "7.00", "7,00"),
-    (1000, "General", "1000", "1000"),
-    (12345678.9, "#,##0.00", "12345678.90", "12345678,90"),
-    (1234567890123456789, "General", "1234567890123456789", "1234567890123456789"),  # a whole number stays exact
-    (1e-07, "General", "0.0000001", "0,0000001"),
-    (1.2345678901234567e20, "General", "123456789012346000000", "123456789012346000000"),
-    (0.05, "0%", "0.05", "0,05"),  # a percent shows 5%; the cell holds 0.05
-    (123456.0, "0.00E+00", "123456", "123456"),  # scientific shows 1.23E+05; the cell holds every digit
-    (99.5, '"Rs" #,##0.00', "99.50", "99,50"),
-    (99.5, "[$\N{INDIAN RUPEE SIGN}-4009] #,##0.00", "99.50", "99,50"),
-    (-0.0, "0.00", "0.00", "0,00"),  # a zero is never negative
-    (0, "General", "0", "0"),
-    (125000, "##,##,##0.00", "125000.00", "125000,00"),
-    (101, "000000", "000101", "000101"),  # a zero-padded whole number (a cheque number)
-    (101.5, "000000", "101.5", "101,5"),  # not whole: not padded
-    (1234567, "000000", "1234567", "1234567"),
-    (-42, "000000", "-000042", "-000042"),
+    # (the cell's text as the file writes it, number format, text under a "." rule, text under a "," rule)
+    ("1234.5", "General", "1234.5", "1234,5"),
+    ("1234.5", "#,##0.00", "1234.50", "1234,50"),
+    ("-1234.5", "#,##0.00;(#,##0.00)", "-1234.50", "-1234,50"),
+    ("-5", "#,##0.00;[Red]-#,##0.00", "-5.00", "-5,00"),
+    ("0.30000000000000004", "0.00", "0.30", "0,30"),  # Excel writes 17 digits; the 16th and 17th are not the bank's
+    ("2.9999999999999996", "0.00", "3.00", "3,00"),
+    ("1234.567", "0.00", "1234.567", "1234,567"),  # more decimals than shown: unrounded, pending the owner (V3)
+    ("7", "0.00", "7.00", "7,00"),
+    ("1000", "General", "1000", "1000"),
+    ("12345678.9", "#,##0.00", "12345678.90", "12345678,90"),
+    ("1234567890123456789", "General", "1234567890123456789", "1234567890123456789"),  # a whole number stays exact
+    ("1E-7", "General", "0.0000001", "0,0000001"),
+    ("1.2345678901234567E+20", "General", "123456789012346000000", "123456789012346000000"),
+    ("0.05", "0%", "0.05", "0,05"),  # a percent shows 5%; the cell holds 0.05
+    ("123456", "0.00E+00", "123456", "123456"),  # scientific shows 1.23E+05; the cell holds every digit
+    ("99.5", '"Rs" #,##0.00', "99.50", "99,50"),
+    ("99.5", "[$\N{INDIAN RUPEE SIGN}-4009] #,##0.00", "99.50", "99,50"),
+    ("-0.0", "0.00", "0.00", "0,00"),  # a zero is never negative
+    ("0", "General", "0", "0"),
+    ("125000", "##,##,##0.00", "125000.00", "125000,00"),
+    ("101", "000000", "000101", "000101"),  # a zero-padded whole number (a cheque number)
+    ("101.5", "000000", "101.5", "101,5"),  # not whole: not padded
+    ("1234567", "000000", "1234567", "1234567"),
+    ("-42", "000000", "-000042", "-000042"),
 ]
 
 
 @pytest.mark.parametrize(("value", "fmt", "dot", "comma"), NUMBERS)
-def test_a_number_cell_is_its_digits_at_the_scale_its_format_shows(
-    value: float, fmt: str, dot: str, comma: str
-) -> None:
-    assert cell_text(value, fmt, DOT) == dot
-    assert cell_text(value, fmt, COMMA) == comma
+def test_a_number_cell_is_its_digits_at_the_scale_its_format_shows(value: str, fmt: str, dot: str, comma: str) -> None:
+    assert cell_text(num(value), fmt, DOT) == dot
+    assert cell_text(num(value), fmt, COMMA) == comma
 
 
 @pytest.mark.parametrize(("value", "fmt", "dot", "comma"), NUMBERS)
-def test_a_number_cell_reads_back_exactly_under_the_rules_mark(value: float, fmt: str, dot: str, comma: str) -> None:
+def test_a_number_cell_reads_back_exactly_under_the_rules_mark(value: str, fmt: str, dot: str, comma: str) -> None:
     del comma
     expected = Decimal(dot)
     for r in (DOT, COMMA):
-        read = parse_amount(cell_text(value, fmt, r), r.decimal_mark)
+        read = parse_amount(cell_text(num(value), fmt, r), r.decimal_mark)
         assert read == expected
         assert isinstance(read, Decimal)
         assert read.as_tuple().exponent == expected.as_tuple().exponent  # the written scale (INV-06)
 
 
-@pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan")])
-def test_infinity_and_nan_are_not_numbers(value: float) -> None:
-    text = cell_text(value, "0.00", DOT)
-    assert not isinstance(parse_amount(text, "."), Decimal)
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1_000",
+        "\N{ARABIC-INDIC DIGIT FIVE}\N{ARABIC-INDIC DIGIT ZERO}\N{ARABIC-INDIC DIGIT ZERO}",
+        " 5",
+        "5 ",
+        "+5",
+        "1,000",
+        "1.2.3",
+        "",
+        "NaN",
+        "inf",
+        "0x10",
+        "1e",
+        "-",
+    ],
+)
+def test_a_numeric_cells_text_that_excel_would_not_write_is_no_number(text: str) -> None:
+    """RT-9: Python's `int` and `float` take `1_000` and other scripts' digits; a cell's number is ASCII digits only."""
+    assert number_value(text) is None
 
 
 @given(st.decimals(min_value=-(10**12), max_value=10**12, places=2, allow_nan=False, allow_infinity=False))
-def test_any_two_decimal_amount_a_sheet_stores_as_a_float_reads_back_exactly(amount: Decimal) -> None:
-    stored = float(str(amount))  # how XLSX and XLS store a number cell
-    read = parse_amount(cell_text(stored, "#,##0.00", DOT), ".")
+def test_any_two_decimal_amount_excel_writes_reads_back_exactly(amount: Decimal) -> None:
+    written = repr(float(str(amount)))  # Excel writes the float it stores, at up to 17 digits
+    read = parse_amount(cell_text(num(written), "#,##0.00", DOT), ".")
     assert read == amount
     assert isinstance(read, Decimal)
     assert read.as_tuple().exponent == -2
@@ -133,6 +166,34 @@ DECIMALS = [
 @pytest.mark.parametrize(("fmt", "shown"), DECIMALS)
 def test_the_decimals_a_number_format_shows(fmt: str, shown: int | None) -> None:
     assert decimals_shown(fmt) == shown
+
+
+SIGNS = [
+    # (format, value, the sign the format shows, or None)
+    ("(#,##0.00);#,##0.00", "500", -1),  # RT-5: a positive value in parentheses
+    ('#,##0.00" Dr";#,##0.00" Cr"', "500", -1),
+    ('#,##0.00" Dr";#,##0.00" Cr"', "-500", 1),
+    ("-#,##0.00;#,##0.00", "500", -1),
+    ("#,##0.00\\ \\D\\r", "500", -1),  # an escaped Dr
+    ("+#,##0.00;-#,##0.00", "-500", -1),
+    ("#,##0.00;#,##0.00", "-500", None),  # the format hides the sign: none shown (IR13 c)
+    ("#,##0.00", "-500", -1),  # one section: Excel writes the minus itself
+    ("#,##0.00", "500", None),
+    ('#,##0.00" Cr";#,##0.00" Dr"', "500", 1),
+    ("#,##0.00;(#,##0.00)", "-500", -1),
+    ('_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', "500", None),  # accounting: spacing pairs, no sign
+    ('_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)', "-500", -1),
+    ("[>=100000]##\\,##\\,##0.00;##,##0.00", "500", None),  # conditions: not judged
+    ("[<0](#,##0.00);#,##0.00", "500", None),  # a positive value takes the second section here: not judged
+    ("0.00", "0", None),
+    ('#,##0.00" Dr Cr"', "500", None),  # both: cannot be judged
+    ('"Credit card" #,##0.00', "500", None),  # a word holding "cr" is no Cr
+]
+
+
+@pytest.mark.parametrize(("fmt", "value", "sign"), SIGNS)
+def test_the_sign_a_format_shows(fmt: str, value: str, sign: int | None) -> None:
+    assert shown_sign(fmt, num(value)) == sign
 
 
 # --- dates ------------------------------------------------------------------------------------------------------------
@@ -183,6 +244,55 @@ def test_write_date_round_trips_or_says_it_cannot(day: date, fmt: str) -> None:
         assert parse_date(text, f) == day
 
 
+SERIALS = [
+    # (serial, 1904 epoch, the wall date and time)
+    ("46083", False, datetime(2026, 3, 2)),  # noqa: DTZ001
+    ("46083.5", False, datetime(2026, 3, 2, 12)),  # noqa: DTZ001
+    ("46082.9999999954", False, datetime(2026, 3, 1, 23, 59, 59)),  # noqa: DTZ001 (RT-11: stays on its own day)
+    ("1", False, datetime(1900, 1, 1)),  # noqa: DTZ001
+    ("59", False, datetime(1900, 2, 28)),  # noqa: DTZ001
+    ("61", False, datetime(1900, 3, 1)),  # noqa: DTZ001
+    ("44621", True, datetime(2026, 3, 2)),  # noqa: DTZ001 (V5: the 1904 epoch)
+    ("0", True, datetime(1904, 1, 1)),  # noqa: DTZ001
+    ("2958465", False, datetime(9999, 12, 31)),  # noqa: DTZ001
+]
+
+
+@pytest.mark.parametrize(("serial", "epoch1904", "expected"), SERIALS)
+def test_a_serial_is_read_on_the_workbooks_epoch(serial: str, epoch1904: bool, expected: datetime) -> None:
+    assert serial_datetime(num(serial), epoch1904) == expected
+
+
+@pytest.mark.parametrize(
+    ("serial", "epoch1904"),
+    [("0", False), ("0.5", False), ("60", False), ("60.5", False), ("-1", True), ("2958466", False)],
+)
+def test_a_serial_that_names_no_day_is_none(serial: str, epoch1904: bool) -> None:
+    assert serial_datetime(num(serial), epoch1904) is None
+
+
+@pytest.mark.parametrize(
+    ("fmt", "is_date"),
+    [
+        ("dd-mm-yyyy", True),
+        ("m/d/yy", True),
+        ("h:mm", True),
+        ("[h]:mm:ss", True),
+        ("[h]", True),  # an elapsed time alone
+        ('yyyy"年"m"月"', True),
+        ("General", False),
+        ("0.00", False),
+        ('#,##0.00" Dr"', False),  # quoted letters are text
+        ("#,##0.00\\ \\D\\r", False),  # escaped letters are text
+        ("[$-409]#,##0.00", False),
+        ("[Red]0.00", False),
+        ("0.00E+00", False),
+    ],
+)
+def test_a_date_format_is_told_by_its_letters_outside_text(fmt: str, is_date: bool) -> None:
+    assert is_date_format(fmt) is is_date
+
+
 # --- the other kinds -------------------------------------------------------------------------------------------------
 
 
@@ -193,12 +303,10 @@ def test_other_cells_are_text() -> None:
     assert cell_text(None, "General", DOT) == ""
     assert cell_text("  UPI/123 SHOP  ", "General", DOT) == "  UPI/123 SHOP  "  # text as written
     assert cell_text("1,25,000.00", "@", DOT) == "1,25,000.00"
-    assert cell_text(time(10, 22), "hh:mm", DOT) == "10:22:00"
-    assert cell_text(timedelta(hours=1, minutes=5), "[h]:mm", DOT) == "1:05:00"
 
 
 def test_a_number_in_the_date_column_is_not_a_date() -> None:
-    assert not isinstance(parse_date(cell_text(46090, "General", DOT), DOT.date_format), date)
+    assert not isinstance(parse_date(cell_text(num("46090"), "General", DOT), DOT.date_format), date)
 
 
 def test_a_date_in_an_amount_column_is_not_an_amount() -> None:
@@ -208,63 +316,159 @@ def test_a_date_in_an_amount_column_is_not_an_amount() -> None:
 # --- the table --------------------------------------------------------------------------------------------------------
 
 
-def test_the_table_starts_at_its_first_row_and_column_holding_a_value_and_ends_at_its_last_row() -> None:
-    sheet = [
-        (),
-        ("", ""),
-        ("", "Date", "Amount"),
-        ("", "02-03-2026", "-1.00", "", " "),
-        (),
-        ("", "", "note"),
-        ("", "", ""),
-        (),
+def c(column: int, text: str, fault: Unreadable | None = None) -> SheetCell:
+    return SheetCell(column, text, fault)
+
+
+def test_parse_range() -> None:
+    assert parse_range("A1:G49") == Range(1, 1, 49, 7)
+    assert parse_range("$B$3:$E$6") == Range(3, 2, 6, 5)
+    assert parse_range("b3:e6") == Range(3, 2, 6, 5)
+    for unread in ("A1", "C3:A1", "junk", "", "A0:B2", "A1:B"):
+        assert parse_range(unread) is None, unread  # one cell, backwards, unreadable: counted from the values
+    with pytest.raises(UnreadableFile):
+        parse_range("A1:XFE2")
+
+
+def test_the_table_is_the_stated_range_as_v03_counted_it() -> None:
+    """V2: a stated range from column A (formatted empty cells, as Excel keeps them), values from B: column 1 is A."""
+    rows: list[SheetRow] = [(1, [c(2, "Date"), c(3, "Amount")]), (2, [c(2, "02-03-2026"), c(3, "-1.00")])]
+    stated = Range(1, 1, 4, 3)
+    assert extent(rows, stated) == stated
+    assert list(table(rows, stated, rule(column_count=3))) == [
+        GridRow(("", "Date", "Amount")),
+        GridRow(("", "02-03-2026", "-1.00")),
+        GridRow(("", "", "")),  # the stated range's blank last rows, as v0.3 counted them
+        GridRow(("", "", "")),
     ]
-    ext = extent(sheet)
-    assert ext == Extent(first_row=3, last_row=6, first_column=2)
-    assert list(table(sheet, ext, None)) == [("Date", "Amount"), ("02-03-2026", "-1.00"), (), ("", "note")]
+
+
+@pytest.mark.parametrize(
+    "outside",
+    [(5, [c(2, "late")]), (2, [c(2, "a"), c(5, "right")]), (2, [c(1, "left"), c(2, "a")]), (1, [c(2, "above")])],
+    ids=["below", "right", "left", "above"],
+)
+def test_a_value_outside_the_stated_range_makes_the_file_unreadable(outside: SheetRow) -> None:
+    """SheetJS dropped such a value silently, and reading it would move what the rule counts (V2)."""
+    stated = Range(2, 2, 3, 3)
+    rows = sorted({2: (2, [c(2, "a")]), outside[0]: outside}.values(), key=lambda row: row[0])
+    with pytest.raises(UnreadableFile, match="outside the range it states"):
+        extent(rows, stated)
+
+
+def test_without_a_stated_range_the_table_runs_from_its_first_value_to_its_last_row() -> None:
+    rows: list[SheetRow] = [
+        (2, [c(1, "")]),
+        (3, [c(2, "Date"), c(3, "Amount")]),
+        (4, [c(2, "02-03-2026"), c(3, "-1.00"), c(5, " ")]),
+        (6, [c(3, "note")]),
+        (8, [c(1, "  ")]),
+    ]
+    where = extent(rows, None)
+    assert where == Range(3, 2, 6, 3)
+    assert list(table(rows, where, rule())) == [
+        GridRow(("Date", "Amount")),
+        GridRow(("02-03-2026", "-1.00")),
+        GridRow(()),
+        GridRow(("", "note")),
+    ]
 
 
 def test_rows_are_padded_to_the_rules_column_count_and_a_wider_row_is_kept_whole() -> None:
-    sheet = [("Date", "Amount", "Memo"), ("02-03-2026", "-1.00"), ("03-03-2026", "-2.00", "", "", "stray")]
-    ext = extent(sheet)
-    assert list(table(sheet, ext, 3)) == [
+    rows: list[SheetRow] = [
+        (1, [c(1, "Date"), c(2, "Amount"), c(3, "Memo")]),
+        (2, [c(1, "02-03-2026"), c(2, "-1.00")]),
+        (3, [c(1, "03-03-2026"), c(2, "-2.00"), c(5, "stray")]),
+    ]
+    where = extent(rows, None)
+    assert [row.cells for row in table(rows, where, rule(column_count=3))] == [
         ("Date", "Amount", "Memo"),
         ("02-03-2026", "-1.00", ""),
         ("03-03-2026", "-2.00", "", "", "stray"),  # listed by the reader for its width
     ]
 
 
+def test_an_empty_cell_far_right_is_no_cell() -> None:
+    """RT-3: an empty `<c>` at XFD is not a value, so no row is padded up to it."""
+    rows: list[SheetRow] = [(1, [c(1, "02-03-2026"), c(2, "-1.00"), c(MAX_COLUMNS, "")])]
+    where = extent(rows, None)
+    assert where == Range(1, 1, 1, 2)
+    assert [row.cells for row in table(rows, where, rule())] == [("02-03-2026", "-1.00")]
+
+
+def test_faults_reach_the_reader_only_in_the_columns_it_reads_as_a_date_or_money() -> None:
+    r = rule(columns={"date": 1, "amount": 2, "payee": 3, "balance": 4}, column_count=5)
+    rows: list[SheetRow] = [
+        (
+            1,
+            [c(1, "02-03-2026"), c(2, "", FORMULA_NOT_SAVED), c(3, "", FORMULA_NOT_SAVED), c(5, "", FORMULA_NOT_SAVED)],
+        ),
+        (2, [c(1, "03-03-2026"), c(2, "-1.00"), c(4, "99.00", SIGN_SHOWN_DIFFERS)]),
+    ]
+    out = list(table(rows, extent(rows, None), r))
+    assert out[0].faults == ((2, FORMULA_NOT_SAVED),)  # the payee's and an unread column's are not the reader's
+    assert out[1].faults == ((4, SIGN_SHOWN_DIFFERS),)
+
+
 def test_a_sheet_holding_no_value_has_no_table() -> None:
-    sheet: list[tuple[str, ...]] = [(), ("", " "), ()]
-    assert extent(sheet) is None
-    assert list(table(sheet, None, 4)) == []
+    rows: list[SheetRow] = [(1, []), (2, [c(1, " ")])]
+    assert extent(rows, None) is None
+    assert list(table(rows, None, rule(column_count=4))) == []
 
 
 def test_a_row_or_column_or_cell_beyond_what_a_spreadsheet_allows_makes_the_file_unreadable() -> None:
     with pytest.raises(UnreadableFile):
-        extent(() for _ in range(MAX_ROWS + 1))
-    assert extent(() for _ in range(MAX_ROWS)) is None  # the last row a spreadsheet has is fine
+        extent([(MAX_ROWS + 1, [c(1, "x")])], None)
+    assert extent([(MAX_ROWS, [c(1, "x")])], None) == Range(MAX_ROWS, 1, MAX_ROWS, 1)
     with pytest.raises(UnreadableFile):
-        extent([("",) * MAX_COLUMNS + ("x",)])
-    assert extent([("",) * (MAX_COLUMNS - 1) + ("x",)]) == Extent(1, 1, MAX_COLUMNS)
+        extent([(1, [c(MAX_COLUMNS + 1, "x")])], None)
+    assert extent([(1, [c(MAX_COLUMNS, "x")])], None) == Range(1, MAX_COLUMNS, 1, MAX_COLUMNS)
     with pytest.raises(UnreadableFile):
-        extent([("x" * (MAX_CELL + 1),)])
-    assert extent([("x" * MAX_CELL,)]) == Extent(1, 1, 1)
+        extent([(1, [c(1, "x" * (MAX_CELL + 1))])], None)
+    assert extent([(1, [c(1, "x" * MAX_CELL)])], None) == Range(1, 1, 1, 1)
     with pytest.raises(UnreadableFile) as refused:
-        list(table([("x" * (MAX_CELL + 1),)], Extent(1, 1, 1), None))
+        list(table([(1, [c(1, "x" * (MAX_CELL + 1))])], Range(1, 1, 1, 1), rule()))
     assert "x" not in refused.value.message  # a refusal quotes nothing of the file
+
+
+def test_a_row_holding_more_text_than_any_statement_row_makes_the_file_unreadable() -> None:
+    """RT-1: 16,384 references to one long shared string would cost each pass 537 million characters."""
+    long = "y" * MAX_CELL
+    cells = [c(n, long) for n in range(1, MAX_ROW_TEXT // MAX_CELL + 2)]
+    with pytest.raises(UnreadableFile, match="131,072"):
+        extent([(1, cells)], None)
+    fits = [c(n, long) for n in range(1, MAX_ROW_TEXT // MAX_CELL + 1)]
+    assert extent([(1, fits)], None) is not None
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [(2, [c(1, "a")]), (1, [c(1, "b")])],
+        [(1, [c(1, "a")]), (1, [c(2, "b")])],
+        [(1, [c(2, "a"), c(1, "b")])],
+        [(1, [c(1, "a"), c(1, "b")])],
+    ],
+    ids=["rows-out-of-order", "row-repeated", "cells-out-of-order", "cell-repeated"],
+)
+def test_rows_or_cells_out_of_order_or_repeated_make_the_file_unreadable(rows: list[SheetRow]) -> None:
+    with pytest.raises(UnreadableFile, match="out of order"):
+        extent(rows, None)
 
 
 def test_a_value_outside_the_table_in_a_later_pass_makes_the_file_unreadable_never_a_dropped_row() -> None:
     """The file changed between passes: every pass re-checks the table's extent, so no row is dropped silently."""
-    where = Extent(first_row=2, last_row=3, first_column=2)
+    where = Range(2, 2, 3, 2)
     for rows in (
-        [("x",), ("", "a"), ("", "b")],  # a value above the table
-        [(), ("", "a"), ("", "b"), ("", "c")],  # below it
-        [(), ("", "a"), ("b", "c")],  # left of it
+        [(1, [c(1, "x")]), (2, [c(2, "a")]), (3, [c(2, "b")])],  # above the table
+        [(2, [c(2, "a")]), (3, [c(2, "b")]), (4, [c(2, "c")])],  # below it
+        [(2, [c(2, "a")]), (3, [c(1, "b"), c(2, "c")])],  # left of it
     ):
         with pytest.raises(UnreadableFile, match="changed while it was read"):
-            list(table(rows, where, None))
-    assert list(table([(), ("", "a"), ("", "b"), ("", " ")], where, None)) == [("a",), ("b",)]
+            list(table(rows, where, rule()))
+    assert [row.cells for row in table([(2, [c(2, "a")]), (3, [c(2, "b")]), (4, [c(2, " ")])], where, rule())] == [
+        ("a",),
+        ("b",),
+    ]
     with pytest.raises(UnreadableFile, match="changed while it was read"):
-        list(table([("x",)], None, None))
+        list(table([(1, [c(1, "x")])], None, rule()))

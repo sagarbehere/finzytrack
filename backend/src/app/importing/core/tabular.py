@@ -133,7 +133,7 @@ from app.domain.parse import (
 )
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
-from app.importing.core.rows import OpenRows, Part, SourceRow
+from app.importing.core.rows import Faults, OpenRows, Part, SourceRow
 from app.importing.rules.model import DebitCredit, Sign, TabularRule
 
 __all__ = [
@@ -181,6 +181,8 @@ HEADER_ENDS_IN_QUOTE: Final = Unreadable(
     "The rule's header lines end inside a quote, so this row may be the rest of a row the header cut off.",
 )
 _DASHES: Final = frozenset("-\N{EN DASH}\N{EM DASH}")
+_RAW_LIMIT: Final = 128 * 1024  # characters of a row's text kept for the window (`csv_rows` keeps as many)
+_CUT_SHORT: Final = " [cut short]"
 _PLACEHOLDER_WORDS: Final = frozenset({"NIL", "N.A.", "N/A"})
 
 
@@ -237,7 +239,7 @@ def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowO
             case Part.FOOTER:
                 yield _skipped(number, source, rule, columns, NotTransactionWhy.FOOTER)
             case Part.BODY:
-                yield _read_row(number, source.cells or (), rule, columns, listed)
+                yield _read_row(number, source.cells or (), rule, columns, listed, source.faults)
     if number != count:
         msg = f"open_rows gave {count} rows, then {number}: it must give the same rows each time (S0282 R3-03)"
         raise ValueError(msg)
@@ -293,8 +295,8 @@ def _survey(rows: Iterable[SourceRow], rule: TabularRule, columns: int) -> tuple
         if source.part is not Part.BODY:
             continue  # only the body's rows vote
         body = source.cells or ()
-        if _width_fault(body, columns) is not None:
-            continue  # listed for its width; it does not vote
+        if source.faults or _width_fault(body, columns) is not None:
+            continue  # listed for a faulty cell or its width; it does not vote
         minus = _debit_minus(body, rule)
         if minus is None:
             continue
@@ -366,7 +368,7 @@ def _skipped(row: int, source: SourceRow, rule: TabularRule, columns: int, why: 
         and _data_row_shape(cells, rule, columns)
         and any(has_digit(_cell(cells, c)) for c in _amount_columns(rule))
     ):
-        outcome = _read_row(row, cells, rule, columns, _Listed.NONE)
+        outcome = _read_row(row, cells, rule, columns, _Listed.NONE, source.faults)
         if isinstance(outcome, Line):
             return Rejected(
                 row, rule.columns.date, SKIPPED_READS_AS_LINE.why, SKIPPED_READS_AS_LINE.message, _text(source, rule)
@@ -389,7 +391,12 @@ def _data_row_shape(cells: Sequence[str], rule: TabularRule, columns: int) -> bo
     return len(cells) == columns and isinstance(parse_date(_cell(cells, rule.columns.date), rule.date_format), date)
 
 
-def _read_row(row: int, cells: Sequence[str], rule: TabularRule, columns: int, listed: _Listed) -> RowOutcome:
+def _read_row(
+    row: int, cells: Sequence[str], rule: TabularRule, columns: int, listed: _Listed, faults: Faults = ()
+) -> RowOutcome:
+    if faults:  # a cell its source cannot vouch for: listed at the first such column (step 0, S0296)
+        column, why = min(faults, key=lambda fault: fault[0])
+        return _rejected(row, column, why, cells, rule)
     if not any(c.strip() for c in cells):
         return NotTransaction(row, NotTransactionWhy.BLANK)
     line_break = _line_break(row, cells, rule)
@@ -567,7 +574,17 @@ def _rejected(row: int, column: int, why: Unreadable, cells: Sequence[str], rule
 
 
 def _raw_line(cells: Sequence[str], rule: TabularRule) -> UntrustedText:
-    """The row as the file has it, for the window only (A-import T15)."""
+    """The row as the file has it, for the window only (A-import T15), kept up to 128 Ki characters (131,072, the
+    number `csv_rows` keeps of a cut line), then marked ` [cut short]`: written cell by cell and stopped there, so a
+    wide row of long cells is never built whole (S0296 RT-1)."""
     out = io.StringIO()
-    csv.writer(out, delimiter=rule.separator, lineterminator="").writerow(cells)
+    for n, cell in enumerate(cells):
+        if n:
+            out.write(rule.separator)
+        if cell:  # one cell alone: `csv` writes an empty one as `""`, a row's empty cell as nothing
+            piece = io.StringIO()
+            csv.writer(piece, delimiter=rule.separator, lineterminator="").writerow([cell[: _RAW_LIMIT + 1]])
+            out.write(piece.getvalue())
+        if out.tell() > _RAW_LIMIT:
+            return UntrustedText(out.getvalue()[:_RAW_LIMIT] + _CUT_SHORT)
     return UntrustedText(out.getvalue())

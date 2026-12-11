@@ -1,86 +1,178 @@
-"""A sheet's rows as the text the tabular reader reads (A-import slice I2, B.2 "Readers", IR9; CAP-IMP-XLS; S0296).
+"""A sheet's rows as the text the tabular reader reads (A-import slice I2, B.2 "Spreadsheets", IR9, IR13; CAP-IMP-XLS;
+S0296).
 
 A spreadsheet hands over rows of typed cells. The reader (`app.importing.core.tabular`) reads text, as from a CSV
-file, so each cell is written as text here (`cell_text`), and the sheet's table is cut out (`extent`, `table`); the
-spreadsheet adapter (`app.importing.adapters.spreadsheet`) reads the file and gives the rows to `grid_rows`.
+file, so each cell is written as text here (`cell_text`), the sheet's table is cut out (`extent`, `table`), and the
+rows go to `grid_rows` with the cells the file cannot vouch for (`GridRow.faults`). The spreadsheet adapter
+(`app.importing.adapters.spreadsheet`) reads the file's parts and gives each row as the cells it holds (`SheetRow`),
+sparse: an empty cell is never made, wherever the file puts it.
 
 **A typed cell is read as what it is, never as the sheet shows it** (the cell's type is a fact the file states;
 v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296's journal):
-- **a number** from its digits at Excel's precision, 15 significant digits (XLSX and XLS store a number as a binary
-  float: 0.1 + 0.2 is stored 0.30000000000000004, which Excel shows and computes as 0.3; INV-06: never a float past
-  here), written plainly (no digit groups, no exponent) with the rule's decimal mark and a minus when negative, at the
-  scale its number format shows when that is more than its own (`1234.5` under `#,##0.00` is `1234.50`, the scale as
-  written, INV-06), never rounded to it (`1234.567` under `0.00` is `1234.567`: the cell's value; Excel shows
-  `1234.57`). A whole number under a format of zeros only (`000000`) is padded to it (`000101`, a cheque number, as
-  the sheet shows it). A percent or scientific format shows another text than the cell holds (`5%` for 0.05,
-  `1.23E+05` for 123456): the cell's value is read. A whole number is exact at any length. Infinity and NaN are
-  written as Python writes them, so the reader lists them as no number;
-- **a date** (a date cell, or a date and time) as its day, written in the rule's own `date_format` so the reader reads
-  it back to that day (`app.domain.parse.write_date`), whatever format the sheet shows it in: the rule's `date_format`
-  applies to dates written as text (v0.3's template said so: "If the spreadsheet stores dates as Excel date objects,
-  this is ignored"; its parser did not). A day the rule's format cannot write (`%y` outside 1970-2069) is written as
-  an ISO date, which does not fit the format, so the row is listed;
-- **true and false** as `TRUE` and `FALSE`, an error as its code (`#N/A`), a time as `10:22:00`, a duration as
-  Python writes it; **text** as written (no trimming here; the reader trims the fields it reads).
+- **a number** from the file's own digits (`number_value`: a `Decimal` from the cell's text, never a float), at Excel's
+  precision of 15 significant digits when the text has a fraction or an exponent (Excel stores a binary float and
+  writes up to 17 digits: `0.30000000000000004` is Excel's 0.3), written plainly (no digit groups, no exponent) with
+  the rule's decimal mark and a minus when negative, at the scale its number format shows when that is more than its
+  own (`1234.5` under `#,##0.00` is `1234.50`, the scale as written, INV-06). A cell holding more decimals than its
+  format shows is read unrounded (`1234.567` under `0.00` is `1234.567`): **pending the owner**
+  (`design/inbox/20261212-sheet-cell-more-decimals-than-shown.md`); v0.3 read the shown, rounded figure. A whole number
+  under a format of zeros only (`000000`) is padded to it (`000101`, a cheque number, as the sheet shows it). A percent
+  or scientific format shows another text than the cell holds (`5%` for 0.05, `1.23E+05` for 123456): the cell's value
+  is read;
+- **a date** (a number under a date format, or a `t="d"` cell) as its day, written in the rule's own `date_format` so
+  the reader reads it back to that day (`app.domain.parse.write_date`), whatever format the sheet shows it in: the
+  rule's `date_format` applies to dates written as text (v0.3's template said so: "If the spreadsheet stores dates as
+  Excel date objects, this is ignored"; its parser did not). A serial is read on the workbook's own epoch (1900, with
+  Excel's 29 February 1900, or 1904; `serial_datetime`); its day is the serial's whole part, so a time a hair before
+  midnight stays on its own day; a serial with no day (below 1 in the 1900 system, Excel's 29 February 1900, past 9999)
+  is written as a number, so a date column lists it. A day the rule's format cannot write (`%y` outside 1970-2069) is
+  written as an ISO date, which does not fit the format, so the row is listed;
+- **true and false** as `TRUE` and `FALSE`, an error as its code (`#N/A`); **text** as written (no trimming here).
 
-**The table** (`extent`, `table`): its rows run from the sheet's first row holding a value to its last, and its
-columns from the first column holding a value in any row, so a v0.3 rule counts the same rows and columns as v0.3
-did whenever the file's stated range (`<dimension>`, which SheetJS used) is the range of its values, as programs write
-it (a value is a cell whose text is not empty after trimming). A row's empty cells after its last value are not cells
-(a sheet has no separator to lose), so a row is padded with empty cells to the rule's `column_count`; a row with a
-value beyond it is kept whole, so the reader lists it for its width. Blank rows inside the table are rows.
+**A sign the format shows** (`shown_sign`, S0296 RT-5): a number whose format section for it shows a sign its value
+does not have (parentheses, a literal `-` or a quoted `Dr` on a positive value; a quoted `Cr` or `+` on a negative one)
+is a fault, so its row is listed when the cell is in a column the rule reads as money (the user and v0.3 saw the other
+sign). A negative value under a format that hides its sign (`#,##0.00;#,##0.00`) has no marker, so it is read with its
+own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged.
 
-**What a spreadsheet cannot hold makes the file unreadable** (not a size limit: Excel's own limits, A-import B.3: a
-hostile file never exhausts the sidecar): a row past 1,048,576, a column past 16,384 (XFD), a cell of more than 32,767
-characters. Each pass checks every row, and a value outside the table found in a later pass (the file changed while it
-was read) makes the file unreadable, so no pass drops a row silently.
+**The table** (`extent`, `table`; S0296 V2): rows and columns are counted from the sheet's **stated range** (its
+`<dimension>`), as v0.3's SheetJS counted them, so a v0.3 rule reads the same rows and columns, the stated range's
+blank last rows included. A value outside the stated range makes the file unreadable: SheetJS dropped it silently, and
+reading it would move the rows and columns the rule counts. A sheet with no stated range, a range that cannot be read,
+or a single-cell one (Apache POI's streaming writer states `A1` for every sheet; v0.3 read nothing past A1 of such a
+file) is counted from its values: from the first row and column holding a value to the last row holding one. A value is
+a cell whose text is not empty after trimming, or a cell with a fault. A row's empty cells after its last value are not
+cells (a sheet has no separator to lose), so a row is padded to the rule's `column_count`, and a row with a value
+beyond it is kept whole, so the reader lists it for its width. A row the file leaves out is a blank row.
 
-Stated limits (A-import IR13): a file whose stated range is wider than its values (Excel keeps formatted empty
-cells in it) has its table start at the first value, where v0.3 started at the range, so a v0.3 rule's counts may
-differ by those empty rows or columns (loud in the cases measured: a date column shifted reads no date, a skip count
-off by a row lists the cut transaction); a cell's line break is text, so the reader lists that row, as it lists a
-CSV cell holding one (the owner's policy for CSV, applied to sheets).
+**What a spreadsheet cannot hold makes the file unreadable** (Excel's own limits, never the file's size: A-import B.3,
+the owner's T6-T8): a row past 1,048,576, a column past 16,384 (XFD), a cell of more than 32,767 characters, rows or
+cells out of order or repeated (Excel writes them in order, once); and a row whose cells hold more than 131,072
+characters in all (the CSV reader's cell limit, 128 Ki: no statement row comes near it, and a row of 16,384 references
+to one long shared string would otherwise cost each pass 537 million characters, S0296 RT-1). Each pass checks every
+row, and a value outside the table found in a later pass (the file changed while it was read) makes the file
+unreadable, so no pass drops a row silently.
+
+Memory and time: a row holds at most its cells with something in them (each at most 32,767 characters, together at
+most 131,072 before it is refused); a blank row is made only between two rows the file gives, never for a far row number
+before it is checked. Each pass is linear in the rows the table spans.
 """
 
 from __future__ import annotations
 
-import math
+import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_EVEN, Context, Decimal
 from typing import Final
 
 from app.domain.dates import wall_day
 from app.domain.money import plain
-from app.domain.parse import DecimalMark, write_date
+from app.domain.parse import DecimalMark, Unreadable, write_date
 from app.importing.core.buckets import UnreadableFile
-from app.importing.rules.model import TabularRule
+from app.importing.core.rows import GridRow
+from app.importing.rules.model import DebitCredit, TabularRule
 
 __all__ = [
+    "FORMULA_NOT_RECALCULATED",
+    "FORMULA_NOT_SAVED",
     "MAX_CELL",
     "MAX_COLUMNS",
     "MAX_ROWS",
+    "MAX_ROW_TEXT",
+    "SIGN_SHOWN_DIFFERS",
     "CellValue",
-    "Extent",
+    "Range",
+    "SheetCell",
+    "SheetRow",
     "cell_text",
     "decimals_shown",
     "extent",
+    "is_date_format",
+    "number_value",
+    "parse_range",
+    "serial_datetime",
+    "shown_sign",
     "table",
 ]
 
-type CellValue = str | bool | int | float | date | time | timedelta | None
-"""What a spreadsheet library gives for a cell (a `datetime` is a `date`)."""
+type CellValue = str | bool | Decimal | date | None
+"""What a sheet's cell holds, as the adapter reads it (a `datetime` is a `date`)."""
 
 MAX_ROWS: Final = 1_048_576
 MAX_COLUMNS: Final = 16_384
 MAX_CELL: Final = 32_767
+MAX_ROW_TEXT: Final = 128 * 1024
 _NOT_VALID: Final = (
     "The file is not a valid spreadsheet: a row or a column lies beyond the last a spreadsheet has, or a cell holds "
     "more than 32,767 characters."
 )
+_OUT_OF_ORDER: Final = "The file is not a valid spreadsheet: its rows or cells are out of order or repeated."
+_ROW_TOO_LONG: Final = "The file has a row holding more than 131,072 characters in all, which no statement row does."
+_OUTSIDE_RANGE: Final = (
+    "The file has values outside the range it states for its sheet. Open it in a spreadsheet program and save it again."
+)
 _CHANGED: Final = "The file changed while it was read."
-_DIGITS: Final = 15  # Excel's precision: a stored float's digits past the 15th are not the bank's
+
+FORMULA_NOT_SAVED: Final = Unreadable(
+    "formula_no_saved_value", "The cell is a formula whose result the file did not save."
+)
+FORMULA_NOT_RECALCULATED: Final = Unreadable(
+    "formula_not_recalculated",
+    "The workbook says its formulas must be calculated again, so this cell's saved result may be out of date.",
+)
+SIGN_SHOWN_DIFFERS: Final = Unreadable(
+    "format_sign_differs",
+    "The cell's format shows a sign its value does not have (such as parentheses or Dr on a positive amount).",
+)
+
+_DIGITS: Final = Context(prec=15, rounding=ROUND_HALF_EVEN)  # Excel's precision
+_NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
+_CONDITION: Final = re.compile(r"\[\s*[<>=]")
+_DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db)(?![a-z])")
+_CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])cr(?![a-z])")
+_DATE_LETTERS: Final = re.compile(r"[dmhysDMHYS]")
+_ELAPSED: Final = re.compile(r"(?i)\[(h+|m+|s+)\]")
+_RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([0-9]{1,7})")
+
+
+@dataclass(frozen=True, slots=True)
+class SheetCell:
+    """A cell the file gives: its 1-based column in the sheet, its text, and why the file cannot vouch for it."""
+
+    column: int
+    text: str
+    fault: Unreadable | None = None
+
+
+type SheetRow = tuple[int, Sequence[SheetCell]]
+"""A row the file gives: its 1-based number in the sheet and its cells, in the file's order."""
+
+
+@dataclass(frozen=True, slots=True)
+class Range:
+    """A block of the sheet, in its own numbers from 1."""
+
+    first_row: int
+    first_column: int
+    last_row: int
+    last_column: int
+
+
+# --- cells ------------------------------------------------------------------------------------------------------------
+
+
+def number_value(text: str) -> Decimal | None:
+    """The number a numeric cell's text writes (ASCII digits, an optional minus, fraction and exponent; never `1_000`
+    or another script's digits, which Python's own `int` would take), at Excel's 15 significant digits when it has a
+    fraction or an exponent; None when the text is no such number."""
+    if not _NUMBER.fullmatch(text):
+        return None
+    number = Decimal(text)
+    if "." in text or "e" in text or "E" in text:
+        number = _DIGITS.plus(number).normalize()
+    return number
 
 
 def cell_text(value: CellValue, number_format: str, rule: TabularRule) -> str:
@@ -92,34 +184,26 @@ def cell_text(value: CellValue, number_format: str, rule: TabularRule) -> str:
             return "TRUE" if value else "FALSE"
         case str():
             return value
-        case int() | float():
+        case Decimal():
             return _number(value, number_format, rule.decimal_mark)
         case date():
             day = wall_day(value)
             clock = (value.hour, value.minute, value.second) if isinstance(value, datetime) else (0, 0, 0)
             return write_date(day, rule.date_format, clock) or day.isoformat()
-        case time():
-            return value.isoformat()
-        case timedelta():
-            return str(value)
 
 
-def _number(value: int | float, number_format: str, mark: DecimalMark) -> str:
-    if isinstance(value, float):
-        if not math.isfinite(value):
-            return str(value)  # not money: written so the reader lists it
-        number = Decimal(f"{value:.{_DIGITS}g}")
-    else:
-        number = Decimal(value)  # exact: a whole number
-    if number.is_zero():
-        number = number.copy_abs()  # a zero is never negative
-    text = plain(number)  # the kernel's one home of a number's plain text (EP-23)
+def _number(value: Decimal, number_format: str, mark: DecimalMark) -> str:
+    if not value.is_finite():
+        return str(value)  # written so the reader lists it
+    if value.is_zero():
+        value = value.copy_abs()  # a zero is never negative
+    text = plain(value)  # the kernel's one home of a number's plain text (EP-23)
     sign, text = ("-", text[1:]) if text.startswith("-") else ("", text)
     whole, _, fraction = text.partition(".")
     shown = decimals_shown(number_format)
     if shown is not None and len(fraction) < shown:
         fraction += "0" * (shown - len(fraction))
-    section = _section(number_format)
+    section = _stripped(_sections(number_format)[0])
     if not fraction and section and set(section) == {"0"}:
         whole = whole.rjust(len(section), "0")  # a zero-padded whole number (`000000`)
     return sign + whole + (mark + fraction if fraction else "")
@@ -128,7 +212,7 @@ def _number(value: int | float, number_format: str, mark: DecimalMark) -> str:
 def decimals_shown(number_format: str) -> int | None:
     """The decimals a number format always shows (its fixed zeros after the point, in its first section), or None
     when it shows no fixed decimals of the cell's value (General, text, percent, scientific, a fraction)."""
-    section = _section(number_format)
+    section = _stripped(_sections(number_format)[0])
     if not section or section.casefold() == "general" or any(c in section for c in "%/@Ee"):
         return None
     if "." not in section:
@@ -141,15 +225,66 @@ def decimals_shown(number_format: str) -> int | None:
     return shown
 
 
-def _section(number_format: str) -> str:
-    """The format's first section (positive numbers) without its quoted text, escaped characters, bracketed parts
-    (`[Red]`, `[$Rs-4009]`), and the spacing and fill characters (`_)`, `*-`)."""
-    out: list[str] = []
-    i = 0
+def shown_sign(number_format: str, value: Decimal) -> int | None:
+    """The sign the format's section for `value` shows (-1 or +1), or None when it shows none of its own or cannot be
+    judged (module docstring)."""
+    if not value.is_finite() or value.is_zero():
+        return None
+    sections = _sections(number_format)
+    if any(_CONDITION.search(s) for s in sections):
+        return None
+    if value < 0:
+        if len(sections) < 2:
+            return -1  # one section: Excel writes the minus itself
+        section = sections[1]
+    else:
+        section = sections[0]
+    literal, quoted = _pieces(section)
+    negative = ("(" in literal and ")" in literal) or "-" in literal or bool(_DEBIT_WORD.search(quoted))
+    positive = "+" in literal or bool(_CREDIT_WORD.search(quoted))
+    if negative == positive:
+        return None
+    return -1 if negative else 1
+
+
+def is_date_format(number_format: str) -> bool:
+    """Whether a number shown through this format is a date or a time (Excel's rule: a day, month, year, hour, minute
+    or second letter outside quoted text, escapes and brackets; an elapsed time `[h]` counts)."""
+    section = _sections(number_format)[0]
+    if section.strip().casefold() == "general":
+        return False
+    if _ELAPSED.search(section):
+        return True
+    return bool(_DATE_LETTERS.search(_stripped(section)))
+
+
+def serial_datetime(serial: Decimal, date1904: bool) -> datetime | None:
+    """The wall date and time an Excel serial names on the workbook's epoch, its day the serial's whole part; None when
+    it names no day (module docstring)."""
+    if not serial.is_finite() or serial < (0 if date1904 else 1) or (not date1904 and 60 <= serial < 61):
+        return None
+    day = int(serial)
+    seconds = min(int(((serial - day) * 86400).to_integral_value(ROUND_HALF_EVEN)), 86399)
+    if date1904:
+        base = date(1904, 1, 1)
+    elif serial < 60:
+        base = date(1899, 12, 31)
+    else:
+        base = date(1899, 12, 30)  # past Excel's 29 February 1900, serial 60, which never was
+    try:
+        when = base + timedelta(days=day)
+    except OverflowError:
+        return None
+    return datetime.combine(when, time(seconds // 3600, seconds % 3600 // 60, seconds % 60))
+
+
+def _sections(number_format: str) -> list[str]:
+    """The format's sections (positive; negative; zero; text), split at `;` outside quoted text, escapes and
+    brackets."""
+    sections: list[str] = []
+    start = i = 0
     while i < len(number_format):
         c = number_format[i]
-        if c == ";":
-            break
         if c == '"':
             end = number_format.find('"', i + 1)
             i = len(number_format) if end < 0 else end + 1
@@ -158,64 +293,161 @@ def _section(number_format: str) -> str:
             end = number_format.find("]", i + 1)
             i = len(number_format) if end < 0 else end + 1
             continue
-        if c in "\\_*":
+        if c == "\\":
             i += 2
             continue
-        out.append(c)
+        if c == ";":
+            sections.append(number_format[start:i])
+            start = i + 1
         i += 1
-    return "".join(out).strip()
+    sections.append(number_format[start:])
+    return sections
 
 
-@dataclass(frozen=True, slots=True)
-class Extent:
-    """The sheet's table, in the sheet's own numbers from 1: its first and last rows holding a value and its first
-    column holding one."""
+def _pieces(section: str) -> tuple[str, str]:
+    """A section's literal characters (outside quotes, escapes and brackets, without the spacing and fill pairs `_x`
+    and `*x`), and its quoted and escaped text."""
+    literal: list[str] = []
+    quoted: list[str] = []
+    i = 0
+    while i < len(section):
+        c = section[i]
+        if c == '"':
+            end = section.find('"', i + 1)
+            end = len(section) if end < 0 else end
+            quoted.append(section[i + 1 : end] + " ")
+            i = end + 1
+        elif c == "[":
+            end = section.find("]", i + 1)
+            i = len(section) if end < 0 else end + 1
+        elif c == "\\":
+            quoted.append(section[i + 1 : i + 2])
+            i += 2
+        elif c in "_*":
+            i += 2
+        else:
+            literal.append(c)
+            i += 1
+    return "".join(literal), "".join(quoted)
 
-    first_row: int
-    last_row: int
-    first_column: int
+
+def _stripped(section: str) -> str:
+    return _pieces(section)[0].strip()
 
 
-def extent(rows: Iterable[Sequence[str]]) -> Extent | None:
-    """The table of a sheet whose rows (from row 1, each from column A, as text) are `rows`; None when no cell holds a
-    value. Raises `UnreadableFile` for what a spreadsheet cannot hold (module docstring)."""
+# --- the table --------------------------------------------------------------------------------------------------------
+
+
+def parse_range(ref: str) -> Range | None:
+    """The block a stated range writes (`A1:G49`), or None when it cannot be read, runs backwards, or is one cell
+    (module docstring)."""
+    match = _RANGE.fullmatch(ref.strip().upper())
+    if match is None:
+        return None
+    first_column, first_row = _column_number(match[1]), int(match[2])
+    last_column, last_row = _column_number(match[3]), int(match[4])
+    if not 1 <= first_row <= last_row or not 1 <= first_column <= last_column:
+        return None
+    if (first_row, first_column) == (last_row, last_column):
+        return None
+    if last_row > MAX_ROWS or last_column > MAX_COLUMNS:
+        raise UnreadableFile(_NOT_VALID)
+    return Range(first_row, first_column, last_row, last_column)
+
+
+def _column_number(letters: str) -> int:
+    number = 0
+    for c in letters:
+        number = number * 26 + ord(c) - 64
+    return number
+
+
+def extent(rows: Iterable[SheetRow], stated: Range | None) -> Range | None:
+    """The sheet's table: its stated range, refused when a value lies outside it; else the range of its values; None
+    for a sheet with no value and no stated range (module docstring). Raises `UnreadableFile` for what a spreadsheet
+    cannot hold."""
     first_row = last_row = 0
     first_column = MAX_COLUMNS + 1
+    last_column = 0
     for number, cells in _checked(rows):
-        filled = _first_filled(cells)
-        if filled:
-            first_row = first_row or number
-            last_row = number
-            first_column = min(first_column, filled)
-    return Extent(first_row, last_row, first_column) if first_row else None
+        held = [cell.column for cell in cells if _holds(cell)]
+        if not held:
+            continue
+        first_row = first_row or number
+        last_row = number
+        first_column = min(first_column, held[0])
+        last_column = max(last_column, held[-1])
+    if stated is not None:
+        if first_row and not (
+            stated.first_row <= first_row
+            and last_row <= stated.last_row
+            and stated.first_column <= first_column
+            and last_column <= stated.last_column
+        ):
+            raise UnreadableFile(_OUTSIDE_RANGE)
+        return stated
+    return Range(first_row, first_column, last_row, last_column) if first_row else None
 
 
-def table(rows: Iterable[Sequence[str]], where: Extent | None, column_count: int | None) -> Iterator[tuple[str, ...]]:
-    """The table's rows, each from its first column, its empty last cells left out and padded to `column_count`
-    (module docstring); `where` is the `extent` of the same rows."""
+def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> Iterator[GridRow]:
+    """The table's rows from its first, each from its first column, padded to the rule's `column_count`, with the
+    faults of the cells in the columns the rule reads as a date or money (module docstring); `where` is the `extent` of
+    the same rows."""
+    watched = _money_and_date_columns(rule)
+    count = rule.column_count or 0
+    blank = GridRow(("",) * count)
+    expected = where.first_row if where is not None else 0
     for number, cells in _checked(rows):
+        held = [cell for cell in cells if _holds(cell)]
         if where is None or not where.first_row <= number <= where.last_row:
-            if _first_filled(cells):
+            if held:
                 raise UnreadableFile(_CHANGED)
             continue
-        filled = _first_filled(cells)
-        if filled and filled < where.first_column:
+        for _ in range(expected, number):
+            yield blank  # a row the file leaves out
+        expected = number + 1
+        if held and held[0].column < where.first_column:
             raise UnreadableFile(_CHANGED)
-        row = list(cells[where.first_column - 1 :])
-        while row and not row[-1].strip():
-            row.pop()
-        if column_count is not None and len(row) < column_count:
-            row.extend([""] * (column_count - len(row)))
-        yield tuple(row)
+        width = held[-1].column - where.first_column + 1 if held else 0
+        row = [""] * max(width, count)
+        faults: list[tuple[int, Unreadable]] = []
+        for cell in held:
+            column = cell.column - where.first_column + 1
+            row[column - 1] = cell.text
+            if cell.fault is not None and column in watched:
+                faults.append((column, cell.fault))
+        yield GridRow(tuple(row), tuple(faults))
+    if where is not None:
+        for _ in range(expected, where.last_row + 1):
+            yield blank  # the stated range's blank last rows, as v0.3 counted them
 
 
-def _checked(rows: Iterable[Sequence[str]]) -> Iterator[tuple[int, Sequence[str]]]:
-    for number, cells in enumerate(rows, 1):
-        if number > MAX_ROWS or len(cells) > MAX_COLUMNS or any(len(c) > MAX_CELL for c in cells):
+def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:
+    cols = rule.columns
+    amounts = (cols.amount.debit, cols.amount.credit) if isinstance(cols.amount, DebitCredit) else (cols.amount,)
+    return frozenset(c for c in (cols.date, *amounts, cols.balance, cols.dr_cr) if c is not None)
+
+
+def _holds(cell: SheetCell) -> bool:
+    return cell.fault is not None or bool(cell.text.strip())
+
+
+def _checked(rows: Iterable[SheetRow]) -> Iterator[SheetRow]:
+    last = 0
+    for number, cells in rows:
+        if number > MAX_ROWS:
             raise UnreadableFile(_NOT_VALID)
+        if number <= last:
+            raise UnreadableFile(_OUT_OF_ORDER)
+        last = number
+        column = total = 0
+        for cell in cells:
+            if cell.column > MAX_COLUMNS or len(cell.text) > MAX_CELL:
+                raise UnreadableFile(_NOT_VALID)
+            if cell.column <= column:
+                raise UnreadableFile(_OUT_OF_ORDER)
+            column = cell.column
+            total += len(cell.text)
+            if total > MAX_ROW_TEXT:
+                raise UnreadableFile(_ROW_TOO_LONG)
         yield number, cells
-
-
-def _first_filled(cells: Sequence[str]) -> int:
-    """The 1-based column of the row's first cell holding a value (0 when none)."""
-    return next((n for n, c in enumerate(cells, 1) if c.strip()), 0)

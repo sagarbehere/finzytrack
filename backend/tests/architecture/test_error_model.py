@@ -50,12 +50,6 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
-    ("app.importing.adapters.spreadsheet", "_library", "swallow"): (
-        1,
-        "the spreadsheet reader's calls into openpyxl, zipfile and xlrd on a file's bytes (S0296; A-import B.3): a "
-        "damaged or hostile file makes these libraries raise anything, so any exception there refuses the file with a "
-        "generic reason (`UnreadableFile`), quoting nothing; Finzytrack's own code never runs inside the call",
-    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "

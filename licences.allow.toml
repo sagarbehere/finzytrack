@@ -56,16 +56,6 @@ version = "2.3.0"
 spdx = "MIT"
 source = "mcp_types-2.3.0.dist-info/licenses/LICENSE (MIT text); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); a runtime dependency since the MCP server (S0232); read 2026-12-04"
 
-[mapping.openpyxl]
-version = "3.1.5"
-spdx = "MIT"
-source = "openpyxl-3.1.5.dist-info/LICENCE.rst (MIT text); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); the spreadsheet reader since S0296; read 2026-12-11"
-
-[mapping.et-xmlfile]
-version = "2.0.0"
-spdx = "MIT AND Python-2.0"
-source = "et_xmlfile-2.0.0.dist-info/LICENCE.rst (MIT text) and LICENCE.python ('et_xml includes code from the Python standard library', with Python's licence stack, history and PSF-2.0 terms); METADATA License: MIT; openpyxl's dependency since S0296; read 2026-12-11"
-
 [mapping.defusedxml]
 version = "0.7.1"
 spdx = "PSF-2.0"

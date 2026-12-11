@@ -6,10 +6,10 @@ files is the RuleStore's (slice I11).
 The keys, as v0.3 read them (defaults in brackets):
 - `name` (required, text);
 - `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
-  space (each is written inside numbers; a tab is allowed); a rule that gives no separator and a `,` decimal mark (a
-  v0.3 XLS rule, which has no separator) reads, with a warning: a spreadsheet has no separator, and a CSV file read with
-  it lists every amount the separator splits (its row has another number of cells; S0296); `encoding` [`utf-8`], a
-  text encoding Python knows;
+  space (each is written inside numbers; a tab is allowed). A rule with a `,` decimal mark must state its separator,
+  even for a spreadsheet, which has none (a v0.3 XLS rule with a decimal comma gains `separator: ";"`): read with the
+  default `,`, a CSV file's unquoted amounts split in two and can read short (S0296 fix round 1, V4);
+- `encoding` [`utf-8`], a text encoding Python knows;
 - `skip_lines_start`, `skip_lines_end` [0]: the file's first and last physical lines, cut off before the CSV reader
   reads the rest (owner, 2026-12-11: "Count physical lines (Recommended)"; `importing.core.csv_rows`); the same lines
   v0.3 skipped unless a quoted cell in them spans lines (v0.3 counted CSV rows: such a header needs its count raised);
@@ -233,15 +233,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     if mark not in (".", ","):
         raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
     decimal_mark: DecimalMark = "." if mark == "." else ","
-    if separator == decimal_mark and "separator" not in data:
-        warnings.append(
-            RuleWarning(
-                "separator",
-                "No separator is given, so it is ',', the decimal mark: the rule reads spreadsheets, but a CSV file's "
-                "amounts would split in two. Give the CSV file's separator.",
-            )
-        )
-    elif (
+    if (
         separator == decimal_mark
         or separator == "."
         or separator in _NUMBER_MARKS

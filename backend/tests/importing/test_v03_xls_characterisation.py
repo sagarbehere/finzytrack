@@ -89,7 +89,10 @@ FILES: dict[str, tuple[list[Sheet], dict[str, object], int]] = {
 DIFFERENCES: dict[tuple[str, str], tuple[tuple[str, str, str] | str, str]] = {
     ("edge", "FORMAT 14"): (("2026-03-03", "1234.50", "format 14 date"), "a typed date is its day (v0.3: dropped)"),
     ("edge", "MON NAME"): (("2026-03-04", "-1234.50", "parens format"), "a typed date is its day (v0.3: dropped)"),
-    ("edge", "MORE DECIMALS"): (("2026-03-06", "1234.567", "more decimals than shown"), "the cell's value, unrounded"),
+    ("edge", "MORE DECIMALS"): (
+        ("2026-03-06", "1234.567", "more decimals than shown"),
+        "the cell's value, unrounded (pending the owner, V3)",
+    ),
     ("edge", "BIG"): (("2026-03-09", "12345678.90", "1234567890123"), "a number cell's every digit"),
     ("edge", "SERIAL IN DATE"): ("date_not_in_format", "listed, never dropped (INV-14)"),
     ("edge", "PCT"): (("2026-03-13", "0.05", "percent"), "the cell holds 0.05 (v0.3: 5, a hundredfold)"),

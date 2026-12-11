@@ -296,11 +296,38 @@ def with_members(data: bytes, **replace: bytes) -> bytes:
     return rezip(files)
 
 
-def with_sheet_xml(rows_xml: str) -> bytes:
-    """A one-sheet workbook whose sheet's rows are the given XML (`<row …>…</row>` elements)."""
-    return with_members(
-        xlsx(Sheet("S", [["placeholder"]])), xl__worksheets__sheet1_xml=SHEET_XML.format(rows=rows_xml).encode()
-    )
+def with_sheet_xml(rows_xml: str, dimension: str | None = None, calc: bool = True) -> bytes:
+    """A one-sheet workbook whose sheet's rows are the given XML (`<row …>…</row>` elements), stating `dimension` when
+    given (a sheet with none is counted from its values); `calc=False` drops the workbook's `fullCalcOnLoad`, which
+    openpyxl writes."""
+    xml = SHEET_XML.format(rows=rows_xml)
+    if dimension is not None:
+        xml = xml.replace("<sheetData>", f'<dimension ref="{dimension}"/><sheetData>', 1)
+    files = members(xlsx(Sheet("S", [["placeholder"]])))
+    files["xl/worksheets/sheet1.xml"] = xml.encode()
+    if not calc:
+        files["xl/workbook.xml"] = files["xl/workbook.xml"].replace(b' fullCalcOnLoad="1"', b"")
+    return rezip(files)
+
+
+def with_shared_strings(data: bytes, strings: str) -> bytes:
+    """`data` with a shared-strings part holding `strings` (`<si>` elements), its relationship and content type."""
+    files = members(data)
+    files["xl/sharedStrings.xml"] = (
+        '<sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + strings + "</sst>"
+    ).encode()
+    rels = files["xl/_rels/workbook.xml.rels"].decode()
+    files["xl/_rels/workbook.xml.rels"] = rels.replace(
+        "</Relationships>",
+        '<Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" '
+        'Target="sharedStrings.xml" Id="rIdS" /></Relationships>',
+    ).encode()
+    return rezip(files)
+
+
+def rezip_as(data: bytes, method: int) -> bytes:
+    """`data`'s members packed again with another zip method (bzip2, lzma)."""
+    return rezip(members(data), method)
 
 
 def lie_about_size(data: bytes, member: str, size: int) -> bytes:

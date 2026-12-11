@@ -15,7 +15,7 @@ import re
 from collections.abc import Iterator, Sequence
 from datetime import date
 from decimal import Decimal
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from hypothesis import given
@@ -33,7 +33,7 @@ from app.importing.core.buckets import (
     tally,
 )
 from app.importing.core.csv_rows import csv_rows
-from app.importing.core.rows import Part, grid_rows
+from app.importing.core.rows import GridRow, Part, grid_rows
 from app.importing.core.tabular import (
     AMOUNT_MISSING,
     CELL_HAS_LINE_BREAK,
@@ -2458,12 +2458,28 @@ def test_grid_rows_cut_the_first_and_last_rows_of_a_grid() -> None:
     assert all(r.text is None for r in grid_rows(grid, 2, 1))
 
 
-@pytest.mark.cap("CAP-IMP-XLS")
-def test_a_csv_read_with_a_decimal_comma_rule_that_gives_no_separator_lists_every_split_amount() -> None:
-    """S0296: such a rule (a v0.3 XLS rule) reads with a warning; on a CSV file its separator is the decimal mark, so
-    an amount with decimals splits into two cells and its row is listed for its width, never read short."""
-    data: dict[str, Any] = {"name": "Comma", "date_format": "%d-%m-%Y", "decimal_separator": ",", "column_count": 3}
-    data["columns"] = {"date": 1, "payee": 2, "amount": 3}
-    out = read_csv("02-03-2026,SHOP,-12,50\n03-03-2026,SHOP,-1.234\n", data)
-    assert rejected(out)[1].why == ROW_WIDTH_WHY
-    assert [line.amount for line in lines(out)] == [Decimal("-1234")]
+def test_a_row_its_source_cannot_vouch_for_is_listed_at_its_column_and_never_votes_on_the_debits() -> None:
+    """S0296 fix round 1: a spreadsheet's formula with no saved result (or a sign its format contradicts) is listed
+    before any other step; its debit is not counted when the file's debits are surveyed for mixed signs."""
+    data: dict[str, Any] = {"name": "F", "date_format": "%d-%m-%Y", "column_count": 3}
+    data["columns"] = {"date": 1, "amount_debit": 2, "amount_credit": 3}
+    stale = Unreadable("formula_not_recalculated", "The saved result may be out of date.")
+    rows = [GridRow(("02-03-2026", "10.00", "")), GridRow(("03-03-2026", "-5.00", ""), ((2, stale),))]
+    out = list(cast("Iterator[RowOutcome]", read_rows(lambda s, e: grid_rows(rows, s, e), rule(data))))
+    assert isinstance(out[0], Line)  # alone, its unsigned debit is no mix: had the faulty row voted, both were listed
+    assert out[0].amount == Decimal("-10.00")
+    assert isinstance(out[1], Rejected)
+    assert (out[1].column, out[1].why) == (2, "formula_not_recalculated")
+
+
+def test_a_skipped_row_of_the_data_rows_shape_with_a_faulty_cell_is_listed_with_its_fault() -> None:
+    data: dict[str, Any] = {"name": "F", "date_format": "%d-%m-%Y", "column_count": 2, "skip_lines_start": 1}
+    data["columns"] = {"date": 1, "amount": 2}
+    stale = Unreadable("formula_no_saved_value", "No saved result.")
+    rows = [GridRow(("02-03-2026", ""), ((2, stale),)), GridRow(("03-03-2026", "-1.00"))]
+    out = list(cast("Iterator[RowOutcome]", read_rows(lambda s, e: grid_rows(rows, s, e), rule(data))))
+    assert [(o.row, getattr(o, "why", None)) for o in out[:1]] == [(1, NotTransactionWhy.HEADER)]
+    shaped = [GridRow(("02-03-2026", "1.00"), ((2, stale),)), GridRow(("03-03-2026", "-1.00"))]
+    out = list(cast("Iterator[RowOutcome]", read_rows(lambda s, e: grid_rows(shaped, s, e), rule(data))))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "formula_no_saved_value"

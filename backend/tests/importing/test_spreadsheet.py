@@ -1,33 +1,36 @@
 """XLS and XLSX statements read with a rule through the tabular reader (`app.importing.adapters.spreadsheet`;
 A-import slice I2, B.2 "Readers", B.6, B.3's security row, T9; CAP-IMP-XLS; S0296).
 
-The reader opens XLSX with openpyxl in read-only mode (rows streamed, XML through defusedxml) after the zip-bomb guard
-reads the archive's directory (the old binary XLS waits for BL-0512); it hands the sheet's rows to the same reader as
-CSV (`read_rows`, `grid_rows`), so every bucket rule of I1 holds for sheets. Every file here is invented and built by
+The reader reads an XLSX's parts itself, each streamed through defusedxml, after the zip-bomb guard reads the archive's
+directory (the old binary XLS waits for BL-0512); it hands the sheet's rows to the same reader as CSV (`read_rows`,
+`grid_rows`), so every bucket rule of I1 holds for sheets. The memory tests measure the reader's peak with tracemalloc,
+against a bound stated in each (fix round 1: V1, RT-1 to RT-3). Every file here is invented and built by
 `tests/importing/sheets.py`.
 """
 
 from __future__ import annotations
 
+import contextlib
 import io
 import random
+import tracemalloc
 import warnings
-import xml.etree.ElementTree
-from collections.abc import Iterator
+import zipfile
+from collections.abc import Callable, Iterator, Mapping
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from xml.etree.ElementTree import ParseError as xml_parse_error
 
 import defusedxml.ElementTree
 import openpyxl
-import openpyxl.reader.strings
-import openpyxl.worksheet._reader
-import openpyxl.xml.functions
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from openpyxl.worksheet._reader import WorkSheetParser
+from openpyxl.chart import BarChart, Reference
+from openpyxl.utils import get_column_letter
+from openpyxl.utils.datetime import CALENDAR_MAC_1904
 
 from app.domain.text import UntrustedText
 from app.importing.adapters import spreadsheet
@@ -35,6 +38,7 @@ from app.importing.adapters.spreadsheet import (
     EXPANSION_RATIO,
     NOT_A_SPREADSHEET,
     OLD_XLS,
+    STRICT,
     expands_too_far,
     open_spreadsheet,
 )
@@ -55,7 +59,7 @@ from tests.importing.sheets import Fmt, Sheet, xlsx
 pytestmark = pytest.mark.cap("CAP-IMP-XLS")
 
 
-def rule(base: dict[str, object], **changes: object) -> TabularRule:
+def rule(base: Mapping[str, object], **changes: object) -> TabularRule:
     read = read_rule({**base, **changes})
     assert isinstance(read, RuleRead), read
     return read.rule
@@ -336,19 +340,24 @@ def test_an_external_entity_is_never_read(tmp_path: Path) -> None:
     assert "SECRET" not in refused(data)
 
 
-def test_openpyxl_parses_every_xml_part_with_defusedxml() -> None:
-    assert openpyxl.DEFUSEDXML is True
-    assert openpyxl.xml.functions.iterparse is defusedxml.ElementTree.iterparse
-    # the modules that parse a sheet's rows and its shared strings took `iterparse` when openpyxl was imported
-    assert vars(openpyxl.reader.strings)["iterparse"] is defusedxml.ElementTree.iterparse
-    assert vars(openpyxl.worksheet._reader)["iterparse"] is defusedxml.ElementTree.iterparse
-    assert not openpyxl.LXML  # lxml would parse the other parts (a dependency the lock does not hold)
+def test_every_part_is_parsed_by_defusedxml_with_no_dtd_allowed(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[dict[str, object]] = []
+    real = defusedxml.ElementTree.iterparse
+
+    def spy(source: object, **kwargs: object) -> object:
+        calls.append(kwargs)
+        return real(source, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(defusedxml.ElementTree, "iterparse", spy)
+    outcomes(xlsx(Sheet("S", [["02-03-2026", "-1.00"]])), MINIMAL)
+    assert len(calls) >= 4  # the package's and the workbook's relationships, the workbook, the styles, the sheet
+    assert all(call.get("forbid_dtd") is True for call in calls)
 
 
-def test_the_reader_refuses_to_run_when_openpyxl_parses_without_defusedxml(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(openpyxl.xml.functions, "iterparse", xml.etree.ElementTree.iterparse)
-    with pytest.raises(RuntimeError, match="defusedxml"):
-        open_spreadsheet(io.BytesIO(xlsx(Sheet("S", [["x"]]))), MINIMAL)
+def test_a_dtd_with_no_entity_is_refused() -> None:
+    sheet = '<?xml version="1.0"?><!DOCTYPE worksheet []>' + sheets.SHEET_XML.split("?>", 1)[1].format(rows="")
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode())
+    assert refused(data) == DAMAGED
 
 
 # --- what a spreadsheet cannot hold ---------------------------------------------------------------------------------
@@ -391,9 +400,10 @@ def test_rows_and_cells_the_xml_leaves_out_are_blank() -> None:
 
 
 def test_a_far_row_number_is_refused_before_any_blank_row_is_made(monkeypatch: pytest.MonkeyPatch) -> None:
-    made: list[tuple[str, ...]] = []
+    made: list[object] = []
 
-    def counting(rows: Iterator[tuple[str, ...]]) -> None:
+    def counting(rows: Iterator[object], stated: object) -> None:
+        del stated
         made.extend(rows)  # the table's first pass, without the core's own row count
 
     monkeypatch.setattr(spreadsheet, "extent", counting)
@@ -422,17 +432,70 @@ def test_a_cell_longer_than_a_spreadsheet_allows_is_refused() -> None:
 # --- cells ------------------------------------------------------------------------------------------------------------
 
 
-def test_a_formula_is_read_as_its_saved_result_and_never_computed() -> None:
+FORMULAS = (
+    '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><f>1+1</f><v>-12.5</v></c></row>'
+    '<row r="2"><c r="A2" t="inlineStr"><is><t>03-03-2026</t></is></c><c r="B2"><f>1+1</f></c></row>'
+)
+DATED = {"name": "F", "columns": {"date": 1, "amount": 2}, "column_count": 2, "date_format": "%d-%m-%Y"}
+
+
+def test_a_formula_is_read_as_its_saved_result_and_one_with_none_is_listed() -> None:
+    out = outcomes(sheets.with_sheet_xml(FORMULAS, calc=False), rule(DATED))
+    assert isinstance(out[0], Line)
+    assert out[0].amount == D("-12.5")  # the saved result, never computed
+    assert isinstance(out[1], Rejected)
+    assert (out[1].column, out[1].why) == (2, "formula_no_saved_value")  # RT-4: never a 0 or an empty amount
+
+
+def test_every_formula_of_a_workbook_that_asks_to_be_calculated_again_is_listed() -> None:
+    """RT-4: openpyxl and xlsxwriter write `fullCalcOnLoad`, and xlsxwriter saves 0 for a formula's result."""
+    rows = FORMULAS.replace("<v>-12.5</v>", "<v>0</v>")
+    out = outcomes(sheets.with_sheet_xml(rows), rule(DATED))
+    assert [(o.row, getattr(o, "why", None)) for o in out] == [
+        (1, "formula_not_recalculated"),
+        (2, "formula_no_saved_value"),
+    ]
+
+
+def test_a_debit_formula_with_no_result_beside_a_zero_credit_is_listed_never_a_zero_line() -> None:
     rows = (
-        '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><f>1+1</f><v>-12.5</v></c></row>'
-        '<row r="2"><c r="A2" t="inlineStr"><is><t>03-03-2026</t></is></c><c r="B2"><f>1+1</f></c></row>'
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><f>C1*2</f></c>'
+        '<c r="C1"><v>0</v></c></row>'
     )
-    r = rule({"name": "F", "columns": {"date": 1, "amount": 2}, "column_count": 2, "date_format": "%d-%m-%Y"})
+    r = rule({**DATED, "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3}, "column_count": 3})
+    out = outcomes(sheets.with_sheet_xml(rows, calc=False), r)
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "formula_no_saved_value"
+
+
+def test_a_formula_in_a_column_the_rule_reads_as_text_is_not_listed() -> None:
+    rows = (
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><v>-1</v></c>'
+        '<c r="C1" t="str"><f>"SHOP"</f></c></row>'
+    )
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3})
     out = outcomes(sheets.with_sheet_xml(rows), r)
     assert isinstance(out[0], Line)
-    assert out[0].amount == D("-12.5")  # the saved result, never 2
-    assert isinstance(out[1], Rejected)  # no saved result: a dated row with no amount is listed
-    assert out[1].why == "amount_missing"
+
+
+@pytest.mark.parametrize(
+    ("fmt", "negative"),
+    [("(#,##0.00);#,##0.00", "line"), ('#,##0.00" Dr";#,##0.00" Cr"', "listed"), ("-#,##0.00;#,##0.00", "line")],
+    ids=["parens", "dr", "minus"],
+)
+def test_a_positive_amount_its_format_shows_as_negative_is_listed(fmt: str, negative: str) -> None:
+    """RT-5: v0.3 and the user saw a debit; the cell holds +500. Neither reading is taken: the row is listed. A
+    negative value under these formats shows no sign (read with its own) or, under Dr/Cr, a Cr (listed)."""
+    data = xlsx(Sheet("S", [["02-03-2026", Fmt(500, fmt)], ["03-03-2026", Fmt(-20, fmt)]]))
+    out = outcomes(data, rule(DATED))
+    assert isinstance(out[0], Rejected)
+    assert (out[0].column, out[0].why) == (2, "format_sign_differs")
+    if negative == "line":
+        assert isinstance(out[1], Line)
+        assert out[1].amount == D("-20.00")
+    else:
+        assert isinstance(out[1], Rejected)
+        assert out[1].why == "format_sign_differs"
 
 
 def test_a_rejected_rows_text_is_its_cells_as_read_for_the_window_only() -> None:
@@ -453,7 +516,7 @@ def test_a_rejected_rows_text_is_its_cells_as_read_for_the_window_only() -> None
     assert "31-02" not in out[1].message
 
 
-# --- the property: every row in one bucket, XLSX and XLS alike ------------------------------------------------------
+# --- the property: every row in one bucket ----------------------------------------------------------------------------
 
 CELL = st.one_of(
     st.none(),
@@ -505,7 +568,7 @@ def test_two_interleaved_passes_give_the_same_rows() -> None:
 
 def test_reading_prints_and_warns_nothing(capsys: pytest.CaptureFixture[str]) -> None:
     data = xlsx(sheets.EDGE)
-    files = sheets.members(data)  # an extension openpyxl does not read: it warns while parsing the rows
+    files = sheets.members(data)  # an extension the reader does not read (openpyxl warned about it)
     sheet = files["xl/worksheets/sheet1.xml"].decode()
     ext = '<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}"/></extLst></worksheet>'
     files["xl/worksheets/sheet1.xml"] = sheet.replace("</worksheet>", ext).encode()
@@ -517,20 +580,19 @@ def test_reading_prints_and_warns_nothing(capsys: pytest.CaptureFixture[str]) ->
     assert capsys.readouterr() == ("", "")
 
 
-def test_a_fault_inside_the_library_refuses_the_file_never_a_partial_read(monkeypatch: pytest.MonkeyPatch) -> None:
-    real = WorkSheetParser.parse
+def test_a_fault_inside_the_xml_parser_refuses_the_file_never_a_partial_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    real = defusedxml.ElementTree.iterparse
 
-    def broken(self: WorkSheetParser) -> Iterator[Any]:
-        rows = real(self)
-        yield next(rows)
-        msg = "a library fault"
-        raise RuntimeError(msg)
+    def broken(source: object, **kwargs: object) -> Iterator[object]:
+        events = real(source, **kwargs)  # type: ignore[arg-type]
+        yield next(events)
+        msg = "a parser fault"
+        raise xml_parse_error(msg)
 
-    monkeypatch.setattr(WorkSheetParser, "parse", broken)
-    data = xlsx(Sheet("S", [["02-03-2026", "-1.00"], ["03-03-2026", "-2.00"]]))
-    message = refused(data)
+    monkeypatch.setattr(defusedxml.ElementTree, "iterparse", broken)
+    message = refused(xlsx(Sheet("S", [["02-03-2026", "-1.00"], ["03-03-2026", "-2.00"]])))
     assert message == DAMAGED
-    assert "library fault" not in message
+    assert "parser fault" not in message
 
 
 def test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -544,3 +606,382 @@ def test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files(monkeypatc
     monkeypatch.setattr(spreadsheet, "cell_text", bug)
     with pytest.raises(TypeError, match="a bug"):
         open_spreadsheet(io.BytesIO(xlsx(Sheet("S", [["x"]]))), MINIMAL)
+
+
+# --- fix round 1: memory, the column origin, the parts --------------------------------------------------------------
+
+NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+MiB = 1024 * 1024
+
+
+def peak(read: Callable[[], object]) -> int:
+    """The reader's peak of Python memory while `read` runs (tracemalloc), in bytes."""
+    tracemalloc.start()
+    with contextlib.suppress(UnreadableFile):
+        read()
+    _, top = tracemalloc.get_traced_memory()
+    tracemalloc.stop()
+    return top
+
+
+def read_all(data: bytes, r: TabularRule = MINIMAL) -> Callable[[], object]:
+    return lambda: _read_all(data, r)
+
+
+def test_one_row_of_a_million_cells_is_refused_within_a_few_mebibytes() -> None:
+    """V1: 55 KiB of XLSX (ratio 79, under the guard) holding one row of a million implicit-column cells cost openpyxl
+    about 300 MiB before any check. The reader refuses the 16,385th column as it streams."""
+    rnd = random.Random(1)  # noqa: S311 (test data)
+    cells = "".join(f"<c><v>{rnd.randrange(10**6)}</v></c>" if i % 150 == 0 else "<c/>" for i in range(1_000_000))
+    data = sheets.with_sheet_xml(f'<row r="1">{cells}</row>')
+    assert refused(data) == NOT_VALID
+    assert peak(read_all(data)) < 8 * MiB
+
+
+def test_elements_beside_the_rows_are_let_go_as_they_end() -> None:
+    """V1's variant: elements no reader reads, beside the sheet's data, were kept whole (83 MiB from 55 KiB)."""
+    rnd = random.Random(2)  # noqa: S311 (test data)
+    junk = "".join(f'<junk a="{rnd.randrange(10**6)}"><x/></junk>' for _ in range(200_000))
+    sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData/><extra>{junk}</extra></worksheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode())
+    assert peak(read_all(data)) < 8 * MiB
+
+
+def test_a_row_of_long_shared_strings_is_refused_before_its_text_is_built() -> None:
+    """RT-1: 16,384 cells, each one of two 32,767-character shared strings, took 3.8 GB to list one row."""
+    rnd = random.Random(3)  # noqa: S311 (test data)
+    long = ["".join(rnd.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(32767)) for _ in range(2)]
+    cells = "".join(f'<c r="{get_column_letter(c)}1" t="s"><v>{c % 2}</v></c>' for c in range(1, 16385))
+    data = sheets.with_shared_strings(
+        sheets.with_sheet_xml(f'<row r="1">{cells}</row>'), "".join(f"<si><t>{s}</t></si>" for s in long)
+    )
+    assert refused(data) == ROW_TOO_LONG
+    assert peak(read_all(data)) < 8 * MiB
+
+
+def test_styles_past_excels_limit_are_refused_within_a_few_mebibytes() -> None:
+    """RT-2: a styles part of a million cell formats (0.3 MB, ratio 61) took 760 MB and then read."""
+    rnd = random.Random(4)  # noqa: S311 (test data)
+    xfs = "".join(f'<xf numFmtId="{rnd.randrange(2)}"/>' for _ in range(200_000))
+    styles = f'<?xml version="1.0"?><styleSheet {NS}><cellXfs>{xfs}</cellXfs></styleSheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__styles_xml=styles.encode())
+    assert refused(data) == "The file is not a valid spreadsheet: it has more than 64,000 cell or number formats."
+    assert peak(read_all(data)) < 8 * MiB
+
+
+@pytest.mark.parametrize("block", ["merges", "rowattrs"])
+def test_blocks_openpyxl_kept_whole_cost_no_more_than_their_rows(block: str) -> None:
+    """RT-2: `mergeCells` and each row's extra attributes were held for the whole pass."""
+    rnd = random.Random(5)  # noqa: S311 (test data)
+    n = 100_000
+    if block == "merges":
+        extra = "<mergeCells>" + "".join(f'<mergeCell ref="A{rnd.randrange(1, 10**6)}:B1"/>' for _ in range(n))
+        sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData/>{extra}</mergeCells></worksheet>'
+    else:
+        rows = "".join(f'<row r="{i}" ht="{rnd.randrange(10, 99)}" customHeight="1"/>' for i in range(1, n))
+        sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData>{rows}</sheetData></worksheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode())
+    assert peak(read_all(data)) < 8 * MiB
+
+
+def test_shared_strings_cost_about_their_characters() -> None:
+    rnd = random.Random(6)  # noqa: S311 (test data)
+    strings = "".join(f"<si><t>{rnd.randrange(10**4)}</t></si>" for _ in range(200_000))  # about 1 MB of characters
+    data = sheets.with_shared_strings(xlsx(Sheet("S", [["x"]])), strings)
+    assert peak(read_all(data)) < 12 * MiB  # openpyxl's list of Python strings: about 60 bytes each
+
+
+def test_an_empty_cell_at_xfd_costs_no_row_of_sixteen_thousand_cells() -> None:
+    """RT-3: an empty `<c>` at XFD on every row built and scanned 16,384 cells a row in each pass."""
+    rows = "".join(f'<row r="{i}"><c r="A{i}"><v>1</v></c><c r="XFD{i}" s="0"/></row>' for i in range(1, 5001))
+    data = sheets.with_sheet_xml(rows)
+    out = outcomes(data, rule({"name": "W", "columns": {"date": 1, "amount": 2}, "column_count": 2}))
+    assert len(out) == 5000
+    assert peak(read_all(data)) < 8 * MiB
+
+
+def test_an_empty_cell_at_xfd_is_never_made_into_a_row_of_cells(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RT-3: the reader hands on only the cells with something in them, so no pass builds or scans 16,384 cells."""
+    widths: list[int] = []
+    real = spreadsheet.extent
+
+    def recording(rows: Iterator[tuple[int, list[object]]], stated: object) -> object:
+        def seen() -> Iterator[tuple[int, list[object]]]:
+            for number, cells in rows:
+                widths.append(len(cells))
+                yield number, cells
+
+        return real(seen(), stated)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(spreadsheet, "extent", recording)
+    rows = "".join(f'<row r="{i}"><c r="A{i}"><v>1</v></c><c r="XFD{i}" s="0"/></row>' for i in range(1, 101))
+    outcomes(sheets.with_sheet_xml(rows), rule({"name": "W", "columns": {"date": 1, "amount": 2}, "column_count": 2}))
+    assert widths == [1] * 100
+
+
+def test_a_listed_rows_text_is_cut_short_as_csv_lines_are() -> None:
+    """RT-1, RT-3: a listed row's text is kept up to 128 Ki characters, never built whole."""
+    cells = "".join(  # 4,000 cells of 32 characters: 128,000 characters of text, 132,000 with the separators
+        f'<c r="{get_column_letter(c)}1" t="inlineStr"><is><t>{"x" * 31}1</t></is></c>' for c in range(1, 4001)
+    )
+    out = outcomes(sheets.with_sheet_xml(f'<row r="1">{cells}</row>'), MINIMAL)
+    assert isinstance(out[0], Rejected)
+    assert out[0].raw_line is not None
+    assert len(out[0].raw_line.text) == 128 * 1024 + len(" [cut short]")
+
+
+ROW_TOO_LONG = "The file has a row holding more than 131,072 characters in all, which no statement row does."
+ICICI = sheets.ICICI_CURRENT_RULE
+
+
+def test_columns_count_from_the_stated_range_as_v03_counted_them() -> None:
+    """V2: the stated range starts at A (formatted empty cells, as Excel keeps them) and the values at B. v0.3 counted
+    from A, so its ICICI rule reads the date at 4; v0.4 counted from B and read withdrawals as the running balance."""
+    titles: list[sheets.Cell] = [None, *(f"Col {c}" for c in range(2, 11))]
+    pre: list[list[sheets.Cell]] = [[None, "Bank"], [None, "Statement of Account"], *([[]] * 14), titles]
+    last: list[sheets.Cell] = [None, "Generated statement."]
+    foot: list[list[sheets.Cell]] = [[None, "Closing balance"], *([[]] * 35), last]
+    book = openpyxl.Workbook()
+    ws = book.active
+    assert ws is not None
+    for r, row in enumerate(pre + sheets.ICICI_CURRENT_BODY + foot, 1):
+        ws.cell(row=r, column=1).number_format = "@"  # a formatted empty cell: the stated range starts at A
+        for c, v in enumerate(row, 1):
+            if v not in (None, ""):
+                ws.cell(row=r, column=c, value=v)  # type: ignore[arg-type]
+    out = io.BytesIO()
+    book.save(out)
+    assert lines(out.getvalue(), rule(ICICI, column_count=10)) == [
+        (18, date(2026, 3, 2), D("125000.00"), "NEFT-NORTHWIND", "C0001"),
+        (19, date(2026, 3, 5), D("-18000.00"), "GST PAYMENT", ""),
+        (20, date(2026, 3, 9), D("-40000.50"), "OFFICE RENT", ""),
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        '<row r="1"><c r="A1"><v>1</v></c></row><row r="5"><c r="A5"><v>2</v></c></row>',
+        '<row r="1"><c r="A1"><v>1</v></c><c r="D1"><v>2</v></c></row>',
+    ],
+    ids=["below", "right"],
+)
+def test_a_value_outside_the_stated_range_is_refused(rows: str) -> None:
+    """SheetJS dropped it silently (characterised), and reading it would move what a v0.3 rule counts."""
+    assert refused(sheets.with_sheet_xml(rows, dimension="A1:B2")) == (
+        "The file has values outside the range it states for its sheet. Open it in a spreadsheet program and save it "
+        "again."
+    )
+
+
+@pytest.mark.parametrize("dimension", [None, "A1", "C3:A1", "junk"])
+def test_a_sheet_with_no_usable_stated_range_is_counted_from_its_values(dimension: str | None) -> None:
+    """No range, an unreadable one, or Apache POI's streaming `A1`: from the first value (B2 here)."""
+    rows = (
+        '<row r="2"><c r="B2" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="C2"><v>-1</v></c></row>'
+        '<row r="3"><c r="B3" t="inlineStr"><is><t>03-03-2026</t></is></c><c r="C3"><v>-2</v></c></row>'
+    )
+    out = lines(sheets.with_sheet_xml(rows, dimension=dimension), rule(DATED))
+    assert [(row, amount) for row, _, amount, _, _ in out] == [(1, D("-1")), (2, D("-2"))]
+
+
+def test_a_1904_workbook_reads_its_dates_on_the_1904_epoch() -> None:
+    """V5: old Mac Excel saves serials from 1904; read on 1900 every date moves four years and a day."""
+    book = openpyxl.Workbook()
+    book.epoch = CALENDAR_MAC_1904
+    ws = book.active
+    assert ws is not None
+    ws.append(["Date", "Amount"])
+    ws.append([date(2026, 3, 2), -1.5])
+    ws["A2"].number_format = "dd-mm-yyyy"
+    out = io.BytesIO()
+    book.save(out)
+    assert b'date1904="1"' in sheets.members(out.getvalue())["xl/workbook.xml"]
+    got = lines(out.getvalue(), rule(DATED, skip_lines_start=1))
+    assert [(when, amount) for _, when, amount, _, _ in got] == [(date(2026, 3, 2), D("-1.5"))]
+
+
+def test_a_chart_sheet_chosen_by_the_rule_is_refused() -> None:
+    book = openpyxl.Workbook()
+    ws = book.active
+    assert ws is not None
+    ws.title = "Data"
+    ws.append(["a", 1])
+    chart_sheet = book.create_chartsheet("Chart", 0)
+    chart = BarChart()
+    chart.add_data(Reference(ws, min_col=2, min_row=1, max_row=1))  # pyright: ignore[reportUnknownMemberType]
+    chart_sheet.add_chart(chart)  # pyright: ignore[reportUnknownMemberType]
+    out = io.BytesIO()
+    book.save(out)
+    assert refused(out.getvalue(), rule(DATED, sheet_index=0)) == "The rule's sheet holds a chart, not a table."
+    assert lines(out.getvalue(), rule(DATED, sheet_index=1)) == []  # the sheet after it reads
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_BZIP2, zipfile.ZIP_LZMA], ids=["bzip2", "lzma"])
+def test_a_member_packed_with_bzip2_or_lzma_is_refused_before_it_is_read(method: int) -> None:
+    """V9: zipfile unpacks an lzma member's whole chunk before cutting it to the stated size (20 MB from 4 KB here);
+    Open XML packs with deflate only, so any other method is refused before a byte is unpacked."""
+    padded = sheets.SHEET_XML.format(rows='<row r="1"><c r="A1"><v>1</v></c></row>' + " " * 20_000_000)
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=padded.encode())
+    lying = sheets.lie_about_size(sheets.rezip_as(data, method), "xl/worksheets/sheet1.xml", 4000)
+    packing = "The file is not a valid spreadsheet: a part is packed in a way spreadsheets never are."
+    assert refused(lying) == packing
+    assert refused(sheets.rezip_as(xlsx(Sheet("S", [["02-03-2026", "1"]])), method)) == packing
+    assert peak(read_all(lying)) < 2 * MiB
+
+
+def test_a_deflate_member_whose_stated_size_lies_is_refused_within_a_bound() -> None:
+    padded = sheets.SHEET_XML.format(rows='<row r="1"><c r="A1"><v>1</v></c></row>' + " " * 20_000_000)
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=padded.encode())
+    assert refused(data) == EXPANDS
+    lying = sheets.lie_about_size(data, "xl/worksheets/sheet1.xml", 4000)
+    assert refused(lying) == DAMAGED
+    assert peak(read_all(lying)) < 2 * MiB
+
+
+def test_part_names_are_found_regardless_of_case() -> None:
+    """RT-6: Excel opens a file whose member is `Sheet1.xml` while its relationship says `sheet1.xml`; openpyxl skipped
+    that sheet, so `sheet_index` 0 read the next one. Two members of one name in two cases are refused."""
+    files = sheets.members(xlsx(Sheet("A", [["02-03-2026", "500"]]), Sheet("B", [["01-01-2020", "999"]])))
+    files["xl/worksheets/Sheet1.xml"] = files.pop("xl/worksheets/sheet1.xml")
+    got = lines(sheets.rezip(files), rule(DATED))
+    assert [(when, amount) for _, when, amount, _, _ in got] == [(date(2026, 3, 2), D("500"))]
+    files["xl/worksheets/sheet1.xml"] = files["xl/worksheets/Sheet1.xml"]
+    assert refused(sheets.rezip(files), rule(DATED)) == DAMAGED
+
+
+def test_a_strict_workbook_or_sheet_is_refused_with_what_to_do() -> None:
+    """RT-7: a Strict sheet part read as zero rows; a Strict workbook was refused as having no sheet."""
+    files = sheets.members(xlsx(Sheet("S", [["02-03-2026", "1"]])))
+    strict = "http://purl.oclc.org/ooxml/spreadsheetml/main"
+    main = b"http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    sheet_only = {**files, "xl/worksheets/sheet1.xml": files["xl/worksheets/sheet1.xml"].replace(main, strict.encode())}
+    assert refused(sheets.rezip(sheet_only)) == STRICT
+    book = {**files, "xl/workbook.xml": files["xl/workbook.xml"].replace(main, strict.encode())}
+    assert refused(sheets.rezip(book)) == STRICT
+    transitional = b"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument"
+    strict_type = b"http://purl.oclc.org/ooxml/officeDocument/relationships/officeDocument"
+    package = {**files, "_rels/.rels": files["_rels/.rels"].replace(transitional, strict_type)}
+    assert package["_rels/.rels"] != files["_rels/.rels"]
+    assert refused(sheets.rezip(package)) == STRICT
+
+
+def test_a_very_hidden_sheet_counts_for_sheet_index_as_in_v03() -> None:
+    """RT-8, stated: v0.3's SheetJS counted every sheet the workbook lists, hidden or not."""
+    book = openpyxl.Workbook()
+    hidden = book.active
+    assert hidden is not None
+    hidden.title = "Hidden"
+    hidden.append(["01-01-2020", 999])
+    hidden.sheet_state = "veryHidden"
+    book.create_sheet("Shown").append(["02-03-2026", 500])
+    out = io.BytesIO()
+    book.save(out)
+    got = lines(out.getvalue(), rule(DATED))
+    assert [amount for _, _, amount, _, _ in got] == [D("999")]
+
+
+def test_a_cell_outside_a_row_is_refused() -> None:
+    """RT-10: openpyxl dropped it silently."""
+    sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData><c r="A1"><v>1</v></c></sheetData></worksheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode())
+    assert refused(data) == "The file is not a valid spreadsheet: a cell lies outside any row."
+
+
+@pytest.mark.parametrize("text", ["1_000", "\N{ARABIC-INDIC DIGIT FIVE}\N{ARABIC-INDIC DIGIT ZERO}", "5 Dr"])
+def test_a_number_cell_excel_would_not_write_is_refused(text: str) -> None:
+    """RT-9: Python's `int` read `1_000` as 1000 and Arabic-Indic digits as their value."""
+    rows = f'<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><v>{text}</v></c></row>'
+    assert refused(sheets.with_sheet_xml(rows), rule(DATED)) == DAMAGED
+
+
+def test_a_time_a_hair_before_midnight_stays_on_its_own_day() -> None:
+    """RT-11: openpyxl rounded 46082.9999999954 to the next day."""
+    rows = '<row r="1"><c r="A1" s="1"><v>46082.9999999954</v></c><c r="B1"><v>-1</v></c></row>'
+    files = sheets.members(sheets.with_sheet_xml(rows))
+    files["xl/styles.xml"] = (
+        f'<styleSheet {NS}><cellXfs><xf numFmtId="0"/><xf numFmtId="14"/></cellXfs></styleSheet>'.encode()
+    )
+    got = lines(sheets.rezip(files), rule(DATED))
+    assert [when for _, when, _, _, _ in got] == [date(2026, 3, 1)]
+
+
+def test_an_iso_date_cell_is_the_day_it_writes() -> None:
+    rows = (
+        '<row r="1"><c r="A1" t="d"><v>2026-03-02T23:30:00+05:30</v></c><c r="B1"><v>-1</v></c></row>'
+        '<row r="2"><c r="A2" t="d"><v>2026-03-03</v></c><c r="B2"><v>-2</v></c></row>'
+    )
+    got = lines(sheets.with_sheet_xml(rows), rule(DATED))
+    assert [when for _, when, _, _, _ in got] == [date(2026, 3, 2), date(2026, 3, 3)]
+
+
+def test_parts_nested_deeper_than_a_spreadsheets_are_refused() -> None:
+    deep = "<x>" * 70 + "</x>" * 70
+    sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData/>{deep}</worksheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode())
+    assert refused(data) == "The file is not a valid spreadsheet: its parts nest deeper than a spreadsheet's do."
+    shallow = "<x>" * 60 + "</x>" * 60
+    sheet = f'<?xml version="1.0"?><worksheet {NS}><sheetData/>{shallow}</worksheet>'
+    _read_all(sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=sheet.encode()), MINIMAL)
+
+
+def test_a_sheet_whose_part_is_external_or_missing_is_refused() -> None:
+    files = sheets.members(xlsx(Sheet("S", [["x"]])))
+    rels = files["xl/_rels/workbook.xml.rels"].decode()
+    external = rels.replace('Target="/xl/worksheets/sheet1.xml"', 'Target="file:///etc/hosts" TargetMode="External"')
+    assert external != rels
+    assert refused(sheets.rezip({**files, "xl/_rels/workbook.xml.rels": external.encode()})) == DAMAGED
+    marked = rels.replace(
+        'Target="/xl/worksheets/sheet1.xml"', 'Target="/xl/worksheets/sheet1.xml" TargetMode="External"'
+    )
+    assert refused(sheets.rezip({**files, "xl/_rels/workbook.xml.rels": marked.encode()})) == DAMAGED
+    missing = {k: v for k, v in files.items() if k != "xl/worksheets/sheet1.xml"}
+    assert refused(sheets.rezip(missing)) == DAMAGED
+
+
+def test_number_formats_past_excels_limit_are_refused() -> None:
+    fmts = "".join(f'<numFmt numFmtId="{164 + i}" formatCode="0.{i % 9}"/>' for i in range(64_001))
+    styles = f'<?xml version="1.0"?><styleSheet {NS}><numFmts>{fmts}</numFmts></styleSheet>'
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__styles_xml=styles.encode())
+    assert refused(data) == "The file is not a valid spreadsheet: it has more than 64,000 cell or number formats."
+
+
+def test_a_cell_format_is_found_among_the_cell_formats_never_the_style_formats() -> None:
+    styles = (
+        f'<styleSheet {NS}><numFmts><numFmt numFmtId="164" formatCode="0.000"/></numFmts>'
+        '<cellStyleXfs><xf numFmtId="0"/></cellStyleXfs><cellXfs><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    rows = '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1" s="0"><v>-1.5</v></c></row>'
+    files = sheets.members(sheets.with_sheet_xml(rows))
+    files["xl/styles.xml"] = styles.encode()
+    got = lines(sheets.rezip(files), rule(DATED))
+    assert [str(amount) for _, _, amount, _, _ in got] == ["-1.500"]
+
+
+def test_a_shared_string_is_its_text_without_its_phonetic_guide_and_with_its_escapes_read() -> None:
+    strings = (
+        '<si><r><t>SHOP</t></r><r><t xml:space="preserve"> A</t></r><rPh sb="0" eb="1"><t>READING</t></rPh></si>'
+        "<si><t>LINE_x000D_BREAK_x005F_x0041_</t></si>"
+    )
+    rows = (
+        '<row r="1"><c r="A1" t="inlineStr"><is><t>02-03-2026</t></is></c><c r="B1"><v>-1</v></c>'
+        '<c r="C1" t="s"><v>0</v></c></row>'
+        '<row r="2"><c r="A2" t="inlineStr"><is><t>03-03-2026</t></is></c><c r="B2"><v>-2</v></c>'
+        '<c r="C2" t="s"><v>1</v></c></row>'
+    )
+    data = sheets.with_shared_strings(sheets.with_sheet_xml(rows), strings)
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3})
+    out = outcomes(data, r)
+    assert isinstance(out[0], Line)
+    assert out[0].payee.text == "SHOP A"
+    assert isinstance(out[1], Rejected)  # the escape is a line break: listed, as a CSV cell holding one
+    assert out[1].why == "cell_has_line_break"
+
+
+@pytest.mark.parametrize(
+    "rows",
+    ['<row r="1"><c r="XFE1"/></row>', '<row r="1"><c r="B1"/><c r="A1"><v>1</v></c></row>'],
+    ids=["empty-past-xfd", "empty-out-of-order"],
+)
+def test_empty_cells_are_checked_as_any_cell_is(rows: str) -> None:
+    assert refused(sheets.with_sheet_xml(rows)) in (NOT_VALID, OUT_OF_ORDER)
