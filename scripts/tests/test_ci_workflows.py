@@ -74,6 +74,51 @@ class TimeoutTest(unittest.TestCase):
         self.assertEqual(sorted(jobs("on: x\njobs:\n  a:\n    x: 1\n  b-c:\n    y: 2\n")), ["a", "b-c"])
 
 
+def pytest_commands(block: str) -> list[str]:
+    """Each `run:` of a job block that starts pytest, its folded lines joined (a `>-` block runs as one line)."""
+    out: list[str] = []
+    for step in re.split(r"(?m)^(?=      - )", block):
+        m = re.search(r"(?ms)^        run: (?:>-\n)?(.*?)(?=^        \S|\Z)", step)
+        if m and "pytest" in m.group(1):
+            out.append(" ".join(m.group(1).split()))
+    return out
+
+
+def runs_workers(command: str) -> bool:
+    return re.search(r"(?:^| )-n auto(?: |$)", command) is not None and "--dist loadgroup" in command
+
+
+class ParallelBackendTest(unittest.TestCase):
+    """S0293: the backend suite runs with xdist workers on Linux and on Windows, as the pre-push hook runs it. Serial
+    on Windows it took 31 to 60 minutes and one run was cut at the job's hang backstop (lane/import at 38942c8c); the
+    backstop is not raised (owner rule, S0034). The Windows job keeps the trail that names a slow test in a cut job."""
+
+    def setUp(self) -> None:
+        self.jobs = jobs((REPO / ".github/workflows/ci.yml").read_text())
+
+    def test_the_backend_suite_runs_with_workers_on_linux_and_windows(self) -> None:
+        for name in ("backend", "backend-windows"):
+            with self.subTest(job=name):
+                [command] = pytest_commands(self.jobs[name])
+                self.assertTrue(runs_workers(command), command)
+
+    def test_the_windows_job_keeps_its_slow_test_trail(self) -> None:
+        [command] = pytest_commands(self.jobs["backend-windows"])
+        for flag in (" -v ", " -rs ", " --durations="):
+            self.assertIn(flag, f" {command} ")
+
+    def test_the_parser_sees_a_serial_command(self) -> None:  # @regression-guard
+        # Must not pass: a serial command, workers switched off, or a folded command whose flags are on another line.
+        self.assertFalse(runs_workers("python -m pytest -v tests"))
+        self.assertFalse(runs_workers("python -m pytest -n 0 --dist loadgroup tests"))
+        self.assertFalse(runs_workers("python -m pytest -n autox --dist loadgroup"))
+        self.assertTrue(runs_workers("python -m pytest -n auto --dist loadgroup"))
+        folded = "      - name: tests\n        env:\n          X: 1\n        run: >-\n          python -m pytest -v\n          -n auto --dist loadgroup tests\n"
+        self.assertEqual(pytest_commands(folded), ["python -m pytest -v -n auto --dist loadgroup tests"])
+        plain = "      - name: a\n        run: uv sync\n      - name: b\n        run: .venv/bin/pytest -q\n"
+        self.assertEqual(pytest_commands(plain), [".venv/bin/pytest -q"])
+
+
 class PlaywrightCacheTest(unittest.TestCase):
     def setUp(self) -> None:
         self.block = jobs((REPO / ".github/workflows/ci.yml").read_text())["frontend"]

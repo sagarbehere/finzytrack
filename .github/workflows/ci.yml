@@ -111,8 +111,8 @@ jobs:
       - name: tests
         # S0147 (BL-0309): the process tests must run here; a refused process probe fails the job instead of skipping.
         # S0172 (BL-0317): in parallel, as the pre-push hook runs it (an `xdist_group` mark, set only on a failure seen
-        # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: their scratch drives and share
-        # are fixed letters no local run tried.
+        # in parallel runs, keeps its tests on one worker). `backend-windows` too since S0293; `engine-windows` stays
+        # serial (its share and scratch drives are fixed letters no run has tried in parallel).
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: .venv/bin/pytest -q -n auto --dist loadgroup
@@ -289,15 +289,17 @@ jobs:
           "FT_TEST_VOLUMES=" + ($vols -join ";") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: tests
         # INV-07 on Windows (S0127): `TZ` in the C runtime's form, set before Python starts (tests/conftest.py checks
-        # Los Angeles). `-rs`: each skip prints its reason; `-v`: a line per test, so the log's timestamps show a slow
-        # one even in a job cut at its limit, and `--durations` lists the slowest (S0131: one run took 59 of the job's
-        # 60 minutes).
+        # Los Angeles; each xdist worker inherits it). `-rs`: each skip prints its reason; `-v`: a line per test as it
+        # ends, so the log's timestamps show a slow one even in a job cut at its limit, and `--durations` lists the
+        # slowest (S0131: one run took 59 of the job's 60 minutes).
         # S0147 (BL-0309): `FT_REQUIRE_PROCESS_TESTS`, as in the Linux job (the probe answers allowed on Windows).
+        # S0293: workers, as on Linux and in the hook (serial runs took 31 to 60 minutes and one was cut at the
+        # backstop; parallel, expected 15 to 25). Each test that uses a scratch volume makes its own folder there.
         env:
           TZ: PST8PDT
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: >-
-          .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider tests
+          .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -n auto --dist loadgroup -p no:cacheprovider tests
   frontend:
     # The Vue frontend (S0009; ARCHITECTURE.md §3, §10; ADR-0053): types, lint, format, unit tests (incl. the
     # pinned tsconfig and the lint bans), unused code, and the Playwright flows through the acceptance harness (S0030).
