@@ -931,12 +931,33 @@ def test_a_change_is_queued_in_memory_before_another_apply_can_find_its_claim(
     assert seen == ["queued"]
 
 
-def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig) -> None:
+def losing_the_claim(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch, p: Previewed) -> list[str]:
+    """The next apply loses its claim of `p`'s plan: a first apply (`c-first`) queues and claims it in the moment
+    between that apply's own `memory.queued` and its claim, after its repeat and checks found the plan free (S0291
+    verifier F1: a claim made before the apply lets `_repeat` answer, and the lost-claim branch never runs). Answers
+    the loser's own id once it reached its claim."""
+    real_queued = rig.memory.queued
+    reached: list[str] = []
+
+    def queued(workspace: str, change_id: str) -> None:
+        real_queued(workspace, change_id)
+        if not reached:
+            reached.append(change_id)
+            real_queued(W1, "c-first")
+            assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+
+    monkeypatch.setattr(rig.memory, "queued", queued)
+    return reached
+
+
+def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
     p = rig.propose()
-    rig.memory.queued(W1, "c-first")
-    assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+    reached = losing_the_claim(rig, monkeypatch, p)
     assert rig.apply(p) == Applied("c-first", "queued")
-    assert rig.memory.get(W1, uuid_like(2)) is None  # the loser's own id (the rig's second id) is not kept
+    [loser] = reached  # the loser reached its own claim (the lost-claim branch ran)
+    assert loser != "c-first"
+    assert rig.memory.get(W1, loser) is None  # the loser's own id is not kept
+    assert rig.memory.get(W1, "c-first") == ("queued", None, None)
 
 
 # -- S0238 round 1 ------------------------------------------------------------------------------------------------
@@ -2747,15 +2768,39 @@ def test_s0291_a_repeat_told_queued_before_a_refusal_at_submit_then_reads_not_ap
     assert (known(rig.applies, change_id).status, rig.saves()) == ("not_applied", 1)
 
 
-def test_s0291_an_apply_that_lost_the_claim_names_the_winner_so_its_refusal_is_not_applied(rig: ApplyRig) -> None:
-    """The second way an answer names a queued change: a concurrent first apply that lost the claim answers the
-    winner's id (`queued`); the winner's refusal at submit then ends it `not_applied`, never forgets it."""
+def test_s0291_an_apply_that_lost_the_claim_names_the_winner_so_its_refusal_is_not_applied(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second way an answer names a queued change: a concurrent first apply that lost the claim (the branch itself,
+    not `_repeat`: verifier F1) answers the winner's id (`queued`); the winner's refusal at submit then ends it
+    `not_applied`, never forgets it."""
     p = rig.propose()
-    rig.memory.queued(W1, "c-first")
-    assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+    reached = losing_the_claim(rig, monkeypatch, p)
     assert rig.apply(p) == Applied("c-first", "queued")
+    [loser] = reached
+    assert rig.memory.get(W1, loser) is None  # the loser's own change is forgotten
     assert rig.memory.refused_at_submit(W1, "c-first", ErrorCode.ENGINE_QUEUE_FULL)
     assert rig.memory.get(W1, "c-first") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+def test_s0291_changes_get_and_changes_list_never_name_a_queued_change(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D1's must-not-pass (verifier F2): only an answer names a change. `changes.get` (`status`) and `changes.list`
+    (`listed`) read a queued change without naming it, so its refusal at submit still forgets it (RT-1: a caller that
+    guesses ids takes no ended slot)."""
+    rig.memory.queued(W1, "c-quiet")
+    assert known(rig.applies, "c-quiet").status == "queued"
+
+    def scan(workspace: str, keep: Callable[[ScannedChange], Any]) -> tuple[Any, ...]:
+        # a scan that meets the queued id (its records gone between the listing and the read), so `listed` reads it
+        return (keep(ScannedChange("c-quiet", None, None, False)),)
+
+    monkeypatch.setattr(rig.trail, "scan", scan)
+    assert not isinstance(rig.applies.listed(W1), DomainError)
+    assert rig.memory.refused_at_submit(W1, "c-quiet", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.memory.get(W1, "c-quiet") is None
+    assert code(rig.applies.status(W1, "c-quiet")) == ErrorCode.CHANGE_NOT_FOUND
 
 
 def test_s0291_a_change_no_answer_named_is_still_forgotten_at_a_refusal_at_submit() -> None:

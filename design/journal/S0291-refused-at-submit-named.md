@@ -49,3 +49,17 @@
 - **Self-mutation** (`scripts/mutants.py`, plan `s0291-plan.toml` in the session scratchpad; `test_applies.py` and `test_apply_operation.py`): 7 tried, 7 killed, 0 survived. M1 named ignored (always forget), M2 every refusal ended, M3 named refusals in the ended slots, M4 `_answer` names nothing, M5 every read names, M6 a refusal ends a started change, M7 the claim kept at the refusal.
 - **Population:** the readers of `ChangeMemory.get`, by behaviour (`grep` over `backend/src`): `WorkspaceApplies.status` (`changes.get`, and `_answer` with `name`), `listed` and `undo_scan` (`listed_of`), `settling.TrailSettler`; 4 in, 1 names (`_answer`, through `status`). The callers of `_answer`: `_repeat` (a repeat), the lost-claim branch, the early answer of `MCP_WAIT`; 3 in, 2 can name a change still queued before its submit (the early answer comes after a successful submit).
 - **Stated limits:** D3 (a repeat that reads the memory just after an unnamed change was forgotten is told `not_applied`, then "not found"); past `MAX_ENDED` named refusals the oldest reads "not found" again (D2).
+
+## Verifier
+- Round 1, head 9b2a0004 (Full, hardening): PASS WITH FINDINGS. Attacks: 8 (both ways in, the refusal's two branches, RT-1's flood by the named path, races with settling and the list). The 4 new tests fail on base. Its 8 mutants: 5 killed, M1, M6 and M9 survived, M8 harmless. No (a) finding, so no red team.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The lost-claim branch (`owner != change_id`) never ran in a test: both its tests claimed before the apply, so `_repeat` answered, and the old test's `uuid_like(2)` check was vacuous (no id was made). Both now lose the claim in the moment after the apply's `memory.queued` (`losing_the_claim`): `test_an_apply_that_loses_the_claim_forgets_its_own_change`, `test_s0291_an_apply_that_lost_the_claim_names_the_winner_so_its_refusal_is_not_applied`. |
+| F2 | Low | c | D1 (`changes.get` and `changes.list` name nothing) was untested at `WorkspaceApplies`. New `test_s0291_changes_get_and_changes_list_never_name_a_queued_change`: both read a queued change, the refusal forgets it, `status` answers `CHANGE_NOT_FOUND`. |
+| Missing minor | - | c | A named refusal through apply with `WORKSPACE_NOT_OPEN` or `ENGINE_UNAVAILABLE`: dropped, the refusal branch is code-blind (`ticket.error.code` passed through) and the memory test covers `WORKSPACE_NOT_OPEN`. |
+
+Fixes change only tests, so no further round (PROCESS.md §3 step 7). Mutants on the fixed lines (a copy of the tree, `s0291land-mut.py` in the session scratchpad): 5 tried, 5 killed (M1 `status` names by default, M6 the list names, M9a/M9b the lost-claim branch answers without naming, M10 the loser kept).
+
+## Retro
+- Build about 40 min, fix about 20 min, 1 verifier round, findings H0/M0/L2 (2 (c)). Cheaper gate: a race test should assert the branch it targets was reached (a `reached` list), not only the answer, since another path can give the same answer. Process checks: invariants, capabilities, generated 0 catch / 0 false positive; the verifier's mutants 2 catches (vacuous tests).
