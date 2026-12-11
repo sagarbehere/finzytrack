@@ -2166,29 +2166,54 @@ def test_a_header_whose_quotes_all_close_lists_nothing(title: str) -> None:
     assert len(lines(out)) == 2
 
 
-def test_the_proposal_reads_a_title_cell_that_spans_two_lines_as_one_cell() -> None:
-    """S0290 verifier F2: a title row whose cell holds a quoted line break (`"Value LF Date"`) spans two header lines;
-    the proposal took the title row from its second line alone and proposed too few columns. The header's lines that
-    a quote joins are read as one row for the proposal, numbered by its first line. Fails on a9c5c5fa (4 columns,
-    title row 2)."""
-    read = read_rule(
-        {"name": "p", "date_format": "%d/%m/%Y", "skip_lines_start": 2, "columns": {"date": 1, "amount": 4}}
-    )
+def test_a_title_cell_holding_a_line_break_makes_the_proposal_too_small_and_confirming_it_lists_every_row() -> None:
+    """S0290 fix round 2 (the orchestrator's call, IR12 r): the proposal reads each cut header line alone, so a title
+    cell holding a quoted line break (`"Value LF Date"`) splits the title row; the proposal is taken from its second
+    line and is too small. This is loud: confirming it lists every row for its width. Round 1 joined the lines a quote
+    spans (verifier F2) and that join read a stray preamble quote into the title row (V2-F1); reverted. Fails on
+    e4311199 (5 columns, title row 1)."""
+    data = {"name": "p", "date_format": "%d/%m/%Y", "skip_lines_start": 2, "columns": {"date": 1, "amount": 4}}
+    read = read_rule(data)
     assert isinstance(read, RuleRead)
-    text = b'Date,"Value\nDate",Description,Amount,Balance\n01/03/2026,01/03/2026,Shop,-10.00,990.00\n'
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    text = 'Date,"Value\nDate",Description,Amount,Balance\n01/03/2026,01/03/2026,Shop,-10.00,990.00\n'
+    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, [t.text for t in out.titles], out.title_row) == (
-        5,
-        ["Date", "Value\nDate", "Description", "Amount", "Balance"],
-        1,
+        4,
+        ['Date"', "Description", "Amount", "Balance"],
+        2,
     )
+    confirmed = read_csv(text, {**data, "column_count": out.proposal})
+    assert [(r.row, r.why) for r in rejected(confirmed).values()] == [(3, ROW_WIDTH_WHY)]
+    assert not lines(confirmed)
+
+
+def test_a_stray_preamble_quote_closed_by_a_quoted_title_cell_keeps_the_title_row() -> None:
+    """S0290 fix round 2, V2-F1: a preamble line that opens with a stray quote and a later title row holding an
+    ordinary quoted cell (`"Value, Dt"`) are read apart for the proposal: 6 columns at title row 2, as on 38942c8c.
+    Fails on e4311199 (round 1's join: 5 columns at row 1)."""
+    read = read_rule(
+        {
+            "name": "p",
+            "date_format": "%d/%m/%Y",
+            "skip_lines_start": 2,
+            "columns": {"date": 1, "payee": 2, "amount_debit": 4, "amount_credit": 5},
+        }
+    )
+    assert isinstance(read, RuleRead)
+    text = (
+        b'"HDFC Bank statement\nDate,Narration,"Value, Dt",Debit,Credit,Balance\n'
+        b"01/03/2026,Shop,01/03/2026,10.00,,990.00\n"
+    )
+    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    assert isinstance(out, ColumnsNotConfirmed)
+    assert (out.proposal, out.title_row) == (6, 2)
 
 
 def test_the_proposal_still_finds_the_title_row_after_a_stray_quote() -> None:
-    """S0290 round 1: a stray quote never closed in a preamble line does not join it with the title row: the lines of
-    a quote that stays open to the header's end are read alone, as before. @regression-guard (title row 2 on
-    a9c5c5fa too; it kills the loosening that joins to the header's end)."""
+    """S0290 round 1: a stray quote never closed in a preamble line does not join it with the title row: each cut
+    line is read alone for the proposal (fix round 2 reverted round 1's join). @regression-guard (title row 2 on
+    a9c5c5fa and e4311199 too; it kills the loosening that joins to the header's end)."""
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b'Account,"Savings,,\nDate,Payee,Amount,Balance\n2026-03-02,A,-1.00,9.00\n'
@@ -2287,6 +2312,21 @@ def test_the_footers_cut_lines_never_vote_on_the_debits_signs() -> None:
     )
     out = read_csv(text, {**DC_RULE, "skip_lines_start": 1, "skip_lines_end": 4})
     assert [(r.row, r.why) for r in rejected(out).values()] == [(4, DEBIT_SIGN_MIXED.why)]
+
+
+def test_the_row_after_a_header_that_ends_inside_a_quote_never_votes_on_the_debits_signs() -> None:
+    """S0290 fix round 2, RT12-F1: the row the boundary check lists (`header_ends_in_quote`) is part of a cut row, so
+    it does not say how the file's debits are written, as no listed row of another kind does. Here the body's two
+    debits tie (one with a minus, one without), so both are listed; the boundary row's `-5.00` broke the tie, so the
+    minus debit was read and only the unsigned one listed. Fails on e4311199 (row 4 read)."""
+    text = 'Date,Payee,Debit,Credit\n2026-03-01,"SHOP\na,b",-5.00,\n2026-03-02,CAFE,-7.00,\n2026-03-03,BAKERY,3.00,\n'
+    out = read_csv(text, {**DC_RULE, "skip_lines_start": 2})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [
+        (3, HEADER_ENDS_IN_QUOTE.why),
+        (4, DEBIT_SIGN_MIXED.why),
+        (5, DEBIT_SIGN_MIXED.why),
+    ]
+    assert not lines(out)
 
 
 def test_the_proposal_takes_its_title_row_from_the_header_never_the_footer() -> None:

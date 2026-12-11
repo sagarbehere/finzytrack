@@ -8,8 +8,8 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
 - **`ColumnsNotConfirmed`** when the rule has no `column_count` (a v0.3 rule, a seed, a new rule): no row is read, so
   nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's number of cells
   with its titles, never widened to the rows' (the title row is the last skipped row with at least two cells holding
-  a letter, its last filled cell reaching the rule's rightmost mapped column; never a row of asterisks; header lines
-  a quote joins are one row here, so a title cell holding a line break is one title, S0290 verifier F2), else the
+  a letter, its last filled cell reaching the rule's rightmost mapped column; never a row of asterisks; each cut line is
+  read alone, so a title cell holding a quoted line break splits the title row, A-import IR12 r), else the
   number of cells most rows holding a digit have (the smaller on a tie), never below the rule's rightmost mapped
   column (owner, 2026-12-10: "Yes, B as chosen; no heuristic (Recommended)"; S0282 V5-F1: a proposal widened to the
   rows' width read shifted amounts). Both count every cell, empty trailing ones included, as the check does (S0282
@@ -52,7 +52,8 @@ row is decided in this order:
    cell spans lines, and its next line, read alone, can realign into a line with the wrong date or half its payee
    (S0290 RT11-F1, RT11-F2, verifier F1). The source says where the header ends inside a quote (`SourceRow.quote_open`,
    `csv_rows`); the false alarm is a stray quote never closed in the last header lines (a title cell
-   `"Statement March,,,`), which lists the first transaction for the user to confirm, the cost the owner accepted;
+   `"Statement March,,,`), which lists the first transaction for the user to confirm, the cost the owner accepted.
+   That row is part of a cut row: it never votes on how the file's debits are written (step 8; S0290 RT12-F1);
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -82,7 +83,9 @@ row is decided in this order:
    shifted payee landed there, S0282 RT4-F1); a debit is money out (-), a credit money in (+), each taken by its
    size; a sign that contradicts its column is listed (`amount_sign_contradicts_column`). With either, when the
    file's debits mix amounts written with a minus, in parentheses or with Dr and amounts written without (S0282
-   RT5-F6), the fewer kind is listed (`debit_sign_mixed`), and both kinds when they are as many (owner, 2026-12-10:
+   RT5-F6; the body's rows of `column_count` cells say how, never a cut line or the row after a header that ends
+   inside a quote, which is part of a cut row, S0290 RT12-F1), the fewer kind is listed (`debit_sign_mixed`), and
+   both kinds when they are as many (owner, 2026-12-10:
    "List it when signs are mixed (Recommended)"); when both cells hold an amount, a zero in one gives the other
    (L4-03), and two non-zero amounts are listed (`amount_debit_and_credit`); a row whose only amount is a zero is a
    zero line, at the scale written (owner, 2026-12-11: "Write the 0 line"; S0289);
@@ -95,8 +98,10 @@ shifted (A-import IR12 d); a damaged row (without the data row's shape, or one t
 miscounted header or footer is set aside (IR12 p), and so is a transaction with a quoted line break whose every
 line a miscounted count cuts, each line read alone (IR12 r, the owner's "Stated limit (Recommended)"); of a quoted
 cell of three or more lines whose first line the header cuts, only the next row is listed and its last line may
-read as a line (IR12 r). Signs are flipped with `copy_negate` and sizes taken
-with `copy_abs`, exact at any number of digits.
+read as a line (IR12 r); a title cell holding a quoted line break makes the proposal too small, taken from the
+cell's last line (IR12 r; loud: confirming it lists every row for its width; S0290 fix round 2 reverted the join of
+round 1, which read a stray preamble quote into the title row, V2-F1). Signs are flipped with `copy_negate` and
+sizes taken with `copy_abs`, exact at any number of digits.
 """
 
 from __future__ import annotations
@@ -210,10 +215,8 @@ def read_rows(open_rows: OpenRows, rule: TabularRule) -> Iterator[RowOutcome] | 
 def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowOutcome]:
     count, listed = _survey(open_rows(rule.skip_start, rule.skip_end), rule, columns)
     number = 0
-    quote_open = False  # the header so far ends inside a quote
-    for number, source in enumerate(open_rows(rule.skip_start, rule.skip_end), 1):
-        if source.part is not Part.HEADER and quote_open:
-            quote_open = False
+    for number, (source, boundary) in enumerate(_after_quote(open_rows(rule.skip_start, rule.skip_end)), 1):
+        if boundary:
             yield Rejected(
                 number,
                 rule.columns.date,
@@ -224,7 +227,6 @@ def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowO
             continue
         match source.part:
             case Part.HEADER:
-                quote_open = source.quote_open
                 yield _skipped(number, source, rule, columns, NotTransactionWhy.HEADER)
             case Part.FOOTER:
                 yield _skipped(number, source, rule, columns, NotTransactionWhy.FOOTER)
@@ -235,18 +237,28 @@ def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowO
         raise ValueError(msg)
 
 
+def _after_quote(rows: Iterable[SourceRow]) -> Iterator[tuple[SourceRow, bool]]:
+    """Each row with whether it is the row after a header that ends inside a quote, the row the read lists
+    (`header_ends_in_quote`) and the survey leaves out (module docstring, step 1)."""
+    quote_open = False  # the header so far ends inside a quote
+    for source in rows:
+        yield source, quote_open and source.part is not Part.HEADER
+        quote_open = source.part is Part.HEADER and source.quote_open
+
+
 def _proposal(rows: Iterable[SourceRow], rule: TabularRule) -> ColumnsNotConfirmed:
     """The column count to confirm: the title row's number of cells, never widened; else the number of cells most rows
     holding a digit have, the smaller on a tie; never below the rule's rightmost mapped column (module docstring)."""
     title: tuple[int, Sequence[str]] | None = None
     widths: Counter[int] = Counter()
-    for number, part, cells in _proposal_rows(rows, rule.separator):
+    for number, source in enumerate(rows, 1):
+        cells = source.cells
         if cells is None:
             continue
-        if part is Part.HEADER:
+        if source.part is Part.HEADER:
             if sum(1 for c in cells if _has_letter(c)) >= 2 and _last_filled(cells) >= rule.columns.highest:
                 title = (number, cells)
-        elif part is Part.BODY and any(has_digit(c) for c in cells):
+        elif source.part is Part.BODY and any(has_digit(c) for c in cells):
             widths[len(cells)] += 1
     if title is not None:
         row, cells = title  # at least the rule's columns: its last filled cell reaches them
@@ -258,33 +270,6 @@ def _proposal(rows: Iterable[SourceRow], rule: TabularRule) -> ColumnsNotConfirm
     return ColumnsNotConfirmed(max(common, rule.columns.highest), (), None)
 
 
-def _proposal_rows(rows: Iterable[SourceRow], separator: str) -> Iterator[tuple[int, Part, Sequence[str] | None]]:
-    """The rows the proposal looks at, numbered: header lines that a quote opened in one and closed in a later one
-    joins are read as one row, numbered by its first line, so a title cell holding a line break is one title (S0290
-    verifier F2); lines of a quote still open where the header ends are read alone, as a stray quote never joins a
-    preamble line to the title row."""
-    joined: list[tuple[int, SourceRow]] = []
-    for number, source in enumerate(rows, 1):
-        if source.part is Part.HEADER and (joined or source.quote_open):
-            joined.append((number, source))
-            if not source.quote_open:
-                yield joined[0][0], Part.HEADER, _joined_cells([s.text or "" for _, s in joined], separator)
-                joined = []
-            continue
-        yield from ((n, s.part, s.cells) for n, s in joined)
-        joined = []
-        yield number, source.part, source.cells
-    yield from ((n, s.part, s.cells) for n, s in joined)
-
-
-def _joined_cells(texts: Sequence[str], separator: str) -> Sequence[str] | None:
-    """Header lines a quote joins, read as one row, leniently; None past the cell limit."""
-    try:
-        return next(csv.reader(io.StringIO("\n".join(texts), newline=""), delimiter=separator), None)
-    except csv.Error:
-        return None
-
-
 def _has_letter(text: str) -> bool:
     return any(c.isalpha() for c in text)
 
@@ -293,10 +278,10 @@ def _survey(rows: Iterable[SourceRow], rule: TabularRule, columns: int) -> tuple
     """The first pass: the rows' count and how the file's debits are written, over the data rows that fit."""
     signs: Counter[bool] = Counter()  # debits written with a minus (True) or not (False)
     number = 0
-    for source in rows:
+    for source, boundary in _after_quote(rows):
         number += 1
-        if source.part is not Part.BODY:
-            continue
+        if source.part is not Part.BODY or boundary:
+            continue  # only the body's own rows vote; the boundary row is part of a cut row (S0290 RT12-F1)
         body = source.cells or ()
         if _width_fault(body, columns) is not None:
             continue  # listed for its width; it does not vote
