@@ -152,6 +152,19 @@ v0.3's `parseXlsContent` (`frontend/src/composables/useXlsParser.ts`, logic verb
 | note | Low | c | A `dr_cr` layout under `flip` had no test. `test_a_dr_cr_layout_under_sign_flip_judges_the_label_against_the_indicator`. |
 | N1 | note | - | A one-section `#,##0.00" Cr"` on a negative shows `-500.00 Cr`; the sheet reads the minus, the CSV reader refuses two signs. Kept (right in a Balance column, implausible in an amount column). |
 
+- Round 6, head 2c1f210b: **PASS WITH FINDINGS** (R6-1, R6-2 Low; no High, no Medium; R5-2 and R5-3 fixed, no producer file falsely refused). Attacks include the completeness of `once` (`probe_dupes.py`), round 5's survivors and 8 mutants on `once` (all killed but the strictening "dimension in once", which R6-1 shows is a gap), and every claim in the inbox note checked against the code. Report and probe archived (`session-1211/reviews/S0296-verifier-r6.md`, `s0296-r6/`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R6-1 | Low | b | A second `dimension`, a relationship id given twice, a number format id given twice, or two sheets of one name were read by order, so the copy's place changed what was read. Each refuses the file (`_sheet()`'s `once`, `_relations`, `_styles`, `_workbook`; sheet names compared in any case, as Excel does); `test_a_second_copy_that_would_change_what_is_read_is_refused` (8 shapes, both orders), `test_one_dimension_relationship_format_and_name_each_read`. |
+| R6-2 | Low | d | The inbox note's mechanism history counted one High; rounds 2 and 3 had four (R2-1, N1, N2, RT3-1), none on the sign check. Corrected; option 4 now says every Dr/Cr text row of a single amount column is listed under `flip`. |
+| note | - | - | The red team's archived `fin_probe2` now refuses its own 1904 file: its regex `<workbookPr[^>]*/>` also matched openpyxl's `<workbookProtection />`, so the file held two `workbookPr`, which `once` refuses as designed. The probe needs `<workbookPr\b`; the reader is right. |
+
+### Fix round 6 (decisions and hand-off)
+- **No second copy that changes the reading** (R6-1): `dimension` joins the sheet's `once`; `_relations` refuses an `Id` given twice (an `xsd:ID`); `_styles` refuses a `numFmtId` defined twice; `_workbook` refuses two sheets of one name, compared case-folded (Excel's own rule). A-import B.2 and the module docstring list them. The verifier's and the red team's 22 producer files still all read.
+- Tests first: on `2c1f210b`'s source the 8 shapes fail; the control passes, as it should.
+- Self-mutation (`s0296-f6/plan.toml` in the session scratchpad): 6 tried (the verifier's surviving "dimension in once", each duplicate check off, a never-recorded id, a case-sensitive name), 6 killed.
+
 ### Fix round 5 (decisions and hand-off)
 - **Once where the schema says once** (R5-2): `_Part` gains `once`, the paths that may stand only once; `_owned` refuses a second (`workbook/sheets`, `workbookPr`, `calcPr`; `styleSheet/numFmts`, `cellXfs`), as the sheet refuses a second `sheetData`. Built by `_workbook_part()` and `_styles_part()` (INV-11: no module values).
 - **R5-1, the owner's**: the text-against-number split is stated in IR13 (c). The inbox question offers four options. I added option 4, Dr means money out as the ledger counts it in both readers, and a text `Dr`/`Cr` whose result under `flip` contradicts its word is listed by the CSV reader. I mark it Cleanest and Recommended instead of the verifier's option 2, because options 2 and 3 both block a card XLSX whose +500 purchases are shown Dr, which today's rule reads correctly (`flip` lists it under 2 and 3, `as_written` lists it already), while option 4 removes the silent misread and blocks nothing real.

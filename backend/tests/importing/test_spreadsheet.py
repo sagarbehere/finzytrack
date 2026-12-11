@@ -1959,3 +1959,88 @@ def test_a_dr_cr_layout_under_sign_flip_judges_the_label_against_the_indicator(c
     rows = dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr"))
     out = outcomes(styled(rows, [code]), rule({**DR_CR, "sign": "flip"}))
     assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
+
+
+# --- fix round 6 ------------------------------------------------------------------------------------------------------
+
+
+def _two_dimensions(first: str, second: str) -> bytes:
+    rows = '<row r="1"><c r="B1"><v>20260228</v></c><c r="C1"><v>20260301</v></c><c r="D1"><v>-5</v></c></row>'
+    files = sheets.members(sheets.with_sheet_xml(rows, calc=False))
+    sheet = (
+        files["xl/worksheets/sheet1.xml"]
+        .decode()
+        .replace("<sheetData>", f'<dimension ref="{first}"/><dimension ref="{second}"/><sheetData>', 1)
+    )
+    return sheets.rezip({**files, "xl/worksheets/sheet1.xml": sheet.encode()})
+
+
+def _rels_with_sheet_ids_twice(copy_first: bool) -> bytes:
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    rels = files["xl/_rels/workbook.xml.rels"].decode()
+    real = next(r for r in rels.split("<Relationship ")[1:] if 'Id="rId1"' in r)
+    copy = real.replace("sheet1.xml", "sheet2.xml")
+    rels = rels.replace(
+        "<Relationship " + real,
+        "<Relationship " + (copy + "<Relationship " + real if copy_first else real + "<Relationship " + copy),
+        1,
+    )
+    return sheets.rezip({**files, "xl/_rels/workbook.xml.rels": rels.encode()})
+
+
+def _formats_twice(first: str, second: str) -> bytes:
+    row = dated(1, '<c r="B1" s="1"><v>500</v></c>')
+    styles = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="{first}"/>'
+        f'<numFmt numFmtId="164" formatCode="{second}"/></numFmts>'
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    return sheets.with_members(sheets.with_sheet_xml(row, calc=False), xl__styles_xml=styles.encode())
+
+
+def _sheet_names_twice(second: str) -> bytes:
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    workbook = files["xl/workbook.xml"].decode().replace('name="B"', f'name="{second}"')
+    return sheets.rezip({**files, "xl/workbook.xml": workbook.encode()})
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _two_dimensions("A1:D1", "B1:D1"),
+        _two_dimensions("B1:D1", "A1:D1"),
+        _rels_with_sheet_ids_twice(copy_first=True),
+        _rels_with_sheet_ids_twice(copy_first=False),
+        _formats_twice("0.00", "0.00&quot; Dr&quot;"),
+        _formats_twice("0.000", "0.00"),
+        _sheet_names_twice("A"),
+        _sheet_names_twice("a"),
+    ],
+    ids=[
+        "dimension-twice",
+        "dimension-twice-swapped",
+        "relationship-id-twice-copy-first",
+        "relationship-id-twice-copy-second",
+        "numFmtId-twice-sign",
+        "numFmtId-twice-decimals",
+        "sheet-name-twice",
+        "sheet-name-twice-other-case",
+    ],
+)
+def test_a_second_copy_that_would_change_what_is_read_is_refused(data: bytes) -> None:
+    """R6-1: a second `dimension`, a relationship id or a number format id given twice, or two sheets of one name
+    (Excel forbids it, in any case): which copy is meant is not stated, and each order read differently."""
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+def test_one_dimension_relationship_format_and_name_each_read() -> None:
+    """R6-1's controls: one of each reads."""
+    assert [a for _, _, a, _, _ in lines(xlsx(*TWO_SHEETS), rule({**DATED, "sheet_name": "A"}))] == [D("-5")]
+    styles = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="0.00"/></numFmts>'
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    data = sheets.with_members(
+        sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), xl__styles_xml=styles.encode()
+    )
+    assert [str(a) for _, _, a, _, _ in lines(data, rule(DATED))] == ["500.00"]

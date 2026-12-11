@@ -28,13 +28,14 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   as its part root's child, the workbook's sheets only at `sheets/sheet`, the styles' formats only at `numFmts/numFmt`
   and `cellXfs/xf`, a row only as a child of the one `sheetData`, a cell only as a child of a row, its value, formula
   and inline string only as its children, a string's text only in its `si` or in a run of it; an `extLst` and all it
-  holds are skipped, never read; a second `sheets`, `workbookPr`, `calcPr`, `numFmts` or `cellXfs` refuses the file
-  (R5-2); inside `sheetData` and the shared strings every element is in the main namespace and one its parent may hold;
-  a second `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline string, or two of either)
-  or two formulas, and a string with two texts or a text beside runs refuse the file, never read partly. A cell
-  reference's row has at most 7 digits and its column at most 3 letters before either is read as a number; a number
-  beyond a double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair is refused; a
-  part declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in its step only).
+  holds are skipped, never read; a second `sheets`, `workbookPr`, `calcPr`, `numFmts`, `cellXfs` or `dimension`, a
+  relationship id or number format id given twice, or two sheets of one name refuse the file (R5-2, R6-1); inside
+  `sheetData` and the shared strings every element is in the main namespace and one its parent may hold; a second
+  `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline string, or two of either) or two
+  formulas, and a string with two texts or a text beside runs refuse the file, never read partly. A cell reference's row
+  has at most 7 digits and its column at most 3 letters before either is read as a number; a number beyond a double's
+  range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair is refused; a part declaring an
+  encoding Python does not know is refused (the parser's own `LookupError`, caught in its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
   cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
   facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
@@ -313,15 +314,20 @@ class _Workbook:
 
     def _relations(self, path: str) -> Iterator[tuple[str, str, str, bool]]:
         """A relationships part's entries: id, type, target, external; each only as a child of the part's root, as the
-        schema places it (OPC's CT_Relationships; S0296 fix round 4, R4-1's rule for every part read)."""
+        schema places it (OPC's CT_Relationships; S0296 fix round 4, R4-1's rule for every part read); an id given
+        twice refuses the file (an `xsd:ID`: which entry it names is not stated; R6-1)."""
         if path.casefold() not in self._parts:
             return
+        ids: set[str] = set()
         with self.open(path) as stream:
             for event, element, open_ in _events(stream):
                 if event == "start" and len(open_) == 1 and _local(element.tag) != (_PKG_RELS, "Relationships"):
                     raise UnreadableFile(_DAMAGED)
                 if event == "end" and len(open_) == 2 and _local(element.tag) == (_PKG_RELS, "Relationship"):
                     a = element.attrib
+                    if a.get("Id", "") in ids:
+                        raise UnreadableFile(_DAMAGED)
+                    ids.add(a.get("Id", ""))
                     yield (
                         a.get("Id", ""),
                         a.get("Type", ""),
@@ -343,6 +349,7 @@ class _Workbook:
         date1904 = stale = False
         chosen: str | None = None
         count = 0
+        names: set[str] = set()
         with self.open(path) as stream:
             for event, element, where in _owned(stream, _workbook_part()):
                 if event != "end":
@@ -352,7 +359,11 @@ class _Workbook:
                 elif where == ("workbook", "calcPr"):
                     stale = element.get("fullCalcOnLoad", "").casefold() in ("1", "true")
                 elif where == ("workbook", "sheets", "sheet"):
-                    found = (sheet == count) if isinstance(sheet, int) else (element.get("name") == sheet)
+                    name = element.get("name", "")
+                    if name.casefold() in names:
+                        raise UnreadableFile(_DAMAGED)  # Excel forbids two sheets of one name (R6-1)
+                    names.add(name.casefold())
+                    found = (sheet == count) if isinstance(sheet, int) else (name == sheet)
                     if found and chosen is None:
                         chosen = element.get(f"{{{_DOC_RELS}}}id", "")
                     count += 1
@@ -396,6 +407,8 @@ class _Workbook:
                         raise UnreadableFile(_TOO_MANY_FORMATS)
                     number = element.get("numFmtId", "")
                     if _DIGITS_ONLY.fullmatch(number):
+                        if int(number) in custom:
+                            raise UnreadableFile(_DAMAGED)  # one id, two formats: which is meant is unstated (R6-1)
                         custom[int(number)] = element.get("formatCode", "General")
                 elif where == ("styleSheet", "cellXfs", "xf"):
                     if len(ids) >= MAX_FORMATS:
@@ -643,8 +656,10 @@ class _Part:
 
 
 def _sheet() -> _Part:
-    """The worksheet part: its rows are read strictly inside the one `sheetData`, and stand nowhere else."""
-    return _Part("worksheet", ("worksheet", "sheetData"), frozenset({"sheetData", "row", "c"}))
+    """The worksheet part: its rows are read strictly inside the one `sheetData`, and stand nowhere else; its
+    `dimension` stands once (CT_Worksheet; R6-1)."""
+    rows = frozenset({"sheetData", "row", "c"})
+    return _Part("worksheet", ("worksheet", "sheetData"), rows, frozenset({("worksheet", "dimension")}))
 
 
 def _workbook_part() -> _Part:
