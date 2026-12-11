@@ -33,7 +33,9 @@ composition root builds (`UserContainer`, L1-07, S0204: the version, uuid7 ids, 
 workspace gate (S0179), which resolves keys in the workspace registry read from the app folder at the start (S0182,
 BL-0337), the open workspace's container, which serves the workspace routes (S0204), and the structured log). uvicorn's
 own logging setup, access log, lifespan, proxy headers, websockets and server header are off: library records reach the
-structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app.
+structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app. Its h11
+protocol is `CappedH11` (S0299, BL-0449): at most `ServePolicy.max_waiting` connections whose request head has not
+arrived are kept, the oldest closed first, so a local program without the token cannot hold the sidecar's descriptors.
 
 Ledger work runs through the engine job scheduler (`app.platform.engine_jobs.scheduler.EngineJobs`, S0058;
 engine-jobs §3-§5): one queue and one engine, spawned when a job needs one. Its start, before the bind, waits for the
@@ -92,10 +94,12 @@ from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from types import FrameType
-from typing import Final, Protocol, override
+from typing import Final, Protocol, cast, override
 
 import uvicorn
 from fastapi import FastAPI
+from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
+from uvicorn.server import ServerState
 
 from app.accounts import operations as accounts
 from app.api import create_app
@@ -681,17 +685,138 @@ class ApiServer(uvicorn.Server):
             connection.transport.close()
 
 
-def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
+@dataclass(frozen=True, slots=True)
+class ServePolicy:
+    """How many connections the server keeps for callers whose request has not arrived (S0299, BL-0449; INV-10:
+    desktop defaults, injected like `QueuePolicy`).
+
+    - `max_waiting`: the waiting connections kept (`CappedH11`); one more closes the oldest. The window keeps at most
+      about 6 connections open between its requests and the bridge one per request, so 64 is never reached without
+      a stranger.
+    - `accept_batch`: uvicorn's `backlog`, which asyncio uses both as the listen queue and as the most sockets it
+      accepts at one readiness of the listening socket before their `connection_made` runs (`_accept_connection`;
+      uvicorn's default, 2048, could take every descriptor in one step). With 16, strangers hold at most the cap plus
+      a few batches in transit (about 64 + 4 x 16 = 128), under the 256 open files macOS gives a GUI app; and a fresh
+      connection has 64 / 16 = 4 loop passes for its head to arrive before 64 newer ones could make it the oldest.
+      POSIX only: on Windows the Proactor accepts one socket at a time, so `backlog` there is only the listen queue,
+      and a full queue there refuses a connect at once (macOS and Linux drop it and the client retries); Windows keeps
+      uvicorn's `WINDOWS_LISTEN_QUEUE`."""
+
+    max_waiting: int = 64
+    accept_batch: int = 16
+
+    def __post_init__(self) -> None:
+        if self.max_waiting < 1 or self.accept_batch < 1:
+            msg = f"max_waiting and accept_batch must be at least 1, not {self.max_waiting!r}, {self.accept_batch!r}"
+            raise ValueError(msg)
+
+
+WINDOWS_LISTEN_QUEUE: Final = 2048
+"""uvicorn's default `backlog`, kept on Windows (`ServePolicy.accept_batch`)."""
+
+
+class Waiting:
+    """The connections whose next request head has not fully arrived, in the order their waiting began, at most
+    `limit`: one more closes the oldest (S0299). A connection enters once per wait (its accept, or its response on a
+    kept-alive connection) and keeps its place whatever bytes it sends; it leaves when its head arrives or it closes.
+    Closing the oldest, never refusing the newest: a holder of `limit` connections loses them to every newcomer
+    instead of keeping every newcomer out. Nothing is logged (a stranger could fill the log; the caller gate's rule).
+    Held by the server's config (`ServeConfig`), so it lives exactly as long as the server; it runs on the event loop
+    only, so it takes no lock."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._order: dict[CappedH11, None] = {}  # insertion order is arrival order
+
+    def __len__(self) -> int:
+        return len(self._order)
+
+    def enter(self, connection: CappedH11) -> None:
+        if connection in self._order:
+            return  # a byte received keeps its place
+        self._order[connection] = None
+        while len(self._order) > self._limit:
+            oldest = next(iter(self._order))
+            del self._order[oldest]
+            oldest.transport.close()  # its `connection_lost` follows; uvicorn's books are kept by the transport
+
+    def leave(self, connection: CappedH11) -> None:
+        self._order.pop(connection, None)
+
+
+class ServeConfig(uvicorn.Config):
+    """uvicorn's config with the server's `Waiting` set, which every connection's protocol reaches through it."""
+
+    def __init__(self, app: FastAPI, policy: ServePolicy, **options: object) -> None:
+        super().__init__(app, **options)  # pyright: ignore[reportArgumentType] (uvicorn's own keyword options)
+        self.waiting = Waiting(policy.max_waiting)
+
+
+class CappedH11(H11Protocol):
+    """uvicorn's h11 protocol with the waiting cap (S0299, BL-0449; ADR-0040). uvicorn closes a connection that waits
+    only after a response (its keep-alive timer), and any byte received disarms that timer; h11 has no timer of its
+    own. So without this a connection that sends nothing, or a byte now and then, was kept for ever, and a local
+    program without the token could hold every descriptor (macOS gives a GUI app 256), after which accept failed and
+    the window's and the bridge's connections were reset. A connection is waiting while it is open and has no request
+    in progress (`cycle` is None or its response is complete: uvicorn's own test for an idle connection in
+    `shutdown`); the caller gate sees a request only once its head has arrived, so this is the one place that can
+    bound the strangers. No clock: a slow client is never cut while fewer than `max_waiting` others wait."""
+
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        server_state: ServerState,
+        app_state: dict[str, object],
+        _loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
+        super().__init__(config, server_state, app_state, _loop)
+        if not isinstance(config, ServeConfig):
+            msg = "CappedH11 is served only through server_config"
+            raise TypeError(msg)
+        self._waiting = config.waiting
+
+    def _track(self) -> None:
+        if self.transport.is_closing():
+            self._waiting.leave(self)
+        elif (cycle := cast("RequestResponseCycle | None", self.cycle)) is None or cycle.response_complete:
+            self._waiting.enter(self)
+        else:
+            self._waiting.leave(self)  # its head has arrived: a request is in progress
+
+    @override
+    def connection_made(self, transport: asyncio.Transport) -> None:
+        super().connection_made(transport)
+        self._track()
+
+    @override
+    def handle_events(self) -> None:
+        super().handle_events()
+        self._track()
+
+    @override
+    def on_response_complete(self) -> None:
+        super().on_response_complete()
+        self._track()
+
+    @override
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._waiting.leave(self)
+        super().connection_lost(exc)
+
+
+def server_config(app: FastAPI, sock: socket.socket, policy: ServePolicy | None = None) -> ServeConfig:
     """uvicorn on our socket; what the sidecar does itself is off. No time limit on the graceful shutdown: it waits
     for requests in flight, and a second stop signal closes their connections (`ApiServer`; no fixed budget, PROCESS.md
-    §6)."""
+    §6). The h11 protocol is `CappedH11`, with `policy`'s cap on waiting connections and its accept batch (S0299)."""
+    policy = policy or ServePolicy()
     host, port = bound_address(sock)
-    return uvicorn.Config(
+    return ServeConfig(
         app,
+        policy,
         host=host,
         port=port,
         loop="asyncio",
-        http="h11",
+        http=CappedH11,
         ws="none",
         lifespan="off",
         interface="asgi3",
@@ -699,6 +824,7 @@ def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
         access_log=False,
         proxy_headers=False,
         server_header=False,
+        backlog=WINDOWS_LISTEN_QUEUE if sys.platform == "win32" else policy.accept_batch,
     )
 
 

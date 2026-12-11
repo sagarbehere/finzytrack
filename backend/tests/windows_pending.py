@@ -27,6 +27,10 @@ CASE_FOLDED_ARGUMENTS: Final = (
     "on Windows the argument check compares paths without case, so it refuses `BOOKS` before the boot (exit 2, nothing "
     "written); the boot's own check by identity is the case macOS tests"
 )
+NO_DESCRIPTOR_LIMIT: Final = (
+    "a soft limit of open files (`resource`, POSIX; macOS gives GUI apps 256): Windows has no such limit for sockets; "
+    "the cap on waiting connections itself runs there (test_main.py's BL-0449 test of 192 connections, test_serve.py)"
+)
 NO_FIFO: Final = "Windows has no FIFO in a folder (`os.mkfifo`)"
 NO_MODE_BITS: Final = "POSIX permission bits: on Windows `chmod` sets only the read-only attribute"
 SHELL_STAND_IN: Final = "the stand-in engine is a shell script"

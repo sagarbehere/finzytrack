@@ -26,6 +26,11 @@ pytestmark = pytest.mark.inv("INV-20")
 
 ROOTS: dict[str, str] = {
     "app.mcp.server:McpServer._release": "a tool run's done callback (S0232): the loop runs it as the run ends",
+    # S0299: uvicorn calls these protocol methods on the loop for every connection
+    "app.main:CappedH11.connection_made": "asyncio calls it on the loop when a connection is accepted",
+    "app.main:CappedH11.handle_events": "uvicorn calls it on the loop for every bytes received",
+    "app.main:CappedH11.on_response_complete": "uvicorn calls it on the loop when a response is sent",
+    "app.main:CappedH11.connection_lost": "asyncio calls it on the loop when a connection closes",
     "app.main:StopRequest.__call__": (
         "the stop signals' handler: Python runs it on the main thread, which runs the event loop while uvicorn serves"
     ),
@@ -168,6 +173,23 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.domain.errors:DomainError.__init__", "super().__init__"): "Exception's constructor",
     ("app.main:ApiServer._end_requests_in_flight", "connection.transport.close"): (
         "asyncio's transport close schedules the close on the loop; it never waits"
+    ),
+    # S0299: the waiting cap, on the loop by design (uvicorn's protocol callbacks)
+    ("app.main:CappedH11._track", "self.transport.is_closing"): "a transport's state (memory)",
+    ("app.main:CappedH11._track", "cast"): "a typing no-op",
+    ("app.main:CappedH11._track", "self._waiting.enter"): (
+        "`Waiting.enter`: a dict insert and, past the cap, the oldest's `transport.close()`, which schedules the close "
+        "on the loop and never waits (memory)"
+    ),
+    ("app.main:CappedH11._track", "self._waiting.leave"): "`Waiting.leave`: a dict pop (memory)",
+    ("app.main:CappedH11.connection_lost", "self._waiting.leave"): "`Waiting.leave`: a dict pop (memory)",
+    ("app.main:CappedH11.connection_lost", "super().connection_lost"): "uvicorn's own callback, as it runs unwrapped",
+    ("app.main:CappedH11.connection_made", "super().connection_made"): "uvicorn's own callback, as it runs unwrapped",
+    ("app.main:CappedH11.handle_events", "super().handle_events"): (
+        "uvicorn's own callback, as it runs unwrapped (h11 parses the bytes received, at most 16 KiB of head)"
+    ),
+    ("app.main:CappedH11.on_response_complete", "super().on_response_complete"): (
+        "uvicorn's own callback, as it runs unwrapped"
     ),
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",

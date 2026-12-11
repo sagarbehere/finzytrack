@@ -8,12 +8,14 @@ the port from the handshake line only. `--frozen-clock` is the test-only way to 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import http.client
 import json
 import os
 import queue
 import re
+import select
 import shutil
 import signal
 import socket
@@ -22,7 +24,7 @@ import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from importlib.metadata import version
@@ -62,7 +64,14 @@ from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
-from tests.windows_pending import CASE_FOLDED_ARGUMENTS, NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
+from tests.windows_pending import (
+    CASE_FOLDED_ARGUMENTS,
+    NO_DESCRIPTOR_LIMIT,
+    NO_MODE_BITS,
+    NO_SIGTERM,
+    POSIX_SUPERVISION,
+    SHELL_STAND_IN,
+)
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -1245,11 +1254,25 @@ def _no_sidecar_outlives_its_test() -> Iterator[None]:
     stop_every_sidecar()
 
 
+def _soft_descriptor_limit(limit: int) -> Callable[[], None]:
+    """Sets the child's soft limit of open files before it runs (POSIX; the hard limit is kept)."""
+    if sys.platform == "win32":
+        pytest.fail("a descriptor limit is POSIX only")
+
+    def apply() -> None:
+        import resource
+
+        resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+
+    return apply
+
+
 class Sidecar:
     """`python -m app.main` as the shell runs it: its stdout handshake, its stderr, and its events read from the log
     file (ARCHITECTURE.md §6A.1; S0039)."""
 
-    def __init__(self, dirs: tuple[Path, Path], *extra: str) -> None:
+    def __init__(self, dirs: tuple[Path, Path], *extra: str, descriptors: int | None = None) -> None:
+        """`descriptors` (POSIX): the sidecar's soft limit of open files, as macOS gives a GUI app 256 (S0299)."""
         self.log_path = dirs[0] / "logs" / "finzytrack.jsonl"
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
             [sys.executable, "-m", "app.main", *argv(*dirs), "--port", "0", *extra],
@@ -1258,6 +1281,7 @@ class Sidecar:
             stderr=subprocess.PIPE,
             text=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
+            preexec_fn=None if descriptors is None else _soft_descriptor_limit(descriptors),
         )
         _STARTED.append(self.proc)
         self.raw: list[str] = []
@@ -2623,3 +2647,126 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     log = sidecar.log_path.read_text(encoding="utf-8")
     for secret in (*tokens, "claude-ai", "Tea"):
         assert secret not in log
+
+
+# -- S0299 (BL-0449): strangers' waiting connections are capped -------------------------------------------------------
+
+
+def _head_part(port: int) -> bytes:
+    """The first lines of a request head, without the blank line that would end it."""
+    return f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n".encode()
+
+
+def _ended(s: socket.socket) -> bool:
+    try:
+        return s.recv(1) == b""
+    except (ConnectionResetError, ConnectionAbortedError):
+        return True
+
+
+def _left_open(held: list[socket.socket], at_most: int) -> list[socket.socket]:
+    """The connections the sidecar has not closed, once at most `at_most` are left (DEADLINE is a hang guard)."""
+    left = list(held)
+    end = time.monotonic() + DEADLINE
+    while len(left) > at_most and time.monotonic() < end:
+        readable, _, _ = select.select(left, [], [], 0.1)
+        gone = {s for s in readable if _ended(s)}
+        left = [s for s in left if s not in gone]
+    return left
+
+
+@contextlib.contextmanager
+def _own_descriptors(needed: int) -> Generator[None]:
+    """This test process's soft limit of open files raised to `needed` for the test, if lower (POSIX)."""
+    if sys.platform == "win32":
+        yield
+        return
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft >= needed:
+        yield
+        return
+    resource.setrlimit(resource.RLIMIT_NOFILE, (needed if hard == resource.RLIM_INFINITY else min(needed, hard), hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def _served(port: int, agent_token: str) -> None:
+    """The window's request and an agent's signed exchange are both answered."""
+    assert get(port, "/health")[0] == 200
+    assert tool_error_code(tool(port, agent_token, "workspaces_current", {})) == "AGENT_ACCESS_OFF"
+
+
+def _quiet(sidecar: Sidecar) -> None:
+    """Nothing about the strangers' connections reached the log (a stranger could fill it; the gate's rule). These
+    sidecars run with no engine, so the engine's own start failure is expected."""
+    loud = [
+        e
+        for e in sidecar.events()
+        if e.get("level") in {"warning", "error", "critical"} and not str(e.get("event")).startswith("engine.")
+    ]
+    assert loud == []
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_strangers_waiting_connections_are_capped_while_the_window_and_an_agent_are_served(
+    dirs: tuple[Path, Path],
+) -> None:
+    """Connections that sent part of a request head, or nothing, are waiting; the sidecar keeps at most
+    `ServePolicy.max_waiting` of them, closing the oldest, and serves the window and the agent's signed exchange."""
+    cap = main.ServePolicy().max_waiting
+    sidecar = Sidecar(dirs)
+    held: list[socket.socket] = []
+    try:
+        port = sidecar.handshake()
+        agent_token = str(run_file(dirs[0])["token"])
+        for i in range(3 * cap):
+            s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+            held.append(s)
+            if i % 2 == 0:
+                s.sendall(_head_part(port))
+        _served(port, agent_token)
+        assert len(_left_open(held, cap)) <= cap
+        _quiet(sidecar)
+    finally:
+        for s in held:
+            s.close()
+        sidecar.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=NO_DESCRIPTOR_LIMIT)
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_connections_wait(
+    dirs: tuple[Path, Path],
+) -> None:
+    """macOS gives a GUI app a soft limit of 256 open files. 300 connections that each send part of a request head
+    and then a byte now and then: the window and an agent are answered throughout, never reset."""
+    count = 300
+    with _own_descriptors(count + 256):
+        sidecar = Sidecar(dirs, descriptors=256)
+        held: list[socket.socket] = []
+        try:
+            port = sidecar.handshake()
+            agent_token = str(run_file(dirs[0])["token"])
+            for i in range(count):
+                s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                held.append(s)
+                s.sendall(_head_part(port))
+                if i % 50 == 49:
+                    _served(port, agent_token)
+            for _ in range(2):  # a byte now and then, on every one the sidecar has not closed
+                for s in held:
+                    with contextlib.suppress(OSError):
+                        s.sendall(b"X")
+                _served(port, agent_token)
+            assert len(_left_open(held, main.ServePolicy().max_waiting)) <= main.ServePolicy().max_waiting
+            _quiet(sidecar)
+        finally:
+            for s in held:
+                s.close()
+            sidecar.stop()
