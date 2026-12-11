@@ -23,16 +23,18 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   nothing in it is never kept (wherever the file puts it), and a row whose cells hold more than 131,072 characters in
   all is refused as it is read, so one row costs at most that much text and its cells' small records, whatever the
   file says (one element's attributes excepted: the XML parser builds them whole, bounded by the expansion ratio).
-  A cell outside a row is refused. **The parts the reader owns are read as the schema places them** (`_owned`;
-  fix rounds 2 and 3, RT N8-N10, V3-1, V3-4): a row is read only as a child of the one `sheetData`, a cell only as a
-  child of a row, its value, formula and inline string only as its children, a string's text only in its `si` or in
-  a run of it; an `extLst` and all it holds are skipped, never read; inside `sheetData` and the shared strings every
-  element is in the main namespace and one its parent may hold; a second `sheetData`, a row or cell elsewhere, a cell
-  with two values (a `v` and an inline string, or two of either) or two formulas, and a string with two texts or a
-  text beside runs refuse the file, never read partly. A cell reference's row has at most 7 digits and its column at
-  most 3 letters before either is read as a number; a number beyond a double's range (`1E+400`, `1E-999999999`) is
-  refused; an escape naming half a surrogate pair is refused; a part declaring an encoding Python does not know is
-  refused (the parser's own `LookupError`, caught in its step only).
+  A cell outside a row is refused. **Every part the reader reads is read as the schema places them** (`_owned`; fix
+  rounds 2 to 4, RT N8-N10, V3-1, V3-4, R4-1, R4-3; an element in no namespace is not the main one): a relationship only
+  as its part root's child, the workbook's sheets only at `sheets/sheet`, the styles' formats only at `numFmts/numFmt`
+  and `cellXfs/xf`, a row only as a child of the one `sheetData`, a cell only as a child of a row, its value, formula
+  and inline string only as its children, a string's text only in its `si` or in a run of it; an `extLst` and all it
+  holds are skipped, never read; inside `sheetData` and the shared strings every element is in the main namespace and
+  one its parent may hold; a second `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline
+  string, or two of either) or two formulas, and a string with two texts or a text beside runs refuse the file, never
+  read partly. A cell reference's row has at most 7 digits and its column at most 3 letters before either is read as a
+  number; a number beyond a double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair
+  is refused; a part declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in
+  its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
   cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
   facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
@@ -108,6 +110,7 @@ from app.importing.core.sheet_rows import (
     number_value,
     parse_range,
     serial_datetime,
+    shown_by_word,
     shown_sign,
     table,
 )
@@ -309,12 +312,15 @@ class _Workbook:
         return _step(lambda: self._archive.open(info))
 
     def _relations(self, path: str) -> Iterator[tuple[str, str, str, bool]]:
-        """A relationships part's entries: id, type, target, external."""
+        """A relationships part's entries: id, type, target, external; each only as a child of the part's root, as the
+        schema places it (OPC's CT_Relationships; S0296 fix round 4, R4-1's rule for every part read)."""
         if path.casefold() not in self._parts:
             return
         with self.open(path) as stream:
-            for event, element, _ in _events(stream):
-                if event == "end" and _local(element.tag) == (_PKG_RELS, "Relationship"):
+            for event, element, open_ in _events(stream):
+                if event == "start" and len(open_) == 1 and _local(element.tag) != (_PKG_RELS, "Relationships"):
+                    raise UnreadableFile(_DAMAGED)
+                if event == "end" and len(open_) == 2 and _local(element.tag) == (_PKG_RELS, "Relationship"):
                     a = element.attrib
                     yield (
                         a.get("Id", ""),
@@ -338,20 +344,14 @@ class _Workbook:
         chosen: str | None = None
         count = 0
         with self.open(path) as stream:
-            for event, element, open_ in _events(stream):
-                namespace, name = _local(element.tag)
-                if event == "start" and len(open_) == 1:
-                    if namespace == _STRICT_MAIN:
-                        raise UnreadableFile(STRICT)
-                    if (namespace, name) != (_MAIN, "workbook"):
-                        raise UnreadableFile(_DAMAGED)
-                if event != "end" or namespace != _MAIN:
+            for event, element, where in _owned(stream, _Part("workbook", None, frozenset())):
+                if event != "end":
                     continue
-                if name == "workbookPr":
+                if where == ("workbook", "workbookPr"):
                     date1904 = element.get("date1904", "").casefold() in ("1", "true")
-                elif name == "calcPr":
+                elif where == ("workbook", "calcPr"):
                     stale = element.get("fullCalcOnLoad", "").casefold() in ("1", "true")
-                elif name == "sheet":
+                elif where == ("workbook", "sheets", "sheet"):
                     found = (sheet == count) if isinstance(sheet, int) else (element.get("name") == sheet)
                     if found and chosen is None:
                         chosen = element.get(f"{{{_DOC_RELS}}}id", "")
@@ -388,20 +388,16 @@ class _Workbook:
         custom: dict[int, str] = {}
         ids: list[int] = []
         with self.open(entry[1]) as stream:
-            for event, element, open_ in _events(stream):
+            for event, element, where in _owned(stream, _Part("styleSheet", None, frozenset())):
                 if event != "end":
                     continue
-                namespace, name = _local(element.tag)
-                parent = _local(open_[-2].tag) if len(open_) > 1 else ("", "")
-                if namespace != _MAIN:
-                    continue
-                if name == "numFmt" and parent == (_MAIN, "numFmts"):
+                if where == ("styleSheet", "numFmts", "numFmt"):
                     if len(custom) >= MAX_FORMATS:
                         raise UnreadableFile(_TOO_MANY_FORMATS)
                     number = element.get("numFmtId", "")
                     if _DIGITS_ONLY.fullmatch(number):
                         custom[int(number)] = element.get("formatCode", "General")
-                elif name == "xf" and parent == (_MAIN, "cellXfs"):
+                elif where == ("styleSheet", "cellXfs", "xf"):
                     if len(ids) >= MAX_FORMATS:
                         raise UnreadableFile(_TOO_MANY_FORMATS)
                     number = element.get("numFmtId", "0")
@@ -581,6 +577,7 @@ class _Sheet:
         fmt = self._general
         shown: int | None = None
         value_sign = 0
+        word = False
         match kind:
             case "s":
                 if value:
@@ -616,6 +613,7 @@ class _Sheet:
                     else:
                         held = number
                         shown = shown_sign(fmt, number)  # judged against the column's side by the table
+                        word = shown_by_word(fmt, number)
                         value_sign = 0 if number.is_zero() else (1 if number > 0 else -1)
             case _:
                 raise UnreadableFile(_DAMAGED)
@@ -624,7 +622,7 @@ class _Sheet:
             raise UnreadableFile(_NOT_VALID)
         if not text and fault is None:
             return None
-        return SheetCell(column, text, fault, shown, value_sign)
+        return SheetCell(column, text, fault, shown, value_sign, word)
 
     def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):
@@ -634,11 +632,12 @@ class _Sheet:
 
 @dataclass(frozen=True, slots=True)
 class _Part:
-    """A part the reader owns: its root's name, the path of the region read strictly (every element there in the main
-    namespace and one its parent may hold), and the main-namespace names that may stand nowhere else."""
+    """A part the reader reads: its root's name, the path of the region read strictly (every element there in the main
+    namespace and one its parent may hold; None for the workbook and the styles, read by path only), and the
+    main-namespace names that may stand nowhere else."""
 
     root: str
-    region: tuple[str, ...]
+    region: tuple[str, ...] | None
     elsewhere: frozenset[str]
 
 
@@ -701,7 +700,7 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
             seen.pop()
             continue
         namespace, name = _local(element.tag)
-        label = name if namespace == _MAIN else element.tag
+        label = name if namespace == _MAIN else f"{{{namespace}}}{name}"  # no namespace is not the main one (R4-3)
         if depth == 1:
             if namespace == _STRICT_MAIN:
                 raise UnreadableFile(STRICT)
@@ -713,7 +712,9 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
         path.append(label)
         seen.append(set())
         here = tuple(path)
-        if here == part.region:
+        if part.region is None:
+            pass
+        elif here == part.region:
             regions += 1
             if regions > 1:
                 raise UnreadableFile(_DAMAGED)  # two regions: which one holds the rows is not stated

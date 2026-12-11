@@ -91,6 +91,12 @@ class DrCrValues:
     debit: frozenset[str]
     credit: frozenset[str]
 
+    def side(self, text: str) -> int | None:
+        """The side a `dr_cr` cell's text names: -1 debit, 1 credit, None neither (trimmed, any case); the one home of
+        this comparison (the CSV reader and the spreadsheet's sign check, S0296 R4-2)."""
+        folded = text.strip().casefold()
+        return -1 if folded in self.debit else 1 if folded in self.credit else None
+
 
 @dataclass(frozen=True, slots=True)
 class Columns:

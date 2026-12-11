@@ -1189,7 +1189,8 @@ def test_the_accounting_built_in_formats_show_their_scale(number: int) -> None:
     """RT N11: 43 is Excel's Comma style; Excel never writes a built-in into numFmts."""
     data = with_styles(sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>1234.5</v></c>'), calc=False), [], [number])
     got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED))]
-    assert got == (["1234.50"] if number in (43, 44) else ["1234"]) or (got == ["1234.5"] and number in (41, 42))
+    # 41 and 42 show no decimals, so the cell's own value is read, never rounded to the format (pending the owner, V3)
+    assert got == (["1234.50"] if number in (43, 44) else ["1234.5"])
 
 
 def test_a_relationship_id_named_like_a_part_kind_is_only_an_id() -> None:
@@ -1567,3 +1568,301 @@ def test_a_text_formula_with_an_empty_result_in_a_money_column_is_an_empty_amoun
     out = outcomes(sheets.with_sheet_xml(dated(1, '<c r="B1" t="str"><f>""</f><v/></c>'), calc=False), rule(DATED))
     assert isinstance(out[0], Rejected)
     assert out[0].why == "amount_missing"
+
+
+# --- fix round 4 ------------------------------------------------------------------------------------------------------
+
+MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+TWO_SHEETS = (Sheet("A", [["02-03-2026", -5]]), Sheet("B", [["02-03-2026", -900]]))
+
+
+def test_the_workbooks_sheets_are_read_only_at_their_schema_path() -> None:
+    """R4-1 (i), (ii): a `<sheet>` in the workbook's extLst took sheet_index 0, or was found by name though Excel does
+    not list it."""
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    workbook = files["xl/workbook.xml"].decode()
+    before = workbook.replace(
+        "<sheets>", '<extLst><ext uri="{x}"><sheet name="Z" sheetId="9" r:id="rId2" /></ext></extLst><sheets>'
+    )
+    assert [a for _, _, a, _, _ in lines(sheets.rezip({**files, "xl/workbook.xml": before.encode()}), rule(DATED))] == [
+        D("-5")
+    ]
+    hidden = workbook.replace(
+        "</sheets>", '</sheets><extLst><ext uri="{x}"><sheet name="Hidden" sheetId="9" r:id="rId2" /></ext></extLst>'
+    )
+    data = sheets.rezip({**files, "xl/workbook.xml": hidden.encode()})
+    assert refused(data, rule(DATED, sheet_name="Hidden")) == 'The spreadsheet has no sheet named "Hidden".'
+    nested = workbook.replace(
+        "</sheets>", '</sheets><definedNames><sheet name="C" sheetId="9" r:id="rId2" /></definedNames>'
+    )
+    data = sheets.rezip({**files, "xl/workbook.xml": nested.encode()})
+    assert refused(data, rule(DATED, sheet_name="C")) == 'The spreadsheet has no sheet named "C".'
+
+
+def test_the_styles_cell_formats_are_read_only_at_their_schema_path() -> None:
+    """R4-1 (iii): a cellXfs in the styles' extLst, before the real one, moved every cell format; one inside any other
+    element is not the styles' either."""
+    rows = dated(1, '<c r="B1" s="1"><v>500</v></c>')
+    real = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="(#,##0.00)"/></numFmts>'
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    hidden = real.replace(
+        "<cellXfs>",
+        '<extLst><ext uri="{x}"><cellXfs><xf numFmtId="0"/><xf numFmtId="2"/></cellXfs></ext></extLst><cellXfs>',
+        1,
+    )
+    hidden_formats = real.replace(
+        "<numFmts>",
+        '<extLst><ext uri="{x}"><numFmts><numFmt numFmtId="164" formatCode="0.00"/></numFmts></ext></extLst><numFmts>',
+        1,
+    )
+    wrapped = real.replace(
+        "<cellXfs>",
+        '<x:w xmlns:x="urn:x"><cellXfs><xf numFmtId="0"/><xf numFmtId="2"/></cellXfs></x:w><cellXfs>',
+        1,
+    )
+    wrapped_formats = real.replace(
+        "</numFmts>",
+        '</numFmts><x:w xmlns:x="urn:x"><numFmts><numFmt numFmtId="164" formatCode="0.00"/></numFmts></x:w>',
+        1,
+    )
+    for styles in (real, hidden, hidden_formats, wrapped, wrapped_formats):
+        data = sheets.with_members(sheets.with_sheet_xml(rows, calc=False), xl__styles_xml=styles.encode())
+        out = outcomes(data, rule(DATED))
+        assert isinstance(out[0], Rejected)
+        assert out[0].why == "format_sign_differs"
+
+
+@pytest.mark.parametrize(
+    "xml",
+    [
+        f'<worksheet><sheetData xmlns="{MAIN}">{{row}}</sheetData></worksheet>',
+        f'<worksheet xmlns="{MAIN}"><sheetData xmlns="">'
+        f'<row xmlns="{MAIN}" r="1">{{cells}}</row></sheetData></worksheet>',
+        f'<worksheet xmlns="{MAIN}"><sheetData><row xmlns="" r="1">{{cells}}</row></sheetData></worksheet>',
+    ],
+    ids=["no-namespace-root", "no-namespace-sheetData", "no-namespace-row"],
+)
+def test_an_element_in_no_namespace_is_not_the_main_namespaces(xml: str) -> None:
+    """R4-3: an element with no namespace took its bare name, so a root `<worksheet>` without the main namespace, or a
+    `<sheetData xmlns="">`, read main-namespace rows Excel would not show."""
+    cells = DATE_CELL.format(n=1) + '<c r="B1"><v>-5</v></c>'
+    sheet = xml.format(row=f'<row r="1">{cells}</row>', cells=cells)
+    data = sheets.with_members(sheets.with_sheet_xml("", calc=False), xl__worksheets__sheet1_xml=sheet.encode())
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+def test_a_sheetData_in_another_namespace_holds_no_rows_the_reader_reads() -> None:
+    """R4-5: a foreign `x:sheetData` with foreign rows is no sheet data; nothing in it is read."""
+    sheet = (
+        f'<worksheet xmlns="{MAIN}"><x:sheetData xmlns:x="urn:x"><x:row r="1"><x:c r="B1"><x:v>-5</x:v></x:c>'
+        f"</x:row></x:sheetData><sheetData>{dated(2, '<c r="B2"><v>-7</v></c>')}</sheetData></worksheet>"
+    )
+    data = sheets.with_members(sheets.with_sheet_xml("", calc=False), xl__worksheets__sheet1_xml=sheet.encode())
+    assert [amount for _, _, amount, _, _ in lines(data, rule(DATED))] == [D("-7")]
+
+
+def test_a_text_before_a_run_is_refused() -> None:
+    """R4-5: CT_Rst holds a text or runs, never both, in either order."""
+    base = sheets.with_sheet_xml(dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="s"><v>0</v></c>'), calc=False)
+    assert refused(sheets.with_shared_strings(base, "<si><t>Sh</t><r><t>op</t></r></si>"), rule(PAYEE)) == DAMAGED
+
+
+def styled(rows: str, codes: list[str]) -> bytes:
+    return with_styles(
+        sheets.with_sheet_xml(rows, calc=False),
+        [(164 + i, c) for i, c in enumerate(codes)],
+        [164 + i for i in range(len(codes))],
+    )
+
+
+def num_cell(ref: str, style: int, value: str) -> str:
+    return f'<c r="{ref}" s="{style}"><v>{value}</v></c>'
+
+
+def text_cell(ref: str, text: str) -> str:
+    return f'<c r="{ref}" t="inlineStr"><is><t>{text}</t></is></c>'
+
+
+ACCOUNTING = '_(* #,##0.00_);_(* (#,##0.00);_(* "-"??_);_(@_)'
+DR_CR: dict[str, object] = {**DATED, "columns": {"date": 1, "amount": 2, "dr_cr": 3}, "column_count": 3}
+DR_CR["dr_cr_values"] = {"debit": "Dr", "credit": "Cr"}
+
+
+@pytest.mark.parametrize(
+    ("codes", "rows", "expected"),
+    [
+        (
+            ['#,##0.00" Dr"', '#,##0.00" Cr"'],
+            dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr"))
+            + dated(2, num_cell("B2", 2, "700"), text_cell("C2", "Cr")),
+            ["-500.00", "700.00"],
+        ),
+        (["(#,##0.00)"], dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr")), ["-500.00"]),
+        (['#,##0.00" Cr"'], dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr")), ["format_sign_differs"]),
+        (['#,##0.00" Dr"'], dated(1, num_cell("B1", 1, "700"), text_cell("C1", "Cr")), ["format_sign_differs"]),
+        (['#,##0.00" Cr"'], dated(1, num_cell("B1", 1, "500"), text_cell("C1", " dr ")), ["format_sign_differs"]),
+    ],
+    ids=["agreeing-labels", "parens-on-debit", "cr-on-debit-row", "dr-on-credit-row", "indicator-trimmed-any-case"],
+)
+def test_a_dr_cr_layouts_amount_label_is_judged_against_its_rows_indicator(
+    codes: list[str], rows: str, expected: list[str]
+) -> None:
+    """R4-2: in a `dr_cr` layout an amount labelled with the side its row's indicator states reads (a CSV `500.00 Dr`
+    there reads too); only a label contradicting the indicator lists the row."""
+    out = outcomes(styled(rows, codes), rule(DR_CR))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
+
+
+@pytest.mark.parametrize(
+    ("code", "rows", "expected"),
+    [
+        (
+            '#,##0.00" Dr";#,##0.00" Cr"',
+            dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200")),
+            ["-500.00", "200.00"],
+        ),
+        ('#,##0.00" Cr";#,##0.00" Dr"', dated(1, num_cell("B1", 1, "500")), ["format_sign_differs"]),
+        (
+            ACCOUNTING,
+            dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200")),
+            ["-500.00", "200.00"],
+        ),
+        ("(#,##0.00);#,##0.00", dated(1, num_cell("B1", 1, "500")), ["format_sign_differs"]),
+        (
+            "+#,##0.00;-#,##0.00",
+            dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200")),
+            ["-500.00", "200.00"],
+        ),
+    ],
+    ids=[
+        "card-labels-agree",
+        "card-labels-contradict",
+        "parentheses-are-the-numbers-sign",
+        "parentheses-on-positive",
+        "plus-and-minus",
+    ],
+)
+def test_under_sign_flip_a_shown_side_is_judged_after_the_flip(code: str, rows: str, expected: list[str]) -> None:
+    """R4-2: a card statement's charges are positive in the file and shown Dr; under `sign: flip` they are money out,
+    which agrees with Dr. Parentheses or a minus are the number's own sign in the file, before any flip: a payment of
+    -200 shown `(200.00)` agrees with its value, a +500 shown `(500.00)` does not."""
+    out = outcomes(styled(rows, [code]), rule(DATED, sign="flip"))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
+
+
+def test_under_sign_flip_a_plain_formats_own_minus_is_no_side() -> None:
+    """R4-2: a one-section format writes a negative value's own minus; under `flip` that is no side to contradict."""
+    rows = dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200"))
+    out = outcomes(styled(rows, ["#,##0.00"]), rule(DATED, sign="flip"))
+    assert [str(o.amount) for o in out if isinstance(o, Line)] == ["-500.00", "200.00"]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [{"date": 1, "amount_debit": 2, "amount_credit": 3, "balance": 4}, {"date": 1, "amount": 2, "balance": 4}],
+    ids=["split", "single"],
+)
+def test_a_balance_labelled_dr_is_never_a_sign_fault(columns: dict[str, int]) -> None:
+    """R4-2: an unsigned overdraft balance shown `75.00 Dr` is the balance's own label, not a transaction's side."""
+    rows = dated(
+        1, '<c r="B1"><v>-500</v></c>' if "amount" in columns else '<c r="B1"><v>500</v></c>', num_cell("D1", 1, "75")
+    )
+    out = outcomes(styled(rows, ['#,##0.00" Dr"']), rule({**DATED, "columns": columns, "column_count": 4}))
+    assert isinstance(out[0], Line)
+    assert out[0].amount == D("-500")
+
+
+@pytest.mark.parametrize(
+    ("code", "value", "expected"),
+    [
+        ('#,##0.00" Dr";#,##0.00" Cr"', "500", ["-500", "200"]),  # a word alone (Dr on a positive): any side
+        ('#,##0.00" Cr";#,##0.00" Dr"', "500", ["-500", "200"]),
+        (ACCOUNTING, "-75", ["-500", "200"]),  # its own sign shown
+        ("(#,##0.00);#,##0.00", "75", ["format_sign_differs", "200"]),  # a sign it does not have
+    ],
+    ids=["dr-word", "cr-word", "own-sign", "parentheses-on-positive"],
+)
+def test_a_balance_is_judged_by_its_sign_never_by_a_side_word(code: str, value: str, expected: list[str]) -> None:
+    """R4-2: a Balance column's Dr or Cr labels the balance, so no word there lists a row; parentheses on a positive
+    balance still show a number it does not hold, under any rule `sign`."""
+    rows = dated(1, '<c r="B1"><v>-500</v></c>', num_cell("C1", 1, value)) + dated(2, '<c r="B2"><v>200</v></c>')
+    for sign in ("as_written", "flip"):
+        r = rule({**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3, "sign": sign})
+        out = outcomes(styled(rows, [code]), r)
+        got = [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out]
+        flipped = [g if g == "format_sign_differs" else str(-D(g)) for g in expected]
+        assert got == (expected if sign == "as_written" else flipped)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ('#,##0.00" Dr";#,##0.00" Cr"', ["format_sign_differs", "format_sign_differs"]),  # +500 Dr, -200 Cr
+        ('#,##0.00" Cr";#,##0.00" Dr"', ["500.00", "-200.00"]),
+        (ACCOUNTING, ["500.00", "-200.00"]),
+    ],
+    ids=["dr-on-positive", "cr-on-positive", "accounting"],
+)
+def test_as_written_a_shown_side_is_judged_against_the_value(code: str, expected: list[str]) -> None:
+    """R4-2: without `flip` a positive amount is money in, so `500.00 Dr` over +500 contradicts it."""
+    rows = dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200"))
+    out = outcomes(styled(rows, [code]), rule(DATED))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
+
+
+def test_a_dr_cr_indicator_the_rule_does_not_name_is_listed_once_for_itself() -> None:
+    """R4-2: an indicator outside `dr_cr_values` leaves the shown side unjudged; the CSV rules list the row."""
+    out = outcomes(styled(dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Xx")), ['#,##0.00" Dr"']), rule(DR_CR))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "dr_cr_unknown"
+
+
+@pytest.mark.parametrize(
+    "workbook",
+    [
+        '<workbook xmlns:r="{r}"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        '<workbook xmlns="urn:x" xmlns:r="{r}"><sheets><sheet name="A" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    ],
+    ids=["no-namespace", "foreign-namespace"],
+)
+def test_a_workbook_root_outside_the_main_namespace_is_refused(workbook: str) -> None:
+    """R4-3, R4-5: the workbook's root is the main namespace's `workbook`, as the sheet's is."""
+    files = sheets.members(xlsx(TWO_SHEETS[0]))
+    doc_rels = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    data = sheets.rezip({**files, "xl/workbook.xml": workbook.format(r=doc_rels).encode()})
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+def test_a_sign_faults_reason_says_what_disagrees() -> None:
+    """R4-4: the reason is true whether the value or only its column contradicts the shown side."""
+    rows = dated(1, '<c r="C1" s="1"><v>-700</v></c>')
+    out = outcomes(styled(rows, ["0.00;(0.00)"]), rule(DC))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "format_sign_differs"
+    assert out[0].message == (
+        "The cell's format shows a debit or credit (such as Dr or parentheses) that disagrees with its column or with "
+        "the amount's sign."
+    )
+
+
+@pytest.mark.parametrize("where", ["before", "after"])
+def test_a_relationship_is_read_only_as_a_child_of_its_parts_root(where: str) -> None:
+    """R4-1's rule for every part read: a `Relationship` inside another element is not the part's, so it never
+    redirects a sheet's id."""
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    rels = files["xl/_rels/workbook.xml.rels"].decode()
+    stray = (
+        '<x:w xmlns:x="urn:x"><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'
+        'worksheet" Target="/xl/worksheets/sheet2.xml" Id="rId1" /></x:w>'
+    )
+    moved = (
+        rels.replace("<Relationship ", stray + "<Relationship ", 1)
+        if where == "before"
+        else (rels.replace("</Relationships>", stray + "</Relationships>"))
+    )
+    data = sheets.rezip({**files, "xl/_rels/workbook.xml.rels": moved.encode()})
+    assert [a for _, _, a, _, _ in lines(data, rule(DATED))] == [D("-5")]
+    wrong_root = rels.replace("<Relationships ", "<Other ").replace("</Relationships>", "</Other>")
+    assert refused(sheets.rezip({**files, "xl/_rels/workbook.xml.rels": wrong_root.encode()}), rule(DATED)) == DAMAGED

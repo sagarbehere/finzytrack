@@ -30,18 +30,22 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   written as an ISO date, which does not fit the format, so the row is listed;
 - **true and false** as `TRUE` and `FALSE`, an error as its code (`#N/A`); **text** as written (no trimming here).
 
-**A sign the format shows** (`shown_sign`, S0296 RT-5, red team run 2 N4, V3-6): a number whose format section for it
-shows a sign that contradicts its column is a fault, so its row is listed when the cell is in a column the rule reads
-as money (the user and v0.3 saw the other sign): in a single amount or balance column, a sign the value does not
-have; in a split layout's debit column a credit mark, in its credit column a debit mark (a column labelled with its
-own side, `" Dr"` on debits, reads). The section is read as Excel reads it: its literal characters, quoted text and
-escaped characters are all shown (escaped parentheses or minus, quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`)
-and a fill (`*-`) show no character of their own, and a scientific exponent's sign (`0.00E-00`) is no value sign. On a
-positive value, parentheses, a minus or a debit word (Dr, Db, Debit) show a negative; on a negative one, a plus or a
-credit word (Cr, Credit) shows a positive. A negative value under a format that hides its sign (`#,##0.00;#,##0.00`)
-has no marker, so it is read with its own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged. Each
-cell format's facts are worked out once (`number_format`, `NumberFormat`), and a format longer than Excel's 255
-characters makes the file unreadable (R2-1: a format of a million characters cost 1.9 s for every cell using it).
+**A sign the format shows** (`shown_sign`, `shown_by_word`, `_sign_fault`; S0296 RT-5, red team run 2 N4, V3-6, R4-2):
+a number whose format section for it shows a debit or a credit that contradicts what the rule says of it is a fault,
+so its row is listed when the cell is in a column the rule reads as money (the user and v0.3 saw the other side): in a
+split layout, a credit mark on its debit column or a debit mark on its credit column (a column labelled with its own
+side, `" Dr"` on debits, reads); in a `dr_cr` layout, a mark contradicting its row's indicator; in a single amount
+column, parentheses, a minus or a plus that the value's own sign does not have, or a Dr or Cr word alone that
+contradicts the side the value means after the rule's `sign` (under `flip` a card statement's positive charges shown
+Dr agree); in a Balance column only a sign, never a word (its Dr labels an overdraft). The section is read as Excel
+reads it: its literal characters, quoted text and escaped characters are all shown (escaped parentheses or minus,
+quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`) and a fill (`*-`) show no character of their own, and a
+scientific exponent's sign (`0.00E-00`) is no value sign. On a positive value, parentheses, a minus or a debit word
+(Dr, Db, Debit) show a debit; on a negative one, a plus or a credit word (Cr, Credit) shows a credit, and a one-section
+format shows Excel's own minus. A negative value under a format that hides its sign (`#,##0.00;#,##0.00`) has no
+marker, so it is read with its own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged. Each cell
+format's facts are worked out once (`number_format`, `NumberFormat`), and a format longer than Excel's 255 characters
+makes the file unreadable (R2-1: a format of a million characters cost 1.9 s for every cell using it).
 
 **The table** (`extent`, `table`; S0296 V2): rows and columns are counted from the sheet's **stated range** (its
 `<dimension>`), as v0.3's SheetJS counted them, so a v0.3 rule reads the same rows and columns, the stated range's
@@ -80,7 +84,7 @@ from app.domain.money import plain
 from app.domain.parse import DecimalMark, Unreadable, write_date
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
-from app.importing.rules.model import DebitCredit, TabularRule
+from app.importing.rules.model import DebitCredit, Sign, TabularRule
 
 __all__ = [
     "FORMULA_NOT_RECALCULATED",
@@ -104,6 +108,7 @@ __all__ = [
     "number_value",
     "parse_range",
     "serial_datetime",
+    "shown_by_word",
     "shown_sign",
     "table",
 ]
@@ -137,7 +142,8 @@ FORMULA_NOT_RECALCULATED: Final = Unreadable(
 )
 SIGN_SHOWN_DIFFERS: Final = Unreadable(
     "format_sign_differs",
-    "The cell's format shows a sign its value does not have (such as parentheses or Dr on a positive amount).",
+    "The cell's format shows a debit or credit (such as Dr or parentheses) that disagrees with its column or with "
+    "the amount's sign.",
 )
 
 _PRECISION: Final = 15  # Excel's significant digits
@@ -156,13 +162,15 @@ _RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([
 @dataclass(frozen=True, slots=True)
 class SheetCell:
     """A cell the file gives: its 1-based column in the sheet, its text, why the file cannot vouch for it, and for a
-    number the sign its format shows (None: none of its own) and the sign of its value (-1, 0, 1)."""
+    number the sign its format shows (None: none of its own), the sign of its value (-1, 0, 1), and whether the shown
+    sign is a debit or credit word only (`shown_by_word`)."""
 
     column: int
     text: str
     fault: Unreadable | None = None
     shown_sign: int | None = None
     value_sign: int = 0
+    shown_word: bool = False
 
 
 type SheetRow = tuple[int, Sequence[SheetCell]]
@@ -242,7 +250,8 @@ def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark) -> str:
 class NumberFormat:
     """A number format's facts, worked out once per cell format (`number_format`; S0296 R2-1): whether it shows a
     date, the decimals it always shows, the width it pads a whole number to with zeros (0 for none), and the sign its
-    section for a positive and for a negative value shows (`shown_sign`)."""
+    section for a positive and for a negative value shows (`shown_sign`), and whether that sign is shown only by a
+    debit or credit word (`shown_by_word`)."""
 
     code: str
     is_date: bool
@@ -250,6 +259,8 @@ class NumberFormat:
     zero_pad: int
     positive_sign: int | None
     negative_sign: int | None
+    positive_word: bool = False
+    negative_word: bool = False
 
 
 def number_format(code: str) -> NumberFormat:
@@ -257,13 +268,16 @@ def number_format(code: str) -> NumberFormat:
     if len(code) > MAX_FORMAT:
         raise UnreadableFile(_FORMAT_TOO_LONG)
     section = _stripped(_sections(code)[0])
+    positive, negative = _section_mark(code, positive=True), _section_mark(code, positive=False)
     return NumberFormat(
         code=code,
         is_date=is_date_format(code),
         decimals=decimals_shown(code),
         zero_pad=len(section) if section and set(section) == {"0"} else 0,
-        positive_sign=_section_sign(code, positive=True),
-        negative_sign=_section_sign(code, positive=False),
+        positive_sign=positive[0] if positive else None,
+        negative_sign=negative[0] if negative else None,
+        positive_word=positive[1] if positive else False,
+        negative_word=negative[1] if negative else False,
     )
 
 
@@ -292,26 +306,38 @@ def shown_sign(shown: NumberFormat | str, value: Decimal) -> int | None:
     return fmt.negative_sign if value < 0 else fmt.positive_sign
 
 
-def _section_sign(code: str, *, positive: bool) -> int | None:
-    """The sign the section a positive (or negative) value takes shows, read as Excel reads a format's text: its
-    literal characters, quoted text and escaped characters are all shown; a spacing pair (`_(`) and a fill (`*-`) show
-    no character of their own; a scientific exponent's sign (`E-00`) is no value sign."""
+def shown_by_word(shown: NumberFormat | str, value: Decimal) -> bool:
+    """Whether the sign the format's section for `value` shows is shown only by a debit or credit word (Dr, Cr, Debit,
+    Credit), with no minus, plus or parentheses: a side named, not a number's sign (`_sign_fault`; S0296 R4-2)."""
+    if shown_sign(shown, value) is None:
+        return False
+    fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+    return fmt.negative_word if value < 0 else fmt.positive_word
+
+
+def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
+    """The sign the section a positive (or negative) value takes shows, and whether only a debit or credit word shows
+    it, read as Excel reads a format's text: its literal characters, quoted text and escaped characters are all shown;
+    a spacing pair (`_(`) and a fill (`*-`) show no character of their own; a scientific exponent's sign (`E-00`) is no
+    value sign."""
     sections = _sections(code)
     if any(_CONDITION.search(s) for s in sections):
         return None
     if not positive:
         if len(sections) < 2:
-            return -1  # one section: Excel writes the minus itself
+            return (-1, False)  # one section: Excel writes the minus itself, the number's own sign
         section = sections[1]
     else:
         section = sections[0]
     literal, quoted = _pieces(section)
     shown = _EXPONENT.sub("", literal) + " " + quoted
-    negative = ("(" in shown and ")" in shown) or "-" in shown or bool(_DEBIT_WORD.search(shown))
-    positive_mark = "+" in shown or bool(_CREDIT_WORD.search(shown))
+    minus = ("(" in shown and ")" in shown) or "-" in shown
+    plus = "+" in shown
+    debit, credit = bool(_DEBIT_WORD.search(shown)), bool(_CREDIT_WORD.search(shown))
+    negative, positive_mark = minus or debit, plus or credit
     if negative == positive_mark:
         return None
-    return -1 if negative else 1
+    return (-1 if negative else 1), not (minus or plus)
 
 
 def is_date_format(number_format: str) -> bool:
@@ -481,9 +507,10 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
         row = [""] * max(width, count)
         faults: list[tuple[int, Unreadable]] = []
         for cell in held:
+            row[cell.column - where.first_column] = cell.text
+        for cell in held:
             column = cell.column - where.first_column + 1
-            row[column - 1] = cell.text
-            fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell)
+            fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell, row)
             if fault is not None and column in watched:
                 faults.append((column, fault))
         yield GridRow(tuple(row), tuple(faults))
@@ -492,22 +519,39 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
             yield blank  # the stated range's blank last rows, as v0.3 counted them
 
 
-def _sign_fault(rule: TabularRule, column: int, cell: SheetCell) -> Unreadable | None:
-    """A number whose format shows a sign that contradicts what the rule's column says (S0296 RT-5, V3-6): in a debit
-    column a positive mark (Cr, Credit, a plus), in a credit column a negative one (Dr, Debit, parentheses, a minus),
-    since the column states the side and its amounts may be labelled with it; in any other column a shown sign the
-    value does not have."""
+def _sign_fault(rule: TabularRule, column: int, cell: SheetCell, row: Sequence[str]) -> Unreadable | None:
+    """A number whose format shows a side (a debit or a credit) that contradicts what the rule says of it (S0296 RT-5,
+    V3-6, R4-2), judged by the rule's own sign semantics. A minus, plus or parentheses is the number's sign in the
+    file; a word alone (Dr, Cr, Debit, Credit) names a side, which a statement means as the ledger counts it (Dr is
+    money out of a bank account, a charge on a card):
+    - a split layout's debit column holds debits, its credit column credits: a credit mark (Cr, Credit, a plus) on a
+      debit or a debit mark (Dr, Debit, parentheses, a minus) on a credit contradicts the column;
+    - a `dr_cr` layout's amount takes its side from its row's indicator: a mark contradicting the side the indicator
+      names lists the row (one agreeing with it reads, as a CSV `500.00 Dr` there does); an indicator the rule does not
+      name is the reader's to list (`dr_cr_unknown`);
+    - a single amount column: a minus, plus or parentheses contradicting the value's own sign lists the row; a word
+      alone is judged against the side the value means after the rule's `sign` (under `flip` a positive amount is
+      money out, so a card statement's charges shown Dr agree);
+    - a Balance column is judged by its sign only, never by a word: its Dr or Cr labels the balance (an overdraft),
+      not a transaction's side."""
     shown = cell.shown_sign
     if shown is None:
         return None
-    amount = rule.columns.amount
-    if isinstance(amount, DebitCredit) and column == amount.debit:
-        contradicts = shown > 0
-    elif isinstance(amount, DebitCredit) and column == amount.credit:
-        contradicts = shown < 0
+    cols = rule.columns
+    amount = cols.amount
+    if column == cols.balance:
+        side = None if cell.shown_word else cell.value_sign
+    elif isinstance(amount, DebitCredit):
+        side = -1 if column == amount.debit else 1 if column == amount.credit else None
+    elif column != amount:
+        side = None
+    elif cols.dr_cr is not None and rule.dr_cr_values is not None:
+        side = rule.dr_cr_values.side(row[cols.dr_cr - 1] if cols.dr_cr <= len(row) else "")
+    elif cell.shown_word and rule.sign is Sign.FLIP:
+        side = -cell.value_sign
     else:
-        contradicts = shown != cell.value_sign
-    return SIGN_SHOWN_DIFFERS if contradicts else None
+        side = cell.value_sign
+    return SIGN_SHOWN_DIFFERS if side is not None and shown != side else None
 
 
 def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:

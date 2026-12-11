@@ -38,6 +38,7 @@ from app.importing.core.sheet_rows import (
     number_value,
     parse_range,
     serial_datetime,
+    shown_by_word,
     shown_sign,
     table,
 )
@@ -195,6 +196,28 @@ SIGNS = [
 @pytest.mark.parametrize(("fmt", "value", "sign"), SIGNS)
 def test_the_sign_a_format_shows(fmt: str, value: str, sign: int | None) -> None:
     assert shown_sign(fmt, num(value)) == sign
+
+
+@pytest.mark.parametrize(
+    ("fmt", "value", "word"),
+    [
+        ('#,##0.00" Dr";#,##0.00" Cr"', "500", True),  # a side named
+        ('#,##0.00" Dr";#,##0.00" Cr"', "-500", True),
+        ('#,##0.00 "Debit";#,##0.00 "Credit"', "500", True),
+        ("#,##0.00\\ \\D\\r", "500", True),  # an escaped Dr
+        ("(#,##0.00);#,##0.00", "500", False),  # parentheses: the number's sign
+        ("#,##0.00;(#,##0.00)", "-500", False),
+        ("#,##0.00", "-500", False),  # one section: Excel's own minus
+        ("+#,##0.00;-#,##0.00", "500", False),
+        ('(#,##0.00) "Dr"', "500", False),  # a sign and a word: the sign is shown, so not a word alone
+        ('#,##0.00 "Cr"', "-500", False),  # one section: the minus, whatever the word
+        ("#,##0.00", "500", False),  # nothing shown
+        ("#,##0.00;#,##0.00", "-500", False),
+    ],
+)
+def test_whether_a_format_names_a_side_by_a_word_alone(fmt: str, value: str, word: bool) -> None:
+    """R4-2: a debit or credit word alone names a side; a minus, plus or parentheses is the number's own sign."""
+    assert shown_by_word(fmt, num(value)) is word
 
 
 # --- dates ------------------------------------------------------------------------------------------------------------
@@ -527,6 +550,7 @@ def test_the_sign_a_format_shows_as_excel_reads_it(fmt: str, value: str, sign: i
 def test_a_number_formats_facts_are_worked_out_once() -> None:
     fmt = number_format('#,##0.00" Dr";#,##0.00" Cr"')
     assert (fmt.is_date, fmt.decimals, fmt.positive_sign, fmt.negative_sign) == (False, 2, -1, 1)
+    assert (fmt.positive_word, fmt.negative_word) == (True, True)
     assert cell_text(num("1234.5"), fmt, DOT) == "1234.50"
     assert number_format("dd-mm-yyyy").is_date
     with pytest.raises(UnreadableFile, match="longer than 255"):

@@ -481,12 +481,8 @@ def _dr_cr(cells: Sequence[str], rule: TabularRule) -> _Side | None:
     values, column = rule.dr_cr_values, rule.columns.dr_cr
     if values is None or column is None:
         return None
-    text = _cell(cells, column).casefold()
-    if text in values.debit:
-        return _Side.DEBIT
-    if text in values.credit:
-        return _Side.CREDIT
-    return _Side.UNKNOWN
+    side = values.side(_cell(cells, column))
+    return _Side.UNKNOWN if side is None else _Side.DEBIT if side < 0 else _Side.CREDIT
 
 
 def _amount(
