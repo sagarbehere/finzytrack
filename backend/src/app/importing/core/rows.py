@@ -15,9 +15,9 @@ read as one (the reader then sets it aside with its text). A body row carries it
 
 `quote_open` is one plain fact about the file (owner, 2026-12-11: "Boundary check (Recommended)"): on a header row,
 whether the header read as CSV from its first line is still inside a quoted cell after this line. The reader lists
-the row after a header that ends so (it may be the rest of a row the header cut) and leaves that row out of the
-debit-sign survey; the proposal does not use it (each cut line is read alone, A-import IR12 r). Footer and body rows,
-and a sheet's rows, never set it.
+the row after a header that ends so (it may be the rest of a row the header cut) and runs the debit-sign survey with
+and without that row, listing what either reading lists; the proposal does not use it (each cut line is read alone,
+A-import IR12 r). Footer and body rows, and a sheet's rows, never set it.
 """
 
 from __future__ import annotations

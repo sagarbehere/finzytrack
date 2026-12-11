@@ -53,7 +53,9 @@ row is decided in this order:
    (S0290 RT11-F1, RT11-F2, verifier F1). The source says where the header ends inside a quote (`SourceRow.quote_open`,
    `csv_rows`); the false alarm is a stray quote never closed in the last header lines (a title cell
    `"Statement March,,,`), which lists the first transaction for the user to confirm, the cost the owner accepted.
-   That row is part of a cut row: it never votes on how the file's debits are written (step 8; S0290 RT12-F1);
+   That row may be a real transaction or part of a cut row, so the debit-sign check of step 8 reads the file's debits
+   with its vote and without it and lists whatever either reading lists (owner, 2026-12-11: "Both ways, union
+   (Recommended)"; S0290 RT12-F1, V3-F1);
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -83,11 +85,13 @@ row is decided in this order:
    shifted payee landed there, S0282 RT4-F1); a debit is money out (-), a credit money in (+), each taken by its
    size; a sign that contradicts its column is listed (`amount_sign_contradicts_column`). With either, when the
    file's debits mix amounts written with a minus, in parentheses or with Dr and amounts written without (S0282
-   RT5-F6; the body's rows of `column_count` cells say how, never a cut line or the row after a header that ends
-   inside a quote, which is part of a cut row, S0290 RT12-F1), the fewer kind is listed (`debit_sign_mixed`), and
-   both kinds when they are as many (owner, 2026-12-10:
-   "List it when signs are mixed (Recommended)"); when both cells hold an amount, a zero in one gives the other
-   (L4-03), and two non-zero amounts are listed (`amount_debit_and_credit`); a row whose only amount is a zero is a
+   RT5-F6; the body's rows of `column_count` cells say how, never a cut line), the fewer kind is listed
+   (`debit_sign_mixed`), and both kinds when they are as many (owner, 2026-12-10: "List it when signs are mixed
+   (Recommended)"); the row after a header that ends inside a quote may be part of a cut row or a real transaction,
+   so the debits are read with its vote and without it and whatever either reading lists is listed (nothing with
+   one kind is that kind, the minus kind with the other is both; owner, 2026-12-11: "Both ways, union
+   (Recommended)"; S0290 RT12-F1, V3-F1); when both cells hold an amount, a zero in one gives the other (L4-03), and
+   two non-zero amounts are listed (`amount_debit_and_credit`); a row whose only amount is a zero is a
    zero line, at the scale written (owner, 2026-12-11: "Write the 0 line"; S0289);
 9. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
    the rule's `sign` is `flip`); the payee, narration and memo cells trimmed; the balance cell read when the rule
@@ -98,10 +102,11 @@ shifted (A-import IR12 d); a damaged row (without the data row's shape, or one t
 miscounted header or footer is set aside (IR12 p), and so is a transaction with a quoted line break whose every
 line a miscounted count cuts, each line read alone (IR12 r, the owner's "Stated limit (Recommended)"); of a quoted
 cell of three or more lines whose first line the header cuts, only the next row is listed and its last line may
-read as a line (IR12 r); a title cell holding a quoted line break makes the proposal too small, taken from the
-cell's last line (IR12 r; loud: confirming it lists every row for its width; S0290 fix round 2 reverted the join of
-round 1, which read a stray preamble quote into the title row, V2-F1). Signs are flipped with `copy_negate` and
-sizes taken with `copy_abs`, exact at any number of digits.
+read as a line (IR12 r); a title cell holding a quoted line break makes the proposal too small, taken from one of the
+split title row's lines, the last that holds two cells with a letter and reaches the rule's rightmost mapped column
+(the cell's first line or its last; S0290 V3-F2; IR12 r; loud: confirming it lists every row for its width; S0290
+fix round 2 reverted the join of round 1, which read a stray preamble quote into the title row, V2-F1). Signs are
+flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
 """
 
 from __future__ import annotations
@@ -239,7 +244,7 @@ def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowO
 
 def _after_quote(rows: Iterable[SourceRow]) -> Iterator[tuple[SourceRow, bool]]:
     """Each row with whether it is the row after a header that ends inside a quote, the row the read lists
-    (`header_ends_in_quote`) and the survey leaves out (module docstring, step 1)."""
+    (`header_ends_in_quote`) and the survey reads both with and without (module docstring, steps 1 and 8)."""
     quote_open = False  # the header so far ends inside a quote
     for source in rows:
         yield source, quote_open and source.part is not Part.HEADER
@@ -275,27 +280,53 @@ def _has_letter(text: str) -> bool:
 
 
 def _survey(rows: Iterable[SourceRow], rule: TabularRule, columns: int) -> tuple[int, _Listed]:
-    """The first pass: the rows' count and how the file's debits are written, over the data rows that fit."""
+    """The first pass: the rows' count and how the file's debits are written, over the data rows that fit. The row
+    after a header that ends inside a quote may be a real transaction or part of a cut row, so the debits are read
+    with its vote and without it, and whatever either reading lists is listed (owner, 2026-12-11: "Both ways, union
+    (Recommended)"; S0290 RT12-F1, V3-F1)."""
     signs: Counter[bool] = Counter()  # debits written with a minus (True) or not (False)
+    boundary_vote: bool | None = None  # the boundary row's debit, when it has one
     number = 0
     for source, boundary in _after_quote(rows):
         number += 1
-        if source.part is not Part.BODY or boundary:
-            continue  # only the body's own rows vote; the boundary row is part of a cut row (S0290 RT12-F1)
+        if source.part is not Part.BODY:
+            continue  # only the body's rows vote
         body = source.cells or ()
         if _width_fault(body, columns) is not None:
             continue  # listed for its width; it does not vote
         minus = _debit_minus(body, rule)
-        if minus is not None:
+        if minus is None:
+            continue
+        if boundary:
+            boundary_vote = minus
+        else:
             signs[minus] += 1
+    without_it = _listed(signs)
+    if boundary_vote is None:
+        return number, without_it
+    signs[boundary_vote] += 1
+    return number, _union(without_it, _listed(signs))
+
+
+def _listed(signs: Counter[bool]) -> _Listed:
+    """Which debits a vote lists: the fewer kind when the debits are mixed, both kinds when they are as many."""
     with_minus, without = signs[True], signs[False]
     if not with_minus or not without:
-        return number, _Listed.NONE
+        return _Listed.NONE
     if with_minus < without:
-        return number, _Listed.MINUS
+        return _Listed.MINUS
     if without < with_minus:
-        return number, _Listed.UNSIGNED
-    return number, _Listed.BOTH
+        return _Listed.UNSIGNED
+    return _Listed.BOTH
+
+
+def _union(a: _Listed, b: _Listed) -> _Listed:
+    """The debits either of two readings lists (NONE with X is X; MINUS with UNSIGNED is BOTH)."""
+    if a is _Listed.NONE or a is b:
+        return b
+    if b is _Listed.NONE:
+        return a
+    return _Listed.BOTH
 
 
 def _last_filled(cells: Sequence[str]) -> int:

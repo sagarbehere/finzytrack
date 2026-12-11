@@ -2188,6 +2188,19 @@ def test_a_title_cell_holding_a_line_break_makes_the_proposal_too_small_and_conf
     assert not lines(confirmed)
 
 
+def test_a_split_title_cell_may_give_the_proposal_from_its_first_line() -> None:
+    """S0290 fix round 3, V3-F2 (IR12 r): when the first line of a split title row already reaches the rule's
+    rightmost mapped column, that line is the title row and the proposal (4 for 5) comes from it, not from the cell's
+    last line. Still too small, so still loud. @regression-guard (the same on a966f53c; it pins the wording of IR12
+    r)."""
+    read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
+    assert isinstance(read, RuleRead)
+    text = 'Date,Payee,Amount,"Value\nDate",Balance\n2026-03-01,A,-1.00,2026-03-01,9.00\n'
+    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    assert isinstance(out, ColumnsNotConfirmed)
+    assert (out.proposal, out.title_row) == (4, 1)
+
+
 def test_a_stray_preamble_quote_closed_by_a_quoted_title_cell_keeps_the_title_row() -> None:
     """S0290 fix round 2, V2-F1: a preamble line that opens with a stray quote and a later title row holding an
     ordinary quoted cell (`"Value, Dt"`) are read apart for the proposal: 6 columns at title row 2, as on 38942c8c.
@@ -2314,11 +2327,25 @@ def test_the_footers_cut_lines_never_vote_on_the_debits_signs() -> None:
     assert [(r.row, r.why) for r in rejected(out).values()] == [(4, DEBIT_SIGN_MIXED.why)]
 
 
-def test_the_row_after_a_header_that_ends_inside_a_quote_never_votes_on_the_debits_signs() -> None:
-    """S0290 fix round 2, RT12-F1: the row the boundary check lists (`header_ends_in_quote`) is part of a cut row, so
-    it does not say how the file's debits are written, as no listed row of another kind does. Here the body's two
-    debits tie (one with a minus, one without), so both are listed; the boundary row's `-5.00` broke the tie, so the
-    minus debit was read and only the unsigned one listed. Fails on e4311199 (row 4 read)."""
+def test_the_headers_cut_lines_never_vote_on_the_debits_signs() -> None:
+    """S0290 fix round 3 mutant `survey-header-votes`, the header's mirror of the footer test: three unsigned totals in
+    the cut header (no date, so set aside) must not turn the body's vote (two debits with a minus, one without, which
+    lists the unsigned one). @regression-guard (green on a966f53c; it kills the mutant that lets header rows vote)."""
+    text = (
+        "Total,,5.00,\nTotal,,6.00,\nTotal,,7.00,\nDate,Payee,Debit,Credit\n"
+        "2026-03-02,A,-1.00,\n2026-03-03,B,-2.00,\n2026-03-04,C,3.00,\n"
+    )
+    out = read_csv(text, {**DC_RULE, "skip_lines_start": 4})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(7, DEBIT_SIGN_MIXED.why)]
+
+
+def test_the_row_after_a_header_that_ends_inside_a_quote_never_breaks_a_debit_sign_tie() -> None:
+    """S0290 RT12-F1, kept through fix round 3: the row the boundary check lists (`header_ends_in_quote`) may be part
+    of a cut row, so its vote alone must never quiet a debit. Here the body's two debits tie (one with a minus, one
+    without), so both are listed; counting the boundary row's `-5.00` alone would break the tie and read the minus
+    debit. Round 3 surveys with and without its vote and lists the union (owner, 2026-12-11: "Both ways, union
+    (Recommended)"): BOTH with UNSIGNED is BOTH. Fails on e4311199 (row 4 read); @regression-guard in round 3
+    (green on a966f53c, which left the vote out; it kills the union mutant that keeps only the reading with it)."""
     text = 'Date,Payee,Debit,Credit\n2026-03-01,"SHOP\na,b",-5.00,\n2026-03-02,CAFE,-7.00,\n2026-03-03,BAKERY,3.00,\n'
     out = read_csv(text, {**DC_RULE, "skip_lines_start": 2})
     assert [(r.row, r.why) for r in rejected(out).values()] == [
@@ -2327,6 +2354,56 @@ def test_the_row_after_a_header_that_ends_inside_a_quote_never_votes_on_the_debi
         (5, DEBIT_SIGN_MIXED.why),
     ]
     assert not lines(out)
+
+
+def test_a_stray_preamble_quote_never_silences_a_mixed_debit() -> None:
+    """S0290 fix round 3, V3-F1: with a stray quote never closed in the preamble (the false alarm the owner accepted),
+    the boundary row is a real transaction. Its debit `-5.00` and the body's `3.00` say the file's debits are mixed,
+    so `3.00` may be a reversal (money in) and is listed. Leaving the boundary row's vote out (round 2) read it
+    silently as -3.00; the union of the two readings lists it (owner, 2026-12-11: "Both ways, union
+    (Recommended)"). Fails on a966f53c (row 4 read)."""
+    text = '"Statement March,,,\nDate,Payee,Debit,Credit\n2026-03-01,SHOP,-5.00,\n2026-03-02,REFUND,3.00,\n'
+    out = read_csv(text, {**DC_RULE, "skip_lines_start": 2})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [
+        (3, HEADER_ENDS_IN_QUOTE.why),
+        (4, DEBIT_SIGN_MIXED.why),
+    ]
+    assert not lines(out)
+
+
+def test_a_boundary_vote_that_ties_the_debits_lists_both_kinds() -> None:
+    """S0290 fix round 3, V3-F1 the other way: without the boundary row's vote the body's debits (two with a minus,
+    one without) list the unsigned one; with its unsigned `4.00` they tie, which lists both kinds. The union lists
+    both kinds: rows 4, 5 and 6. Fails on a966f53c (only row 6 listed)."""
+    text = (
+        '"Statement March,,,\nDate,Payee,Debit,Credit\n2026-03-01,SHOP,4.00,\n'
+        "2026-03-02,A,-5.00,\n2026-03-03,B,-7.00,\n2026-03-04,C,3.00,\n"
+    )
+    out = read_csv(text, {**DC_RULE, "skip_lines_start": 2})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [
+        (3, HEADER_ENDS_IN_QUOTE.why),
+        (4, DEBIT_SIGN_MIXED.why),
+        (5, DEBIT_SIGN_MIXED.why),
+        (6, DEBIT_SIGN_MIXED.why),
+    ]
+
+
+def test_the_boundary_rows_vote_lists_a_dr_cr_debit_too() -> None:
+    """S0290 fix round 3, V3-F1 with a `dr_cr` column: the boundary row's minus debit and the body's unsigned debit
+    are mixed, so the body's debit is listed. Fails on a966f53c (row 4 read as money out)."""
+    data = {
+        "name": "d",
+        "date_format": "%Y-%m-%d",
+        "skip_lines_start": 2,
+        "columns": {"date": 1, "payee": 2, "amount": 3, "dr_cr": 4},
+        "dr_cr_values": {"debit": "DR", "credit": "CR"},
+    }
+    text = '"Statement March,,,\nDate,Payee,Amount,Type\n2026-03-01,SHOP,-5.00,DR\n2026-03-02,REFUND,3.00,DR\n'
+    out = read_csv(text, data)
+    assert [(r.row, r.why) for r in rejected(out).values()] == [
+        (3, HEADER_ENDS_IN_QUOTE.why),
+        (4, DEBIT_SIGN_MIXED.why),
+    ]
 
 
 def test_the_proposal_takes_its_title_row_from_the_header_never_the_footer() -> None:
