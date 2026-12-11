@@ -48,3 +48,19 @@
 - Self-mutation: not run (optional: the rule and the registry guard no ledger data, finance result, real-data privacy or product security).
 - Population: the handlers, built by behaviour on the base tree: every `keydown` listener in `src` (grep for `addEventListener('keydown'`, `@keydown`, `onKeydown:` and the toasts' listener map) and every read the new rule flagged with no exemption (108 reports before the move). In the registry: 9 handlers (the shell's `useShortcuts`, the change page, the review, the gallery's proposal page, the DataTable, the cell editor, the column menu, the toasts, the blocked screen's numbers). Native: 12 handlers in 10 files, 19 marked lines (roving: sidebar, workspace menu, blocked screen; tabs; the two filter menus; the account combobox's three; the splitter; Enter in the filter field and in a form). Not handlers: the perf specimen's two timing listeners (they read no key). Actions: 56 in the product catalogue (shell 17, dialog 9 of which 1 native, table 20, editor 4, page 6) and 8 in the gallery's.
 - Existing tests: all unit tests unchanged but `keymap.test.ts` (two lines, "1–3" to "1–4", see Decisions).
+
+## Verifier
+- Round 1, head b25d47b5: PASS WITH FINDINGS (Light, not raised). Attacks: 11 (every handler press by press against the old code, the `?` and aria strings, Shift with letters, ⌘ by place on Latin layouts, ways around the rule, hand mutants on the matcher); 306 e2e and the full unit suite green at load < 3.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | c | The matcher read Shift on a letter chord (an upper-case letter meant Shift) but `chordId` and `chordText` did not, so labels, aria and the clash rules could disagree with it. Fixed: a letter's case is never Shift and the explicit `shift` is read alike by the matcher, `chordId`, `chordText` and `ariaKeys`; tests "must not pass (verifier V1)" in `keyActions.test.ts`. |
+| V2 | Medium | c | The rule missed an inline template handler (`@keydown="$event.key === 'Enter' && go()"`) and ``e[`key`]``. Fixed: key-press names read inside a key listener's template expression and template-literal computed names are refused; the rest is in the rule's stated limits; cases in `keysRule.test.ts`. |
+| V3 | Low | e | ⌘+letter by place fired on Latin layouts whose key there types punctuation (Dvorak ⌘. = ⌘E). Fixed: by place only when the key types no ASCII character; "must not pass (verifier V3)" in `keyActions.test.ts`. |
+| V4 | Low | c | `keyHint`, `hintKey` and `SHORTCUT_GROUPS` in `keymap.ts` fed no UI. Removed; `keymap.test.ts` now checks the same rows through `SHELL_GROUPS` and `keysText` (that test changed for this). |
+
+## Fix round 1
+- One commit on b25d47b5. The verifier's repro files are folded into the existing test files (same harness) rather than copied: `shiftLetter.test.ts` and `dvorak.test.ts` into `keyActions.test.ts`, `rulegaps.test.ts` into `keysRule.test.ts`. Every new case fails at b25d47b5 (7 tests; the spread case and the Cyrillic/Greek case are must-pass there too).
+- V1's model, decided here (agent): the repro asked that an upper-case letter mean Shift in identity and labels too; that contradicts the pinned `keyGroups.test.ts` (`⌘K` and `⌘k` are one chord; `⌥o` and `⌥O` are a duplicate). The cleaner rule keeps those: a letter's case never matters (Caps Lock), Shift is only `shift: true`. So the repro's "⌥⇧R beside Activity's ⌥R" is written with `shift: true`, and an upper-case `⌥R` beside it is a clash (tested). One pinned line changes: `keyGroups.test.ts`'s ⌥⇧R (®) case now declares `shift: true`, since a plain `⌥R` no longer takes ⌥⇧R (Decisions corner (c)).
+- Also: the `1–3` example in `KeyAction.text`'s comment says `1–4`.
+- Loosening mutants: not run (optional; the rule and the registry guard no ledger data, finance, privacy or security).

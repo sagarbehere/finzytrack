@@ -7,7 +7,7 @@
 // registry which action a press is and never compares a key itself. Pure: a key press's facts in, the shell's action
 // (or nothing) out; `useShortcuts` listens and runs the action.
 import { KEYS } from '../../components/app/keyActions'
-import { actionFor, chordOf, pressIs, type KeyAction, type KeyChord } from '../../components/app/keyGroups'
+import { actionFor, pressIs, type KeyAction, type KeyChord } from '../../components/app/keyGroups'
 import { ALL_PAGES, type PageId } from './pages'
 
 export type ShortcutAction =
@@ -71,34 +71,11 @@ export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null 
   return ACTIONS.find(([a]) => a === found)?.[1] ?? null
 }
 
-/** Keys the UI writes as they are: no ⌘ or Ctrl with them. */
-const PLAIN = new Set(['?', 'Esc'])
-/** A range of plain number keys (the blocked screen's `1–4`). */
-const RANGE = /^\d–\d$/
-
-/** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?`, `Esc` and the blocked screen's
- * number keys as they are; the toasts' `⌥T` as `Alt+T` off Apple systems. */
-export function keyHint(key: string, apple: boolean): string {
-  if (PLAIN.has(key) || RANGE.test(key)) return key
-  if (key.startsWith('⌥')) return apple ? key : `Alt+${key.slice(1)}`
-  return apple ? `⌘${key}` : `Ctrl+${key}`
-}
-
 interface ShellRow {
   readonly what: string
   readonly action: KeyAction
 }
 const row = (action: KeyAction): ShellRow => ({ what: action.words, action })
-
-interface ShortcutRow {
-  readonly what: string
-  readonly key: string
-}
-
-export interface ShortcutGroup {
-  readonly name: string
-  readonly rows: readonly ShortcutRow[]
-}
 
 /** The `?` list's shell groups, in the board's groups, written from the registry's actions (the shell's key registry,
  * `shellKeys.ts`). ⌘O opens the workspace menu (its list of workspaces is BL-0342's); Esc and the number keys are the
@@ -110,19 +87,3 @@ export const SHELL_GROUPS: readonly { readonly name: string; readonly rows: read
   { name: 'Messages', rows: [S.toasts, KEYS.messages.leave].map(row) },
   { name: 'Help', rows: [S.help, KEYS.layer.close].map(row) },
 ]
-
-/** An action's key as `keyHint` takes it: `K` for ⌘K, `⌥T`, `Esc`, `?`, `1–4`. */
-function hintKey(a: KeyAction): string {
-  const first = chordOf(a)
-  const last = a.chords[a.chords.length - 1] ?? first
-  if (a.text === 'range') return `${first.key}–${last.key}`
-  if (first.key === 'Escape') return 'Esc'
-  if (first.alt === true) return `⌥${first.key.toUpperCase()}`
-  return first.mod === true ? first.key.toUpperCase() : first.key
-}
-
-/** The `?` list's shell groups with each key as `keyHint` takes it (`keyHint(key, apple)` writes what `keysText` does). */
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = SHELL_GROUPS.map((g) => ({
-  name: g.name,
-  rows: g.rows.map((r) => ({ what: r.what, key: hintKey(r.action) })),
-}))

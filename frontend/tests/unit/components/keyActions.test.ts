@@ -12,9 +12,12 @@ import { KEY_ACTIONS, KEYS } from '../../../src/components/app/keyActions'
 import {
   actionFor,
   ariaKeys,
+  chordId,
   chordIndex,
+  chordText,
   keysText,
   matchesChord,
+  pageKeyProblems,
   pressIs,
   registryProblems,
   typedCharacter,
@@ -108,13 +111,16 @@ describe('the matcher (ADR-0075 decision 3; conventions §5)', () => {
     expect(pressIs(KEYS.shell.search, press('k', { ctrl: true }), true)).toBe(false)
     expect(pressIs(KEYS.shell.search, press('k', { meta: true, ctrl: true }), true)).toBe(false)
   })
-  it('with ⌘ or ⌥ the Shift is as the chord says (an upper-case letter is Shift with it)', () => {
+  it('with ⌘ or ⌥ the Shift is exactly the chord’s shift (a letter’s case is not Shift)', () => {
     expect(pressIs(KEYS.shell.search, press('K', { meta: true, shift: true }), true)).toBe(false)
     expect(pressIs(KEYS.shell.search, press('K', { meta: true }), true)).toBe(true) // Caps Lock
     expect(pressIs(KEYS.activity.next_not_reviewed, press('Ô', { code: 'KeyJ', alt: true, shift: true }), true)).toBe(
       false,
     )
-    expect(matchesChord({ key: 'R', alt: true }, press('®', { code: 'KeyR', alt: true }), true)).toBe(false)
+    expect(matchesChord({ key: 'R', alt: true }, press('®', { code: 'KeyR', alt: true }), true)).toBe(true) // case is no Shift
+    expect(matchesChord({ key: 'r', alt: true, shift: true }, press('‰', { code: 'KeyR', alt: true }), true)).toBe(
+      false,
+    )
     expect(matchesChord({ key: '1', mod: true }, press('1', { meta: true, shift: true }), true)).toBe(false)
   })
   it('⌥+letter by its place; ⌘+letter by its letter, by its place only when the key is not a Latin letter', () => {
@@ -203,5 +209,46 @@ describe('labels are written from the registry', () => {
       ['Search for a page: Ctrl+K', 'Go back: Ctrl+[', 'Go forward: Ctrl+]', 'Refresh the page: Ctrl+R'],
     ])
     expect(rows(false)[3]).toEqual(['Messages', ['Go to the newest message: Alt+T', 'Leave the messages: Esc']])
+  })
+})
+
+// S0295 verifier V1: a Shift with a letter and ⌘ or ⌥ is one press to the matcher, the clash rules and the labels alike.
+describe('must not pass (verifier V1): Shift on a letter chord read one way everywhere', () => {
+  const plainR: KeyChord = { key: 'r', alt: true }
+  const shiftR: KeyChord = { key: 'r', alt: true, shift: true }
+  it('the matcher, chordId and chordText all tell ⌥⇧R from ⌥R', () => {
+    expect(matchesChord(shiftR, press('‰', { code: 'KeyR', alt: true, shift: true }), true)).toBe(true)
+    expect(matchesChord(plainR, press('‰', { code: 'KeyR', alt: true, shift: true }), true)).toBe(false)
+    expect(chordId(shiftR)).not.toBe(chordId(plainR))
+    expect(chordText(shiftR, true)).toBe('⌥⇧R')
+    expect(chordText(shiftR, false)).toBe('Alt+Shift+R')
+  })
+  it('keysText and ariaKeys agree on a Shift letter chord, and on an upper-case one (case is no Shift)', () => {
+    const shifted = act('x.shifted', 'page', 'x', shiftR)
+    const upper = act('x.upper', 'page', 'x', { key: 'R', alt: true })
+    expect([keysText(shifted, true), ariaKeys(shifted, true)]).toEqual(['⌥⇧R', 'Alt+Shift+R'])
+    expect([keysText(upper, true), ariaKeys(upper, true)]).toEqual(['⌥R', 'Alt+R'])
+  })
+  it('a page key ⌥⇧T is no clash with the shell’s ⌥T; ⌥⇧R beside Activity’s ⌥R is none either', () => {
+    expect(pageKeyProblems([{ key: { key: 't', alt: true, shift: true } }], [], [{ key: 't', alt: true }])).toEqual([])
+    expect(registryProblems([...KEY_ACTIONS, act('activity.shift_r', 'page', 'activity', shiftR)])).toEqual([])
+    // must not pass: the same chord written in capitals is the same chord
+    expect(
+      registryProblems([...KEY_ACTIONS, act('activity.upper_r', 'page', 'activity', { key: 'R', alt: true })]),
+    ).toHaveLength(1)
+  })
+})
+
+// S0295 verifier V3: ⌘+letter by place only on a layout whose key types no ASCII character (conventions §5).
+describe('must not pass (verifier V3): ⌘+letter by place on a Latin layout', () => {
+  const mac = (key: string, code: string) => press(key, { code, meta: true })
+  it('Dvorak’s ⌘. (QWERTY’s E place) is not ⌘E; its ⌘, (W place) is Settings only, not ⌘W', () => {
+    expect(matchesChord({ key: 'e', mod: true }, mac('.', 'KeyE'), true)).toBe(false)
+    expect(matchesChord({ key: ',', mod: true }, mac(',', 'KeyW'), true)).toBe(true)
+    expect(matchesChord({ key: 'w', mod: true }, mac(',', 'KeyW'), true)).toBe(false)
+  })
+  it('a non-Latin layout still matches by place (Cyrillic ⌘С is ⌘C, Greek ⌘Κ is ⌘K)', () => {
+    expect(matchesChord({ key: 'c', mod: true }, mac('с', 'KeyC'), true)).toBe(true)
+    expect(matchesChord({ key: 'k', mod: true }, mac('κ', 'KeyK'), true)).toBe(true)
   })
 })

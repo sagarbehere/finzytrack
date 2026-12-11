@@ -72,6 +72,11 @@ describe('must not pass: a key compared outside the registry', () => {
     ['a modifier', 'export const f = (e: KeyboardEvent) => e.altKey\n'],
     ['the key’s place', "export const f = (e: KeyboardEvent) => e.code === 'KeyS'\n"],
     ['a computed read', "export const f = (e: KeyboardEvent) => e['key']\n"],
+    ['a template-literal computed read (verifier V2)', 'export const f = (e: KeyboardEvent) => e[`key`] === "x"\n'],
+    [
+      'a chord spread from a key-only literal',
+      `${head}const base = { key: 'Enter' }\nexport const t = takes({ ...base, mod: true } as KeyChord)\n`,
+    ],
     ['the legacy key code', 'export const f = (e: KeyboardEvent) => e.keyCode === 13\n'],
     ['a fact type’s code', `${head}export const f = (e: Facts) => e.code === 'KeyC'\n`],
     ['a key press or nothing', 'export const f = (e: KeyboardEvent | null) => e?.metaKey === true\n'],
@@ -86,7 +91,14 @@ describe('must not pass: a key compared outside the registry', () => {
     ).toBe(true)
   })
   it('a template key modifier is refused (@keydown.enter, @keyup.esc)', async () => {
-    for (const on of ['@keydown.enter="go"', '@keyup.esc.prevent="go"', 'v-on:keydown.ctrl.s="go"']) {
+    for (const on of [
+      '@keydown.enter="go"',
+      '@keyup.esc.prevent="go"',
+      'v-on:keydown.ctrl.s="go"',
+      // verifier V2: an inline handler reading the key, as an expression and as a statement
+      `@keydown="$event.key === 'Enter' && go()"`,
+      `@keydown="(e: KeyboardEvent) => { if (e.altKey) go() }"`,
+    ]) {
       const sfc = `<script setup lang="ts">\nconst go = () => undefined\n</script>\n<template><div ${on}>x</div></template>\n`
       const found = await problems(sfc, 'vue')
       expect(

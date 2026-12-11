@@ -4,7 +4,9 @@
 // each dialog's and field's own). Pure: the event's facts in, an action or nothing out.
 import { describe, expect, it } from 'vitest'
 
-import { type KeyFacts, keyHint, SHORTCUT_GROUPS, shortcutFor } from '../../../../src/app/shell/keymap'
+import { type KeyFacts, SHELL_GROUPS, shortcutFor } from '../../../../src/app/shell/keymap'
+import { KEYS } from '../../../../src/components/app/keyActions'
+import { keysText } from '../../../../src/components/app/keyGroups'
 
 const none = {
   code: '',
@@ -101,16 +103,16 @@ describe('[INV-33] the shell keymap', () => {
     expect(shortcutFor(altT({ ctrlKey: true }), false)).toBeNull()
     expect(shortcutFor(mac('t'), true)).toBeNull() // ⌘T is not it
     expect(shortcutFor({ ...none, key: '®', code: 'KeyR', altKey: true }, true)).toBeNull()
-    expect(keyHint('⌥T', true)).toBe('⌥T')
-    expect(keyHint('⌥T', false)).toBe('Alt+T')
+    expect(keysText(KEYS.shell.toasts, true)).toBe('⌥T')
+    expect(keysText(KEYS.shell.toasts, false)).toBe('Alt+T')
   })
 
   it('writes each hint with the platform key', () => {
-    expect(keyHint('1', true)).toBe('⌘1')
-    expect(keyHint('1', false)).toBe('Ctrl+1')
-    expect(keyHint(',', true)).toBe('⌘,')
-    expect(keyHint('?', false)).toBe('?')
-    expect(keyHint('Esc', true)).toBe('Esc')
+    expect(keysText(KEYS.shell.go.dashboards, true)).toBe('⌘1')
+    expect(keysText(KEYS.shell.go.dashboards, false)).toBe('Ctrl+1')
+    expect(keysText(KEYS.shell.go.settings, true)).toBe('⌘,')
+    expect(keysText(KEYS.shell.help, false)).toBe('?')
+    expect(keysText(KEYS.shell.escape, true)).toBe('Esc')
   })
 
   it('maps a plain Esc outside fields and dialogs to the shell (S0195, D1: Stay while a switch offers it)', () => {
@@ -123,28 +125,28 @@ describe('[INV-33] the shell keymap', () => {
   })
 
   it("writes the blocked screen's number keys as they are", () => {
-    expect(keyHint('1–3', true)).toBe('1–3')
-    expect(keyHint('1–3', false)).toBe('1–3')
+    expect(keysText(KEYS.switch.choice, true)).toBe('1–4')
+    expect(keysText(KEYS.switch.choice, false)).toBe('1–4')
   })
 
   it("lists every shortcut of the map in the ? list, in the board's groups", () => {
-    expect(SHORTCUT_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Messages', 'Help'])
-    const keys = SHORTCUT_GROUPS.flatMap((g) => g.rows.map((r) => r.key))
+    expect(SHELL_GROUPS.map((g) => g.name)).toEqual(['Go to', 'Find and move', 'Workspace', 'Messages', 'Help'])
+    const keys = SHELL_GROUPS.flatMap((g) => g.rows.map((r) => keysText(r.action, true)))
     expect(keys).toEqual([
-      '1',
-      '2',
-      '3',
-      '4',
-      '5',
-      '6',
-      '7',
-      '8',
-      ',',
-      'K',
-      '[',
-      ']',
-      'R',
-      'O',
+      '⌘1',
+      '⌘2',
+      '⌘3',
+      '⌘4',
+      '⌘5',
+      '⌘6',
+      '⌘7',
+      '⌘8',
+      '⌘,',
+      '⌘K',
+      '⌘[',
+      '⌘]',
+      '⌘R',
+      '⌘O',
       'Esc',
       '1–4',
       '⌥T',
@@ -152,16 +154,19 @@ describe('[INV-33] the shell keymap', () => {
       '?',
       'Esc',
     ])
-    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Messages')?.rows).toEqual([
+    const rows = (name: string) =>
+      SHELL_GROUPS.find((g) => g.name === name)?.rows.map((r) => ({ what: r.what, key: keysText(r.action, true) }))
+    expect(rows('Messages')).toEqual([
       { what: 'Go to the newest message', key: '⌥T' },
       { what: 'Leave the messages', key: 'Esc' },
     ])
-    // Every listed chord reaches an action, except the plain keys a screen or a dialog handles itself.
-    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–4' && k !== '⌥T')) {
-      expect(shortcutFor(mac(key.toLowerCase()), true), key).not.toBeNull()
+    // Every listed ⌘ chord reaches an action, except the plain keys a screen or a dialog handles itself.
+    for (const r of SHELL_GROUPS.flatMap((g) => g.rows).filter((x) => x.action.chords[0]?.mod === true)) {
+      const key = r.action.chords[0]?.key ?? ''
+      expect(shortcutFor(mac(key), true), key).not.toBeNull()
     }
-    expect(SHORTCUT_GROUPS.find((g) => g.name === 'Workspace')?.rows).toEqual([
-      { what: 'Open the workspace menu', key: 'O' },
+    expect(rows('Workspace')).toEqual([
+      { what: 'Open the workspace menu', key: '⌘O' },
       { what: 'Stay in the current workspace while switching', key: 'Esc' },
       { what: 'Go to a choice on the blocked screen', key: '1–4' },
     ])

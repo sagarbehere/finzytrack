@@ -14,9 +14,10 @@
 // A chord is a key with its modifiers: `mod` is ⌘ on Apple systems and Ctrl elsewhere (the other one refuses). How a
 // press matches (ADR-0075 decision 3; conventions §5, owner 2026-12-04): ⌥ is exact; ⌥+letter is matched by the key's
 // place (`code`: `KeyO`), never its character (on a Mac ⌥O types ø, ⌥J types ∆, ⌥U starts a dead key); ⌘+letter by its
-// letter, and by its place only when the layout's key is not a Latin letter (Cyrillic, Greek), so Dvorak's ⌘J on
-// QWERTY's C is not ⌘C. With ⌘ or ⌥ the Shift is as the chord says: an upper-case letter is Shift with it (`R` is
-// Shift+r), a named key has `shift`. Without ⌘ or ⌥ a printable key carries its own Shift (`?` is Shift+/ on most
+// letter, and by its place only when the layout's key types no ASCII character (Cyrillic, Greek), so Dvorak's ⌘J on
+// QWERTY's C is not ⌘C and Dvorak's ⌘. on QWERTY's E is not ⌘E. A letter's case never matters (Caps Lock): with ⌘ or
+// ⌥ the Shift is exactly the chord's `shift`, and the chord's identity (`chordId`, the clash rules) and its labels
+// (`chordText`, `ariaKeys`) read the same `shift`. Without ⌘ or ⌥ a printable key carries its own Shift (`?` is Shift+/ on most
 // layouts, `/` Shift+7 on German), and a named key's Shift is exact (Space counts as named). `pageKeyProblems` refuses
 // a page key that equals a table key or a shell chord (O4): the DataTable throws on it in development and tests.
 // **A page's letter shortcuts are ⌥+letter** (owner, 2026-12-04: "Typing always edits; the shortcuts move to
@@ -31,7 +32,8 @@ export interface KeyChord {
   readonly mod?: boolean
   /** ⌥ on Apple systems, Alt elsewhere. */
   readonly alt?: boolean
-  /** Shift, for a named key only (a printable key carries its own). */
+  /** Shift: with a named key, or with ⌘ or ⌥ (a plain printable key carries its own, `?`). A letter's case is not
+   * Shift (`K` and `k` are one chord). */
   readonly shift?: boolean
 }
 
@@ -50,11 +52,13 @@ const printable = (key: string) => /^.$/u.test(key)
 /** A key whose Shift is read exactly without ⌘ or ⌥: a named key, and Space (Shift+Space types no other character). */
 const named = (key: string) => !printable(key) || key === ' '
 const letter = (key: string) => /^[a-z]$/i.test(key)
+/** The chord's Shift counts: with a named key, or with ⌘ or ⌥. */
+const shifted = (c: KeyChord) => c.shift === true && (named(c.key) || c.mod === true || c.alt === true)
 
 /** One string per chord, equal for two chords that are the same key press. */
 export function chordId(c: KeyChord): string {
   const letter = printable(c.key) && (c.mod === true || c.alt === true) ? c.key.toLowerCase() : c.key
-  const shift = c.shift === true && named(c.key)
+  const shift = shifted(c)
   return [c.mod === true ? 'mod' : '', c.alt === true ? 'alt' : '', shift ? 'shift' : '', letter].join('+')
 }
 
@@ -77,7 +81,7 @@ export function chordText(c: KeyChord, apple: boolean): string {
   const mods = [
     c.mod === true ? (apple ? '⌘' : 'Ctrl+') : '',
     c.alt === true ? (apple ? '⌥' : 'Alt+') : '',
-    c.shift === true && named(c.key) ? (apple ? '⇧' : 'Shift+') : '',
+    shifted(c) ? (apple ? '⇧' : 'Shift+') : '',
   ]
   return `${mods.join('')}${name}`
 }
@@ -103,15 +107,13 @@ export function matchesChord(c: KeyChord, e: PressFacts, apple: boolean): boolea
   const other = apple ? e.ctrlKey : e.metaKey
   if (other || mod !== (c.mod === true) || e.altKey !== (c.alt === true)) return false
   if (c.mod === true || c.alt === true) {
-    const upper = letter(c.key) && c.key !== c.key.toLowerCase()
-    if (e.shiftKey !== (c.shift === true || upper)) return false
+    if (e.shiftKey !== (c.shift === true)) return false
     if (!letter(c.key)) return e.key === c.key
     const place = `Key${c.key.toUpperCase()}`
     // ⌥+letter by its place on the keyboard, whatever character the layout makes of it (ø, a dead key)
     if (c.alt === true) return e.code === place
-    // ⌘+letter by its letter, whatever its case; by its place only on a layout whose key is no Latin letter
-    const typed = e.key.toLowerCase()
-    return typed === c.key.toLowerCase() || (!/^[a-z]$/.test(typed) && e.code === place)
+    // ⌘+letter by its letter, whatever its case; by its place only on a layout whose key types no ASCII character
+    return e.key.toLowerCase() === c.key.toLowerCase() || (/^[^\x00-\x7f]$/u.test(e.key) && e.code === place)
   }
   if (named(c.key) && e.shiftKey !== (c.shift === true)) return false
   return e.key === c.key
@@ -130,7 +132,7 @@ export interface KeyAction {
   readonly scope: KeyScope
   readonly where: string
   readonly chords: readonly KeyChord[]
-  /** How its chords are written together: each one, spaced (`. ⇧F10`), or as a range (`1–3`). */
+  /** How its chords are written together: each one, spaced (`. ⇧F10`), or as a range (`1–4`). */
   readonly text?: 'range'
   /** The widget library handles it (Reka closes a popup on Esc); it is listed for the `?` list and the clash rules. */
   readonly native?: true
@@ -176,11 +178,10 @@ export function keysText(action: KeyAction, apple: boolean): string {
 
 const ARIA_NAMES: Readonly<Record<string, string>> = { ' ': 'Space' }
 function ariaChord(c: KeyChord, apple: boolean): string {
-  const upper = letter(c.key) && c.key !== c.key.toLowerCase()
   const parts = [
     c.mod === true ? (apple ? 'Meta' : 'Control') : '',
     c.alt === true ? 'Alt' : '',
-    (c.shift === true && named(c.key)) || ((c.mod === true || c.alt === true) && upper) ? 'Shift' : '',
+    shifted(c) ? 'Shift' : '',
     ARIA_NAMES[c.key] ?? (letter(c.key) && (c.mod === true || c.alt === true) ? c.key.toUpperCase() : c.key),
   ]
   return parts.filter((p) => p !== '').join('+')

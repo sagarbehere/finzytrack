@@ -3,9 +3,10 @@
 // so no handler compares a key itself. `ft/keys-through-registry`, on in src outside those files (eslint.config.js),
 // refuses:
 // 1. reading `key`, `code`, `keyCode`, `which`, `charCode`, `altKey`, `ctrlKey`, `metaKey` or `shiftKey` (by name, by a
-//    string-literal computed name, or by destructuring) from a value whose type is a key press: one with both `key`
-//    and `ctrlKey` (`KeyboardEvent`, and the pure key maps' fact types). Read by type, so a workspace's `w.key`, an
-//    error's `code` and a mouse event's `altKey` pass;
+//    string or template-literal computed name, or by destructuring) from a value whose type is a key press: one with
+//    both `key` and `ctrlKey` (`KeyboardEvent`, and the pure key maps' fact types). Read by type, so a workspace's
+//    `w.key`, an error's `code` and a mouse event's `altKey` pass. In a template, where no types are read, any of those
+//    names read inside a key listener's expression (`@keydown="$event.key === 'Enter' && go()"`) is refused;
 // 2. a key chord object literal: one whose contextual type is `KeyChord`, or a literal with a string `key` and a `mod`,
 //    `alt` or `shift` (a chord held `as const` before it is passed);
 // 3. a key modifier on a Vue template key listener (`@keydown.enter`, `@keyup.esc`); event modifiers (`.prevent`,
@@ -14,8 +15,10 @@
 // submitting a field) are native: each such read is marked on its line with
 // `eslint-disable-next-line ft/keys-through-registry -- native: <the pattern>`, and tests/unit/keysRule.test.ts pins
 // the list of those lines, so a new one is a reviewed change.
-// Stated limits (left to review): a chord literal with only `key` and no contextual type (`const k = { key: 'Enter' }`
-// passed later) is not seen; a key read through `any`, `Reflect.get` or a variable property name is not seen; a key
+// Stated limits (left to review; S0295 verifier V2): a chord literal with only `key` and no contextual type
+// (`const k = { key: 'Enter' }` passed later) is not seen; a key read through `any`, `Reflect.get`, a variable property
+// name or a template literal with an expression is not seen; in a template, a key read outside a key listener's own
+// expression (a `@click` that reads a stored event) is not seen; a key
 // passed whole to a function that compares it inside (the native helpers `rovingIndex`, `widthAfterKey`) is seen only
 // at the read that passes it, which is marked native.
 
@@ -42,8 +45,28 @@ function isChordType(type) {
   const parts = type.isUnion() ? type.types : [type]
   return parts.some((t) => (t.aliasSymbol ?? t.getSymbol())?.getName() === 'KeyChord')
 }
-const propName = (node) =>
-  node.computed ? (node.property.type === 'Literal' ? String(node.property.value) : null) : node.property.name
+function propName(node) {
+  const p = node.property
+  if (!node.computed) return p.name
+  if (p.type === 'Literal') return String(p.value)
+  if (p.type === 'TemplateLiteral' && p.expressions.length === 0) return p.quasis[0]?.value.cooked ?? null
+  return null
+}
+/** Every member read in a template expression whose name is a key press's (no types in a template). */
+function templateKeyReads(node, out = []) {
+  if (node === null || typeof node !== 'object') return out
+  if (Array.isArray(node)) {
+    for (const n of node) templateKeyReads(n, out)
+    return out
+  }
+  if (node.type === 'MemberExpression') {
+    const name = propName(node)
+    if (name !== null && KEY_PROPS.has(name)) out.push([node, name])
+  }
+  for (const [k, v] of Object.entries(node))
+    if (k !== 'parent' && k !== 'loc' && k !== 'range') templateKeyReads(v, out)
+  return out
+}
 const keyName = (prop) =>
   prop.type !== 'Property' ? null : prop.key.type === 'Identifier' ? prop.key.name : String(prop.key.value)
 
@@ -85,6 +108,8 @@ const rule = {
           if (!KEY_EVENTS.has(key.argument.name)) return
           const keys = key.modifiers.map((m) => m.name).filter((m) => !EVENT_MODIFIERS.has(m))
           if (keys.length > 0) report(node, `listens for .${keys.join('.')} in the template`)
+          for (const [read, name] of templateKeyReads(node.value?.expression ?? null))
+            report(read, `reads .${name} in a template key listener`)
         },
       },
       handlers,
