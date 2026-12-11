@@ -1084,6 +1084,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/gates.test.ts": "globSync with cwd = frontend/",
         "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
+        "frontend/tests/unit/keysRule.test.ts": "readdirSync under frontend/src and its own temp tree (S0295)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
     }
 
