@@ -2,6 +2,15 @@
 
 One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the re-plan of 2026-12-03 orders work by lanes, the lane's letter takes the milestone's place, e.g. `A-transactions.md`), written before any of the vertical's code (PROCESS.md §3 "Vertical design review"; IMP-0102; owner, 2026-12-02). It is the vertical's single design: each slice brief of the vertical points into it and stays short. It describes; it decides nothing an ADR decides, and it cites the ADRs it relies on. **Authors write against [`../conventions.md`](../conventions.md); reviewers check against it** (the words, colours, signs, operation names, keys and draft rules every page shares; a departure cites the owner's words).
 
+## Designs
+
+| File | Vertical | Design status |
+|---|---|---|
+| [`A-transactions.md`](A-transactions.md) (inventory [`A-transactions-v03-inventory.md`](A-transactions-v03-inventory.md)) | Transactions | reviewed twice, ready for slices (2026-12-10, S0284) |
+| `A-import.md` (on `lane/import`) | Import | reviewed, ready for slices (2026-12-09, S0277) |
+| [`A-accounts.md`](A-accounts.md) (inventory [`A-accounts-v03-inventory.md`](A-accounts-v03-inventory.md)) | Accounts and Reconciliation | design accepted (owner, 2026-12-11); mock-up next |
+| [`S-U2-changes-activity.md`](S-U2-changes-activity.md) | ChangeView, review, Undo and Activity (shared layer S9) | picked (2026-12-06) |
+
 ## Template
 
 ```

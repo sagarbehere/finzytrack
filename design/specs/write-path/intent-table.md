@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-51 mutators: 28 decided, 23 draft; kinds 13 add, 15 change-one, 23 many; 16 with no old-app counterpart.
+52 mutators: 28 decided, 24 draft; kinds 14 add, 16 change-one, 22 many; 17 with no old-app counterpart.
 
 ## Summary
 
@@ -20,6 +20,8 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `account.delete-with-transactions` | many | DELETE /api/accounts/{name} (delete_transactions=true, the default) | delete | decided | M4 |
 | `account.close` | add | POST /api/accounts/{name}/close | insert | decided | M4 |
 | `account.reopen` | change-one | POST /api/accounts/{name}/reopen | delete | decided | M4 |
+| `account.note-add` | add | n/a | insert | draft | M4 |
+| `account.note-delete` | change-one | n/a | delete | draft | M4 |
 | `balance.add` | many | POST /api/accounts/{name}/balance-directives | insert | decided | M4 |
 | `balance.edit` | many | PUT /api/accounts/{name}/balance-directives | replace; insert; delete | decided | M4 |
 | `balance.delete` | many | DELETE /api/accounts/{name}/balance-directives | delete | decided | M4 |
@@ -35,7 +37,6 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `import.settle-pending` | change-one | n/a | replace | decided | M6 |
 | `import.link-element` | change-one | n/a | replace | decided | M6 |
 | `recon.proceed` | many | n/a | insert; replace | draft | M6 |
-| `import.bank-id-migration` | many | n/a | replace | draft | M6 |
 | `budget.create` | add | POST /api/budgets | insert | draft | M7 |
 | `budget.edit` | change-one | PUT /api/budgets/{budget_id} | replace | draft | M7 |
 | `budget.delete` | change-one | DELETE /api/budgets/{budget_id} | delete | draft | M7 |
@@ -98,7 +99,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `account.create`
 
-- **Capabilities:** CAP-ACCT-CREATE; CAP-ACCT-NEW-FROM-PICKER; CAP-AI-LEDGER-WRITES
+- **Capabilities:** CAP-ACCT-CREATE; CAP-AI-LEDGER-WRITES
 - **Kind of edit:** add
 - **Old endpoint:** POST /api/accounts
 - **Edits:** insert
@@ -114,12 +115,12 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `account.edit`
 
-- **Capabilities:** CAP-ACCT-EDIT; CAP-AI-LEDGER-WRITES
+- **Capabilities:** CAP-ACCT-EDIT; CAP-AI-LEDGER-WRITES; CAP-IMP-OFX-DETECT
 - **Kind of edit:** change-one
 - **Old endpoint:** PUT /api/accounts/{name} (without new_name)
 - **Edits:** replace
 - **Files:** the file holding the account's `open` (and its `close`, for a close-date edit)
-- **Intended change:** the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method; untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)
+- **Intended change:** the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)
 - **Metadata written:** the vocabulary keys of account.create
 - **The preview may list (never a refusal, ADR-0067):** ValidationError on a posting dated before the new open date; ValidationError on a posting whose currency the edited `open` no longer allows
 - **Refused when:** consent: a booking-method change without the re-booking preview confirmed (ADR-0031)
@@ -224,6 +225,38 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Milestone:** M4
 - **ADRs:** ADR-0009
 
+### `account.note-add`
+
+- **Capabilities:** CAP-ACCT-NOTES
+- **Kind of edit:** add
+- **Old endpoint:** n/a
+- **Edits:** insert
+- **Files:** the routed insert file
+- **Intended change:** one `note` for the account and date, its text as typed (A-accounts B.4; written in full by the slice that builds the producer, AC7a)
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted `note` (the account is not open on its date)
+- **Refused when:** target: the account is not in the ledger (ACCOUNT_UNKNOWN; INV-15)
+- **v0.3 oracle expectation:** none: no old endpoint
+- **Status:** draft
+- **Milestone:** M4
+- **ADRs:** ADR-0009
+
+### `account.note-delete`
+
+- **Capabilities:** CAP-ACCT-NOTES
+- **Kind of edit:** change-one
+- **Old endpoint:** n/a
+- **Edits:** delete
+- **Files:** the file holding the note
+- **Intended change:** that `note` removed, nothing else (A-accounts B.4; written in full by the slice that builds the producer, AC7a)
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** —
+- **Refused when:** target: the note changed since it was read (TARGET_CHANGED)
+- **v0.3 oracle expectation:** none: no old endpoint
+- **Status:** draft
+- **Milestone:** M4
+- **ADRs:** ADR-0009
+
 ### `balance.add`
 
 - **Capabilities:** CAP-ACCT-ASSERTIONS; CAP-RECON-IMPORT-CHECK; CAP-RECON-AUTO-ACCEPT
@@ -278,8 +311,8 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Kind of edit:** add
 - **Old endpoint:** POST /api/documents/account
 - **Edits:** insert
-- **Files:** the routed insert file (the file goes into the documents folder first)
-- **Intended change:** one `document` directive for the account, date and stored file path (relative to the documents root)
+- **Files:** the routed insert file, and one new file in the documents folder made by the copy-file plan step (A-transactions B.2.4; A-accounts JB-7)
+- **Intended change:** one `document` directive for the account, date and stored file path (relative to the folder of the file holding the directive, as Beancount resolves it; A-accounts JB-7)
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** target: the documents root cannot be resolved (doc.documents-option first); policy: the path leaves the documents root
@@ -408,7 +441,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Edits:** insert
 - **Files:** the routed insert file(s)
 - **Intended change:** one transaction per committed draft, built by the domain builders: the anchor posting carries `import-key`; nothing from client-supplied metadata; duplicates (re-matched at commit) are skipped and reported
-- **Metadata written:** import-key; txn-date; original; statement-amount; memo
+- **Metadata written:** import-key; txn-date; memo
 - **The preview may list (never a refusal, ADR-0067):** BalanceError on a `balance` assertion of the anchor account ("Register anyway"); ValidationError on a draft dated outside the anchor account's `open` and `close`
 - **Refused when:** identity: a draft whose import-key element is already in the ledger, unless the user forced it (`~dup<n>`) (INV-14); user-choice: an open slot left empty (the draft is not complete)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (legacy writes id, content_hash, source_account); FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
@@ -423,7 +456,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** n/a
 - **Edits:** replace
 - **Files:** the file holding the pending entry
-- **Intended change:** the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation)
+- **Intended change:** the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation). Producer: the append core that A-accounts' RC4b builds (used inside `recon.proceed`), reused here and by `import.link-element` (JB-4)
 - **Metadata written:** import-key
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** target: the entry is not pending by the derived rule (a user's own `!` is never settled)
@@ -450,7 +483,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `recon.proceed`
 
-- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT
+- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT; CAP-RECON-TICKOFF; CAP-RECON-WRITE-OFF; CAP-RECON-MCP
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** insert; replace
@@ -463,22 +496,6 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Status:** draft
 - **Milestone:** M6
 - **ADRs:** ADR-0028; ADR-0027; ADR-0026
-
-### `import.bank-id-migration`
-
-- **Capabilities:** CAP-IMP-OFX-DETECT
-- **Kind of edit:** many
-- **Old endpoint:** n/a
-- **Edits:** replace
-- **Files:** the files holding the mapped accounts' `open` directives
-- **Intended change:** for each `ofx_mappings.yaml` entry the user consents to: `account_number` / `ofx-bank-id` added to the account's `open` (the `open` replaced by the same entry plus those lines, spliced into its own text, ADR-0009 amendment 2026-11-28); nothing else
-- **Metadata written:** account_number; ofx-bank-id
-- **The preview may list (never a refusal, ADR-0067):** —
-- **Refused when:** target: the mapped account has no `open` directive in this ledger (nothing to write the key on); identity: the key is already present with a different value (listed, never overwritten)
-- **v0.3 oracle expectation:** none: no old endpoint
-- **Status:** draft
-- **Milestone:** M6
-- **ADRs:** ADR-0027; ADR-0026
 
 ### `budget.create`
 

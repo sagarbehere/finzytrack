@@ -115,7 +115,7 @@ adrs = ["ADR-0008", "ADR-0022"]
 
 [[mutator]]
 id = "account.create"
-caps = ["CAP-ACCT-CREATE", "CAP-ACCT-NEW-FROM-PICKER", "CAP-AI-LEDGER-WRITES"]
+caps = ["CAP-ACCT-CREATE", "CAP-AI-LEDGER-WRITES"]
 kind = "add"
 old = "POST /api/accounts"
 edits = ["insert"]
@@ -131,12 +131,12 @@ adrs = ["ADR-0009", "ADR-0026", "ADR-0031"]
 
 [[mutator]]
 id = "account.edit"
-caps = ["CAP-ACCT-EDIT", "CAP-AI-LEDGER-WRITES"]
+caps = ["CAP-ACCT-EDIT", "CAP-AI-LEDGER-WRITES", "CAP-IMP-OFX-DETECT"]
 kind = "change-one"
 old = "PUT /api/accounts/{name} (without new_name)"
 edits = ["replace"]
 files = "the file holding the account's `open` (and its `close`, for a close-date edit)"
-intent = "the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method; untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)"
+intent = "the `open` (or `close`) replaced by the same entry with exactly the requested metadata set/removed, currencies, open date or booking method, and an `ofx-bank-id` set appended to or reduced by exactly the listed ids (A-accounts JA-13, ADR-0026 amendment of 2026-12-11); untouched keys keep their value and type; a metadata line is spliced into the entry's own text, never re-printed (ADR-0009 amendment 2026-11-28)"
 meta = ["the vocabulary keys of account.create"]
 ack = ["ValidationError on a posting dated before the new open date", "ValidationError on a posting whose currency the edited `open` no longer allows"]
 refuses = ["consent: a booking-method change without the re-booking preview confirmed (ADR-0031)"]
@@ -242,6 +242,38 @@ milestone = "M4"
 adrs = ["ADR-0009"]
 
 [[mutator]]
+id = "account.note-add"
+caps = ["CAP-ACCT-NOTES"]
+kind = "add"
+old = "n/a"
+edits = ["insert"]
+files = "the routed insert file"
+intent = "one `note` for the account and date, its text as typed (A-accounts B.4; written in full by the slice that builds the producer, AC7a)"
+meta = []
+ack = ["ValidationError on the inserted `note` (the account is not open on its date)"]
+refuses = ["target: the account is not in the ledger (ACCOUNT_UNKNOWN; INV-15)"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M4"
+adrs = ["ADR-0009"]
+
+[[mutator]]
+id = "account.note-delete"
+caps = ["CAP-ACCT-NOTES"]
+kind = "change-one"
+old = "n/a"
+edits = ["delete"]
+files = "the file holding the note"
+intent = "that `note` removed, nothing else (A-accounts B.4; written in full by the slice that builds the producer, AC7a)"
+meta = []
+ack = []
+refuses = ["target: the note changed since it was read (TARGET_CHANGED)"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M4"
+adrs = ["ADR-0009"]
+
+[[mutator]]
 id = "balance.add"
 caps = ["CAP-ACCT-ASSERTIONS", "CAP-RECON-IMPORT-CHECK", "CAP-RECON-AUTO-ACCEPT"]
 kind = "many"
@@ -295,8 +327,8 @@ caps = ["CAP-DOC-ACCOUNT"]
 kind = "add"
 old = "POST /api/documents/account"
 edits = ["insert"]
-files = "the routed insert file (the file goes into the documents folder first)"
-intent = "one `document` directive for the account, date and stored file path (relative to the documents root)"
+files = "the routed insert file, and one new file in the documents folder made by the copy-file plan step (A-transactions B.2.4; A-accounts JB-7)"
+intent = "one `document` directive for the account, date and stored file path (relative to the folder of the file holding the directive, as Beancount resolves it; A-accounts JB-7)"
 meta = []
 ack = []
 refuses = ["target: the documents root cannot be resolved (doc.documents-option first)", "policy: the path leaves the documents root"]
@@ -429,7 +461,7 @@ old = "POST /api/import/commit"
 edits = ["insert"]
 files = "the routed insert file(s)"
 intent = "one transaction per committed draft, built by the domain builders: the anchor posting carries `import-key`; nothing from client-supplied metadata; duplicates (re-matched at commit) are skipped and reported"
-meta = ["import-key", "txn-date", "original", "statement-amount", "memo"]
+meta = ["import-key", "txn-date", "memo"]
 ack = ["BalanceError on a `balance` assertion of the anchor account (\"Register anyway\")", "ValidationError on a draft dated outside the anchor account's `open` and `close`"]
 refuses = ["identity: a draft whose import-key element is already in the ledger, unless the user forced it (`~dup<n>`) (INV-14)", "user-choice: an open slot left empty (the draft is not complete)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28 (legacy writes id, content_hash, source_account)", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
@@ -444,7 +476,7 @@ kind = "change-one"
 old = "n/a"
 edits = ["replace"]
 files = "the file holding the pending entry"
-intent = "the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation)"
+intent = "the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation). Producer: the append core that A-accounts' RC4b builds (used inside `recon.proceed`), reused here and by `import.link-element` (JB-4)"
 meta = ["import-key"]
 ack = []
 refuses = ["target: the entry is not pending by the derived rule (a user's own `!` is never settled)"]
@@ -471,7 +503,7 @@ adrs = ["ADR-0026"]
 
 [[mutator]]
 id = "recon.proceed"
-caps = ["CAP-RECON-STATEMENT", "CAP-AI-LEDGER-WRITES", "CAP-AI-ATTACH-INTENT"]
+caps = ["CAP-RECON-STATEMENT", "CAP-AI-LEDGER-WRITES", "CAP-AI-ATTACH-INTENT", "CAP-RECON-TICKOFF", "CAP-RECON-WRITE-OFF", "CAP-RECON-MCP"]
 kind = "many"
 old = "n/a"
 edits = ["insert", "replace"]
@@ -485,21 +517,8 @@ status = "draft"
 milestone = "M6"
 adrs = ["ADR-0028", "ADR-0027", "ADR-0026"]
 
-[[mutator]]
-id = "import.bank-id-migration"
-caps = ["CAP-IMP-OFX-DETECT"]
-kind = "many"
-old = "n/a"
-edits = ["replace"]
-files = "the files holding the mapped accounts' `open` directives"
-intent = "for each `ofx_mappings.yaml` entry the user consents to: `account_number` / `ofx-bank-id` added to the account's `open` (the `open` replaced by the same entry plus those lines, spliced into its own text, ADR-0009 amendment 2026-11-28); nothing else"
-meta = ["account_number", "ofx-bank-id"]
-ack = []
-refuses = ["target: the mapped account has no `open` directive in this ledger (nothing to write the key on)", "identity: the key is already present with a different value (listed, never overwritten)"]
-oracle = ["none: no old endpoint"]
-status = "draft"
-milestone = "M6"
-adrs = ["ADR-0027", "ADR-0026"]
+# `import.bank-id-migration` is cut (Accounts joint review JB-28, owner "Apply all (Recommended)", 2026-12-11):
+# CAP-IMP-OFX-MAPPINGS is cut and no slice owns a migration; bank ids are written by `account.edit` (Accounts' AC3).
 
 # ---------------------------------------------------------------- budgets (M7)
 

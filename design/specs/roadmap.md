@@ -38,14 +38,14 @@
   - A1 `import.parse_file` (CSV, XLS/XLSX with rules, OFX);
   - A2 balances, `reconcile.status` and `find_gaps` (Full, Decimal, v0.3 oracle);
   - A3 `import.propose_commit`;
-  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The reconciliation screen is reached from the Accounts view (an account → Reconcile…), never from Transactions or Import (owner, 2026-12-10; ADR-0028 amendment). The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`; Part B written; reviewed twice, the owner's answers applied on 2026-12-10, S0284: ready for slices TS1-TS38, 51.5-69.5 agent days). Brokerage import waits for Investments.
+  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The reconciliation screen is reached from the Accounts view (an account → Reconcile…), never from Transactions or Import (owner, 2026-12-10; ADR-0028 amendment). The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`; Part B written; reviewed twice, the owner's answers applied on 2026-12-10, S0284: ready for slices TS1-TS38, 51.5-69.5 agent days). The Accounts and Reconciliation design is accepted (owner, 2026-12-11; `design/specs/verticals/A-accounts.md`, one design for both; its mock-up is next). Brokerage import waits for Investments.
 - **Lane B, dashboards:**
   - B1 `dashboards.validate`;
   - B2 `recipes.run` (Full, v0.3 oracle);
   - B3 the year and month reviews ported from v0.3, with drill-down;
   - then Financial Overview and budgets, with light changes.
 - **Later lanes, each after its own design pass:**
-  - Accounts, currencies and the like (create, edit, delete, through operations);
+  - Accounts, currencies and the like (create, edit, delete, through operations); the Accounts view is designed together with Reconciliation in lane A (`A-accounts.md`, design accepted 2026-12-11, mock-up next), and currencies beyond "Declare a new currency…" stay Investments';
   - Investments, after the owner's investments discussion (ADR-0072 amendment), built around matching balances and net worth;
   - the built-in assistant, a thin client of the operations;
   - Settings, with the improvements the owner accepted on 2026-12-03 (listed on CAP-SET-TABS; detailed design when the lane starts) and "Clear activity older than…" (CAP-SET-ACTIVITY-CLEAR);
