@@ -355,6 +355,45 @@ class MovesWithSitsOnItsConsumer(unittest.TestCase):
                                            ("I1", "L-Accounts", "open", "r")), [])
 
 
+class RenumberingRecord(unittest.TestCase):
+    """S0292: what one backlog file can show of a renumbering (`renumbered from <old ID>` on the row that took the new
+    ID): one old ID is claimed by one row, a row claims one old ID, never its own, and claims form no cycle."""
+
+    HEAD = "| ID | Item | Area | Milestone | Status | Ref |\n|---|---|---|---|---|---|\n"
+
+    def errors(self, *rows: tuple[str, str, str]) -> list[str]:
+        text = self.HEAD + "".join(f"| {bid} | x | WS-QA | S | {status} | {ref} |\n" for bid, status, ref in rows)
+        return [e for e in ci.check_backlog(text, None) if "renumbered" in e]
+
+    def test_two_rows_claim_one_old_id(self) -> None:
+        found = self.errors(("BL-0505", "open", "renumbered from BL-0504"),
+                            ("BL-0506", "done", "renumbered from BL-0504"))
+        self.assertEqual(len(found), 1)
+        self.assertIn("BL-0504", found[0])
+
+    def test_one_row_claims_two_old_ids(self) -> None:
+        self.assertTrue(self.errors(("BL-0505", "open", "renumbered from BL-0503; renumbered from BL-0504")))
+        self.assertTrue(self.errors(("BL-0505", "open", "renumbered from BL-0504, renumbered from BL-0504")))
+
+    def test_a_row_claims_its_own_id(self) -> None:
+        self.assertTrue(self.errors(("BL-0504", "open", "renumbered from BL-0504")))
+
+    def test_a_cycle(self) -> None:
+        self.assertTrue(self.errors(("BL-0504", "open", "renumbered from BL-0505"),
+                                    ("BL-0505", "open", "renumbered from BL-0504")))
+        self.assertTrue(self.errors(("BL-0504", "open", "renumbered from BL-0506"),
+                                    ("BL-0505", "done", "renumbered from BL-0504"),
+                                    ("BL-0506", "open", "renumbered from BL-0505")))
+
+    def test_the_merged_shapes_pass(self) -> None:  # @regression-guard (S0292, D3)
+        # the old ID is the other branch's row after the merge; a row of the old ID renumbered from a third (a rare
+        # merge of two renumberings) is not a cycle; a closed row keeps its claim as history
+        self.assertEqual(self.errors(("BL-0504", "open", "r"), ("BL-0505", "open", "renumbered from BL-0504")), [])
+        self.assertEqual(self.errors(("BL-0504", "open", "renumbered from BL-0490"),
+                                     ("BL-0505", "open", "renumbered from BL-0504")), [])
+        self.assertEqual(self.errors(("BL-0505", "done", "renumbered from BL-0504")), [])
+
+
 FIXME_BACKLOG = """
 | ID | Title | Sev | Area | Milestone | Status | Doubles | Ref |
 |---|---|---|---|---|---|---|---|

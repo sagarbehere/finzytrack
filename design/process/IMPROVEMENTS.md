@@ -1072,3 +1072,12 @@ Format:
 - Why: a vertical's own review reads one design, so a disagreement between two designs that share a grid, an operation family or a hand-off is found only when both are built, at a fix round's cost; a conventions file keeps each settled seam from being argued again by the next design.
 - Expected effect: seams between designs are found on paper. Metric: findings in a later slice's verifier round that are a disagreement between two accepted designs (watch, target 0).
 - Status: kept (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
+
+## IMP-0119: a pushed backlog row may be renumbered, to settle an ID given out on two branches (S0292, 2026-12-11)
+- Trigger: BL-0504 was given to S0288's row on `next` and to S0282's row on `lane/import`. The deferral check refuses a pushed open row that disappears, so neither branch could renumber its copy (S0288's attempt was refused), and the merge would have hit the duplicate-ID refusal.
+- What changed: checks (a loosening of the deferral check, on the owner's words: "Yes to the tooling slice", 2026-12-11). A gone open `BL-nnnn` row passes when exactly one new row says `renumbered from <its ID>` and is open or in progress on the same milestone, and the gone row was not itself renumbered; a claim once pushed stays on its row (`check_deferrals.py`). The record check refuses two rows claiming one old ID, one row claiming two or its own, and a cycle (`check_invariants.renumber_problems`). The row moves, with no tombstone under the old ID, so the other branch's row is the only one after the merge (S0292 journal D1). backlog.md's "How this file works" states the rule.
+- PROCESS.md section: none (backlog.md's rules; §6's deferral check reads them).
+- Why: a clash of IDs between branches is settled on one branch before the merge, with the row's record kept on the row.
+- Expected effect: an ID clash costs one commit. Metric: duplicate-ID refusals at a lane merge (target 0).
+- Stated limits (S0292 journal D2): whether an old ID is given out again later is not checked (the merge reuses it on purpose; the allocation rule prevents it on its own branch); whether the renumbered row is the same item is read in review.
+- Status: kept (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).

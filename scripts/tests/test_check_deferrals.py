@@ -298,6 +298,114 @@ class TheRuleIsWritten(unittest.TestCase):
         self.assertIn(f"moves with <ID> ({RULE})", (root / "design/process/PROCESS.md").read_text())
 
 
+def renum(old: str) -> str:
+    return f"`S0288`; renumbered from {old}"
+
+
+class Renumbered(unittest.TestCase):
+    """S0292 (owner, 2026-12-11: "Yes to the tooling slice"): an ID given out on two branches is settled by moving one
+    branch's open row to a new ID; the row says `renumbered from <old ID>`, and the old ID is free for the other
+    branch's row after the merge (journal D1-D3). The tests marked @regression-guard have no gone row, so the base
+    passes them too: they pin the merges."""
+
+    def test_an_open_row_takes_a_new_id_on_its_milestone(self) -> None:
+        self.assertEqual(problems([row("BL-0504", "S")], [row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+        self.assertEqual(problems([row("BL-0504", "L-A", "in-progress")],
+                                  [row("BL-0505", "L-A (agent)", "in-progress", ref=renum("BL-0504"))]), [])
+        # beside other rows, and with another row's move in the same push
+        self.assertEqual(problems([row("BL-0001", "S"), row("BL-0504", "S")],
+                                  [row("BL-0001", "S"), row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+
+    def test_the_claim_rests_on_its_row_in_later_pushes(self) -> None:  # @regression-guard (S0292, D3)
+        self.assertEqual(problems([row("BL-0505", "S", ref=renum("BL-0504"))],
+                                  [row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+        self.assertEqual(problems([row("BL-0505", "S", ref=renum("BL-0504"))],
+                                  [row("BL-0505", "S", "done", ref=renum("BL-0504"))]), [])
+
+    def test_the_lane_merging_next_keeps_its_own_row_of_the_old_id(self) -> None:  # @regression-guard (S0292, D3)
+        lane = row("BL-0504", "L-A", title="The lane's own item")
+        # the lane's push of its merge of next (shared-layer §7.2: a lane merges next, never rebases)
+        self.assertEqual(problems([lane], [lane, row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+        # next's fast-forward to the merged lane
+        self.assertEqual(problems([row("BL-0505", "S", ref=renum("BL-0504"))],
+                                  [lane, row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+        # a third branch merging next, which never had either BL-0504
+        self.assertEqual(problems([row("BL-0482", "Platform")],
+                                  [row("BL-0482", "Platform"), row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+
+
+class RenumberedRefused(unittest.TestCase):
+    """S0292: every malformed renumbering is refused, and the gone row is named. The base refuses every gone row, so
+    the tests marked @regression-guard pass there too: they pin the shapes the new rule must still refuse."""
+
+    def refused(self, base: list[str], tip: list[str], name: str = "BL-0504") -> None:
+        found = problems(base, tip)
+        self.assertTrue(found)
+        self.assertTrue(any(name in p for p in found), found)
+
+    def test_no_row_claims_the_gone_row(self) -> None:  # @regression-guard (S0292)
+        self.refused([row("BL-0504", "S")], [row("BL-0505", "S")])
+        # the claim's words exactly, on a BL ID: loose wording claims nothing
+        for ref in ("Renumbered from BL-0504", "renumbered BL-0504", "renumbered from BL-504", "renumbered to BL-0505",
+                    "renumbered from BL-05041", "renumbered from xBL-0504"):
+            with self.subTest(ref=ref):
+                self.refused([row("BL-0504", "S")], [row("BL-0505", "S", ref=ref)])
+
+    def test_a_review_id_is_never_renumbered(self) -> None:  # @regression-guard (S0292)
+        self.refused([row("L4-03", "S")], [row("BL-0505", "S", ref=renum("L4-03"))], name="L4-03")
+
+    def test_the_new_row_is_closed(self) -> None:  # @regression-guard (S0292)
+        for status in ("done", "parked", "post-v0.4", "removed"):
+            with self.subTest(status=status):
+                self.refused([row("BL-0504", "S")], [row("BL-0505", "S", status, ref=renum("BL-0504") + ", `ADR-0058`")])
+
+    def test_the_new_id_was_already_a_row(self) -> None:
+        # onto another open item, onto a closed one, and a swap of two IDs (a cycle)
+        self.refused([row("BL-0504", "S"), row("BL-0505", "S")], [row("BL-0505", "S", ref=renum("BL-0504"))])
+        self.refused([row("BL-0504", "S"), row("BL-0505", "S", "done")], [row("BL-0505", "S", ref=renum("BL-0504"))])
+        found = problems([row("BL-0504", "S"), row("BL-0505", "S")],
+                         [row("BL-0505", "S", ref=renum("BL-0504")), row("BL-0504", "S", ref=renum("BL-0505"))])
+        self.assertTrue(found)
+
+    def test_a_changed_milestone_even_with_a_citation(self) -> None:  # @regression-guard (S0292)
+        for was, now in (("S", "L-A"), ("L-A", "S"), ("L-A", "Platform"), ("Platform", "L-A"), ("S", "—")):
+            with self.subTest(was=was, now=now):
+                self.refused([row("BL-0504", was)], [row("BL-0505", now, ref=renum("BL-0504"))])
+                self.refused([row("BL-0504", was)], [row("BL-0505", now, ref=renum("BL-0504") + ', owner: "move it"')])
+
+    def test_a_chain(self) -> None:  # @regression-guard (S0292)
+        # a row renumbered once is not renumbered again
+        self.refused([row("BL-0505", "S", ref=renum("BL-0504"))], [row("BL-0506", "S", ref=renum("BL-0505"))],
+                     name="BL-0505")
+        # in one push: BL-0504 to an ID that never was a row, then on
+        self.refused([row("BL-0504", "S")], [row("BL-0506", "S", ref=renum("BL-0505"))])
+
+    def test_two_rows_claim_one_old_id(self) -> None:  # @regression-guard (S0292)
+        self.refused([row("BL-0504", "S")],
+                     [row("BL-0505", "S", ref=renum("BL-0504")), row("BL-0506", "S", ref=renum("BL-0504"))])
+
+    def test_one_row_claims_two_old_ids(self) -> None:  # @regression-guard (S0292)
+        self.refused([row("BL-0503", "S"), row("BL-0504", "S")],
+                     [row("BL-0505", "S", ref=renum("BL-0503") + "; " + renum("BL-0504"))])
+
+    def test_a_row_claims_its_own_id(self) -> None:
+        self.refused([row("BL-0504", "S")], [row("BL-0504", "S", ref=renum("BL-0504"))])
+
+    def test_a_pushed_claim_is_dropped_or_changed(self) -> None:
+        was = [row("BL-0505", "S", ref=renum("BL-0504"))]
+        self.refused(was, [row("BL-0505", "S")], name="BL-0505")
+        self.refused(was, [row("BL-0505", "S", ref=renum("BL-0503"))], name="BL-0505")
+
+
+class TheRenumberingRuleIsWritten(unittest.TestCase):
+    """S0292: the backlog states the claim's form and IMPROVEMENTS.md records the loosening."""
+
+    def test_the_backlog_states_the_form_and_the_entry_exists(self) -> None:
+        root = SCRIPTS.parent
+        self.assertIn("`renumbered from BL-nnnn`", (root / "design/backlog.md").read_text())
+        self.assertIn("## IMP-0119:", (root / "design/process/IMPROVEMENTS.md").read_text())
+
+
 class OnARange(unittest.TestCase):
     """The script reads the backlog at the range's base and tip, as the pre-push hook runs it."""
 
