@@ -56,3 +56,14 @@
 
 ## Golden changes
 - `backend/tests/workspaces/test_applies.py::test_the_assistant_waits_as_an_agent_does`: it applied an agent's plan (the default binding's proposer) as the assistant, which this slice refuses by design (D1); it now proposes as the assistant. What it tests (the assistant's `MCP_WAIT`) is unchanged.
+
+## Verifier
+- Round 1 (Full, hardening): **PASS WITH FINDINGS** at head cc22477dfd90c7c27eb82c7b332c7a5c0ef991cd. No class (a) finding, so no data-safety red team. 10 attacks: no route around the check, no leak of a refused plan's change or hash, the window's flows intact, ADR-0033 covers D2. 6436 related backend tests passed.
+- **F1 (Low, c): fixed, test only.** No test covered an expired plan named by an AI caller, so the mutant that drops `self._drop_expired()` from `PlanStore.proposer_of` survived (it answered `PLAN_NOT_PROPOSED_BY_CALLER` for a plan that had expired). Added `test_an_ai_caller_naming_an_expired_plan_of_another_is_told_it_expired` (`backend/tests/workspaces/test_applies.py`, the verifier's repro): passes on head; with the mutant applied, fails "PLAN_NOT_PROPOSED_BY_CALLER == PLAN_EXPIRED" (checked at landing, the product file restored).
+- **F2 (Low, d): fixed, docs.** `design/specs/shared-layer.md`: "An agent may propose and the human apply, or the reverse" now says an AI caller applies only a plan it proposed itself. `design/specs/verticals/S-U2-changes-activity.md` B.8: the "(agent)" limit no longer cites "Claude Desktop saved by Cursor" as a pair that occurs; it names it as one `changes.apply` refuses.
+- The untracked `frontend/e2e/gallery/zzprobe.spec.ts` the verifier saw was not in the checkout when the landing started (`git status` clean); nothing to delete.
+- Test and docs changes only after the round: no further review round (PROCESS.md §3 step 7, IMP-0075).
+
+## Retro
+- Build minutes not recorded at hand-off; fix about 10 min, 1 verifier round, findings H0/M0/L2 (1 (c), 1 (d)); cheaper gate: the hand-off's mutant plan seeded the check and the store but not the store's expiry step on the new read (`proposer_of`), so the plan should take one mutant per line of each new read path, expiry included. Process checks: invariants, capabilities, generated, push gate 0 catch / 0 false positive.
+- For the owner's batch: an AI agent can no longer apply a change someone else proposed (built ahead of letting agents apply, U2-11).

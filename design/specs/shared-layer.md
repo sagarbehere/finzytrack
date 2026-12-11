@@ -299,7 +299,7 @@ The joint review of the Import and Transactions designs (B-J12, B-J13; the owner
 
 - `change_id` (uuid7, also unique across restarts) and `at` (the injected clock).
 - `workspace`: the key and the lineage.
-- **`proposer` and `applier`** (review question 4), each a `Caller` (`kind`, `client` "as claimed", `conversation`). An agent may propose and the human apply, or the reverse.
+- **`proposer` and `applier`** (review question 4), each a `Caller` (`kind`, `client` "as claimed", `conversation`). An agent may propose and the human apply; an AI caller applies only a plan it proposed itself (S0286).
 - `why`: `reason` (untrusted) and `summary`.
 - `what`:
   - `op@version`, `mutator`, `target: ledger | config`;

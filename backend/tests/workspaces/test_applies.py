@@ -19,7 +19,7 @@ import os
 import random
 import threading
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, override
 
@@ -80,6 +80,7 @@ from tests.workspaces.test_writes import (
     KEY_A,
     MUTATOR,
     SAVED,
+    T0,
     W1,
     Rig,
     mark,
@@ -2685,4 +2686,14 @@ def test_a_plan_the_store_no_longer_has_is_answered_by_the_checks_for_an_ai_call
     assert code(rig.applies.apply(W1, rig.ledger, "p-unknown", "0" * 64, frozenset(), AGENT)) == (
         ErrorCode.PLAN_UNKNOWN
     )
+    assert (rig.trail.pending, rig.saves()) == ({}, 0)
+
+
+def test_an_ai_caller_naming_an_expired_plan_of_another_is_told_it_expired(rig: ApplyRig) -> None:
+    """D4 (S0286 verifier F1): an expired plan is no longer held, so it has no proposer to compare, and the checks
+    answer `PLAN_EXPIRED` as before, never the proposer refusal; nothing is written. Kills the mutant that drops
+    `PlanStore.proposer_of`'s `_drop_expired`."""
+    p = rig.propose(binding=WINDOWS)
+    rig.clock.at = T0 + timedelta(minutes=15)  # past the plan's time to live
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.PLAN_EXPIRED
     assert (rig.trail.pending, rig.saves()) == ({}, 0)
