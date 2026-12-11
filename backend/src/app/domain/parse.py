@@ -33,6 +33,11 @@ either side: `%Y%m%d` never reads `2026125`), `%b` (Jan to Dec) and `%B` (Januar
 `%M`, `%S` (two digits; the time is checked and dropped), `%%`. Every other character must be in the text as
 written. A format names one year, one month and one day. The date must exist: `31/02/2026` is refused, never read as
 some day in March (L3-11).
+
+**Writing a date** (`write_date`): a day written in a rule's format, so that `parse_date` reads it back to that day
+(a spreadsheet's date cell is a day, not text; A-import slice I2, S0296): `%Y` four digits, `%m` and `%d` two, `%b`
+and `%B` the English month name, `%H`, `%M` and `%S` the time given (else zeros). A day the format cannot write
+(`%y` outside 1970-2069) gives None, so nothing guesses a century.
 """
 
 from __future__ import annotations
@@ -40,7 +45,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Literal
@@ -64,6 +69,7 @@ __all__ = [
     "parse_amount",
     "parse_date",
     "parse_signed_amount",
+    "write_date",
 ]
 
 type DecimalMark = Literal[".", ","]
@@ -528,3 +534,36 @@ def parse_date(text: str, fmt: DateFormat) -> date | Unreadable:
         return date(year, month, day)
     except ValueError:
         return DATE_NO_SUCH_DAY
+
+
+def write_date(day: date, fmt: DateFormat, clock: tuple[int, int, int] = (0, 0, 0)) -> str | None:
+    """`day` written in `fmt` (with `clock`'s hour, minute and second where `fmt` names them), or None when `fmt`
+    cannot write it so that `parse_date` reads it back to `day` (module docstring)."""
+    if isinstance(day, datetime):
+        msg = "write_date takes a day; a date and time gives its day first (app.domain.dates.wall_day)"
+        raise TypeError(msg)
+    hour, minute, second = clock
+    fields = {
+        "Y": f"{day.year:04d}",
+        "y": f"{day.year % 100:02d}",
+        "m": f"{day.month:02d}",
+        "d": f"{day.day:02d}",
+        "b": _MONTHS[day.month - 1][:3].capitalize(),
+        "B": _MONTHS[day.month - 1].capitalize(),
+        "H": f"{hour:02d}",
+        "M": f"{minute:02d}",
+        "S": f"{second:02d}",
+        "%": "%",
+    }
+    out: list[str] = []
+    i = 0
+    text = fmt.text
+    while i < len(text):
+        if text[i] == "%":
+            out.append(fields[text[i + 1]])  # a DateFormat holds only known directives
+            i += 2
+        else:
+            out.append(text[i])
+            i += 1
+    written = "".join(out)
+    return written if parse_date(written, fmt) == day else None

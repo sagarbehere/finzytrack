@@ -295,6 +295,9 @@ backend/src/app/
                  off first, S0290), `core/rows.py` (a source's rows in their part: header, body, footer),
                  `core/tabular.py` (`read_rows`: a rule's rows into outcomes, every row in one bucket, by the rule's stated
                  `column_count`; without it, the proposal to confirm),
+                 `core/sheet_rows.py` (a sheet's typed cells as text, the sheet's table; S0296),
+                 `adapters/spreadsheet.py` (XLSX through openpyxl read-only: the expansion-ratio guard,
+                 defusedxml required, the rule's sheet, rows to `grid_rows`; S0296),
                  `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
                  the kernel's (`domain/parse.py`)
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step
@@ -1130,7 +1133,8 @@ The versions below are the newest stable releases published on or before **2026-
 | tzdata | 2026.5 | Windows `zoneinfo`; a test dependency (the `dev` group, `sys_platform == 'win32'`) until product code names a zone: the sidecar's "today" reads the machine's zone through the C runtime (S0131) |
 | casparser | 1.4.1 | CAS adapter (ports) |
 | ofxtools | 1.0.1 | OFX parsing moves to the backend (ADR-0027); 1.1.x is under 14 days old |
-| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5) |
+| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 (XLSX, with et-xmlfile 2.0.0); xlrd **not added**: its licence's advertising and acknowledgment clauses are the owner's (`design/inbox/20261211-xlrd-licence-old-xls.md`, BL-0512) |
+| defusedxml | 0.7.1 | since S0296: required by openpyxl's XML parsing (A-import T9; the reader refuses to run without it) |
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |
 | rapidfuzz | 3.14.6 | matcher text similarity |

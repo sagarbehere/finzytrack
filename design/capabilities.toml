@@ -1410,18 +1410,18 @@ id = "CAP-IMP-XLS"
 area = "Import"
 capability = "XLS/XLSX import with a rule (sheet by index or name)"
 v04 = "change"
-v04_note = "backend reader, after characterizing today's SheetJS semantics (review:12 §5 step 1; L4 M5)"
-status = "planned"
+v04_note = "backend reader, after characterizing today's SheetJS semantics (review:12 §5 step 1; L4 M5) **S0296 (A-import I2):** XLSX read in openpyxl's read-only mode through the I1 tabular reader, the sheet by `sheet_name` or `sheet_index`; a typed cell read as what it is (a number at 15 significant digits with the scale its format shows, a date cell as its day whatever the sheet shows), not as SheetJS showed it; defusedxml required, the expansion-ratio guard (100), Excel's own limits; a web page or text under an .xls name refused (inbox). The old binary .xls waits for the owner's answer on xlrd's licence (BL-0512). Picking, preview and Proceed come with the Import page (I4b, I10)"
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "none"
 doc = "views/import.md#xls"
 legacy_entry = "`components/import/XLSFilePicker.vue`; `composables/useXlsParser.ts`"
 demo = "no"
-backlog = ["L4.M5", "L4-03"]
-adrs = []
-code = []
-tests = []
+backlog = ["L4.M5", "L4-03", "BL-0512"]
+adrs = ["ADR-0027"]
+code = ["backend/src/app/importing/adapters/spreadsheet.py", "backend/src/app/importing/core/sheet_rows.py", "backend/src/app/importing/core/tabular.py", "backend/src/app/importing/rules/model.py", "backend/src/app/domain/parse.py"]
+tests = ["backend/tests/importing/test_spreadsheet.py", "backend/tests/importing/test_sheet_cells.py", "backend/tests/importing/test_v03_xls_characterisation.py"]
 
 [[capability]]
 id = "CAP-IMP-RULES-TABULAR"

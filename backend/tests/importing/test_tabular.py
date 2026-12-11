@@ -2456,3 +2456,14 @@ def test_grid_rows_cut_the_first_and_last_rows_of_a_grid() -> None:
     ]
     assert [r.part for r in grid_rows(grid[:2], 2, 3)] == [Part.HEADER, Part.HEADER]
     assert all(r.text is None for r in grid_rows(grid, 2, 1))
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+def test_a_csv_read_with_a_decimal_comma_rule_that_gives_no_separator_lists_every_split_amount() -> None:
+    """S0296: such a rule (a v0.3 XLS rule) reads with a warning; on a CSV file its separator is the decimal mark, so
+    an amount with decimals splits into two cells and its row is listed for its width, never read short."""
+    data: dict[str, Any] = {"name": "Comma", "date_format": "%d-%m-%Y", "decimal_separator": ",", "column_count": 3}
+    data["columns"] = {"date": 1, "payee": 2, "amount": 3}
+    out = read_csv("02-03-2026,SHOP,-12,50\n03-03-2026,SHOP,-1.234\n", data)
+    assert rejected(out)[1].why == ROW_WIDTH_WHY
+    assert [line.amount for line in lines(out)] == [Decimal("-1234")]

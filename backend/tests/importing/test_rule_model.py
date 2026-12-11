@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from app.importing.rules.model import Columns, DebitCredit, DrCrValues, RuleInvalid, RuleRead, Sign, read_rule
-from tests.importing import statements
+from tests.importing import sheets, statements
 
 pytestmark = pytest.mark.cap("CAP-IMP-RULES-TABULAR")
 
@@ -277,3 +277,56 @@ def test_an_indicator_the_rule_cannot_use_makes_it_invalid_naming_the_key(change
     """BL-0502: the indicator goes with one amount column, in a column the rule reads for nothing else and within
     `column_count`; its values are both stated, none empty, and no text means both (case ignored)."""
     assert refused(with_(INDICATOR, **changes)).key == key
+
+
+# --- the sheet (A-import slice I2; S0296; inventory V 3.10: "XLS adds sheet_index or sheet_name") ------------------
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+@pytest.mark.parametrize("name", sorted(sheets.XLS_SEED_RULES))
+def test_every_shipped_v03_xls_rule_reads_without_warnings(name: str) -> None:
+    """@characterization: v0.3's shipped XLS seed rules (legacy HEAD 0b2f855d) read in v0.4 unchanged."""
+    result = read(sheets.XLS_SEED_RULES[name])
+    assert result.warnings == ()
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+def test_the_sheet_is_the_first_unless_the_rule_names_one_or_its_index() -> None:
+    assert read(MINIMAL).rule.sheet == 0
+    assert read(with_(MINIMAL, sheet_index=2)).rule.sheet == 2
+    assert read(sheets.AXIS_NRO_RULE).rule.sheet == "Statement"
+    assert read(sheets.AXIS_NRE_RULE).rule.sheet == 0
+    assert read(with_(MINIMAL, sheet_index=1, sheet_name=None)).rule.sheet == 1  # YAML's null: not given (v0.3)
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+def test_a_sheet_name_wins_over_an_index_as_in_v03_with_a_warning() -> None:
+    result = read(with_(MINIMAL, sheet_index=1, sheet_name="Statement"))
+    assert result.rule.sheet == "Statement"
+    assert [w.key for w in result.warnings] == ["sheet_index"]
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+@pytest.mark.parametrize(
+    ("changes", "key"),
+    [
+        ({"sheet_index": -1}, "sheet_index"),
+        ({"sheet_index": "0"}, "sheet_index"),
+        ({"sheet_index": True}, "sheet_index"),
+        ({"sheet_index": 1.0}, "sheet_index"),
+        ({"sheet_name": ""}, "sheet_name"),
+        ({"sheet_name": "   "}, "sheet_name"),
+        ({"sheet_name": 3}, "sheet_name"),
+    ],
+)
+def test_a_sheet_the_rule_cannot_name_makes_it_invalid_naming_the_key(changes: dict[str, Any], key: str) -> None:
+    assert refused(with_(MINIMAL, **changes)).key == key
+
+
+@pytest.mark.cap("CAP-IMP-XLS")
+def test_a_decimal_comma_without_a_separator_reads_with_a_warning_and_a_stated_one_is_refused() -> None:
+    """A v0.3 XLS rule has no separator; with a decimal comma its default separator is the decimal mark (S0296)."""
+    result = read(with_(MINIMAL, decimal_separator=","))
+    assert result.rule.decimal_mark == ","
+    assert [w.key for w in result.warnings] == ["separator"]
+    assert refused(with_(MINIMAL, decimal_separator=",", separator=",")).key == "separator"

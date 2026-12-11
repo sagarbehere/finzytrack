@@ -6,7 +6,9 @@ files is the RuleStore's (slice I11).
 The keys, as v0.3 read them (defaults in brackets):
 - `name` (required, text);
 - `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
-  space (each is written inside numbers; a tab is allowed); `encoding` [`utf-8`], a
+  space (each is written inside numbers; a tab is allowed); a rule that gives no separator and a `,` decimal mark (a
+  v0.3 XLS rule, which has no separator) reads, with a warning: a spreadsheet has no separator, and a CSV file read with
+  it lists every amount the separator splits (its row has another number of cells; S0296); `encoding` [`utf-8`], a
   text encoding Python knows;
 - `skip_lines_start`, `skip_lines_end` [0]: the file's first and last physical lines, cut off before the CSV reader
   reads the rest (owner, 2026-12-11: "Count physical lines (Recommended)"; `importing.core.csv_rows`); the same lines
@@ -33,6 +35,11 @@ Added (A-import B.2; D2):
   never changes what a bank's indicator means; a case-only difference would list every row for no safety), each set
   non-empty and the two disjoint. No spelling is built in and nothing is inferred: the reader lists a row whose cell
   holds any other value (`app.importing.core.tabular`). Each needs the other.
+
+For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
+- `sheet_index` [0]: the sheet by its place, counted from 0 (the first sheet); `sheet_name`: the sheet by its name,
+  exactly as the workbook names it. A rule giving both reads the name, as v0.3 did, and warns that the index is not
+  read. A CSV file has no sheet: both keys are read and not used.
 
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
@@ -129,6 +136,8 @@ class TabularRule:
     balance_sign: Sign
     column_count: int | None = None
     dr_cr_values: DrCrValues | None = None
+    sheet: int | str = 0
+    """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +177,8 @@ _KEYS: Final = frozenset(
         "balance_sign",
         "column_count",
         "dr_cr_values",
+        "sheet_index",
+        "sheet_name",
     }
 )
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
@@ -222,7 +233,15 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     if mark not in (".", ","):
         raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
     decimal_mark: DecimalMark = "." if mark == "." else ","
-    if (
+    if separator == decimal_mark and "separator" not in data:
+        warnings.append(
+            RuleWarning(
+                "separator",
+                "No separator is given, so it is ',', the decimal mark: the rule reads spreadsheets, but a CSV file's "
+                "amounts would split in two. Give the CSV file's separator.",
+            )
+        )
+    elif (
         separator == decimal_mark
         or separator == "."
         or separator in _NUMBER_MARKS
@@ -252,6 +271,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             balance_sign=balance_sign,
             column_count=_column_count(data, columns),
             dr_cr_values=_dr_cr_values(data, columns),
+            sheet=_sheet(data, warnings),
         ),
         tuple(warnings),
     )
@@ -347,6 +367,19 @@ def _texts(value: object, key: str) -> frozenset[str]:
     if not items or len(texts) != len(items) or not all(texts):
         raise _Invalid(key, f"{key} must be a text, or a list of texts, none of them empty.")
     return frozenset(texts)
+
+
+def _sheet(data: Mapping[str, object], warnings: list[RuleWarning]) -> int | str:
+    """The rule's sheet: `sheet_name` when given (v0.3: the name overrides the index), else `sheet_index`, else 0."""
+    index = _count(data, "sheet_index")
+    name = data.get("sheet_name")
+    if name is None:
+        return index
+    if not isinstance(name, str) or not name.strip():
+        raise _Invalid("sheet_name", "sheet_name must be the sheet's name as the workbook writes it.")
+    if "sheet_index" in data:
+        warnings.append(RuleWarning("sheet_index", "sheet_index is not read: sheet_name names the sheet."))
+    return name
 
 
 def _column_count(data: Mapping[str, object], columns: Columns) -> int | None:

@@ -6,8 +6,10 @@ version = "0.4.0.dev0"
 requires-python = "==3.13.*"
 license = "GPL-2.0-or-later"
 dependencies = [
+    "defusedxml==0.7.1",
     "fastapi==0.143.0",
     "mcp-types==2.3.0",
+    "openpyxl==3.1.5",
     "pydantic==2.14.0",
     "pydantic-core==2.50.0",
     "starlette==1.8.0",
@@ -29,6 +31,9 @@ dev = [
   "pytest==9.1.1",
   "pytest-xdist==3.8.0",
   "ruff==0.17.0",
+  # Typeshed's stubs for the spreadsheet reader's libraries (S0296): pyright strict refuses an untyped import.
+  "types-defusedxml==0.7.0.20260504",
+  "types-openpyxl==3.1.5.20261122",
   # `zoneinfo` finds IANA zones on Windows only in this package; the tests name zones (tests/domain/test_dates.py).
   # The product names none yet, so it is a test dependency until the first product code that does (S0131, BL-0290).
   "tzdata==2026.5 ; sys_platform == 'win32'",

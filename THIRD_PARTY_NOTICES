@@ -8,10 +8,13 @@ annotated-doc 0.0.5  MIT
 annotated-types 0.8.0  MIT
 anyio 4.15.1  MIT
 click 8.5.0  BSD-3-Clause
+defusedxml 0.7.1  PSF-2.0
+et_xmlfile 2.0.0  MIT AND Python-2.0
 fastapi 0.143.0  MIT
 h11 0.16.0  MIT
 idna 3.20  BSD-3-Clause
 mcp-types 2.3.0  MIT
+openpyxl 3.1.5  MIT
 opentelemetry-api 1.45.1  Apache-2.0
 pydantic 2.14.0  MIT
 pydantic_core 2.50.0  MIT

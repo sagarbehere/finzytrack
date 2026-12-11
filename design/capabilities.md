@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 22, deferred 26, partial 22, planned 268; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
+**Totals:** built 11, cut 22, deferred 26, partial 23, planned 267; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
 
 ## Setup and workspaces
 
@@ -120,7 +120,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-OFX-CREATE-ACCT | "Learn account" offers to create a missing account (native confirm, opened today) | cut | cut | M6 | n/a | ledger |
 | CAP-IMP-OFX-MAPPINGS | Settings → Import Rules → OFX: raw YAML editor for `ofx_mappings.yaml` | cut | cut | M6 | n/a | config |
 | CAP-IMP-CSV | CSV import with a rule: rule picker, invalid-rule banner, Reload, 5-row preview, "account not in… | change | partial | L-A | yes | none |
-| CAP-IMP-XLS | XLS/XLSX import with a rule (sheet by index or name) | change | planned | L-A | yes | none |
+| CAP-IMP-XLS | XLS/XLSX import with a rule (sheet by index or name) | change | partial | L-A | yes | none |
 | CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | partial | L-A | yes | config |
 | CAP-IMP-RULE-EDITOR | Settings → Import Rules: list per type (valid and invalid with reason), YAML editor, New from… | change | planned | L-A | yes | config |
 | CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | planned | L-A | yes | none |
