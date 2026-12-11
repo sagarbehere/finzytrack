@@ -2201,6 +2201,18 @@ def test_a_split_title_cell_may_give_the_proposal_from_its_first_line() -> None:
     assert (out.proposal, out.title_row) == (4, 1)
 
 
+def test_a_split_title_whose_both_lines_reach_takes_the_last() -> None:
+    """S0290 verifier round 4, V4-F2 (IR12 r): when both lines of a split title row reach the rule's rightmost mapped
+    column, the proposal comes from the cell's last line (3 at title row 2), not its first (4 cells). @regression-guard
+    (the same on 30a6fa1b; it pins the reworded IR12 r: the cell's last line when it reaches, else its first)."""
+    read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
+    assert isinstance(read, RuleRead)
+    text = 'Date,Payee,Amount,"Value\nDate",Balance,Memo\n2026-03-01,A,-1.00,x,9.00\n'
+    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    assert isinstance(out, ColumnsNotConfirmed)
+    assert (out.proposal, out.title_row) == (3, 2)
+
+
 def test_a_stray_preamble_quote_closed_by_a_quoted_title_cell_keeps_the_title_row() -> None:
     """S0290 fix round 2, V2-F1: a preamble line that opens with a stray quote and a later title row holding an
     ordinary quoted cell (`"Value, Dt"`) are read apart for the proposal: 6 columns at title row 2, as on 38942c8c.
@@ -2354,6 +2366,18 @@ def test_the_row_after_a_header_that_ends_inside_a_quote_never_breaks_a_debit_si
         (5, DEBIT_SIGN_MIXED.why),
     ]
     assert not lines(out)
+
+
+def test_a_boundary_row_narrower_than_the_rule_never_votes() -> None:
+    """S0290 verifier round 4, V4-F1 (A-import B.2 step 8): only the body's rows of `column_count` cells say how debits
+    are written. The boundary fragment `a,x",-5.00` has 3 cells for 4, so it does not vote even in the reading with
+    the boundary row's vote; the body's single unsigned debit is read as money out. @regression-guard (green on
+    30a6fa1b; it kills the mutant `width-after-boundary`, which takes the boundary row's vote before the width
+    check)."""
+    text = 'Date,Payee,Debit,Credit\n2026-03-01,"SHOP\na,x",-5.00\n2026-03-02,A,1.00,\n'
+    out = read_csv(text, {**DC_RULE, "skip_lines_start": 2})
+    assert [(r.row, r.why) for r in rejected(out).values()] == [(3, HEADER_ENDS_IN_QUOTE.why)]
+    assert [(line.row, str(line.amount)) for line in lines(out)] == [(4, "-1.00")]
 
 
 def test_a_stray_preamble_quote_never_silences_a_mixed_debit() -> None:

@@ -104,9 +104,10 @@ line a miscounted count cuts, each line read alone (IR12 r, the owner's "Stated 
 cell of three or more lines whose first line the header cuts, only the next row is listed and its last line may
 read as a line (IR12 r); a title cell holding a quoted line break makes the proposal too small, taken from one of the
 split title row's lines, the last that holds two cells with a letter and reaches the rule's rightmost mapped column
-(the cell's first line or its last; S0290 V3-F2; IR12 r; loud: confirming it lists every row for its width; S0290
-fix round 2 reverted the join of round 1, which read a stray preamble quote into the title row, V2-F1). Signs are
-flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
+(the cell's last line when it reaches it, else its first; S0290 V3-F2, V4-F2; IR12 r; loud: confirming it lists
+every row for its width; S0290 fix round 2 reverted the join of round 1, which read a stray preamble quote into the
+title row, V2-F1). Signs are flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of
+digits.
 """
 
 from __future__ import annotations
