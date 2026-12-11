@@ -12,10 +12,10 @@ from collections.abc import Callable, Iterator
 
 import pytest
 
-from tests.windows_pending import TRAIL_WINDOWS_MODEL
+from tests.windows_pending import TRIM_RACE_WINDOWS_MODEL
 
 if sys.platform == "win32":
-    raise pytest.skip.Exception(TRAIL_WINDOWS_MODEL, allow_module_level=True)
+    raise pytest.skip.Exception(TRIM_RACE_WINDOWS_MODEL, allow_module_level=True)
 
 from app.platform.adapters.trail_files import WinCalls
 from tests.platform import test_trim_race as race

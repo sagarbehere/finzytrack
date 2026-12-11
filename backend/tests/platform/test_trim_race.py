@@ -97,8 +97,11 @@ def raced(
     windows_model: Model,
     schedule: tuple[int, ...],
     reader: Callable[[TrailFiles], object],
+    opens: int,
 ) -> object:
-    """One change recorded, then `reader` run while a trim of it removes its records at the schedule's points."""
+    """One change recorded, then `reader` run while a trim of it removes its records at the schedule's points. `opens`:
+    the records the reader opens, each stepped through this OS's form, so every point of the schedule up to them is
+    reached by a read (S0298 verifier V1: a read hook that never fired turned every schedule into "after the read")."""
     app_dir = tmp_path / "app"
     app_dir.mkdir(mode=0o700)
     app = AppFolder.of(app_dir)
@@ -106,15 +109,11 @@ def raced(
     t.write_pending(KEY, pending(change_id=CID, seq=1, workspace=KEY))
     t.write_outcome(KEY, OutcomeRecord(CID, AT, "applied", None))
     go, done = threading.Semaphore(0), threading.Semaphore(0)
-    removed: list[BaseException] = []
 
     def removal(call: Callable[[], None]) -> None:
         go.acquire()
         try:
             call()
-        except BaseException as e:  # seen by the test, never lost in the trim's thread
-            removed.append(e)
-            raise
         finally:
             done.release()
 
@@ -127,15 +126,31 @@ def raced(
             assert done.acquire(timeout=5)
 
     points = iter(schedule)
-    trimming, reading = forms(app, monkeypatch, windows_model, removal, lambda: step(next(points, 0)))
-    trimmer = threading.Thread(target=trimming.trim, args=(KEY, (CID,)), daemon=True)
+    reads = [0]
+
+    def before_read() -> None:
+        reads[0] += 1
+        step(next(points, 0))
+
+    trimmed: list[object] = []  # what the trim answered or raised, seen by the test, never lost in its thread
+
+    def trim() -> None:
+        try:
+            trimmed.append(trimming.trim(KEY, (CID,)))
+        except Exception as e:  # noqa: BLE001 (kept, then asserted after the join)
+            trimmed.append(e)
+
+    trimming, reading = forms(app, monkeypatch, windows_model, removal, before_read)
+    trimmer = threading.Thread(target=trim, daemon=True)
     trimmer.start()
     step(next(points))
     got = reader(reading)
+    assert reads[0] == opens, "every record the reader opened was stepped through this OS's form"
+    assert released[0] == schedule[0] + sum(schedule[1 : 1 + opens]), "every point up to the reads was reached"
     step(2 - released[0])
     trimmer.join(5)
     assert not trimmer.is_alive()
-    assert removed == []
+    assert trimmed == [(1, 0)], "the trim deleted the one change and raised nothing"
     assert os.listdir(app_dir / "local" / KEY / "activity") == []
     return got
 
@@ -144,7 +159,8 @@ def raced(
 def test_a_scan_racing_the_trim_never_reads_an_outcome_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_model: Model, schedule: tuple[int, int, int, int]
 ) -> None:
-    got = raced(tmp_path, monkeypatch, windows_model, schedule, lambda t: t.scan(KEY, lambda c: c))
+    listed = 2 - schedule[0]  # the records left when the scan lists the folder, each then read
+    got = raced(tmp_path, monkeypatch, windows_model, schedule, lambda t: t.scan(KEY, lambda c: c), listed)
     assert not isinstance(got, Unreadable)
     assert isinstance(got, tuple)
     changes: tuple[object, ...] = got  # pyright: ignore[reportUnknownVariableType] (the reader's answer)
@@ -158,6 +174,6 @@ def test_a_read_racing_the_trim_never_reads_an_outcome_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, windows_model: Model, schedule: tuple[int, int, int, int]
 ) -> None:
     """`changes.get`'s read (`TrailFiles.read`): the same order, the pending record before the outcome."""
-    got = raced(tmp_path, monkeypatch, windows_model, schedule, lambda t: t.read(KEY, CID))
+    got = raced(tmp_path, monkeypatch, windows_model, schedule, lambda t: t.read(KEY, CID), 2)  # both, by name
     assert not isinstance(getattr(got, "pending", None), Unreadable)
     assert not (getattr(got, "pending", None) is None and getattr(got, "outcome", None) is not None), got

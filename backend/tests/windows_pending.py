@@ -41,3 +41,7 @@ TRAIL_WINDOWS_MODEL: Final = (
     "the model of the trail's Windows calls is built of POSIX calls; on Windows the real calls run in "
     "tests/platform/test_trail_windows.py (S0246)"
 )
+TRIM_RACE_WINDOWS_MODEL: Final = (
+    "the model of the trail's Windows calls is built of POSIX calls; on Windows the trim's race runs over the real "
+    "calls in tests/platform/test_trim_race.py (S0298)"
+)
