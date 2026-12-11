@@ -246,6 +246,15 @@ REVIEWED: dict[Site, str] = {
         "`AbsoluteAmount` is the shape an input bound must have on the wire (`digits[.digits]`, S0231); the number "
         "is never read from it in the sidecar: the mirror's SQL compares it cast, as the amounts it bounds"
     ),
+    Site("app.importing.core.sheet_rows", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NUMBER` is the lexical shape of a spreadsheet cell's stored number (`<v>`, XML Schema's double: ASCII "
+        "digits, a point, an exponent; S0296 fix round 1, RT-9): a number read from a statement file, never from "
+        "ledger text, so Beancount's lexer is not its home; the reader's own amounts go through `app.domain.parse`"
+    ),
+    Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
+        "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
+        "S0296 V2); no account name is read with it"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"

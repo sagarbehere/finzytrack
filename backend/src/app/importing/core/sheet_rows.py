@@ -169,7 +169,7 @@ def number_value(text: str) -> Decimal | None:
     fraction or an exponent; None when the text is no such number."""
     if not _NUMBER.fullmatch(text):
         return None
-    number = Decimal(text)
+    number = Decimal(text)  # exact: the cell's own written digits, matched above
     if "." in text or "e" in text or "E" in text:
         number = _DIGITS.plus(number).normalize()
     return number
