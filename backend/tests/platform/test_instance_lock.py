@@ -15,7 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -67,11 +67,40 @@ class Holder:
         )
         assert self.proc.stdout is not None
         self.said = self.proc.stdout.readline().strip()
+        pid = int(self.proc.stdout.readline())  # the process that took the lock: it waits on its stdin now
+        self._end_holder = None if pid == self.proc.pid else end_on_windows(pid)
 
     def kill(self) -> None:
+        """End the holder at once, as a crash would (no cleanup of its own runs), and wait until the process that took
+        the lock is gone. On Windows that is the venv launcher's child (S0247), ended first and waited for by its own
+        handle: killing only the launcher leaves the child to the launcher's kill-on-close job, which ends it after
+        the launcher's handle is already signalled, so a take in between found the lock held (S0293: 3 of 3 CI runs
+        with 4 workers)."""
+        end, self._end_holder = self._end_holder, None
+        if end is not None:
+            end()
         if self.proc.poll() is None:
             self.proc.kill()
         self.proc.wait(DEADLINE)
+
+
+def end_on_windows(pid: int) -> Callable[[], None]:
+    """The call that ends the process `pid` (`TerminateProcess`) and waits until it is gone, through a handle opened
+    now, while it is alive, so the pid cannot pass to another program first (`tests.platform.windows_procs`)."""
+    if sys.platform != "win32":  # a child other than the one started is the Windows launcher's only
+        raise AssertionError(pid)
+    from tests.platform.windows_procs import Watched  # Windows only
+
+    watched = Watched(pid)
+
+    def end() -> None:
+        try:
+            watched.end()
+            assert watched.gone(DEADLINE), f"the holder {pid} outlived TerminateProcess"
+        finally:
+            watched.close()
+
+    return end
 
 
 @pytest.fixture
