@@ -42,6 +42,8 @@
 |---|---|---|---|
 | F1 | Low | d | The comment said `-v` prints a line per test as it ends; under xdist the line naming a test is printed as it starts. Fixed in fix round 1, reworded for the serial shards that replace the workers. |
 
+- No further round: fix round 1 changed only tests, `ci.yml`, a meta-test and docs, and no guard of real data, so the Light row's stop rule asks none; its proof is the CI run on 412d67e0 (below). The verifier's head a24cd2a1 is an ancestor of the landed commit (the fix round 412d67e0 is its parent). No backlog or capability row carries this slice, so none changes state.
+
 ## CI on the hand-off (two runs on a24cd2a1, one on b61725b3, 2026-12-11)
 `backend-windows` failed in all three, and was not faster: 1 failed, 8663 passed, 213 skipped, 20 xfailed in 2748 s (46 min) with `created: 4/4 workers`, against 2798 s serial on 062a331a. The failure was the same test each time: `tests/platform/test_instance_lock.py::test_a_lock_whose_holder_was_killed_does_not_block_the_next_take`, `AssertionError: AlreadyRunning()`.
 
@@ -65,3 +67,11 @@
 - **Population:** the backend suite's CI commands: `backend` (Linux, workers) and `backend-windows` (3 shards); the split covers `backend/tests` by construction (the catch-all is `tests` minus the named paths), checked against the 8 named paths.
 - **For the orchestrator's CI run**, look at the three `backend-windows (changes)`, `backend-windows (transactions-api)` and `backend-windows (rest)` jobs: (1) no `created: N/N workers` line (serial); (2) each summary line ends `passed ... in <t>s` with no failure; the three passed counts add up to the serial count (8663 passed + 1 failed = 8664 on b61725b3, give or take tests added since) and the skips to 213; (3) each job about 15 to 20 min (tests about 13 to 18 min; a slower runner adds up to 35%, as on 38942c8c); (4) each prints its `slowest 25 durations`; (5) `test_a_lock_whose_holder_was_killed_does_not_block_the_next_take` passes (in `rest`). A shard that fails alone while the others pass is not a split problem unless its failure names a missing file or fixture from another folder.
 - **Stated limits:** the split is by folder and balanced by hand from one serial run; a folder that grows unbalances it until someone moves a folder (the meta-test refuses only a broken split, never an unbalanced one). A test in one folder that imports a helper from another still runs (imports do not depend on the paths collected).
+
+## CI on fix round 1 (412d67e0, 2026-12-11)
+All jobs green. `backend-windows (changes)` 22 min, `(transactions-api)` 13 min, `(rest)` 14 min, against 46 to 60 min for the one serial or 4-worker job before. `test_a_lock_whose_holder_was_killed_does_not_block_the_next_take` passed in the `rest` shard. Every other job passed.
+
+**Watch item 1:** the `changes` shard took 22 min, the longest of the three and close to the split's own rebalancing line (move a folder when a shard passes about 25 min). The next run where it passes 25 min moves a folder out of it (`query` or `accounts` first, the smallest), by the `-v` timestamps.
+
+## Retro
+- 1 verifier round, 1 fix round, 4 CI runs (3 red on the hand-off, 1 green), findings H0/M0/L1 (1 (d)). Cheaper gate: before adding workers to a CI job, compare the per-test time under workers with the serial time from one run's `-v` timestamps; 4 workers on one Windows runner ran each test about 3.9 times slower, so only separate runners helped. Process checks: invariants, capabilities, generated 0 catch / 0 false positive; the CI run 1 catch (the instance-lock test's launcher assumption).
