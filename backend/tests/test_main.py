@@ -2670,6 +2670,12 @@ def _ended(s: socket.socket) -> bool:
         return True
 
 
+def _closed_now(held: list[socket.socket]) -> set[socket.socket]:
+    """The connections the sidecar has already closed (an end of stream or a reset waiting to be read)."""
+    readable: list[socket.socket] = select.select(held, [], [], 0.1)[0]
+    return {s for s in readable if _ended(s)}
+
+
 def _left_open(held: list[socket.socket], at_most: int) -> list[socket.socket]:
     """The connections the sidecar has not closed, once at most `at_most` are left (DEADLINE is a hang guard)."""
     left = list(held)
@@ -2751,11 +2757,19 @@ def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_co
     dirs: tuple[Path, Path],
 ) -> None:
     """macOS gives a GUI app a soft limit of 256 open files. 300 connections that each send part of a request head
-    and then a byte now and then: the window and an agent are answered throughout, never reset."""
+    and then a byte now and then: the window and an agent are answered throughout, never reset.
+
+    A stranger's own socket error is tolerated (a connect that meets a full listen queue under load is reset by macOS,
+    RT-2), but only a few: at least `count - accept_batch` connect and send their bytes, and after the last of them
+    at least half the cap are still open, since the cap keeps the newest `max_waiting` waiting connections and the
+    window's and the agent's requests after them push out only a few. So a server that cut slow clients early would
+    fail here (S0299 verifier round 3, F1)."""
     count = 300
+    policy = main.ServePolicy()
     with _own_descriptors(count + 256):
         sidecar = Sidecar(dirs, descriptors=256)
         held: list[socket.socket] = []
+        sent = 0
         try:
             port = sidecar.handshake()
             agent_token = str(run_file(dirs[0])["token"])
@@ -2764,8 +2778,12 @@ def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_co
                     s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
                     held.append(s)
                     s.sendall(_head_part(port))
+                    sent += 1
                 if i % 50 == 49:
                     _served(port, agent_token)
+            assert sent >= count - policy.accept_batch, f"only {sent} of {count} strangers connected and sent"
+            still_open = len(held) - len(_closed_now(held))
+            assert still_open >= policy.max_waiting // 2, f"only {still_open} strangers still open: cut early"
             for _ in range(2):  # a byte now and then, on every one the sidecar has not closed
                 for s in held:
                     with contextlib.suppress(OSError):
@@ -2795,7 +2813,7 @@ def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_c
     policy = main.ServePolicy()
     cap = policy.max_waiting
     batch = policy.accept_batch // 2
-    with socket.socket() as probe_sock:
+    with main.bind(0) as probe_sock:  # bound: Windows refuses `getsockname` on an unbound socket (round 3, F2)
         keep_alive = main.server_config(FastAPI(), probe_sock).timeout_keep_alive
     sidecar = Sidecar(dirs)
     held: list[socket.socket] = []

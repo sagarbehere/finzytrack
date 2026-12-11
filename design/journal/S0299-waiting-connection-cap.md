@@ -71,6 +71,13 @@ Written at base 6bd519a1 before any edit (PROCESS.md §3 step 2), after `orient`
 | R2-3 | Low | d | ADR-0040's note states the token-holder limit (neither counted nor timed after a byte). |
 | R2-4 | Low | d | `CappedH11`'s docstring corrected (idle kept-alive connections stay counted; an unread token-less answer is a request in progress, never counted); BL-0095 and BL-0324 carry it with the verifier's repro. |
 
+- Round 3, head 60d7e561: FAIL (only F2; the product change cf7ddbd6 held under every attack). CI run on 60d7e561: Linux green; Windows `rest` red on F2 alone.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F2 | Medium | c | The RT-1 test read the keep-alive through `server_config` on an unbound socket, whose `getsockname` Windows refuses (WinError 10022), so the check never ran on Windows. The probe socket is now `main.bind(0)`. |
+| F1 | Low | c | The 300-connection test's stranger tolerance was unbounded and passed when every stranger was cut (mutant m5). It now asserts at least `count - accept_batch` strangers connected and sent, and at least half the cap still open after the last of them. |
+
 ## Red team (security, round 1, head 7104e9c9)
 
 | ID | Severity | Class | Disposition |
@@ -89,3 +96,7 @@ Written at base 6bd519a1 before any edit (PROCESS.md §3 step 2), after `orient`
 - Stability: the RT-1 test 20 runs in a row at load 6.7 (another implementer's work running on the machine): 20 of 20 passed, 1.1 s to 7.9 s per run including the sidecar's start.
 - Mutants (`s0299/plan5.toml`; load 8.6): F1 admitted connections counted, F2 the hello not admitted, F3 `timeout_keep_alive=10**6`: 3 tried, 3 killed.
 - **Found in this round's full suite (load: 5-min average 15, the suite at `-n 8` beside another implementer's work):** the 300-connection and burst tests failed on macOS, a stranger's own `sendall` (BrokenPipe) and the window's `/health` (ConnectionResetError). Cause, checked with a bare listening socket: macOS resets every connect past a full listen queue (`listen(16)`: 17 connected, 23 reset; `listen(128)`: 128 and 24), and asyncio makes uvicorn's `backlog` the listen queue as well as the accept batch, so S0299's 16 had cut the queue from 128 (the base's 2048 under macOS's cap) to 16. That is a regression for real callers whenever the loop is busy for a moment (the bridge posts up to 16 requests at once, the window up to about 6). **Product fix, beyond the "tests and docs only" scope of this round, in its own commit so it can be judged apart:** `ApiServer.startup` sets the queue back to `LISTEN_QUEUE` (2048, capped by the OS) on POSIX once serving; the accept batch asyncio took stays 16 (re-`listen` on a listening socket changes only the queue on macOS and Linux). Test `test_connects_queue_in_the_kernel_while_the_loop_is_busy` (40 connects while the loop is blocked, all served; mutant Q1, the queue left at the batch: killed). The two descriptor tests now tolerate a stranger's own socket error, and the burst test asks the window and the agent again while the burst drains from the queue (`_served_once_drained`, RT-2's stated limit), keeping `_quiet` as the descriptor check. Those three real-sidecar tests: 10 of 10 runs passed.
+
+## Fix round 3 (tests only)
+- Range 60d7e561..(this commit): `test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call` reads the keep-alive with a bound probe socket (F2); `test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_connections_wait` bounds its tolerance (F1; mutant C1, the verifier's m5 that cuts a client whose first bytes are not a whole head).
+- Mutants (`s0299/plan7.toml`; load 11.4): C1 killed by the 300-connection test alone. The four real-sidecar BL-0449 tests: 5 of 5 runs passed.
