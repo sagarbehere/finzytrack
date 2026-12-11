@@ -7,10 +7,12 @@ L3-11. Spec: review:L3 L3-11 (the legacy parsers turned "1,234.00 Dr" into +1234
 one `parse_amount` with explicit
 negative styles (`dr_cr_suffix`, `trailing_minus`, `parentheses`) and strict calendar validation, the written scale
 kept (INV-06); review:L4 §1.5 (a debit is money out: negative on the anchor; formats are explicit, never a candidate
-list; an invalid date is a rejected row with its reason). Assumed, not decided: `app.domain.parse` with
-`parse_amount(text, style) -> Decimal` and `parse_date(text, fmt) -> date`, both raising `ParseError`, and the style
-object `AmountStyle(decimal_mark=…, negative=…)`. The exponent case is not decided by the spec: it may parse exactly or
-be refused, but never mean 1.2305.
+list; an invalid date is a rejected row with its reason). Built by S0282 and ported by S0289: `app.domain.parse`'s
+`parse_amount(text, decimal_mark)` and `parse_date(text, date_format(fmt))` return the value or an `Unreadable`; every
+sign form is read without a rule key (A-import F6), so the planned style object and its declared negative styles are
+gone, and `1.234,56-` under a `,` rule reads -1234.56 whether or not a trailing minus was declared (owner, 2026-12-11:
+"Read it (Recommended)"; S0289 journal). The exponent case may parse exactly or be refused, but never mean 1.2305; the
+build refuses it.
 
 L6-12. Spec: review:L6 L6-12 (residuals summed across currencies: -100 USD / +100 EUR passed and +10 AAPL / -1500 USD
 was reported unbalanced; the default currency was the alphabetically first commodity, e.g. AAPL), its fix: residuals
@@ -28,53 +30,61 @@ from typing import Any
 
 import pytest
 
+from app.domain.parse import (
+    AMOUNT_SCIENTIFIC,
+    AMOUNT_SEPARATORS,
+    AMOUNT_TWO_SIGNS,
+    DATE_NO_SUCH_DAY,
+    DateFormat,
+    DecimalMark,
+    Unreadable,
+    date_format,
+    parse_amount,
+    parse_date,
+)
 from tests.integrity.planned import planned
 
-PARSE = "app.domain.parse"
 
-
-@pytest.mark.fixme(id="L3-11", due="L-A", reason="capability not built")
 @pytest.mark.parametrize(
-    ("text", "style", "expected"),
+    ("text", "decimal_mark", "expected"),
     [
-        ("1,234.00 Dr", {"negative": "dr_cr_suffix"}, Decimal("-1234.00")),
-        ("1,234.00 Cr", {"negative": "dr_cr_suffix"}, Decimal("1234.00")),
-        ("\N{MINUS SIGN}45.00", {}, Decimal("-45.00")),
-        ("(45.00)", {"negative": "parentheses"}, Decimal("-45.00")),
-        ("1.234,56-", {"negative": "trailing_minus", "decimal_mark": ","}, Decimal("-1234.56")),
-        ("1.234,56-", {"decimal_mark": ","}, None),  # trailing minus not declared: refused, never positive or dropped
-        ("10.50", {}, Decimal("10.50")),
+        ("1,234.00 Dr", ".", Decimal("-1234.00")),
+        ("1,234.00 Cr", ".", Decimal("1234.00")),
+        ("\N{MINUS SIGN}45.00", ".", Decimal("-45.00")),
+        ("(45.00)", ".", Decimal("-45.00")),
+        # S0289, the owner's call (2026-12-11, "Read it (Recommended)"): every sign form is read without a rule key,
+        # so the planned case "trailing minus not declared: refused" reads -1234.56 like the declared one. Still never
+        # positive or dropped.
+        ("1.234,56-", ",", Decimal("-1234.56")),
+        ("10.50", ".", Decimal("10.50")),
+        ("12,50", ".", AMOUNT_SEPARATORS),  # under a '.' rule a ',' groups three digits: refused, never 1250
+        ("-1,234.00 Dr", ".", AMOUNT_TWO_SIGNS),  # two signs: refused, never one picked
     ],
 )
-def test_amounts_keep_every_sign_form_and_their_written_scale(text: str, style: dict[str, str], expected: Any) -> None:
-    parse_amount = planned(PARSE, "parse_amount")
-    parse_error = planned(PARSE, "ParseError")
-    amount_style = planned(PARSE, "AmountStyle")
-    if expected is None:
-        with pytest.raises(parse_error):
-            parse_amount(text, amount_style(**style))
-        return
-    got = parse_amount(text, amount_style(**style))
+def test_amounts_keep_every_sign_form_and_their_written_scale(
+    text: str, decimal_mark: DecimalMark, expected: Decimal | Unreadable
+) -> None:
+    """@regression-guard (S0289: the planned test ported to the API S0282 built; it passes on the base's product)."""
+    got = parse_amount(text, decimal_mark)
     assert got == expected
-    assert got.as_tuple().exponent == expected.as_tuple().exponent  # 10.50 stays 10.50 (INV-06)
+    if isinstance(expected, Decimal):
+        assert isinstance(got, Decimal)
+        assert got.as_tuple().exponent == expected.as_tuple().exponent  # 10.50 stays 10.50 (INV-06)
 
 
-@pytest.mark.fixme(id="L3-11", due="L-A", reason="capability not built")
 def test_impossible_dates_are_refused_and_month_names_parse() -> None:
-    parse_date = planned(PARSE, "parse_date")
-    parse_error = planned(PARSE, "ParseError")
-    parse_amount = planned(PARSE, "parse_amount")
-    amount_style = planned(PARSE, "AmountStyle")
+    """@regression-guard (S0289: the planned test ported to the API S0282 built; it passes on the base's product)."""
 
-    assert parse_date("05-Oct-2026", "%d-%b-%Y") == date(2026, 10, 5)
+    def read(text: str, fmt: str) -> date | Unreadable:
+        parsed = date_format(fmt)
+        assert isinstance(parsed, DateFormat), parsed
+        return parse_date(text, parsed)
+
+    assert read("05-Oct-2026", "%d-%b-%Y") == date(2026, 10, 5)
     for text, fmt in (("2026-02-31", "%Y-%m-%d"), ("31/09/2026", "%d/%m/%Y")):
-        with pytest.raises(parse_error):
-            parse_date(text, fmt)
-    try:
-        exponent = parse_amount("1.23E+05", amount_style())
-    except parse_error:
-        exponent = None
-    assert exponent in (None, Decimal("123000"))
+        assert read(text, fmt) == DATE_NO_SUCH_DAY
+    exponent = parse_amount("1.23E+05", ".")
+    assert exponent in (AMOUNT_SCIENTIFIC, Decimal("123000"))  # never 1.2305
 
 
 def _nl_draft(from_model: Any, payload: dict[str, Any], profile: Any) -> Any:

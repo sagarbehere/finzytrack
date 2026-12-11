@@ -11,8 +11,9 @@ Interface: `importing/` with `core/` and `usecases.py` (ARCHITECTURE.md §2.2, �
 `DraftPosting`, `StatementLine`, `Provenance`, `Match`) is review:L4 §1.4's, which ADR-0027 adopts ("one Draft
 contract"). Assumed, not decided: the module `app.importing.core.model` for it; `suggest.targets(drafts)` and
 `suggest.apply(drafts, suggestions)`; `match.match(drafts, index)`; `commit.plan_commit(drafts, decisions, index)`
-returning `.inserts` (entry texts) and `.skipped` (draft keys); `sources.adapt_tabular(grid, rule)` returning a
-ParseReport (`.lines`, `.rejected`) with `TabularRule`; a ledger index built by `match.index_from_text(text)`.
+returning `.inserts` (entry texts) and `.skipped` (draft keys); a ledger index built by `match.index_from_text(text)`.
+L4-03's reader is built (S0282: `app.importing.core.tabular.read_rows` with a `TabularRule`, one outcome per row) and
+its test ported (S0289).
 """
 
 from __future__ import annotations
@@ -27,6 +28,9 @@ from typing import Any
 
 import pytest
 
+from app.importing.core.buckets import Line, Rejected, tally
+from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
+from app.importing.rules.model import RuleRead, read_rule
 from tests.integrity.planned import planned
 
 MODEL = "app.importing.core.model"
@@ -189,38 +193,45 @@ def _imported_app_modules(package: Path) -> list[Path]:
     return list(seen)
 
 
-@pytest.mark.fixme(id="L4-03", due="L-A", reason="capability not built")
 def test_split_debit_credit_columns_parse_every_row() -> None:
-    adapt_tabular = planned("app.importing.core.sources", "adapt_tabular")
-    tabular_rule = planned("app.importing.core.sources", "TabularRule")
-    rule = tabular_rule(
-        date_column=0,
-        payee_column=1,
-        debit_column=2,
-        credit_column=3,
-        sign="debit_credit_columns",
-        date_format="%d/%m/%Y",
-        currency="INR",
-        header_rows=1,
+    """@regression-guard (S0289: the planned test ported to the reader S0282 built; it passes on the base's product).
+
+    Changed expectation, the owner's call (2026-12-11, "Write the 0 line"; S0289 journal): a row with an empty debit
+    and a credit of `0` is a 0.00 line as the bank wrote it (Beancount allows a zero posting), where the planned test
+    rejected it ("never a zero-amount line")."""
+    read = read_rule(
+        {
+            "name": "Split columns",
+            "skip_lines_start": 1,
+            "date_format": "%d/%m/%Y",
+            "default_currency": "INR",
+            "columns": {"date": 1, "payee": 2, "amount_debit": 3, "amount_credit": 4},
+            "column_count": 4,
+        }
     )
+    assert isinstance(read, RuleRead), read
     grid = [
         ["Date", "Narration", "Withdrawal", "Deposit"],
         ["01/03/2026", "RENT", "25000.00", "0.00"],  # review:L4 demo D9: legacy CSV gave RENT 0
         ["02/03/2026", "SWIGGY", "450.00", "-"],  # legacy CSV dropped this row
         ["03/03/2026", "SALARY", "", "90000.00"],
         ["04/03/2026", "BOTH", "10.00", "10.00"],  # two present non-zero cells: rejected, never guessed
-        ["05/03/2026", "NEITHER", " ", "0"],  # no present cell: rejected, never a zero-amount line
+        ["05/03/2026", "NEITHER", " ", "0"],  # only a zero: a 0.00 line (owner, 2026-12-11)
     ]
 
-    report = adapt_tabular(grid, rule)
+    read_out = read_rows(lambda: grid, read.rule)
+    assert not isinstance(read_out, ColumnsNotConfirmed), read_out
+    report = list(read_out)
+    assert tally(report).rows == len(grid)  # every row in one bucket (INV-14)
 
     # A debit is money out of the statement holder's account: negative on the anchor (review:L4 §1.5).
-    assert [(ln.payee, ln.amount) for ln in report.lines] == [
+    assert [(ln.payee.text, ln.amount) for ln in report if isinstance(ln, Line)] == [
         ("RENT", Decimal("-25000.00")),
         ("SWIGGY", Decimal("-450.00")),
         ("SALARY", Decimal("90000.00")),
+        ("NEITHER", Decimal("0")),
     ]
-    assert sorted(r.provenance.locator for r in report.rejected) == ["row 5", "row 6"]
+    assert [(r.row, r.why) for r in report if isinstance(r, Rejected)] == [(5, "amount_debit_and_credit")]
 
 
 @pytest.mark.fixme(id="L4-06", due="L-A", reason="capability not built")
