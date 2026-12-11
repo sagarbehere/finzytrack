@@ -1255,14 +1255,13 @@ def _no_sidecar_outlives_its_test() -> Iterator[None]:
 
 
 def _soft_descriptor_limit(limit: int) -> Callable[[], None]:
-    """Sets the child's soft limit of open files before it runs (POSIX; the hard limit is kept)."""
-    if sys.platform == "win32":
-        pytest.fail("a descriptor limit is POSIX only")
+    """Sets the child's soft limit of open files before it runs (POSIX; the hard limit is kept; Windows has none)."""
 
     def apply() -> None:
-        import resource
+        if sys.platform != "win32":
+            import resource
 
-        resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
+            resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
 
     return apply
 
