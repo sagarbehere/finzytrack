@@ -62,6 +62,15 @@ Written at base 6bd519a1 before any edit (PROCESS.md §3 step 2), after `orient`
 | V6 | Low | e | Pre-existing: strangers' malformed and upgrade heads are logged by uvicorn: BL-0514 (with RT-3). |
 | Q | - | - | `preexec_fn` in the 256-limit tests replaced by `LIMITED_START`, which sets the limit inside the child before it runs `app.main`. |
 
+- Round 2, head 20f2995c: FAIL (only R2-1). Attacks: 12 (can a stranger get `CALLER_KEY` into a scope, an unproved hello, a refusal on an admitted connection, reuse of an admitted connection, the keep-alive timer on every path, the order of the gate's write and `on_response_complete`, the new tests on base, mutants, the round-1 repros re-run, CI on 20f2995c, the bundle-file forward claim, the docs).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Medium | c | The RT-1 real-sidecar test broke on Linux CI (BrokenPipeError): its 192 blocking connects waited on SYN retries past a full listen queue and outlasted uvicorn's 5 s keep-alive, so it could not tell the timer's close from the cap's. Strangers now come in non-blocking batches of `accept_batch // 2`, each followed by a window request, so nothing waits on a retry, and a phase reaching the keep-alive fails with its own message. |
+| R2-2 | Low | c | No test pinned the keep-alive close of an admitted idle connection: `test_an_admitted_idle_connection_is_closed_by_the_servers_keep_alive` added (kills `timeout_keep_alive=10**6`). |
+| R2-3 | Low | d | ADR-0040's note states the token-holder limit (neither counted nor timed after a byte). |
+| R2-4 | Low | d | `CappedH11`'s docstring corrected (idle kept-alive connections stay counted; an unread token-less answer is a request in progress, never counted); BL-0095 and BL-0324 carry it with the verifier's repro. |
+
 ## Red team (security, round 1, head 7104e9c9)
 
 | ID | Severity | Class | Disposition |
@@ -74,3 +83,8 @@ Written at base 6bd519a1 before any edit (PROCESS.md §3 step 2), after `orient`
 - Range 7104e9c9..(this commit). Checks changed, with their must-not-pass tests: `CappedH11._track`'s admitted branch → `test_a_kept_alive_connection_of_an_admitted_caller_is_never_counted` (an admitted kept-alive connection survives a flood past the cap while an unadmitted one is closed) and the real sidecar's `test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call` (hello answered, 192 strangers, the call answered); `CallerGate`'s hello now writes `CALLER_KEY` → the same real-sidecar test. Both fail at 7104e9c9.
 - Mutants on the changed lines (`scripts/mutants.py`, plans `s0299/plan3.toml`, `plan4.toml`; load 2-4): R1 admitted connections counted, R2 nobody counted after a response, R3 the hello not admitted, R4 uvicorn's 2048 against the burst test alone: 4 tried, 4 killed.
 - Re-measured after the fix (macOS, load 2-4): the verifier's `fl/run.sh 64 16 4` (plain app, fresh window connections): 0, 29 and 18 of 300 reset in three runs, 0 of 300 at 1 stranger; cap off (`100000 16 4`): 154 and 217 of 300 failed. The real sidecar with 4 stranger processes (verifier's flood test): window 319 x 200 and 185 resets (37%), agent 296 answered, 206 failed at the hello (41%), 2 at the connect; under the 256 limit: window 371 x 200 / 94 failed, agent 343 / 122. The red team's bridge-phase repro: 2 strangers, 35 ok and 11 hello resets, then 42 ok and 5 hello resets, **0 call failures** (26 before the fix).
+
+## Fix round 2 (tests and docs only)
+- Range 20f2995c..(this commit). Changed tests: `test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call` (R2-1, why batches: on Linux a SYN past a full accept queue is dropped and retried after about 1 s, so blocking connects took the kernel's time, not the server's; with batches below the listen queue each batch is accepted before the next, and the phase is asserted below the keep-alive read from `server_config`, so a slow runner fails as "past the keep-alive", never as a cap close; a test-only keep-alive flag on the product was not added, since the batches remove the cause without a new product input); new `test_an_admitted_idle_connection_is_closed_by_the_servers_keep_alive` (R2-2).
+- Stability: the RT-1 test 20 runs in a row at load 6.7 (another implementer's work running on the machine): 20 of 20 passed, 1.1 s to 7.9 s per run including the sidecar's start.
+- Mutants (`s0299/plan5.toml`; load 8.6): F1 admitted connections counted, F2 the hello not admitted, F3 `timeout_keep_alive=10**6`: 3 tried, 3 killed.

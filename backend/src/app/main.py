@@ -770,9 +770,11 @@ class CappedH11(H11Protocol):
     hello), the kept-alive connection is that caller's: the bridge sends its hello and its call on one connection and
     never reconnects, so strangers arriving past the cap must not close it in between. uvicorn's keep-alive close (5 s)
     still ends it when idle. It is keyed on the admission, not on the gate closing every stranger's connection, so it
-    stays right when token-less bundle files are answered (BL-0095, BL-0324): those connections stay counted. Stated
-    limit: a token holder that keeps a connection open with a byte now and then is not bounded (ADR-0040 "Not
-    covered": a program running as the user)."""
+    stays right when token-less bundle files are answered (BL-0095, BL-0324): an idle kept-alive connection after such
+    an answer stays counted. A token-less answer the client never reads is a request in progress, which the cap never
+    counts (S0299 verifier round 2, R2-4): the bundle rows must bound those themselves. Stated limit: a token holder
+    that keeps a connection open with a byte now and then is neither counted nor timed (uvicorn cancels its keep-alive
+    timer on any byte; ADR-0040 "Not covered": a program running as the user)."""
 
     def __init__(
         self,

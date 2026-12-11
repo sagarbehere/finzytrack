@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 
 from app import main
 from app.api import ApiContainer, create_app
@@ -2783,8 +2783,19 @@ def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_co
 def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call(dirs: tuple[Path, Path]) -> None:
     """S0299 red team RT-1: the bridge sends its hello and its call on one connection and never reconnects. Once the
     gate has answered the hello, the connection belongs to a caller the gate admitted: strangers arriving past the cap
-    while the bridge prepares its call never close it, and the call is answered."""
-    cap = main.ServePolicy().max_waiting
+    while the bridge prepares its call never close it, and the call is answered.
+
+    The proved connection also has uvicorn's keep-alive close (5 s), which must not be what this test sees (S0299
+    verifier round 2, R2-1: blocking connects past a full listen queue waited on the kernel's SYN retries, about 1 s
+    each on Linux, and outlasted it). So the strangers come in batches smaller than the listen queue
+    (`ServePolicy.accept_batch`), each followed by a window request whose answer means the server has accepted them
+    all: no connect waits on a retry, the phase takes the server's own time, and a phase that still reaches the
+    keep-alive fails as such, never as a cap close."""
+    policy = main.ServePolicy()
+    cap = policy.max_waiting
+    batch = policy.accept_batch // 2
+    with socket.socket() as probe_sock:
+        keep_alive = main.server_config(FastAPI(), probe_sock).timeout_keep_alive
     sidecar = Sidecar(dirs)
     held: list[socket.socket] = []
     conn: http.client.HTTPConnection | None = None
@@ -2799,9 +2810,16 @@ def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_c
         challenge = check_proof(token, nonce, hello.getheader(CHALLENGE_HEADER), hello.getheader(PROOF_HEADER))
         assert hello.status == 200
         assert challenge is not None
-        for _ in range(3 * cap):
-            held.append(socket.create_connection(("127.0.0.1", port), timeout=DEADLINE))
-        assert get(port, "/health")[0] == 200  # every stranger above has been seen, and the cap has done its work
+        proved_at = time.monotonic()
+        while len(held) < 3 * cap:
+            for _ in range(batch):
+                s = socket.socket()
+                held.append(s)
+                s.setblocking(False)
+                s.connect_ex(("127.0.0.1", port))
+            assert get(port, "/health")[0] == 200  # the server has accepted this batch, and the cap has done its work
+        phase = time.monotonic() - proved_at
+        assert phase < keep_alive, f"the strangers took {phase:.1f} s, past the {keep_alive} s keep-alive: not the cap"
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
         headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
         conn.request("POST", "/mcp", body=body, headers=headers)

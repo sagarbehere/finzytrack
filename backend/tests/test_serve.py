@@ -346,6 +346,33 @@ def test_a_kept_alive_connection_of_an_admitted_caller_is_never_counted() -> Non
         sock.close()
 
 
+def test_an_admitted_idle_connection_is_closed_by_the_servers_keep_alive() -> None:
+    """R2-2 (INV-10 for the exemption above): an admitted kept-alive connection is bounded by uvicorn's keep-alive
+    close, as `server_config` sets it (no override here): left idle, the server closes it."""
+    started, release = threading.Event(), threading.Event()
+    app = FastAPI()
+    app.add_middleware(_Admit)
+    _routes(app, started, release)
+    server, thread, sock, port = start(app, ServePolicy(max_waiting=CAP))
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+        try:
+            conn.request("GET", "/ok", headers={"X-Admit": "1"})
+            answer = conn.getresponse()
+            answer.read()
+            assert answer.status == 200
+            assert conn.sock is not None
+            wait_closed(conn.sock)  # within the hang guard; a server that never closes it fails here
+        finally:
+            conn.close()
+    finally:
+        release.set()
+        server.should_exit = True
+        server.force_exit = True
+        thread.join(DEADLINE)
+        sock.close()
+
+
 def test_the_newest_connection_is_served_however_many_wait() -> None:
     with served() as srv, connections() as held:
         old = [waiting(srv.port, held, send=i % 2 == 0) for i in range(5 * CAP)]
