@@ -1,7 +1,7 @@
 // [CAP-AI-PROPOSALS] [CAP-ACT-REVIEWED] [CAP-ACT-SHOW-IN] [INV-22] [INV-09] A change's page against the invented server
 // (S0263, S-U2 U2-6; Part A "ChangeView", "A change's detail page", "Show in Activity"; boards 2, 3, 6; B.5 rows
 // "ChangeView" and "Change link"): the real API layer, QueryClient and marks run; only the sidecar is invented
-// (`app/gallery/activityServer.ts`). Each state shows its own words; ⌥R and ⌥N work from the page; the list's Enter
+// (`app/gallery/activityServer.ts`). Each state shows its own words; ⌥R and ⌥J work from the page; the list's Enter
 // opens a change; an entry filter that finds one change opens it.
 // Must not pass: an Undo offered or named (U2-10 adds it); "Not saved" for a change that cannot be told; the trail's
 // settings written as numbers into the not-found text; a record's reason drawn as markup; a sort inside a group.
@@ -88,10 +88,12 @@ async function open(path: string, options: Partial<ActivityServerOptions> = {}):
   return openWith(createActivityServer({ count: 12, ...options }), path)
 }
 
-const altKey = async (w: VueWrapper, code: 'KeyR' | 'KeyN') => {
+// a Mac's ⌥R types ®, ⌥J ∆, and ⌥N starts a dead key: the page matches each by its place (`code`)
+const ALT_CHARACTER = { KeyR: '®', KeyJ: '∆', KeyN: 'Dead' } as const
+const altKey = async (w: VueWrapper, code: keyof typeof ALT_CHARACTER) => {
   const h1 = w.find('h1')
   ;(h1.element as HTMLElement).focus()
-  await h1.trigger('keydown', { key: code === 'KeyR' ? '®' : 'Dead', code, altKey: true })
+  await h1.trigger('keydown', { key: ALT_CHARACTER[code], code, altKey: true })
   await settle()
 }
 
@@ -176,19 +178,34 @@ describe('[CAP-ACT-REVIEWED] Looks right and Next not reviewed on the page', () 
     expect(w.findAll('button').some((b) => b.text().startsWith('Looks right'))).toBe(false)
   })
 
-  it('⌥N opens the next change not reviewed, in the list’s order (a reviewed one and an outside row skipped)', async () => {
+  it('⌥J opens the next change not reviewed, in the list’s order (a reviewed one and an outside row skipped)', async () => {
     const { w, router } = await open(`/w/${WS}/activity/c0`)
-    await altKey(w, 'KeyN')
+    await altKey(w, 'KeyJ')
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c4`)
     expect(w.find('h1').text()).toBe(
       'Change the narration of 1 transaction dated 2026-11-27, a long summary that wraps onto a second line on a card.',
     )
   })
 
-  it('with the list unread, ⌥N says why; Looks right still stands on the change’s own mark', async () => {
+  // S0294 (BL-0507; conventions §5, JA-3): ⌥N is "New …" on every page, and this page has nothing new to make
+  it('S0294: must not pass: ⌥N still opens the next change not reviewed', async () => {
+    const { w, router } = await open(`/w/${WS}/activity/c0`)
+    await altKey(w, 'KeyN')
+    expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c0`)
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('S0294: the button names ⌥J, to the eye and to a screen reader', async () => {
+    const { w } = await open(`/w/${WS}/activity/c0`)
+    const button = w.findAll('button').find((b) => b.attributes('aria-label') === 'Next not reviewed')
+    expect(button?.text()).toBe('Next not reviewed ⌥J')
+    expect(button?.attributes('aria-keyshortcuts')).toBe('Alt+J')
+  })
+
+  it('with the list unread, ⌥J says why; Looks right still stands on the change’s own mark', async () => {
     const { w, router } = await open(`/w/${WS}/activity/c0`, { state: 'unreadable' })
     expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(true)
-    await altKey(w, 'KeyN')
+    await altKey(w, 'KeyJ')
     expect(toastEntries.value.map((e) => e.title)).toContain('Try again first: the list may be out of date.')
     expect(router.currentRoute.value.path).toBe(`/w/${WS}/activity/c0`)
   })
@@ -430,7 +447,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     expect(w.findAll('button').some((b) => b.attributes('aria-label') === 'Looks right')).toBe(true)
   })
 
-  it('V2: ⌥N finding none in a list that holds only the newest changes says so, never "none"', async () => {
+  it('V2: ⌥J finding none in a list that holds only the newest changes says so, never "none"', async () => {
     const server = rewriting(createActivityServer({ count: 12 }), {
       list: (d) => {
         d['items'] = (d['items'] as { change: { change_id: string } | null }[]).filter(
@@ -440,7 +457,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
       },
     })
     const { w } = await openWith(server, `/w/${WS}/activity/c0`)
-    await altKey(w, 'KeyN')
+    await altKey(w, 'KeyJ')
     const titles = toastEntries.value.map((e) => e.title)
     expect(titles).toContain('No other change among the newest ones needs a review. Open Activity for older changes.')
     expect(titles).not.toContain('No other change needs a review.')
@@ -487,7 +504,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     expect(router.currentRoute.value.query).toEqual({})
   })
 
-  it('V6: ⌥N before the list has answered says it is still reading, never "none"', async () => {
+  it('V6: ⌥J before the list has answered says it is still reading, never "none"', async () => {
     const server0 = createActivityServer({ count: 12 })
     let release: () => void = () => undefined
     const gate = new Promise<void>((r) => {
@@ -502,7 +519,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
       }) as unknown as typeof globalThis.fetch,
     }
     const { w, router } = await openWith(server, `/w/${WS}/activity/c0`)
-    await altKey(w, 'KeyN')
+    await altKey(w, 'KeyJ')
     const titles = toastEntries.value.map((e) => e.title)
     release()
     await settle()

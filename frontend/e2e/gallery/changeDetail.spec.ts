@@ -84,7 +84,7 @@ test.describe('[INV-33] [CAP-ACT-REVIEWED] a change’s page by the keyboard alo
     await expect.poll(() => activeRow(page)).toBe('c0')
   })
 
-  test('⌥N opens the next change not reviewed, and focus goes to its title', async ({ page }) => {
+  test('⌥J opens the next change not reviewed, and focus goes to its title', async ({ page }) => {
     await openPath(page, 'activity/c0')
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(
       'Add 3 transactions dated 2026-11-28 to 2026-11-30.',
@@ -92,9 +92,32 @@ test.describe('[INV-33] [CAP-ACT-REVIEWED] a change’s page by the keyboard alo
     await expect(page.getByRole('button', { name: 'Looks right' })).toBeVisible()
     await page.getByRole('heading', { level: 1 }).focus()
     await tabTo(page, 'Next not reviewed')
-    await page.keyboard.press('Alt+KeyN')
+    await page.keyboard.press('Alt+KeyJ')
     await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity/c4$`))
     await expect(page.getByRole('heading', { level: 1 })).toBeFocused()
+  })
+
+  // S0294 (BL-0507; conventions §5, JA-3): ⌥N is "New …" on every page, and this page has nothing new to make
+  test('⌥N opens nothing; the button and the `?` list name ⌥J', async ({ page }) => {
+    await openPath(page, 'activity/c0')
+    const apple = (await shortcutKeys(page)).mod === 'Meta'
+    const button = page.getByRole('button', { name: 'Next not reviewed' })
+    await expect(button).toContainText(apple ? '⌥J' : 'Alt+J')
+    await expect(button).toHaveAttribute('aria-keyshortcuts', 'Alt+J')
+    await page.getByRole('heading', { level: 1 }).focus()
+    await page.keyboard.press('Alt+KeyN')
+    await page.waitForTimeout(200)
+    await expect(page).toHaveURL(new RegExp(`/w/${WS}/activity/c0(\\?|$)`))
+    await page.keyboard.press('Shift+?')
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    await expect(dialog).toBeVisible()
+    const group = dialog.getByRole('region', { name: 'This page' })
+    await expect(group.locator('dl > div').filter({ hasText: 'Open the next change not reviewed' })).toContainText(
+      apple ? '⌥J' : 'Alt+J',
+    )
+    await expect(group).not.toContainText(apple ? '⌥N' : 'Alt+N')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
   })
 })
 

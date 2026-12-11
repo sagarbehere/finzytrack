@@ -72,7 +72,7 @@ The keys every page shares. A page's design lists its own keys and may not give 
 | Shift+F10 | The row's ⋯ menu (also right-click) | grids | R2-D1 |
 | ⌥N | New <the page's thing>: New transaction (Transactions, Import, Reconcile's lines), New account (Accounts) | every page with a "New" | A-import D17; JA-3 (owner on the Accounts design's Q13: "⌥N (Recommended)") |
 | ⌥A · ⌥O | Add a posting · the details panel | Transactions, Import | A-transactions keyboard map |
-| ⌥J | Next needing you, on every page (Activity: next not reviewed) | every page | R2-D12, A-import D17; JA-3 (Activity's move: BL-0507) |
+| ⌥J | Next needing you, on every page (Activity: next not reviewed) | every page | R2-D12, A-import D17; JA-3 (Activity's move: BL-0507, built by S0294) |
 | ⌥K | Keep (undelete; keep an import line). On a line marked for delete it reverts the delete; on Reconcile it keeps a ledger line as it is ("Keep it (unexplained)") | Transactions, Import, Reconcile | R2-D15; the joint review's "keep" list |
 | Enter on a paired line | Compare (the letters of its choices work inside the comparison) | Import, Reconcile | JA-33 |
 | ⌥B · ⌥L | Reconcile… · Add balance check… | Accounts | JA-37 |

@@ -513,9 +513,9 @@ describe('[BL-0444] a claimed name never reads as You or AI Assistant: the agent
   })
 })
 
-// S0257 (U2-7): Looks right, Mark all reviewed, ⌥N (S-U2 Part A "The Activity page" Actions, States "Stale"; D1, D2;
-// B.5 row "Mark reviewed")
-describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥N', () => {
+// S0257 (U2-7): Looks right, Mark all reviewed, ⌥J (⌥N until S0294) (S-U2 Part A "The Activity page" Actions, States
+// "Stale"; D1, D2; B.5 row "Mark reviewed")
+describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', () => {
   const marks = (s: ActivityServer) => s.reads.filter((r) => r.path === 'changes.mark_reviewed')
   const rowOf = (w: VueWrapper, id: string) => w.find(`tbody[id$="-b-${id}"]`)
   const focusRow = async (w: VueWrapper, id: string) => {
@@ -602,27 +602,54 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥N', ()
     expect(marks(server).map((r) => r.body)).toEqual([{ change_ids: ['c0'] }])
   })
 
-  it('⌥N moves focus to the next change not reviewed, skipping reviewed and outside rows, then wraps', async () => {
+  // S0294 (BL-0507; conventions §5, JA-3): "next needing you" is ⌥J on every page; a Mac's ⌥J types ∆, so the key is
+  // matched by its place (`KeyJ`)
+  it('⌥J moves focus to the next change not reviewed, skipping reviewed and outside rows, then wraps', async () => {
     const server = createActivityServer({ count: 12 })
     const { w } = await page(server)
     await focusRow(w, 'c1')
-    await press(w, 'KeyN', '˜')
+    await press(w, 'KeyJ', '∆')
     expect(activeRowId()).toBe('c4')
-    await press(w, 'KeyN', '˜')
+    await press(w, 'KeyJ', '∆')
     expect(activeRowId()).toBe('c5')
     await focusRow(w, 'c10')
-    await press(w, 'KeyN', '˜')
+    await press(w, 'KeyJ', '∆')
     expect(activeRowId()).toBe('c0')
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
   })
 
-  it('⌥N with no other change to review says so and moves nothing', async () => {
+  it('⌥J with no other change to review says so and moves nothing', async () => {
     const server = createActivityServer({ count: 2 })
     const { w } = await page(server)
     await focusRow(w, 'c0')
-    await press(w, 'KeyN', '˜')
+    await press(w, 'KeyJ', '∆')
     expect(activeRowId()).toBe('c0')
     expect(toastEntries.value.map((t) => t.title)).toEqual(['No other loaded change needs a review.'])
+  })
+
+  it('S0294: must not pass: ⌥N still moves to the next change not reviewed (⌥N is "New …", and Activity has none)', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    await focusRow(w, 'c1')
+    await press(w, 'KeyN', 'Dead')
+    expect(activeRowId()).toBe('c1')
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('S0294: the row menu’s "Next not reviewed" names ⌥J, and pressing it moves to the next change', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    await focusRow(w, 'c1')
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+    await settle()
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
+      e.textContent.includes('Next not reviewed'),
+    )
+    expect(item?.textContent).toContain('⌥J')
+    expect(item?.textContent).not.toContain('⌥N')
+    ;(item as HTMLElement).click()
+    await settle()
+    expect(activeRowId()).toBe('c4')
   })
 })
 
@@ -855,7 +882,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(rowOf(w, 'c0').exists() && rowOf(w, 'c0').text().includes('Not reviewed')).toBe(false)
   })
 
-  it('F: must not pass: on "Not reviewed", ⌥R moves focus off the change or makes ⌥N skip the next one', async () => {
+  it('F: must not pass: on "Not reviewed", ⌥R moves focus off the change or makes ⌥J skip the next one', async () => {
     const server = createActivityServer({ count: 40, flaggedEvery: 2 })
     const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
     const active = () => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? null
@@ -867,7 +894,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
       await sleep(50)
       await settle()
       expect(active()).toBe(order[i]) // focus stays on the change just marked
-      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '˜', code: 'KeyN', altKey: true })
+      await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '∆', code: 'KeyJ', altKey: true })
       await settle()
       visited.push(active())
     }

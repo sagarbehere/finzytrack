@@ -7,7 +7,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
-import { settled, tabTo } from '../keys'
+import { settled, shortcutKeys, tabTo } from '../keys'
 
 const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
 
@@ -327,7 +327,8 @@ for (const width of [400, 360])
     })
   })
 
-// S0257 (U2-7): Looks right, ⌥N, Mark all reviewed and the band, by the keyboard alone (INV-33), in Chromium and WebKit
+// S0257 (U2-7): Looks right, ⌥J (⌥N until S0294), Mark all reviewed and the band, by the keyboard alone (INV-33), in
+// Chromium and WebKit
 test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
   const activeRow = (page: Page) =>
@@ -343,7 +344,7 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
     throw new Error('Tab did not reach the table')
   }
 
-  test('keyboard only: ⌥N to the next change not reviewed, ⌥R marks it; the pill goes, focus stays', async ({
+  test('keyboard only: ⌥J to the next change not reviewed, ⌥R marks it; the pill goes, focus stays', async ({
     page,
   }) => {
     await openActivity(page, 'count=12')
@@ -351,12 +352,36 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
     await tabToGrid(page)
     await expect.poll(() => activeRow(page)).toBe('c0')
     await page.keyboard.press('ArrowDown')
-    await page.keyboard.press('Alt+KeyN')
+    await page.keyboard.press('Alt+KeyJ')
     await expect.poll(() => activeRow(page)).toBe('c4')
     await page.keyboard.press('Alt+KeyR')
     await expect(row(page, 'c4')).not.toContainText('Review mark unreadable')
     expect(await activeRow(page)).toBe('c4')
     await expect(page.getByText('Marked as reviewed.')).toBeAttached()
+  })
+
+  // S0294 (BL-0507; conventions §5, JA-3): "next needing you" is ⌥J on every page; ⌥N is "New …", which Activity
+  // has not
+  test('⌥N moves nothing; the `?` list names ⌥J for the next change not reviewed', async ({ page }) => {
+    await openActivity(page, 'count=12')
+    const apple = (await shortcutKeys(page)).mod === 'Meta'
+    await expect(row(page, 'c4')).toContainText('Review mark unreadable')
+    await tabToGrid(page)
+    await expect.poll(() => activeRow(page)).toBe('c0')
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => activeRow(page)).toBe('c1')
+    await page.keyboard.press('Alt+KeyN')
+    await page.waitForTimeout(200)
+    expect(await activeRow(page)).toBe('c1')
+    await page.keyboard.press('Shift+?')
+    const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    await expect(dialog).toBeVisible()
+    const group = dialog.getByRole('region', { name: 'This table' })
+    const nextRow = group.locator('dl > div').filter({ hasText: 'Next change not reviewed' })
+    await expect(nextRow).toContainText(apple ? '⌥J' : 'Alt+J')
+    await expect(group).not.toContainText(apple ? '⌥N' : 'Alt+N')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
   })
 
   for (const theme of ['light', 'dark'] as const)
@@ -392,9 +417,9 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
     await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeFocused()
   })
 
-  // fix round 3 (verifier R3 F2, repro V3-N): on a "Not reviewed" list ⌥R keeps the row and focus, so ⌥N then visits
+  // fix round 3 (verifier R3 F2, repro V3-N): on a "Not reviewed" list ⌥R keeps the row and focus, so ⌥J then visits
   // every change in turn, none skipped
-  test('on "Not reviewed", a ⌥R ⌥N run visits every change in order', async ({ page }) => {
+  test('on "Not reviewed", a ⌥R ⌥J run visits every change in order', async ({ page }) => {
     await openActivity(page, 'count=40&reviewed=false&flaggedEvery=2')
     await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
     const order = await page.evaluate(() =>
@@ -418,7 +443,7 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await page.waitForTimeout(300)
       await expect(row(page, order[i] ?? '')).toBeAttached()
       expect(await activeRow(page)).toBe(order[i])
-      await page.keyboard.press('Alt+KeyN')
+      await page.keyboard.press('Alt+KeyJ')
       await expect.poll(() => activeRow(page)).toBe(order[i + 1])
     }
   })

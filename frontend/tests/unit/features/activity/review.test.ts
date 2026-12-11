@@ -1,10 +1,10 @@
 // [CAP-ACT-REVIEWED] [INV-22] [INV-13] What a mark says and sends (S0257; S-U2 Part A "The Activity page" Actions, D1,
 // D2; B.2 item 3 "As built (S0254)"; B.5 row "Mark reviewed"): the outcome words are the server's counts, said exactly
 // (`marked`, `not_marked`, `left_flagged`), with a generic cause for "could not be marked" (S0254 verifier F4); Mark
-// all's body is the list's own filters with `through` the newest change on screen and `skip_flagged: true`; ⌥N's
+// all's body is the list's own filters with `through` the newest change on screen and `skip_flagged: true`; ⌥J's
 // choice. Must not pass: "Marked" for a count the server did not answer; a left or not-marked count dropped or merged;
 // the inexact cause "its review mark cannot be read"; Mark all without `skip_flagged: true`, with an outside row's id
-// as `through`, or with a field the operation refuses; ⌥N landing on a reviewed or an outside row.
+// as `through`, or with a field the operation refuses; ⌥J landing on a reviewed or an outside row.
 import { describe, expect, it } from 'vitest'
 
 import type { ActivityRow, ListedChange } from '../../../../src/api/schemas'
@@ -170,7 +170,7 @@ describe('Mark all’s body', () => {
   })
 })
 
-describe('⌥N: the next change not reviewed', () => {
+describe('⌥J: the next change not reviewed', () => {
   const rows = [
     changeRow('c1', true),
     changeRow('c2', false),

@@ -10,8 +10,8 @@
 // chord (O4): the DataTable throws on it in development and tests. **A page's letter shortcuts on a table are ⌥+letter**
 // (owner, 2026-12-04: "Typing always edits; the shortcuts move to ⌥+letter everywhere on the grid"; S0237): a page key
 // that is a printable key with neither ⌘ nor ⌥ is refused too, since every printable key on a grid cell types into it.
-// ⌥+letter is matched by the key's place (`code`: `KeyO`), never its character: on a Mac ⌥O types ø, and ⌥U or ⌥N
-// starts a dead key (`Dead`).
+// ⌥+letter is matched by the key's place (`code`: `KeyO`), never its character: on a Mac ⌥O types ø, ⌥J types ∆,
+// and ⌥U or ⌥N starts a dead key (`Dead`).
 import { computed, getCurrentInstance, inject, onBeforeUnmount, provide, shallowRef, watch } from 'vue'
 import type { ComputedRef, InjectionKey } from 'vue'
 

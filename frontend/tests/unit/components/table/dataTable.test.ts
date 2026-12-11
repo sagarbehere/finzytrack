@@ -624,7 +624,7 @@ describe('S0224: focus restore by row id (B.1.5; the neighbour rule, B.1.16 Q2)'
   const table = (w: VueWrapper) =>
     (w.findComponent(DataTable as never) as VueWrapper).vm as unknown as { activeCell(): HTMLElement | null }
 
-  it('S0257: activateBlock(id) makes a loaded block the active one and focuses it (⌥N); an unknown id moves nothing', async () => {
+  it('S0257: activateBlock(id) makes a loaded block the active one and focuses it (Activity’s ⌥J); an unknown id moves nothing', async () => {
     const { wrapper } = mountTable()
     await settle()
     await focusBlock(wrapper, 0)

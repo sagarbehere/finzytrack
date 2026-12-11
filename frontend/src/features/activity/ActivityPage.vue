@@ -25,8 +25,10 @@
 //   bar, while Reviewed is "Not reviewed" (not with "Breaks a reconciled balance", which it would leave whole) and the
 //   list has rows: one call with the list's own filters, through the newest change on screen, leaving the changes that
 //   broke a reconciled balance (`review.ts`); disabled while a mark runs, while the list is stale and while the rows
-//   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
-//   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
+//   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥J moves
+//   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33). S0294
+//   (BL-0507): the key was ⌥N; ⌥J is "next needing you" on every page and ⌥N "New …" (conventions §5), which this
+//   page has not, so ⌥N does nothing here.
 // - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
 //   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
 //   one that finds none says so.
@@ -188,7 +190,7 @@ function nextOne(v: RowView | null): void {
   void table.value?.activateBlock(id)
 }
 const LOOKS_RIGHT = { key: 'r', alt: true } as const
-const NEXT = { key: 'n', alt: true } as const
+const NEXT = { key: 'j', alt: true } as const
 const UNDO = { key: 'z', alt: true } as const
 /** Why Undo is not offered for change `c` now (null: it is). */
 function undoBlocked(c: ListedChange): string | null {

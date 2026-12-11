@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // A change's page (S0263, S-U2 U2-6; Part A "A change's detail page", "Keyboard map", "At 400 px"; D9, D10; boards 2,
 // 3), at `/w/:ws/activity/:changeId`, the stable link an agent gives (INV-13: "findable"). It reads `changes.get` for
-// the change and its review mark (fix round 1, verifier V2), and one `changes.list` page of 1,000 rows for ⌥N's order
+// the change and its review mark (fix round 1, verifier V2), and one `changes.list` page of 1,000 rows for ⌥J's order
 // and the outside rows (a trail can hold more: the newest only); both are ledger reads with their errors shown here,
 // never as toasts.
 // - **Header**: "‹ Activity" (back to the list, focus on the row it came from), the summary as the title, then Who
@@ -11,10 +11,11 @@
 //   whether undone" (`undoneStatus`).
 // - **Buttons**: Looks right (⌥R; only while the change's record reads and `changes.get` does not say it is reviewed:
 //   fix round 1, verifier V2, V3; S0257's `useMarkReviewed`, the same words),
-//   Next not reviewed (⌥N: opens the next change not reviewed, in the list's order, wrapping), Show transactions (the
-//   change's dates; D5), Copy link. ⌥N is refused while the list read failed ("Try again first: the list may be out
-//   of date.") or has not answered ("Still reading …"), and when it finds none in a list that holds only the newest
-//   changes it says so. The keys work anywhere on the page but in a field, and are listed under "This page" in `?`.
+//   Next not reviewed (⌥J: opens the next change not reviewed, in the list's order, wrapping; ⌥N until S0294, BL-0507,
+//   conventions §5), Show transactions (the change's dates; D5), Copy link. ⌥J is refused while the list read failed
+//   ("Try again first: the list may be out of date.") or has not answered ("Still reading …"), and when it finds none
+//   in a list that holds only the newest changes it says so. The keys work anywhere on the page but in a field, and
+//   are listed under "This page" in `?`.
 // - **Undo** (S0280, U2-10; Part A "Undo", ways in 3; D1): the header's Undo (⌥Z, on the page, never in a field)
 //   undoes this change through the shell's one undo flow (`requestUndo`: at once, or the Undo preview); focus stays on
 //   the button, which keeps it while disabled (`aria-disabled`). It is shown disabled, with its reason under the
@@ -111,7 +112,7 @@ function undo(): void {
   requestUndo(ws, changeId.value)
 }
 
-// --- The review mark and ⌥N (S0257's marks) -------------------------------------------------------------------------
+// --- The review mark and ⌥J (S0257's marks) -------------------------------------------------------------------------
 const mark = useMarkReviewed(ws)
 const rows = computed((): readonly ActivityRow[] => list.data.value?.items ?? [])
 const listFailed = computed(() => list.error.value !== null)
@@ -213,7 +214,7 @@ function back(): void {
 
 // --- Keys (INV-33) --------------------------------------------------------------------------------------------------
 const LOOKS_RIGHT: KeyChord = { key: 'r', alt: true }
-const NEXT: KeyChord = { key: 'n', alt: true }
+const NEXT: KeyChord = { key: 'j', alt: true }
 const UNDO: KeyChord = { key: 'z', alt: true }
 useKeyGroup(() => ({
   name: 'This page',
