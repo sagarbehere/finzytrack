@@ -23,12 +23,23 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
 
 **No row that may move money is set aside unasked** (INV-14 "ambiguity goes to the user"; owner, 2026-12-10). Each
 row is decided in this order:
-1. within the first `skip_lines_start` rows: `header`; within the last `skip_lines_end`: `footer`; but a skipped row
-   whose cell holds a line break and a date in the rule's format is listed (`cell_has_line_break`: a quote closed late
-   swallowed the rows after it, a fault of the file whatever the skip count), and a skipped row that the steps below
-   read as a line is listed (`skipped_row_reads_as_line`: the skip count is wrong; owner, 2026-12-10: "Stop guessing
-   (Recommended)"). Nothing else is guessed: a damaged transaction row inside a miscounted header or footer is two
-   faults at once and stays `header` or `footer` (A-import IR12 p); the Import page shows the set-aside rows;
+1. within the first `skip_lines_start` rows: `header`; within the last `skip_lines_end`: `footer`, carrying its text
+   for the window (`raw_line`, A-import T15). Two kinds of skipped row are listed instead:
+   - a cell holding a line break and a date in the rule's format (`cell_has_line_break`): a quote closed late
+     swallowed the rows after it into a header cell, a fault of the file whatever the skip count; the row holding the
+     swallowed rows need not look like a data row (S0282 R8V A6: a header `Account,"Savings,,` whose quote closes in
+     the body's title row holds `Account` in its date column), so the data-row shape below does not catch it;
+   - a row with the **data row's shape**, exactly `column_count` cells and a date in the rule's `date_format` in its
+     date column, and a digit in an amount cell: it is read by the steps below exactly as a body row, and whatever
+     they answer is listed: a line as `skipped_row_reads_as_line`, a rejection with its own column and reason (owner,
+     2026-12-11: "Data-row shape (Recommended)"; it replaces round 8's "Stop guessing (Recommended)", which listed only
+     a row that read as a line, so a skip count one off set aside a reversal, a two-line narration or an unknown Dr/Cr
+     value silently, S0282 R8V-F1, RT9-F1). A dated row of that shape whose amount cells hold no digit carries no
+     money where the rule reads it (a balance line, a dated preamble or footer line, or a transaction that lost its
+     amount, which is a damaged row): it stays `header` or `footer`.
+   Nothing else is guessed: a damaged transaction row (any other number of cells, an impossible date, no amount) inside
+   a miscounted header or footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the Import
+   page shows the set-aside rows with their text;
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -66,7 +77,8 @@ row is decided in this order:
    maps one (`Line.balance`), times `balance_sign`.
 
 Stated limits: a row that gained a separator and lost one keeps `column_count` cells and reads with its cells
-shifted (A-import IR12 d); a damaged row in a miscounted header or footer is set aside (IR12 p). Signs are flipped
+shifted (A-import IR12 d); a damaged row (without the data row's shape, or without money where the rule reads it)
+in a miscounted header or footer is set aside (IR12 p). Signs are flipped
 with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
 """
 
@@ -277,14 +289,24 @@ def _cell(cells: Sequence[str], column: int | None) -> str:
 
 
 def _skipped(row: int, cells: Sequence[str], rule: TabularRule, columns: int, why: NotTransactionWhy) -> RowOutcome:
-    """A header or footer row: set aside, unless a cell holds a line break and a date, or the row reads as a line
-    (step 1)."""
+    """A header or footer row (step 1): listed when a cell holds a line break and a date, or when the row has the data
+    row's shape and money where the rule reads it, as the body lists it; else set aside with its text."""
     for n, text in enumerate(cells, 1):
         if ("\n" in text or "\r" in text) and _holds_date(text, rule):
             return _rejected(row, n, CELL_HAS_LINE_BREAK, cells, rule)
-    if isinstance(_read_row(row, cells, rule, columns, _Listed.NONE), Line):
-        return _rejected(row, rule.columns.date, SKIPPED_READS_AS_LINE, cells, rule)
-    return NotTransaction(row, why)
+    if _data_row_shape(cells, rule, columns) and any(has_digit(_cell(cells, c)) for c in _amount_columns(rule)):
+        outcome = _read_row(row, cells, rule, columns, _Listed.NONE)
+        if isinstance(outcome, Line):
+            return _rejected(row, rule.columns.date, SKIPPED_READS_AS_LINE, cells, rule)
+        if isinstance(outcome, Rejected):
+            return outcome
+    return NotTransaction(row, why, raw_line=_raw_line(cells, rule))
+
+
+def _data_row_shape(cells: Sequence[str], rule: TabularRule, columns: int) -> bool:
+    """Exactly `column_count` cells and a date in the rule's format in its date column (owner, 2026-12-11: "Data-row
+    shape (Recommended)")."""
+    return len(cells) == columns and isinstance(parse_date(_cell(cells, rule.columns.date), rule.date_format), date)
 
 
 def _read_row(row: int, cells: Sequence[str], rule: TabularRule, columns: int, listed: _Listed) -> RowOutcome:
@@ -470,6 +492,11 @@ def _balance(text: str, rule: TabularRule) -> Decimal | Unreadable | None:
 
 
 def _rejected(row: int, column: int, why: Unreadable, cells: Sequence[str], rule: TabularRule) -> Rejected:
+    return Rejected(row, column, why.why, why.message, _raw_line(cells, rule))
+
+
+def _raw_line(cells: Sequence[str], rule: TabularRule) -> UntrustedText:
+    """The row as the file has it, for the window only (A-import T15)."""
     out = io.StringIO()
     csv.writer(out, delimiter=rule.separator, lineterminator="").writerow(cells)
-    return Rejected(row, column, why.why, why.message, UntrustedText(out.getvalue()))
+    return UntrustedText(out.getvalue())

@@ -33,6 +33,7 @@ from app.domain.parse import (
     DATE_NO_SUCH_DAY,
     DATE_NOT_IN_FORMAT,
 )
+from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.csv_rows import csv_rows
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
@@ -172,4 +173,4 @@ def test_the_rows_v03_dropped_are_named_or_rejected_never_lost() -> None:
         9: (1, "date_empty"),  # no date, 13.00
         10: (2, "amount_missing"),  # "abc" in the amount column
     }
-    assert out[1] == NotTransaction(1, NotTransactionWhy.HEADER)
+    assert out[1] == NotTransaction(1, NotTransactionWhy.HEADER, raw_line=UntrustedText("Date,Amount,Payee,Narration"))

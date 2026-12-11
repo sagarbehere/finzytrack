@@ -371,22 +371,25 @@ def test_an_amount_beyond_28_digits_is_exact_with_its_sign() -> None:
     assert parse_signed_amount(digits, ".") == (Decimal(digits), WrittenSign.NONE)
 
 
-def _seconds(text: str) -> float:
-    best = float("inf")
-    for _ in range(5):
-        start = time.perf_counter()
-        parse_amount(text, ".")
-        best = min(best, time.perf_counter() - start)
-    return best
+def _run(text: str) -> float:
+    start = time.perf_counter()
+    parse_amount(text, ".")
+    return time.perf_counter() - start
 
 
 @pytest.mark.parametrize("unit", ["-", "$", " ", "(", "Dr ", "USD "])
 def test_reading_an_amount_is_linear_in_its_length(unit: str) -> None:
     """S0282 V-02 (A-import B.2 "What each step costs"; B.3: a hostile cell never exhausts the sidecar): a hostile
     cell four times as long takes at most about four times as long (the quadratic peel took sixteen). Relative, never
-    a fixed number of seconds (the owner's rule): the best of five runs at 25k and at 100k repeats, against twice the
-    linear ratio."""
-    small, large = _seconds(unit * 25_000 + "5"), _seconds(unit * 100_000 + "5")
+    a fixed number of seconds (the owner's rule): the small and the large cell are read in turn, fifteen times each,
+    so a slow moment of the machine falls on both, and the fastest run of each is compared against twice the linear
+    ratio (S0282 R8V-F4: five runs of the small cell, then five of the large, was flaky). @regression-guard (a
+    steadier measure of unchanged code; it passes on 2c1afb39)."""
+    small_text, large_text = unit * 25_000 + "5", unit * 100_000 + "5"
+    small = large = float("inf")
+    for _ in range(15):
+        small = min(small, _run(small_text))
+        large = min(large, _run(large_text))
     assert large < 8 * small + 0.002, (small, large)
 
 
