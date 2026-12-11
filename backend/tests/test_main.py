@@ -2788,8 +2788,8 @@ def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_c
 
     The proved connection also has uvicorn's keep-alive close (5 s), which must not be what this test sees (S0299
     verifier round 2, R2-1: blocking connects past a full listen queue waited on the kernel's SYN retries, about 1 s
-    each on Linux, and outlasted it). So the strangers come in batches smaller than the listen queue
-    (`ServePolicy.accept_batch`), each followed by a window request whose answer means the server has accepted them
+    each on Linux, and outlasted it). So the strangers come in batches of half the accept batch, far below any
+    listen queue, each followed by a window request whose answer means the server has accepted them
     all: no connect waits on a retry, the phase takes the server's own time, and a phase that still reaches the
     keep-alive fails as such, never as a cap close."""
     policy = main.ServePolicy()
