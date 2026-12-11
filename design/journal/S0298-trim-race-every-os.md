@@ -38,3 +38,6 @@
 
 ## Fix round 1
 - Tests only (`test_trim_race.py`, `test_trim_race_windows_fake.py`, `tests/windows_pending.py`); no further review round needed (PROCESS.md §3 step 7: a fix that changes only tests needs none). Proof: with the verifier's plugin at the fix, `hook_dead_win` 19 failed and 18 errors, `hook_dead_posix` 19 failed, `trim_raises_after` 40 failed, the spec mutants still killed (`read_swap` 2, `scan_swap` 2, `trim_swap` 10, `win_read_none` 3 failed); at cf205e8a the first three passed all 40.
+
+## Retro
+- Build ~15 min, fix ~10 min, rounds 1, findings H0/M1/L2. Cheaper gate: none; the verifier's dead-hook mutant (a race test that passes without racing) is the useful shape for every hook-scheduled test. verifier 3 catch / 0 false positive; privacy scan 0 catch / 1 false positive (a CI run number read as an account number).
