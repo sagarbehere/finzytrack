@@ -1,18 +1,18 @@
 """A CSV file's rows, read as a stream from its bytes, the rule's first and last lines cut off first (A-import slice
 I1; B.2 "What each step costs": linear in the rows, never the whole file in memory; S0290).
 
-`csv_rows(chunks, encoding, separator, skip_start, skip_end)` decodes the bytes in the rule's encoding (strictly: a
-byte that is not text in it, anywhere in the file, makes the file unreadable, never a replacement character in an
-amount) and splits the text into **physical lines**: a line ends at CRLF, LF or a lone CR, in any mix (Python's
+`csv_rows(chunks, rule, skip_start, skip_end)` (or `open_csv`, for `read_rows`) decodes the bytes in the rule's encoding
+(strictly: a byte that is not text in it, anywhere in the file, makes the file unreadable, never a replacement character
+in an amount) and splits the text into **physical lines**: a line ends at CRLF, LF or a lone CR, in any mix (Python's
 universal newlines, where its CSV reader also ends records); no other character ends a line (U+2028, NEL, a form feed
-are text). v0.3's PapaParse uses one line ending per file, guessed from its first MiB (LF when an LF comes before
-the first CR, else CRLF or CR by which most CRs are part of; papaparse 5.5.3 `guessLineEndings`), so in a file that
-mixes endings it counts other rows (S0290 verifier F5); a file with one kind of ending is counted alike (no seed rule
-mixes them). A byte order mark (U+FEFF) at the start of the text is not part of the first line, whatever the
-encoding (`utf-16-le` and `utf-16-be` keep it as text, S0290 RT11-F3); a file that is only a mark has no line.
-**The empty line after the file's last line break is a line**, as v0.3 counted its empty
-record (PapaParse with blank lines kept; A-import inventory V 3.10, 3.12; S0282's characterisation), so a v0.3 rule's
-`skip_lines_end` cuts the same lines: the shipped Axis rules' 20 footer rows end on it. An empty file has no line.
+are text). v0.3's PapaParse uses one line ending per file, guessed from its first MiB (LF when an LF comes before the
+first CR, else CRLF or CR by which most CRs are part of; papaparse 5.5.3 `guessLineEndings`), so in a file that mixes
+endings it counts other rows (S0290 verifier F5); a file with one kind of ending is counted alike (no seed rule mixes
+them). A byte order mark (U+FEFF) at the start of the text is not part of the first line, whatever the encoding
+(`utf-16-le` and `utf-16-be` keep it as text, S0290 RT11-F3); a file that is only a mark has no line. **The empty line
+after the file's last line break is a line**, as v0.3 counted its empty record (PapaParse with blank lines kept;
+A-import inventory V 3.10, 3.12; S0282's characterisation), so a v0.3 rule's `skip_lines_end` cuts the same lines: the
+shipped Axis rules' 20 footer rows end on it. An empty file has no line.
 
 **The skip counts cut lines, not CSV rows** (owner, 2026-12-11: "Count physical lines (Recommended)"; `rows`): the
 first `skip_start` lines are `HEADER` rows and the last `skip_end` `FOOTER` rows (the header first when the file is
@@ -62,30 +62,41 @@ _TEXT_LIMIT: Final = 128 * 1024  # characters of a cut line's text kept: the CSV
 _CUT_SHORT: Final = " [cut short]"
 
 
-def csv_rows(
-    chunks: Iterable[bytes], encoding: str, separator: str, skip_start: int = 0, skip_end: int = 0
-) -> Iterator[SourceRow]:
-    """The rows of the CSV file whose bytes `chunks` yields, in order, its lines cut by the counts (module doc)."""
-    text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
-    try:
-        yield from _rows(_lines(text), separator, skip_start, skip_end)
-    except UnicodeDecodeError:
-        msg = "The file is not text in the rule's encoding."
-        raise UnreadableFile(msg) from None
+def csv_rows(chunks: Iterable[bytes], rule: TabularRule, skip_start: int = 0, skip_end: int = 0) -> Iterator[SourceRow]:
+    """The rows of the CSV file whose bytes `chunks` yields, in order, by the rule's encoding and separator, its lines
+    cut by the counts (module doc). It takes the rule itself, so no CSV is read with a separator that is the rule's
+    decimal mark (S0296 fix round 3, V3-3): such a rule is refused before a row is read (`_check`)."""
+    _check(rule)
+    return _decoded(chunks, rule.encoding, rule.separator, skip_start, skip_end)
 
 
 def open_csv(chunks: Callable[[], Iterable[bytes]], rule: TabularRule) -> OpenRows:
     """The rows of the CSV file whose bytes `chunks()` gives afresh on each call, for `read_rows`, by the rule's
-    encoding, separator and skip counts. A rule whose separator is its decimal mark (a `,` decimal mark and no
-    separator stated, which a spreadsheet rule may be) is refused before a row is read: unquoted amounts would split
-    in two and read short (S0296 V4, R2-7)."""
+    encoding, separator and skip counts; the rule is checked at once (`_check`)."""
+    _check(rule)
+    return lambda skip_start, skip_end: csv_rows(chunks(), rule, skip_start, skip_end)
+
+
+def _check(rule: TabularRule) -> None:
+    """A rule whose separator is its decimal mark (a `,` decimal mark and no separator stated, which a spreadsheet
+    rule may be) is refused: unquoted amounts would split in two and read short (S0296 V4, R2-7, V3-3)."""
     if rule.separator == rule.decimal_mark:
         msg = (
             "The rule's separator is its decimal mark (','), so a CSV file's amounts would split in two. Give the rule "
             "the CSV file's separator (such as ';')."
         )
         raise UnreadableFile(msg)
-    return lambda skip_start, skip_end: csv_rows(chunks(), rule.encoding, rule.separator, skip_start, skip_end)
+
+
+def _decoded(
+    chunks: Iterable[bytes], encoding: str, separator: str, skip_start: int, skip_end: int
+) -> Iterator[SourceRow]:
+    text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
+    try:
+        yield from _rows(_lines(text), separator, skip_start, skip_end)
+    except UnicodeDecodeError:
+        msg = "The file is not text in the rule's encoding."
+        raise UnreadableFile(msg) from None
 
 
 def _rows(lines: Iterator[str], separator: str, skip_start: int, skip_end: int) -> Iterator[SourceRow]:

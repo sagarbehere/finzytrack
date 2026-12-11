@@ -32,7 +32,7 @@ from app.importing.core.buckets import (
     UnreadableFile,
     tally,
 )
-from app.importing.core.csv_rows import csv_rows
+from app.importing.core.csv_rows import csv_rows, open_csv
 from app.importing.core.rows import GridRow, Part, grid_rows
 from app.importing.core.tabular import (
     AMOUNT_MISSING,
@@ -79,7 +79,7 @@ def rule(data: dict[str, Any]) -> TabularRule:
 
 def read_csv(text: str, data: dict[str, Any]) -> list[RowOutcome]:
     r = rule(data)
-    out = read_rows(lambda start, end: csv_rows([text.encode(r.encoding)], r.encoding, r.separator, start, end), r)
+    out = read_rows(open_csv(lambda: [text.encode(r.encoding)], r), r)
     assert not isinstance(out, ColumnsNotConfirmed), out
     return list(out)
 
@@ -909,7 +909,7 @@ def test_rows_opened_once_are_refused_never_read_as_empty() -> None:
     """S0282 R3-03: `open_rows` must give the rows each time; a one-shot iterator gives none the second time, and
     the reader raises instead of reading an empty file."""
     r = rule({"name": "x", "columns": {"date": 1, "amount": 2}})
-    once = csv_rows([b"2026-03-02,-5.00\n2026-03-03,-6.00\n"], r.encoding, r.separator)
+    once = csv_rows([b"2026-03-02,-5.00\n2026-03-03,-6.00\n"], r)
     read = read_rows(lambda _start, _end: once, r)
     assert not isinstance(read, ColumnsNotConfirmed)
     with pytest.raises(ValueError, match="same rows each time"):
@@ -959,7 +959,7 @@ def test_a_rule_without_a_column_count_reads_no_line_and_proposes_the_title_rows
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b"Account,123\nDate,Payee,Amount,Balance,Remarks\n2026-03-02,A,-1.00,9.00,\n"
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (5, 2)
     assert [t.text for t in out.titles] == ["Date", "Payee", "Amount", "Balance", "Remarks"]
@@ -969,9 +969,9 @@ def test_without_a_title_row_the_proposal_is_the_most_common_width() -> None:
     read = read_rule({"name": "p", "skip_lines_start": 1, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b"Account:,X\n2026-03-02,A,-1.00,9\n2026-03-03,B,-2.00,8\n2026-03-04,C, D,-3.00,7\nNotes\n"
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert out == ColumnsNotConfirmed(4, (), None)
-    empty = read_rows(lambda start, end: csv_rows([b""], "utf-8", ",", start, end), read.rule)
+    empty = read_rows(lambda start, end: csv_rows([b""], read.rule, start, end), read.rule)
     assert empty == ColumnsNotConfirmed(None, (), None)
 
 
@@ -1029,7 +1029,7 @@ def test_the_title_row_is_a_row_of_two_or_more_titles_not_a_one_cell_note() -> N
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b"Date,Payee,Amount,Bal\n,,,Page 1\n2026-03-02,A,-1.00,9\n"
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row, [t.text for t in out.titles]) == (4, 1, ["Date", "Payee", "Amount", "Bal"])
 
@@ -1038,7 +1038,7 @@ def test_rows_without_a_digit_do_not_set_the_proposal() -> None:
     read = read_rule({"name": "p", "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b"2026-03-02,A,-1.00,9\n2026-03-03,B,-2.00,8\nNotes\nLegends\nDisclaimer\n"
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert out == ColumnsNotConfirmed(4, (), None)
 
 
@@ -1065,7 +1065,7 @@ def test_wide_rows_with_minus_debits_do_not_make_the_debits_mixed() -> None:
 def propose(text: str, data: dict[str, Any]) -> ColumnsNotConfirmed:
     read = read_rule({"name": "p", **data})
     assert isinstance(read, RuleRead), read
-    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text.encode()], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed), out
     return out
 
@@ -1076,7 +1076,7 @@ def confirm_proposal(text: str, data: dict[str, Any]) -> tuple[ColumnsNotConfirm
     read = read_rule({"name": "p", **data})
     assert isinstance(read, RuleRead)
     out = read_rows(
-        lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end),
+        lambda start, end: csv_rows([text.encode()], read.rule, start, end),
         dataclasses.replace(read.rule, column_count=asked.proposal),
     )
     assert not isinstance(out, ColumnsNotConfirmed)
@@ -2176,7 +2176,7 @@ def test_a_title_cell_holding_a_line_break_makes_the_proposal_too_small_and_conf
     read = read_rule(data)
     assert isinstance(read, RuleRead)
     text = 'Date,"Value\nDate",Description,Amount,Balance\n01/03/2026,01/03/2026,Shop,-10.00,990.00\n'
-    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text.encode()], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, [t.text for t in out.titles], out.title_row) == (
         4,
@@ -2196,7 +2196,7 @@ def test_a_split_title_cell_may_give_the_proposal_from_its_first_line() -> None:
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = 'Date,Payee,Amount,"Value\nDate",Balance\n2026-03-01,A,-1.00,2026-03-01,9.00\n'
-    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text.encode()], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (4, 1)
 
@@ -2208,7 +2208,7 @@ def test_a_split_title_whose_both_lines_reach_takes_the_last() -> None:
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = 'Date,Payee,Amount,"Value\nDate",Balance,Memo\n2026-03-01,A,-1.00,x,9.00\n'
-    out = read_rows(lambda start, end: csv_rows([text.encode()], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text.encode()], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (3, 2)
 
@@ -2230,7 +2230,7 @@ def test_a_stray_preamble_quote_closed_by_a_quoted_title_cell_keeps_the_title_ro
         b'"HDFC Bank statement\nDate,Narration,"Value, Dt",Debit,Credit,Balance\n'
         b"01/03/2026,Shop,01/03/2026,10.00,,990.00\n"
     )
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (6, 2)
 
@@ -2242,7 +2242,7 @@ def test_the_proposal_still_finds_the_title_row_after_a_stray_quote() -> None:
     read = read_rule({"name": "p", "skip_lines_start": 2, "columns": {"date": 1, "payee": 2, "amount": 3}})
     assert isinstance(read, RuleRead)
     text = b'Account,"Savings,,\nDate,Payee,Amount,Balance\n2026-03-02,A,-1.00,9.00\n'
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (4, 2)
 
@@ -2438,7 +2438,7 @@ def test_the_proposal_takes_its_title_row_from_the_header_never_the_footer() -> 
     )
     assert isinstance(read, RuleRead)
     text = b"Date,Payee,Amount\n2026-03-02,A,-1.00\nGenerated by,Main branch,Head office,Desk\n"
-    out = read_rows(lambda start, end: csv_rows([text], "utf-8", ",", start, end), read.rule)
+    out = read_rows(lambda start, end: csv_rows([text], read.rule, start, end), read.rule)
     assert isinstance(out, ColumnsNotConfirmed)
     assert (out.proposal, out.title_row) == (3, 1)
 

@@ -251,6 +251,12 @@ REVIEWED: dict[Site, str] = {
         "digits, a point, an exponent; S0296 fix round 1, RT-9): a number read from a statement file, never from "
         "ledger text, so Beancount's lexer is not its home; the reader's own amounts go through `app.domain.parse`"
     ),
+    Site(
+        "app.importing.core.sheet_rows", "_within_a_double", "balance-check", "a value compared with a fixed tolerance"
+    ): (
+        "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "
+        "never whether a transaction balances"
+    ),
     Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
         "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
         "S0296 V2); no account name is read with it"

@@ -532,3 +532,32 @@ def test_a_number_formats_facts_are_worked_out_once() -> None:
     with pytest.raises(UnreadableFile, match="longer than 255"):
         number_format("0" * 256)
     assert number_format("0." + "0" * 253).decimals == 253
+
+
+# --- fix round 3 ------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1E+9999999999999999999",
+        "0E+9999999999999999999",
+        "0E-9999999999999999999",
+        "1.5E-99999999999999999999",
+        "1E+1000",
+        "9E+308",
+        "1.8E+308",
+        "1.7976931348623159E+308",
+        "4E-324",
+        "1E-325",
+    ],
+)
+def test_a_number_past_a_doubles_exact_range_is_no_number(text: str) -> None:
+    """RT3-1: an exponent past libmpdec's limit raised InvalidOperation; V3-8: the bound is a double's own range
+    (largest 1.7976931348623157E+308, smallest 4.9406564584124654E-324), not the exponent 308."""
+    assert number_value(text) is None
+
+
+@pytest.mark.parametrize("text", ["1.7976931348623157E+308", "5E-324", "4.9406564584124654E-324", "0E+5", "-0E-5"])
+def test_a_number_inside_a_doubles_range_is_read(text: str) -> None:
+    assert number_value(text) is not None

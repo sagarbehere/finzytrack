@@ -20,6 +20,7 @@ import pytest
 
 from app.importing.core.csv_rows import UnreadableFile, csv_rows
 from app.importing.core.rows import Part, SourceRow
+from app.importing.rules.model import RuleRead, TabularRule, read_rule
 
 pytestmark = pytest.mark.cap("CAP-IMP-CSV")
 
@@ -30,7 +31,14 @@ def read(
     data: bytes, encoding: str = "utf-8", separator: str = ",", chunk: int = 0, skip_start: int = 0, skip_end: int = 0
 ) -> list[SourceRow]:
     chunks = [data[i : i + chunk] for i in range(0, len(data), chunk)] if chunk else [data]
-    return list(csv_rows(chunks, encoding, separator, skip_start, skip_end))
+    return list(csv_rows(chunks, rule_for(encoding, separator), skip_start, skip_end))
+
+
+def rule_for(encoding: str = "utf-8", separator: str = ",") -> TabularRule:
+    """A rule reading a file in `encoding` with `separator` (csv_rows takes the rule itself, S0296 fix round 3)."""
+    read = read_rule({"name": "C", "columns": {"date": 1, "amount": 2}, "encoding": encoding, "separator": separator})
+    assert isinstance(read, RuleRead), read
+    return read.rule
 
 
 def rows(data: bytes, encoding: str = "utf-8", separator: str = ",", chunk: int = 0) -> list[list[str]]:
@@ -120,7 +128,7 @@ def test_rows_stream_from_the_chunks() -> None:
             read.append(n)
             yield b"2026-03-02,1.00\n" * 100
 
-    stream = csv_rows(chunks(), "utf-8", ",", 1, 3)
+    stream = csv_rows(chunks(), rule_for(), 1, 3)
     assert next(stream) == SourceRow(HEADER, ["2026-03-02", "1.00"], "2026-03-02,1.00")
     assert next(stream) == SourceRow(BODY, ["2026-03-02", "1.00"])
     assert len(read) < 10
@@ -391,7 +399,6 @@ def test_a_csv_rule_whose_separator_is_its_decimal_mark_is_refused_before_a_row_
     """S0296 fix round 2, R2-7 (V4): read with the default `,`, unquoted decimal-comma amounts split and read short
     (`-12,50` as -12); the CSV reader refuses such a rule, which a spreadsheet reads unchanged."""
     from app.importing.core.csv_rows import open_csv
-    from app.importing.rules.model import RuleRead, read_rule
 
     comma = read_rule({"name": "C", "columns": {"date": 1, "amount": 2}, "decimal_separator": ","})
     assert isinstance(comma, RuleRead)
@@ -403,3 +410,30 @@ def test_a_csv_rule_whose_separator_is_its_decimal_mark_is_refused_before_a_row_
     assert isinstance(semicolon, RuleRead)
     rows = list(open_csv(lambda: [b"02-03-2026;-12,50\n"], semicolon.rule)(0, 0))
     assert [r.cells for r in rows] == [["02-03-2026", "-12,50"], []]
+
+
+def test_no_csv_is_read_without_the_rules_separator_check() -> None:
+    """S0296 fix round 3, V3-3: every way to read a CSV file takes the rule and checks it, so the V4 misread (`-12,50`
+    as -12) cannot come back through a caller that passes a separator of its own; the CSV module is the only place in
+    the product that reads CSV text (the reader's `_raw_line` only writes it)."""
+    import inspect
+    import re
+    from pathlib import Path
+
+    from app.importing.core import csv_rows as module
+
+    for name in ("csv_rows", "open_csv"):
+        params = inspect.signature(getattr(module, name)).parameters
+        assert "rule" in params
+        assert "separator" not in params
+    comma = read_rule({"name": "C", "columns": {"date": 1, "amount": 2}, "decimal_separator": ","})
+    assert isinstance(comma, RuleRead)
+    with pytest.raises(UnreadableFile, match="separator"):
+        csv_rows([b"02-03-2026,-12,50\n"], comma.rule)
+    src = Path(module.__file__).resolve().parents[3]
+    readers = sorted(
+        str(path.relative_to(src))
+        for path in src.rglob("*.py")
+        if re.search(r"\bcsv\.(reader|DictReader)\(", path.read_text(encoding="utf-8"))
+    )
+    assert readers == ["app/importing/core/csv_rows.py"]

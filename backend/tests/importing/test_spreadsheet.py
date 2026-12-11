@@ -13,9 +13,11 @@ from __future__ import annotations
 import contextlib
 import io
 import random
+import struct
 import tracemalloc
 import warnings
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from datetime import date
 from decimal import Decimal
@@ -27,7 +29,7 @@ from xml.sax.saxutils import quoteattr
 import defusedxml.ElementTree
 import openpyxl
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from openpyxl.chart import BarChart, Reference
 from openpyxl.utils import get_column_letter
@@ -1207,37 +1209,57 @@ def test_a_stale_formula_says_how_to_make_it_readable() -> None:
     assert "save it" in out[0].message
 
 
-HOSTILE_VALUES = st.sampled_from(
-    [
-        "5",
-        "-5",
-        "",
-        "1E+1000000",
-        "1E+400",
-        "1E-999999999",
-        "0x10",
-        "1_000",
-        "\N{ARABIC-INDIC DIGIT FIVE}",
-        "NaN",
-        "inf",
-        "9" * 400,
-        "46083",
-        "60",
-        "0",
-        "-1",
-        "2958466",
-        "1E+300",
-        "5 Dr",
-        "&#53;",
-        "T",
-        "#N/A",
-        "true",
-        "2026-03-02T23:30:00+05:30",
-        "2026-13-40",
-        "_xD800_",
-        "999999999999",
-        "abc",
-    ]
+def _nines(digits: int) -> str:
+    return "9" * digits
+
+
+def _exponent(mantissa: str, sign: str, digits: str) -> str:
+    return f"{mantissa}E{sign}{digits}"
+
+
+HUGE_EXPONENTS = st.builds(
+    _exponent,
+    st.sampled_from(["1", "0", "1.5", "-9.99"]),
+    st.sampled_from(["", "+", "-"]),
+    st.integers(min_value=4, max_value=25).map(_nines),  # RT3-4: 4 to 25 digits
+)
+HOSTILE_VALUES = st.one_of(
+    HUGE_EXPONENTS,
+    st.sampled_from(
+        [
+            "5",
+            "-5",
+            "",
+            "1E+1000000",
+            "1E+400",
+            "1E-999999999",
+            "0x10",
+            "1_000",
+            "\N{ARABIC-INDIC DIGIT FIVE}",
+            "NaN",
+            "inf",
+            "9" * 400,
+            "46083",
+            "60",
+            "0",
+            "-1",
+            "2958466",
+            "1E+300",
+            "5 Dr",
+            "&#53;",
+            "T",
+            "#N/A",
+            "true",
+            "2026-03-02T23:30:00+05:30",
+            "2026-13-40",
+            "_xD800_",
+            "999999999999",
+            "abc",
+            "9E+308",
+            "1.7976931348623157E+308",
+            "4E-324",
+        ]
+    ),
 )
 HOSTILE_REFS = st.sampled_from(
     ["B1", "XFD1", "XFE1", "A1", "B" + "0" * 5000 + "1", "ZZZZ1", "b1", "$B$1", "1B", "", None]
@@ -1259,6 +1281,8 @@ HOSTILE_FORMATS = st.sampled_from(
     HOSTILE_FORMATS,
     st.booleans(),
 )
+@example([("B1", "n", "2", "1E+9999999999999999999", False, False)], "0.00", False)  # RT3-1, the red team's crash
+@example([("B1", None, None, "0E-9999999999999999999", True, False)], "dd-mm-yyyy", True)
 def test_every_fault_a_hostile_cell_can_raise_is_a_named_refusal(
     cells: list[tuple[str | None, str | None, str | None, str, bool, bool]], code: str, stale: bool
 ) -> None:
@@ -1287,3 +1311,259 @@ def test_a_file_with_bytes_changed_anywhere_is_read_or_refused_never_an_internal
             data[flips.randrange(len(data))] = flips.randrange(256)
         with contextlib.suppress(UnreadableFile):
             _read_all(bytes(data), rule(DATED))
+
+
+# --- fix round 3 ------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1E+9999999999999999999",
+        "0E+9999999999999999999",
+        "0E-9999999999999999999",
+        "1.5E-99999999999999999999",
+        "1E+1000",
+    ],
+)
+@pytest.mark.parametrize("style", [None, "1"], ids=["general", "date"])
+def test_an_exponent_past_any_double_is_refused_never_an_internal_error(value: str, style: str | None) -> None:
+    """RT3-1: `Decimal()` raised InvalidOperation for an exponent past libmpdec's limit; the red team's fuzz found it in
+    a LibreOffice file (`<c r="A4" s="2" t="n"><v>1E+9999999999999999999</v></c>`, s naming a date format)."""
+    s = f' s="{style}"' if style else ""
+    rows = f'<row r="4"><c r="A4"{s} t="n"><v>{value}</v></c><c r="B4"><v>5</v></c></row>'
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [], [14])
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+SHEET_OPEN = '<?xml version="1.0" encoding="UTF-8"?><worksheet ' + NS + ">"
+
+
+def sheet_with(inner: str, after: str = "") -> bytes:
+    xml = f"{SHEET_OPEN}<sheetData>{inner}</sheetData>{after}</worksheet>"
+    return sheets.with_members(sheets.with_sheet_xml("", calc=False), xl__worksheets__sheet1_xml=xml.encode())
+
+
+ROW1 = dated(1, '<c r="B1"><v>-5</v></c>')
+ROW2 = dated(2, '<c r="B2"><v>-900</v></c>')
+
+
+@pytest.mark.parametrize(
+    ("data", "outcome"),
+    [
+        (lambda: sheet_with(ROW1, f'<extLst><ext uri="{{x}}">{ROW2}</ext></extLst>'), "only row 1"),
+        (lambda: sheet_with(ROW1, f"<foo>{ROW2}</foo>"), "refused"),
+        (lambda: sheet_with(ROW1, f"<sheetData>{ROW2}</sheetData>"), "refused"),
+        (
+            lambda: sheet_with(
+                f'<row r="1">{DATE_CELL.format(n=1)}'
+                '<extLst><ext uri="{x}"><c r="B1"><v>-900</v></c></ext></extLst></row>'
+            ),
+            "no amount",
+        ),
+        (
+            lambda: sheet_with(
+                f'<row r="1">{DATE_CELL.format(n=1)}<c r="B1"><v>-5</v>'
+                '<extLst><ext uri="{x}"><c r="C1"><v>-900</v></c></ext></extLst></c></row>'
+            ),
+            "only row 1",
+        ),
+        (lambda: sheet_with(dated(1, '<c r="B1"><v>-5</v><is><t>-500</t></is></c>')), "refused"),
+        (lambda: sheet_with(dated(1, '<c r="B1" t="inlineStr"><is><t>-5</t></is><v>-500</v></c>')), "refused"),
+        (lambda: sheet_with(dated(1, '<c r="B1" t="inlineStr"><is><t>-5</t><t>00</t></is></c>')), "refused"),
+    ],
+    ids=[
+        "row-in-extLst",
+        "row-in-stray",
+        "second-sheetData",
+        "cell-in-row-extLst",
+        "cell-in-cell-extLst",
+        "v-and-is",
+        "is-and-v",
+        "is-two-t",
+    ],
+)
+def test_the_reader_acts_only_on_elements_at_their_schema_positions(data: Callable[[], bytes], outcome: str) -> None:
+    """V3-1, V3-4 (the verifier's probe_tree.py): an extLst's content is never read; a row elsewhere, a second
+    sheetData, or a cell with a value and an inline string refuse the file."""
+    if outcome == "refused":
+        assert refused(data(), rule(DATED)) == DAMAGED
+        return
+    out = outcomes(data(), rule(DATED))
+    got = [(o.row, o.amount) for o in out if isinstance(o, Line)]
+    assert got == ([(1, D("-5"))] if outcome == "only row 1" else [])
+    if outcome == "no amount":
+        assert isinstance(out[0], Rejected)
+        assert out[0].why == "amount_missing"
+
+
+PAYEE = {**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3}
+
+
+@pytest.mark.parametrize(
+    ("strings", "outcome"),
+    [
+        ('<extLst><ext uri="{x}"><si><t>WRONG PAYEE</t></si></ext></extLst><si><t>Shop</t></si>', "Shop"),
+        ('<extLst><ext uri="{x}"><t>EVIL </t></ext></extLst><si><t>Shop</t></si>', "Shop"),
+        ("<si><t>Sh</t><t>op</t></si>", "refused"),
+        ('<si><t>Shop</t><rPh sb="0" eb="1"><r><t>x</t></r></rPh></si>', "refused"),
+        ("<si><r><t>Sh</t></r><t>op</t></si>", "refused"),
+        ("<si><r><rPr><b><x/></b></rPr><t>Shop</t></r></si>", "refused"),  # a run property holds nothing
+        ('<si><t>Shop</t><extLst><ext uri="{x}"/></extLst></si>', "refused"),  # no extLst stands in a string
+    ],
+    ids=["si-in-extLst", "t-in-extLst", "two-t", "run-in-phonetic", "t-after-run", "rPr-grandchild", "si-extLst"],
+)
+def test_shared_strings_are_read_only_at_their_schema_positions(strings: str, outcome: str) -> None:
+    base = sheets.with_sheet_xml(dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="s"><v>0</v></c>'), calc=False)
+    data = sheets.with_shared_strings(base, strings)
+    if outcome == "refused":
+        assert refused(data, rule(PAYEE)) == DAMAGED
+        return
+    assert [payee for _, _, _, payee, _ in lines(data, rule(PAYEE))] == [outcome]
+
+
+@pytest.mark.parametrize(
+    ("strings", "payee"),
+    [
+        (
+            '<si><t>\N{CJK UNIFIED IDEOGRAPH-6771}</t><rPh sb="0" eb="1"><t>TOU</t></rPh><phoneticPr fontId="1"/></si>',
+            "\N{CJK UNIFIED IDEOGRAPH-6771}",
+        ),
+        (
+            '<si><r><rPr><b/><sz val="11"/><color theme="1"/><rFont val="Calibri"/><family val="2"/>'
+            '<scheme val="minor"/></rPr><t>Sh</t></r><r><rPr><i/></rPr><t>op</t></r></si>',
+            "Shop",
+        ),
+        ('<si><t>Shop</t></si><extLst><ext uri="{x}"><x:y xmlns:x="urn:x"/></ext></extLst>', "Shop"),
+        ('<si><t xml:space="preserve"> Shop </t></si>', "Shop"),
+    ],
+    ids=["japanese-phonetic", "excel-run-properties", "sst-extLst", "space-preserved"],
+)
+def test_the_shapes_excel_writes_read(strings: str, payee: str) -> None:
+    """V3-7: accept-tests, so a stricter tree that refuses a real producer's shape fails here."""
+    base = sheets.with_sheet_xml(dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="s"><v>0</v></c>'), calc=False)
+    assert [p for _, _, _, p, _ in lines(sheets.with_shared_strings(base, strings), rule(PAYEE))] == [payee]
+
+
+def test_a_cells_and_a_rows_extensions_are_read_past() -> None:
+    rows = (
+        f'<row r="1" xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac" x14ac:dyDescent="0.25">'
+        f'{DATE_CELL.format(n=1)}<c r="B1"><v>-5</v><extLst><ext uri="{{x}}"><x:y xmlns:x="urn:x"/></ext></extLst></c>'
+        f'<extLst><ext uri="{{x}}"/></extLst></row>'
+    )
+    after = '<extLst><ext uri="{x}"><x:z xmlns:x="urn:x"/></ext></extLst>'
+    assert [amount for _, _, amount, _, _ in lines(sheet_with(rows, after), rule(DATED))] == [D("-5")]
+
+
+def zip64(files: dict[str, bytes], target: str, offset: int | None = None, sizes: int | None = None) -> bytes:
+    """An archive whose `target` member states, in a zip64 extra field, a local-header offset or sizes of its own."""
+    out = bytearray()
+    directory = bytearray()
+    for name, data in files.items():
+        packer = zlib.compressobj(6, zlib.DEFLATED, -15)
+        packed = packer.compress(data) + packer.flush()
+        crc, encoded, here = zlib.crc32(data), name.encode(), len(out)
+        out += struct.pack("<IHHHHHIIIHH", 0x04034B50, 20, 0, 8, 0, 0, crc, len(packed), len(data), len(encoded), 0)
+        out += encoded + packed
+        extra, unpacked_field, packed_field, offset_field = b"", len(data), len(packed), here
+        if name == target:
+            values: list[int] = []
+            if sizes is not None:
+                unpacked_field = packed_field = 0xFFFFFFFF
+                values += [sizes, sizes]
+            if offset is not None:
+                offset_field = 0xFFFFFFFF
+                values.append(offset)
+            extra = struct.pack("<HH", 1, 8 * len(values)) + b"".join(struct.pack("<Q", v) for v in values)
+        directory += struct.pack(
+            "<IHHHHHHIIIHHHHHII",
+            0x02014B50,
+            45,
+            45,
+            0,
+            8,
+            0,
+            0,
+            crc,
+            packed_field,
+            unpacked_field,
+            len(encoded),
+            len(extra),
+            0,
+            0,
+            0,
+            0,
+            offset_field,
+        )
+        directory += encoded + extra
+    start = len(out)
+    out += directory
+    out += struct.pack("<IHHHHIIH", 0x06054B50, 0, 0, len(files), len(files), len(directory), start, 0)
+    return bytes(out)
+
+
+@pytest.mark.parametrize("target", ["xl/worksheets/sheet1.xml", "xl/workbook.xml", "_rels/.rels"])
+@pytest.mark.parametrize(
+    ("offset", "sizes"),
+    [(2**63, None), (2**64 - 1, None), (2**40, None), (None, 2**63)],
+    ids=["2^63", "2^64-1", "2^40", "sizes"],
+)
+def test_a_zip64_field_stating_a_far_place_or_size_is_refused(
+    target: str, offset: int | None, sizes: int | None
+) -> None:
+    """V3-2: an offset of 2^63 made BytesIO.seek raise OverflowError, an internal error."""
+    files = sheets.members(xlsx(Sheet("S", [["02-03-2026", -5]])))
+    assert len(lines(zip64(files, ""), rule(DATED))) == 1  # the builder's own archive reads
+    assert refused(zip64(files, target, offset, sizes), rule(DATED)) in (DAMAGED, EXPANDS)
+
+
+DEBIT_CREDIT = {**DC}
+
+
+@pytest.mark.parametrize(
+    ("debit", "credit", "outcome"),
+    [
+        ('#,##0.00" Dr"', '#,##0.00" Cr"', "lines"),
+        ('#,##0.00 "Debit"', '#,##0.00 "Credit"', "lines"),
+        ("(#,##0.00)", "#,##0.00", "lines"),
+        ('#,##0.00" Cr"', '#,##0.00" Dr"', "both listed"),
+        ('#,##0.00 "Credit"', "(#,##0.00)", "both listed"),
+    ],
+    ids=["dr-cr", "debit-credit", "parens-on-debits", "swapped", "swapped-words"],
+)
+def test_a_split_layouts_columns_may_show_their_own_side(debit: str, credit: str, outcome: str) -> None:
+    """V3-6: a Debit column labelled Dr, Debit or in parentheses agrees with its side; only a contradiction lists."""
+    rows = dated(1, '<c r="B1" s="1"><v>500</v></c>') + dated(2, '<c r="C2" s="2"><v>700</v></c>')
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, debit), (165, credit)], [164, 165])
+    out = outcomes(data, rule(DC))
+    if outcome == "lines":
+        assert [o.amount for o in out if isinstance(o, Line)] == [D("-500.00"), D("700.00")]
+    else:
+        assert [getattr(o, "why", None) for o in out] == ["format_sign_differs", "format_sign_differs"]
+
+
+def test_a_credit_mark_on_a_negative_credit_is_the_columns_own_sign_check() -> None:
+    """V3-6: in a credit column a credit mark agrees with the side, so a negative value under it is not a format fault;
+    the reader then lists it as a credit written negative (its own check)."""
+    rows = dated(1, '<c r="C1" s="1"><v>-700</v></c>')
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, '#,##0.00" Cr";#,##0.00" Cr"')], [164])
+    out = outcomes(data, rule(DC))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "amount_sign_contradicts_column"
+
+
+def test_a_boolean_formula_with_no_saved_value_is_listed_and_elsewhere_read_past() -> None:
+    """V3-5: `<c t="b"><f>TRUE()</f><v/></c>` refused the whole file even in a memo column."""
+    money = outcomes(sheets.with_sheet_xml(dated(1, '<c r="B1" t="b"><f>TRUE()</f><v/></c>'), calc=False), rule(DATED))
+    assert isinstance(money[0], Rejected)
+    assert money[0].why == "formula_no_saved_value"
+    memo = {**DATED, "columns": {"date": 1, "amount": 2, "memo": 3}, "column_count": 3}
+    rows = dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="b"><f>TRUE()</f><v/></c>')
+    assert [amount for _, _, amount, _, _ in lines(sheets.with_sheet_xml(rows, calc=False), rule(memo))] == [D("-5")]
+
+
+def test_a_text_formula_with_an_empty_result_in_a_money_column_is_an_empty_amount_never_a_formula_fault() -> None:
+    """V3-7 (ii): in a money column, an empty text result is listed as a dated row with no amount."""
+    out = outcomes(sheets.with_sheet_xml(dated(1, '<c r="B1" t="str"><f>""</f><v/></c>'), calc=False), rule(DATED))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "amount_missing"

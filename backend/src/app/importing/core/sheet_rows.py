@@ -30,9 +30,11 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   written as an ISO date, which does not fit the format, so the row is listed;
 - **true and false** as `TRUE` and `FALSE`, an error as its code (`#N/A`); **text** as written (no trimming here).
 
-**A sign the format shows** (`shown_sign`, S0296 RT-5, red team run 2 N4): a number whose format section for it shows
-a sign its value does not have is a fault, so its row is listed when the cell is in a column the rule reads as money
-(the user and v0.3 saw the other sign). The section is read as Excel reads it: its literal characters, quoted text and
+**A sign the format shows** (`shown_sign`, S0296 RT-5, red team run 2 N4, V3-6): a number whose format section for it
+shows a sign that contradicts its column is a fault, so its row is listed when the cell is in a column the rule reads
+as money (the user and v0.3 saw the other sign): in a single amount or balance column, a sign the value does not
+have; in a split layout's debit column a credit mark, in its credit column a debit mark (a column labelled with its
+own side, `" Dr"` on debits, reads). The section is read as Excel reads it: its literal characters, quoted text and
 escaped characters are all shown (escaped parentheses or minus, quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`)
 and a fill (`*-`) show no character of their own, and a scientific exponent's sign (`0.00E-00`) is no value sign. On a
 positive value, parentheses, a minus or a debit word (Dr, Db, Debit) show a negative; on a negative one, a plus or a
@@ -139,11 +141,9 @@ SIGN_SHOWN_DIFFERS: Final = Unreadable(
 )
 
 _PRECISION: Final = 15  # Excel's significant digits
-_LARGEST: Final = 308  # a double's largest decimal exponent (1.8E+308)
-_SMALLEST: Final = -324  # and its smallest (4.9E-324, subnormal)
 _LAST_SERIAL: Final = 2958465  # 9999-12-31, Excel's last day
 MAX_FORMAT: Final = 255  # Excel's longest number format
-_NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
+_NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")  # a double's exponent: 3 digits (RT3-1)
 _CONDITION: Final = re.compile(r"\[\s*[<>=]")
 _DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db|debit)(?![a-z])")
 _CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(cr|credit)(?![a-z])")
@@ -155,11 +155,14 @@ _RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([
 
 @dataclass(frozen=True, slots=True)
 class SheetCell:
-    """A cell the file gives: its 1-based column in the sheet, its text, and why the file cannot vouch for it."""
+    """A cell the file gives: its 1-based column in the sheet, its text, why the file cannot vouch for it, and for a
+    number the sign its format shows (None: none of its own) and the sign of its value (-1, 0, 1)."""
 
     column: int
     text: str
     fault: Unreadable | None = None
+    shown_sign: int | None = None
+    value_sign: int = 0
 
 
 type SheetRow = tuple[int, Sequence[SheetCell]]
@@ -183,15 +186,24 @@ def number_value(text: str) -> Decimal | None:
     """The number a numeric cell's text writes (ASCII digits, an optional minus, fraction and exponent; never `1_000`
     or another script's digits, which Python's own `int` would take), at Excel's 15 significant digits when it has a
     fraction or an exponent; None when the text is no such number, or one beyond a double's range (Excel stores every
-    number as a double: about 4.9E-324 to 1.8E+308), so a hostile `1E+1000000` is refused, never an overflow."""
+    number as a double: 4.9406564584124654E-324 to 1.7976931348623157E+308, its size compared exactly), so a hostile
+    `1E+1000000` is refused, never an overflow. An exponent has at most 3 digits, as a double's does, so `Decimal`
+    never sees one past its own limit (RT3-1: `1E+9999999999999999999` raised InvalidOperation)."""
     if not _NUMBER.fullmatch(text):
         return None
     number = Decimal(text)  # exact: the cell's own written digits, matched above
-    if not number.is_zero() and not _SMALLEST <= number.adjusted() <= _LARGEST:
-        return None  # beyond a double: no cell Excel wrote (S0296 R2-2, R2-4)
+    if not number.is_zero() and not _within_a_double(number):
+        return None  # beyond a double: no cell Excel wrote (S0296 R2-2, R2-4, V3-8)
     if "." in text or "e" in text or "E" in text:
         number = Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN).plus(number).normalize()  # a new context: mutable
     return number
+
+
+def _within_a_double(number: Decimal) -> bool:
+    """Whether a non-zero number's size lies in a double's range: 4.9406564584124654E-324 (the smallest subnormal) to
+    1.7976931348623157E+308 (the largest), compared exactly as decimals (V3-8)."""
+    size = number.copy_abs()
+    return Decimal("4.9406564584124654E-324") <= size <= Decimal("1.7976931348623157E+308")
 
 
 def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule) -> str:
@@ -471,12 +483,31 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
         for cell in held:
             column = cell.column - where.first_column + 1
             row[column - 1] = cell.text
-            if cell.fault is not None and column in watched:
-                faults.append((column, cell.fault))
+            fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell)
+            if fault is not None and column in watched:
+                faults.append((column, fault))
         yield GridRow(tuple(row), tuple(faults))
     if where is not None:
         for _ in range(expected, where.last_row + 1):
             yield blank  # the stated range's blank last rows, as v0.3 counted them
+
+
+def _sign_fault(rule: TabularRule, column: int, cell: SheetCell) -> Unreadable | None:
+    """A number whose format shows a sign that contradicts what the rule's column says (S0296 RT-5, V3-6): in a debit
+    column a positive mark (Cr, Credit, a plus), in a credit column a negative one (Dr, Debit, parentheses, a minus),
+    since the column states the side and its amounts may be labelled with it; in any other column a shown sign the
+    value does not have."""
+    shown = cell.shown_sign
+    if shown is None:
+        return None
+    amount = rule.columns.amount
+    if isinstance(amount, DebitCredit) and column == amount.debit:
+        contradicts = shown > 0
+    elif isinstance(amount, DebitCredit) and column == amount.credit:
+        contradicts = shown < 0
+    else:
+        contradicts = shown != cell.value_sign
+    return SIGN_SHOWN_DIFFERS if contradicts else None
 
 
 def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:
