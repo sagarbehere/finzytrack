@@ -21,6 +21,8 @@ const SKIP: ReadonlySet<ListedChange['undo_refused']> = new Set(['undone', 'an_u
 /** The first change the chain cannot undo now, and why (the server's `undo_refused`). */
 export interface ChainBlock extends ChainItem {
   readonly refused: UndoRefused
+  /** The server's `undone_by` (the words of `cannot_tell` depend on it, S0300 fix round 1). */
+  readonly undoneBy: string | null
 }
 
 /** The changes to undo, newest first, from `rows` (newest first, as `changes.list` answers them), up to the first one
@@ -39,7 +41,11 @@ export function chainOf(
     if (c === null || c.proposer.kind !== 'agent' || c.proposer.client !== client) continue
     if (SKIP.has(c.undo_refused)) continue
     if (c.undo_refused !== null)
-      return { found: true, steps, blocked: { changeId: c.change_id, summary: c.summary, refused: c.undo_refused } }
+      return {
+        found: true,
+        steps,
+        blocked: { changeId: c.change_id, summary: c.summary, refused: c.undo_refused, undoneBy: c.undone_by },
+      }
     steps.push({ changeId: c.change_id, summary: c.summary })
   }
   return { found: true, steps, blocked: null }

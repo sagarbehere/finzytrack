@@ -416,7 +416,7 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (never proposed)', () => {
       ['c2', 'Undo is not available: Finzytrack cannot tell whether this change was saved.'],
       ['c1', 'An undo cannot be undone. To get the change back, apply it again.'],
       ['c6', 'Already undone.'],
-      ['c11', 'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.'],
+      ['c11', 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'],
     ] as const) {
       dismissAllToasts()
       await focusRow(w, id)

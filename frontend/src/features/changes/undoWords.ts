@@ -12,8 +12,10 @@ import { staleCause } from './reviewWords'
 
 const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
 
-/** Why Undo is not offered for a change (the server's `undo_refused`, S0261), as the disabled Undo's help says it. */
-export function undoReason(r: UndoRefused): string {
+/** Why Undo is not offered for a change (the server's `undo_refused`, S0261), as the disabled Undo's help says it.
+ * `undoneBy` is the server's `undone_by`: for `cannot_tell` it names the undo whose outcome is not known, when there is
+ * one (S0300 fix round 1, F2). */
+export function undoReason(r: UndoRefused, undoneBy: string | null): string {
   switch (r) {
     case 'not_applied':
       return 'Nothing to undo: this change was not saved.'
@@ -29,8 +31,11 @@ export function undoReason(r: UndoRefused): string {
       // S0300 (BL-0465): a later record by a newer Finzytrack may be an undo of it (owner, S0267 policy 4)
       return 'Undo is not available: a newer Finzytrack recorded a later change. Open it in the newer Finzytrack to undo it.'
     case 'cannot_tell':
-      // an undo of it whose outcome is not known (cut off, or still running): S-U2 Part A's words
-      return 'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.'
+      // an undo of it whose outcome is not known (cut off, or still running): S-U2 Part A's words; with none named
+      // (the trail could not be read whole, its own record set aside) a text true for every cause (INV-22)
+      return undoneBy === null
+        ? 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'
+        : 'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.'
   }
 }
 

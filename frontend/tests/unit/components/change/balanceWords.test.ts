@@ -77,6 +77,16 @@ describe('[CAP-AI-PROPOSALS] the broken balance sentence (D3, JA-1)', () => {
     )
   })
 
+  // S0300 r1 F5: no direction without a difference (conventions §3); must not pass "off by 0.00 EUR, the ledger has more"
+  it.each(['0.00', '-0.00'])('an off by of %s says no direction @regression-guard', (off) => {
+    expect(offByWords(m(off), 'EUR', 'held')).toBe('off by 0.00 EUR')
+  })
+
+  // S0300 r1 F4: a check written on the calendar's first day has no day before: the written date, as a malformed one
+  it('a check written 0001-01-01 is named by its written date, never a crash', () => {
+    expect(breakRest(brk({ date: '0001-01-01' }))).toMatch(/^ on 0001-01-01: /)
+  })
+
   it('the magnitude is grouped by the commodity (lakh for INR) and never rounded', () => {
     expect(offByWords(m('-1234567.505'), 'INR', 'held')).toBe('off by 12,34,567.505 INR, the ledger has less')
   })

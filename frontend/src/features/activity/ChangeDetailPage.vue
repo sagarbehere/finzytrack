@@ -101,7 +101,7 @@ const undoBlocked = computed((): string | null => {
   const a = answer.value
   if (a === null) return null
   if (undoRunning.value) return UNDO_RUNNING
-  return a.undo_refused === null ? null : undoReason(a.undo_refused)
+  return a.undo_refused === null ? null : undoReason(a.undo_refused, a.undone_by)
 })
 function undo(): void {
   if (answer.value === null) return

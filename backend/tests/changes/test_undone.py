@@ -220,6 +220,19 @@ def test_s0300_a_record_naming_an_undo_before_a_newer_record_stays_cannot_tell()
     assert refused(trail, 1) == "cannot_tell"
 
 
+def test_s0300_r1_f1_a_record_naming_two_changes_before_a_newer_record_stays_cannot_tell() -> None:
+    """@regression-guard. Verifier round 1, F1 (kills dropping `regular` from `after_newer`): a record this build never
+    writes is a cause of its own, so a newer record after it does not make the reason `newer_after`."""
+    trail = [change(1), change(2), change(3, undoes=[1, 2]), newer(4, "applied")]
+    assert [refused(trail, n) for n in (1, 2)] == ["cannot_tell", "cannot_tell"]
+
+
+def test_s0300_r1_f1_a_record_naming_a_later_change_before_a_newer_record_stays_cannot_tell() -> None:
+    """@regression-guard (F1)."""
+    trail = [change(1, undoes=[2]), change(2), newer(3, "applied")]
+    assert refused(trail, 2) == "cannot_tell"
+
+
 def test_s0300_a_newer_record_before_the_change_says_nothing() -> None:
     """@regression-guard: only a newer record after the change counts."""
     trail = [newer(1, "applied"), change(2)]

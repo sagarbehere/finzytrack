@@ -33,7 +33,8 @@ const DIRECTION = {
 /** "at the end of 2026-11-30" for a check written 2026-12-01 (JA-7); the written date as it is when it is not one. */
 export function checkDay(date: string): string {
   const d = parseCivilDate(date)
-  return d === null ? `on ${date}` : `at the end of ${dayBefore(d)}`
+  const day = d === null ? null : dayBefore(d) // none before 0001-01-01 (fix round 1, F4)
+  return day === null ? `on ${date}` : `at the end of ${day}`
 }
 
 /** "off by 60.00 EUR, the ledger has less" (JA-1); with no sense, "off by 60.00 EUR". */

@@ -37,9 +37,11 @@
   `not_applied` (its records set aside: round 1, RT-6), `undone` is null and the status is still answered (never
   refused for it: agents poll it). **S0300 (BL-0464):** the rule judges the change by the status the answer gives
   (the status read comes before the scan, so the scan may already see a save the answer still calls running): the
-  scan's row of the change takes the answer's status, so "Saving…" never comes with Undo offered. **S0300 (BL-0463):**
-  `reason` is the registry's words (`message`) for `code`, Finzytrack's own text; null when there is no code or this
-  build does not know it (a newer Finzytrack's, or a record another program wrote): the code stays untrusted.
+  scan's row of the change takes the answer's status, so "Saving…" never comes with Undo offered; and a status other
+  than `applied` never comes with `undone: true` (fix round 1, F3: it says null, naming the undo the scan saw).
+  **S0300 (BL-0463):** `reason` is the registry's words (`message`) for `code`, Finzytrack's own text; null when
+  there is no code or this build does not know it (a newer Finzytrack's, or a record another program wrote): the
+  code stays untrusted.
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -533,6 +535,10 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
         # S0300 (BL-0464): the change judged by the status this answer gives, never by a later read's
         judged = (replace(c, status=known.status) if c.change_id == inp.change_id else c for c in listed)
         undone = undone_of(judged).get(inp.change_id)
+        if undone is not None and undone.state is True and known.status != "applied":
+            # S0300 fix round 1 (verifier F3): a save the answer does not call saved is never told undone ("Saving…"
+            # beside "Undone"); the scan's undo is named, as the one whose meaning this answer cannot tell
+            undone = replace(undone, state=None)
     if undone is None:
         # not in the scan: no record of it yet or ever (queued, not applied: no undo can name it), else a record not
         # read, or its own set aside (round 1, RT-6), may be an undo of it (INV-22): cannot tell

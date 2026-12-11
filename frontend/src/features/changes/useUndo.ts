@@ -278,7 +278,9 @@ export function useUndo(ws: string): UndoFlow {
       }
       const total = plan.steps.length
       const blocked =
-        plan.blocked === null ? null : { summary: plan.blocked.summary, reason: undoReason(plan.blocked.refused) }
+        plan.blocked === null
+          ? null
+          : { summary: plan.blocked.summary, reason: undoReason(plan.blocked.refused, plan.blocked.undoneBy) }
       if (total === 0) {
         showToast(
           blocked === null

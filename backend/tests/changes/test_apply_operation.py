@@ -718,6 +718,20 @@ def test_s0300_bl0464_a_change_the_scan_still_calls_pending_is_judged_by_the_ans
     assert rig.get("changes.get", change_id=CID)["data"]["undo_refused"] is None
 
 
+def test_s0300_r1_f3_a_pending_answer_never_says_undone(rig: ChangesRig) -> None:
+    """Verifier round 1, F3: the status read says pending; by the scan the save ended and an undo of it was saved. Must
+    not pass: "Saving…" beside "Undone" (`undone: true`); whether it is undone cannot be told from this answer."""
+    rig.applies.state = ChangeStatus(CID, "pending", None, pending())
+    rig.applies.rows = trail_of((CID, 1, "applied", ()), (UNDO, 2, "applied", (CID,)))
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["status"], data["undone"], data["undone_by"], data["undo_refused"]) == (
+        "pending",
+        None,
+        UNDO,
+        "not_settled",
+    )
+
+
 def test_s0300_bl0465_get_says_newer_after_for_a_newer_record_after_the_change(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
     newer = Listed(UNDO, "applied", None, 2, False, Newer(3, datetime(2026, 12, 5, 10, 0, tzinfo=UTC), 2), newer=True)

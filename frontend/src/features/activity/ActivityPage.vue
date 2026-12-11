@@ -197,7 +197,7 @@ const A = KEYS.activity
 function undoBlocked(c: ListedChange): string | null {
   if (stale.value) return STALE_TEXT
   if (undoRunning.value) return UNDO_RUNNING
-  return c.undo_refused === null ? null : undoReason(c.undo_refused)
+  return c.undo_refused === null ? null : undoReason(c.undo_refused, c.undone_by)
 }
 /** ⌥Z, or the menu's Undo, on a row: its change through the window's undo flow, or the reason it is not offered. */
 function undoRow(v: RowView | null): void {
@@ -206,7 +206,7 @@ function undoRow(v: RowView | null): void {
   if (c === null) {
     showToast({
       tone: 'info',
-      title: v.outside === null ? undoReason('newer') : 'Outside change, no Undo: it was not made by Finzytrack.',
+      title: v.outside === null ? undoReason('newer', null) : 'Outside change, no Undo: it was not made by Finzytrack.',
     })
     return
   }

@@ -142,18 +142,26 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (the server’s `undo_refused
     undone: 'Already undone.',
     newer_after:
       'Undo is not available: a newer Finzytrack recorded a later change. Open it in the newer Finzytrack to undo it.',
-    cannot_tell: 'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.',
+    // no undo named (the trail could not be read whole, a record set aside): a text true for every cause (S0300 r1 F2)
+    cannot_tell: 'Undo is not available: Finzytrack cannot tell whether this change was already undone.',
   }
   it('every value the contract declares has its words (a new value fails here until it has some)', () => {
     expect(contract().sort()).toEqual(Object.keys(expected).sort())
-    for (const r of contract()) expect(undoReason(r as UndoRefused)).toBe(expected[r as UndoRefused])
+    for (const r of contract()) expect(undoReason(r as UndoRefused, null)).toBe(expected[r as UndoRefused])
   })
   // S0300 (BL-0465): each cause its own words; must not pass: the cut-off words for a newer record, or the reverse
   it('cannot_tell names the earlier undo; newer_after names the newer Finzytrack, never an undo of ours', () => {
-    expect(undoReason('cannot_tell')).toMatch(/earlier undo/)
-    expect(undoReason('cannot_tell')).not.toMatch(/newer/)
-    expect(undoReason('newer_after')).toMatch(/newer Finzytrack/)
-    expect(undoReason('newer_after')).not.toMatch(/earlier undo/)
+    expect(undoReason('cannot_tell', 'u1')).toBe(
+      'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.',
+    )
+    expect(undoReason('cannot_tell', 'u1')).not.toMatch(/newer/)
+    expect(undoReason('newer_after', 'n1')).toMatch(/newer Finzytrack/)
+    expect(undoReason('newer_after', 'n1')).not.toMatch(/earlier undo/)
+  })
+  // S0300 r1 F2 (INV-22): with no undo named, nothing says one exists. Must not pass: "the earlier undo" for a trail
+  // that could not be read whole or a change whose own record was set aside (`undone_by` null)
+  it('cannot_tell with no undo named never claims an earlier undo', () => {
+    expect(undoReason('cannot_tell', null)).not.toMatch(/earlier undo/)
   })
 })
 
@@ -279,7 +287,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
       found: true,
       steps: [{ changeId: 'c5', summary: 'summary c5' }],
-      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled' },
+      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled', undoneBy: null },
     })
   })
   it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
