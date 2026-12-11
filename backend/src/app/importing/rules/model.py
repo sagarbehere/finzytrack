@@ -6,9 +6,10 @@ files is the RuleStore's (slice I11).
 The keys, as v0.3 read them (defaults in brackets):
 - `name` (required, text);
 - `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
-  space (each is written inside numbers; a tab is allowed). A rule with a `,` decimal mark must state its separator,
-  even for a spreadsheet, which has none (a v0.3 XLS rule with a decimal comma gains `separator: ";"`): read with the
-  default `,`, a CSV file's unquoted amounts split in two and can read short (S0296 fix round 1, V4);
+  space (each is written inside numbers; a tab is allowed). A rule with a `,` decimal mark that states no separator
+  loads (a v0.3 XLS rule has none, and a sheet's cells are typed), but the CSV reader refuses it
+  (`importing.core.csv_rows.open_csv`): read with the default `,`, a CSV file's unquoted amounts split in two and can
+  read short (S0296 fix rounds 1 and 2, V4, R2-7);
 - `encoding` [`utf-8`], a text encoding Python knows;
 - `skip_lines_start`, `skip_lines_end` [0]: the file's first and last physical lines, cut off before the CSV reader
   reads the rest (owner, 2026-12-11: "Count physical lines (Recommended)"; `importing.core.csv_rows`); the same lines
@@ -234,7 +235,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
         raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
     decimal_mark: DecimalMark = "." if mark == "." else ","
     if (
-        separator == decimal_mark
+        (separator == decimal_mark and "separator" in data)  # unstated: a sheet needs none; `open_csv` refuses it
         or separator == "."
         or separator in _NUMBER_MARKS
         or (separator.isspace() and separator != "\t")

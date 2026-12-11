@@ -34,6 +34,7 @@ from app.importing.core.sheet_rows import (
     decimals_shown,
     extent,
     is_date_format,
+    number_format,
     number_value,
     parse_range,
     serial_datetime,
@@ -187,7 +188,7 @@ SIGNS = [
     ("[<0](#,##0.00);#,##0.00", "500", None),  # a positive value takes the second section here: not judged
     ("0.00", "0", None),
     ('#,##0.00" Dr Cr"', "500", None),  # both: cannot be judged
-    ('"Credit card" #,##0.00', "500", None),  # a word holding "cr" is no Cr
+    ('"Crate" #,##0.00', "500", None),  # a word holding "cr" is no Cr
 ]
 
 
@@ -472,3 +473,62 @@ def test_a_value_outside_the_table_in_a_later_pass_makes_the_file_unreadable_nev
     ]
     with pytest.raises(UnreadableFile, match="changed while it was read"):
         list(table([(1, [c(1, "x")])], None, rule()))
+
+
+# --- fix round 2 ------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["1E+1000000", "-1E+1000000", "9.999999999999999E+999999", "1E+400", "1E+309", "1E-999999999", "1E-400", "9" * 310],
+)
+def test_a_number_beyond_a_doubles_range_is_no_number(text: str) -> None:
+    """R2-2, R2-4: a stored cell is an IEEE double; past its range the text is no cell Excel wrote."""
+    assert number_value(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("1.7976931348623157E+308", "1.79769313486232E+308"),
+        ("5E-324", "5E-324"),
+        ("2.2250738585072014E-308", "2.22507385850720E-308"),
+    ],
+)
+def test_a_number_at_a_doubles_edges_is_read(text: str, value: str) -> None:
+    assert number_value(text) == Decimal(value)
+
+
+def test_a_serial_far_past_any_day_names_none_at_once() -> None:
+    assert serial_datetime(num("1E+300"), False) is None
+    assert serial_datetime(num("2958466"), True) is None
+
+
+@pytest.mark.parametrize(
+    ("fmt", "value", "sign"),
+    [
+        ("\\(#,##0.00\\);#,##0.00", "500", -1),
+        ('"("#,##0.00")";#,##0.00', "500", -1),
+        ("\\-#,##0.00;#,##0.00", "500", -1),
+        ('#,##0.00 "Debit";#,##0.00 "Credit"', "500", -1),
+        ('#,##0.00 "Debit";#,##0.00 "Credit"', "-500", 1),
+        ("_(* \\(#,##0.00\\);_(* #,##0.00_)", "500", -1),
+        ("0.00E-00", "500", None),  # RT N13: the exponent's sign is no value sign
+        ("0.00E+00", "-500", -1),
+        ("#,##0.00*-", "500", None),  # a fill of dashes repeats a character to fill the cell: decoration, no sign
+        ("#,##0.00_-", "500", None),  # a space the width of a minus
+    ],
+)
+def test_the_sign_a_format_shows_as_excel_reads_it(fmt: str, value: str, sign: int | None) -> None:
+    """RT N4: escaped, quoted and padded forms, as Excel stores its own codes."""
+    assert shown_sign(fmt, num(value)) == sign
+
+
+def test_a_number_formats_facts_are_worked_out_once() -> None:
+    fmt = number_format('#,##0.00" Dr";#,##0.00" Cr"')
+    assert (fmt.is_date, fmt.decimals, fmt.positive_sign, fmt.negative_sign) == (False, 2, -1, 1)
+    assert cell_text(num("1234.5"), fmt, DOT) == "1234.50"
+    assert number_format("dd-mm-yyyy").is_date
+    with pytest.raises(UnreadableFile, match="longer than 255"):
+        number_format("0" * 256)
+    assert number_format("0." + "0" * 253).decimals == 253

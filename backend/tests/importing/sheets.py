@@ -1,7 +1,7 @@
 """Invented spreadsheet statements for the spreadsheet reader's tests (S0296; INV-23: every name, amount and date here
 is made up). The staged-file guard keeps `.xls` and `.xlsx` files out of the repository (scripts/check_staged.py), so
-each test builds its file here, as XLSX with openpyxl (the library the reader reads with). The old binary XLS is not
-read yet (BL-0512), so no test builds one.
+each test builds its file here, as XLSX written with openpyxl (a test dependency; the reader reads the parts itself).
+The old binary XLS is not read yet (BL-0512), so no test builds one.
 
 A spreadsheet's date and time has no zone (a cell holds a wall time), so the fixtures' datetimes are naive (DTZ001).
 A sheet is a list of rows; a row is a list of cells; a cell is a plain value (text, a whole number, a float, a date, a

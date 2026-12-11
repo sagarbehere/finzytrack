@@ -22,6 +22,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from xml.etree.ElementTree import ParseError as xml_parse_error
+from xml.sax.saxutils import quoteattr
 
 import defusedxml.ElementTree
 import openpyxl
@@ -985,3 +986,304 @@ def test_a_shared_string_is_its_text_without_its_phonetic_guide_and_with_its_esc
 )
 def test_empty_cells_are_checked_as_any_cell_is(rows: str) -> None:
     assert refused(sheets.with_sheet_xml(rows)) in (NOT_VALID, OUT_OF_ORDER)
+
+
+# --- fix round 2 ------------------------------------------------------------------------------------------------------
+
+DATE_CELL = '<c r="A{n}" t="inlineStr"><is><t>02-03-2026</t></is></c>'
+
+
+def dated(n: int, *cells: str) -> str:
+    return f'<row r="{n}">{DATE_CELL.format(n=n)}{"".join(cells)}</row>'
+
+
+def with_styles(data: bytes, formats: list[tuple[int, str]], xfs: list[int]) -> bytes:
+    """`data` with a styles part: number formats `[(id, code)]` and cell formats `[numFmtId]` (format 0: General)."""
+    codes = "".join(f'<numFmt numFmtId="{i}" formatCode={quoteattr(c)}/>' for i, c in formats)
+    cells = "".join(f'<xf numFmtId="{i}"/>' for i in [0, *xfs])
+    styles = f"<styleSheet {NS}><numFmts>{codes}</numFmts><cellXfs>{cells}</cellXfs></styleSheet>"
+    return sheets.with_members(data, xl__styles_xml=styles.encode())
+
+
+DC = {"name": "D", "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3}, "column_count": 3}
+DC["date_format"] = "%d-%m-%Y"
+
+
+def test_a_number_format_longer_than_excel_allows_is_refused() -> None:
+    """R2-1, RT N3: a 200,000-character format cost 0.38 s for every numeric cell that used it."""
+    rows = dated(1, '<c r="B1" s="1"><v>5</v></c>')
+    long = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, "0" * 256)], [164])
+    assert (
+        refused(long, rule(DATED))
+        == "The file is not a valid spreadsheet: a number format is longer than 255 characters."
+    )
+    fits = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, "0." + "0" * 253)], [164])
+    assert len(lines(fits, rule(DATED))) == 1
+
+
+def test_each_cell_formats_facts_are_worked_out_once_never_per_cell(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    real = spreadsheet.number_format
+
+    def counting(code: str) -> object:
+        calls.append(code)
+        return real(code)
+
+    monkeypatch.setattr(spreadsheet, "number_format", counting)
+    rows = "".join(dated(n, f'<c r="B{n}" s="1"><v>{n}</v></c>') for n in range(1, 201))
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, "#,##0.00")], [164])
+    assert len(lines(data, rule(DATED))) == 200
+    assert len(calls) <= 4  # once per cell format and for General, when the styles are read; never per cell per pass
+
+
+@pytest.mark.parametrize(
+    "cell",
+    [
+        f'<c r="B{"0" * 5000}1"><v>5</v></c>',  # R2-2 (i): `int` refuses 4,300 digits
+        '<c r="B1"><v>1E+1000000</v></c>',  # R2-2 (ii), RT N1: decimal.Overflow
+        '<c r="B1"><v>-1E+1000000</v></c>',
+        '<c r="B1"><v>9.999999999999999E+999999</v></c>',
+        '<c r="B1"><v>1E+400</v></c>',  # R2-4: beyond a double, read as a 401-digit amount
+        '<c r="B1"><v>1E-999999999</v></c>',  # R2-4: read as 0
+        '<c r="B1"><v>1E-400</v></c>',
+        f'<c r="B1"><v>{"9" * 400}</v></c>',  # a whole number beyond a double
+    ],
+    ids=["row-digits", "overflow", "overflow-negative", "emax", "1e400", "tiny", "1e-400", "400-digits"],
+)
+def test_a_cell_a_spreadsheet_cannot_hold_is_refused_never_an_internal_error(cell: str) -> None:
+    assert refused(sheets.with_sheet_xml(dated(1, cell), calc=False), rule(DATED)) == DAMAGED
+
+
+def test_a_serial_far_past_any_date_is_refused_at_once() -> None:
+    """R2-2 (iii): `1E+999999` under a date format took 32 s for one cell before its refusal."""
+    rows = '<row r="1"><c r="A1" s="1"><v>1E+300</v></c><c r="B1"><v>5</v></c></row>'
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [], [14])
+    out = outcomes(data, rule(DATED))
+    assert isinstance(out[0], Rejected)  # a serial that names no day is written as a number: the date column lists it
+    assert out[0].why == "date_not_in_format"
+
+
+def test_a_part_declaring_an_encoding_python_does_not_know_is_refused() -> None:
+    """RT N2: the parser's LookupError escaped as an internal error."""
+    xml = sheets.SHEET_XML.format(rows=dated(1, '<c r="B1"><v>5</v></c>')).replace(
+        'encoding="UTF-8"', 'encoding="x-nope"'
+    )
+    data = sheets.with_members(xlsx(Sheet("S", [["x"]])), xl__worksheets__sheet1_xml=xml.encode())
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+@pytest.mark.parametrize("saved", ["<v/>", "<v></v>"], ids=["self-closed", "empty"])
+def test_a_formula_with_an_empty_saved_value_is_listed_never_a_zero_line(saved: str) -> None:
+    """R2-3, RT N5: openpyxl writes `<f>...</f><v/>`; beside a credit of 0 it read as a 0 line."""
+    rows = dated(1, f'<c r="B1"><f>SUM(1,2)</f>{saved}</c>', '<c r="C1"><v>0</v></c>')
+    out = outcomes(sheets.with_sheet_xml(rows, calc=False), rule(DC))
+    assert isinstance(out[0], Rejected)
+    assert (out[0].column, out[0].why) == (2, "formula_no_saved_value")
+
+
+def test_a_text_formula_whose_saved_result_is_empty_is_an_empty_text() -> None:
+    rows = dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="str"><f>""</f><v/></c>')
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3})
+    out = outcomes(sheets.with_sheet_xml(rows, calc=False), r)
+    assert isinstance(out[0], Line)
+    assert out[0].payee.text == ""
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "\\(#,##0.00\\);#,##0.00",  # Excel's stored form of literal parentheses
+        '"("#,##0.00")";#,##0.00',
+        "\\-#,##0.00;#,##0.00",
+        '#,##0.00 "Debit";#,##0.00 "Credit"',
+        '#,##0.00" DR";#,##0.00" CR"',
+        '[Blue]#,##0.00 "Dr";[Red]#,##0.00 "Cr"',
+        "_(* \\(#,##0.00\\);_(* #,##0.00_)",
+    ],
+)
+def test_a_sign_a_format_shows_in_excels_stored_forms_is_listed(code: str) -> None:
+    """RT N4: escaped and quoted parentheses, an escaped minus and the word Debit on +500 read as +500."""
+    data = with_styles(
+        sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), [(164, code)], [164]
+    )
+    out = outcomes(data, rule(DATED))
+    assert isinstance(out[0], Rejected)
+    assert out[0].why == "format_sign_differs"
+
+
+def test_a_scientific_formats_exponent_sign_is_no_sign() -> None:
+    """RT N13: `0.00E-00` on a positive value was listed."""
+    data = with_styles(
+        sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), [(164, "0.00E-00")], [164]
+    )
+    assert [amount for _, _, amount, _, _ in lines(data, rule(DATED))] == [D("500")]
+
+
+@pytest.mark.parametrize("escape", ["_xD800_", "_xDFFF_", "_xDBFF__xDC00_"], ids=["high", "low", "pair"])
+def test_an_escape_that_writes_no_character_is_refused(escape: str) -> None:
+    """RT N7: a lone surrogate reached the payee and could not be encoded; Excel writes none (a pair of escapes is
+    two lone halves, never a character, in its escapes)."""
+    rows = dated(1, '<c r="B1"><v>-5</v></c>', '<c r="C1" t="s"><v>0</v></c>')
+    data = sheets.with_shared_strings(sheets.with_sheet_xml(rows, calc=False), f"<si><t>Shop {escape} x</t></si>")
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3})
+    assert refused(data, r) == "The file is not a valid spreadsheet: a cell holds a character that is no text."
+
+
+def test_a_shared_string_longer_than_a_cell_allows_is_refused_even_unused() -> None:
+    """R2-5: the shared strings' own 32,767 check had no test."""
+    letters = random.Random(9)  # noqa: S311 (test data)
+    long = "".join(letters.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(32768))
+    data = sheets.with_shared_strings(
+        sheets.with_sheet_xml(dated(1, '<c r="B1"><v>-5</v></c>'), calc=False), f"<si><t>{long}</t></si>"
+    )
+    assert refused(data, rule(DATED)) == NOT_VALID
+
+
+@pytest.mark.parametrize(
+    ("part", "content"),
+    [
+        ("strings", "<t>9</t><si><t>500</t></si>"),  # RT N8: a stray <t> joined the next string (9500)
+        ("strings", "<si><t>5</t><x/></si>"),
+        ("sheet", dated(1, '<c r="B1"><v>5<x/>00</v></c>')),  # RT N9: read as 5
+        ("sheet", dated(1, '<c r="B1"><v xmlns="urn:x">500</v></c>')),
+        ("sheet", dated(1, '<c r="B1"><v>5</v></c>') + '<row r="2" xmlns=""><c r="B2"><v>6</v></c></row>'),  # RT N10
+        (
+            "sheet",
+            dated(1, '<c r="B1"><v>5</v></c>') + '<row xmlns="http://purl.oclc.org/ooxml/spreadsheetml/main" r="2"/>',
+        ),
+        ("sheet", dated(1, '<c xmlns="urn:x" r="B1"><v>5</v></c>')),
+        ("sheet", dated(1, '<c r="B1"><v>5</v><junk/></c>')),
+        ("sheet", dated(1, '<c r="B1" t="inlineStr"><is><t>5</t><x/></is></c>')),
+        ("sheet", dated(1, '<c r="B1"><v>5</v><v>500</v></c>')),  # the last one won
+        ("sheet", dated(1, '<c r="B1"><f>1</f><f>2</f><v>5</v></c>')),
+    ],
+    ids=[
+        "stray-t",
+        "si-junk",
+        "v-child",
+        "v-namespace",
+        "row-no-namespace",
+        "row-strict",
+        "c-namespace",
+        "c-junk",
+        "is-junk",
+        "two-values",
+        "two-formulas",
+    ],
+)
+def test_an_element_the_reader_does_not_expect_in_its_own_parts_is_refused(part: str, content: str) -> None:
+    """RT N8-N10: the parts the reader owns are read strictly, never partly."""
+    if part == "strings":
+        data = sheets.with_shared_strings(
+            sheets.with_sheet_xml(dated(1, '<c r="B1" t="s"><v>0</v></c>'), calc=False), content
+        )
+    else:
+        data = sheets.with_sheet_xml(content, calc=False)
+    assert refused(data, rule(DATED)) == DAMAGED
+
+
+@pytest.mark.parametrize("number", [41, 42, 43, 44])
+def test_the_accounting_built_in_formats_show_their_scale(number: int) -> None:
+    """RT N11: 43 is Excel's Comma style; Excel never writes a built-in into numFmts."""
+    data = with_styles(sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>1234.5</v></c>'), calc=False), [], [number])
+    got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED))]
+    assert got == (["1234.50"] if number in (43, 44) else ["1234"]) or (got == ["1234.5"] and number in (41, 42))
+
+
+def test_a_relationship_id_named_like_a_part_kind_is_only_an_id() -> None:
+    """RT's note: ids and kinds shared one table, so a relationship named `styles` could stand for the styles part."""
+    files = sheets.members(xlsx(Sheet("S", [["02-03-2026", Fmt(-1.5, "0.00")]])))
+    for name in ("xl/workbook.xml", "xl/_rels/workbook.xml.rels"):
+        files[name] = files[name].replace(b'"rId1"', b'"styles"')
+    got = lines(sheets.rezip(files), rule(DATED))
+    assert [str(amount) for _, _, amount, _, _ in got] == ["-1.50"]
+
+
+def test_a_stale_formula_says_how_to_make_it_readable() -> None:
+    """Verifier's note: an xlsxwriter-made statement lists every formula money cell until it is saved again."""
+    rows = dated(1, '<c r="B1"><f>1+1</f><v>2</v></c>')
+    out = outcomes(sheets.with_sheet_xml(rows), rule(DATED))
+    assert isinstance(out[0], Rejected)
+    assert "save it" in out[0].message
+
+
+HOSTILE_VALUES = st.sampled_from(
+    [
+        "5",
+        "-5",
+        "",
+        "1E+1000000",
+        "1E+400",
+        "1E-999999999",
+        "0x10",
+        "1_000",
+        "\N{ARABIC-INDIC DIGIT FIVE}",
+        "NaN",
+        "inf",
+        "9" * 400,
+        "46083",
+        "60",
+        "0",
+        "-1",
+        "2958466",
+        "1E+300",
+        "5 Dr",
+        "&#53;",
+        "T",
+        "#N/A",
+        "true",
+        "2026-03-02T23:30:00+05:30",
+        "2026-13-40",
+        "_xD800_",
+        "999999999999",
+        "abc",
+    ]
+)
+HOSTILE_REFS = st.sampled_from(
+    ["B1", "XFD1", "XFE1", "A1", "B" + "0" * 5000 + "1", "ZZZZ1", "b1", "$B$1", "1B", "", None]
+)
+HOSTILE_TYPES = st.sampled_from(["n", "s", "str", "b", "e", "d", "inlineStr", "zz", None])
+HOSTILE_STYLES = st.sampled_from([None, "0", "1", "2", "99", "-1", "x", "9" * 20])
+HOSTILE_FORMATS = st.sampled_from(
+    ["0.00", "dd-mm-yyyy", "[h]", "0.00E-00", "\\(0\\)", "[<0]0", '"Dr"0', ";;;", "[", '"', "\\"]
+)
+
+
+@settings(max_examples=150, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@given(
+    st.lists(
+        st.tuples(HOSTILE_REFS, HOSTILE_TYPES, HOSTILE_STYLES, HOSTILE_VALUES, st.booleans(), st.booleans()),
+        min_size=1,
+        max_size=4,
+    ),
+    HOSTILE_FORMATS,
+    st.booleans(),
+)
+def test_every_fault_a_hostile_cell_can_raise_is_a_named_refusal(
+    cells: list[tuple[str | None, str | None, str | None, str, bool, bool]], code: str, stale: bool
+) -> None:
+    """EP-13 (R2-2, RT N1, N2): a file's fault is a refusal or a listed row, never an internal error."""
+    xml_cells: list[str] = []
+    for ref, kind, style, value, formula, inline in cells:
+        attrs = "".join(f' {k}="{v}"' for k, v in (("r", ref), ("t", kind), ("s", style)) if v is not None)
+        body = ("<f>1+1</f>" if formula else "") + (f"<is><t>{value}</t></is>" if inline else f"<v>{value}</v>")
+        xml_cells.append(f"<c{attrs}>{body}</c>")
+    data = with_styles(sheets.with_sheet_xml(dated(1, *xml_cells), calc=stale), [(164, code)], [164, 14])
+    with contextlib.suppress(UnreadableFile):
+        _read_all(data, rule(DATED))
+
+
+@pytest.mark.parametrize("method", [zipfile.ZIP_DEFLATED, zipfile.ZIP_STORED], ids=["deflate", "stored"])
+def test_a_file_with_bytes_changed_anywhere_is_read_or_refused_never_an_internal_error(method: int) -> None:
+    """EP-13 (R2-2, RT N1, N2): a byte fuzz over the archive and its parts. A stated member place before the file
+    raised zipfile's `ValueError` (a negative seek) before fix round 2."""
+    base = sheets.rezip(
+        sheets.members(xlsx(Sheet("S", [["Date", "Amount"], ["02-03-2026", Fmt(-1.5, "0.00")]]))), method
+    )
+    flips = random.Random(1)  # noqa: S311 (test data)
+    for _ in range(1500):
+        data = bytearray(base)
+        for _ in range(flips.randint(1, 4)):
+            data[flips.randrange(len(data))] = flips.randrange(256)
+        with contextlib.suppress(UnreadableFile):
+            _read_all(bytes(data), rule(DATED))

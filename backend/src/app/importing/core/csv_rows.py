@@ -49,13 +49,14 @@ from __future__ import annotations
 import csv
 import io
 from collections import deque
-from collections.abc import Buffer, Iterable, Iterator
+from collections.abc import Buffer, Callable, Iterable, Iterator
 from typing import Final, override
 
 from app.importing.core.buckets import UnreadableFile
-from app.importing.core.rows import Part, SourceRow
+from app.importing.core.rows import OpenRows, Part, SourceRow
+from app.importing.rules.model import TabularRule
 
-__all__ = ["UnreadableFile", "csv_rows"]
+__all__ = ["UnreadableFile", "csv_rows", "open_csv"]
 
 _TEXT_LIMIT: Final = 128 * 1024  # characters of a cut line's text kept: the CSV cell limit's number (A-import B.3)
 _CUT_SHORT: Final = " [cut short]"
@@ -71,6 +72,20 @@ def csv_rows(
     except UnicodeDecodeError:
         msg = "The file is not text in the rule's encoding."
         raise UnreadableFile(msg) from None
+
+
+def open_csv(chunks: Callable[[], Iterable[bytes]], rule: TabularRule) -> OpenRows:
+    """The rows of the CSV file whose bytes `chunks()` gives afresh on each call, for `read_rows`, by the rule's
+    encoding, separator and skip counts. A rule whose separator is its decimal mark (a `,` decimal mark and no
+    separator stated, which a spreadsheet rule may be) is refused before a row is read: unquoted amounts would split
+    in two and read short (S0296 V4, R2-7)."""
+    if rule.separator == rule.decimal_mark:
+        msg = (
+            "The rule's separator is its decimal mark (','), so a CSV file's amounts would split in two. Give the rule "
+            "the CSV file's separator (such as ';')."
+        )
+        raise UnreadableFile(msg)
+    return lambda skip_start, skip_end: csv_rows(chunks(), rule.encoding, rule.separator, skip_start, skip_end)
 
 
 def _rows(lines: Iterator[str], separator: str, skip_start: int, skip_end: int) -> Iterator[SourceRow]:

@@ -9,8 +9,9 @@ sparse: an empty cell is never made, wherever the file puts it.
 
 **A typed cell is read as what it is, never as the sheet shows it** (the cell's type is a fact the file states;
 v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296's journal):
-- **a number** from the file's own digits (`number_value`: a `Decimal` from the cell's text, never a float), at Excel's
-  precision of 15 significant digits when the text has a fraction or an exponent (Excel stores a binary float and
+- **a number** from the file's own digits (`number_value`: a `Decimal` from the cell's text, never a float, and within a
+  double's range: `1E+400` or `1E-999999999` is no number Excel stored), at Excel's precision of 15 significant digits
+  when the text has a fraction or an exponent (Excel stores a binary float and
   writes up to 17 digits: `0.30000000000000004` is Excel's 0.3), written plainly (no digit groups, no exponent) with
   the rule's decimal mark and a minus when negative, at the scale its number format shows when that is more than its
   own (`1234.5` under `#,##0.00` is `1234.50`, the scale as written, INV-06). A cell holding more decimals than its
@@ -29,11 +30,16 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   written as an ISO date, which does not fit the format, so the row is listed;
 - **true and false** as `TRUE` and `FALSE`, an error as its code (`#N/A`); **text** as written (no trimming here).
 
-**A sign the format shows** (`shown_sign`, S0296 RT-5): a number whose format section for it shows a sign its value
-does not have (parentheses, a literal `-` or a quoted `Dr` on a positive value; a quoted `Cr` or `+` on a negative one)
-is a fault, so its row is listed when the cell is in a column the rule reads as money (the user and v0.3 saw the other
-sign). A negative value under a format that hides its sign (`#,##0.00;#,##0.00`) has no marker, so it is read with its
-own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged.
+**A sign the format shows** (`shown_sign`, S0296 RT-5, red team run 2 N4): a number whose format section for it shows
+a sign its value does not have is a fault, so its row is listed when the cell is in a column the rule reads as money
+(the user and v0.3 saw the other sign). The section is read as Excel reads it: its literal characters, quoted text and
+escaped characters are all shown (escaped parentheses or minus, quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`)
+and a fill (`*-`) show no character of their own, and a scientific exponent's sign (`0.00E-00`) is no value sign. On a
+positive value, parentheses, a minus or a debit word (Dr, Db, Debit) show a negative; on a negative one, a plus or a
+credit word (Cr, Credit) shows a positive. A negative value under a format that hides its sign (`#,##0.00;#,##0.00`)
+has no marker, so it is read with its own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged. Each
+cell format's facts are worked out once (`number_format`, `NumberFormat`), and a format longer than Excel's 255
+characters makes the file unreadable (R2-1: a format of a million characters cost 1.9 s for every cell using it).
 
 **The table** (`extent`, `table`; S0296 V2): rows and columns are counted from the sheet's **stated range** (its
 `<dimension>`), as v0.3's SheetJS counted them, so a v0.3 rule reads the same rows and columns, the stated range's
@@ -79,10 +85,12 @@ __all__ = [
     "FORMULA_NOT_SAVED",
     "MAX_CELL",
     "MAX_COLUMNS",
+    "MAX_FORMAT",
     "MAX_ROWS",
     "MAX_ROW_TEXT",
     "SIGN_SHOWN_DIFFERS",
     "CellValue",
+    "NumberFormat",
     "Range",
     "SheetCell",
     "SheetRow",
@@ -90,6 +98,7 @@ __all__ = [
     "decimals_shown",
     "extent",
     "is_date_format",
+    "number_format",
     "number_value",
     "parse_range",
     "serial_datetime",
@@ -114,13 +123,15 @@ _OUTSIDE_RANGE: Final = (
     "The file has values outside the range it states for its sheet. Open it in a spreadsheet program and save it again."
 )
 _CHANGED: Final = "The file changed while it was read."
+_FORMAT_TOO_LONG: Final = "The file is not a valid spreadsheet: a number format is longer than 255 characters."
 
 FORMULA_NOT_SAVED: Final = Unreadable(
     "formula_no_saved_value", "The cell is a formula whose result the file did not save."
 )
 FORMULA_NOT_RECALCULATED: Final = Unreadable(
     "formula_not_recalculated",
-    "The workbook says its formulas must be calculated again, so this cell's saved result may be out of date.",
+    "The workbook says its formulas must be calculated again, so this cell's saved result may be out of date. Open "
+    "the file in Excel or LibreOffice, save it, then import it again.",
 )
 SIGN_SHOWN_DIFFERS: Final = Unreadable(
     "format_sign_differs",
@@ -128,10 +139,15 @@ SIGN_SHOWN_DIFFERS: Final = Unreadable(
 )
 
 _PRECISION: Final = 15  # Excel's significant digits
+_LARGEST: Final = 308  # a double's largest decimal exponent (1.8E+308)
+_SMALLEST: Final = -324  # and its smallest (4.9E-324, subnormal)
+_LAST_SERIAL: Final = 2958465  # 9999-12-31, Excel's last day
+MAX_FORMAT: Final = 255  # Excel's longest number format
 _NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 _CONDITION: Final = re.compile(r"\[\s*[<>=]")
-_DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db)(?![a-z])")
-_CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])cr(?![a-z])")
+_DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db|debit)(?![a-z])")
+_CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(cr|credit)(?![a-z])")
+_EXPONENT: Final = re.compile(r"[Ee][+-]")
 _DATE_LETTERS: Final = re.compile(r"[dmhysDMHYS]")
 _ELAPSED: Final = re.compile(r"(?i)\[(h+|m+|s+)\]")
 _RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([0-9]{1,7})")
@@ -166,17 +182,20 @@ class Range:
 def number_value(text: str) -> Decimal | None:
     """The number a numeric cell's text writes (ASCII digits, an optional minus, fraction and exponent; never `1_000`
     or another script's digits, which Python's own `int` would take), at Excel's 15 significant digits when it has a
-    fraction or an exponent; None when the text is no such number."""
+    fraction or an exponent; None when the text is no such number, or one beyond a double's range (Excel stores every
+    number as a double: about 4.9E-324 to 1.8E+308), so a hostile `1E+1000000` is refused, never an overflow."""
     if not _NUMBER.fullmatch(text):
         return None
     number = Decimal(text)  # exact: the cell's own written digits, matched above
+    if not number.is_zero() and not _SMALLEST <= number.adjusted() <= _LARGEST:
+        return None  # beyond a double: no cell Excel wrote (S0296 R2-2, R2-4)
     if "." in text or "e" in text or "E" in text:
         number = Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN).plus(number).normalize()  # a new context: mutable
     return number
 
 
-def cell_text(value: CellValue, number_format: str, rule: TabularRule) -> str:
-    """The text the reader reads for a cell holding `value` shown through `number_format` (module docstring)."""
+def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule) -> str:
+    """The text the reader reads for a cell holding `value` shown through a number format (module docstring)."""
     match value:
         case None:
             return ""
@@ -185,14 +204,14 @@ def cell_text(value: CellValue, number_format: str, rule: TabularRule) -> str:
         case str():
             return value
         case Decimal():
-            return _number(value, number_format, rule.decimal_mark)
+            return _number(value, shown if isinstance(shown, NumberFormat) else number_format(shown), rule.decimal_mark)
         case date():
             day = wall_day(value)
             clock = (value.hour, value.minute, value.second) if isinstance(value, datetime) else (0, 0, 0)
             return write_date(day, rule.date_format, clock) or day.isoformat()
 
 
-def _number(value: Decimal, number_format: str, mark: DecimalMark) -> str:
+def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark) -> str:
     if not value.is_finite():
         return str(value)  # written so the reader lists it
     if value.is_zero():
@@ -200,13 +219,40 @@ def _number(value: Decimal, number_format: str, mark: DecimalMark) -> str:
     text = plain(value)  # the kernel's one home of a number's plain text (EP-23)
     sign, text = ("-", text[1:]) if text.startswith("-") else ("", text)
     whole, _, fraction = text.partition(".")
-    shown = decimals_shown(number_format)
-    if shown is not None and len(fraction) < shown:
-        fraction += "0" * (shown - len(fraction))
-    section = _stripped(_sections(number_format)[0])
-    if not fraction and section and set(section) == {"0"}:
-        whole = whole.rjust(len(section), "0")  # a zero-padded whole number (`000000`)
+    if fmt.decimals is not None and len(fraction) < fmt.decimals:
+        fraction += "0" * (fmt.decimals - len(fraction))
+    if not fraction and fmt.zero_pad:
+        whole = whole.rjust(fmt.zero_pad, "0")  # a zero-padded whole number (`000000`)
     return sign + whole + (mark + fraction if fraction else "")
+
+
+@dataclass(frozen=True, slots=True)
+class NumberFormat:
+    """A number format's facts, worked out once per cell format (`number_format`; S0296 R2-1): whether it shows a
+    date, the decimals it always shows, the width it pads a whole number to with zeros (0 for none), and the sign its
+    section for a positive and for a negative value shows (`shown_sign`)."""
+
+    code: str
+    is_date: bool
+    decimals: int | None
+    zero_pad: int
+    positive_sign: int | None
+    negative_sign: int | None
+
+
+def number_format(code: str) -> NumberFormat:
+    """The facts of a number format; raises `UnreadableFile` for one longer than Excel allows (255 characters)."""
+    if len(code) > MAX_FORMAT:
+        raise UnreadableFile(_FORMAT_TOO_LONG)
+    section = _stripped(_sections(code)[0])
+    return NumberFormat(
+        code=code,
+        is_date=is_date_format(code),
+        decimals=decimals_shown(code),
+        zero_pad=len(section) if section and set(section) == {"0"} else 0,
+        positive_sign=_section_sign(code, positive=True),
+        negative_sign=_section_sign(code, positive=False),
+    )
 
 
 def decimals_shown(number_format: str) -> int | None:
@@ -225,24 +271,33 @@ def decimals_shown(number_format: str) -> int | None:
     return shown
 
 
-def shown_sign(number_format: str, value: Decimal) -> int | None:
+def shown_sign(shown: NumberFormat | str, value: Decimal) -> int | None:
     """The sign the format's section for `value` shows (-1 or +1), or None when it shows none of its own or cannot be
     judged (module docstring)."""
     if not value.is_finite() or value.is_zero():
         return None
-    sections = _sections(number_format)
+    fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+    return fmt.negative_sign if value < 0 else fmt.positive_sign
+
+
+def _section_sign(code: str, *, positive: bool) -> int | None:
+    """The sign the section a positive (or negative) value takes shows, read as Excel reads a format's text: its
+    literal characters, quoted text and escaped characters are all shown; a spacing pair (`_(`) and a fill (`*-`) show
+    no character of their own; a scientific exponent's sign (`E-00`) is no value sign."""
+    sections = _sections(code)
     if any(_CONDITION.search(s) for s in sections):
         return None
-    if value < 0:
+    if not positive:
         if len(sections) < 2:
             return -1  # one section: Excel writes the minus itself
         section = sections[1]
     else:
         section = sections[0]
     literal, quoted = _pieces(section)
-    negative = ("(" in literal and ")" in literal) or "-" in literal or bool(_DEBIT_WORD.search(quoted))
-    positive = "+" in literal or bool(_CREDIT_WORD.search(quoted))
-    if negative == positive:
+    shown = _EXPONENT.sub("", literal) + " " + quoted
+    negative = ("(" in shown and ")" in shown) or "-" in shown or bool(_DEBIT_WORD.search(shown))
+    positive_mark = "+" in shown or bool(_CREDIT_WORD.search(shown))
+    if negative == positive_mark:
         return None
     return -1 if negative else 1
 
@@ -261,7 +316,9 @@ def is_date_format(number_format: str) -> bool:
 def serial_datetime(serial: Decimal, date1904: bool) -> datetime | None:
     """The wall date and time an Excel serial names on the workbook's epoch, its day the serial's whole part; None when
     it names no day (module docstring)."""
-    if not serial.is_finite() or serial < (0 if date1904 else 1) or (not date1904 and 60 <= serial < 61):
+    if not serial.is_finite() or serial > _LAST_SERIAL:
+        return None  # checked before any arithmetic: a serial of a million digits costs nothing (R2-2)
+    if serial < (0 if date1904 else 1) or (not date1904 and 60 <= serial < 61):
         return None
     day = int(serial)
     seconds = min(int(((serial - day) * 86400).to_integral_value(ROUND_HALF_EVEN)), 86399)

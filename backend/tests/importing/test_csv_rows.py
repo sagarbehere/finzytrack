@@ -385,3 +385,21 @@ def test_bytes_not_in_the_encoding_in_a_cut_line_still_make_the_file_unreadable(
         read(b"Title \xff\n2026-03-02,-1.00\n", skip_start=1)
     with pytest.raises(UnreadableFile, match="encoding"):
         read(b"2026-03-02,-1.00\nEnd \xff\n", skip_end=2)
+
+
+def test_a_csv_rule_whose_separator_is_its_decimal_mark_is_refused_before_a_row_is_read() -> None:
+    """S0296 fix round 2, R2-7 (V4): read with the default `,`, unquoted decimal-comma amounts split and read short
+    (`-12,50` as -12); the CSV reader refuses such a rule, which a spreadsheet reads unchanged."""
+    from app.importing.core.csv_rows import open_csv
+    from app.importing.rules.model import RuleRead, read_rule
+
+    comma = read_rule({"name": "C", "columns": {"date": 1, "amount": 2}, "decimal_separator": ","})
+    assert isinstance(comma, RuleRead)
+    with pytest.raises(UnreadableFile, match="separator"):
+        open_csv(lambda: [b"02-03-2026,-12,50\n"], comma.rule)
+    semicolon = read_rule(
+        {"name": "C", "columns": {"date": 1, "amount": 2}, "decimal_separator": ",", "separator": ";"}
+    )
+    assert isinstance(semicolon, RuleRead)
+    rows = list(open_csv(lambda: [b"02-03-2026;-12,50\n"], semicolon.rule)(0, 0))
+    assert [r.cells for r in rows] == [["02-03-2026", "-12,50"], []]

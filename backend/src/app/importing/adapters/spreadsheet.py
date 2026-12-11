@@ -22,10 +22,19 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   is read, a cell's column is checked before the cell is kept (out of order, repeated, past XFD: refused), a cell with
   nothing in it is never kept (wherever the file puts it), and a row whose cells hold more than 131,072 characters in
   all is refused as it is read, so one row costs at most that much text and its cells' small records, whatever the
-  file says. A cell outside a row is refused.
+  file says (one element's attributes excepted: the XML parser builds them whole, bounded by the expansion ratio).
+  A cell outside a row is refused. **The parts the reader owns are read strictly** (fix round 2, RT N8-N10):
+  inside the sheet's data and the shared strings, every element is in the main namespace and one its parent may hold
+  (a row holds cells; a cell a formula, a value, an inline string; a string its text, runs and phonetic runs), and a
+  cell holds one value and one formula at most; anything else is refused, never read partly. A cell reference's row
+  has at most 7 digits and its column at most 3 letters before either is read as a number; a number beyond a
+  double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair is refused; a part
+  declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
-  cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format, at
-  most 64,000 cell formats and 64,000 number formats (Excel's own limit for cell formats), else refused.
+  cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
+  facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
+  shows; fix round 2, R2-1), at most 64,000 cell formats and 64,000 number formats (Excel's own limit for cell
+  formats), each code at most 255 characters (Excel's limit), else refused.
 - **The expansion-ratio guard** (T9): before any part is read, every member of the archive is checked from the zip's
   directory, and the file is refused when one would unpack to more than `EXPANSION_RATIO` (100) times its packed size
   ("The file would unpack to far more than its own size."). This is a ratio, never a size limit (owner, T6-T8: a large
@@ -86,12 +95,13 @@ from app.importing.core.sheet_rows import (
     MAX_ROWS,
     SIGN_SHOWN_DIFFERS,
     CellValue,
+    NumberFormat,
     Range,
     SheetCell,
     SheetRow,
     cell_text,
     extent,
-    is_date_format,
+    number_format,
     number_value,
     parse_range,
     serial_datetime,
@@ -132,6 +142,7 @@ _OUTSIDE_ROW: Final = "The file is not a valid spreadsheet: a cell lies outside 
 _ROW_TOO_LONG: Final = "The file has a row holding more than 131,072 characters in all, which no statement row does."
 _TOO_MANY_FORMATS: Final = "The file is not a valid spreadsheet: it has more than 64,000 cell or number formats."
 _TOO_DEEP: Final = "The file is not a valid spreadsheet: its parts nest deeper than a spreadsheet's do."
+_NO_CHARACTER: Final = "The file is not a valid spreadsheet: a cell holds a character that is no text."
 _CHART: Final = "The rule's sheet holds a chart, not a table."
 _PACKING: Final = "The file is not a valid spreadsheet: a part is packed in a way spreadsheets never are."
 _FILE_FAULTS: Final = (
@@ -141,6 +152,7 @@ _FILE_FAULTS: Final = (
     EOFError,
     NotImplementedError,
     RuntimeError,  # zipfile: an encrypted member
+    ValueError,  # zipfile: a member whose stated place lies before the file (a negative seek); defusedxml's refusals
     ParseError,
     defusedxml.DefusedXmlException,
 )
@@ -151,7 +163,7 @@ _DOC_RELS: Final = "http://schemas.openxmlformats.org/officeDocument/2006/relati
 _STRICT_DOC_RELS: Final = "http://purl.oclc.org/ooxml/officeDocument/relationships"
 _PKG_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships"
 _ESCAPE: Final = re.compile(r"_x([0-9A-Fa-f]{4})_")
-_CELL_REF: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]+)")
+_CELL_REF: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7})")  # bounded before `int` (R2-2)
 _DIGITS_ONLY: Final = re.compile(r"[0-9]{1,10}")
 
 type _Rows = Callable[[], Iterator[SheetRow]]
@@ -191,12 +203,21 @@ def _step[T](call: Callable[[], T]) -> T:
         raise UnreadableFile(_DAMAGED) from None
 
 
+def _parse_step[T](call: Callable[[], T]) -> T:
+    """One step of the XML parser on a part's bytes: also an encoding the part declares that Python does not know
+    (`LookupError`, raised by the parser itself; the reader's own code never runs inside; RT N2)."""
+    try:
+        return call()
+    except (*_FILE_FAULTS, LookupError):
+        raise UnreadableFile(_DAMAGED) from None
+
+
 def _events(stream: IO[bytes]) -> Iterator[tuple[str, Element, list[Element]]]:
     """A part's elements as they start and end, with the elements open around them; each element is let go (removed
     from its parent) when it ends, so only the open ones are held."""
-    parsed = _step(lambda: defusedxml.ElementTree.iterparse(stream, events=("start", "end"), forbid_dtd=True))
+    parsed = _parse_step(lambda: defusedxml.ElementTree.iterparse(stream, events=("start", "end"), forbid_dtd=True))
     open_: list[Element] = []
-    while (item := _step(lambda: next(parsed, None))) is not None:
+    while (item := _parse_step(lambda: next(parsed, None))) is not None:
         event, element = item
         if event == "start":
             open_.append(element)
@@ -216,7 +237,16 @@ def _local(tag: str) -> tuple[str, str]:
 
 
 def _unescaped(text: str) -> str:
-    return _ESCAPE.sub(lambda m: chr(int(m[1], 16)), text)
+    """Open XML's `_xHHHH_` escapes read (Excel writes them for characters XML cannot hold); an escape that names half
+    a surrogate pair is no character, so the file is refused (S0296 red team run 2, N7)."""
+    return _ESCAPE.sub(_escaped_character, text)
+
+
+def _escaped_character(match: re.Match[str]) -> str:
+    code = int(match[1], 16)
+    if 0xD800 <= code <= 0xDFFF:
+        raise UnreadableFile(_NO_CHARACTER)
+    return chr(code)
 
 
 class _SharedStrings:
@@ -254,7 +284,7 @@ class _Workbook:
         """The rule's sheet's stated range and its rows."""
         workbook = self._office_document()
         date1904, stale, rel_id = self._workbook(workbook, rule.sheet)
-        rels = self._relationships(workbook)
+        rels, kinds = self._relationships(workbook)
         target = rels.get(rel_id)
         if target is None or target[2]:
             raise UnreadableFile(_DAMAGED)  # no part, or an external one
@@ -263,8 +293,8 @@ class _Workbook:
             raise UnreadableFile(_CHART)
         if kind != "worksheet" or path.casefold() not in self._parts:
             raise UnreadableFile(_DAMAGED)
-        formats = self._styles(rels.get("styles"))
-        strings = self._shared_strings(rels.get("sharedStrings"))
+        formats = self._styles(kinds.get("styles"))
+        strings = self._shared_strings(kinds.get("sharedStrings"))
         sheet = _Sheet(self, path, formats, strings, date1904, stale)
         return sheet.stated(), lambda: sheet.rows(rule)
 
@@ -330,20 +360,25 @@ class _Workbook:
             raise UnreadableFile(msg)
         return date1904, stale, chosen
 
-    def _relationships(self, workbook: str) -> dict[str, tuple[str, str, bool]]:
-        """The workbook's relationships: by id, and its styles and shared strings by kind (the first of each)."""
+    def _relationships(
+        self, workbook: str
+    ) -> tuple[dict[str, tuple[str, str, bool]], dict[str, tuple[str, str, bool]]]:
+        """The workbook's relationships by id, and its styles and shared strings by kind (the first of each), in two
+        tables, so an id that reads like a kind (`styles`) is only an id (S0296 red team run 2)."""
         folder, name = posixpath.split(workbook)
-        found: dict[str, tuple[str, str, bool]] = {}
+        by_id: dict[str, tuple[str, str, bool]] = {}
+        by_kind: dict[str, tuple[str, str, bool]] = {}
         for rel_id, kind, target, external in self._relations(posixpath.join(folder, "_rels", name + ".rels")):
             short = kind.rsplit("/", 1)[-1] if kind.startswith(_DOC_RELS + "/") else ""
             entry = (short, _resolve(folder, target), external)
             if short in ("styles", "sharedStrings"):
-                found.setdefault(short, entry)
-            found.setdefault(rel_id, entry)
-        return found
+                by_kind.setdefault(short, entry)
+            by_id.setdefault(rel_id, entry)
+        return by_id, by_kind
 
-    def _styles(self, entry: tuple[str, str, bool] | None) -> list[str]:
-        """Each cell format's number format, by the cell format's number (`s` on a cell)."""
+    def _styles(self, entry: tuple[str, str, bool] | None) -> list[NumberFormat]:
+        """Each cell format's number format's facts, by the cell format's number (`s` on a cell), worked out once here
+        (S0296 R2-1); a format longer than Excel's 255 characters is refused (`number_format`)."""
         if entry is None or entry[2] or entry[1].casefold() not in self._parts:
             return []
         custom: dict[int, str] = {}
@@ -368,7 +403,9 @@ class _Workbook:
                     number = element.get("numFmtId", "0")
                     ids.append(int(number) if _DIGITS_ONLY.fullmatch(number) else 0)
         builtin = _builtin_formats()
-        return [custom.get(i, builtin.get(i, "General")) for i in ids]
+        facts = {i: number_format(code) for i, code in custom.items()}  # every custom code checked, used or not
+        shared = {i: number_format(builtin.get(i, "General")) for i in set(ids) - set(facts)}
+        return [facts[i] if i in facts else shared[i] for i in ids]
 
     def _shared_strings(self, entry: tuple[str, str, bool] | None) -> _SharedStrings:
         text = io.StringIO()
@@ -378,7 +415,10 @@ class _Workbook:
             length = 0
             with self.open(entry[1]) as stream:
                 for event, element, open_ in _events(stream):
-                    if event != "end":
+                    if event == "start":
+                        if len(open_) == 1:
+                            _strings_root(*_local(element.tag))
+                        _expected(open_, "sst")
                         continue
                     namespace, name = _local(element.tag)
                     if namespace != _MAIN:
@@ -428,6 +468,10 @@ def _builtin_formats() -> dict[int, str]:
         38: "#,##0 ;[Red](#,##0)",
         39: "#,##0.00;(#,##0.00)",
         40: "#,##0.00;[Red](#,##0.00)",
+        41: '_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)',
+        42: '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',
+        43: '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',
+        44: '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
         45: "mm:ss",
         46: "[h]:mm:ss",
         47: "mmss.0",
@@ -450,7 +494,13 @@ class _Sheet:
     """One worksheet part, read pass by pass (module docstring)."""
 
     def __init__(
-        self, book: _Workbook, path: str, formats: list[str], strings: _SharedStrings, date1904: bool, stale: bool
+        self,
+        book: _Workbook,
+        path: str,
+        formats: list[NumberFormat],
+        strings: _SharedStrings,
+        date1904: bool,
+        stale: bool,
     ) -> None:
         self._book = book
         self._path = path
@@ -458,6 +508,7 @@ class _Sheet:
         self._strings = strings
         self._date1904 = date1904
         self._stale = stale
+        self._general = number_format("General")
 
     def stated(self) -> Range | None:
         """The range the sheet states (its `<dimension>`), read up to the sheet's data."""
@@ -483,11 +534,14 @@ class _Sheet:
         formula = False
         inline: list[str] = []
         inline_length = 0
+        held_parts = set[str]()
         with self._book.open(self._path) as stream:
             for event, element, open_ in _events(stream):
                 namespace, name = _local(element.tag)
                 if event == "start" and len(open_) == 1:
                     _sheet_root(namespace, name)
+                if event == "start":
+                    _expected(open_, "sheetData")
                 if namespace != _MAIN:
                     continue
                 if event == "start":
@@ -498,6 +552,11 @@ class _Sheet:
                         if not in_row:
                             raise UnreadableFile(_OUTSIDE_ROW)
                         value, formula, inline, inline_length = None, False, [], 0
+                        held_parts = set[str]()
+                    elif name in ("v", "f", "is") and _local(open_[-2].tag) == (_MAIN, "c"):
+                        if name in held_parts:
+                            raise UnreadableFile(_DAMAGED)  # two values in one cell: which one is meant is not stated
+                        held_parts.add(name)
                     continue
                 if name == "v" and len(open_) > 1 and _local(open_[-2].tag)[1] == "c":
                     value = element.text or ""
@@ -533,12 +592,14 @@ class _Sheet:
     ) -> SheetCell | None:
         """A cell as the text the reader reads, with its fault; None for a cell holding nothing."""
         fault = None
-        if formula and value is None and kind != "inlineStr":
+        if formula and not value and kind not in ("inlineStr", "str"):
+            fault = FORMULA_NOT_SAVED  # no `<v>`, or an empty one (openpyxl writes `<f>...</f><v/>`; R2-3)
+        elif formula and value is None and kind == "str":
             fault = FORMULA_NOT_SAVED
         elif formula and self._stale:
             fault = FORMULA_NOT_RECALCULATED
         held: CellValue = None
-        fmt = "General"
+        fmt = self._general
         match kind:
             case "s":
                 if value is not None:
@@ -563,11 +624,14 @@ class _Sheet:
                     if number is None:
                         raise UnreadableFile(_DAMAGED)
                     fmt = self._format(style)
-                    when = serial_datetime(number, self._date1904) if is_date_format(fmt) else None
+                    when = serial_datetime(number, self._date1904) if fmt.is_date else None
                     if when is not None:
                         held = when
-                    elif is_date_format(fmt):
-                        held, fmt = number, "General"  # a serial that names no day: a number, listed in a date column
+                    elif fmt.is_date:
+                        held, fmt = (
+                            number,
+                            self._general,
+                        )  # a serial that names no day: a number, listed in a date column
                     else:
                         held = number
                         sign = shown_sign(fmt, number)
@@ -582,10 +646,61 @@ class _Sheet:
             return None
         return SheetCell(column, text, fault)
 
-    def _format(self, style: str | None) -> str:
+    def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):
-            return "General"
+            return self._general
         return self._formats[int(style)]
+
+
+def _children(parent: str) -> frozenset[str]:
+    """The elements an element of the parts the reader owns may hold (ECMA-376 Part 1, 18.3.1 and 18.4); `rPr` holds
+    any of the main namespace's run properties, each empty; `extLst` anything (extensions, not read)."""
+    match parent:
+        case "sst":
+            return frozenset({"si", "extLst"})
+        case "sheetData":
+            return frozenset({"row", "c"})  # a cell outside a row is refused with its own reason
+        case "row":
+            return frozenset({"c", "extLst"})
+        case "c":
+            return frozenset({"f", "v", "is", "extLst"})
+        case "si" | "is":
+            return frozenset({"t", "r", "rPh", "phoneticPr"})
+        case "r":
+            return frozenset({"rPr", "t"})
+        case "rPh":
+            return frozenset({"t"})
+        case _:
+            return frozenset()
+
+
+def _expected(open_: list[Element], anchor: str) -> None:
+    """Refuse an element the reader does not expect inside `anchor` (`sheetData`, `sst`): every element there is in
+    the main namespace and one its parent may hold, so no part of a cell is read partly (S0296 red team run 2, N8-N10).
+    Called as each element starts, with the elements open around it."""
+    names = [_local(e.tag) for e in open_]
+    at = next((n for n, (namespace, name) in enumerate(names) if (namespace, name) == (_MAIN, anchor)), None)
+    if at is None or at == len(names) - 1:
+        return
+    inside = names[at + 1 :]
+    if any(name == "extLst" and namespace == _MAIN for namespace, name in inside[:-1]):
+        return
+    namespace, name = inside[-1]
+    parent = names[-2][1]
+    if namespace != _MAIN:
+        raise UnreadableFile(_DAMAGED)
+    if parent == "rPr":
+        return  # a run property (bold, colour, font): read for nothing, and it holds nothing
+    if (len(names) >= 3 and names[-3][1] == "rPr") or name not in _children(parent):
+        raise UnreadableFile(_DAMAGED)
+
+
+def _strings_root(namespace: str, name: str) -> None:
+    """A shared-strings part's root: a Strict one is refused with what to do, anything else but `sst` as damaged."""
+    if namespace == _STRICT_MAIN:
+        raise UnreadableFile(STRICT)
+    if (namespace, name) != (_MAIN, "sst"):
+        raise UnreadableFile(_DAMAGED)
 
 
 def _sheet_root(namespace: str, name: str) -> None:

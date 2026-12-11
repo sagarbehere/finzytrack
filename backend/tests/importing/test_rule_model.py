@@ -324,8 +324,9 @@ def test_a_sheet_the_rule_cannot_name_makes_it_invalid_naming_the_key(changes: d
 
 
 @pytest.mark.cap("CAP-IMP-XLS")
-def test_a_decimal_comma_needs_a_separator_other_than_the_default_comma() -> None:
-    """S0296 fix round 1, V4: read with the default `,`, unquoted decimal-comma amounts split and can read short."""
-    assert refused(with_(MINIMAL, decimal_separator=",")).key == "separator"
+def test_a_decimal_comma_rule_without_a_separator_loads_and_a_stated_comma_separator_is_refused() -> None:
+    """S0296 fix round 2, R2-7: a v0.3 XLS rule has no separator and a sheet's cells are typed, so it loads unchanged;
+    the CSV reader refuses it (`csv_rows.open_csv`), the only place the default `,` would split its amounts."""
+    assert read(with_(MINIMAL, decimal_separator=",")).warnings == ()
     assert refused(with_(MINIMAL, decimal_separator=",", separator=",")).key == "separator"
     assert read(with_(MINIMAL, decimal_separator=",", separator=";")).warnings == ()
