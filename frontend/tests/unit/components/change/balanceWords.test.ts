@@ -1,9 +1,12 @@
-// [CAP-AI-PROPOSALS] A broken reconciled balance in plain words (S0263, S-U2 Part A "ChangeView" item 1, D3; the
-// mock-up's boards 2 and 4): the facts as the server gives them, then the direction by the server's `sense` and the sign
-// of `off_by`. Invented accounts and amounts (INV-23).
+// [CAP-AI-PROPOSALS] A broken reconciled balance in plain words (S0263, S-U2 Part A "ChangeView" item 1, D3; S0300,
+// BL-0470: the conventions' words, conventions §1 JA-7, §3 JA-1, D1; S-U2 Reviews, the Accounts joint review items 1
+// and 7): the check named by the end of the day it confirms, the statement's and the ledger's figures, then "off by"
+// with its currency in words (statement minus ledger, the ledger the subject), never a signed number. The sentence is
+// about "after this change", so it is true before a save, after it and when it cannot be told. Invented accounts and
+// amounts (INV-23).
 import { describe, expect, it } from 'vitest'
 
-import { breakRest, breakSentence, plainWords } from '../../../../src/components/app/change/balanceWords'
+import { breakRest, breakSentence, offByWords } from '../../../../src/components/app/change/balanceWords'
 import type { ShownBreak } from '../../../../src/components/app/change/types'
 import { parseMoney, type Money } from '../../../../src/domain/money'
 
@@ -24,65 +27,82 @@ const brk = (over: Partial<ShownBreak> = {}): ShownBreak => ({
   ...over,
 })
 
-describe('[CAP-AI-PROPOSALS] the broken balance sentence (D3)', () => {
-  it('a card: the facts, then "you owe 100.35 EUR more" (board 2)', () => {
+describe('[CAP-AI-PROPOSALS] the broken balance sentence (D3, JA-1)', () => {
+  it('a card: owe words for each figure, "your ledger says you owe more" (D1, JA-1)', () => {
     expect(breakSentence(brk())).toBe(
-      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off ' +
-        'by −100.35 EUR. The ledger now says you owe 100.35 EUR more than the statement.',
+      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after ' +
+        'this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
     )
   })
 
-  it('a bank account: "has 60.00 EUR less in this account" (board 4)', () => {
+  it('a bank account: "off by 60.00 EUR, the ledger has less" (JA-1)', () => {
     const b = brk({
       account: 'Assets:Bank:Checking',
-      date: '2026-11-30',
+      date: '2026-12-01',
       expected: m('4210.00'),
       actual: m('4150.00'),
       off_by: m('-60.00'),
       sense: 'held',
     })
     expect(breakSentence(b)).toBe(
-      'Assets:Bank:Checking on 2026-11-30: statement 4,210.00 (the ledger matched it); after this change 4,150.00, ' +
-        'off by −60.00 EUR. The ledger now has 60.00 EUR less in this account than the statement.',
+      'Assets:Bank:Checking at the end of 2026-11-30: the statement says 4,210.00 (your ledger agreed); after this ' +
+        'change your ledger has 4,150.00: off by 60.00 EUR, the ledger has less.',
     )
   })
 
-  // must-not-pass: one sense's words for another, or the direction turned (a liability's − is more owed)
+  // must-not-pass: one sense's words for another, the direction turned (a liability's − is more owed), or a sign
   it.each([
-    ['held', '-60.00', 'The ledger now has 60.00 EUR less in this account than the statement.'],
-    ['held', '60.00', 'The ledger now has 60.00 EUR more in this account than the statement.'],
-    ['owed', '-60.00', 'The ledger now says you owe 60.00 EUR more than the statement.'],
-    ['owed', '60.00', 'The ledger now says you owe 60.00 EUR less than the statement.'],
-    ['flow', '-60.00', 'The balance is now 60.00 EUR lower than the statement.'],
-    ['flow', '60.00', 'The balance is now 60.00 EUR higher than the statement.'],
+    ['held', '-60.00', 'off by 60.00 EUR, the ledger has less'],
+    ['held', '60.00', 'off by 60.00 EUR, the ledger has more'],
+    ['owed', '-60.00', 'off by 60.00 EUR, your ledger says you owe more'],
+    ['owed', '60.00', 'off by 60.00 EUR, your ledger says you owe less'],
+    ['flow', '-60.00', 'off by 60.00 EUR, the ledger’s balance is lower'],
+    ['flow', '60.00', 'off by 60.00 EUR, the ledger’s balance is higher'],
   ] as const)('%s, off by %s', (sense, off, words) => {
-    expect(plainWords(brk({ sense, off_by: m(off) }))).toBe(words)
+    expect(offByWords(m(off), 'EUR', sense)).toBe(words)
+  })
+
+  it('no kind known: off by in words with no direction, the figures as Beancount writes them', () => {
+    expect(breakSentence(brk({ sense: null }))).toBe(
+      'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this ' +
+        'change your ledger has −1,340.35: off by 100.35 EUR.',
+    )
+  })
+
+  it('a card in credit: "you are … in credit" (JA-19), never a minus to read', () => {
+    const b = brk({ expected: m('20.00'), actual: m('-5.00'), off_by: m('-25.00') })
+    expect(breakRest(b)).toBe(
+      ' at the end of 2026-11-30: the statement says you are 20.00 in credit (your ledger agreed); after this change ' +
+        'your ledger says you owe 5.00: off by 25.00 EUR, your ledger says you owe more.',
+    )
   })
 
   it('the magnitude is grouped by the commodity (lakh for INR) and never rounded', () => {
-    expect(plainWords(brk({ commodity: 'INR', off_by: m('-1234567.505'), sense: 'held' }))).toBe(
-      'The ledger now has 12,34,567.505 INR less in this account than the statement.',
-    )
+    expect(offByWords(m('-1234567.505'), 'INR', 'held')).toBe('off by 12,34,567.505 INR, the ledger has less')
   })
 
-  it('facts only (a change that may not have been saved): no sentence about the ledger now', () => {
-    expect(breakRest(brk(), false)).toBe(
-      ' on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR.',
-    )
-  })
-
-  it('no kind known, or an off-by of zero: the facts alone', () => {
-    expect(breakSentence(brk({ sense: null }))).toBe(
-      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off ' +
-        'by −100.35 EUR.',
-    )
-    expect(plainWords(brk({ off_by: m('-0.00') }))).toBeNull()
+  it.each([
+    ['2026-03-01', '2026-02-28'],
+    ['2024-03-01', '2024-02-29'],
+    ['2027-01-01', '2026-12-31'],
+  ])('a check written %s confirms the end of %s (JA-7)', (written, day) => {
+    expect(breakRest(brk({ date: written }))).toMatch(new RegExp(`^ at the end of ${day}: `))
   })
 
   it.each(['expected', 'actual', 'off_by'] as const)(
-    'Beancount may have rounded (%s null): "no longer matches"',
+    'Beancount may have rounded (%s null): "no longer agrees", said of after this change',
     (f) => {
-      expect(breakSentence(brk({ [f]: null }))).toBe('Liabilities:Card on 2026-12-01: no longer matches the statement.')
+      expect(breakSentence(brk({ [f]: null }))).toBe(
+        'Liabilities:Card at the end of 2026-11-30: after this change your ledger no longer agrees with the statement.',
+      )
     },
   )
+
+  it('no sentence says "now" or a signed off by (BL-0470: true before a save)', () => {
+    for (const sense of ['held', 'owed', 'flow', null] as const) {
+      const s = breakSentence(brk({ sense }))
+      expect(s).not.toMatch(/\bnow\b/)
+      expect(s).not.toMatch(/off by [−+-]/)
+    }
+  })
 })

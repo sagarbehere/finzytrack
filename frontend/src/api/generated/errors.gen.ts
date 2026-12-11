@@ -14,6 +14,7 @@ export const serverErrorClasses = {
   CALLER_NOT_ALLOWED: 'forbidden',
   CHANGE_ALREADY_UNDONE: 'conflict',
   CHANGE_CHANGED_OUTSIDE: 'conflict',
+  CHANGE_FOLLOWED_BY_NEWER: 'conflict',
   CHANGE_IS_AN_UNDO: 'conflict',
   CHANGE_NOT_APPLIED: 'conflict',
   CHANGE_NOT_FOUND: 'not_found',

@@ -17,9 +17,9 @@ generation the call pinned:
      (never there, another workspace's, trimmed: policy 3 (a)) is `CHANGE_NOT_FOUND`; one this session ended before
      its record is `CHANGE_NOT_APPLIED`; queued, pending or unknown (its records set aside) is `CHANGE_NOT_SETTLED`;
    - W2a's `undo_refused` for it (`app.changes.undone`): `not_applied` → `CHANGE_NOT_APPLIED`; `not_settled` and
-     `cannot_tell` (an undo of it cut off, or a record by a newer Finzytrack after it: policy 4's own reason is
-     BL-0465) → `CHANGE_NOT_SETTLED {change_id}`; `newer` → `CHANGE_RECORDED_BY_NEWER`; `an_undo` →
-     `CHANGE_IS_AN_UNDO`; `undone` → `CHANGE_ALREADY_UNDONE {undone_by}`;
+     `cannot_tell` (an undo of it cut off) → `CHANGE_NOT_SETTLED {change_id}`; `newer` → `CHANGE_RECORDED_BY_NEWER`;
+     `newer_after` (a record by a newer Finzytrack after it; policy 4's own reason, S0300, BL-0465) →
+     `CHANGE_FOLLOWED_BY_NEWER`; `an_undo` → `CHANGE_IS_AN_UNDO`; `undone` → `CHANGE_ALREADY_UNDONE {undone_by}`;
    - **T9** (S0276; owner, 2026-12-09, policy 1 (a): "Refuse any undo for the few seconds another save is
      starting."): a save of the workspace queued, or started with no pending record, when the scan began
      (`UndoScan.unrecorded`): `CHANGE_NOT_SETTLED {change_id}` naming that save. The trail's scan cannot see it, and it
@@ -131,6 +131,8 @@ def _refusal(change_id: str, undone: Undone) -> DomainError | None:
             return error(ErrorCode.CHANGE_NOT_SETTLED, ChangeNotSettledDetails(change_id))
         case "newer":
             return error(ErrorCode.CHANGE_RECORDED_BY_NEWER)
+        case "newer_after":
+            return error(ErrorCode.CHANGE_FOLLOWED_BY_NEWER)
         case "an_undo":
             return error(ErrorCode.CHANGE_IS_AN_UNDO)
         case "undone":
@@ -246,6 +248,7 @@ PROPOSE_UNDO: Final[Op[Any, Any]] = Op(
         ErrorCode.CHANGE_NOT_APPLIED,
         ErrorCode.CHANGE_NOT_SETTLED,
         ErrorCode.CHANGE_RECORDED_BY_NEWER,
+        ErrorCode.CHANGE_FOLLOWED_BY_NEWER,
         ErrorCode.CHANGE_IS_AN_UNDO,
         ErrorCode.CHANGE_ALREADY_UNDONE,
         ErrorCode.CHANGE_TOUCHED_LATER,

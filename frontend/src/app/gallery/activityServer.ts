@@ -123,6 +123,11 @@ const ERRORS = {
 
 type ActivityErrorCode = keyof typeof ERRORS
 
+/** The registry's words for the codes this server records (S0300; the backend's registry is the source). */
+const REASONS: Readonly<Record<string, string>> = {
+  LEDGER_EXTERNALLY_CHANGED: 'Your ledger changed after this preview, so Finzytrack did not save your change.',
+}
+
 function failure(code: ActivityErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
   const conflict = code.startsWith('CHANGE_') && code !== 'CHANGE_NOT_FOUND' && code !== 'CHANGE_OUTCOME_UNKNOWN'
@@ -576,6 +581,7 @@ export function createActivityServer(options: ActivityServerOptions) {
             expected: '-1240.00',
             actual: '-1139.65',
             off_by: '100.35',
+            sense: 'owed', // S0300 (BL-0470)
           },
         ]
       : []
@@ -651,13 +657,29 @@ export function createActivityServer(options: ActivityServerOptions) {
     }
     if (id === NEWER_ID)
       return json(200, {
-        data: { change_id: id, status: 'unknown', code: null, change: null, newer: true, reviewed: false },
+        data: {
+          change_id: id,
+          status: 'unknown',
+          code: null,
+          reason: null,
+          change: null,
+          newer: true,
+          reviewed: false,
+        },
         meta: meta(),
       })
     if (id === UNREADABLE_ID)
       return json(200, {
         // its record cannot be read, so whether the window saved it (reviewed by rule) cannot be told (S0263 R2-F1)
-        data: { change_id: id, status: 'applied', code: null, change: null, newer: false, reviewed: null },
+        data: {
+          change_id: id,
+          status: 'applied',
+          code: null,
+          reason: null,
+          change: null,
+          newer: false,
+          reviewed: null,
+        },
         meta: meta(),
       })
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
@@ -687,6 +709,8 @@ export function createActivityServer(options: ActivityServerOptions) {
         change_id: id,
         status: c.status,
         code: c.code,
+        // S0300 (BL-0463): the registry's words for the code (the sidecar's `spec_for(code).message`)
+        reason: c.code === null ? null : (REASONS[c.code] ?? null),
         newer: false,
         reviewed: c.reviewed, // S0263 fix round 1: the change's own mark, as the list tells it
         undone: c.undone,

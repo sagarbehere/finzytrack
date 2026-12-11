@@ -198,6 +198,9 @@ class Previewed:
     """The reconciled balances the plan breaks (S0239; the guard's, bound in the plan), or None: made with no guard."""
     expires_at: datetime | None = None
     """The latest the store keeps the plan (`PlanStore.expires_at`; S0236, the `Proposal`'s)."""
+    account_kinds: tuple[tuple[str, AccountKind], ...] = ()
+    """The kinds kept beside the plan (`WritePlan.account_kinds`, S0256), so the `Proposal` says each broken balance's
+    sense as `changes.get` does (S0300, BL-0470)."""
 
 
 # -- rule 5: the plan's own files -------------------------------------------------------------------------------------
@@ -383,6 +386,7 @@ def submit_preview(
             plan.binding.entries,
             breaks,
             services.plans.expires_at(plan),
+            account_kinds=kept_kinds,
         )
 
     where = PreviewTarget(target.workspace, target.root, target.lineage, target.app_local_data)

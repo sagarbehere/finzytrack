@@ -846,3 +846,11 @@ def test_s0261_scope_a_change_not_applied_is_not_offered_undo(rig: ListRig) -> N
     rig.applies.rows = (listed(1, pre=0, post=1, status="not_applied"),)
     change = rig.get("changes.list")["data"]["items"][0]["change"]
     assert (change["undone"], change["undo_refused"]) == (False, "not_applied")
+
+
+def test_s0300_bl0465_a_row_followed_by_a_newer_record_says_newer_after(rig: ListRig) -> None:
+    """The list answers the one rule's reason as `changes.get` does (S0300, BL-0465)."""
+    at = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
+    rig.applies.rows = (listed(1, pre=0, post=1), Listed(cid(2), "applied", None, 2, False, Newer(3, at, 2), True))
+    items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
+    assert (items[cid(1)]["undone"], items[cid(1)]["undo_refused"]) == (None, "newer_after")

@@ -28,9 +28,9 @@ from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
 from app.platform.engine import PreviewDelta, PreviewPosting
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.plans import BrokenBalance, PlanCaller
-from app.platform.trail import AckedError, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
+from app.platform.trail import AckedError, Newer, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
 from app.platform.trail import decode_pending as decode
 from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, summary_of
 from app.workspaces.containers import WorkspaceContainer
@@ -270,6 +270,7 @@ def test_get_of_a_change_with_no_record_answers_no_contents(rig: ChangesRig) -> 
         "change_id": CID,
         "status": "not_applied",
         "code": "PREVIEW_STALE",
+        "reason": "This preview is out of date, so Finzytrack did not save the change.",  # S0300 (BL-0463)
         "change": None,
         "newer": False,
         "undone": False,  # S0261: no record of the trail names it
@@ -653,6 +654,76 @@ def test_s0261_the_get_tool_says_undone_for_agents_too(rig: ChangesRig) -> None:
         Agent(create_app(lambda: rig.container, routers=())).call("changes_get", {"workspace": K, "change_id": CID})
     )
     assert (data["undone"], data["undone_by"]) == (True, UNDO)
+
+
+# -- S0300 (BL-0463, BL-0464, BL-0465) -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "code",
+    [ErrorCode.LEDGER_EXTERNALLY_CHANGED, ErrorCode.CHANGE_NOT_SAVED, ErrorCode.WRITES_PAUSED, ErrorCode.PLAN_EXPIRED],
+)
+def test_s0300_get_of_a_change_not_saved_says_why_in_the_registrys_words(rig: ChangesRig, code: ErrorCode) -> None:
+    """BL-0463 (S-U2 Part A: "Not saved (the reason)"). Must not pass: the code alone, or another code's words."""
+    rig.applies.state = ChangeStatus(CID, "not_applied", code.value, pending())
+    data = rig.get("changes.get", change_id=CID)["data"]
+    spec = spec_for(code.value)
+    assert spec is not None
+    assert (data["code"], data["reason"]) == (code.value, spec.message)
+
+
+@pytest.mark.parametrize("code", ["SOME_NEWER_CODE", None])
+def test_s0300_get_of_an_unknown_code_has_no_reason(rig: ChangesRig, code: str | None) -> None:
+    """A code this build does not know (a newer Finzytrack's, or another program's text in the record) has no words:
+    never another code's, never the record's own text."""
+    rig.applies.state = ChangeStatus(CID, "not_applied", code, pending())
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["code"], data["reason"]) == (code, None)
+
+
+def test_s0300_get_of_a_saved_change_has_no_reason(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    assert rig.get("changes.get", change_id=CID)["data"]["reason"] is None
+
+
+def test_s0300_the_reason_is_finzytracks_own_text_never_marked_untrusted() -> None:
+    props = ChangeAnswer.model_json_schema()["properties"]
+    assert "UntrustedText" not in json.dumps(props["reason"])
+    assert "UntrustedText" in json.dumps(props["code"])
+
+
+@pytest.mark.parametrize("status", ["queued", "pending", "unknown"])
+def test_s0300_bl0464_undo_is_refused_by_the_status_the_answer_gives(rig: ChangesRig, status: str) -> None:
+    """BL-0464 (S0261 round 2, V2's repro): the status read says the save still runs, the trail scan a moment later
+    says it was saved. Must not pass: "Saving…" (or "Cannot tell") with Undo offered (`undo_refused: null`)."""
+    rig.applies.state = ChangeStatus(CID, status, None, pending())  # pyright: ignore[reportArgumentType]
+    rig.applies.rows = trail_of((CID, 1, "applied", ()))
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["status"], data["undo_refused"]) == (status, "not_settled")
+
+
+def test_s0300_bl0464_a_change_both_reads_call_saved_is_still_offered_undo(rig: ChangesRig) -> None:
+    """@regression-guard (passes on base): the fix never withholds Undo from a change both reads call saved."""
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    rig.applies.rows = trail_of((CID, 1, "applied", ()))
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["status"], data["undone"], data["undo_refused"]) == ("applied", False, None)
+
+
+def test_s0300_bl0464_a_change_the_scan_still_calls_pending_is_judged_by_the_answers_status(rig: ChangesRig) -> None:
+    """The other order (the scan behind the status read) cannot happen with one reader, but the rule takes the
+    answer's status either way: saved, with nothing after it, is offered."""
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    rig.applies.rows = trail_of((CID, 1, "pending", ()))
+    assert rig.get("changes.get", change_id=CID)["data"]["undo_refused"] is None
+
+
+def test_s0300_bl0465_get_says_newer_after_for_a_newer_record_after_the_change(rig: ChangesRig) -> None:
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    newer = Listed(UNDO, "applied", None, 2, False, Newer(3, datetime(2026, 12, 5, 10, 0, tzinfo=UTC), 2), newer=True)
+    rig.applies.rows = (*trail_of((CID, 1, "applied", ())), newer)
+    data = rig.get("changes.get", change_id=CID)["data"]
+    assert (data["undone"], data["undone_by"], data["undo_refused"]) == (None, UNDO, "newer_after")
 
 
 # -- changes.get's order and senses (S0263, S-U2 U2-6; Part A "ChangeView" items 1 and 3, T7, D3, D9) ----------------

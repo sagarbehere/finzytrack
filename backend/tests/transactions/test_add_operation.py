@@ -25,6 +25,7 @@ from typing import Any
 
 import pytest
 
+from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.engine import (
     PreviewBalance,
@@ -122,6 +123,8 @@ class FakePreviews:
     guards: list[Guard | None] = field(default_factory=lambda: [])
     kinds: list[Kinds | None] = field(default_factory=lambda: [])
     use_guard: bool = True
+    kinds_answer: tuple[tuple[str, AccountKind], ...] | None = None
+    """S0300: the kinds answered in place of the mirror's (None: the mirror's, through the operation's `kinds`)."""
 
     def preview(
         self,
@@ -149,7 +152,12 @@ class FakePreviews:
         breaks = guard(self.answer.new_errors)
         if isinstance(breaks, DomainError):
             return breaks
-        return dataclasses.replace(self.answer, breaks_reconciled=breaks)
+        # S0300 (BL-0470): the kinds of the broken balances' accounts ride with the answer, as `submit_preview`'s
+        names = tuple(sorted({d.account for d in self.answer.net_effect} | {b.account for b in breaks}))
+        found = () if kinds is None else kinds(names) if self.kinds_answer is None else self.kinds_answer
+        if isinstance(found, DomainError):
+            return found
+        return dataclasses.replace(self.answer, breaks_reconciled=breaks, account_kinds=found)
 
 
 class AddRig(Rig):
@@ -426,10 +434,30 @@ def test_a_reconciled_balance_the_plan_breaks_is_listed_with_its_numbers(rig: Ad
             "expected": "-10.50",
             "actual": "-55.50",
             "off_by": "-45.00",
+            "sense": "held",  # S0300 (BL-0470): the mirror's kind of Assets:Cash, as `changes.get` answers it
         }
     ]
     assert [e["key"] for e in data["new_errors"]] == ["f" * 64]
     assert data["ack_required"] is True
+
+
+@pytest.mark.parametrize(("account", "sense"), [("Liabilities:Card", "owed"), ("Expenses:Food", "flow")])
+def test_s0300_each_broken_balance_says_its_sense_from_the_mirrors_kind(rig: AddRig, account: str, sense: str) -> None:
+    """BL-0470 (S-U2 D3; ADR-0024: the kind is the mirror's, never read from the name). Must not pass: no sense (the
+    strip then shows no direction before a save), or one sense for every kind."""
+    assertion(rig, GEN1, passed=True, account=account)
+    rig.previews.answer = kept(new_errors=(dataclasses.replace(CASH_CHECK, account=account),))
+    [row] = proposal(rig, dinner())["data"]["breaks_reconciled"]
+    assert (row["account"], row["sense"]) == (account, sense)
+
+
+def test_s0300_a_broken_balance_of_an_account_with_no_known_kind_has_no_sense(rig: AddRig) -> None:
+    """An account the mirror gives no kind (a name outside the five roots) says no direction (null), never a guess."""
+    assertion(rig, GEN1, passed=True, account="Assets:Cash")
+    rig.previews.kinds_answer = ()
+    rig.previews.answer = kept(new_errors=(CASH_CHECK,))
+    [row] = proposal(rig, dinner())["data"]["breaks_reconciled"]
+    assert row["sense"] is None
 
 
 def test_numbers_beancount_may_have_rounded_are_null_and_the_assertion_still_listed(rig: AddRig) -> None:
@@ -448,6 +476,7 @@ def test_numbers_beancount_may_have_rounded_are_null_and_the_assertion_still_lis
             "expected": None,
             "actual": None,
             "off_by": None,
+            "sense": "held",
         }
     ]
     assert data["ack_required"] is True

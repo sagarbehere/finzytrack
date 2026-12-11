@@ -35,7 +35,11 @@
   (`app.changes.undone`), from one scan of the trail (the list's); when that scan fails (a record that cannot be read
   or is damaged, a folder that cannot be listed), or the change is not in it and its status is neither `queued` nor
   `not_applied` (its records set aside: round 1, RT-6), `undone` is null and the status is still answered (never
-  refused for it: agents poll it).
+  refused for it: agents poll it). **S0300 (BL-0464):** the rule judges the change by the status the answer gives
+  (the status read comes before the scan, so the scan may already see a save the answer still calls running): the
+  scan's row of the change takes the answer's status, so "Saving…" never comes with Undo offered. **S0300 (BL-0463):**
+  `reason` is the registry's words (`message`) for `code`, Finzytrack's own text; null when there is no code or this
+  build does not know it (a newer Finzytrack's, or a record another program wrote): the code stays untrusted.
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -103,6 +107,7 @@ the apply's save is checked against the plan's own generation inside its job.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Self, cast, override
 
@@ -121,7 +126,7 @@ from app.ops.op import NoInput, Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.engine import PreviewPosting
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
 from app.workspaces.applies import ChangeStatus, Listed, Summary
 
@@ -335,6 +340,9 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     change_id: str
     status: STATUS
     code: Untrusted | None
+    reason: str | None
+    """S0300 (BL-0463): why it was not saved in the registry's words (`code`'s `message`); null with no code or one
+    this build does not know."""
     change: ChangeRecord | None
     newer: bool
     undone: bool | None
@@ -344,7 +352,8 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
     undo_refused: Refused | None
     """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
-    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `newer_after` (only a newer Finzytrack's
+    later record keeps it from telling whether it is undone; S0300, BL-0465), `cannot_tell`; null: it may."""
     reviewed: bool | None
     """S0263 fix round 1 (verifier V2): whether a person reviewed the change, by the list's rule
     (`activity.reviewed_from`: the window saved it, or its review marker is there; null: the marker cannot be told, or
@@ -484,11 +493,18 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
     )
 
 
+def _reason(code: str | None) -> str | None:
+    """The registry's words for a recorded code (S0300, BL-0463), or None (the module's docstring)."""
+    spec = None if code is None else spec_for(code)
+    return None if spec is None else spec.message
+
+
 def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, undone: Undone) -> ChangeAnswer:
     return ChangeAnswer(
         change_id=s.change_id,
         status=s.status,
         code=s.code,
+        reason=_reason(s.code),
         change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
         newer=s.newer,
         undone=undone.state,
@@ -512,7 +528,11 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
     if isinstance(known, DomainError):
         raise known
     listed = ctx.ws.changes()  # S0261: one scan of the trail for the "undone" rule
-    undone = None if isinstance(listed, DomainError) else undone_of(listed).get(inp.change_id)
+    undone = None
+    if not isinstance(listed, DomainError):
+        # S0300 (BL-0464): the change judged by the status this answer gives, never by a later read's
+        judged = (replace(c, status=known.status) if c.change_id == inp.change_id else c for c in listed)
+        undone = undone_of(judged).get(inp.change_id)
     if undone is None:
         # not in the scan: no record of it yet or ever (queued, not applied: no undo can name it), else a record not
         # read, or its own set aside (round 1, RT-6), may be an undo of it (INV-22): cannot tell
@@ -616,7 +636,8 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
     undo_refused: Refused | None
     """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
-    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `newer_after` (S0300, BL-0465),
+    `cannot_tell`; null: it may."""
 
 
 class OutsideFile(BaseModel, frozen=True, extra="forbid"):

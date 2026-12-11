@@ -116,7 +116,8 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     expect(t).toContain('AI can make mistakes — review output carefully.')
     expect(t).toContain('Breaks a reconciled balance.')
     expect(t).toContain(
-      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR. The ledger now says you owe 100.35 EUR more than the statement.',
+      // S0300 (BL-0470): the conventions' words (JA-1, JA-7, D1)
+      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
     )
     expect(t).toContain('Saved with 1 warning accepted.')
     expect(t).toContain('BalanceError: Balance failed for Liabilities:Card (Liabilities:Card, 2026-12-01)')
@@ -226,9 +227,12 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(t).toContain('Changed')
   })
 
-  it('Not saved: the reason’s code, as text', async () => {
+  // S0300 (BL-0463): the registry's words; must not pass: the code alone where the server gave its words
+  it('Not saved: the reason in the registry’s words', async () => {
     const { w } = await open(`/w/${WS}/activity/c3`)
-    expect(field(w, 'Status')).toBe('Not saved Finzytrack’s reason code: LEDGER_EXTERNALLY_CHANGED.')
+    expect(field(w, 'Status')).toBe(
+      'Not saved Your ledger changed after this preview, so Finzytrack did not save your change.',
+    )
   })
 
   it('a change that moves no balance says so; a removed transaction is its own group', async () => {
@@ -276,8 +280,11 @@ describe('[INV-22] each status said as the server says it', () => {
     const { w } = await open(`/w/${WS}/activity/c0`, { format1: true })
     const t = text(w)
     expect(t).toContain('This change was recorded before Finzytrack kept the text of its warnings.')
-    expect(t).toContain('off by −100.35 EUR.')
-    expect(t).not.toContain('The ledger now says you owe')
+    // no kind known (a format-1 record kept none): the figures as written, off by with no direction (S0300)
+    expect(t).toContain(
+      'the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: off by 100.35 EUR.',
+    )
+    expect(t).not.toContain('your ledger says you owe')
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Transactions (3)', 'File diff'])
   })
 })
@@ -415,8 +422,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     const t = text(w)
     expect(field(w, 'Status')).toContain('Not saved')
     expect(t).not.toContain('reconciled balance')
-    expect(t).not.toContain('off by −100.35 EUR')
-    expect(t).not.toContain('The ledger now says you owe')
+    expect(t).not.toContain('off by')
     expect(t).toContain('1 warning accepted for this change.')
   })
 
@@ -429,8 +435,11 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     const { w } = await openWith(server, `/w/${WS}/activity/c0`)
     const t = text(w)
     expect(t).toContain('If this change was saved, it breaks a reconciled balance.')
-    expect(t).toContain('after this change −1,340.35, off by −100.35 EUR.')
-    expect(t).not.toContain('The ledger now says you owe')
+    // S0300: the sentence speaks of "after this change", so it holds whether or not the change was saved
+    expect(t).toContain(
+      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
+    )
+    expect(t).not.toContain('ledger now')
     expect(t).not.toContain('Saved with')
   })
 

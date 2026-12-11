@@ -26,7 +26,10 @@ this module's own copies into them).
 `breaks_reconciled` (S0239; the reconciled-balance guard, §3.4, `app.ops.guard`): the balance assertions that passed
 before the change and fail after it, each with the numbers the review shows ("Checking on 2026-11-30: statement 4,210.00
 (the ledger matched it); after this change 4,150.00, off by -60.00 EUR"; shared-layer §3.4). Each is also a new error,
-whose key the apply must acknowledge, so `ack_required` is true whenever the list is not empty.
+whose key the apply must acknowledge, so `ack_required` is true whenever the list is not empty. Since S0300 (BL-0470;
+S-U2 D3) each also says its `sense` (`app.domain.accounts.sense_of` of the kind the plan keeps from its pinned
+mirror, ADR-0024; null when the mirror gives none), as `changes.get` does, so the review says the direction in words
+before a save.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from app.domain.accounts import Sense, sense_of
 from app.ops.fields import CivilDate, Money, Untrusted
 from app.platform.engine_jobs.save_text import large_file_tip
 from app.workspaces.diff import hunks
@@ -138,6 +142,8 @@ class BrokenBalanceItem(BaseModel, frozen=True, extra="forbid"):
     expected: Money | None
     actual: Money | None
     off_by: Money | None
+    sense: Sense | None
+    """S0300 (BL-0470): which plain words the balance's direction takes (the module's docstring); null with no kind."""
 
 
 class Proposal(BaseModel, frozen=True, extra="forbid"):
@@ -173,6 +179,7 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
         msg = "a proposed plan lists a changed entry, which no operation answered here plans yet"
         raise ValueError(msg)
     tip = large_file_tip(kept.large_files)
+    kinds = dict(kept.account_kinds)
     return Proposal(
         plan_id=kept.plan_id,
         preview_hash=kept.preview_hash,
@@ -214,6 +221,7 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
                 expected=b.expected,
                 actual=b.actual,
                 off_by=b.off_by,
+                sense=sense_of(kinds.get(b.account)),
             )
             for b in kept.breaks_reconciled
         ],

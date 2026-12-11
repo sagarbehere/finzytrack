@@ -76,8 +76,15 @@ export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
  * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
 function staleLine(error: AppError): string {
   if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
-  const gone = error.code === 'PLAN_EXPIRED'
+  const gone = staleCause(error) === 'gone'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
+}
+
+/** Why a plan no longer holds, by its code (the stale state's one rule, shared by the undo chain since S0300, BL-0489):
+ * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`, `PLAN_UNKNOWN`); `changed`, the ledger changed since
+ * (every other stale code). */
+export function staleCause(error: AppError): 'gone' | 'changed' {
+  return error.code === 'PLAN_EXPIRED' || error.code === 'PLAN_UNKNOWN' ? 'gone' : 'changed'
 }
 
 /** A refusal's reason: the registry's words, or one generic text for a status with none. */
@@ -113,13 +120,13 @@ function oldOf(old: ProposalEntry['old']): ShownOld | null {
 
 const entryOf = (e: ProposalEntry): ShownEntry => ({ ...e, old: oldOf(e.old) })
 
-/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (they carry no `sense` yet,
- * so the strip shows the facts, BL-0470), and under it the other new errors, so a broken balance's own error is not
+/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip, each with its `sense`
+ * (S0300, BL-0470: the direction in words before a save), and under it the other new errors, so a broken balance's own error is not
  * counted twice (fix round 1, verifier V1: one count on the whole dialog, `warningsOf`). */
 export function shownOfProposal(p: Proposal): ShownChange {
   const others = otherErrors(p)
   return {
-    breaks_reconciled: p.breaks_reconciled.map((b) => ({ ...b, sense: null })),
+    breaks_reconciled: p.breaks_reconciled,
     acknowledged_error_keys: others.map((e) => e.key),
     acknowledged_errors: others,
     net_effect: p.net_effect,

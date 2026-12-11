@@ -29,7 +29,11 @@ lasts as long as X is kept); else None.
 
 **`refused`**, the first that holds: `not_applied` (nothing to undo), `not_settled` (its own outcome is `unknown`,
 `pending` or `queued`), `newer` (its record was written by a newer Finzytrack, which alone can read it), `an_undo` (an
-undo cannot be undone), `undone`, `cannot_tell` (whether it is undone); else None.
+undo cannot be undone), `undone`, `newer_after` (S0300, BL-0465; owner, 2026-12-08, S0267 policy 4: "Specific reason
+now (Cleanest)": it cannot tell whether it is undone only because a record by a newer Finzytrack lies after it, so
+only that build can tell), `cannot_tell` (whether it is undone, for any other cause: an undo of it whose outcome is
+not known, or a record this build never writes); else None. With both causes it says `cannot_tell`: an undo of it cut
+off in this build is a fact the newer build cannot settle either.
 
 Stated limits (records set aside as damaged: a disk fault or another program in the app folder, ADR-0062; S0240 round
 4's V4-2 and the owner's "Stated limit (Recommended)"): a set-aside undo is not seen, so what it undid reads "not
@@ -51,7 +55,7 @@ from app.workspaces.applies import Listed, Status
 
 __all__ = ["Refused", "Undone", "refused_of", "undone_of"]
 
-type Refused = Literal["not_applied", "not_settled", "newer", "an_undo", "undone", "cannot_tell"]
+type Refused = Literal["not_applied", "not_settled", "newer", "an_undo", "undone", "newer_after", "cannot_tell"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,10 +66,15 @@ class Undone:
     state: bool | None
     by: str | None
     refused: Refused | None
+    after_newer: bool = False
+    """S0300 (BL-0465): it cannot tell only because a newer Finzytrack's record lies after it (`newer_after`)."""
 
 
-def refused_of(status: Status, *, newer: bool, an_undo: bool, state: bool | None) -> Refused | None:
-    """Why Undo may not be offered for a change with this status, record and state (the module's docstring)."""
+def refused_of(
+    status: Status, *, newer: bool, an_undo: bool, state: bool | None, after_newer: bool = False
+) -> Refused | None:
+    """Why Undo may not be offered for a change with this status, record and state (the module's docstring);
+    `after_newer`: a state of None has the newer record after it as its only cause."""
     if status == "not_applied":
         return "not_applied"
     if status != "applied":
@@ -74,7 +83,9 @@ def refused_of(status: Status, *, newer: bool, an_undo: bool, state: bool | None
         return "newer"
     if an_undo:
         return "an_undo"
-    return "undone" if state is True else "cannot_tell" if state is None else None
+    if state is None:
+        return "newer_after" if after_newer else "cannot_tell"
+    return "undone" if state is True else None
 
 
 def undone_of(listed: Iterable[Listed]) -> dict[str, Undone]:
@@ -103,8 +114,13 @@ def undone_of(listed: Iterable[Listed]) -> dict[str, Undone]:
         ]
         maybe = [j for j, _ in named.get(i, ()) if j not in sure] + ([newest] if newest > i else [])
         state, by = (True, max(sure)) if sure else (None, max(maybe)) if maybe else (False, None)
+        # S0300 (BL-0465): every record naming it would be sure but for a newer record after it
+        after_newer = state is None and all(
+            regular and order[j].status == "applied" and j not in named for j, regular in named.get(i, ())
+        )
         s = c.summary
         unread = isinstance(s, Newer)
-        refused = refused_of(c.status, newer=unread, an_undo=not isinstance(s, Newer) and bool(s.undoes), state=state)
-        out[c.change_id] = Undone(state, None if by is None else order[by].change_id, refused)
+        an_undo = not isinstance(s, Newer) and bool(s.undoes)
+        refused = refused_of(c.status, newer=unread, an_undo=an_undo, state=state, after_newer=after_newer)
+        out[c.change_id] = Undone(state, None if by is None else order[by].change_id, refused, after_newer)
     return out

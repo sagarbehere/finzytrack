@@ -232,7 +232,7 @@ export function useUndo(ws: string): UndoFlow {
       case 'not-saved':
         return { kind: 'stop', stop: { kind: 'refused', summary: item.summary, error: outcome.error } }
       case 'stale':
-        return { kind: 'stop', stop: { kind: 'stale', summary: item.summary } }
+        return { kind: 'stop', stop: { kind: 'stale', summary: item.summary, error: outcome.error } }
       case 'unknown':
         return { kind: 'stop', stop: { kind: 'unknown', summary: item.summary, undoId: outcome.changeId } }
     }

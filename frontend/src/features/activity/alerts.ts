@@ -5,17 +5,20 @@
 //   reconciled balances (`breaks_reconciled`) and is not known to be reviewed (a mark that cannot be read counts as not
 //   reviewed, as the list's "Not reviewed" does). "Not reviewed" alone is never counted here.
 // - **The band:** one change: "An agent’s change broke a reconciled balance." then who, when (the computer's time,
-//   ADR-0023) and each broken balance from the change's record: "Liabilities:Card off by −100.35 EUR", the server's
-//   off-by signed and grouped as the app shows amounts (EP-23: nothing added, compared or rounded), or "no longer
-//   matches the statement" when the server has no number (Beancount may have rounded, shared-layer §3.4). Without the
+//   ADR-0023) and each broken balance from the change's record, named by the end of the day its check confirms and
+//   with off by in words (S0300; S-U2 Part A "The band", JA-1, JA-7; `balanceWords.offByWords`): "Liabilities:Card at
+//   the end of 2026-11-30, off by 100.35 EUR, your ledger says you owe more" (EP-23: nothing added, compared or
+//   rounded), or "no longer agrees with the statement" when the server has no number (Beancount may have rounded,
+//   shared-layer §3.4). Without the
 //   record's balances (its read failed, or it holds none) the line says who and when only. Two or more: "N agent
 //   changes broke reconciled balances."
 // - **The bell:** one entry per change: the same title, then who, when and the change's summary.
 // Every name and account is ledger or caller text, drawn as text (INV-09); who is `whoText`: the notices take text, so
 // an agent's name is followed by the agent mark's words "(agent)" (S0269, BL-0444).
 import type { ActivityRow, ListedChange, RecordedBreak } from '../../api/schemas'
+import { checkDay, offByWords } from '../../components/app/change/balanceWords'
 import { localMinute } from '../../domain/dates'
-import { formatAmount, formatCount, groupingFor } from '../../domain/format'
+import { formatCount } from '../../domain/format'
 import { whoText } from './rows'
 
 export const ALERT_TITLE = 'An agent’s change broke a reconciled balance.'
@@ -42,8 +45,9 @@ export function flaggedAgentChanges(rows: readonly ActivityRow[]): FlaggedChange
 
 /** One broken balance in words. */
 function breakWords(b: RecordedBreak): string {
-  if (b.off_by === null) return `${b.account} no longer matches the statement`
-  return `${b.account} off by ${formatAmount(b.off_by, groupingFor(b.commodity), { signed: true })} ${b.commodity}`
+  const at = `${b.account} ${checkDay(b.date)}`
+  if (b.off_by === null) return `${at}, no longer agrees with the statement`
+  return `${at}, ${offByWords(b.off_by, b.commodity, b.sense)}`
 }
 
 interface AlertEntry {

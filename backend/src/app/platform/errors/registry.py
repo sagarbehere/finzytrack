@@ -78,6 +78,7 @@ class ErrorCode(StrEnum):
     CHANGE_NOT_APPLIED = "CHANGE_NOT_APPLIED"
     CHANGE_NOT_SETTLED = "CHANGE_NOT_SETTLED"
     CHANGE_RECORDED_BY_NEWER = "CHANGE_RECORDED_BY_NEWER"
+    CHANGE_FOLLOWED_BY_NEWER = "CHANGE_FOLLOWED_BY_NEWER"
     CHANGE_IS_AN_UNDO = "CHANGE_IS_AN_UNDO"
     CHANGE_ALREADY_UNDONE = "CHANGE_ALREADY_UNDONE"
     CHANGE_TOUCHED_LATER = "CHANGE_TOUCHED_LATER"
@@ -883,6 +884,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.CONFLICT,
             retryable=False,
             message="A newer version of Finzytrack recorded this change.",
+            data_safe=True,  # a refusal before planning: nothing was written
+            next_step="Open it in the newer Finzytrack to undo it.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHANGE_FOLLOWED_BY_NEWER,
+            ErrorClass.CONFLICT,
+            # S0300 (BL-0465; owner, 2026-12-08, S0267 policy 4: "Specific reason now (Cleanest)"): a later record this
+            # build cannot read may be an undo of the change, so only the newer build can tell; it never passes here
+            retryable=False,
+            message="A newer version of Finzytrack recorded a later change.",
             data_safe=True,  # a refusal before planning: nothing was written
             next_step="Open it in the newer Finzytrack to undo it.",
             details=None,

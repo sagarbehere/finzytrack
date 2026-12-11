@@ -280,7 +280,8 @@ describe('[CAP-TXN-SAVE] [INV-33] the review, when the save needs a look (board 
     expect(t).toContain('This save breaks a balance that matched your statement.')
     expect(t).toContain('This save breaks a reconciled balance.')
     expect(t).toContain(
-      'Liabilities:Card on 2026-12-01: statement −1,240.00 (the ledger matched it); after this change −1,340.35, off by −100.35 EUR.',
+      // S0300 (BL-0470): the sense's plain words before a save, never a signed off by or "now"
+      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
     )
     // the broken balance is said once, in the strip: its own BalanceError is not listed again (fix round 1, V1)
     expect(t).not.toContain('new ledger error')

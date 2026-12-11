@@ -383,10 +383,28 @@ def test_a_change_whose_undo_was_cut_off_cannot_tell(rig: UndoRig) -> None:
     assert_not_planned(rig)
 
 
-def test_policy4_a_record_by_a_newer_finzytrack_after_it_cannot_tell_until_bl0465(rig: UndoRig) -> None:
-    """Policy 4's own reason (`newer_after`) is BL-0465's slice; until then the cannot-tell refusal answers."""
+@pytest.mark.error_code("CHANGE_FOLLOWED_BY_NEWER")
+def test_policy4_a_record_by_a_newer_finzytrack_after_it_is_refused_with_its_own_reason(rig: UndoRig) -> None:
+    """S0300 (BL-0465): policy 4's own reason (owner, 2026-12-08: "Specific reason now (Cleanest)"). Must not pass:
+    `CHANGE_NOT_SETTLED` ("try again in a moment"), which never settles here, or the newer-record text of a change
+    the newer build recorded itself."""
     rig.record(1, f(ROOT, 0, 1))
     rig.newer(2)
+    assert rig.refused(1) == ("CHANGE_FOLLOWED_BY_NEWER", None)
+    assert_not_planned(rig)
+    err = body(rig.post({"change_id": cid(1)}))["error"]
+    assert (err["message"], err["next_step"], err["retryable"]) == (
+        "A newer version of Finzytrack recorded a later change.",
+        "Open it in the newer Finzytrack to undo it.",
+        False,
+    )
+
+
+def test_policy4_a_cut_off_undo_before_a_newer_record_still_cannot_tell(rig: UndoRig) -> None:
+    """@regression-guard (passes on base): a cut-off undo of ours still answers "try again later"."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 0), undoes=[1], status=None)
+    rig.newer(3)
     assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(1)})
     assert_not_planned(rig)
 

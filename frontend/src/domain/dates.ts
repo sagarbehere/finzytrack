@@ -110,6 +110,11 @@ export function compareDates(a: CivilDate, b: CivilDate): number {
   return Temporal.PlainDate.compare(plain(a), plain(b))
 }
 
+/** The day before `date` (S0300: a balance check written on a date confirms the end of the day before, JA-7). */
+export function dayBefore(date: CivilDate): CivilDate {
+  return civil(plain(date).subtract({ days: 1 }))
+}
+
 /** The dates both ranges hold, or null when they do not overlap. */
 export function intersectRanges(a: DateRange, b: DateRange): DateRange | null {
   const later = (x: CivilDate | null, y: CivilDate | null) =>

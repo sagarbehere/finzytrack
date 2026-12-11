@@ -204,6 +204,7 @@ function specimenProposal(kind: ProposalCase, n = 1): Proposal {
             expected: '-1240.00',
             actual: '-1310.00',
             off_by: '-70.00',
+            sense: 'owed', // S0300 (BL-0470): the propose says each broken balance's sense
           },
         ],
       } as unknown as Proposal

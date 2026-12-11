@@ -1494,6 +1494,16 @@
               }
             ],
             "title": "Off By"
+          },
+          "sense": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Sense"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -1503,7 +1513,8 @@
           "commodity",
           "expected",
           "actual",
-          "off_by"
+          "off_by",
+          "sense"
         ],
         "title": "BrokenBalanceItem",
         "type": "object"
@@ -1765,6 +1776,17 @@
             "title": "Newer",
             "type": "boolean"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "reviewed": {
             "anyOf": [
               {
@@ -1824,6 +1846,7 @@
           "change_id",
           "status",
           "code",
+          "reason",
           "change",
           "newer",
           "undone",
@@ -1901,6 +1924,76 @@
           "correlation_id"
         ],
         "title": "ChangeChangedOutsideError",
+        "type": "object"
+      },
+      "ChangeFollowedByNewerError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHANGE_FOLLOWED_BY_NEWER",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ChangeFollowedByNewerError",
         "type": "object"
       },
       "ChangeIsAnUndoError": {
@@ -4181,6 +4274,7 @@
                 "CALLER_NOT_ALLOWED": "#/components/schemas/CallerNotAllowedError",
                 "CHANGE_ALREADY_UNDONE": "#/components/schemas/ChangeAlreadyUndoneError",
                 "CHANGE_CHANGED_OUTSIDE": "#/components/schemas/ChangeChangedOutsideError",
+                "CHANGE_FOLLOWED_BY_NEWER": "#/components/schemas/ChangeFollowedByNewerError",
                 "CHANGE_IS_AN_UNDO": "#/components/schemas/ChangeIsAnUndoError",
                 "CHANGE_NOT_APPLIED": "#/components/schemas/ChangeNotAppliedError",
                 "CHANGE_NOT_FOUND": "#/components/schemas/ChangeNotFoundError",
@@ -4349,6 +4443,9 @@
               },
               {
                 "$ref": "#/components/schemas/ChangeRecordedByNewerError"
+              },
+              {
+                "$ref": "#/components/schemas/ChangeFollowedByNewerError"
               },
               {
                 "$ref": "#/components/schemas/ChangeIsAnUndoError"
@@ -8367,6 +8464,7 @@
           "newer",
           "an_undo",
           "undone",
+          "newer_after",
           "cannot_tell"
         ],
         "type": "string"

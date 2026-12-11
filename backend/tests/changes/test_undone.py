@@ -189,6 +189,49 @@ def test_a_newer_records_own_change_is_refused_as_newer() -> None:
     assert refused([newer(1, "applied")], 1) == "newer"
 
 
+# -- S0300 (BL-0465): the two causes of "cannot tell" are told apart -------------------------------------------------
+
+
+@pytest.mark.parametrize("status", ["applied", "unknown", "pending"])
+def test_s0300_a_newer_record_alone_after_a_change_is_newer_after(status: str) -> None:
+    """Owner, 2026-12-08 (S0267 policy 4): "Specific reason now (Cleanest)". Must not pass: the cut-off text
+    (`cannot_tell`) for a change whose only unknown is a newer Finzytrack's later record."""
+    trail = [change(1), change(2), newer(3, status)]
+    assert [refused(trail, n) for n in (1, 2)] == ["newer_after", "newer_after"]
+
+
+def test_s0300_an_applied_undo_before_a_newer_record_is_newer_after() -> None:
+    """The undo 2 is saved; only the newer record 3 may have undone it (a newer build may redo)."""
+    trail = [change(1), change(2, undoes=[1]), newer(3, "applied")]
+    assert (of(trail, 1), refused(trail, 1)) == ((None, cid(3)), "newer_after")
+
+
+@pytest.mark.parametrize("status", ["unknown", "pending"])
+def test_s0300_a_cut_off_undo_and_a_newer_record_after_it_stay_cannot_tell(status: str) -> None:
+    """@regression-guard (passes on base, which says `cannot_tell` for every cause). Must not pass: "open it in the
+    newer Finzytrack" while this build's own undo of it is cut off (the newer build cannot settle that either)."""
+    trail = [change(1), change(2, status, undoes=[1]), newer(3, "applied")]
+    assert refused(trail, 1) == "cannot_tell"
+
+
+def test_s0300_a_record_naming_an_undo_before_a_newer_record_stays_cannot_tell() -> None:
+    """@regression-guard: a cause other than the newer record keeps `cannot_tell`."""
+    trail = [change(1), change(2, undoes=[1]), change(3, undoes=[2]), newer(4, "applied")]
+    assert refused(trail, 1) == "cannot_tell"
+
+
+def test_s0300_a_newer_record_before_the_change_says_nothing() -> None:
+    """@regression-guard: only a newer record after the change counts."""
+    trail = [newer(1, "applied"), change(2)]
+    assert (of(trail, 2), refused(trail, 2)) == (NOT_UNDONE, None)
+
+
+def test_s0300_the_changes_own_status_still_comes_first() -> None:
+    """@regression-guard: `not_settled` before `newer_after`."""
+    trail = [change(1, "pending"), newer(2, "applied")]
+    assert refused(trail, 1) == "not_settled"
+
+
 def test_undone_by_names_the_newest_applied_undo() -> None:
     """Round 2's V4 (mutant A, `min`): two applied undos of one change (never written by this build) link the newest."""
     assert of([change(1), change(2, undoes=[1]), change(3, undoes=[1])], 1) == (True, cid(3))

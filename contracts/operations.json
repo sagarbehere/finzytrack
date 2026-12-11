@@ -1116,6 +1116,7 @@
               "newer",
               "an_undo",
               "undone",
+              "newer_after",
               "cannot_tell"
             ],
             "type": "string"
@@ -1158,6 +1159,17 @@
               }
             ],
             "title": "Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "change": {
             "anyOf": [
@@ -1221,6 +1233,7 @@
           "change_id",
           "status",
           "code",
+          "reason",
           "change",
           "newer",
           "undone",
@@ -1747,6 +1760,7 @@
               "newer",
               "an_undo",
               "undone",
+              "newer_after",
               "cannot_tell"
             ],
             "type": "string"
@@ -2188,6 +2202,16 @@
                   }
                 ],
                 "title": "Off By"
+              },
+              "sense": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sense"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -2197,7 +2221,8 @@
               "commodity",
               "expected",
               "actual",
-              "off_by"
+              "off_by",
+              "sense"
             ],
             "title": "BrokenBalanceItem",
             "type": "object"
@@ -2573,6 +2598,14 @@
             "title": "ProposalEntry",
             "type": "object"
           },
+          "Sense": {
+            "enum": [
+              "held",
+              "owed",
+              "flow"
+            ],
+            "type": "string"
+          },
           "Undoing": {
             "additionalProperties": false,
             "description": "The change the plan undoes: its id, when it was saved, who proposed and applied it, and its summary as its\nrecord holds it (untrusted).",
@@ -2708,6 +2741,7 @@
         "BUSY",
         "CHANGE_ALREADY_UNDONE",
         "CHANGE_CHANGED_OUTSIDE",
+        "CHANGE_FOLLOWED_BY_NEWER",
         "CHANGE_IS_AN_UNDO",
         "CHANGE_NOT_APPLIED",
         "CHANGE_NOT_FOUND",
@@ -3340,6 +3374,16 @@
                   }
                 ],
                 "title": "Off By"
+              },
+              "sense": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Sense"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -3349,7 +3393,8 @@
               "commodity",
               "expected",
               "actual",
-              "off_by"
+              "off_by",
+              "sense"
             ],
             "title": "BrokenBalanceItem",
             "type": "object"
@@ -3678,6 +3723,14 @@
             ],
             "title": "ProposalEntry",
             "type": "object"
+          },
+          "Sense": {
+            "enum": [
+              "held",
+              "owed",
+              "flow"
+            ],
+            "type": "string"
           }
         },
         "additionalProperties": false,
