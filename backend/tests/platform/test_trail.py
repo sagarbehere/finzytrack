@@ -140,6 +140,19 @@ def test_the_shapes_a_record_may_hold_read_back() -> None:
     assert decode_pending(encode_pending(r), r.change_id) == r
 
 
+def test_s0297_texts_beyond_ascii_and_beyond_the_bmp_read_back() -> None:
+    """@regression-guard (held on the base; must pass beside the lone-surrogate refusal, S0297): accented text, CJK
+    and an emoji outside the Basic Multilingual Plane (which the record's JSON writes as a surrogate pair) read back,
+    in a splice, the summary, the reason and an entry's narration."""
+    text = "Dîner 晚饭 \U0001f35c\n"
+    f = RecordedFile("/L/main.bean", "a" * 64, "b" * 64, (PreviewSplice(10, 12, "é\U0001f96a", text, 10),))
+    entry = dataclasses.replace(ENTRY, narration="Dîner \U0001f35c")
+    r = pending(files=(f,), summary="Add «Dîner» \U0001f35c", reason="晚饭", entries=(TrailEntry.added(entry),))
+    data = encode_pending(r)
+    assert b"\\ud83c\\udf5c" in data  # the pair, as JSON writes it
+    assert decode_pending(data, r.change_id) == r
+
+
 def test_a_pending_record_reads_back_exactly() -> None:
     for r in (
         pending(),
@@ -225,6 +238,15 @@ PENDING_BREAKS = [
     pytest.param(put("start", "10", "files", 0, "splices", 0), id="a splice's offset as text"),
     pytest.param(put("start", True, "files", 0, "splices", 0), id="a splice's offset a boolean"),
     pytest.param(put("start", 10.0, "files", 0, "splices", 0), id="a splice's offset with a fraction"),
+    # S0297 (BL-0490, S0281 round 2 F1): a text UTF-8 cannot write (a lone surrogate, which JSON's escape carries);
+    # no record Finzytrack writes holds one, the undo's request could not send it, no answer could encode it
+    pytest.param(put("old", "\ud800", "files", 0, "splices", 0), id="a splice's old text with a lone surrogate"),
+    pytest.param(put("new", "x\udfff\n", "files", 0, "splices", 0), id="a splice's new text with a lone surrogate"),
+    pytest.param(put("summary", "Add \udc80"), id="a summary with a lone surrogate"),
+    pytest.param(put("reason", "\ud83d"), id="a reason with a lone surrogate (half of a pair)"),
+    pytest.param(put("path", "/L/m\udc80.bean", "files", 0), id="a file's path with a lone surrogate"),
+    pytest.param(put("narration", "Din\udfffner", "entries", 0), id="an entry's narration with a lone surrogate"),
+    pytest.param(put("account_kinds", {"Expenses:F\ud800": "Expenses"}), id="an account kind's name with one"),
     pytest.param(put("kind", "robot", "proposer"), id="a caller of no kind"),
     pytest.param(drop("postings", "entries", 0), id="an entry without postings"),
     pytest.param(put("accounts", "Expenses:Food"), id="accounts not a list"),

@@ -16,7 +16,9 @@ the trail holds as applied after it that names one of its files, oldest first. A
 follows it directly in a file's chain may be left out together: their bytes cancel and the hashes still chain. A
 request that does not hold together (an id of another shape or twice, a change with no file, a file twice in a
 change, a hash of another shape, splices out of order or overlapping, an `old` not as long as its range, an `at` that
-is not the splice's own) is refused `bad_request`, nothing planned.
+is not the splice's own, an `old` or `new` text no UTF-8 file can hold: a lone surrogate, which JSON's escape carries;
+S0297, BL-0490) is refused `bad_request`, nothing planned. A lone surrogate is a request fault, never `changed_outside`:
+it is told from the record alone, and the sidecar's trail reads such a record as damaged, so it never sends one.
 
 **Per file** of the change (each must be in the ledger now, else `file_missing`): the hashes must chain from the
 change to the file now: the change's `post_sha` is the first later record's `pre_sha`, each later record's
@@ -29,10 +31,13 @@ chain holds only the hashes after each record, so a record whose `old` texts are
 right shape) would put back text that never stood there. So, once the undo is planned for a file, the text now with
 each later record's splices undone, newest first, then the change's own, must hash to each record's `pre_sha` in turn
 (`_rewound`); else `changed_outside`. A later change and its undo left out together cancel in the bytes and need no
-step. Stated limit (S0281 round 2, verifier F2): this catches a record whose `old` text is wrong only while its
-`pre_sha` is still the one the save wrote; a record edited with its `pre_sha` recomputed to match passes. The trail is
-the app's own machine-local record, so this guards against damage, not against a deliberate edit of it; the way out is
-the sidecar's check of each record's `pre_sha` against the previous record's `post_sha` (BL-0490).
+step. Stated limit (S0281 round 2, verifier F2; S0297 D3): this catches a record whose `old` text is wrong only while
+its `pre_sha` is still the one the save wrote; a record edited with its `pre_sha` recomputed to match passes. The trail
+is the app's own machine-local record, so this guards against damage (which cannot recompute a SHA-256), not against a
+deliberate edit of it (whoever can write the trail can write the ledger, and the preview shows what the undo removes and
+adds). The change's own `pre_sha` cannot be checked against the previous record's `post_sha` either: the file may
+rightly have been edited outside Finzytrack between the two changes, and that undo must still be planned
+(`backend/tests/changes/test_propose_undo_real_engine.py::test_s0297_d3_…`).
 Each span the change wrote (`at` to `at + len(new)` of its new text) is then carried forward through the later
 changes' splices by their length changes (a splice ending at or before the span shifts it, except a later insert at
 the very place an empty span stands, which goes after it; one starting at or after its end does not) and must then
@@ -174,6 +179,15 @@ def with_at(splices: Sequence[Splice]) -> list[tuple[Splice, int]]:
     return out
 
 
+def _utf8(text: str) -> bool:
+    """`text` is one a UTF-8 file can hold: no lone surrogate, which JSON's escape can carry (S0297, BL-0490)."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def _splices(value: object) -> tuple[Splice, ...] | se.Refusal:
     """The splices in the order the save made them: by place, none overlapping (`source_edit`'s rule: ranges share no
     character, no two points at one place, no point at the start of a range), each `old` as long as its range, each
@@ -190,6 +204,8 @@ def _splices(value: object) -> tuple[Splice, ...] | se.Refusal:
         if not (_nat(start) and _nat(end) and _nat(at)) or not isinstance(old, str) or not isinstance(new, str):
             return _bad("a splice's places are whole numbers from 0 and its texts are text")
         start, end, at = cast("int", start), cast("int", end), cast("int", at)
+        if not (_utf8(old) and _utf8(new)):
+            return _bad("a splice's texts are UTF-8 text (no lone surrogate)")
         if end < start or len(old) != end - start:
             return _bad("a splice's old text is not as long as its range")
         if out and (start < out[-1].end or start == out[-1].start):

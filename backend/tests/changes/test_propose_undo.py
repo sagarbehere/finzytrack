@@ -434,6 +434,58 @@ def test_policy2_a_damaged_record_refuses_until_it_is_set_aside(rig: UndoRig) ->
     rig.ok(1)
 
 
+def plant_lone(rig: UndoRig, n: int, key: str) -> None:
+    """Change `n`'s pending record edited on disk so its first splice's `key` text holds a lone surrogate (a damaged
+    or hand-edited record; the trail's writer refuses to write one)."""
+    record = rig.activity / f"{cid(n)}.pending.json"
+    value = json.loads(record.read_bytes())
+    s = value["files"][0]["splices"][0]
+    if key == "old":
+        s["old"], s["end"] = "\ud800", s["start"] + 1
+    else:
+        s["new"] = s["new"][:-1] + "\udfff"
+    record.write_bytes(json.dumps(value).encode())  # ASCII: the lone surrogate as JSON's escape
+
+
+@pytest.mark.parametrize("key", ["old", "new"])
+def test_s0297_f1_a_lone_surrogate_in_the_changes_own_record_is_damaged_never_sent(rig: UndoRig, key: str) -> None:
+    """S0281 round 2 F1 (BL-0490): a splice text no file can hold. The sidecar's request encoder could not send it
+    (and the engine raised on it); the trail reads the record as damaged (policy 2 (a)), so the undo refuses before
+    the engine is asked. Must not pass: planned, or any other code."""
+    rig.record(1, f(ROOT, 0, 1))
+    plant_lone(rig, 1, key)
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+
+
+def test_s0297_f1_a_lone_surrogate_in_a_later_record_is_damaged_until_it_is_set_aside(rig: UndoRig) -> None:
+    """The same in a later change to the same file: refused before the engine; once the record is set aside the
+    change is planned. Must not pass: planned while the record is there."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 2))
+    plant_lone(rig, 2, "old")
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+    assert rig.real.set_aside(K) == 1
+    rig.ok(1)
+
+
+def test_s0297_a_lone_surrogate_in_a_records_summary_is_damaged_for_the_undo_and_the_list(rig: UndoRig) -> None:
+    """The same root in a text the answers show (the change's summary, answered as `undoing.summary` and in the
+    list): no answer could encode it, so it was a generic fault; the record is damaged, as any other. Must not pass:
+    planned, listed, or an internal fault."""
+    rig.record(1, f(ROOT, 0, 1))
+    record = rig.activity / f"{cid(1)}.pending.json"
+    value = json.loads(record.read_bytes())
+    value["summary"] = "Add \udc80"
+    record.write_bytes(json.dumps(value).encode())
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+    app = create_app(lambda: rig.container)
+    r = client(app, raise_app_exceptions=False).request("GET", f"/api/w/{K}/ops/changes.list")
+    assert refusal(r)[1] == "TRAIL_RECORDS_DAMAGED"
+
+
 @pytest.mark.error_code("TRAIL_UNREADABLE")
 def test_a_trail_that_cannot_be_read_is_refused(rig: UndoRig) -> None:
     rig.record(1, f(ROOT, 0, 1))

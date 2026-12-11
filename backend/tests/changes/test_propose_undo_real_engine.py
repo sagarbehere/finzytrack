@@ -228,6 +228,42 @@ def test_a_file_edited_outside_finzytrack_since_refuses_and_writes_nothing(ws: W
     assert ledger_bytes(ws.folder) == edited
 
 
+def test_s0297_d3_a_change_made_after_an_outside_edit_is_undone_back_to_the_edited_bytes(ws: Ws) -> None:
+    """@regression-guard (held on the base; S0297 D3, BL-0490 F2): B saved, the file edited in another editor, then C
+    saved: C's `pre_sha` is not B's `post_sha`, rightly. Undoing C must still give back exactly the edited bytes, so
+    no check may refuse a change whose `pre_sha` breaks from the record before it (the records cannot tell this from a
+    hand edit of the trail). Must not pass: refused, or bytes other than the edited ones."""
+    _, path = ws.apply("Dinner")
+    Path(path).write_bytes(Path(path).read_bytes() + b"; a note made in another editor\n")
+    call(ws.copy, "workspace.version", ws.key, {})
+    edited = ledger_bytes(ws.folder)
+    c, at = ws.apply("Lunch")
+    assert at == path
+    records = [json.loads(p.read_bytes()) for p in sorted(ws.activity.glob("*.pending.json"))]
+    [b_file] = [f for r in records if r["change_id"] != c for f in r["files"] if f["path"] == path]
+    [c_file] = [f for r in records if r["change_id"] == c for f in r["files"]]
+    assert c_file["pre_sha"] != b_file["post_sha"]  # the chain before C breaks, rightly
+    ws.undo(ws.propose(c))
+    assert ledger_bytes(ws.folder) == edited
+
+
+@pytest.mark.error_code("TRAIL_RECORDS_DAMAGED")
+def test_s0297_f1_a_lone_surrogate_in_a_record_is_damaged_end_to_end_and_writes_nothing(ws: Ws) -> None:
+    """S0281 round 2 F1 (BL-0490) through the real request encoder and engine: the change's record edited so its
+    splice's `old` holds a lone surrogate. Before S0297 the request could not be encoded (a generic fault); now the
+    trail reads the record as damaged and the undo refuses, nothing written. Must not pass: any other code."""
+    c, path = ws.apply("Dinner")
+    record = ws.activity / f"{c}.pending.json"
+    value = json.loads(record.read_bytes())
+    splice = value["files"][0]["splices"][0]
+    splice["old"], splice["end"] = "\ud800", splice["start"] + 1
+    record.write_bytes(json.dumps(value).encode())
+    before = ledger_bytes(ws.folder)
+    assert ws.refused(c) == (ErrorCode.TRAIL_RECORDS_DAMAGED, None)
+    assert ledger_bytes(ws.folder) == before
+    assert path in before
+
+
 def test_rt4_an_inverse_whose_text_is_already_gone_is_refused_never_planned(ws: Ws) -> None:
     """S0261 RT-4, BL-0452's must-not-pass: the dinner was removed by an undo whose record was set aside (the trail
     cannot see it); proposing to undo the dinner again is refused, never a second removal."""
