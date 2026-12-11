@@ -60,7 +60,7 @@ from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
 from app.platform.observability import Event, EventLog, EventSink
 from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
-from tests.platform.test_instance_lock import HELD, Holder
+from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
 from tests.windows_pending import CASE_FOLDED_ARGUMENTS, NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
 
@@ -376,6 +376,8 @@ def test_a_killed_sidecar_does_not_block_the_next_start_on_its_app_folder(dirs: 
     SIGKILL (on Windows TerminateProcess) runs none of its own cleanup; the next sidecar on its app folder starts."""
     first = Sidecar(dirs)
     first.handshake()
+    for pid in serving_pids(first.proc.pid) - {first.proc.pid}:  # S0293: the venv launcher's child on Windows
+        end_on_windows(pid)()  # the process that serves, ended at once and waited for by its own handle
     first.proc.kill()
     first.proc.wait(DEADLINE)
     second = Sidecar(dirs)

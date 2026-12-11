@@ -67,6 +67,7 @@ class ErrorCode(StrEnum):
     PLAN_EXPIRED = "PLAN_EXPIRED"
     PLAN_ALREADY_CONFIRMED = "PLAN_ALREADY_CONFIRMED"
     PLAN_UNKNOWN = "PLAN_UNKNOWN"
+    PLAN_NOT_PROPOSED_BY_CALLER = "PLAN_NOT_PROPOSED_BY_CALLER"
     PREVIEW_STALE = "PREVIEW_STALE"
     TRAIL_UNAVAILABLE = "TRAIL_UNAVAILABLE"
     CHANGE_NOT_FOUND = "CHANGE_NOT_FOUND"
@@ -752,6 +753,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # this request wrote nothing
             next_step="Check your ledger first: an earlier confirm may have saved this change.",
             details=None,
+        ),
+        # S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed itself; the window
+        # applies any (ADR-0033). Answered before the repeat, the confirm's checks and the claim
+        ErrorSpec(
+            ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same call is refused while the plan is held or remembered
+            message="This plan was proposed by someone else. Only they can apply it.",
+            data_safe=True,  # refused before anything ran: nothing was saved
+            next_step="Propose the change yourself, then apply your own plan.",
+            details=None,  # never says who proposed it
         ),
         ErrorSpec(
             ErrorCode.PLAN_ALREADY_CONFIRMED,

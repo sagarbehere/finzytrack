@@ -31,6 +31,7 @@ from typing import Any, cast
 
 import pytest
 
+from app.changes import undo
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta, PreviewError, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
@@ -47,6 +48,7 @@ from app.platform.errors import (
     error,
 )
 from app.platform.plans import Binding, BrokenBalance, PlanId, PlannedFile, PlanPolicy, PlanStore, WritePlan
+from app.transactions import add
 from app.workspaces import writes
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import (
@@ -594,7 +596,13 @@ def test_the_sidecar_never_resolves_the_copys_folder(rig: Rig, monkeypatch: pyte
     assert asked == [str(rig.main)]
 
 
-def test_a_promoted_mutators_save_is_not_confined(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_s0281_v3_a_promoted_mutators_save_is_unconfined_only_on_a_workspace_with_no_mark(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0281 round 1 (V1, V3, RT-F2): promotion lifts only the refusal on a workspace with no test-copy mark; on a
+    test copy a promoted mutator's save is confined to the copy's folder as its mark recorded it, like any other's
+    (S0117's RT-F1: else a link to a real ledger swapped into the copy is written through). Must not pass: the copy's
+    save sent with no `confine`."""
     monkeypatch.setattr(writes, "PROMOTED", frozenset({MUTATOR}))
     for copy in (None, rig.target.copy):
         target = dataclasses.replace(rig.target, copy=copy)
@@ -602,7 +610,27 @@ def test_a_promoted_mutators_save_is_not_confined(rig: Rig, monkeypatch: pytest.
         rig.script_saved()
         assert isinstance(rig.confirm(p, target=target), Saved)
     sent = [params for _, op, params in rig.engine.params if op == "save"]
-    assert [s["confine"] for s in sent] == [None, None]
+    assert rig.target.copy is not None
+    assert sent[0]["confine"] is None
+    assert sent[1]["confine"] == {
+        "path": rig.target.copy.path,
+        "volume": IDENTITY[0],
+        "fs_type": IDENTITY[1],
+        "born": IDENTITY[2],
+    }
+
+
+def test_s0281_v1_a_promoted_mutators_plan_on_a_test_copy_with_a_file_outside_it_is_refused(
+    rig: Rig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0281 round 1 (V1): on a test copy the guard's early look holds every plan, promoted or not, to the copy's
+    folder. Must not pass: a promoted plan writing outside the copy let through."""
+    monkeypatch.setattr(writes, "PROMOTED", frozenset({MUTATOR}))
+    elsewhere = dataclasses.replace(rig.target, copy=mark(tmp_path / "another"))
+    (tmp_path / "another").mkdir()
+    p = rig.preview(target=elsewhere)
+    assert code_of(rig.confirm(p, target=elsewhere)) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert rig.saves() == 0
 
 
 def test_every_file_of_the_plan_must_lie_in_the_copy(tmp_path: Path) -> None:
@@ -620,16 +648,29 @@ def test_every_file_of_the_plan_must_lie_in_the_copy(tmp_path: Path) -> None:
     assert out.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
 
 
-def test_a_real_workspace_with_no_promoted_mutator_is_refused_by_default(rig: Rig) -> None:
-    """Rule 6, the guard's default: no test-copy mark (none exists before CAP-WS-TEST-COPY, M3) and no promoted
-    mutator (`writes.PROMOTED` is empty) refuse every confirm."""
+def test_a_real_workspace_with_an_unpromoted_mutator_is_refused_by_default(rig: Rig) -> None:
+    """Rule 6, the guard's default: no test-copy mark (none exists before CAP-WS-TEST-COPY, M3) and a mutator that is
+    not promoted (the test producer stands for the next one) refuse every confirm."""
+    assert MUTATOR not in writes.PROMOTED
     real = dataclasses.replace(rig.target, copy=None)
     p = rig.preview(target=real)
     out = rig.confirm(p, target=real)
     assert code_of(out) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
     assert details_of(out) == UnpromotedDetails(mutator=MUTATOR)
     assert rig.saves() == 0
-    assert not writes.PROMOTED
+
+
+@pytest.mark.inv("INV-13")
+@pytest.mark.inv("INV-01")
+def test_s0281_exactly_txn_add_and_data_undo_are_promoted() -> None:
+    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)"): the owner
+    promoted `txn.add` and `data.undo` for real ledgers, and nothing else. Each is the product's own mutator id, the
+    one its plans carry as `mutator` (the engine's producers by the same ids: `test_writes_end_to_end.py`,
+    `test_the_shipped_engine_has_no_producer`). Must not pass: a third id, one missing, or a misspelled id the guard
+    would never match (a promotion that promotes nothing)."""
+    promoted = writes.PROMOTED
+    assert promoted == frozenset({"txn.add", "data.undo"})
+    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR})
 
 
 def test_the_guard_comes_before_the_acknowledgements(rig: Rig) -> None:

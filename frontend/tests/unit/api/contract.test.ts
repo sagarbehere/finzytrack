@@ -94,6 +94,7 @@ describe('[S0046] the generated API types', () => {
       | 'PLAN_EXPIRED'
       | 'PLAN_ALREADY_CONFIRMED'
       | 'PLAN_UNKNOWN'
+      | 'PLAN_NOT_PROPOSED_BY_CALLER'
       | 'PREVIEW_STALE'
       | 'UNPROMOTED_MUTATOR_ON_REAL_LEDGER'
       | 'LEDGER_UNAVAILABLE'

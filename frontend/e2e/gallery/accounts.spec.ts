@@ -50,6 +50,33 @@ async function openField(page: Page): Promise<void> {
   await expect(searchBox(page)).toBeFocused()
 }
 
+/** S0287: the page drawing late, forced. Every `requestAnimationFrame` callback the page asks for is held, not run, until
+ * `drawFrames`; then they run at the next frame, in order. Keys pressed meanwhile arrive before any of them, as on a
+ * busy page that has not drawn since the popup opened or the text changed (CI's loaded runners). Playwright's own
+ * polling runs in its own world, so `expect` still works while frames are held. */
+async function holdFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __held?: FrameRequestCallback[]; __draw?: () => void }
+    const real = window.requestAnimationFrame.bind(window)
+    const held: FrameRequestCallback[] = []
+    w.__held = held
+    window.requestAnimationFrame = (cb) => {
+      held.push(cb)
+      return 0
+    }
+    w.__draw = () => {
+      window.requestAnimationFrame = real
+      for (const cb of held.splice(0)) real(cb)
+    }
+  })
+}
+async function drawFrames(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    ;(window as unknown as { __draw: () => void }).__draw()
+  })
+  await settled(page)
+}
+
 test.describe('[INV-33] the account field, keyboard only', () => {
   test('Tab, Enter, type, Enter picks the first match; the chip takes the field’s place with focus on its ×', async ({
     page,
@@ -171,6 +198,20 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect.poll(() => read(page)).toMatchObject({ account: 'Expenses:Food', account_match: 'subtree' })
   })
 
+  test('opened by Enter, nothing is highlighted and Enter picks nothing (B.1.9, INV-15; S0287)', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    // Reka highlights the first option as it opens (part of it a frame later); the field puts it back to none
+    await settled(page)
+    await expect(highlighted(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(searchBox(page)).toBeFocused()
+    await expect(chips(page)).toHaveCount(0)
+    await page.waitForTimeout(300) // past the bar's pause: nothing was written
+    expect(url(page)['account']).toBeUndefined()
+  })
+
   test('no match: the list says so and Enter picks nothing (INV-15)', async ({ page }) => {
     await open(page)
     await openField(page)
@@ -203,7 +244,18 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await open(page, '&accounts=1500')
     await openField(page)
     await expect(listbox(page).getByRole('option').first()).toBeVisible()
-    for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowDown')
+    // Home starts at the first option (S0287: nothing is highlighted as the popup opens); each ↓ then lands on
+    // exactly the next one, so a lost or skipped press fails here (S0285 verifier F1). Like ↑ in the End and Home
+    // flow, each press waits until its option is drawn (Reka's ↓ moves only among the options drawn)
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    for (let at = 0; at < 40; at += 1) {
+      await expect(listbox(page).locator(`[role="option"][data-index="${String(at + 1)}"]`)).toBeAttached()
+      await page.keyboard.press('ArrowDown')
+      await expect(highlighted(page)).toHaveAttribute('data-index', String(at + 1))
+    }
+    // the 40 presses reached option 40, well past the first drawn window: the first option is no longer drawn
+    await expect(listbox(page).locator('[role="option"][data-index="0"]')).not.toBeAttached()
     await expect(highlighted(page)).toBeInViewport()
     expect(await listbox(page).getByRole('option').count()).toBeLessThan(80)
     await page.keyboard.type('item 1499')
@@ -315,10 +367,13 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await page.keyboard.press('End')
     await expect(highlighted(page)).toHaveText('Vermoegen:Depot')
     for (let i = 0; i < 25; i += 1) {
-      // each press waits for the one before to move the highlight (the list redraws as it scrolls)
-      const before = (await highlighted(page).textContent()) ?? ''
+      // Reka's ↑ moves only among the options drawn, and the list draws more only once the browser has told it of the
+      // scroll; a press as soon as the highlight moved outran a browser that draws rarely (WebKit under load) and was
+      // lost at the first option drawn (S0285, a second sighting): each press waits until its option is drawn
+      const at = Number(await highlighted(page).getAttribute('data-index'))
+      await expect(listbox(page).locator(`[role="option"][data-index="${String(at - 1)}"]`)).toBeAttached()
       await page.keyboard.press('ArrowUp')
-      await expect(highlighted(page)).not.toHaveText(before)
+      await expect(highlighted(page)).toHaveAttribute('data-index', String(at - 1))
     }
     await settled(page)
     await expect(highlighted(page)).toHaveText(/^Expenses:Invented:Item 1/)
@@ -456,26 +511,88 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
+// S0287 (CI on 4e785d5c; a second sighting after S0285's): Reka highlights the first option as the popup opens, and the
+// first match after typing, partly a frame later; on a page that draws late, that undid a ↓ already pressed (the
+// highlight jumped back to the top, and Enter picked the first match). The option the user moved to is now held until
+// the user's next act.
+test.describe('the account field when the page draws late (S0287)', () => {
+  test('frames held: two ↓ after opening land on the first two options and stay there once the page draws; Enter picks the second', async ({
+    page,
+  }) => {
+    await open(page)
+    await holdFrames(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '1')
+    const second = (await highlighted(page).locator('span[title]').getAttribute('title')) ?? ''
+    // the page draws: what Reka asked for as the popup opened (the first option) must not undo the two presses
+    await drawFrames(page)
+    await expect(highlighted(page)).toHaveAttribute('data-index', '1')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe(second)
+  })
+
+  test('frames held: ↓ after typing moves to the second match and stays; Enter picks it', async ({ page }) => {
+    await open(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await settled(page)
+    await holdFrames(page)
+    await page.keyboard.type('food')
+    await expect(listbox(page).getByRole('option')).toHaveText([
+      'Expenses:Food (and sub-accounts)',
+      'Expenses:Food:Bakery',
+      'Expenses:Food:Groceries',
+    ])
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Bakery')
+    await drawFrames(page)
+    await expect(highlighted(page)).toHaveText('Expenses:Food:Bakery')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => url(page)['account']).toBe('Expenses:Food:Bakery')
+  })
+
+  test('a pointer on the list ends the hold: hovering an option after ↓ highlights it, and ↓ moves on from there', async ({
+    page,
+  }) => {
+    await open(page)
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    await listbox(page).locator('[role="option"][data-index="3"]').hover()
+    await expect(highlighted(page)).toHaveAttribute('data-index', '3')
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '4')
+  })
+})
+
 test.describe('phone width (visual-language §16, EP-31)', () => {
   test.use({ viewport: { width: 360, height: 760 } })
   test('keyboard only at 360 px: the popup fits the window, widens nothing, and a pick works', async ({ page }) => {
     await open(page)
     await expect(page.getByText(/^Showing 100 of/)).toBeVisible()
     // the gallery page itself is wider than 360 px (its table's columns, before this slice); the popup adds nothing
-    const before = await page.evaluate(() => document.documentElement.scrollWidth)
     await openField(page)
     await page.keyboard.type('long-name')
     await expect(highlighted(page)).toHaveCount(1)
+    // S0287 (a second sighting, after S0260's): the page's own width still changes as its table is laid out (389,
+    // 399, then 389 px wide), so a width read before opening was no fair base ("Expected <= 360, Received 389").
+    // The popup's own share is read at one instant: the page's width with the popup, then with it hidden
     const fit = await page.evaluate(() => {
-      const list = document.querySelector('[role="dialog"][aria-label^="Choose an account"]')
-      return {
-        right: list?.getBoundingClientRect().right ?? Infinity,
-        width: window.innerWidth,
-        scroll: document.documentElement.scrollWidth,
-      }
+      const list = document.querySelector<HTMLElement>('[role="dialog"][aria-label^="Choose an account"]')
+      const layer = list?.closest<HTMLElement>('[data-reka-popper-content-wrapper]') ?? list
+      const withIt = document.documentElement.scrollWidth
+      if (layer) layer.style.display = 'none'
+      const without = document.documentElement.scrollWidth
+      if (layer) layer.style.display = ''
+      return { right: list?.getBoundingClientRect().right ?? Infinity, width: window.innerWidth, withIt, without }
     })
     expect(fit.right).toBeLessThanOrEqual(fit.width)
-    expect(fit.scroll).toBeLessThanOrEqual(before)
+    expect(fit.withIt).toBe(fit.without)
     await page.keyboard.press('Enter')
     await expect(chips(page)).toHaveText([/^Account: Expenses:Projects:Long-Name-/])
     await expect(page.getByRole('button', { name: /^Remove filter: Account: Expenses:Projects/ })).toBeFocused()

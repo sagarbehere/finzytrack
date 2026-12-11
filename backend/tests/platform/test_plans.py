@@ -763,3 +763,30 @@ def test_the_same_fields_named_with_other_values_before_bind_apart(a: PreviewOld
         bound(entries=(dataclasses.replace(CHANGED, old=a),)).preview_hash
         != bound(entries=(dataclasses.replace(CHANGED, old=b),)).preview_hash
     )
+
+
+# -- S0286 (BL-0476): the proposer of a plan id, held or used ---------------------------------------------------------
+
+
+def test_the_store_tells_a_plans_proposer_while_held_claimed_and_after_it_is_taken() -> None:
+    """`changes.apply` refuses an AI caller that did not propose the plan before the repeat answer (D4), so the store
+    tells the proposer of a held plan, a claimed one and a taken one (across a switch, as `used` is kept); none for
+    another workspace's plan, one let go unconfirmed, or an id it never had. Must not pass: a taken plan with no
+    proposer (an agent then told the window's change by the repeat)."""
+    s = store()
+    agent = PlanCaller("agent", "Claude", "c1")
+    s.add(bound(1))
+    s.add(plan(2))
+    assert s.proposer_of("ws-1", "p1") == agent
+    assert s.proposer_of("ws-1", "p2") == PlanCaller("window")
+    assert s.proposer_of("ws-2", "p1") is None
+    assert s.claim("ws-1", "p1", "c-1") == "c-1"
+    assert s.proposer_of("ws-1", "p1") == agent
+    assert s.take("ws-1", "p1", "c-1") is not None
+    assert s.proposer_of("ws-1", "p1") == agent
+    assert s.proposer_of("ws-2", "p1") is None
+    s.workspace_closed()  # p2 let go unconfirmed
+    s.workspace_opened("ws-1")
+    assert s.proposer_of("ws-1", "p1") == agent
+    assert s.proposer_of("ws-1", "p2") is None
+    assert s.proposer_of("ws-1", "p-never") is None

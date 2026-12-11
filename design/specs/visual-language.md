@@ -40,6 +40,8 @@
 | Account-type badges | `badge-<type>`, `badge-<type>-foreground` | pale tone, dark text | dark tone, pale text |
 | A filter chip (S0227; board 1) | `chip`, `chip-foreground` | pale indigo, deep indigo text | dark indigo, light indigo text |
 
+What red and amber mean on data (red: fails or blocks; amber: advice; no colour on an amount or balance by itself) is `conventions.md` §2 (J-D8, 2026-12-10).
+
 Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the focus ring 3:1, in both modes (INV-18; the test lists each pair).
 
 ## 4. Type

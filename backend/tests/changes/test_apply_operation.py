@@ -177,6 +177,33 @@ def test_the_apply_is_served_as_the_one_ledger_write(rig: ChangesRig) -> None:
     assert [k for k, w in writes.items() if w == "ledger"] == [("/api/w/{ws}/ops/changes.apply", "post")]
 
 
+@pytest.mark.error_code("PLAN_NOT_PROPOSED_BY_CALLER")
+def test_the_refusal_of_a_plan_another_caller_proposed_is_declared_and_answered_in_its_words(rig: ChangesRig) -> None:
+    """S0286 (BL-0476, D5): `changes.apply` declares `PLAN_NOT_PROPOSED_BY_CALLER` (the contract lists it, so the
+    window's `applyOutcome` table classifies it) and answers it with the brief's words: forbidden (403), not
+    retryable, nothing saved, no details (it never names who proposed the plan). The use case's rule is
+    `tests/workspaces/test_applies.py`; no AI caller reaches it through a route until U2-11 lifts
+    `AGENT_APPLY_NOT_YET`."""
+    contract = json.loads((Path(__file__).resolve().parents[3] / "contracts" / "operations.json").read_text())
+    [apply] = [op for op in contract["operations"] if op["name"] == "changes.apply"]
+    assert "PLAN_NOT_PROPOSED_BY_CALLER" in apply["errors"]
+    rig.applies.answer = error(ErrorCode("PLAN_NOT_PROPOSED_BY_CALLER"))
+    r = rig.post({"plan_id": "plan-1", "preview_hash": HASH})
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["class"], err["retryable"], err["data_safe"], err["details"]) == (
+        403,
+        "PLAN_NOT_PROPOSED_BY_CALLER",
+        "forbidden",
+        False,
+        True,
+        None,
+    )
+    assert (err["message"], err["next_step"]) == (
+        "This plan was proposed by someone else. Only they can apply it.",
+        "Propose the change yourself, then apply your own plan.",
+    )
+
+
 # -- changes.get -------------------------------------------------------------------------------------------------------
 
 

@@ -418,7 +418,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     services = WriteServices(jobs, plans, clock, ids, args.session_id or new_session_id())
     previews = WorkspacePreviews(services, args.app_local_data.resolve(), args.app_cache.resolve())
     # S0238: each open's container applies a kept plan with its record in the activity trail (`app.workspaces.
-    # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): nothing is saved before S-W2's promotion
+    # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): only promoted mutators save (S0281)
     changes = ChangeMemory()
     trail = TrailFiles(folder)
     applies = WorkspaceApplies(

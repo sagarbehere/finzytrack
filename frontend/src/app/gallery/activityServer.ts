@@ -286,6 +286,12 @@ function undoFields(
   return { undone: false, undone_by: null, undo_refused: null }
 }
 
+/** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
+ * was saved or cannot be told; a change not saved broke nothing. */
+function flaggedOf(c: { status: string; breaks_reconciled: number | null }): boolean {
+  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied'
+}
+
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
  * `flaggedEvery`-th agent change breaks a reconciled balance (S0257). */
 function changeRow(
@@ -439,7 +445,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       if (query['kind'] !== undefined && !kinds.includes(query['kind'] as never)) continue
       if (query['client'] !== undefined && !names.includes(query['client'])) continue
       if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
-      if (query['flagged'] !== undefined && c.breaks_reconciled > 0 !== (query['flagged'] === 'true')) continue
+      if (query['flagged'] !== undefined && flaggedOf(c) !== (query['flagged'] === 'true')) continue
       // S0263: the entry filter matches the changes whose entries hold that key digest
       const entry = query['entry']
       if (entry !== undefined && !recordEntries(i, options.format1 === true).some((e) => e.key_digest === entry))
@@ -516,7 +522,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       chosen = all.filter((r, i) => i >= through && selected.has(r.change.change_id))
       chosen = chosen.filter((r) => {
         const c = r.change
-        const left1 = skip && c.breaks_reconciled > 0 && c.reviewed !== true && c.applier.kind !== 'window'
+        const left1 = skip && flaggedOf(c) && c.reviewed !== true && c.applier.kind !== 'window'
         if (left1) left += 1
         return !left1
       })

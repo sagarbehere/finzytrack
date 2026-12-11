@@ -275,6 +275,9 @@ def test_a_txn_add_proposal_on_a_test_copy_says_what_it_does_and_saves_byte_for_
     and the entry (Beancount filled the cash leg); `Expenses:Food` is not opened, so Beancount's error is listed and
     must be acknowledged (ADR-0067); the save writes exactly the plan's text."""
     p = preview_txn(rig)
+    kept = rig.services.plans.find(rig.target.workspace, p.plan_id)
+    assert kept is not None
+    assert writes.confinement(kept, rig.target) is not None  # a test copy's save is confined (S0281 round 1, V1)
     (planned,) = p.files
     assert planned.text == BEFORE.decode() + "\n" + TXN_TEXT
     assert p.splices == ((PreviewSplice(len(BEFORE), len(BEFORE), "", "\n" + TXN_TEXT, len(BEFORE)),),)
@@ -344,13 +347,64 @@ def test_the_undo_of_a_saved_txn_add_previews_the_transaction_it_removes(rig: Ri
     assert rig.main.read_bytes() == f.text.encode()  # the preview wrote nothing
 
 
-def test_a_txn_add_plan_on_a_real_workspace_is_refused_until_it_is_promoted(rig: Rig) -> None:
-    """ADR-0014 as amended in S0215: `txn.add` is promoted in S-W2; until then a real ledger refuses its plan."""
+def test_s0281_a_txn_add_plan_on_a_real_workspace_is_saved_byte_for_byte(rig: Rig) -> None:
+    """S0281 (W2e; ADR-0014 as amended; owner, 2026-12-09: "Promote (Recommended)"): `txn.add` is promoted, so its
+    plan on a workspace with no test-copy mark (a real ledger) passes the guard and the save writes exactly the plan's
+    text, the acknowledgements still asked first. Before S0281: `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`."""
     real = dataclasses.replace(rig.target, copy=None)
     p = preview_txn(rig, real)
+    (planned,) = p.files
     before = snapshot(rig.folder)
-    assert code_of(rig.confirm(p, real)) == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert code_of(rig.confirm(p, real)) == ErrorCode.ACK_REQUIRED
     assert snapshot(rig.folder) == before
+    acks = frozenset(e.key for e in p.new_errors)
+    out = writes.submit_confirm(rig.services, real, p.plan_id, p.preview_hash, acknowledged=acks)
+    assert isinstance(out, JobTicket), out
+    done = out.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert isinstance(done.value, Saved), done.value
+    assert rig.main.read_bytes() == planned.text.encode()
+    name = str(rig.main.relative_to(rig.folder))
+    assert {k: v for k, v in snapshot(rig.folder).items() if k != name} == {
+        k: v for k, v in before.items() if k != name
+    }
+
+
+def test_s0281_v1_a_txn_add_plan_on_a_test_copy_is_confined_to_the_copys_folder(rig: Rig) -> None:
+    """S0281 round 1 (V1, RT-F2; the verifier's repro): promotion lifts only the refusal on a workspace with no mark;
+    on a test copy `txn.add`'s save is confined as every mutator's is. Must not pass: no confinement."""
+    p = preview_txn(rig)
+    plan = rig.services.plans.find(rig.target.workspace, p.plan_id)
+    assert plan is not None
+    assert rig.target.copy is not None
+    assert writes.confinement(plan, rig.target) is not None
+
+
+def test_s0281_v1_a_link_to_a_real_ledger_swapped_into_a_copy_during_a_txn_add_confirm_writes_nothing(
+    rig: Rig, tmp_path: Path
+) -> None:
+    """S0117's RT-F1 again, for a promoted mutator (S0281 round 1, V1, RT-F2; the verifier's repro): the copy's root
+    replaced by a link to a real ledger while the confirm waits for the engine; the confined save refuses and the real
+    ledger keeps its bytes. Must not pass: the real ledger written through the copy."""
+    real = tmp_path.resolve() / "real"
+    real.mkdir()
+    (real / "main.bean").write_bytes(BEFORE)
+    p = preview_txn(rig)
+    acks = frozenset(e.key for e in p.new_errors)
+    release = _hold_the_engine(rig)
+    ticket = writes.submit_confirm(rig.services, rig.target, p.plan_id, p.preview_hash, acknowledged=acks)
+    assert isinstance(ticket, JobTicket), ticket
+    rig.main.unlink()
+    rig.main.symlink_to(real / "main.bean")
+    before = snapshot(real)
+    release.set()
+    done = ticket.wait(DEADLINE)
+    assert isinstance(done, Done), done
+    assert isinstance(done.value, NotDone), done.value
+    details = done.value.error.details
+    assert isinstance(details, ChangeNotSavedDetails)
+    assert details.reason == "link_in_copy"
+    assert snapshot(real) == before
 
 
 def test_a_file_changed_after_the_preview_is_ledger_externally_changed_and_kept(rig: Rig) -> None:

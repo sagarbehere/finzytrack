@@ -111,8 +111,9 @@ jobs:
       - name: tests
         # S0147 (BL-0309): the process tests must run here; a refused process probe fails the job instead of skipping.
         # S0172 (BL-0317): in parallel, as the pre-push hook runs it (an `xdist_group` mark, set only on a failure seen
-        # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: their scratch drives and share
-        # are fixed letters no local run tried.
+        # in parallel runs, keeps its tests on one worker). The Windows jobs stay serial: `backend-windows` runs in
+        # shards on separate runners instead (S0293: workers did not speed it up there); `engine-windows`'s share and
+        # scratch drives are fixed letters no run has tried in parallel.
         env:
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: .venv/bin/pytest -q -n auto --dist loadgroup
@@ -248,6 +249,24 @@ jobs:
     # (S0131, BL-0290). Each test passes or skips with a reason from `tests/windows_pending.py` (POSIX-only rules, with
     # their Windows tests named, or the open row); the engine's write path runs there since S0150 (BL-0087). Lint and types run in the
     # `backend` job (pyright for all three platforms).
+    # S0293: the suite runs in three shards, each a serial run on a runner of its own. Serial on one runner it took 31
+    # to 60 minutes, and one run was cut at the backstop; xdist workers on one runner did not help (4 workers: 46 min,
+    # the same as serial: the in-process tests that write many small files ran 5 to 7 times slower each, the
+    # process-heavy ones 1.5 times, so something the workers share on one runner, such as its disk, was the limit,
+    # not its 4 CPUs). Separate runners share nothing. The shards are balanced by
+    # the serial per-folder times (about 15 minutes each); `rest` runs every folder the others do not name, so a new
+    # folder is never left out (`scripts/tests/test_ci_workflows.py` holds the split: each named path runs once).
+    name: backend-windows (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: changes
+            paths: tests/changes tests/query tests/accounts
+          - shard: transactions-api
+            paths: tests/transactions tests/api tests/ops tests/contract tests/content
+          - shard: rest
+            paths: tests --ignore=tests/changes --ignore=tests/query --ignore=tests/accounts --ignore=tests/transactions --ignore=tests/api --ignore=tests/ops --ignore=tests/contract --ignore=tests/content
     runs-on: windows-2022
     timeout-minutes: 60
     defaults:
@@ -289,15 +308,17 @@ jobs:
           "FT_TEST_VOLUMES=" + ($vols -join ";") | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: tests
         # INV-07 on Windows (S0127): `TZ` in the C runtime's form, set before Python starts (tests/conftest.py checks
-        # Los Angeles). `-rs`: each skip prints its reason; `-v`: a line per test, so the log's timestamps show a slow
-        # one even in a job cut at its limit, and `--durations` lists the slowest (S0131: one run took 59 of the job's
-        # 60 minutes).
+        # Los Angeles). `-rs`: each skip prints its reason; `-v`: a line per test, which the log stamps when the
+        # test ends (serial, pytest writes the test's name as it starts and its outcome as it ends, on one line), so
+        # the log's timestamps show a slow one even in a job cut at its limit, and `--durations` lists the slowest
+        # (S0131: one run took 59 of the job's 60 minutes).
         # S0147 (BL-0309): `FT_REQUIRE_PROCESS_TESTS`, as in the Linux job (the probe answers allowed on Windows).
+        # Serial in each shard (S0293, above): no workers.
         env:
           TZ: PST8PDT
           FT_REQUIRE_PROCESS_TESTS: "1"
         run: >-
-          .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider tests
+          .venv\Scripts\python.exe -m pytest -v -rs --durations=25 -p no:cacheprovider ${{ matrix.paths }}
   frontend:
     # The Vue frontend (S0009; ARCHITECTURE.md §3, §10; ADR-0053): types, lint, format, unit tests (incl. the
     # pinned tsconfig and the lint bans), unused code, and the Playwright flows through the acceptance harness (S0030).

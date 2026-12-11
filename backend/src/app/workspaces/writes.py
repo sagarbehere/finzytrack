@@ -25,8 +25,9 @@ BL-0106). No route calls them yet: each mutator's slice adds its `…:preview` r
    **The engine trusts the sidecar here** (S0161, M1b security red team F2): a save with no confinement (`confine`
    null) creates a file the plan names at `pre` null at any absolute path the fingerprint has absent or does not
    list (`save._check`); only a plan this app's preview made, whose files the engine's own `prepare` named, ever
-   reaches it. Before a mutator is
-   promoted, the engine refuses such a create outside the root's folder, or this trust is stated (ADR-0014; BL-0001).
+   reaches it. That trust is stated for the promoted mutators (S0281, BL-0001): a preview plan never creates a file
+   (each file's `pre` is a SHA-256, refused otherwise by the protocol's decoder); the engine's refusal of an
+   unconfined create outside the root's folder comes before the first mutator whose plan creates one.
 6. Until a mutator is promoted, its plans are confirmed only on test copies: `promotion_refusal`
    (`UNPROMOTED_MUTATOR_ON_REAL_LEDGER`), refusing by default.
 7. "Saved" only once the save is durable, and "unchanged" only after a re-hash: the save's own (S0063).
@@ -38,18 +39,21 @@ nothing; an exception in a step is not caught here (the edge answers `INTERNAL`,
 nothing; one inside the job before the save ends it `INTERNAL` (the scheduler's rule): each step fails closed (INV-22).
 
 **The promotion guard** (ADR-0014). `PROMOTED` names the mutators the owner has cleared for real ledgers; it is code,
-changed only with the owner's signed clearance page (ADR-0045), never a setting or a request field: empty today. An
-unpromoted mutator's plan is confirmed only when the workspace carries a test-copy mark (`WriteTarget.copy`) and every
-file the plan writes, resolved through links as the save resolves them (ADR-0008 step 5: a linked file is written at
-its real path), lies inside the copy's folder as the mark recorded it. The sidecar never resolves that folder: the
-mark holds its real path and identity, taken when the copy was made (S0117 round 2).
+changed only with the owner's one-line approval quoted in the slice journal (ADR-0014 as amended on 2026-12-03), never a
+setting or a request field: `txn.add` and `data.undo` since S0281. Promotion lifts only the refusal on a workspace with
+no test-copy mark: an unpromoted mutator's plan is confirmed only on a test copy (`WriteTarget.copy`), and on a test
+copy every plan, promoted or not, is confirmed only when every file the plan writes, resolved through links as the save
+resolves them (ADR-0008 step 5: a linked file is written at its real path), lies inside the copy's folder as the mark
+recorded it. The sidecar never resolves that folder: the mark holds its real path and identity, taken when the copy was
+made (S0117 round 2). A test copy's save is confined to that folder whatever the mutator (S0281 round 1, V1, RT-F2).
 **No workspace carries the mark yet:** the manifest's
 format 1 has no such field (an unknown field written by hand is ignored, EP-14), and the mark comes with the test copy
-(CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm on a real workspace is
-refused. The target is built by the sidecar from its own state (the open workspace's container, M2), never from a
-request. ADR-0014's second half, "and not in the file set of any non-copy workspace", needs the registry and the mark:
-TODO(BL-0267). **The engine checks it when it writes** (S0117 rounds 1 and 2; owner, 2026-11-14: "Go with (2), fix it
-now", then "3", `design/inbox/answered/20261114-test-copy-folder-identity.md`): the guard looks when the confirm is
+(CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm of an unpromoted
+mutator on a real workspace is refused. The target is built by the sidecar from its own state (the open workspace's
+container, M2), never from a request. ADR-0014's second half, "and not in the file set of any non-copy workspace",
+needs the registry and the mark: TODO(BL-0267). **The engine checks it when it writes** (S0117 rounds 1 and 2;
+owner, 2026-11-14: "Go with (2), fix it now", then "3", `design/inbox/answered/20261114-test-copy-folder-identity.md`):
+the guard looks when the confirm is
 asked and the save runs later, so the save request carries the mark as recorded (`confinement`, one value, never
 resolved here), and the engine's writer, after the gate and before its first write, opens the folder at the recorded
 path (a link in it or above it refuses), checks the recorded identity (drive, file system, creation time: another
@@ -114,8 +118,9 @@ from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.records import keeps_list
 
-PROMOTED: Final[frozenset[str]] = frozenset()
-"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: none yet."""
+PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo"})
+"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: `txn.add` and `data.undo`, on the owner's
+one line (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
 """ADR-0059 (the engine's `overlay.ENCRYPTED_SUFFIXES`, any case): never written."""
@@ -266,15 +271,15 @@ def is_inside(folder: str, path: str, platform: str = sys.platform) -> bool:
 
 
 def promotion_refusal(plan: WritePlan, target: WriteTarget) -> DomainError | None:
-    """Rule 6, the early look (the module's docstring): None when the mutator is promoted, or the workspace is a test
-    copy and every file of the plan, resolved through links (where the save writes it), lies inside the copy's folder
-    at the mark's recorded path (never resolved here: S0117 round 2); else `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`. A
-    resolution that fails (a missing file, a loop) refuses (INV-22). The engine checks it again when it writes."""
-    if plan.mutator in PROMOTED:
-        return None
+    """Rule 6, the early look (the module's docstring): on a workspace with no test-copy mark, None when the mutator
+    is promoted; on a test copy, whatever the mutator (S0281 round 1, V1, RT-F2: promotion lifts only the refusal on
+    an unmarked workspace, never a copy's confinement), None when every file of the plan, resolved through links
+    (where the save writes it), lies inside the copy's folder at the mark's recorded path (never resolved here: S0117
+    round 2); else `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`. A resolution that fails (a missing file, a loop) refuses
+    (INV-22). The engine checks it again when it writes."""
     refused = error(ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER, UnpromotedDetails(plan.mutator))
     if target.copy is None:
-        return refused
+        return None if plan.mutator in PROMOTED else refused
     folder = target.copy.path
     try:
         for f in plan.files:
@@ -531,15 +536,17 @@ def plan_gone(services: WriteServices, target: WriteTarget, plan_id: str) -> Err
 
 def confinement(plan: WritePlan, target: WriteTarget) -> SaveConfine | None:
     """What the engine's save must stay in (S0117 rounds 1 and 2; owner, 2026-11-14: "Go with (2), fix it now", then
-    "3"), for a plan `promotion_refusal` let through: a promoted mutator's save is not confined (None: a real ledger
-    may include files outside its root's folder, and its plan's fingerprint is the gate's to check); an unpromoted
-    one's is confined to the test copy's folder exactly as its mark recorded it (path and identity, the same value the
-    guard read; nothing resolved here), which the engine's writer checks after the gate."""
-    if plan.mutator in PROMOTED:
+    "3"), for a plan `promotion_refusal` let through: on a test copy, every mutator's save, promoted or not, is
+    confined to the copy's folder exactly as its mark recorded it (path and identity, the same value the guard read;
+    nothing resolved here), which the engine's writer checks after the gate (S0281 round 1, V1, RT-F2: else a link to
+    a real ledger swapped into the copy would be written through, S0117's RT-F1); on a workspace with no mark, only a
+    promoted mutator's save gets here, not confined (None: a real ledger may include files outside its root's folder,
+    and its plan's fingerprint is the gate's to check)."""
+    if target.copy is None:
+        if plan.mutator not in PROMOTED:  # `promotion_refusal` refused it: never reached
+            msg = "an unpromoted mutator's plan without a test copy reached the save"
+            raise ValueError(msg)
         return None
-    if target.copy is None:  # `promotion_refusal` refused it: never reached
-        msg = "an unpromoted mutator's plan without a test copy reached the save"
-        raise ValueError(msg)
     m = target.copy
     return SaveConfine(m.path, m.volume, m.fs_type, m.born)
 

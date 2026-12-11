@@ -36,7 +36,10 @@ Rules:
   - backlog items (every row of a design/backlog.md table whose header starts with `ID` and has `Milestone` and
     `Status` columns): each ID is on one row only (S0033), the status is one of STATUSES, and an open or
     in-progress item names a milestone; in a milestone-exit run, an open or in-progress item due by the exit fails.
-    Review findings are closed by slices, not by the passage of time (S0023);
+    Review findings are closed by slices, not by the passage of time (S0023). A row renumbered to settle an ID given
+    out on two branches says `renumbered from <BL ID>` as a `;`-part of its Ref cell (S0292, IMP-0119): one old ID
+    is claimed by one row, a row claims one old ID, never its own, and claims form no cycle (`renumber_problems`;
+    the act is check_deferrals');
   - fixme markers in the test trees (S0029): each names an open or in-progress backlog row with the same
     milestone (so the row keeps a milestone-exit run red), and a milestone-exit run fails on a fixme due by it.
 With `--ran DIR` (S0105, BL-0078; the pre-push hook, after the last test runner) it checks instead that the
@@ -78,6 +81,11 @@ DUE = re.compile(r"^(" + "|".join(re.escape(m) for m in MILESTONES) + r")(?=$| \
 # milestone, S0275 verifier V1-1) and by the deferral check (the move itself).
 MOVES_WITH_RULE = "IMP-0070"
 MOVES_WITH = re.compile(r"(?<![\w-])moves with ([A-Z][\w.-]*) \(" + MOVES_WITH_RULE + r"\)")
+# A row renumbered to settle an ID given out on two branches (S0292, IMP-0119): the row that took the new ID says
+# `renumbered from <old ID>` in its Ref cell, as a `;`-separated part of its own that starts with those words (S0292
+# verifier F2: the words elsewhere, in a title or inside a sentence, are prose and claim nothing). Read here (what one
+# file shows) and by the deferral check (the act, per pushed range).
+RENUMBERED_FROM = re.compile(r"renumbered from (BL-\d{4})(?![\w-])")
 # The git hooks that run checks (S0031, M4): a check run only by the manual CI does not count as enforcing.
 RUNNERS = [".githooks/pre-commit", ".githooks/pre-push"]
 # Test folders, and the text in .githooks/pre-push that runs each (S0031): a test counts as enforcement only
@@ -223,10 +231,53 @@ def duplicate_ids(rows: list[dict[str, str]]) -> list[str]:
     return [bid for bid, n in seen.items() if n > 1]
 
 
+def renumber_claims(rows: list[dict[str, str]]) -> dict[str, list[str]]:
+    """Row ID -> every old ID its Ref cell claims, one `;`-separated part starting `renumbered from <BL ID>` each
+    (S0292; verifier F2: prose elsewhere is no claim), in order, repeats kept."""
+    out: dict[str, list[str]] = {}
+    for r in rows:
+        parts = (RENUMBERED_FROM.match(part.strip()) for part in r.get("Ref", "").split(";"))
+        out.setdefault(r.get("ID", ""), []).extend(m.group(1) for m in parts if m)
+    return out
+
+
+def renumber_problems(rows: list[dict[str, str]]) -> list[str]:
+    """S0292 (IMP-0119): what one backlog file can show of a renumbering. One old ID is claimed by one row (two rows
+    claiming it would split one item's record); a row claims one old ID, once (no two items merged into one, no
+    chain carried on one row); never its own ID; and claims form no cycle. A claim whose old ID is still a row is
+    allowed: after the merge that row is the other branch's item (journal D3). The act itself (the old row gone, the
+    new row open on its milestone) is the deferral check's, per pushed range."""
+    claims = renumber_claims(rows)
+    out: list[str] = []
+    claimed_by: dict[str, list[str]] = {}
+    for bid, olds in claims.items():
+        if len(olds) > 1:
+            out.append(f"backlog {bid}: renumbered from more than one ID ({', '.join(olds)}); a row was renumbered "
+                       "from one old ID, said once")
+        elif olds and olds[0] == bid:
+            out.append(f"backlog {bid}: renumbered from its own ID")
+        for old in dict.fromkeys(olds):
+            claimed_by.setdefault(old, []).append(bid)
+    out += [f"backlog {old}: {' and '.join(bids)} each say they were renumbered from it; one row takes an old ID"
+            for old, bids in claimed_by.items() if len(bids) > 1]
+    single = {bid: olds[0] for bid, olds in claims.items() if len(olds) == 1 and olds[0] != bid}
+    seen: set[frozenset[str]] = set()
+    for start in single:
+        path, cur = [start], single[start]
+        while cur in single and cur not in path:
+            path.append(cur)
+            cur = single[cur]
+        if cur == start and frozenset(path) not in seen:
+            seen.add(frozenset(path))
+            out.append(f"backlog {start}: renumbered in a cycle ({' <- '.join([*path, start])})")
+    return out
+
+
 def check_backlog(backlog: str, milestone_exit: str | None) -> list[str]:
     errors: list[str] = []
     rows = table_rows(backlog, errors)
     errors += [f"backlog {bid!r}: the ID is on more than one row; an item has exactly one" for bid in duplicate_ids(rows)]
+    errors += renumber_problems(rows)
     by_id = {r.get("ID", ""): r for r in rows}
     for row in rows:
         bid, status, cell = row.get("ID", ""), row.get("Status", ""), row.get("Milestone", "")

@@ -19,7 +19,7 @@ import os
 import random
 import threading
 from collections.abc import Callable, Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final, override
 
@@ -80,6 +80,7 @@ from tests.workspaces.test_writes import (
     KEY_A,
     MUTATOR,
     SAVED,
+    T0,
     W1,
     Rig,
     mark,
@@ -930,12 +931,33 @@ def test_a_change_is_queued_in_memory_before_another_apply_can_find_its_claim(
     assert seen == ["queued"]
 
 
-def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig) -> None:
+def losing_the_claim(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch, p: Previewed) -> list[str]:
+    """The next apply loses its claim of `p`'s plan: a first apply (`c-first`) queues and claims it in the moment
+    between that apply's own `memory.queued` and its claim, after its repeat and checks found the plan free (S0291
+    verifier F1: a claim made before the apply lets `_repeat` answer, and the lost-claim branch never runs). Answers
+    the loser's own id once it reached its claim."""
+    real_queued = rig.memory.queued
+    reached: list[str] = []
+
+    def queued(workspace: str, change_id: str) -> None:
+        real_queued(workspace, change_id)
+        if not reached:
+            reached.append(change_id)
+            real_queued(W1, "c-first")
+            assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+
+    monkeypatch.setattr(rig.memory, "queued", queued)
+    return reached
+
+
+def test_an_apply_that_loses_the_claim_forgets_its_own_change(rig: ApplyRig, monkeypatch: pytest.MonkeyPatch) -> None:
     p = rig.propose()
-    rig.memory.queued(W1, "c-first")
-    assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+    reached = losing_the_claim(rig, monkeypatch, p)
     assert rig.apply(p) == Applied("c-first", "queued")
-    assert rig.memory.get(W1, uuid_like(2)) is None  # the loser's own id (the rig's second id) is not kept
+    [loser] = reached  # the loser reached its own claim (the lost-claim branch ran)
+    assert loser != "c-first"
+    assert rig.memory.get(W1, loser) is None  # the loser's own id is not kept
+    assert rig.memory.get(W1, "c-first") == ("queued", None, None)
 
 
 # -- S0238 round 1 ------------------------------------------------------------------------------------------------
@@ -1953,9 +1975,10 @@ def test_the_window_waits_for_the_save_whatever_the_agents_wait(rig: ApplyRig) -
 
 def test_the_assistant_waits_as_an_agent_does(rig: ApplyRig) -> None:
     waiting(rig)
-    p = rig.propose()
+    assistant = PlanCaller("assistant")
+    p = rig.propose(binding=dataclasses.replace(BINDING, proposer=assistant))  # S0286: its own plan (was an agent's)
     queue_blocked(rig)
-    out = early(rig, p, PlanCaller("assistant"))
+    out = early(rig, p, assistant)
     assert isinstance(out, Applied), out
     assert out.status == "queued"
     rig.script_saved()
@@ -2542,3 +2565,277 @@ def test_whether_the_window_saved_it_is_told_only_by_a_record_read(
     marked = status_answer(rig, phase, rec=rec, out=out, reviewed=True)
     assert isinstance(marked, ChangeStatus)
     assert answer_of(marked, undone=NOT_TOLD).reviewed is True  # a marker that is there tells it, whoever saved it
+
+
+# -- S0286 (BL-0476; S0269 verifier F3; INV-13): an AI caller applies only a plan it proposed --------------------------
+
+NOT_PROPOSER: Final = "PLAN_NOT_PROPOSED_BY_CALLER"
+"""The refusal's code (a text here, so these tests fail by assertion on a base without it)."""
+
+WINDOWS = dataclasses.replace(BINDING, proposer=WINDOW)
+ASSISTANT = PlanCaller("assistant", None, "thread-1")
+
+
+def nothing_happened(rig: ApplyRig, p: Previewed) -> None:
+    """A refusal before anything: the plan held and unclaimed, no record, no save."""
+    assert rig.plans.find(W1, p.plan_id) is not None
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    assert (rig.trail.pending, rig.saves()) == ({}, 0)
+
+
+def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(rig: ApplyRig) -> None:
+    """BL-0476's test: the window previews P; an agent that names P (its id and hash) is refused before any claim,
+    record or save, and the window's own apply of P then saves it, recorded the window's on both sides. Must not
+    pass: the agent's apply saved ("You, saved by Claude Desktop"), or claimed P so the window's ⌘↵ answers the
+    agent's change."""
+    p = rig.propose(binding=WINDOWS)
+    rig.script_saved()
+    assert code(rig.apply(p, applier=AGENT)) == NOT_PROPOSER
+    nothing_happened(rig, p)
+    out = rig.apply(p, applier=WINDOW)
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    record = rig.trail.pending[out.change_id]
+    assert (record.proposer, record.applier) == (WINDOW, WINDOW)
+    assert rig.saves() == 1
+
+
+@pytest.mark.parametrize(
+    ("proposer", "applier"),
+    [
+        pytest.param(AGENT, PlanCaller("agent", "Cursor", "conv-1"), id="another agent's name"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2"), id="the same name, another conversation"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None), id="the same name, no conversation"),
+        pytest.param(AGENT, PlanCaller("agent"), id="a nameless agent, a named one's plan"),
+        pytest.param(PlanCaller("agent"), AGENT, id="a named agent, a nameless one's plan"),
+        pytest.param(AGENT, ASSISTANT, id="the assistant, an agent's plan"),
+        pytest.param(ASSISTANT, AGENT, id="an agent, the assistant's plan"),
+        pytest.param(ASSISTANT, PlanCaller("assistant", None, "thread-2"), id="the assistant, another thread's plan"),
+        pytest.param(WINDOW, ASSISTANT, id="the assistant, the window's plan"),
+        pytest.param(WINDOW, PlanCaller("agent"), id="a nameless agent, the window's plan"),
+        pytest.param(PlanCaller("window", "Claude Desktop", "conv-1"), AGENT, id="never matched by its fields alone"),
+    ],
+)
+def test_an_ai_caller_that_did_not_propose_the_plan_is_refused(
+    rig: ApplyRig, proposer: PlanCaller, applier: PlanCaller
+) -> None:
+    """D1: the whole recorded caller (kind, claimed name, conversation) is compared, for every AI applier. The
+    nameless cases fail a rule that compares names alone (both None); the last fails one that ignores the kind."""
+    p = rig.propose(binding=dataclasses.replace(BINDING, proposer=proposer))
+    rig.script_saved()
+    assert code(rig.apply(p, applier=applier)) == NOT_PROPOSER
+    nothing_happened(rig, p)
+
+
+def test_an_agents_apply_of_the_windows_undo_plan_is_refused(rig: ApplyRig) -> None:
+    """D3: an undo's plan is a plan like any other; the window's Undo applied by an agent is refused, and the
+    window's own apply of it undoes the change."""
+    c = applied_change(rig)
+    p = rig.propose(binding=dataclasses.replace(undo_binding(c), proposer=WINDOW))
+    rig.script_saved()
+    assert code(rig.apply(p, applier=AGENT)) == NOT_PROPOSER
+    assert rig.plans.find(W1, p.plan_id) is not None
+    assert rig.plans.change_of(W1, p.plan_id) is None
+    assert rig.saves() == 1  # C's save only
+    out = rig.apply(p, applier=WINDOW)
+    assert isinstance(out, Applied), out
+    assert rig.trail.pending[out.change_id].undoes == (c,)
+
+
+def test_the_refusal_comes_before_the_repeat_answer_and_the_hash(rig: ApplyRig) -> None:
+    """D4: once the window applied P, an agent that names P is refused, never told P's change and status (the
+    repeat's answer, T1); with a wrong hash it is refused too, never `PREVIEW_STALE`; across a switch away and back
+    (the used ids are kept) the same."""
+    p = rig.propose(binding=WINDOWS)
+    rig.script_saved()
+    first = rig.apply(p, applier=WINDOW)
+    assert isinstance(first, Applied), first
+    assert code(rig.apply(p, applier=AGENT)) == NOT_PROPOSER
+    assert code(rig.apply(p, applier=AGENT, preview_hash="0" * 64)) == NOT_PROPOSER
+    rig.plans.workspace_closed()
+    rig.plans.workspace_opened(W1)
+    assert code(rig.apply(p, applier=AGENT)) == NOT_PROPOSER
+    assert rig.apply(p, applier=WINDOW) == first  # the window's repeat still reads its change
+    assert rig.saves() == 1
+
+
+def test_an_agent_naming_the_windows_claimed_plan_is_refused_never_told_its_change(rig: ApplyRig) -> None:
+    """D4: while the window's apply of P waits in the queue (P claimed), an agent that names P is refused, never
+    answered the window's change `queued`."""
+    p = rig.propose(binding=WINDOWS)
+    queue_blocked(rig)
+    answers: list[Applied | DomainError] = []
+    first = threading.Thread(target=lambda: answers.append(rig.apply(p, applier=WINDOW)))
+    first.start()
+    threading_wait(lambda: rig.plans.change_of(W1, p.plan_id) is not None)
+    assert code(rig.apply(p, applier=AGENT)) == NOT_PROPOSER
+    assert code(rig.apply(p, applier=AGENT, preview_hash="0" * 64)) == NOT_PROPOSER
+    rig.script_saved()
+    rig.engine.release()
+    first.join(DEADLINE)
+    [out] = answers
+    assert isinstance(out, Applied), out
+    assert out.status == "applied"
+    assert rig.saves() == 1
+
+
+def test_an_ai_caller_applies_its_own_plan_and_the_window_applies_any(rig: ApplyRig) -> None:
+    """@regression-guard (passes on the base by design: what the check must keep allowed). D1, D2, D3: an agent
+    applies its own plan (and repeats it), its own undo plan; the window applies an agent's plan, recorded the
+    agent's and saved by the window."""
+    own = rig.propose()
+    rig.script_saved()
+    out = rig.apply(own, applier=AGENT)
+    assert isinstance(out, Applied), out
+    assert rig.apply(own, applier=AGENT) == out
+    undo = rig.propose(binding=undo_binding(out.change_id))
+    rig.script_saved()
+    undone_out = rig.apply(undo, applier=AGENT)
+    assert isinstance(undone_out, Applied), undone_out
+    agents = rig.propose()
+    rig.script_saved()
+    by_window = rig.apply(agents, applier=WINDOW)
+    assert isinstance(by_window, Applied), by_window
+    record = rig.trail.pending[by_window.change_id]
+    assert (record.proposer, record.applier) == (AGENT, WINDOW)
+    assert rig.saves() == 3
+
+
+def test_a_plan_the_store_no_longer_has_is_answered_by_the_checks_for_an_ai_caller(rig: ApplyRig) -> None:
+    """@regression-guard (passes on the base by design). D4: no proposer to compare; the confirm's checks answer as
+    before, and nothing is written."""
+    assert code(rig.applies.apply(W1, rig.ledger, "p-unknown", "0" * 64, frozenset(), AGENT)) == (
+        ErrorCode.PLAN_UNKNOWN
+    )
+    assert (rig.trail.pending, rig.saves()) == ({}, 0)
+
+
+def test_an_ai_caller_naming_an_expired_plan_of_another_is_told_it_expired(rig: ApplyRig) -> None:
+    """D4 (S0286 verifier F1): an expired plan is no longer held, so it has no proposer to compare, and the checks
+    answer `PLAN_EXPIRED` as before, never the proposer refusal; nothing is written. Kills the mutant that drops
+    `PlanStore.proposer_of`'s `_drop_expired`."""
+    p = rig.propose(binding=WINDOWS)
+    rig.clock.at = T0 + timedelta(minutes=15)  # past the plan's time to live
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.PLAN_EXPIRED
+    assert (rig.trail.pending, rig.saves()) == ({}, 0)
+
+
+# -- S0291 (BL-0431; S0253 round 2, V2-1): a change named by an answer and then refused at its submit ------------------
+
+
+def refused_at_submit_after(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch, inside: Callable[[], object]
+) -> list[object]:
+    """The next save's submit runs `inside` (an apply that reads the claim meanwhile), then the queue refuses that
+    job; later submits go to the queue."""
+    real = rig.jobs.submit
+    seen: list[object] = []
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        if spec.kind != "save" or seen:
+            return real(spec, work)
+        seen.append(None)
+        seen[0] = inside()
+        return Failed(error(ErrorCode.ENGINE_QUEUE_FULL))
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    return seen
+
+
+def test_s0291_a_repeat_told_queued_before_a_refusal_at_submit_then_reads_not_applied(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must-not-pass: the repeat's caller was told `queued` with the change's id; the id then reads "not found" (the
+    change forgotten), or `queued` for a job that will never run. It reads `not_applied` with the queue's code, nothing
+    saved, and the plan may be applied again."""
+    p = rig.propose()
+    seen = refused_at_submit_after(rig, monkeypatch, lambda: rig.apply(p))
+    assert code(rig.apply(p)) == ErrorCode.ENGINE_QUEUE_FULL
+    [told] = seen
+    assert isinstance(told, Applied)
+    assert told.status == "queued"
+    change_id = told.change_id
+    s = known(rig.applies, change_id)
+    assert (s.status, s.code) == ("not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.trail.pending == {}
+    assert rig.saves() == 0
+    assert rig.plans.change_of(W1, p.plan_id) is None  # the claim is let go: the plan may be applied again
+    rig.script_saved()
+    again = rig.apply(p)
+    assert isinstance(again, Applied)
+    assert again.status == "applied"
+    assert again.change_id != change_id
+    assert (known(rig.applies, change_id).status, rig.saves()) == ("not_applied", 1)
+
+
+def test_s0291_an_apply_that_lost_the_claim_names_the_winner_so_its_refusal_is_not_applied(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second way an answer names a queued change: a concurrent first apply that lost the claim (the branch itself,
+    not `_repeat`: verifier F1) answers the winner's id (`queued`); the winner's refusal at submit then ends it
+    `not_applied`, never forgets it."""
+    p = rig.propose()
+    reached = losing_the_claim(rig, monkeypatch, p)
+    assert rig.apply(p) == Applied("c-first", "queued")
+    [loser] = reached
+    assert rig.memory.get(W1, loser) is None  # the loser's own change is forgotten
+    assert rig.memory.refused_at_submit(W1, "c-first", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.memory.get(W1, "c-first") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+def test_s0291_changes_get_and_changes_list_never_name_a_queued_change(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D1's must-not-pass (verifier F2): only an answer names a change. `changes.get` (`status`) and `changes.list`
+    (`listed`) read a queued change without naming it, so its refusal at submit still forgets it (RT-1: a caller that
+    guesses ids takes no ended slot)."""
+    rig.memory.queued(W1, "c-quiet")
+    assert known(rig.applies, "c-quiet").status == "queued"
+
+    def scan(workspace: str, keep: Callable[[ScannedChange], Any]) -> tuple[Any, ...]:
+        # a scan that meets the queued id (its records gone between the listing and the read), so `listed` reads it
+        return (keep(ScannedChange("c-quiet", None, None, False)),)
+
+    monkeypatch.setattr(rig.trail, "scan", scan)
+    assert not isinstance(rig.applies.listed(W1), DomainError)
+    assert rig.memory.refused_at_submit(W1, "c-quiet", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.memory.get(W1, "c-quiet") is None
+    assert code(rig.applies.status(W1, "c-quiet")) == ErrorCode.CHANGE_NOT_FOUND
+
+
+def test_s0291_a_change_no_answer_named_is_still_forgotten_at_a_refusal_at_submit() -> None:
+    """Must-not-pass of the other side (S0253 round 1, RT-1): a refusal at submit of a change no answer named takes no
+    ended slot, so a flood of refusals never pushes a saved change out of memory; `changes.get`'s read names nothing.
+    A change that started is never ended or forgotten by it (its work records what happened)."""
+    memory = ChangeMemory()
+    memory.queued(W1, "c-quiet")
+    assert memory.get(W1, "c-quiet") == ("queued", None, None)  # a plain read (`changes.get`) names nothing
+    assert memory.refused_at_submit(W1, "c-quiet", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-quiet") is None
+    memory.queued(W1, "c-named")
+    assert memory.get(W1, "c-named", name=True) == ("queued", None, None)
+    assert memory.refused_at_submit(W1, "c-named", ErrorCode.WORKSPACE_NOT_OPEN)
+    assert memory.get(W1, "c-named") == ("ended", "not_applied", ErrorCode.WORKSPACE_NOT_OPEN)
+    memory.queued(W1, "c-started")
+    assert memory.get(W1, "c-started", name=True) is not None
+    assert memory.start(W1, "c-started")
+    assert not memory.refused_at_submit(W1, "c-started", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-started") == ("started", None, None)
+    assert not memory.refused_at_submit(W1, "c-unknown", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+def test_s0291_named_refusals_at_submit_never_push_a_change_whose_job_ran_out_of_memory() -> None:
+    """Must-not-pass (RT-1's flood, by the named path): refusals at submit that an answer named keep their own
+    `MAX_ENDED` slots, so any number of them leaves an applied change known only to memory `applied`; past the bound
+    the oldest refused one is forgotten."""
+    memory = ChangeMemory(max_ended=2)
+    memory.queued(W1, "c-saved")
+    assert memory.start(W1, "c-saved")
+    memory.end(W1, "c-saved", "applied", None)
+    for n in range(3):
+        memory.queued(W1, f"c-refused-{n}")
+        memory.get(W1, f"c-refused-{n}", name=True)
+        assert memory.refused_at_submit(W1, f"c-refused-{n}", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-saved") == ("ended", "applied", None)
+    assert memory.get(W1, "c-refused-0") is None
+    assert memory.get(W1, "c-refused-2") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)

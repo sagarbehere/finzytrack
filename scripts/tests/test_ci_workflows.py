@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -72,6 +73,147 @@ class TimeoutTest(unittest.TestCase):
         # a step-level limit is not the job's
         self.assertIsNone(job_timeout("    steps:\n      - run: x\n        timeout-minutes: 90\n"))
         self.assertEqual(sorted(jobs("on: x\njobs:\n  a:\n    x: 1\n  b-c:\n    y: 2\n")), ["a", "b-c"])
+
+
+def pytest_commands(block: str) -> list[str]:
+    """Each `run:` of a job block that starts pytest, its folded lines joined (a `>-` block runs as one line)."""
+    out: list[str] = []
+    for step in re.split(r"(?m)^(?=      - )", block):
+        m = re.search(r"(?ms)^        run: (?:>-\n)?(.*?)(?=^        \S|\Z)", step)
+        if m and "pytest" in m.group(1):
+            out.append(" ".join(m.group(1).split()))
+    return out
+
+
+def runs_workers(command: str) -> bool:
+    return re.search(r"(?:^| )-n auto(?: |$)", command) is not None and "--dist loadgroup" in command
+
+
+def runs_serial(command: str) -> bool:
+    """No xdist worker option in any spelling (`-n 4`, `-nauto`, `--numprocesses=2`)."""
+    return re.search(r"(?:^| )(?:-n|--numprocesses)", command) is None
+
+
+def matrix_shards(block: str) -> dict[str, str]:
+    """A job's `matrix.include` entries of the form `- shard: NAME` with `paths: ...` on the next line: name -> paths.
+    A name given twice is kept twice under a numbered key, so `shard_problems` sees it."""
+    out: dict[str, str] = {}
+    for name, paths in re.findall(r"(?m)^          - shard: (\S+)\n            paths: (.+)$", block):
+        key = name if name not in out else f"{name}#{len(out)}"
+        out[key] = paths.strip()
+    return out
+
+
+def shard_problems(shards: dict[str, str], exists: Callable[[str], bool]) -> list[str]:
+    """Why the shards would not run each test once: every shard but one names its paths; the one catch-all is `tests`
+    with an `--ignore=` for exactly the paths the others name (so a folder no shard names runs there, and none twice);
+    each named path exists (`exists`, relative to `backend/`)."""
+    problems: list[str] = []
+    named: list[str] = []
+    catch_alls: list[set[str]] = []
+    for name, paths in shards.items():
+        words = paths.split()
+        if words[:1] == ["tests"]:
+            rest = words[1:]
+            ignored = {w.removeprefix("--ignore=") for w in rest if w.startswith("--ignore=")}
+            if len(ignored) != len(rest):
+                problems.append(f"{name}: the catch-all takes only --ignore= after tests: {paths}")
+            catch_alls.append(ignored)
+            continue
+        for w in words:
+            if w.startswith("-") or not w.startswith("tests/"):
+                problems.append(f"{name}: {w} is not a path under tests/")
+            named.append(w.rstrip("/"))
+    if len(catch_alls) != 1:
+        problems.append(f"{len(catch_alls)} catch-all shards (exactly one runs `tests` with the others ignored)")
+    dupes = sorted({p for p in named if named.count(p) > 1})
+    if dupes:
+        problems.append(f"named by two shards: {dupes}")
+    for p in sorted(set(named)):
+        if not exists(p):
+            problems.append(f"{p} does not exist")
+    if catch_alls:
+        ignored = {p.rstrip("/") for p in catch_alls[0]}
+        if ignored - set(named):
+            problems.append(f"ignored by the catch-all but run by no shard: {sorted(ignored - set(named))}")
+        if set(named) - ignored:
+            problems.append(f"run twice (named and not ignored by the catch-all): {sorted(set(named) - ignored)}")
+    return problems
+
+
+class BackendJobsTest(unittest.TestCase):
+    """The backend suite on Linux runs with xdist workers, as the pre-push hook runs it (S0172). On Windows (S0293) it
+    runs in serial shards on separate runners: serial on one runner it took 31 to 60 minutes and one run was cut at
+    the job's hang backstop (lane/import at 38942c8c); 4 workers on one runner took as long as serial. The backstop is
+    not raised (owner rule, S0034). Each Windows shard keeps the trail that names a slow test in a cut job."""
+
+    def setUp(self) -> None:
+        self.jobs = jobs((REPO / ".github/workflows/ci.yml").read_text())
+        self.windows = self.jobs["backend-windows"]
+
+    def test_the_linux_backend_suite_runs_with_workers(self) -> None:
+        [command] = pytest_commands(self.jobs["backend"])
+        self.assertTrue(runs_workers(command), command)
+
+    def test_the_windows_backend_suite_runs_serially_in_shards_on_separate_runners(self) -> None:
+        [command] = pytest_commands(self.windows)
+        self.assertTrue(runs_serial(command), command)
+        self.assertTrue(command.endswith(" ${{ matrix.paths }}"), command)
+        self.assertGreaterEqual(len(matrix_shards(self.windows)), 2)
+        self.assertIn("    name: backend-windows (${{ matrix.shard }})\n", self.windows)
+        self.assertIn("      fail-fast: false\n", self.windows)  # one shard's failure never cancels the others
+
+    def test_the_shards_run_each_test_folder_once(self) -> None:
+        backend = REPO / "backend"
+        problems = shard_problems(matrix_shards(self.windows), lambda p: (backend / p).exists())
+        self.assertEqual(problems, [])
+
+    def test_the_windows_job_keeps_its_slow_test_trail(self) -> None:
+        [command] = pytest_commands(self.windows)
+        for flag in (" -v ", " -rs ", " --durations="):
+            self.assertIn(flag, f" {command} ")
+
+    def test_the_parser_sees_a_serial_command(self) -> None:  # @regression-guard
+        # Must not pass: a serial command, workers switched off, or a folded command whose flags are on another line.
+        self.assertFalse(runs_workers("python -m pytest -v tests"))
+        self.assertFalse(runs_workers("python -m pytest -n 0 --dist loadgroup tests"))
+        self.assertFalse(runs_workers("python -m pytest -n autox --dist loadgroup"))
+        self.assertTrue(runs_workers("python -m pytest -n auto --dist loadgroup"))
+        folded = "      - name: tests\n        env:\n          X: 1\n        run: >-\n          python -m pytest -v\n          -n auto --dist loadgroup tests\n"
+        self.assertEqual(pytest_commands(folded), ["python -m pytest -v -n auto --dist loadgroup tests"])
+        plain = "      - name: a\n        run: uv sync\n      - name: b\n        run: .venv/bin/pytest -q\n"
+        self.assertEqual(pytest_commands(plain), [".venv/bin/pytest -q"])
+
+    def test_a_windows_command_with_workers_is_not_serial(self) -> None:  # @regression-guard
+        # Must not pass: workers in any spelling.
+        for command in ("pytest -n auto tests", "pytest -n4 tests", "pytest -nauto", "pytest --numprocesses=2 x"):
+            with self.subTest(command=command):
+                self.assertFalse(runs_serial(command))
+        self.assertTrue(runs_serial("pytest -v -rs --durations=25 --no-header tests"))
+
+    def test_shards_that_lose_or_repeat_a_folder_are_refused(self) -> None:  # @regression-guard
+        # Must not pass: a folder run twice, a folder run by none, no or two catch-alls, a missing path, a flag as a
+        # path, a shard named twice.
+        def problems(**shards: str) -> list[str]:
+            return shard_problems(shards, lambda p: p != "tests/gone")
+
+        good = {"a": "tests/x tests/y", "b": "tests/z", "rest": "tests --ignore=tests/x --ignore=tests/y --ignore=tests/z"}
+        self.assertEqual(problems(**good), [])
+        cases = {
+            "run twice": {**good, "rest": "tests --ignore=tests/x --ignore=tests/y"},
+            "run by none": {**good, "rest": good["rest"] + " --ignore=tests/w"},
+            "named twice": {**good, "b": "tests/z tests/x"},
+            "no catch-all": {"a": "tests/x", "b": "tests/z"},
+            "two catch-alls": {**good, "rest2": good["rest"]},
+            "missing path": {**good, "b": "tests/gone", "rest": good["rest"].replace("tests/z", "tests/gone")},
+            "a flag as a path": {**good, "b": "tests/z -n auto"},
+            "the catch-all with a path": {**good, "rest": good["rest"] + " tests/x"},
+        }
+        for label, shards in cases.items():
+            with self.subTest(case=label):
+                self.assertNotEqual(problems(**shards), [])
+        block = "          - shard: a\n            paths: tests/x\n          - shard: a\n            paths: tests/y\n"
+        self.assertEqual(len(matrix_shards(block)), 2)  # a name given twice is not merged away
 
 
 class PlaywrightCacheTest(unittest.TestCase):

@@ -4,7 +4,7 @@
 It plans undoing one change Finzytrack saved and answers an `UndoProposal`; it writes nothing (INV-13): the plan is
 kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it, which records the change it undoes
 (`undoes`, from the plan's binding; S0276, W2d, BL-0453), so W2a's rule reads that change undone and the undo is never
-undone. W2e promotes `data.undo` (until then its plans are confirmed only on test copies, ADR-0014). One change at a
+undone. `data.undo` is promoted since S0281 (W2e, ADR-0014): its plans are confirmed on real ledgers. One change at a
 time, and an undo is never undone (owner, 2026-12-07: "Undo once, no redo (Recommended)"). In order, on the
 generation the call pinned:
 

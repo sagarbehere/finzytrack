@@ -20,8 +20,9 @@ changes not known to be reviewed, so "Not reviewed" never hides one), `entry` (w
 `key_digest` or `content_hash`, `Summary.names_entry`: every change that names it, since two entries written alike
 share both, so a client is never told "the" change where there may be two), `kind` (the proposer's or the applier's
 kind: `window`, `agent` or `assistant`; S0251, BL-0428) and `flagged` (S0251: `True` takes the changes that break one or
-more reconciled balances, `False` every other change, one whose plan was not checked included, so the two halves
-partition the list).
+more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing), `False`
+every other change, one whose plan was not checked or that was not saved included, so the two halves partition the
+changes whose record is read; a change recorded by a newer Finzytrack is in neither, S0256).
 
 **The names in the trail** (S0251; S-U2 T10): `clients_of` answers the distinct claimed names of either party (a window
 party has none), newest first by the trail's place (never the clock), each name at its newest place, the proposer's
@@ -219,10 +220,12 @@ def reviewed_by_rule(c: Listed) -> bool:
 
 
 def flagged_of(c: Listed) -> bool:
-    """Whether the change breaks one or more reconciled balances (S0239's guard flag; a plan not checked is not, nor a
-    change recorded by a newer Finzytrack, whose record is not read)."""
+    """Whether the change broke, or may have broken, one or more reconciled balances: its plan's guard flag (S0239)
+    and a save that happened or cannot be told (S0288, BL-0447: a change not saved broke nothing, as the window's
+    Status and the change's page say; INV-22: "cannot tell" is never "not saved"). A plan not checked is not flagged,
+    nor a change recorded by a newer Finzytrack, whose record is not read."""
     s = c.summary
-    return isinstance(s, Summary) and s.breaks is not None and s.breaks >= 1
+    return isinstance(s, Summary) and c.status != "not_applied" and s.breaks is not None and s.breaks >= 1
 
 
 def _in_time(at: datetime, f: Filters) -> bool:

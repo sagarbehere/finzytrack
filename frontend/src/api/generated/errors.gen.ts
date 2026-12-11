@@ -44,6 +44,7 @@ export const serverErrorClasses = {
   OPERATION_UNKNOWN: 'not_found',
   PLAN_ALREADY_CONFIRMED: 'conflict',
   PLAN_EXPIRED: 'not_found',
+  PLAN_NOT_PROPOSED_BY_CALLER: 'forbidden',
   PLAN_UNKNOWN: 'not_found',
   PREVIEW_STALE: 'conflict',
   QUERY_REFUSED: 'invalid',

@@ -41,7 +41,8 @@ The record's texts (paths, accounts, payees, the reason, a caller's claimed name
 ledger's or the caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3):
 `breaks_reconciled` became a required key of format 1 in S0239, and `seq` in S0240 round 1, so a pending record
 written before them reads `Unreadable` (`unknown`); none exists outside tests (no workspace is a test copy before M3,
-nothing is promoted). The golden fixtures of each format are `corpora/trail/` (EP-14).
+and nothing was promoted before S0281, long after both). The golden fixtures of each format are `corpora/trail/`
+(EP-14).
 
 **Names.** A workspace key names a folder: `NAME` (`[0-9a-z][0-9a-z-]{0,63}`, `valid_name`), so no key can name
 another path (`..`, `/`, a dot file). A change id names a file and has the shape of the ids the app makes, a uuid7 in

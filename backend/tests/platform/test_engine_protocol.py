@@ -258,6 +258,21 @@ def test_an_undos_later_changes_are_decoded_and_held_to_their_shape() -> None:
         assert isinstance(decoded({**ex, "result": {**result, **bad}}, "preview"), Violation), bad
 
 
+def test_bl0001_a_preview_file_the_save_would_create_is_a_violation() -> None:
+    """@regression-guard (the decoder already held `pre` to a SHA-256; S0281 states the trust on it). BL-0001's S0161
+    condition, met for the first promoted mutators by the trust it names: the engine's unconfined save creates a file at
+    `pre` null, so the sidecar must never send one; its plans come only from its own preview, and a preview file whose
+    `pre` is not a SHA-256 (null: a create) is refused here. Must not pass: a null, missing or upper-case `pre`."""
+    ex = examples("PreviewReply")[0]
+    result = ex["result"]
+    file = result["files"][0]
+    assert isinstance(decoded(ex, "preview"), PreviewAnswer)
+    missing = {k: v for k, v in file.items() if k != "pre"}
+    for bad in [{**file, "pre": None}, missing, {**file, "pre": "A" * 64}]:
+        answer = decoded({**ex, "result": {**result, "files": [bad, *result["files"][1:]]}}, "preview")
+        assert isinstance(answer, Violation), bad
+
+
 def test_a_reply_to_another_request_is_a_violation() -> None:
     ex = examples("PingReply")[0]
     raw = json.dumps({**ex, "id": 7}).encode() + b"\n"

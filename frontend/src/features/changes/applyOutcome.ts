@@ -63,6 +63,7 @@ const NOT_SAVED: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'ENGINE_UNAVAILABLE',
   'JOB_CANCELLED',
   'MIRROR_UNAVAILABLE',
+  'PLAN_NOT_PROPOSED_BY_CALLER', // S0286: an AI caller's apply of another's plan; the window never gets it
   'TRAIL_RECORD_UNREADABLE',
   'TRAIL_UNAVAILABLE',
   'UNPROMOTED_MUTATOR_ON_REAL_LEDGER',

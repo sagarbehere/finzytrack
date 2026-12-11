@@ -360,11 +360,13 @@ class PlanPolicy:
 @dataclass(frozen=True, slots=True)
 class Used:
     """A plan taken by an apply: its workspace, the change it became (None: taken by the confirm of S0117, which names
-    no change), and its preview hash (a repeat apply must name the same)."""
+    no change), its preview hash (a repeat apply must name the same), and who proposed it (S0286: an AI caller that
+    did not is refused before a repeat is answered)."""
 
     workspace: str
     change_id: str | None
     preview_hash: str
+    proposer: PlanCaller = WINDOW
 
 
 class PlanStore:
@@ -453,7 +455,7 @@ class PlanStore:
             del self._plans[plan.plan_id]
             del self._bytes[plan.plan_id]
             self._claims.pop(plan.plan_id, None)
-            self._remember_used(plan.plan_id, Used(workspace, change_id, plan.preview_hash))
+            self._remember_used(plan.plan_id, Used(workspace, change_id, plan.preview_hash, plan.binding.proposer))
             return plan
 
     def used(self, workspace: str, plan_id: str) -> bool:
@@ -476,6 +478,22 @@ class PlanStore:
             u = self._used.get(pid)
             if u is not None and u.workspace == workspace and u.change_id is not None:
                 return u.change_id, u.preview_hash
+            return None
+
+    def proposer_of(self, workspace: str, plan_id: str) -> PlanCaller | None:
+        """Who proposed this workspace's plan of that id, while the store holds it (claimed or not, expired ones let
+        go first) or remembers it taken (S0286, BL-0476: `changes.apply`'s proposer rule); None otherwise (let go
+        unconfirmed, another workspace's, or an id it does not know). An id is used once, so its proposer never
+        changes."""
+        with self._lock:
+            self._drop_expired()
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            if plan is not None and plan.workspace == workspace:
+                return plan.binding.proposer
+            u = self._used.get(pid)
+            if u is not None and u.workspace == workspace:
+                return u.proposer
             return None
 
     def fate(self, workspace: str, plan_id: str) -> Fate:

@@ -8,23 +8,25 @@ read, an outcome alone, a marker it cannot tell); the outcome and the marker go 
 pending record (a power loss never leaves an outcome alone, which is damaged); a record's leftover temporary file
 `<record>.part` goes too; nothing else in the folder, and nothing in `set-aside/`, is touched. Every folder is the
 test's own (INV-24).
+
+The file tests run on every OS through the trail's form that OS uses (S0283, BL-0491): the POSIX form on macOS and
+Linux, the Windows form on the Windows runner (the manual CI run's `backend-windows` job); a test that fails a call,
+stops at one or reads their order takes this OS's form from `trail_faults.trail_logged`, which logs both forms' calls
+in the same words.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import errno
 import os
-import sys
 from pathlib import Path
-from typing import Any
 
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.adapters.trail_files import FileCalls, TrailFiles, marker_name, outcome_name, pending_name
+from app.platform.adapters.trail_files import TrailFiles, marker_name, outcome_name, pending_name
 from app.platform.trail import (
     OutcomeRecord,
     ScannedChange,
@@ -36,8 +38,7 @@ from app.platform.trail import (
     trimmed,
 )
 from tests.platform.test_trail import AT, pending
-from tests.platform.test_trail_files import Recording
-from tests.windows_pending import TRAIL_POSIX
+from tests.platform.trail_faults import folder_link, trail_logged
 
 pytestmark = pytest.mark.inv("INV-13")
 
@@ -180,8 +181,6 @@ def test_what_the_trim_knows_of_a_change(change: ScannedChange, whole: bool) -> 
 
 # -- the files --------------------------------------------------------------------------------------------------------
 
-posix = pytest.mark.skipif(sys.platform == "win32", reason=TRAIL_POSIX)
-
 
 @pytest.fixture
 def app(tmp_path: Path) -> AppFolder:
@@ -209,7 +208,6 @@ def names(app: AppFolder) -> set[str]:
     return set(os.listdir(activity(app)))
 
 
-@posix
 def test_the_trim_deletes_every_file_of_the_named_changes_and_nothing_else(app: AppFolder) -> None:
     trail = recorded(app, 1, 2, 3, marker=True)
     (activity(app) / "notes.txt").write_bytes(b"mine")
@@ -221,7 +219,6 @@ def test_the_trim_deletes_every_file_of_the_named_changes_and_nothing_else(app: 
     assert os.listdir(aside) == [pending_name(cid(9))]
 
 
-@posix
 def test_the_scan_tells_each_changes_size_in_bytes(app: AppFolder) -> None:
     trail = recorded(app, 1)
     recorded(app, 2, outcome=False)
@@ -233,56 +230,59 @@ def test_the_scan_tells_each_changes_size_in_bytes(app: AppFolder) -> None:
     assert sizes == {cid(1): one, cid(2): (folder / pending_name(cid(2))).stat().st_size}
 
 
-@posix
 def test_outcomes_and_markers_go_then_the_folder_is_synced_then_the_pending_records(app: AppFolder) -> None:
     """F-B: two removals in one folder are ordered on disk only by a sync between them; without it a power loss
     could keep an outcome whose pending record is gone (damaged: the list refuses)."""
     recorded(app, 1, 2, marker=True)
-    calls = Recording()
-    TrailFiles(app, calls.calls).trim(KEY, (cid(1), cid(2)))
-    log = [c for c in calls.log if c.startswith(("unlink", "sync"))]
-    first = {f"unlink {outcome_name(cid(n))}" for n in (1, 2)} | {f"unlink {marker_name(cid(n))}" for n in (1, 2)}
+    trail, calls = trail_logged(app)
+    trail.trim(KEY, (cid(1), cid(2)))
+    log = [c for c in calls if c.startswith(("remove", "sync"))]
+    first = {f"remove {outcome_name(cid(n))}" for n in (1, 2)} | {f"remove {marker_name(cid(n))}" for n in (1, 2)}
     assert set(log[:4]) == first
     assert log[4] == "sync activity"
-    assert set(log[5:7]) == {f"unlink {pending_name(cid(1))}", f"unlink {pending_name(cid(2))}"}
+    assert set(log[5:7]) == {f"remove {pending_name(cid(1))}", f"remove {pending_name(cid(2))}"}
     assert log[7:] == ["sync activity"]
 
 
-@posix
 @pytest.mark.parametrize(
     "fail",
     [
-        pytest.param(f"unlink {outcome_name(cid(2))}", id="an outcome's removal"),
-        pytest.param(f"unlink {marker_name(cid(1))}", id="a marker's removal"),
+        pytest.param(f"remove {outcome_name(cid(2))}", id="an outcome's removal"),
+        pytest.param(f"remove {marker_name(cid(1))}", id="a marker's removal"),
         pytest.param("sync activity", id="the sync between"),
     ],
 )
 def test_a_failure_before_the_pending_records_go_deletes_no_pending_record(app: AppFolder, fail: str) -> None:
     recorded(app, 1, 2, marker=True)
-    calls = Recording(fail=lambda c: c == fail)
+
+    def no_space(step: str) -> None:
+        if step == fail:
+            raise OSError(errno.ENOSPC, "no space")
+
+    trail, calls = trail_logged(app, before=no_space)
     with pytest.raises(TrailUnavailableError) as raised:
-        TrailFiles(app, calls.calls).trim(KEY, (cid(1), cid(2)))
+        trail.trim(KEY, (cid(1), cid(2)))
     assert raised.value.errno_name == "ENOSPC"
+    assert fail in calls
     assert {pending_name(cid(1)), pending_name(cid(2))} <= names(app)
-    assert not {f"unlink {pending_name(cid(1))}", f"unlink {pending_name(cid(2))}"} & set(calls.log)
+    assert not {f"remove {pending_name(cid(1))}", f"remove {pending_name(cid(2))}"} & set(calls)
 
 
 class Crash(BaseException):
     """A stop at a chosen call (a power loss's software side)."""
 
 
-@posix
 def test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_an_outcome(app: AppFolder) -> None:
     trail = recorded(app, 1, 2)
-    real = FileCalls()
 
-    def unlink(name: str, **kw: Any) -> None:
-        if name == pending_name(cid(2)):
+    def stop(step: str) -> None:
+        if step == f"remove {pending_name(cid(2))}":
             raise Crash
-        real.unlink(name, **kw)
 
+    stopping, calls = trail_logged(app, before=stop)
     with pytest.raises(Crash):
-        TrailFiles(app, dataclasses.replace(real, unlink=unlink)).trim(KEY, (cid(1), cid(2)))
+        stopping.trim(KEY, (cid(1), cid(2)))
+    assert f"remove {pending_name(cid(2))}" in calls
     got = trail.scan(KEY, lambda c: c)
     assert not isinstance(got, Unreadable)
     seen = {c.change_id: (c.pending, c.outcome) for c in got}
@@ -292,7 +292,6 @@ def test_a_stop_while_the_pending_records_go_leaves_pending_records_alone_never_
         assert p is not None
 
 
-@posix
 def test_leftover_record_parts_go_and_nothing_else_named_part(app: AppFolder) -> None:
     trail = recorded(app, 1)
     folder = activity(app)
@@ -317,43 +316,42 @@ def test_leftover_record_parts_go_and_nothing_else_named_part(app: AppFolder) ->
     assert os.listdir(aside) == [f"{pending_name(cid(8))}.part"]
 
 
-@posix
 def test_with_nothing_to_delete_the_trim_writes_nothing(app: AppFolder) -> None:
     recorded(app, 1)
-    calls = Recording()
-    assert TrailFiles(app, calls.calls).trim(KEY, ()) == (0, 0)
-    assert not [c for c in calls.log if c.startswith(("unlink", "sync", "mkdir"))]
+    trail, calls = trail_logged(app)
+    assert trail.trim(KEY, ()) == (0, 0)
+    assert "list activity" in calls  # the trim ran to its listing
+    assert not [c for c in calls if c.startswith(("make", "create", "write", "link", "rename", "remove", "sync"))]
 
 
-@posix
 def test_a_missing_folder_trims_nothing_and_makes_nothing(app: AppFolder) -> None:
     assert TrailFiles(app).trim(KEY, (cid(1),)) == (0, 0)
     assert os.listdir(app.path) == []
 
 
-@posix
 def test_a_folder_that_cannot_be_opened_refuses(app: AppFolder, tmp_path: Path) -> None:
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (app.path / "local" / KEY).mkdir(parents=True)
-    (app.path / "local" / KEY / "activity").symlink_to(elsewhere)
+    folder_link(app.path / "local" / KEY / "activity", elsewhere)
     with pytest.raises(TrailUnavailableError):
         TrailFiles(app).trim(KEY, (cid(1),))
 
 
-@posix
 def test_a_listing_that_fails_refuses_and_deletes_nothing(app: AppFolder) -> None:
     recorded(app, 1)
 
-    def listdir(_fd: int) -> list[str]:
-        raise OSError(errno.EIO, "io")
+    def listing_fails(step: str) -> None:
+        if step == "list activity":
+            raise OSError(errno.EIO, "io")
 
+    trail, calls = trail_logged(app, before=listing_fails)
     with pytest.raises(TrailUnavailableError):
-        TrailFiles(app, dataclasses.replace(FileCalls(), listdir=listdir)).trim(KEY, (cid(1),))
+        trail.trim(KEY, (cid(1),))
+    assert "list activity" in calls
     assert names(app) == {pending_name(cid(1)), outcome_name(cid(1))}
 
 
-@posix
 @pytest.mark.parametrize("bad", ["x", "../x", "", "0193A8F0-0000-7ABC-8DEF-000000000001", "x" * 70])
 def test_a_name_that_is_not_a_change_id_is_never_deleted(app: AppFolder, bad: str) -> None:
     recorded(app, 1)
@@ -362,7 +360,6 @@ def test_a_name_that_is_not_a_change_id_is_never_deleted(app: AppFolder, bad: st
     assert names(app) == {pending_name(cid(1)), outcome_name(cid(1)), "x.pending.json"}
 
 
-@posix
 def test_a_change_gone_meanwhile_is_no_failure(app: AppFolder) -> None:
     recorded(app, 1, 2)
     assert TrailFiles(app).trim(KEY, (cid(1), cid(3))) == (1, 0)

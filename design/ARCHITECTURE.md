@@ -237,7 +237,8 @@ backend/src/app/
                  generation and hash, the acknowledgements, the plan's own checks and the promotion guard
                  (ADR-0014), then the save job (§9.2, S0117); `WorkspacePreviews`, a propose's preview for the open
                  workspace's container (S0236)
-    applies.py   `changes.apply`'s use case: the confirm's checks, a change id claimed for the plan, the trail's
+    applies.py   `changes.apply`'s use case: an AI caller applies only its own plan (S0286, `may_apply`), the
+                 confirm's checks, a change id claimed for the plan, the trail's
                  pending record before the save and its outcome after, a repeat answered from the trail; the
                  change's status for `changes.get` (S0238)
     settling.py  the open's settling of the trail (S0259, BL-0423): a change a crash left without an outcome
@@ -1013,7 +1014,7 @@ flowchart TB
    9. close the journal: `.open` renamed `.closed` and the directory synced. **"Saved" is reported once the close is durable**, never before;
    10. end the engine and queue a background rebuild of the mirror with Beancount's real loader (ADR-0068 D1, S0070; it publishes the mirror, S0087); a failed rebuild leaves the save saved. The response is to carry the old→new `TransactionId` map (ADR-0026; not built: BL-0059, M5, with the first mutator that addresses an entry by its id); the undo journal stores canonical entry text, not ids (ADR-0026).
 5. Right after "saved": the rebuild of step 4.10 runs as background work; it publishes a new mirror generation (`design/specs/mirror/publish.md` §4, S0087), and the screens show "Checking…" until it ends (BL-0211), then Beancount's own result and errors. Nothing compares the result with a prediction (ADR-0068 D1; `app.platform.engine_jobs.save.submit_save` queues it, `app.platform.engine_jobs.rebuild` runs it, at most 3 tries in a fresh engine each, sent uncounted so its engine's death is no stop toward the restart bound). It gates no save; the next save's gate reads the generation it published (publish.md §7).
-6. Every step fails closed. An unpromoted mutator refuses to run on a ledger that isn't a copy (`UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, ADR-0014; built in S0117 as `app.workspaces.writes.promotion_refusal`: no mutator is promoted, and no workspace carries the test-copy mark before CAP-WS-TEST-COPY (M3), so every confirm on a workspace is refused; the half that needs the registry is BL-0267; the engine's writer also checks a test copy's save against the folder's recorded path and identity after the gate, engine-jobs §6.1 "A confined save", S0117 rounds 1 and 2).
+6. Every step fails closed. An unpromoted mutator refuses to run on a ledger that isn't a copy (`UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, ADR-0014; built in S0117 as `app.workspaces.writes.promotion_refusal`: `txn.add` and `data.undo` are promoted since S0281 (W2e, the owner's one line), and no workspace carries the test-copy mark before CAP-WS-TEST-COPY (M3), so every confirm of any other mutator is refused; the half that needs the registry is BL-0267; the engine's writer also checks a test copy's save against the folder's recorded path and identity after the gate, engine-jobs §6.1 "A confined save", S0117 rounds 1 and 2).
 
 ```mermaid
 flowchart TB

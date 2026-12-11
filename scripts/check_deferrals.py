@@ -11,7 +11,8 @@ Usage: python3 scripts/check_deferrals.py --range BASE..TIP | TIP     (the pre-p
     since it takes the row out of that milestone's exit run; free are a move into Phase S, from Platform to a lane
     (a lane takes up the platform work it needs, roadmap §1), and any move from post-v0.4,
   - is now `parked`, `post-v0.4` or `removed`,
-  - is gone (rows are never deleted; `removed` keeps the record), or the whole file is gone,
+  - is gone (rows are never deleted; `removed` keeps the record; a renumbering is checked as below), or the whole
+    file is gone,
 unless the item's row at TIP carries a citation it did not carry at BASE: an `ADR-nnnn` whose file exists in
 `design/decisions/` at TIP, or an owner quote written `owner: "<words>"`. A deleted row cannot carry one, so it is
 always refused.
@@ -20,7 +21,22 @@ A row that stays `open` or `in-progress` may instead move by rule with its first
 2026-11-12 reflection, IMP-0070): its text at TIP holds `moves with <ID> (IMP-0070)`, where <ID> is another row that
 was `open` or `in-progress` at BASE and still is at TIP, whose milestone at TIP equals the row's new one, and which did
 not itself move later on such a citation (a decision of its own is needed, so two rows naming each other cannot move
-anywhere). This form needs no newness: the row can only follow its consumer, whose own move is checked here. An ID on more than one row at TIP is refused, cited or not (S0033 verifier F2: a reader keeping
+anywhere). This form needs no newness: the row can only follow its consumer, whose own move is checked here.
+
+A gone row may instead have been renumbered, to settle a `BL-nnnn` ID given out on two branches (S0292, IMP-0119;
+owner, 2026-12-11: "Yes to the tooling slice"): exactly one TIP row's Ref cell has a `;`-part that starts
+`renumbered from <its ID>` (prose elsewhere claims nothing, S0292 verifier F2), and that row
+is new (its ID on no row at BASE), `open` or `in-progress`, on the gone row's milestone, and the gone row was not
+itself renumbered (no chains). The row moves: no tombstone stays under the old ID, which after a merge belongs to the
+other branch's item (S0292 journal D1). A claim pushed once stays on its row. A claim that covers no open row gone in
+the range (one that came in by a merge of `next`, or one naming a closed row) is not checked as a renumbering. Stated limits (S0292 journal D2):
+whether the old ID is given out again later is not checked (the backlog's allocation rule prevents it on its own
+branch, and the merge reuses it on purpose); whether the new row is the same item is read in review; and two
+branches that each renumber the same clash leave two claims on one old ID after the merge, which the record check
+refuses; a pushed claim cannot be dropped, so the merge stays refused (a stated limit: the backlog's rule has the
+renumbering branch check every other branch for a claim on that ID first; S0292 verifier F1).
+
+An ID on more than one row at TIP is refused, cited or not (S0033 verifier F2: a reader keeping
 the first row and one keeping the last would disagree, so a done row could hide an open duplicate). A fixme test's
 `due` must equal its row's milestone (scripts/check_invariants.py, S0029), so moving a fixme later needs this row
 move and is refused here.
@@ -47,7 +63,8 @@ import sys
 from collections.abc import Callable
 
 import git_range
-from check_invariants import LANES, MILESTONES, MOVES_WITH, MOVES_WITH_RULE, due_milestone, duplicate_ids, table_rows
+from check_invariants import (LANES, MILESTONES, MOVES_WITH, MOVES_WITH_RULE, due_milestone, duplicate_ids,
+                              renumber_claims, renumber_problems, table_rows)
 
 BACKLOG = "design/backlog.md"
 OPEN = ("open", "in-progress")
@@ -87,10 +104,36 @@ def problems(base: str | None, tip: str | None, adr_exists: Callable[[str], bool
     # an ID on two rows would let one row be read and the other hide (S0033 verifier F2); never compare such a tip
     out = [f"{bid}: the ID is on more than one row of {BACKLOG}; an item has exactly one"
            for bid in duplicate_ids(tip_table)]
+    out += renumber_problems(tip_table)  # S0292: two claims on one old ID, two old IDs on one row, a cycle
     if out:
         return out
     tip_rows = {r.get("ID", ""): r for r in tip_table}
     base_open = {r.get("ID", ""): r for r in base_rows}
+    base_table = table_rows(base)
+    base_ids = {r.get("ID", "") for r in base_table}
+    base_claims, tip_claims = renumber_claims(base_table), renumber_claims(tip_table)
+    renumbered_to = {olds[0]: bid for bid, olds in tip_claims.items() if olds}  # one each, by renumber_problems
+
+    # a renumbering's record stays on its row (S0292): a claim pushed once is never dropped or changed
+    for bid, olds in base_claims.items():
+        if bid in tip_rows and olds and tip_claims.get(bid) != olds:
+            out.append(f"{bid}: said `renumbered from {olds[0]}` and no longer does; the record of a renumbering "
+                       "stays on its row")
+
+    def renumbering_flaws(bid: str, new: str) -> list[str]:
+        """S0292 (IMP-0119): why the gone base-open row `bid` is not renumbered to `new` (the tip row claiming it)."""
+        flaws, was, now = [], base_open[bid], tip_rows[new]
+        if new in base_ids:
+            flaws.append(f"{new} was already a row before this push (a renumbered row takes an ID no row had)")
+        if now.get("Status") not in OPEN:
+            flaws.append(f"{new} is {now.get('Status')!r} (the renumbered row stays open or in-progress)")
+        if due_milestone(was.get("Milestone", "")) is None \
+                or due_milestone(now.get("Milestone", "")) != due_milestone(was.get("Milestone", "")):
+            flaws.append(f"{new} is on {now.get('Milestone')!r}, not on {was.get('Milestone')!r} (a renumbering "
+                         "keeps the milestone; move it in a push of its own)")
+        if base_claims.get(bid):
+            flaws.append(f"{bid} was itself renumbered from {base_claims[bid][0]} (a row is renumbered once)")
+        return flaws
 
     def decided(bid: str) -> bool:
         """The base-open row `bid` carries at TIP a decision (ADR or owner quote) it did not carry at BASE."""
@@ -121,8 +164,13 @@ def problems(base: str | None, tip: str | None, adr_exists: Callable[[str], bool
         bid, was = r.get("ID", ""), f"{r.get('Status')} at {r.get('Milestone')}"
         now = tip_rows.get(bid)
         if now is None:
-            out.append(f"{bid}: was {was} and is gone from {BACKLOG}; rows are never deleted (status `removed`, "
-                       "with the owner's decision cited, keeps the record)")
+            new = renumbered_to.get(bid)
+            if new is None:
+                out.append(f"{bid}: was {was} and is gone from {BACKLOG}; rows are never deleted (status `removed`, "
+                           "with the owner's decision cited, keeps the record; an ID given out on two branches is "
+                           f"settled by a new row that says `renumbered from {bid}`)")
+            elif flaws := renumbering_flaws(bid, new):
+                out.append(f"{bid}: was {was} and is gone, renumbered to {new}, but " + "; ".join(flaws))
             continue
         status, cell = now.get("Status", ""), now.get("Milestone", "")
         if status in DEFERRED:

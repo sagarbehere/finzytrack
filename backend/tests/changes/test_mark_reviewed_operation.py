@@ -147,6 +147,18 @@ def test_mark_all_leaves_the_flagged_changes_unless_told_otherwise(rig: ListRig)
     assert rig.applies.marks_asked[-1] == (cid(3), cid(2), cid(1))
 
 
+def test_s0288_mark_all_marks_a_flagged_change_not_saved_and_leaves_one_that_cannot_be_told(rig: ListRig) -> None:
+    """BL-0447: "2 that broke a reconciled balance were left" never counts a change not saved; a flagged change that
+    cannot be told may have broken one, so it is still left (D2, INV-22)."""
+    rig.applies.rows = (
+        agent_change(1),
+        dataclasses.replace(agent_change(2, breaks=1), status="not_applied"),
+        dataclasses.replace(agent_change(3, breaks=1), status="unknown"),
+    )
+    assert answer(rig, {"through": cid(3), "reviewed": False}) == {"marked": 2, "not_marked": 0, "left_flagged": 1}
+    assert rig.applies.marks_asked == [(cid(2), cid(1))]
+
+
 @pytest.mark.error_code("CHANGE_NOT_FOUND")
 @pytest.mark.parametrize("payload", [{"change_ids": [cid(1), cid(9)]}, {"through": cid(9)}])
 def test_an_id_not_in_the_trail_is_not_found_and_nothing_is_marked(rig: ListRig, payload: Any) -> None:
