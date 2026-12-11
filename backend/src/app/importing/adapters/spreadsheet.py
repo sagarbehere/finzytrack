@@ -418,7 +418,7 @@ class _Workbook:
             pieces: list[str] = []
             length = 0
             with self.open(entry[1]) as stream:
-                for event, element, path in _owned(stream, _STRINGS):
+                for event, element, path in _owned(stream, _strings()):
                     if event != "end":
                         continue
                     if path in (("sst", "si", "t"), ("sst", "si", "r", "t")):
@@ -511,7 +511,7 @@ class _Sheet:
     def stated(self) -> Range | None:
         """The range the sheet states (its `<dimension>`), read up to the sheet's data."""
         with self._book.open(self._path) as stream:
-            for event, element, path in _owned(stream, _SHEET):
+            for event, element, path in _owned(stream, _sheet()):
                 if event == "start" and path == ("worksheet", "sheetData"):
                     return None
                 if event == "end" and path == ("worksheet", "dimension"):
@@ -529,7 +529,7 @@ class _Sheet:
         inline: list[str] = []
         inline_length = 0
         with self._book.open(self._path) as stream:
-            for event, element, path in _owned(stream, _SHEET):
+            for event, element, path in _owned(stream, _sheet()):
                 if event == "start":
                     if path == ("worksheet", "sheetData", "row"):
                         number = _row_number(element.get("r"), number)
@@ -642,8 +642,16 @@ class _Part:
     elsewhere: frozenset[str]
 
 
-_SHEET: Final = _Part("worksheet", ("worksheet", "sheetData"), frozenset({"sheetData", "row", "c"}))
-_STRINGS: Final = _Part("sst", ("sst",), frozenset())
+def _sheet() -> _Part:
+    """The worksheet part: its rows are read strictly inside the one `sheetData`, and stand nowhere else."""
+    return _Part("worksheet", ("worksheet", "sheetData"), frozenset({"sheetData", "row", "c"}))
+
+
+def _strings() -> _Part:
+    """The shared-strings part: read strictly from its root."""
+    return _Part("sst", ("sst",), frozenset())
+
+
 _CELL: Final = ("worksheet", "sheetData", "row", "c")
 
 
