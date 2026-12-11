@@ -33,5 +33,13 @@
 - Tests fail on base e174bdbd: unit 11 of 11 changed/new tests fail (run before the source change); e2e 10 of 10 (5 tests x Chromium, WebKit) fail with the two chord constants put back to `n`, and pass with `j`.
 
 ## Verifier
+- Round 1, head 6f47be1c: PASS WITH FINDINGS (Light). Touched unit tests (8 files, 316) and the 10 e2e ⌥J/⌥N tests in Chromium and WebKit green at load 2.1-2.3; a ⌥N alias left on either page is caught.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The brief listed unit tests that the `?` list shows ⌥J (the table's group on the list, "This page" on a change's page); none was added, so a `?` row left at ⌥N passes the activity unit tests. Reason, not fixed: the e2e tests check both rows in both browsers (`activity.spec.ts:365`, `changeDetail.spec.ts:101`), and the rows read their key from the same constant the handlers use. The brief's line is corrected below by this record. |
+
+- No further round: the Light row's stop rule asks none for a Low (c) with its reason.
 
 ## Retro
+- Build ~21 min (implementer), fix 0 min, rounds 1, findings H0/M0/L1. Cheaper gate: none; a key move is cheap end to end. verifier 0 catch / 0 false positive on product, 1 catch on the brief's test list.
