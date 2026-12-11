@@ -64,3 +64,7 @@
 - V1's model, decided here (agent): the repro asked that an upper-case letter mean Shift in identity and labels too; that contradicts the pinned `keyGroups.test.ts` (`⌘K` and `⌘k` are one chord; `⌥o` and `⌥O` are a duplicate). The cleaner rule keeps those: a letter's case never matters (Caps Lock), Shift is only `shift: true`. So the repro's "⌥⇧R beside Activity's ⌥R" is written with `shift: true`, and an upper-case `⌥R` beside it is a clash (tested). One pinned line changes: `keyGroups.test.ts`'s ⌥⇧R (®) case now declares `shift: true`, since a plain `⌥R` no longer takes ⌥⇧R (Decisions corner (c)).
 - Also: the `1–3` example in `KeyAction.text`'s comment says `1–4`.
 - Loosening mutants: not run (optional; the rule and the registry guard no ledger data, finance, privacy or security).
+- No further round: Light row, no High; the fixes are tests-first on the verifier's repros (7 fail on b25d47b5, pass on da7e2227).
+
+## Retro
+- Build ~43 min, fix ~17 min, rounds 1, findings H0/M2/L2. Cheaper gate: none found; the verifier's press-by-press diff of old and new handlers was the useful check for a "pure" refactor. verifier 4 catch / 0 false positive; lint rule (new) 0 catch so far.
