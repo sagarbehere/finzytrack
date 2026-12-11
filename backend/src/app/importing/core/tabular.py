@@ -34,12 +34,14 @@ row is decided in this order:
      they answer is listed: a line as `skipped_row_reads_as_line`, a rejection with its own column and reason (owner,
      2026-12-11: "Data-row shape (Recommended)"; it replaces round 8's "Stop guessing (Recommended)", which listed only
      a row that read as a line, so a skip count one off set aside a reversal, a two-line narration or an unknown Dr/Cr
-     value silently, S0282 R8V-F1, RT9-F1). A dated row of that shape whose amount cells hold no digit carries no
-     money where the rule reads it (a balance line, a dated preamble or footer line, or a transaction that lost its
-     amount, which is a damaged row): it stays `header` or `footer`.
-   Nothing else is guessed: a damaged transaction row (any other number of cells, an impossible date, no amount) inside
-   a miscounted header or footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the Import
-   page shows the set-aside rows with their text;
+     value silently, S0282 R8V-F1; and RT9-F1's quote opened in the payee's title cell, whose merged row has the
+     shape; one opened in another column gives a row of another number of cells and is set aside, A-import IR12 r).
+     A shaped row with no digit in an amount cell (a balance line, a fee waiver written Nil or WAIVED, a reversal
+     marker, a dated preamble or footer line) stays `header` or `footer`; the body lists some of these as
+     `amount_missing`; none carries an amount (S0282 RT10-F1).
+   Nothing else is guessed: a damaged transaction row (any other number of cells, an impossible date, its amount lost)
+   inside a miscounted header or footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the
+   Import page shows the set-aside rows with their text;
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -77,8 +79,9 @@ row is decided in this order:
    maps one (`Line.balance`), times `balance_sign`.
 
 Stated limits: a row that gained a separator and lost one keeps `column_count` cells and reads with its cells
-shifted (A-import IR12 d); a damaged row (without the data row's shape, or without money where the rule reads it)
-in a miscounted header or footer is set aside (IR12 p). Signs are flipped
+shifted (A-import IR12 d); a damaged row (without the data row's shape, or one that lost its amount) in a
+miscounted header or footer is set aside (IR12 p); a quote opened in a title cell and closed in the first
+transaction's text, in another column than the payee's, sets that transaction aside (IR12 r). Signs are flipped
 with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
 """
 

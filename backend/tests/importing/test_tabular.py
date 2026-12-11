@@ -1932,7 +1932,9 @@ def test_a_quote_opened_in_a_title_cell_left_of_the_date_lists_the_row_that_swal
     closes in the first transaction's payee, so row 1 is the title rows and that transaction's payee in one cell,
     then its date and amounts in their columns. The line-break check looked only at the cell holding the line break,
     which holds no date, and the row was set aside silently. It has the data-row shape (4 cells, a date in column 2),
-    so it is listed as the body lists it (`cell_has_line_break`). Fails on 2c1afb39 (set aside)."""
+    so it is listed as the body lists it (`cell_has_line_break`). Fails on 2c1afb39 (set aside). Both cases open the
+    quote in the payee's column; one opened in another column gives a row of another number of cells, set aside: the
+    owner's stated limit, A-import IR12 r (S0282 R9V-F2)."""
     data = {
         "name": "q",
         "date_format": "%d/%m/%Y",
