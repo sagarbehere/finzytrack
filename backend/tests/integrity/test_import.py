@@ -198,8 +198,8 @@ def test_split_debit_credit_columns_parse_every_row() -> None:
     """@regression-guard (S0289: the planned test ported to the reader S0282 built; it passes on the base's product).
 
     Changed expectation, the owner's call (2026-12-11, "Write the 0 line"; S0289 journal): a row with an empty debit
-    and a credit of `0` is a 0.00 line as the bank wrote it (Beancount allows a zero posting), where the planned test
-    rejected it ("never a zero-amount line")."""
+    and a credit of `0` is a zero line, at the scale written, as the bank wrote it (Beancount allows a zero posting),
+    where the planned test rejected it ("never a zero-amount line")."""
     read = read_rule(
         {
             "name": "Split columns",
@@ -217,7 +217,7 @@ def test_split_debit_credit_columns_parse_every_row() -> None:
         ["02/03/2026", "SWIGGY", "450.00", "-"],  # legacy CSV dropped this row
         ["03/03/2026", "SALARY", "", "90000.00"],
         ["04/03/2026", "BOTH", "10.00", "10.00"],  # two present non-zero cells: rejected, never guessed
-        ["05/03/2026", "NEITHER", " ", "0"],  # only a zero: a 0.00 line (owner, 2026-12-11)
+        ["05/03/2026", "NEITHER", " ", "0"],  # only a zero: a zero line (owner, 2026-12-11)
     ]
 
     read_out = read_rows(lambda start, end: grid_rows(grid, start, end), read.rule)
@@ -233,6 +233,44 @@ def test_split_debit_credit_columns_parse_every_row() -> None:
         ("NEITHER", Decimal("0")),
     ]
     assert [(r.row, r.why) for r in report if isinstance(r, Rejected)] == [(5, "amount_debit_and_credit")]
+
+
+@pytest.mark.parametrize(
+    ("columns", "cells", "written"),
+    [
+        ({"amount_debit": 3, "amount_credit": 4}, [" ", "0"], "0"),
+        ({"amount_debit": 3, "amount_credit": 4}, ["0", "-"], "0"),
+        ({"amount_debit": 3, "amount_credit": 4}, ["0", "0"], "0"),
+        ({"amount_debit": 3, "amount_credit": 4}, ["0.00", "0.00"], "0.00"),
+        ({"amount_debit": 3, "amount_credit": 4}, ["NIL", "0.00"], "0.00"),
+        ({"amount": 3}, ["0.00"], "0.00"),
+        ({"amount": 3}, ["0"], "0"),
+    ],
+)
+def test_a_zero_only_row_is_a_zero_line_at_the_scale_written(
+    columns: dict[str, int], cells: list[str], written: str
+) -> None:
+    """@regression-guard (S0289 F1: the build keeps the written scale; it passes on the base's product).
+
+    A row whose only amount is a zero is a zero line at the scale the bank wrote (INV-06; owner, 2026-12-11, "Write
+    the 0 line"): `0` stays `0`, `0.00` stays `0.00`. Compared with `str()`, because `==` on Decimal ignores scale."""
+    read = read_rule(
+        {
+            "name": "Zero",
+            "date_format": "%d/%m/%Y",
+            "default_currency": "INR",
+            "columns": {"date": 1, "payee": 2, **columns},
+            "column_count": 2 + len(cells),
+        }
+    )
+    assert isinstance(read, RuleRead), read
+    grid = [["05/03/2026", "NEITHER", *cells]]
+
+    read_out = read_rows(lambda start, end: grid_rows(grid, start, end), read.rule)
+    assert not isinstance(read_out, ColumnsNotConfirmed), read_out
+    report = list(read_out)
+
+    assert [str(ln.amount) for ln in report if isinstance(ln, Line)] == [written], report
 
 
 @pytest.mark.fixme(id="L4-06", due="L-A", reason="capability not built")

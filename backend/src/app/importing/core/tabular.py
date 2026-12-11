@@ -76,7 +76,7 @@ row is decided in this order:
    RT5-F6), the fewer kind is listed (`debit_sign_mixed`), and both kinds when they are as many (owner, 2026-12-10:
    "List it when signs are mixed (Recommended)"); when both cells hold an amount, a zero in one gives the other
    (L4-03), and two non-zero amounts are listed (`amount_debit_and_credit`); a row whose only amount is a zero is a
-   0.00 line (owner, 2026-12-11: "Write the 0 line"; S0289);
+   zero line, at the scale written (owner, 2026-12-11: "Write the 0 line"; S0289);
 9. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
    the rule's `sign` is `flip`); the payee, narration and memo cells trimmed; the balance cell read when the rule
    maps one (`Line.balance`), times `balance_sign`.
