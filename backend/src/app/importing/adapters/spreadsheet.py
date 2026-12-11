@@ -153,41 +153,6 @@ _PKG_RELS: Final = "http://schemas.openxmlformats.org/package/2006/relationships
 _ESCAPE: Final = re.compile(r"_x([0-9A-Fa-f]{4})_")
 _CELL_REF: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]+)")
 _DIGITS_ONLY: Final = re.compile(r"[0-9]{1,10}")
-_BUILTIN: Final = {
-    0: "General",
-    1: "0",
-    2: "0.00",
-    3: "#,##0",
-    4: "#,##0.00",
-    5: '"$"#,##0_);("$"#,##0)',
-    6: '"$"#,##0_);[Red]("$"#,##0)',
-    7: '"$"#,##0.00_);("$"#,##0.00)',
-    8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
-    9: "0%",
-    10: "0.00%",
-    11: "0.00E+00",
-    12: "# ?/?",
-    13: "# ??/??",
-    14: "mm-dd-yy",
-    15: "d-mmm-yy",
-    16: "d-mmm",
-    17: "mmm-yy",
-    18: "h:mm AM/PM",
-    19: "h:mm:ss AM/PM",
-    20: "h:mm",
-    21: "h:mm:ss",
-    22: "m/d/yy h:mm",
-    37: "#,##0 ;(#,##0)",
-    38: "#,##0 ;[Red](#,##0)",
-    39: "#,##0.00;(#,##0.00)",
-    40: "#,##0.00;[Red](#,##0.00)",
-    45: "mm:ss",
-    46: "[h]:mm:ss",
-    47: "mmss.0",
-    48: "##0.0E+0",
-    49: "@",
-    **dict.fromkeys((*range(27, 37), *range(50, 59)), "yyyy-mm-dd"),  # the East Asian built-in dates
-}
 
 type _Rows = Callable[[], Iterator[SheetRow]]
 """Gives the sheet's rows as the file has them; a fresh pass each call."""
@@ -402,7 +367,8 @@ class _Workbook:
                         raise UnreadableFile(_TOO_MANY_FORMATS)
                     number = element.get("numFmtId", "0")
                     ids.append(int(number) if _DIGITS_ONLY.fullmatch(number) else 0)
-        return [custom.get(i, _BUILTIN.get(i, "General")) for i in ids]
+        builtin = _builtin_formats()
+        return [custom.get(i, builtin.get(i, "General")) for i in ids]
 
     def _shared_strings(self, entry: tuple[str, str, bool] | None) -> _SharedStrings:
         text = io.StringIO()
@@ -430,6 +396,45 @@ class _Workbook:
                         text.write(string)
                         offsets.append(offsets[-1] + len(string))
         return _SharedStrings(text.getvalue(), offsets)
+
+
+def _builtin_formats() -> dict[int, str]:
+    """The built-in number formats by number (ECMA-376 Part 1, 18.8.30; the East Asian dates as one date)."""
+    return {
+        0: "General",
+        1: "0",
+        2: "0.00",
+        3: "#,##0",
+        4: "#,##0.00",
+        5: '"$"#,##0_);("$"#,##0)',
+        6: '"$"#,##0_);[Red]("$"#,##0)',
+        7: '"$"#,##0.00_);("$"#,##0.00)',
+        8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
+        9: "0%",
+        10: "0.00%",
+        11: "0.00E+00",
+        12: "# ?/?",
+        13: "# ??/??",
+        14: "mm-dd-yy",
+        15: "d-mmm-yy",
+        16: "d-mmm",
+        17: "mmm-yy",
+        18: "h:mm AM/PM",
+        19: "h:mm:ss AM/PM",
+        20: "h:mm",
+        21: "h:mm:ss",
+        22: "m/d/yy h:mm",
+        37: "#,##0 ;(#,##0)",
+        38: "#,##0 ;[Red](#,##0)",
+        39: "#,##0.00;(#,##0.00)",
+        40: "#,##0.00;[Red](#,##0.00)",
+        45: "mm:ss",
+        46: "[h]:mm:ss",
+        47: "mmss.0",
+        48: "##0.0E+0",
+        49: "@",
+        **dict.fromkeys((*range(27, 37), *range(50, 59)), "yyyy-mm-dd"),  # the East Asian built-in dates
+    }
 
 
 def _resolve(folder: str, target: str) -> str:

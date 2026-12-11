@@ -127,7 +127,7 @@ SIGN_SHOWN_DIFFERS: Final = Unreadable(
     "The cell's format shows a sign its value does not have (such as parentheses or Dr on a positive amount).",
 )
 
-_DIGITS: Final = Context(prec=15, rounding=ROUND_HALF_EVEN)  # Excel's precision
+_PRECISION: Final = 15  # Excel's significant digits
 _NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?")
 _CONDITION: Final = re.compile(r"\[\s*[<>=]")
 _DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db)(?![a-z])")
@@ -171,7 +171,7 @@ def number_value(text: str) -> Decimal | None:
         return None
     number = Decimal(text)  # exact: the cell's own written digits, matched above
     if "." in text or "e" in text or "E" in text:
-        number = _DIGITS.plus(number).normalize()
+        number = Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN).plus(number).normalize()  # a new context: mutable
     return number
 
 
