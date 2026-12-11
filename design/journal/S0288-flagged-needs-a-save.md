@@ -46,3 +46,18 @@
 - **Self-mutation** (`scripts/mutants.py`, plan `s0288-plan.toml` in the session scratchpad; the copy's `src` first on `PYTHONPATH`; the three test files): 5 tried, 5 killed, 0 survived. M1 the status test off (the base), M2 `applied` only, M3/M4/M5 `unknown`/`pending`/`queued` not flagged. Equivalent and not run: `(status != not_applied or breaks is not None) and …` (reduces to M1).
 - **Population:** the flag's consumers, found by behaviour (every caller of `flagged_of` and every reader of `Filters.flagged`, `grep` over `backend/src`): `activity._selects` (the list and Mark all's `select`) and `activity._marking` (`left_flagged`); 2 in, 2 covered. The window's readers of the server's flag: `useActivityAlerts.ts` (the band's read, narrowed again to `applied` by `alerts.ts`, unchanged) and `review.ts` (the toast, counting `left_flagged`); no window change needed.
 - **Stated limits:** the toast says "that broke a reconciled balance were left" also of a flagged change that cannot be told (D1); an undone change is still flagged (D2, BL-0504).
+
+## Verifier
+- Round 1, head 45bde3f4 (Full, hardening): PASS with findings. Attacks: 8 (every path to `not_applied` proves nothing saved; races and settling at open; `unknown` and `pending` stay flagged; contracts and capabilities). 6 mutants, 6 killed; all 7 new tests fail on base. No (a) finding, so no red team.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | The docstrings (`activity.py`, `operations.py`) and shared-layer §3.2 said the `flagged` halves partition the list; a change recorded by a newer Finzytrack (S0256) is in neither. Reworded to "the changes whose record is read" (contracts unchanged); test `test_s0288_the_flagged_halves_partition_the_changes_whose_record_is_read`. |
+| Q1 | - | e | The gallery's fake server flagged by `breaks_reconciled > 0` alone; it now uses the server's rule (`flaggedOf` in `gallery/activityServer.ts`, two call sites), so the gallery cannot drift if its data ever pairs a flag with `not_applied`. |
+| ID clash | - | e | `lane/import` took BL-0504 for another row. Renumbering this slice's row to BL-0505 was refused by the push gate (`check_deferrals.py`: a row once pushed open is never deleted, and renumbering deletes it), so BL-0504 stays on `next` and the clash goes back to the orchestrator; backlog.md's "Adding an item" now says how to pick an ID while a lane branch is open. |
+
+Fixes change only docs, tests and the gallery's fake server (not shipped product code), so no further round (PROCESS.md §3 step 7).
+
+## Retro
+- Build about 45 min, fix about 15 min, 1 verifier round, findings H0/M0/L1 (1 (d)). Cheaper gate: a docstring that claims a partition should be checked against every row kind the scan yields (newer, outside) at writing time. Process checks: invariants, capabilities, generated, push gate 0 catch / 0 false positive; the backlog ID clash between branches was caught by the orchestrator, not a check; check_deferrals 1 catch (it refused the renumber, which would delete a pushed row) / 0 false positive.
+- For the owner's batch: a change that was not saved is no longer counted as "broke a reconciled balance" in Activity's filter or by Mark all.

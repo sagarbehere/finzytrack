@@ -22,7 +22,7 @@ share both, so a client is never told "the" change where there may be two), `kin
 kind: `window`, `agent` or `assistant`; S0251, BL-0428) and `flagged` (S0251: `True` takes the changes that break one or
 more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing), `False`
 every other change, one whose plan was not checked or that was not saved included, so the two halves partition the
-list).
+changes whose record is read; a change recorded by a newer Finzytrack is in neither, S0256).
 
 **The names in the trail** (S0251; S-U2 T10): `clients_of` answers the distinct claimed names of either party (a window
 party has none), newest first by the trail's place (never the clock), each name at its newest place, the proposer's

@@ -59,10 +59,11 @@
   are in it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
   times; the trail's time is an instant, so a civil date would need a zone: the window turns the user's day into
   instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it), `kind`
-  (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change; S0288, BL-0447:
-  a change not saved breaks none, one that cannot be told may). The first page
-  (no cursor) also answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and
-  `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
+  (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change whose record
+  is read, a change recorded by a newer Finzytrack being in neither half; S0288, BL-0447: a change not saved breaks
+  none, one that cannot be told may). The first page (no cursor) also answers `clients`, the claimed names in the
+  whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`; never narrowed by the filters (S-U2 T10);
+  null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
   `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's. Each change row
   says `undone`, `undone_by` and `undo_refused` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the

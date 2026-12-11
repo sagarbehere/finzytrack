@@ -892,6 +892,16 @@ def test_a_newer_change_is_selected_by_its_time_and_its_review_mark_only(filters
     assert changes_of(select(timeline([newer(2)]), filters)) == ([cid(2)] if selected else [])
 
 
+def test_s0288_the_flagged_halves_partition_the_changes_whose_record_is_read() -> None:
+    """S0288 verifier F1: a change recorded by a newer Finzytrack is in neither half (S0256); every other change is in
+    exactly one."""
+    lines = timeline([flagged_change(1, 1), newer(2), dataclasses.replace(flagged_change(3, 1), status="not_applied")])
+    flagged = changes_of(select(lines, Filters(flagged=True)))
+    not_flagged = changes_of(select(lines, Filters(flagged=False)))
+    assert (flagged, not_flagged) == ([cid(1)], [cid(3)])
+    assert cid(2) in changes_of(select(lines, Filters()))
+
+
 def test_a_newer_change_is_never_reviewed_by_rule_nor_flagged_and_names_no_client() -> None:
     assert reviewed_of(newer(2)) is False
     assert reviewed_of(newer(2, marker=True)) is True
