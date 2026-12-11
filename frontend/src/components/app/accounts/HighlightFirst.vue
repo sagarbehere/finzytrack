@@ -12,18 +12,22 @@
 // option drawn or removed, its height) looks again: while the end's option is not drawn, the list is scrolled to that
 // end again; once it is, it is highlighted again whenever something else moved the highlight. Both are needed: as the
 // popup opens, Reka scrolls the list back to its top, or highlights the first option drawn a frame later (and the list
-// changes as the virtualizer then measures), which undid an End pressed right after opening (WebKit and Chromium). The hold ends at the user's next act: any
-// key (`cancelEnd`, from the popup), what was typed or the options changing, a wheel or a pointer on the list, the list
-// leaving.
+// changes as the virtualizer then measures), which undid an End pressed right after opening (WebKit and Chromium). This
+// watching ends at the user's next act: any key (`cancelEnd`, from the popup), what was typed or the number of options
+// changing, a wheel or a pointer on the list, the list leaving; the end it highlighted then stays held (below).
 // The hold (S0287; CI on 4e785d5c): the highlight the user's last ↑/↓ or Home/End left, or none while nothing is typed
 // (as the popup opens, or once the search is emptied), stays until the user's next act: any key (`release`, from the
-// popup, before Reka sees it), a pointer on the list, what was typed or the options changing. Reka highlights the
-// selected or first option as the popup opens by Enter, Space or a click, and the first match on typing, and part of
-// each lands a frame later (its virtualizer's `requestAnimationFrame` after a synthetic PageUp), as does our own reset
-// above; on a page that draws late, that undid a ↓ already pressed (the highlight jumped back to the top) and broke
-// "nothing typed, nothing highlighted". While holding, any other change of the highlight is put back in the same task,
-// before the page draws; our reset is skipped once the user has moved. When the held option is no longer drawn (the
-// list was scrolled away from it), the hold lets go, so the next highlight stands.
+// popup, before Reka sees it) or a pointer on the list (a move, a press, a wheel). Then what was typed highlights the
+// first match (above); nothing matching, or the search emptied, holds none. Options that change by themselves (a read
+// arriving) leave the hold as it is, except when they first arrive with text already typed (the reset above). Reka
+// highlights the selected or first option as the popup opens by Enter, Space or a click, and the first match on
+// typing, and part of each lands a frame later (its virtualizer's `requestAnimationFrame` after a synthetic PageUp),
+// as does our own reset above; on a page that draws late, that undid a ↓ already pressed (the highlight jumped back to
+// the top) and broke "nothing typed, nothing highlighted". While holding, any other change of the highlight is put back
+// in the same task, before the page draws; our reset is skipped once the user has moved. A guard: if the held option is
+// no longer drawn when another highlight comes, the hold lets go rather than put back an option that is gone (no flow
+// was found that reaches it outside a Home or End, whose own watching draws and highlights the end again; S0287
+// verifier F1).
 import { injectListboxRootContext } from 'reka-ui'
 import { nextTick, onBeforeUnmount, watch } from 'vue'
 
