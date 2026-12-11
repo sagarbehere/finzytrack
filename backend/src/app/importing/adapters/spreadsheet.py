@@ -28,13 +28,13 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   as its part root's child, the workbook's sheets only at `sheets/sheet`, the styles' formats only at `numFmts/numFmt`
   and `cellXfs/xf`, a row only as a child of the one `sheetData`, a cell only as a child of a row, its value, formula
   and inline string only as its children, a string's text only in its `si` or in a run of it; an `extLst` and all it
-  holds are skipped, never read; inside `sheetData` and the shared strings every element is in the main namespace and
-  one its parent may hold; a second `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline
-  string, or two of either) or two formulas, and a string with two texts or a text beside runs refuse the file, never
-  read partly. A cell reference's row has at most 7 digits and its column at most 3 letters before either is read as a
-  number; a number beyond a double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair
-  is refused; a part declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in
-  its step only).
+  holds are skipped, never read; a second `sheets`, `workbookPr`, `calcPr`, `numFmts` or `cellXfs` refuses the file
+  (R5-2); inside `sheetData` and the shared strings every element is in the main namespace and one its parent may hold;
+  a second `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline string, or two of either)
+  or two formulas, and a string with two texts or a text beside runs refuse the file, never read partly. A cell
+  reference's row has at most 7 digits and its column at most 3 letters before either is read as a number; a number
+  beyond a double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair is refused; a
+  part declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
   cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
   facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
@@ -344,7 +344,7 @@ class _Workbook:
         chosen: str | None = None
         count = 0
         with self.open(path) as stream:
-            for event, element, where in _owned(stream, _Part("workbook", None, frozenset())):
+            for event, element, where in _owned(stream, _workbook_part()):
                 if event != "end":
                     continue
                 if where == ("workbook", "workbookPr"):
@@ -388,7 +388,7 @@ class _Workbook:
         custom: dict[int, str] = {}
         ids: list[int] = []
         with self.open(entry[1]) as stream:
-            for event, element, where in _owned(stream, _Part("styleSheet", None, frozenset())):
+            for event, element, where in _owned(stream, _styles_part()):
                 if event != "end":
                     continue
                 if where == ("styleSheet", "numFmts", "numFmt"):
@@ -639,11 +639,23 @@ class _Part:
     root: str
     region: tuple[str, ...] | None
     elsewhere: frozenset[str]
+    once: frozenset[tuple[str, ...]] = frozenset()  # paths the schema allows once: a second refuses the file (R5-2)
 
 
 def _sheet() -> _Part:
     """The worksheet part: its rows are read strictly inside the one `sheetData`, and stand nowhere else."""
     return _Part("worksheet", ("worksheet", "sheetData"), frozenset({"sheetData", "row", "c"}))
+
+
+def _workbook_part() -> _Part:
+    """The workbook part: read by path; its `sheets`, `workbookPr` and `calcPr` stand once (CT_Workbook)."""
+    paths = (("workbook", "sheets"), ("workbook", "workbookPr"), ("workbook", "calcPr"))
+    return _Part("workbook", None, frozenset(), frozenset(paths))
+
+
+def _styles_part() -> _Part:
+    """The styles part: read by path; its `numFmts` and `cellXfs` stand once (CT_Stylesheet)."""
+    return _Part("styleSheet", None, frozenset(), frozenset({("styleSheet", "numFmts"), ("styleSheet", "cellXfs")}))
 
 
 def _strings() -> _Part:
@@ -686,6 +698,7 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
     seen: list[set[str]] = []
     skip_at = 0  # the depth of the `extLst` whose content is skipped (0: none)
     regions = 0
+    once_seen: set[tuple[str, ...]] = set()
     for event, element, open_ in _events(stream):
         depth = len(open_)
         if skip_at:
@@ -712,6 +725,10 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
         path.append(label)
         seen.append(set())
         here = tuple(path)
+        if here in part.once:
+            if here in once_seen:
+                raise UnreadableFile(_DAMAGED)  # a second where the schema has one: which is meant is unstated
+            once_seen.add(here)
         if part.region is None:
             pass
         elif here == part.region:

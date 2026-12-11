@@ -1866,3 +1866,96 @@ def test_a_relationship_is_read_only_as_a_child_of_its_parts_root(where: str) ->
     assert [a for _, _, a, _, _ in lines(data, rule(DATED))] == [D("-5")]
     wrong_root = rels.replace("<Relationships ", "<Other ").replace("</Relationships>", "</Other>")
     assert refused(sheets.rezip({**files, "xl/_rels/workbook.xml.rels": wrong_root.encode()}), rule(DATED)) == DAMAGED
+
+
+# --- fix round 5 ------------------------------------------------------------------------------------------------------
+
+WRAP = '<x:w xmlns:x="urn:x">{}</x:w>'
+
+
+def test_the_workbooks_settings_and_sheets_inside_another_element_are_not_read() -> None:
+    """R5-3: `workbookPr`, `calcPr` and `sheets/sheet` are read only as the workbook's own children; a stray
+    `date1904` would move every date by four years, a stray `fullCalcOnLoad` list every saved formula result."""
+    book = openpyxl.Workbook()
+    ws = book.active
+    assert ws is not None
+    ws.append([date(2026, 3, 2), -1.5])
+    ws["A1"].number_format = "dd-mm-yyyy"
+    out = io.BytesIO()
+    book.save(out)
+    files = sheets.members(out.getvalue())
+    workbook = files["xl/workbook.xml"].decode()
+    stray = workbook.replace("<sheets>", WRAP.format('<workbookPr date1904="1"/>') + "<sheets>", 1)
+    got = lines(sheets.rezip({**files, "xl/workbook.xml": stray.encode()}), rule(DATED))
+    assert [(when, amount) for _, when, amount, _, _ in got] == [(date(2026, 3, 2), D("-1.5"))]
+
+    data = sheets.with_sheet_xml(dated(1, '<c r="B1"><f>1+1</f><v>2</v></c>'), calc=False)
+    files = sheets.members(data)
+    workbook = files["xl/workbook.xml"].decode()
+    stray = workbook.replace(
+        "</workbook>", WRAP.format('<calcPr fullCalcOnLoad="1"/>') + "</workbook>", 1
+    )  # after the real
+    assert [a for _, _, a, _, _ in lines(sheets.rezip({**files, "xl/workbook.xml": stray.encode()}), rule(DATED))] == [
+        D("2")
+    ]
+
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    workbook = files["xl/workbook.xml"].decode()
+    stray = workbook.replace(
+        "<sheets>", WRAP.format('<sheets><sheet name="Z" sheetId="9" r:id="rId2" /></sheets>') + "<sheets>", 1
+    )
+    assert [a for _, _, a, _, _ in lines(sheets.rezip({**files, "xl/workbook.xml": stray.encode()}), rule(DATED))] == [
+        D("-5")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("part", "find", "add"),
+    [
+        ("xl/workbook.xml", "<sheets>", '<sheets><sheet name="Z" sheetId="9" r:id="rId2" /></sheets><sheets>'),
+        ("xl/workbook.xml", "<sheets>", '<workbookPr date1904="1"/><sheets>'),
+        ("xl/workbook.xml", "</workbook>", '<calcPr fullCalcOnLoad="1"/></workbook>'),
+        ("xl/styles.xml", "<cellXfs>", '<cellXfs><xf numFmtId="0"/><xf numFmtId="2"/></cellXfs><cellXfs>'),
+        ("xl/styles.xml", "<numFmts>", '<numFmts><numFmt numFmtId="164" formatCode="0.00"/></numFmts><numFmts>'),
+    ],
+    ids=["two-sheets", "two-workbookPr", "two-calcPr", "two-cellXfs", "two-numFmts"],
+)
+def test_a_list_or_setting_the_schema_holds_once_given_twice_is_refused(part: str, find: str, add: str) -> None:
+    """R5-2: two `sheets`, `cellXfs` or `numFmts` (or two `workbookPr` or `calcPr`) at the schema's place: which one is
+    meant is not stated, so the file is refused, as a second `sheetData` is."""
+    styles = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="(#,##0.00)"/></numFmts>'
+        '<cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    files["xl/styles.xml"] = styles.encode()
+    assert [a for _, _, a, _, _ in lines(sheets.rezip(files), rule(DATED))] == [D("-5")]  # the control reads
+    files[part] = files[part].decode().replace(find, add, 1).encode()
+    assert refused(sheets.rezip(files), rule(DATED)) == DAMAGED
+
+
+def test_excels_alternate_content_in_the_workbook_is_read_past() -> None:
+    """R5-2's accept-test: Excel 2013 and later write an `mc:AlternateContent` holding `x15ac:absPath`."""
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    abs_path = (
+        '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006">'
+        '<mc:Choice Requires="x15"><x15ac:absPath xmlns:x15ac="http://schemas.microsoft.com/office/spreadsheetml/'
+        '2010/11/ac" url="C:\\x\\"/></mc:Choice></mc:AlternateContent><sheets>'
+    )
+    workbook = files["xl/workbook.xml"].decode().replace("<sheets>", abs_path, 1)
+    assert [
+        a for _, _, a, _, _ in lines(sheets.rezip({**files, "xl/workbook.xml": workbook.encode()}), rule(DATED))
+    ] == [D("-5")]
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [('#,##0.00" Dr"', ["500.00"]), ('#,##0.00" Cr"', ["format_sign_differs"])],
+    ids=["label-agrees", "label-contradicts"],
+)
+def test_a_dr_cr_layout_under_sign_flip_judges_the_label_against_the_indicator(code: str, expected: list[str]) -> None:
+    """Verifier round 5's note: in a `dr_cr` layout the indicator states the side in the file's terms, so the label is
+    judged against it before the flip (Dr is -500 in the file, +500 after `flip`), as the CSV reader does."""
+    rows = dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr"))
+    out = outcomes(styled(rows, [code]), rule({**DR_CR, "sign": "flip"}))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
