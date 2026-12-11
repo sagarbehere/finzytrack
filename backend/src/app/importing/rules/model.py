@@ -8,7 +8,9 @@ The keys, as v0.3 read them (defaults in brackets):
 - `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
   space (each is written inside numbers; a tab is allowed); `encoding` [`utf-8`], a
   text encoding Python knows;
-- `skip_lines_start`, `skip_lines_end` [0]: rows of the file, counted as v0.3 counted them (`importing.core.csv_rows`);
+- `skip_lines_start`, `skip_lines_end` [0]: the file's first and last physical lines, cut off before the CSV reader
+  reads the rest (owner, 2026-12-11: "Count physical lines (Recommended)"; `importing.core.csv_rows`); the same lines
+  v0.3 skipped unless a quoted cell in them spans lines (v0.3 counted CSV rows: such a header needs its count raised);
 - `date_format` [`%Y-%m-%d`] (`app.domain.parse.date_format`); `decimal_separator` [`.`], `.` or `,`;
 - `columns` (required): 1-based column numbers: `date` (required), either `amount` or both `amount_debit` and
   `amount_credit`, and optional `payee`, `narration`, `memo`; no two of the number columns (date, the amounts,

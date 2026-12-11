@@ -290,7 +290,8 @@ backend/src/app/
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
                  Built (S0282): `core/buckets.py` (lines, not transactions, rejected rows; `tally`),
-                 `core/csv_rows.py` (a CSV file's rows as v0.3 counted them, streamed from its bytes),
+                 `core/csv_rows.py` (a CSV file's rows streamed from its bytes, the rule's first and last physical lines cut
+                 off first, S0290), `core/rows.py` (a source's rows in their part: header, body, footer),
                  `core/tabular.py` (`read_rows`: a rule's rows into outcomes, every row in one bucket, by the rule's stated
                  `column_count`; without it, the proposal to confirm),
                  `rules/model.py` (v0.3's rule format read from its mapping); the parsers are

@@ -130,7 +130,7 @@ def rule_of(name: str) -> TabularRule:
 def read_v04(name: str) -> list[RowOutcome]:
     rule = rule_of(name)
     data = FILES[name][0].encode(rule.encoding)
-    out = read_rows(lambda: csv_rows([data], rule.encoding, rule.separator), rule)
+    out = read_rows(lambda start, end: csv_rows([data], rule.encoding, rule.separator, start, end), rule)
     assert not isinstance(out, ColumnsNotConfirmed), out
     return list(out)
 

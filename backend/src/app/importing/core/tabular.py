@@ -17,31 +17,33 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
   counts, until the user sets the rows' count (the cost the owner accepted).
   Confirming writes `column_count` into the rule (the Import screen and the rule editor, A-import slices I10 and I13);
   a count the user changes by hand is taken as given;
-- else the outcomes, one per row of the file `open_rows()` gives, numbered from 1. `open_rows` is called twice (a
-  first pass finds how the file's debits are written; the second must see as many rows, else `ValueError`, S0282
-  R3-03). Both passes are linear in the rows and hold back only the last `skip_lines_end` rows.
+- else the outcomes, one per row the source gives, numbered from 1 in the file's order. `open_rows(skip_start,
+  skip_end)` (`app.importing.core.rows`) gives the rows already cut: **the skip counts cut physical lines before the
+  CSV reader sees the file** (owner, 2026-12-11: "Count physical lines (Recommended)"; `csv_rows`), so a quote opened
+  in the header ends with its line and never swallows a transaction. Each cut line is one row (`header` or
+  `footer`), each CSV record of the body one row: a row number is the file's physical line number until the first
+  body cell that holds a line break (a row the reader lists itself), and one less per extra line after it; a
+  spreadsheet program counts the same rows. `open_rows` is called twice (a first pass finds how the file's debits
+  are written; the second must see as many rows, else `ValueError`, S0282 R3-03). Both passes are linear in the rows
+  and the source holds back only the last `skip_lines_end` lines.
 
 **No row that may move money is set aside unasked** (INV-14 "ambiguity goes to the user"; owner, 2026-12-10). Each
 row is decided in this order:
-1. within the first `skip_lines_start` rows: `header`; within the last `skip_lines_end`: `footer`, carrying its text
-   for the window (`raw_line`, A-import T15). Two kinds of skipped row are listed instead:
-   - a cell holding a line break and a date in the rule's format (`cell_has_line_break`): a quote closed late
-     swallowed the rows after it into a header cell, a fault of the file whatever the skip count; the row holding the
-     swallowed rows need not look like a data row (S0282 R8V A6: a header `Account,"Savings,,` whose quote closes in
-     the body's title row holds `Account` in its date column), so the data-row shape below does not catch it;
-   - a row with the **data row's shape**, exactly `column_count` cells and a date in the rule's `date_format` in its
-     date column, and a digit in an amount cell: it is read by the steps below exactly as a body row, and whatever
-     they answer is listed: a line as `skipped_row_reads_as_line`, a rejection with its own column and reason (owner,
-     2026-12-11: "Data-row shape (Recommended)"; it replaces round 8's "Stop guessing (Recommended)", which listed only
-     a row that read as a line, so a skip count one off set aside a reversal, a two-line narration or an unknown Dr/Cr
-     value silently, S0282 R8V-F1; and RT9-F1's quote opened in the payee's title cell, whose merged row has the
-     shape; one opened in another column gives a row of another number of cells and is set aside, A-import IR12 r).
-     A shaped row with no digit in an amount cell (a balance line, a fee waiver written Nil or WAIVED, a reversal
-     marker, a dated preamble or footer line) stays `header` or `footer`; the body lists some of these as
-     `amount_missing`; none carries an amount (S0282 RT10-F1).
-   Nothing else is guessed: a damaged transaction row (any other number of cells, an impossible date, its amount lost)
-   inside a miscounted header or footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the
-   Import page shows the set-aside rows with their text;
+1. a cut line: `header` (the first `skip_lines_start` lines) or `footer` (the last `skip_lines_end`), carrying its
+   text as the file has it, its line break dropped, for the window (`raw_line`, A-import T15). One kind is listed
+   instead: a line with the **data row's shape**, read alone as one row (`csv_rows`: leniently, so a stray quote does
+   not hide it), exactly `column_count` cells and a date in the rule's `date_format` in its date column, and a digit
+   in an amount cell: it is read by the steps below exactly as a body row, and whatever they answer is listed: a line
+   as `skipped_row_reads_as_line`, a rejection with its own column and reason (owner, 2026-12-11: "Data-row shape
+   (Recommended)"; it replaces round 8's "Stop guessing (Recommended)", which listed only a row that read as a line,
+   so a skip count one off set aside a reversal or an unknown Dr/Cr value silently, S0282 R8V-F1). A shaped line
+   with no digit in an amount cell (a balance line, a fee waiver written Nil or WAIVED, a reversal marker, a dated
+   preamble or footer line) stays `header` or `footer`; the body lists some of these as `amount_missing`; none
+   carries an amount (S0282 RT10-F1). A cut line holds no line break, so round 8's check of a skipped cell holding a
+   line break and a date is gone with the rows a header quote swallowed (S0290). Nothing else is guessed: a damaged
+   transaction line (any other number of cells, an impossible date, its amount lost) inside a miscounted header or
+   footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the Import page shows the
+   set-aside rows with their text;
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -81,17 +83,17 @@ row is decided in this order:
 
 Stated limits: a row that gained a separator and lost one keeps `column_count` cells and reads with its cells
 shifted (A-import IR12 d); a damaged row (without the data row's shape, or one that lost its amount) in a
-miscounted header or footer is set aside (IR12 p); a quote opened in a title cell and closed in the first
-transaction's text, in another column than the payee's, sets that transaction aside (IR12 r). Signs are flipped
-with `copy_negate` and sizes taken with `copy_abs`, exact at any number of digits.
+miscounted header or footer is set aside (IR12 p), and so is a transaction with a quoted line break whose every
+line a miscounted count cuts, each line read alone (IR12 r). Signs are flipped with `copy_negate` and sizes taken
+with `copy_abs`, exact at any number of digits.
 """
 
 from __future__ import annotations
 
 import csv
 import io
-from collections import Counter, deque
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections import Counter
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -109,6 +111,7 @@ from app.domain.parse import (
 )
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
+from app.importing.core.rows import OpenRows, Part, SourceRow
 from app.importing.rules.model import DebitCredit, Sign, TabularRule
 
 __all__ = [
@@ -181,49 +184,43 @@ class _Listed(StrEnum):
     BOTH = "both"
 
 
-def read_rows(
-    open_rows: Callable[[], Iterable[Sequence[str]]], rule: TabularRule
-) -> Iterator[RowOutcome] | ColumnsNotConfirmed:
+def read_rows(open_rows: OpenRows, rule: TabularRule) -> Iterator[RowOutcome] | ColumnsNotConfirmed:
     """The proposal when the rule states no `column_count`, else one outcome per row (module docstring)."""
     if rule.column_count is None:
-        return _proposal(open_rows(), rule)
+        return _proposal(open_rows(rule.skip_start, rule.skip_end), rule)
     return _read(open_rows, rule, rule.column_count)
 
 
-def _read(open_rows: Callable[[], Iterable[Sequence[str]]], rule: TabularRule, columns: int) -> Iterator[RowOutcome]:
-    count, listed = _survey(open_rows(), rule, columns)
-    held: deque[tuple[int, Sequence[str]]] = deque()
+def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowOutcome]:
+    count, listed = _survey(open_rows(rule.skip_start, rule.skip_end), rule, columns)
     number = 0
-    for number, cells in enumerate(open_rows(), 1):
-        if number <= rule.skip_start:
-            yield _skipped(number, cells, rule, columns, NotTransactionWhy.HEADER)
-            continue
-        held.append((number, cells))
-        if len(held) > rule.skip_end:
-            yield _read_row(*held.popleft(), rule, columns, listed)
-    for row, cells in held:
-        yield _skipped(row, cells, rule, columns, NotTransactionWhy.FOOTER)
+    for number, source in enumerate(open_rows(rule.skip_start, rule.skip_end), 1):
+        match source.part:
+            case Part.HEADER:
+                yield _skipped(number, source, rule, columns, NotTransactionWhy.HEADER)
+            case Part.FOOTER:
+                yield _skipped(number, source, rule, columns, NotTransactionWhy.FOOTER)
+            case Part.BODY:
+                yield _read_row(number, source.cells or (), rule, columns, listed)
     if number != count:
         msg = f"open_rows gave {count} rows, then {number}: it must give the same rows each time (S0282 R3-03)"
         raise ValueError(msg)
 
 
-def _proposal(rows: Iterable[Sequence[str]], rule: TabularRule) -> ColumnsNotConfirmed:
+def _proposal(rows: Iterable[SourceRow], rule: TabularRule) -> ColumnsNotConfirmed:
     """The column count to confirm: the title row's number of cells, never widened; else the number of cells most rows
     holding a digit have, the smaller on a tie; never below the rule's rightmost mapped column (module docstring)."""
     title: tuple[int, Sequence[str]] | None = None
     widths: Counter[int] = Counter()
-    held: deque[Sequence[str]] = deque()
-    for number, cells in enumerate(rows, 1):
-        if number <= rule.skip_start:
+    for number, source in enumerate(rows, 1):
+        cells = source.cells
+        if cells is None:
+            continue
+        if source.part is Part.HEADER:
             if sum(1 for c in cells if _has_letter(c)) >= 2 and _last_filled(cells) >= rule.columns.highest:
                 title = (number, cells)
-            continue
-        held.append(cells)
-        if len(held) > rule.skip_end:
-            body = held.popleft()
-            if any(has_digit(c) for c in body):
-                widths[len(body)] += 1
+        elif source.part is Part.BODY and any(has_digit(c) for c in cells):
+            widths[len(cells)] += 1
     if title is not None:
         row, cells = title  # at least the rule's columns: its last filled cell reaches them
         return ColumnsNotConfirmed(len(cells), tuple(UntrustedText(c.strip()) for c in cells), row)
@@ -238,18 +235,15 @@ def _has_letter(text: str) -> bool:
     return any(c.isalpha() for c in text)
 
 
-def _survey(rows: Iterable[Sequence[str]], rule: TabularRule, columns: int) -> tuple[int, _Listed]:
+def _survey(rows: Iterable[SourceRow], rule: TabularRule, columns: int) -> tuple[int, _Listed]:
     """The first pass: the rows' count and how the file's debits are written, over the data rows that fit."""
     signs: Counter[bool] = Counter()  # debits written with a minus (True) or not (False)
-    held: deque[Sequence[str]] = deque()
     number = 0
-    for number, cells in enumerate(rows, 1):
-        if number <= rule.skip_start:
+    for source in rows:
+        number += 1
+        if source.part is not Part.BODY:
             continue
-        held.append(cells)
-        if len(held) <= rule.skip_end:
-            continue
-        body = held.popleft()
+        body = source.cells or ()
         if _width_fault(body, columns) is not None:
             continue  # listed for its width; it does not vote
         minus = _debit_minus(body, rule)
@@ -292,19 +286,30 @@ def _cell(cells: Sequence[str], column: int | None) -> str:
     return cells[column - 1].strip() if column is not None and column <= len(cells) else ""
 
 
-def _skipped(row: int, cells: Sequence[str], rule: TabularRule, columns: int, why: NotTransactionWhy) -> RowOutcome:
-    """A header or footer row (step 1): listed when a cell holds a line break and a date, or when the row has the data
-    row's shape and money where the rule reads it, as the body lists it; else set aside with its text."""
-    for n, text in enumerate(cells, 1):
-        if ("\n" in text or "\r" in text) and _holds_date(text, rule):
-            return _rejected(row, n, CELL_HAS_LINE_BREAK, cells, rule)
-    if _data_row_shape(cells, rule, columns) and any(has_digit(_cell(cells, c)) for c in _amount_columns(rule)):
+def _skipped(row: int, source: SourceRow, rule: TabularRule, columns: int, why: NotTransactionWhy) -> RowOutcome:
+    """A header or footer row (step 1): listed when it has the data row's shape and money where the rule reads it, as
+    the body lists it; else set aside with its text."""
+    cells = source.cells
+    if (
+        cells is not None
+        and _data_row_shape(cells, rule, columns)
+        and any(has_digit(_cell(cells, c)) for c in _amount_columns(rule))
+    ):
         outcome = _read_row(row, cells, rule, columns, _Listed.NONE)
         if isinstance(outcome, Line):
-            return _rejected(row, rule.columns.date, SKIPPED_READS_AS_LINE, cells, rule)
+            return Rejected(
+                row, rule.columns.date, SKIPPED_READS_AS_LINE.why, SKIPPED_READS_AS_LINE.message, _text(source, rule)
+            )
         if isinstance(outcome, Rejected):
-            return outcome
-    return NotTransaction(row, why, raw_line=_raw_line(cells, rule))
+            return Rejected(outcome.row, outcome.column, outcome.why, outcome.message, _text(source, rule))
+    return NotTransaction(row, why, raw_line=_text(source, rule))
+
+
+def _text(source: SourceRow, rule: TabularRule) -> UntrustedText:
+    """A cut row's text as the file has it; a row with no text of its own (a sheet's) written back as one CSV row."""
+    if source.text is not None:
+        return UntrustedText(source.text)
+    return _raw_line(source.cells or (), rule)
 
 
 def _data_row_shape(cells: Sequence[str], rule: TabularRule, columns: int) -> bool:
@@ -340,15 +345,6 @@ def _line_break(row: int, cells: Sequence[str], rule: TabularRule) -> Rejected |
         if "\n" in text or "\r" in text:
             return _rejected(row, n, CELL_HAS_LINE_BREAK, cells, rule)
     return None
-
-
-def _holds_date(text: str, rule: TabularRule) -> bool:
-    """Whether a cell holds a date in the rule's format in any of its fields (a swallowed row's date)."""
-    return any(
-        isinstance(parse_date(field, rule.date_format), date)
-        for line in text.splitlines()
-        for field in line.split(rule.separator)
-    )
 
 
 def _amount_columns(rule: TabularRule) -> tuple[int, ...]:

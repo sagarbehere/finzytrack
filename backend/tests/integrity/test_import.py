@@ -29,6 +29,7 @@ from typing import Any
 import pytest
 
 from app.importing.core.buckets import Line, Rejected, tally
+from app.importing.core.rows import grid_rows
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
 from app.importing.rules.model import RuleRead, read_rule
 from tests.integrity.planned import planned
@@ -219,7 +220,7 @@ def test_split_debit_credit_columns_parse_every_row() -> None:
         ["05/03/2026", "NEITHER", " ", "0"],  # only a zero: a 0.00 line (owner, 2026-12-11)
     ]
 
-    read_out = read_rows(lambda: grid, read.rule)
+    read_out = read_rows(lambda start, end: grid_rows(grid, start, end), read.rule)
     assert not isinstance(read_out, ColumnsNotConfirmed), read_out
     report = list(read_out)
     assert tally(report).rows == len(grid)  # every row in one bucket (INV-14)

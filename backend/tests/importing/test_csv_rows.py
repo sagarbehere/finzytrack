@@ -1,10 +1,12 @@
-"""A CSV file's rows from its bytes, counted as v0.3 counted them (`app.importing.core.csv_rows`; A-import slice I1;
-inventory V 3.10, 3.12; B.2 "What each step costs"; B.3: a hostile file never exhausts the sidecar).
+"""A CSV file's rows from its bytes, the rule's first and last lines cut off before the CSV reader reads the rest
+(`app.importing.core.csv_rows`; A-import slice I1; inventory V 3.10, 3.12; B.2 "What each step costs"; B.3: a hostile
+file never exhausts the sidecar; S0290, owner, 2026-12-11: "Count physical lines (Recommended)").
 
 v0.3's counts are characterised: PapaParse 5.5.3 (`skipEmptyLines: false`, as `useCsvParser.ts` calls it) gives
 three records for `a,b LF c,d LF` (the last empty), two without the last LF, five for `a,b LF LF c,d LF LF`, three
 for `a CRLF b CRLF` and for `a CR b CR`, none for an empty text and two for a lone LF (S0282's probe under node,
-legacy HEAD 0b2f855d).
+legacy HEAD 0b2f855d). A file's physical lines are counted the same way (the empty line after the last line break is
+a line), so the counts agree wherever no quoted cell holds a line break.
 """
 
 from __future__ import annotations
@@ -14,13 +16,25 @@ from collections.abc import Iterator
 import pytest
 
 from app.importing.core.csv_rows import UnreadableFile, csv_rows
+from app.importing.core.rows import Part, SourceRow
 
 pytestmark = pytest.mark.cap("CAP-IMP-CSV")
 
+HEADER, BODY, FOOTER = Part.HEADER, Part.BODY, Part.FOOTER
+
+
+def read(
+    data: bytes, encoding: str = "utf-8", separator: str = ",", chunk: int = 0, skip_start: int = 0, skip_end: int = 0
+) -> list[SourceRow]:
+    chunks = [data[i : i + chunk] for i in range(0, len(data), chunk)] if chunk else [data]
+    return list(csv_rows(chunks, encoding, separator, skip_start, skip_end))
+
 
 def rows(data: bytes, encoding: str = "utf-8", separator: str = ",", chunk: int = 0) -> list[list[str]]:
-    chunks = [data[i : i + chunk] for i in range(0, len(data), chunk)] if chunk else [data]
-    return list(csv_rows(chunks, encoding, separator))
+    """The cells of every row of a file with nothing cut (every row a body row)."""
+    out = read(data, encoding, separator, chunk)
+    assert all(r.part is BODY and r.text is None and r.cells is not None for r in out), out
+    return [list(r.cells or ()) for r in out]
 
 
 @pytest.mark.parametrize(
@@ -103,8 +117,9 @@ def test_rows_stream_from_the_chunks() -> None:
             read.append(n)
             yield b"2026-03-02,1.00\n" * 100
 
-    stream = csv_rows(chunks(), "utf-8", ",")
-    assert next(stream) == ["2026-03-02", "1.00"]
+    stream = csv_rows(chunks(), "utf-8", ",", 1, 3)
+    assert next(stream) == SourceRow(HEADER, ["2026-03-02", "1.00"], "2026-03-02,1.00")
+    assert next(stream) == SourceRow(BODY, ["2026-03-02", "1.00"])
     assert len(read) < 10
 
 
@@ -127,3 +142,154 @@ def test_an_unclosed_quote_is_named_by_the_line_where_its_row_starts() -> None:
     """S0282 R3-07: the refusal names the line where the row with the open quote starts, not the file's end."""
     with pytest.raises(UnreadableFile, match="starts at line 2 of the file"):
         rows(b'01/03/2026,-1.00,A\n02/03/2026,-2.00,"B\n03/03/2026,-3.00,C\n04/03/2026,-4.00,D\n')
+
+
+# --- S0290: the skip counts cut physical lines (owner, 2026-12-11: "Count physical lines (Recommended)") ---------
+
+
+def test_the_first_and_last_lines_are_cut_off_with_their_text_and_read_alone() -> None:
+    """The first `skip_start` and last `skip_end` physical lines are header and footer rows, each with its text (the
+    line break dropped) and its cells read alone; the lines between are the body's rows."""
+    assert read(b"Title,,\nDate,Amount\n2026-03-02,-1.00\nEnd\n", skip_start=2, skip_end=2) == [
+        SourceRow(HEADER, ["Title", "", ""], "Title,,"),
+        SourceRow(HEADER, ["Date", "Amount"], "Date,Amount"),
+        SourceRow(BODY, ["2026-03-02", "-1.00"]),
+        SourceRow(FOOTER, ["End"], "End"),
+        SourceRow(FOOTER, [], ""),  # the empty line after the last line break
+    ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'"Statement March,,,\nDate,Amount\n2026-03-02,-1.00\n2026-03-03,-2.00\n',  # never closed in the header
+        b'Account,"Savings,,\nDate,"Amount\n2026-03-02,-1.00\n2026-03-03,-2.00\n',  # closed in the next header line
+    ],
+)
+def test_a_quote_opened_in_the_header_ends_with_its_line(data: bytes) -> None:
+    """The owner's reason for the change: a broken quote in the header can never swallow a transaction. A cut line
+    is read alone, so its quote ends with it; the body reads as if the header were not there. Fails on the base
+    (the quote swallowed the body, or the file was refused)."""
+    out = read(data, skip_start=2)
+    assert [r.part for r in out] == [HEADER, HEADER, BODY, BODY, BODY]
+    assert [r.cells for r in out[2:]] == [["2026-03-02", "-1.00"], ["2026-03-03", "-2.00"], []]
+    assert out[0].text is not None
+    assert out[0].text.startswith(('"Statement', "Account"))
+
+
+def test_a_quote_opened_in_the_body_and_closed_in_the_footer_makes_the_file_unreadable() -> None:
+    """The body is read alone too: a quote it leaves open at the footer is a quote never closed, named by the line
+    where its row starts, counted from the file's first line."""
+    with pytest.raises(UnreadableFile, match="starts at line 3 of the file"):
+        read(b'Title\n2026-03-02,-1.00\n2026-03-03,"-2.00\nTotal"\n', skip_start=1, skip_end=2)
+
+
+def test_a_quoted_cell_with_a_line_break_in_the_header_counts_as_its_lines() -> None:
+    """The cost the owner accepted: a header whose quoted cell spans two lines needs its count raised by one versus
+    v0.3, which counted the CSV's rows."""
+    data = b'"Address: FLAT 1\nSOME ROAD"\nDate,Amount\n2026-03-02,-1.00\n'
+    out = read(data, skip_start=3)
+    assert [(r.part, r.text) for r in out] == [
+        (HEADER, '"Address: FLAT 1'),
+        (HEADER, 'SOME ROAD"'),
+        (HEADER, "Date,Amount"),
+        (BODY, None),
+        (BODY, None),
+    ]
+    assert [r.cells for r in out] == [
+        ["Address: FLAT 1"],
+        ['SOME ROAD"'],
+        ["Date", "Amount"],
+        ["2026-03-02", "-1.00"],
+        [],
+    ]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"A\r\nB\rC\nD,1\r\n", b"A\nB\nC\nD,1\n", b"A\rB\rC\rD,1\r", b"A\r\nB\r\nC\r\nD,1\r\n"],
+)
+@pytest.mark.parametrize("chunk", [0, 1, 2, 3])
+def test_a_line_ends_at_crlf_lf_or_a_lone_cr_also_split_across_chunks(data: bytes, chunk: int) -> None:
+    """A physical line ends at CRLF, LF or a lone CR, in any mix (Python's universal newlines, as its CSV reader and
+    v0.3's PapaParse split records); CRLF is one line break even when a chunk ends between CR and LF."""
+    out = read(data, chunk=chunk, skip_start=3, skip_end=1)
+    assert out == [
+        SourceRow(HEADER, ["A"], "A"),
+        SourceRow(HEADER, ["B"], "B"),
+        SourceRow(HEADER, ["C"], "C"),
+        SourceRow(BODY, ["D", "1"]),
+        SourceRow(FOOTER, [], ""),
+    ]
+
+
+@pytest.mark.parametrize("mark", ["\u2028", "\u2029", "\x85", "\x0b", "\x0c", "\x1c", "\x1d", "\x1e"])
+def test_other_unicode_line_separators_are_not_line_breaks(mark: str) -> None:
+    """Only CR and LF end a line: the other characters Unicode calls line boundaries are text in a cell, as the CSV
+    reader reads them (`str.splitlines` would cut there)."""
+    out = read(f"Title{mark}more\n2026-03-02,-1.00\n".encode(), skip_start=1)
+    assert out[0] == SourceRow(HEADER, [f"Title{mark}more"], f"Title{mark}more")
+    assert out[1] == SourceRow(BODY, ["2026-03-02", "-1.00"])
+
+
+def test_the_byte_order_mark_is_not_part_of_the_first_line() -> None:
+    assert read("\ufeffStatement\n2026-03-02,-1.00\n".encode(), skip_start=1)[0] == SourceRow(
+        HEADER, ["Statement"], "Statement"
+    )
+    utf16 = read("Statement\n2026-03-02,-1.00\n".encode("utf-16"), encoding="utf-16", skip_start=1)
+    assert utf16[0] == SourceRow(HEADER, ["Statement"], "Statement")
+
+
+@pytest.mark.parametrize(
+    ("data", "texts"),
+    [
+        (b"a\nb\n", ["a", "b", ""]),  # the empty line after the last line break is a line
+        (b"a\nb", ["a", "b"]),  # no line break at the end: two lines
+        (b"a\n\nb\n", ["a", "", "b", ""]),  # a blank line is a line
+        (b"\n", ["", ""]),  # a lone line break: two empty lines
+        (b"", []),  # no text: no line
+    ],
+)
+def test_lines_are_counted_as_v03_counted_rows(data: bytes, texts: list[str]) -> None:
+    """The empty line after a file's last line break is a line, as v0.3 counted its empty record, so a v0.3 rule's
+    `skip_lines_end` (the shipped Axis rules' 20 footer rows end on it) cuts the same lines."""
+    out = read(data, skip_start=1, skip_end=5)
+    assert [r.text for r in out] == texts
+    assert [r.part for r in out] == [HEADER, *[FOOTER] * (len(texts) - 1)][: len(texts)]
+    assert len(out) == len(rows(data))
+
+
+def test_counts_larger_than_the_file_cut_every_line_once_the_header_first() -> None:
+    out = read(b"a\nb\nc\n", skip_start=2, skip_end=3)
+    assert [(r.part, r.text) for r in out] == [(HEADER, "a"), (HEADER, "b"), (FOOTER, "c"), (FOOTER, "")]
+
+
+@pytest.mark.parametrize(
+    ("line", "cells"),
+    [
+        ('01/03/2026,"TV 55" screen,-500.00,490.00', ["01/03/2026", "TV 55 screen", "-500.00", "490.00"]),
+        ('Account,"Savings,,', ["Account", "Savings,,"]),
+    ],
+)
+def test_a_cut_line_strict_csv_refuses_is_read_alone_leniently(line: str, cells: list[str]) -> None:
+    """A cut line is never read as the body's rows are: a stray quote in it does not refuse the file; it is read alone
+    as a spreadsheet would read it, for the reader's data-row shape check. In the body the same line refuses the
+    file (strict CSV)."""
+    assert read(f"{line}\n2026-03-02,-1.00\n".encode(), skip_start=1)[0] == SourceRow(HEADER, cells, line)
+
+
+def test_a_cut_line_with_a_cell_beyond_the_csv_limit_has_no_cells() -> None:
+    """B.3: a cut line is read alone under the same cell limit; beyond it, it has its text and no cells (the reader
+    sets it aside)."""
+    line = "x" * 200_000
+    out = read(f"{line}\n2026-03-02,-1.00\n".encode(), skip_start=1)
+    assert out[0] == SourceRow(HEADER, None, line)
+    assert out[1] == SourceRow(BODY, ["2026-03-02", "-1.00"])
+
+
+def test_bytes_not_in_the_encoding_in_a_cut_line_still_make_the_file_unreadable() -> None:
+    """The whole file is decoded strictly, its cut lines included: never a replacement character anywhere."""
+    with pytest.raises(UnreadableFile, match="encoding"):
+        read(b"Title \xff\n2026-03-02,-1.00\n", skip_start=1)
+    with pytest.raises(UnreadableFile, match="encoding"):
+        read(b"2026-03-02,-1.00\nEnd \xff\n", skip_end=2)

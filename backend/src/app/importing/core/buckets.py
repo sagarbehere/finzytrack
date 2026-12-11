@@ -2,8 +2,9 @@
 file lands in exactly one of three, and the counts add up.
 
 - `Line`: a row that is a transaction to import.
-- `NotTransaction`: a row that holds no money, recognised and named: `header` and `footer` (the rows the rule's
-  `skip_lines_start` and `skip_lines_end` skip, unless the reader lists them; each carries its text for the window),
+- `NotTransaction`: a row that holds no money, recognised and named: `header` and `footer` (the lines the rule's
+  `skip_lines_start` and `skip_lines_end` cut off, one row each, unless the reader lists them; each carries its text
+  for the window),
   `blank` (every cell empty),
   `no_amount` (no digit in any amount cell and no readable date: a column title row, a note; or a date, empty amount
   cells and a Balance cell that reads as a number: an opening or closing balance line, whose balance it keeps).
@@ -70,7 +71,8 @@ class NotTransaction:
     2026-12-10). A Balance cell that does not read is no balance: that row is listed (S0282 RT8-F3). `raw_line` is set
     on a `header` or `footer` row: the row as the file has it, for the window only (A-import Flow 1 step 3, T15: an
     agent gets the count and the row numbers, never the text; S0282 R8V-F2). It has no bound of its own: the rule's
-    skip counts say how many rows, and `csv_rows`'s cell limit how long a cell."""
+    skip counts say how many lines, and a line is as long as the file makes it (a body cell has `csv_rows`'s cell
+    limit)."""
 
     row: int
     why: NotTransactionWhy
