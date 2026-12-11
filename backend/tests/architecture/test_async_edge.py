@@ -192,6 +192,9 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.main:CappedH11.on_response_complete", "super().on_response_complete"): (
         "uvicorn's own callback, as it runs unwrapped"
     ),
+    ("app.main:ApiServer.startup", "sock.listen"): (
+        "sets the listen queue's length on a socket already listening, once at the start; the kernel answers at once"
+    ),
     ("app.main:ApiServer.shutdown", "asyncio.ensure_future"): "schedules a task",
     ("app.main:ApiServer.shutdown", "super().shutdown"): "makes uvicorn's shutdown coroutine (awaited as a task)",
     ("app.main:ApiServer.shutdown", "ending.done"): "a task's state",

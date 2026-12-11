@@ -373,6 +373,53 @@ def test_an_admitted_idle_connection_is_closed_by_the_servers_keep_alive() -> No
         sock.close()
 
 
+def test_connects_queue_in_the_kernel_while_the_loop_is_busy() -> None:
+    """S0299 fix round 2: the accept batch is small, but the listen queue is not (`ApiServer.startup` sets
+    `LISTEN_QUEUE` again): 40 connects made while the event loop is busy wait in the kernel's queue and are all
+    served once it is free (macOS resets a connect past a full queue, so a queue of 16 lost all but 17)."""
+    entered, release = threading.Event(), threading.Event()
+    app = FastAPI()
+
+    @app.get("/busy")
+    async def busy() -> dict[str, int]:
+        entered.set()
+        release.wait(DEADLINE)  # blocks the event loop itself, on purpose
+        return {"busy": 1}
+
+    @app.get("/ok")
+    def ok() -> dict[str, int]:
+        return {"ok": 1}
+
+    # the default cap (64): 40 heads all arriving at once must not meet the cap, only the queue is under test
+    server, thread, sock, port = start(app, ServePolicy(), keep_alive=600)
+    try:
+        with connections() as held:
+            hold = waiting(port, held, send=False)
+            hold.sendall(f"GET /busy HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+            assert entered.wait(DEADLINE)
+            queued: list[socket.socket] = []
+            try:
+                for _ in range(40):
+                    s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                    queued.append(s)
+                    s.sendall(f"GET /ok HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode())
+                release.set()
+                for s in queued:
+                    answer = b""
+                    while chunk := s.recv(4096):
+                        answer += chunk
+                    assert answer.startswith(b"HTTP/1.1 200 "), answer
+            finally:
+                for s in queued:
+                    s.close()
+    finally:
+        release.set()
+        server.should_exit = True
+        server.force_exit = True
+        thread.join(DEADLINE)
+        sock.close()
+
+
 def test_the_newest_connection_is_served_however_many_wait() -> None:
     with served() as srv, connections() as held:
         old = [waiting(srv.port, held, send=i % 2 == 0) for i in range(5 * CAP)]
@@ -401,7 +448,7 @@ def test_the_policy_reaches_uvicorn() -> None:
         assert config.http is main.CappedH11
         default = main.server_config(app, sock)
         if sys.platform == "win32":  # the Proactor accepts one at a time: the listen queue stays uvicorn's
-            assert config.backlog == default.backlog == main.WINDOWS_LISTEN_QUEUE
+            assert config.backlog == default.backlog == main.LISTEN_QUEUE
         else:
             assert config.backlog == 7
             assert default.backlog == ServePolicy().accept_batch

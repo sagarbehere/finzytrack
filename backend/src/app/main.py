@@ -660,12 +660,22 @@ class ApiServer(uvicorn.Server):
     - once `force_exit` is set (a second stop), the connections of the requests still in flight are closed.
       uvicorn's `force_exit` only stops its own waiting, and asyncio's `Server.wait_closed` then waits for every open
       connection, so a handler that never returned would hold the serve for ever, short of `engine.close()`. The check
-      repeats every 0.1 s, uvicorn's own shutdown tick."""
+      repeats every 0.1 s, uvicorn's own shutdown tick.
+
+    And one for the cap on waiting connections (S0299): once serving, the listen queue is `LISTEN_QUEUE` again
+    (`ServePolicy.accept_batch`)."""
 
     @override
     @contextlib.contextmanager
     def capture_signals(self) -> Generator[None]:
         yield
+
+    @override
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if sys.platform != "win32":
+            for sock in sockets or ():
+                sock.listen(LISTEN_QUEUE)  # the accept batch asyncio took from `backlog` stays as it is
 
     @override
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
@@ -693,17 +703,19 @@ class ServePolicy:
     - `max_waiting`: the waiting connections kept (`CappedH11`); one more closes the oldest. The window keeps at most
       about 6 connections open between its requests and the bridge one per request, so 64 is never reached without
       a stranger.
-    - `accept_batch`: uvicorn's `backlog`, which asyncio uses both as the listen queue and as the most sockets it
-      accepts at one readiness of the listening socket before their `connection_made` runs (`_accept_connection`;
-      uvicorn's default, 2048, could take every descriptor in one step). With 16, strangers hold at most the cap plus
+    - `accept_batch`: uvicorn's `backlog`, which asyncio uses as the most sockets it accepts at one readiness of the
+      listening socket before their `connection_made` runs (`_accept_connection`; uvicorn's default, 2048, could take
+      every descriptor in one step). asyncio also makes it the listen queue; `ApiServer` gives the queue back its
+      `LISTEN_QUEUE` once serving (S0299 fix round 2: macOS resets a connect past a full queue, so 16 reset the
+      bridge's up to 16 requests at once plus the window's whenever the loop was busy; queued connections hold no
+      descriptor of ours). With 16, strangers hold at most the cap plus
       a few batches in transit (about 64 + 4 x 16 = 128), under the 256 open files macOS gives a GUI app; and a fresh
       connection has 64 / 16 = 4 loop passes for its head to arrive before 64 newer ones could make it the oldest,
       while the loop keeps up. Stated limit (ADR-0040 note of 2026-12-12): under a connect flood from a few local
       processes the cap does close fresh connections accepted but not read yet (and macOS resets fresh connects in its
       listen queue whatever the cap), so the window's requests and the agents' hellos can fail until the flood stops.
       POSIX only: on Windows the Proactor accepts one socket at a time, so `backlog` there is only the listen queue,
-      and a full queue there refuses a connect at once (macOS and Linux drop it and the client retries); Windows keeps
-      uvicorn's `WINDOWS_LISTEN_QUEUE`."""
+      which stays `LISTEN_QUEUE`."""
 
     max_waiting: int = 64
     accept_batch: int = 16
@@ -714,8 +726,10 @@ class ServePolicy:
             raise ValueError(msg)
 
 
-WINDOWS_LISTEN_QUEUE: Final = 2048
-"""uvicorn's default `backlog`, kept on Windows (`ServePolicy.accept_batch`)."""
+LISTEN_QUEUE: Final = 2048
+"""The listen queue: uvicorn's default `backlog`, which the OS caps at its own maximum (`kern.ipc.somaxconn`, 128, on
+macOS; `net.core.somaxconn` on Linux). On POSIX `ApiServer.startup` sets it after asyncio set the queue to the accept
+batch; on Windows it is the `backlog` itself (`ServePolicy.accept_batch`)."""
 
 
 class Waiting:
@@ -843,7 +857,7 @@ def server_config(app: FastAPI, sock: socket.socket, policy: ServePolicy | None 
         access_log=False,
         proxy_headers=False,
         server_header=False,
-        backlog=WINDOWS_LISTEN_QUEUE if sys.platform == "win32" else policy.accept_batch,
+        backlog=LISTEN_QUEUE if sys.platform == "win32" else policy.accept_batch,
     )
 
 

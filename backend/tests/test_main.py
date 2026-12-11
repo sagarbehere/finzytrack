@@ -2760,9 +2760,10 @@ def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_co
             port = sidecar.handshake()
             agent_token = str(run_file(dirs[0])["token"])
             for i in range(count):
-                s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
-                held.append(s)
-                s.sendall(_head_part(port))
+                with contextlib.suppress(OSError):  # a stranger's own connection may be closed or reset: not the test
+                    s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                    held.append(s)
+                    s.sendall(_head_part(port))
                 if i % 50 == 49:
                     _served(port, agent_token)
             for _ in range(2):  # a byte now and then, on every one the sidecar has not closed
@@ -2858,12 +2859,37 @@ def test_BL_0449_a_burst_of_connects_under_a_256_descriptor_limit_never_exhausts
                 s.setblocking(False)
                 s.connect_ex(("127.0.0.1", port))
             _until_connects_settle(held)
-            _served(port, agent_token)
+            _served_once_drained(port, agent_token)
             _quiet(sidecar)
         finally:
             for s in held:
                 s.close()
             sidecar.stop()
+
+
+def _served_once_drained(port: int, agent_token: str) -> None:
+    """`_served`, once the burst has left the kernel's listen queue: a connect made while the queue is still full is
+    reset by macOS before the sidecar can accept it (S0299 red team RT-2, a stated limit of the flood, not the cap's
+    work), so a reset window request or a failed exchange is tried again; DEADLINE is a hang guard."""
+    end = time.monotonic() + DEADLINE
+    tick = threading.Event()
+    while True:
+        try:
+            status = get(port, "/health")[0]
+        except (ConnectionResetError, BrokenPipeError):
+            assert time.monotonic() < end, "the window was not served again within the hang guard"
+            tick.wait(0.1)
+            continue
+        assert status == 200
+        break
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "workspaces_current", "arguments": {}}}
+    ).encode()
+    while (answer := post_signed(port, agent_token, body)) is None:
+        assert time.monotonic() < end, "no signed exchange within the hang guard"
+        tick.wait(0.1)
+    result = cast("dict[str, object]", json.loads(answer)["result"])
+    assert tool_error_code(result) == "AGENT_ACCESS_OFF"
 
 
 def _until_connects_settle(socks: list[socket.socket]) -> None:
