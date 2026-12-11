@@ -2517,7 +2517,7 @@ def test_s0300_the_preview_answers_the_kinds_it_keeps_so_the_proposal_can_say_ea
     """BL-0470: the `Proposal` says each broken balance's sense from the kinds kept beside the plan; `Previewed` carries
     them. Must not pass: a kept plan whose answer holds no kinds (the review would show no direction before a save)."""
     broken = BrokenBalance(KEY_A, "Liabilities", "2024-01-10", "USD", "-14.50", "-19.00", "-4.50")
-    found = (("Assets:Cash", "Assets"), ("Liabilities", "Liabilities"))
+    found: tuple[tuple[str, AccountKind], ...] = (("Assets:Cash", "Assets"), ("Liabilities", "Liabilities"))
     p = rig.propose(rig.answer_v3(new_errors=(KEY_A,)), guard=lambda _errors: (broken,), kinds=lambda _names: found)
     assert p.account_kinds == found
     assert rig.propose().account_kinds == ()  # no lookup: none known (as the record's)
