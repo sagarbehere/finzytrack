@@ -43,6 +43,15 @@ from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
 from app.main import REGISTRY
 from app.mcp.bridge import post_signed
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    PROOF_HEADER,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
 from app.mirror.files import MirrorInfo, mirror_dir, pin
 from app.mirror.reader import Reader
 from app.platform.adapters.app_folder import AppFolder
@@ -1254,16 +1263,14 @@ def _no_sidecar_outlives_its_test() -> Iterator[None]:
     stop_every_sidecar()
 
 
-def _soft_descriptor_limit(limit: int) -> Callable[[], None]:
-    """Sets the child's soft limit of open files before it runs (POSIX; the hard limit is kept; Windows has none)."""
-
-    def apply() -> None:
-        if sys.platform != "win32":
-            import resource
-
-            resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))
-
-    return apply
+LIMITED_START = (
+    "import resource, runpy, sys\n"
+    "limit = int(sys.argv.pop(1))\n"
+    "resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))\n"
+    "runpy.run_module('app.main', run_name='__main__', alter_sys=True)\n"
+)
+"""Runs `app.main` after setting its own soft limit of open files (POSIX; the hard limit kept): set in the child
+itself, never through `preexec_fn`, which is unsafe in a parent with threads (S0299 verifier round 1)."""
 
 
 class Sidecar:
@@ -1273,14 +1280,14 @@ class Sidecar:
     def __init__(self, dirs: tuple[Path, Path], *extra: str, descriptors: int | None = None) -> None:
         """`descriptors` (POSIX): the sidecar's soft limit of open files, as macOS gives a GUI app 256 (S0299)."""
         self.log_path = dirs[0] / "logs" / "finzytrack.jsonl"
+        entry = ["-m", "app.main"] if descriptors is None else ["-c", LIMITED_START, str(descriptors)]
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
-            [sys.executable, "-m", "app.main", *argv(*dirs), "--port", "0", *extra],
+            [sys.executable, *entry, *argv(*dirs), "--port", "0", *extra],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", TOKEN_VAR: TOKEN},
-            preexec_fn=None if descriptors is None else _soft_descriptor_limit(descriptors),
         )
         _STARTED.append(self.proc)
         self.raw: list[str] = []
@@ -2769,3 +2776,86 @@ def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_co
             for s in held:
                 s.close()
             sidecar.stop()
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call(dirs: tuple[Path, Path]) -> None:
+    """S0299 red team RT-1: the bridge sends its hello and its call on one connection and never reconnects. Once the
+    gate has answered the hello, the connection belongs to a caller the gate admitted: strangers arriving past the cap
+    while the bridge prepares its call never close it, and the call is answered."""
+    cap = main.ServePolicy().max_waiting
+    sidecar = Sidecar(dirs)
+    held: list[socket.socket] = []
+    conn: http.client.HTTPConnection | None = None
+    try:
+        port = sidecar.handshake()
+        token = str(run_file(dirs[0])["token"]).encode()
+        nonce = new_nonce()
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+        conn.request("POST", "/mcp", body=b"", headers=hello_headers(token, nonce))
+        hello = conn.getresponse()
+        hello.read()
+        challenge = check_proof(token, nonce, hello.getheader(CHALLENGE_HEADER), hello.getheader(PROOF_HEADER))
+        assert hello.status == 200
+        assert challenge is not None
+        for _ in range(3 * cap):
+            held.append(socket.create_connection(("127.0.0.1", port), timeout=DEADLINE))
+        assert get(port, "/health")[0] == 200  # every stranger above has been seen, and the cap has done its work
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+        headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
+        conn.request("POST", "/mcp", body=body, headers=headers)
+        answer = conn.getresponse()
+        assert answer.status == 200
+        opened = open_answer(token, nonce, challenge, answer.read())
+        assert opened is not None
+        assert json.loads(opened)["id"] == 1
+    finally:
+        if conn is not None:
+            conn.close()
+        for s in held:
+            s.close()
+        sidecar.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=NO_DESCRIPTOR_LIMIT)
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_a_burst_of_connects_under_a_256_descriptor_limit_never_exhausts_the_sidecar(
+    dirs: tuple[Path, Path],
+) -> None:
+    """S0299 verifier V2: 600 connects started at once, left to complete in the kernel's queue. The server accepts at
+    most `ServePolicy.accept_batch` at a step, so the burst never takes every descriptor before the cap sees it: no
+    accept fails (nothing logged) and the window and an agent are answered."""
+    count = 600
+    with _own_descriptors(count + 256):
+        sidecar = Sidecar(dirs, descriptors=256)
+        held: list[socket.socket] = []
+        try:
+            port = sidecar.handshake()
+            agent_token = str(run_file(dirs[0])["token"])
+            for _ in range(count):
+                s = socket.socket()
+                held.append(s)
+                s.setblocking(False)
+                s.connect_ex(("127.0.0.1", port))
+            _until_connects_settle(held)
+            _served(port, agent_token)
+            _quiet(sidecar)
+        finally:
+            for s in held:
+                s.close()
+            sidecar.stop()
+
+
+def _until_connects_settle(socks: list[socket.socket]) -> None:
+    """Waits until a round of a second sees no further connect finish (each finished one is writable), so the kernel
+    has put every handshake it will into the listen queue; DEADLINE is a hang guard."""
+    pending: list[socket.socket] = list(socks)
+    end = time.monotonic() + DEADLINE
+    while pending and time.monotonic() < end:
+        done = select.select([], pending, [], 1.0)[1]
+        if not done:
+            return
+        finished = set(done)
+        pending = [s for s in pending if s not in finished]

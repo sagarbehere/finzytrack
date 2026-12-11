@@ -177,6 +177,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     # S0299: the waiting cap, on the loop by design (uvicorn's protocol callbacks)
     ("app.main:CappedH11._track", "self.transport.is_closing"): "a transport's state (memory)",
     ("app.main:CappedH11._track", "cast"): "a typing no-op",
+    ("app.main:CappedH11._track", "cycle.scope.get"): "a dict read of the ASGI scope (S0299 RT-1)",
     ("app.main:CappedH11._track", "self._waiting.enter"): (
         "`Waiting.enter`: a dict insert and, past the cap, the oldest's `transport.close()`, which schedules the close "
         "on the loop and never waits (memory)"

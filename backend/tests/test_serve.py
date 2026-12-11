@@ -21,14 +21,16 @@ import socket
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 
 from app import main
+from app.api.callers import CALLER_KEY
 from app.main import ServePolicy
 
 DEADLINE = 30.0
@@ -45,9 +47,7 @@ class Served:
     release: threading.Event
 
 
-def _app(started: threading.Event, release: threading.Event) -> FastAPI:
-    app = FastAPI()
-
+def _routes(app: FastAPI, started: threading.Event, release: threading.Event) -> None:
     @app.get("/ok")
     def ok() -> dict[str, int]:
         return {"ok": 1}
@@ -58,6 +58,10 @@ def _app(started: threading.Event, release: threading.Event) -> FastAPI:
         release.wait(DEADLINE)
         return {"held": 1}
 
+
+def _app(started: threading.Event, release: threading.Event) -> FastAPI:
+    app = FastAPI()
+    _routes(app, started, release)
     return app
 
 
@@ -259,6 +263,87 @@ def test_a_closed_connection_stops_counting() -> None:
         rest = [waiting(srv.port, held) for _ in range(CAP - 2)]
         assert probe(srv.port) == 200  # first, rest and the probe: four, nothing to close
         assert closed_now([first, *rest]) == set()
+
+
+def test_pipelined_requests_are_answered_while_strangers_come() -> None:
+    """Several requests in one write (pipelining): the second head is buffered while the first runs, so the
+    connection is never waiting between them; it waits again only after the last answer, at the back."""
+    with served() as srv, connections() as held:
+        c = socket.create_connection(("127.0.0.1", srv.port), timeout=DEADLINE)
+        held.append(c)
+        host = f"Host: 127.0.0.1:{srv.port}\r\n"
+        c.sendall(
+            f"GET /hold HTTP/1.1\r\n{host}\r\nGET /ok HTTP/1.1\r\n{host}\r\nGET /ok HTTP/1.1\r\n{host}\r\n".encode()
+        )
+        assert srv.started.wait(DEADLINE)
+        for _ in range(3 * CAP):
+            waiting(srv.port, held)
+        assert probe(srv.port) == 200
+        srv.release.set()
+        data = b""
+        c.settimeout(DEADLINE)
+        while data.count(b"HTTP/1.1 200") < 3:
+            more = c.recv(65536)
+            assert more, data
+            data += more
+        for _ in range(CAP - 2):  # it waits again, at the back: CAP - 2 newer ones and a probe do not close it
+            waiting(srv.port, held)
+        assert probe(srv.port) == 200
+        assert closed_now([c]) == set()
+
+
+class _Admit:
+    """A stand-in for the caller gate: a request with `X-Admit: 1` is admitted (`CALLER_KEY` in its scope, as
+    `app.api.callers.CallerGate` writes it); any other passes unadmitted."""
+
+    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: object, send: object) -> None:
+        if scope["type"] == "http" and (b"x-admit", b"1") in scope.get("headers", []):
+            scope[CALLER_KEY] = "window"
+        await self.app(scope, receive, send)
+
+
+def test_a_kept_alive_connection_of_an_admitted_caller_is_never_counted() -> None:
+    """RT-1: after a response to a caller the gate admitted, the connection is that caller's (the bridge's hello
+    and call share one); strangers past the cap never close it (uvicorn's keep-alive close still ends it when idle),
+    while an unadmitted caller's kept-alive connection is counted."""
+    started, release = threading.Event(), threading.Event()
+    app = FastAPI()
+    app.add_middleware(_Admit)
+    _routes(app, started, release)
+    server, thread, sock, port = start(app, ServePolicy(max_waiting=CAP), keep_alive=600)
+    try:
+        with connections() as held:
+            admitted = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+            plain = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+            try:
+                for conn, headers in ((admitted, {"X-Admit": "1"}), (plain, {})):
+                    conn.request("GET", "/ok", headers=headers)
+                    answer = conn.getresponse()
+                    answer.read()
+                    assert answer.status == 200
+                for _ in range(3 * CAP):
+                    waiting(port, held)
+                assert probe(port) == 200
+                assert admitted.sock is not None
+                assert plain.sock is not None
+                assert closed_now([admitted.sock]) == set()
+                wait_closed(plain.sock)
+                admitted.request("GET", "/ok", headers={"X-Admit": "1"})
+                again = admitted.getresponse()
+                again.read()
+                assert again.status == 200
+            finally:
+                admitted.close()
+                plain.close()
+    finally:
+        release.set()
+        server.should_exit = True
+        server.force_exit = True
+        thread.join(DEADLINE)
+        sock.close()
 
 
 def test_the_newest_connection_is_served_however_many_wait() -> None:

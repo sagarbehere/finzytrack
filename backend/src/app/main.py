@@ -103,7 +103,7 @@ from uvicorn.server import ServerState
 
 from app.accounts import operations as accounts
 from app.api import create_app
-from app.api.callers import Callers, valid_token
+from app.api.callers import CALLER_KEY, Callers, valid_token
 from app.boot.core import assess_app
 from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
@@ -697,7 +697,10 @@ class ServePolicy:
       accepts at one readiness of the listening socket before their `connection_made` runs (`_accept_connection`;
       uvicorn's default, 2048, could take every descriptor in one step). With 16, strangers hold at most the cap plus
       a few batches in transit (about 64 + 4 x 16 = 128), under the 256 open files macOS gives a GUI app; and a fresh
-      connection has 64 / 16 = 4 loop passes for its head to arrive before 64 newer ones could make it the oldest.
+      connection has 64 / 16 = 4 loop passes for its head to arrive before 64 newer ones could make it the oldest,
+      while the loop keeps up. Stated limit (ADR-0040 note of 2026-12-12): under a connect flood from a few local
+      processes the cap does close fresh connections accepted but not read yet (and macOS resets fresh connects in its
+      listen queue whatever the cap), so the window's requests and the agents' hellos can fail until the flood stops.
       POSIX only: on Windows the Proactor accepts one socket at a time, so `backlog` there is only the listen queue,
       and a full queue there refuses a connect at once (macOS and Linux drop it and the client retries); Windows keeps
       uvicorn's `WINDOWS_LISTEN_QUEUE`."""
@@ -760,7 +763,16 @@ class CappedH11(H11Protocol):
     the window's and the bridge's connections were reset. A connection is waiting while it is open and has no request
     in progress (`cycle` is None or its response is complete: uvicorn's own test for an idle connection in
     `shutdown`); the caller gate sees a request only once its head has arrived, so this is the one place that can
-    bound the strangers. No clock: a slow client is never cut while fewer than `max_waiting` others wait."""
+    bound the strangers. No clock: a slow client is never cut while fewer than `max_waiting` others wait.
+
+    **A caller the gate admitted is never counted** (S0299 red team RT-1): once a response went to a request whose
+    scope holds `CALLER_KEY` (the gate writes it for the window, an agent's call and, since S0299, an agent's proved
+    hello), the kept-alive connection is that caller's: the bridge sends its hello and its call on one connection and
+    never reconnects, so strangers arriving past the cap must not close it in between. uvicorn's keep-alive close (5 s)
+    still ends it when idle. It is keyed on the admission, not on the gate closing every stranger's connection, so it
+    stays right when token-less bundle files are answered (BL-0095, BL-0324): those connections stay counted. Stated
+    limit: a token holder that keeps a connection open with a byte now and then is not bounded (ADR-0040 "Not
+    covered": a program running as the user)."""
 
     def __init__(
         self,
@@ -776,12 +788,17 @@ class CappedH11(H11Protocol):
         self._waiting = config.waiting
 
     def _track(self) -> None:
+        cycle = cast("RequestResponseCycle | None", self.cycle)
         if self.transport.is_closing():
             self._waiting.leave(self)
-        elif (cycle := cast("RequestResponseCycle | None", self.cycle)) is None or cycle.response_complete:
-            self._waiting.enter(self)
-        else:
+        elif cycle is None:
+            self._waiting.enter(self)  # accepted, no head yet
+        elif not cycle.response_complete:
             self._waiting.leave(self)  # its head has arrived: a request is in progress
+        elif cycle.scope.get(CALLER_KEY) is None:
+            self._waiting.enter(self)  # answered without the gate admitting it: waits from its response
+        else:
+            self._waiting.leave(self)  # the gate admitted its caller: kept for it (S0299 RT-1)
 
     @override
     def connection_made(self, transport: asyncio.Transport) -> None:
