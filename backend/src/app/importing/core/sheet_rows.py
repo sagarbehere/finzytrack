@@ -52,6 +52,7 @@ from decimal import Decimal
 from typing import Final
 
 from app.domain.dates import wall_day
+from app.domain.money import plain
 from app.domain.parse import DecimalMark, write_date
 from app.importing.core.buckets import UnreadableFile
 from app.importing.rules.model import TabularRule
@@ -112,7 +113,7 @@ def _number(value: int | float, number_format: str, mark: DecimalMark) -> str:
         number = Decimal(value)  # exact: a whole number
     if number.is_zero():
         number = number.copy_abs()  # a zero is never negative
-    text = format(number, "f")
+    text = plain(number)  # the kernel's one home of a number's plain text (EP-23)
     sign, text = ("-", text[1:]) if text.startswith("-") else ("", text)
     whole, _, fraction = text.partition(".")
     shown = decimals_shown(number_format)
