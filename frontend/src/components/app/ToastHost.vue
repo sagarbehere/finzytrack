@@ -16,6 +16,8 @@ import 'vue-sonner/style.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { Button } from '../ui/button'
+import { KEYS } from './keyActions'
+import { keysText, pressIs } from './keyGroups'
 import { Toaster } from '../ui/sonner'
 import {
   claimToastHost,
@@ -37,7 +39,7 @@ const id = Symbol('ToastHost')
 claimToastHost(id)
 const owner = computed(() => isShowingToastHost(id))
 
-const KEY_LABEL = computed(() => (props.apple ? '⌥T' : 'Alt+T'))
+const KEY_LABEL = computed(() => keysText(KEYS.shell.toasts, props.apple))
 const count = computed(() => toastEntries.value.length)
 /** The stack stays open while focus is inside it. */
 const focusInside = ref(false)
@@ -97,7 +99,7 @@ function focusNewest(): boolean {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Escape') return
+  if (!pressIs(KEYS.messages.leave, e, props.apple)) return
   e.preventDefault()
   e.stopPropagation()
   leave()

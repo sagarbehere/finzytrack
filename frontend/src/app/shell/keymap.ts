@@ -3,10 +3,12 @@
 // `?` the shortcut list, Esc closes; Ctrl instead of ⌘ on Windows and Linux. ⌥T (Alt+T) moves focus to the newest
 // toast (S0198; the owner's pick D5a on the toasts canvas, 2026-12-01). Shortcuts are silent while the user types
 // in a field, except ⌘K (Esc belongs to each field, menu and dialog) and ⌘R, and silent inside an open dialog except
-// ⌘R (S0203). Pure: a key
-// press's facts in, the shell's action (or nothing) out; `useShortcuts` listens and runs the action.
-import type { KeyChord } from '../../components/app/keyGroups'
-import { PAGES, SETTINGS, type PageId } from './pages'
+// ⌘R (S0203). The keys are the key registry's shell actions (`KEYS.shell`, ADR-0075, S0295): this map asks the
+// registry which action a press is and never compares a key itself. Pure: a key press's facts in, the shell's action
+// (or nothing) out; `useShortcuts` listens and runs the action.
+import { KEYS } from '../../components/app/keyActions'
+import { actionFor, chordOf, pressIs, type KeyAction, type KeyChord } from '../../components/app/keyGroups'
+import { ALL_PAGES, type PageId } from './pages'
 
 export type ShortcutAction =
   | { kind: 'page'; page: PageId }
@@ -36,58 +38,57 @@ export interface KeyFacts {
   inDialog: boolean
 }
 
-const CHORDS: Record<string, ShortcutAction> = {
-  ...Object.fromEntries(PAGES.map((p) => [p.key, { kind: 'page', page: p.id } as const])),
-  [SETTINGS.key]: { kind: 'page', page: SETTINGS.id },
-  k: { kind: 'search' },
-  '[': { kind: 'back' },
-  ']': { kind: 'forward' },
-  r: { kind: 'refresh' },
-  o: { kind: 'workspace' },
-}
+const S = KEYS.shell
+/** Each shell action and what it does (the pages first, in the sidebar's order). */
+const ACTIONS: readonly (readonly [KeyAction, ShortcutAction])[] = [
+  ...ALL_PAGES.map((p) => [S.go[p.id], { kind: 'page', page: p.id }] as const),
+  [S.search, { kind: 'search' }],
+  [S.back, { kind: 'back' }],
+  [S.forward, { kind: 'forward' }],
+  [S.workspace, { kind: 'workspace' }],
+  [S.help, { kind: 'help' }],
+  [S.toasts, { kind: 'toasts' }],
+  [S.escape, { kind: 'escape' }],
+]
+const SHELL_ACTIONS = [S.refresh, ...ACTIONS.map(([a]) => a)]
 
 /** The shell's chords, for the key registry (S0233; overflow O4): a page key may take none of them. */
-export const SHELL_CHORDS: readonly KeyChord[] = [
-  ...Object.keys(CHORDS).map((key) => ({ key, mod: true })),
-  { key: '?' },
-  { key: 't', alt: true },
-  { key: 'Escape' },
-]
+export const SHELL_CHORDS: readonly KeyChord[] = SHELL_ACTIONS.flatMap((a) => a.chords)
 
 export function shortcutFor(e: KeyFacts, apple: boolean): ShortcutAction | null {
-  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
   // ⌘R is the app's everywhere, in a field and under a dialog too (S0203, E10a; the orchestrator's Q1): it reads the
   // data on screen again, and the browser's own reload is never its effect.
-  if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'r') return { kind: 'refresh' }
+  if (pressIs(S.refresh, e, apple)) return { kind: 'refresh' }
   if (e.inDialog) return null
-  if (e.altKey) {
-    // ⌥T / Alt+T alone: never while typing (⌥T types a character on a Mac), never with another modifier.
-    const toasts = e.code === 'KeyT' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.inField
-    return toasts ? { kind: 'toasts' } : null
-  }
-  if (!mod) {
-    // `?` is Shift with / on most layouts; no ⌘ or Ctrl with it.
-    if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.inField) return { kind: 'help' }
-    if (e.key === 'Escape' && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.inField) return { kind: 'escape' }
-    return null
-  }
-  if (e.shiftKey) return null
-  const action = CHORDS[e.key.toLowerCase()]
-  if (action === undefined) return null
-  if (e.inField && action.kind !== 'search') return null
-  return action
+  const found = actionFor(
+    e,
+    ACTIONS.map(([a]) => a),
+    apple,
+  )
+  if (found === null) return null
+  // silent while typing, but ⌘K (⌥T would type a character on a Mac)
+  if (e.inField && found !== S.search) return null
+  return ACTIONS.find(([a]) => a === found)?.[1] ?? null
 }
 
 /** Keys the UI writes as they are: no ⌘ or Ctrl with them. */
-const PLAIN = new Set(['?', 'Esc', '1–3'])
+const PLAIN = new Set(['?', 'Esc'])
+/** A range of plain number keys (the blocked screen's `1–4`). */
+const RANGE = /^\d–\d$/
 
 /** A shortcut as the UI writes it: `⌘1` on Apple systems, `Ctrl+1` elsewhere; `?`, `Esc` and the blocked screen's
  * number keys as they are; the toasts' `⌥T` as `Alt+T` off Apple systems. */
 export function keyHint(key: string, apple: boolean): string {
-  if (PLAIN.has(key)) return key
+  if (PLAIN.has(key) || RANGE.test(key)) return key
   if (key.startsWith('⌥')) return apple ? key : `Alt+${key.slice(1)}`
   return apple ? `⌘${key}` : `Ctrl+${key}`
 }
+
+interface ShellRow {
+  readonly what: string
+  readonly action: KeyAction
+}
+const row = (action: KeyAction): ShellRow => ({ what: action.words, action })
 
 interface ShortcutRow {
   readonly what: string
@@ -99,39 +100,29 @@ export interface ShortcutGroup {
   readonly rows: readonly ShortcutRow[]
 }
 
-/** The `?` list, in the board's groups. ⌘O opens the workspace menu (its list of workspaces is BL-0342's); Esc and
- * the number keys are the switch screens' (S0195; the switch mock-up's Keyboard board). */
-export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
-  { name: 'Go to', rows: [...PAGES, SETTINGS].map((p) => ({ what: p.label, key: p.key })) },
-  {
-    name: 'Find and move',
-    rows: [
-      { what: 'Search for a page', key: 'K' },
-      { what: 'Go back', key: '[' },
-      { what: 'Go forward', key: ']' },
-      { what: 'Refresh the page', key: 'R' },
-    ],
-  },
-  {
-    name: 'Workspace',
-    rows: [
-      { what: 'Open the workspace menu', key: 'O' },
-      { what: 'Stay in the current workspace while switching', key: 'Esc' },
-      { what: 'Go to a choice on the blocked screen', key: '1–3' },
-    ],
-  },
-  {
-    name: 'Messages',
-    rows: [
-      { what: 'Go to the newest message', key: '⌥T' },
-      { what: 'Leave the messages', key: 'Esc' },
-    ],
-  },
-  {
-    name: 'Help',
-    rows: [
-      { what: 'Show this list', key: '?' },
-      { what: 'Close a dialog, menu or this list', key: 'Esc' },
-    ],
-  },
+/** The `?` list's shell groups, in the board's groups, written from the registry's actions (the shell's key registry,
+ * `shellKeys.ts`). ⌘O opens the workspace menu (its list of workspaces is BL-0342's); Esc and the number keys are the
+ * switch screens' (S0195; the switch mock-up's Keyboard board). A "Go to" row reads as its page's name. */
+export const SHELL_GROUPS: readonly { readonly name: string; readonly rows: readonly ShellRow[] }[] = [
+  { name: 'Go to', rows: ALL_PAGES.map((p) => ({ what: p.label, action: S.go[p.id] })) },
+  { name: 'Find and move', rows: [S.search, S.back, S.forward, S.refresh].map(row) },
+  { name: 'Workspace', rows: [S.workspace, S.escape, KEYS.switch.choice].map(row) },
+  { name: 'Messages', rows: [S.toasts, KEYS.messages.leave].map(row) },
+  { name: 'Help', rows: [S.help, KEYS.layer.close].map(row) },
 ]
+
+/** An action's key as `keyHint` takes it: `K` for ⌘K, `⌥T`, `Esc`, `?`, `1–4`. */
+function hintKey(a: KeyAction): string {
+  const first = chordOf(a)
+  const last = a.chords[a.chords.length - 1] ?? first
+  if (a.text === 'range') return `${first.key}–${last.key}`
+  if (first.key === 'Escape') return 'Esc'
+  if (first.alt === true) return `⌥${first.key.toUpperCase()}`
+  return first.mod === true ? first.key.toUpperCase() : first.key
+}
+
+/** The `?` list's shell groups with each key as `keyHint` takes it (`keyHint(key, apple)` writes what `keysText` does). */
+export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = SHELL_GROUPS.map((g) => ({
+  name: g.name,
+  rows: g.rows.map((r) => ({ what: r.what, key: hintKey(r.action) })),
+}))

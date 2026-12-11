@@ -5,6 +5,8 @@
 import type { AppError } from '../../api/errors'
 import type { Proposal } from '../../api/schemas'
 import type { OldField, ShownChange, ShownEntry, ShownOld } from '../../components/app/change/types'
+import { KEYS } from '../../components/app/keyActions'
+import { keysText } from '../../components/app/keyGroups'
 import { formatCount } from '../../domain/format'
 import { otherErrors, warningsOf, type ReviewReason } from './decideSave'
 
@@ -43,8 +45,8 @@ function saveLabel(warnings: number): string {
   return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
 }
 
-/** ⌘↵ on Apple systems, Ctrl+Enter elsewhere. */
-export const saveKey = (apple: boolean): string => (apple ? '⌘↵' : 'Ctrl+Enter')
+/** ⌘↵ on Apple systems, Ctrl+Enter elsewhere (the key registry's `review.confirm`). */
+export const saveKey = (apple: boolean): string => keysText(KEYS.review.confirm, apple)
 
 /** The saved toast: "Saved 3 transactions." (the plan's entries), or "Saved." with the plan's summary when it lists
  * none. No Undo yet (U2-10). */

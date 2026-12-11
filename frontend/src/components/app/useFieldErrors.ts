@@ -143,7 +143,9 @@ export function useFieldErrors<N extends string, V extends Record<N, unknown>>(o
    * button is disabled (the browser's own Enter does not submit then either). A form with no submit button of its own
    * (its Save in a dialog's footer) must refuse a second save itself while one is in flight. */
   function onEnter(event: KeyboardEvent): void {
+    // eslint-disable-next-line ft/keys-through-registry -- native: Enter in a one-line field submits its form
     if (event.key !== 'Enter' || event.isComposing || imeKey(event) || event.defaultPrevented) return
+    // eslint-disable-next-line ft/keys-through-registry -- native: with no modifier
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     const field = event.target
     if (!(field instanceof HTMLInputElement) || !LINE_INPUTS.has(field.type) || field.form === null) return

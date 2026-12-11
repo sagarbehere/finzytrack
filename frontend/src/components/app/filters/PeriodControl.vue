@@ -68,10 +68,12 @@ function goDays(): void {
 }
 /** ↑/↓ between the popover's items (its buttons and the box), as in a menu. */
 function onListKey(e: KeyboardEvent): void {
+  // eslint-disable-next-line ft/keys-through-registry -- native: a menu list moves on ↑ ↓
   if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
   const list = e.currentTarget instanceof HTMLElement ? e.currentTarget : null
   const items = [...(list?.querySelectorAll<HTMLElement>('button, input') ?? [])]
   const at = items.findIndex((el) => el === document.activeElement)
+  // eslint-disable-next-line ft/keys-through-registry -- native: ↑ or ↓
   const next = items[(at + (e.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]
   if (next === undefined) return
   e.preventDefault()

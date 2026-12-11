@@ -35,7 +35,8 @@ import ChangeView from '../../components/app/change/ChangeView.vue'
 import { factsOf } from '../../components/app/errorFacts'
 import ErrorState from '../../components/app/ErrorState.vue'
 import { useDrillLink } from '../../components/app/filters/useDrillLink'
-import { chordText, matchesChord, useKeyGroup, type KeyChord } from '../../components/app/keyGroups'
+import { KEYS } from '../../components/app/keyActions'
+import { actionFor, ariaKeys, keysText, useKeyGroup } from '../../components/app/keyGroups'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { imeKey, isTypingTarget } from '../../components/app/typing'
 import { useLoadingLook } from '../../components/app/useLoadingLook'
@@ -213,32 +214,27 @@ function back(): void {
 }
 
 // --- Keys (INV-33) --------------------------------------------------------------------------------------------------
-const LOOKS_RIGHT: KeyChord = { key: 'r', alt: true }
-const NEXT: KeyChord = { key: 'j', alt: true }
-const UNDO: KeyChord = { key: 'z', alt: true }
+// The page's keys are the key registry's (`KEYS.change`): ⌥R, ⌥J, ⌥Z.
+const K = KEYS.change
+const PAGE_KEYS = [K.looks_right, K.next_not_reviewed, K.undo]
 useKeyGroup(() => ({
   name: 'This page',
-  rows: [
-    { what: 'Looks right: mark the change reviewed', keys: chordText(LOOKS_RIGHT, port.apple) },
-    { what: 'Open the next change not reviewed', keys: chordText(NEXT, port.apple) },
-    { what: 'Undo this change', keys: chordText(UNDO, port.apple) },
-  ],
+  rows: PAGE_KEYS.map((a) => ({ what: a.words, keys: keysText(a, port.apple) })),
 }))
-/** A chord as `aria-keyshortcuts` writes it ("Alt+R"). */
-const ariaKeys = (c: KeyChord) => `Alt+${c.key.toUpperCase()}`
 const root = useTemplateRef<HTMLElement>('root')
 function onKey(e: KeyboardEvent): void {
   if (e.defaultPrevented || e.isComposing || imeKey(e) || isTypingTarget(e.target)) return
   // focus on the page (or nowhere): never in a dialog, a menu or the shell's bars
   const onPage = e.target === document.body || (e.target instanceof Node && root.value?.contains(e.target) === true)
   if (!onPage) return
-  if (matchesChord(LOOKS_RIGHT, e, port.apple)) {
+  const action = actionFor(e, PAGE_KEYS, port.apple)
+  if (action === K.looks_right) {
     e.preventDefault()
     looksRight()
-  } else if (matchesChord(NEXT, e, port.apple)) {
+  } else if (action === K.next_not_reviewed) {
     e.preventDefault()
     nextOne()
-  } else if (matchesChord(UNDO, e, port.apple)) {
+  } else if (action === K.undo) {
     e.preventDefault()
     undo()
   }
@@ -297,21 +293,22 @@ watch(changeId, () => {
           variant="outline"
           size="sm"
           aria-label="Looks right"
-          :aria-keyshortcuts="ariaKeys(LOOKS_RIGHT)"
+          :aria-keyshortcuts="ariaKeys(K.looks_right, port.apple)"
           :aria-disabled="mark.busy.value ? 'true' : undefined"
           class="aria-disabled:opacity-50"
           @click="looksRight"
         >
-          Looks right <span class="text-muted-foreground text-xs">{{ chordText(LOOKS_RIGHT, port.apple) }}</span>
+          Looks right <span class="text-muted-foreground text-xs">{{ keysText(K.looks_right, port.apple) }}</span>
         </Button>
         <Button
           variant="outline"
           size="sm"
           aria-label="Next not reviewed"
-          :aria-keyshortcuts="ariaKeys(NEXT)"
+          :aria-keyshortcuts="ariaKeys(K.next_not_reviewed, port.apple)"
           @click="nextOne"
         >
-          Next not reviewed <span class="text-muted-foreground text-xs">{{ chordText(NEXT, port.apple) }}</span>
+          Next not reviewed
+          <span class="text-muted-foreground text-xs">{{ keysText(K.next_not_reviewed, port.apple) }}</span>
         </Button>
         <Button v-if="transactionsTo !== null && shownTransactions !== null" variant="outline" size="sm" as-child>
           <RouterLink
@@ -327,13 +324,13 @@ watch(changeId, () => {
           variant="outline"
           size="sm"
           aria-label="Undo"
-          :aria-keyshortcuts="ariaKeys(UNDO)"
+          :aria-keyshortcuts="ariaKeys(K.undo, port.apple)"
           :aria-disabled="undoBlocked !== null ? 'true' : undefined"
           :aria-describedby="undoBlocked !== null ? 'ft-undo-why' : undefined"
           class="aria-disabled:opacity-50"
           @click="undo"
         >
-          Undo <span class="text-muted-foreground text-xs">{{ chordText(UNDO, port.apple) }}</span>
+          Undo <span class="text-muted-foreground text-xs">{{ keysText(K.undo, port.apple) }}</span>
         </Button>
       </div>
       <p v-if="undoBlocked !== null" id="ft-undo-why" class="text-muted-foreground text-sm">{{ undoBlocked }}</p>

@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import DialogShell from '../../components/app/DialogShell.vue'
 import { useKeyRegistry } from '../../components/app/keyGroups'
 import { Kbd } from '../../components/ui/kbd'
+import { KEYS } from '../../components/app/keyActions'
 import { usePlatform } from './platform'
 import { shellKeyRegistry } from './shellKeys'
 
@@ -43,8 +44,8 @@ const groups = computed(() => registry.groups.value)
     </div>
     <p class="text-muted-foreground border-hairline border-t pt-2.5 text-sm">
       Tab moves through the sidebar, then the top bar, then the page. In the sidebar, ↑ and ↓ move between the pages.
-      Shortcuts do nothing while you type in a field, except {{ hint('K') }} and Esc. While Finzytrack switches
-      workspaces or quits, page shortcuts do nothing.
+      Shortcuts do nothing while you type in a field, except {{ hint(KEYS.shell.search) }} and Esc. While Finzytrack
+      switches workspaces or quits, page shortcuts do nothing.
     </p>
   </DialogShell>
 </template>

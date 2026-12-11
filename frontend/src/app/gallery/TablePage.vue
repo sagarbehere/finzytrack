@@ -28,6 +28,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { clientError } from '../../api/errors'
 import EmptyState from '../../components/app/EmptyState.vue'
 import QueryState from '../../components/app/QueryState.vue'
+import { chordOf, pageKey } from '../../components/app/keyGroups'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
 import type { CellEdit, TableBlock, TableGroup, TableSort } from '../../components/app/table/types'
@@ -37,6 +38,7 @@ import { useUnsavedGuard } from '../../components/app/useUnsavedGuard'
 import { Button } from '../../components/ui/button'
 import { Input } from '../../components/ui/input'
 import { parseMoney, splitMoney, type Money } from '../../domain/money'
+import { GALLERY_KEYS } from './galleryKeys'
 import { COLUMNS, makeBlocks, type Posting, type Txn } from './tableSpecimen'
 
 type Blocks = readonly TableBlock<Txn, Posting>[]
@@ -210,8 +212,16 @@ async function askDelete(b: Txn): Promise<void> {
   if (yes) drop(b)
 }
 const rowMenu = (b: Txn): readonly RowMenuItem[] => [
-  { label: 'Show details', keys: { key: 'o', alt: true }, run: () => (opened.value = `details #${String(b.n)}`) },
-  { label: 'Show in Activity', keys: { key: 'h', alt: true }, run: () => (opened.value = `activity #${String(b.n)}`) },
+  {
+    label: 'Show details',
+    keys: chordOf(GALLERY_KEYS.table.details),
+    run: () => (opened.value = `details #${String(b.n)}`),
+  },
+  {
+    label: 'Show in Activity',
+    keys: chordOf(GALLERY_KEYS.table.activity),
+    run: () => (opened.value = `activity #${String(b.n)}`),
+  },
   {
     label: 'Delete…',
     run: () => {
@@ -219,47 +229,35 @@ const rowMenu = (b: Txn): readonly RowMenuItem[] => [
     },
   },
 ]
-const keyFor = (what: string, key: string) => ({
-  key: { key, alt: true },
-  label: what === 'details' ? 'Show details' : 'Show in Activity',
-  run: ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `${what} #${String(block.n)}`),
-})
+const keyFor = (what: 'details' | 'activity') =>
+  pageKey(
+    GALLERY_KEYS.table[what],
+    ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `${what} #${String(block.n)}`),
+  )
+const G = GALLERY_KEYS.table
 const keys = [
-  keyFor('details', 'o'),
-  keyFor('activity', 'h'),
-  {
-    // ⌥U: a dead key on a US Mac, matched by its place (S0237)
-    key: { key: 'u', alt: true },
-    label: 'Mark this row',
-    run: ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `marked #${String(block.n)}`),
-  },
-  {
-    key: { key: 'x', alt: true },
-    label: 'Drop this row',
-    run: ({ block }: { block: Txn | null }) => {
-      if (block !== null) drop(block)
-    },
-  },
-  {
-    key: { key: 'l', alt: true },
-    label: 'Drop this row in a moment',
-    run: ({ block }: { block: Txn | null }) => {
-      if (block !== null)
-        setTimeout(() => {
-          drop(block)
-        }, 1000)
-    },
-  },
-  {
-    key: { key: 'g', alt: true },
-    label: 'Read the same rows again',
-    run: () => {
-      // a new array holding the same block objects, as Vue Query's structural sharing gives a read that found the
-      // same rows (a stale cursor's restart, a refetch); "New data" makes every block a new object (BL-0403)
-      reads.value += 1
-      data.value = [...blocks.value]
-    },
-  },
+  keyFor('details'),
+  keyFor('activity'),
+  // ⌥U: a dead key on a US Mac, matched by its place (S0237)
+  pageKey(
+    G.mark,
+    ({ block }: { block: Txn | null }) => (opened.value = block === null ? 'none' : `marked #${String(block.n)}`),
+  ),
+  pageKey(G.drop, ({ block }: { block: Txn | null }) => {
+    if (block !== null) drop(block)
+  }),
+  pageKey(G.drop_later, ({ block }: { block: Txn | null }) => {
+    if (block !== null)
+      setTimeout(() => {
+        drop(block)
+      }, 1000)
+  }),
+  pageKey(G.reread, () => {
+    // a new array holding the same block objects, as Vue Query's structural sharing gives a read that found the
+    // same rows (a stale cursor's restart, a refetch); "New data" makes every block a new object (BL-0403)
+    reads.value += 1
+    data.value = [...blocks.value]
+  }),
 ]
 </script>
 

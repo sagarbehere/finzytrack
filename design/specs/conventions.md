@@ -56,11 +56,11 @@
 - **One statement shape for stage calls:** `statement: {opening?, closing?, as_of?}`, signed by the call's declared `sign` (JA-9).
 
 ## 5. Keys (the global map)
-The keys every page shares. A page's design lists its own keys and may not give any key below another meaning (INV-33; one meaning per key, A-import D17). Letter shortcuts take ⌥ (Alt elsewhere), matched by the key's place, and never fire while typing (owner, 2026-12-04); a bare printable key on an editable cell types.
+The keys every page shares. A page's design lists its own keys and may not give any key below another meaning (INV-33; one meaning per key, A-import D17). Letter shortcuts take ⌥ (Alt elsewhere), matched by the key's place, and never fire while typing (owner, 2026-12-04); a bare printable key on an editable cell types. **Every key is an action in the key registry** (ADR-0075; built S0295): `frontend/src/components/app/keyActions.ts` holds each with its id, words, scope (shell, table, editor, page, dialog), page and default chords, and the clash rules of this section run over it in a test. How a press matches: ⌘ is Ctrl off Apple systems; ⌥+letter by place; ⌘+letter by its letter (by place only on a non-Latin layout); with ⌘ or ⌥ the Shift is as the chord says, so a press with an extra modifier is not the chord.
 
 | Keys | Meaning | Where | Source |
 |---|---|---|---|
-| ⌘1-⌘8, ⌘, · ⌘K · ⌘[ ⌘] · ⌘R · ⌘O | Go to a page, Settings · search for a page · back, forward · read the data again · the workspace menu | everywhere (the shell) | `app/shell/keymap.ts` |
+| ⌘1-⌘8, ⌘, · ⌘K · ⌘[ ⌘] · ⌘R · ⌘O | Go to a page, Settings · search for a page · back, forward · read the data again · the workspace menu | everywhere (the shell) | `KEYS.shell` in `components/app/keyActions.ts`, run by `app/shell/keymap.ts` |
 | ? · ⌘/ | All keys (`?` only off an editable cell; ⌘/ everywhere) | everywhere | A-transactions R2-D1 |
 | ⌥T · Esc | Go to the newest message · close a popup, clear the selection, give focus back | everywhere | visual-language §15 |
 | ⌘F | The page's search field | grids | R2-D1 |

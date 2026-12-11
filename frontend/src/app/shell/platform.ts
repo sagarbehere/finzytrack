@@ -1,7 +1,7 @@
 // The platform facts the shell's parts read (S0175): whether shortcuts use ⌘ or Ctrl. Provided once per app.
 import { inject, type App, type InjectionKey } from 'vue'
 
-import { keyHint } from './keymap'
+import { ariaKeys, keysText, type KeyAction } from '../../components/app/keyGroups'
 
 export interface ShellPlatform {
   readonly apple: boolean
@@ -14,10 +14,10 @@ export function installPlatform(app: App, platform: ShellPlatform): void {
 }
 
 export interface ShellPlatformTools extends ShellPlatform {
-  /** The shortcut as the UI shows it: `⌘1` or `Ctrl+1`. */
-  readonly hint: (key: string) => string
-  /** The shortcut as `aria-keyshortcuts` names it: `Meta+1` or `Control+1`. */
-  readonly keys: (key: string) => string
+  /** The action's shortcut as the UI shows it: `⌘1` or `Ctrl+1` (the key registry's, S0295). */
+  readonly hint: (action: KeyAction) => string
+  /** The action's shortcut as `aria-keyshortcuts` names it: `Meta+1` or `Control+1`. */
+  readonly keys: (action: KeyAction) => string
 }
 
 export function usePlatform(): ShellPlatformTools {
@@ -25,7 +25,7 @@ export function usePlatform(): ShellPlatformTools {
   if (platform === undefined) throw new Error('usePlatform: no platform installed')
   return {
     ...platform,
-    hint: (key) => keyHint(key, platform.apple),
-    keys: (key) => `${platform.apple ? 'Meta' : 'Control'}+${key}`,
+    hint: (action) => keysText(action, platform.apple),
+    keys: (action) => ariaKeys(action, platform.apple),
   }
 }

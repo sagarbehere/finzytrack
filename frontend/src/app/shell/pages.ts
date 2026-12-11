@@ -5,6 +5,9 @@
 // (⌘ or Ctrl with it; the board `ShellChosen.dc.html`). The pages' content is each vertical's later slice; here they
 // are empty page templates.
 
+import { KEYS } from '../../components/app/keyActions'
+import { chordOf } from '../../components/app/keyGroups'
+
 export type PageId =
   | 'dashboards'
   | 'import'
@@ -20,7 +23,7 @@ export interface Page {
   readonly id: PageId
   readonly label: string
   readonly path: string
-  /** The key pressed with ⌘ (Ctrl on Windows and Linux). */
+  /** The key pressed with ⌘ (Ctrl on Windows and Linux), from the key registry (`KEYS.shell.go`; S0295). */
   readonly key: string
   /** The one line under the page's title (S0175 verifier F8): v0.3's subtitle for seven pages; Dashboards had none, and
    * AI Assistant's v0.3 line is a trust warning with a "Data shared with AI" link, which its vertical's design step
@@ -28,41 +31,49 @@ export interface Page {
   readonly description: string
 }
 
+const goKey = (id: PageId): string => chordOf(KEYS.shell.go[id]).key
+
 export const PAGES: readonly Page[] = [
   {
     id: 'dashboards',
     label: 'Dashboards',
     path: '/dashboard',
-    key: '1',
+    key: goKey('dashboards'),
     description: 'Your dashboards of charts and tables',
   },
   {
     id: 'import',
     label: 'Import',
     path: '/import',
-    key: '2',
+    key: goKey('import'),
     description: 'Import transactions from account statements in your configured formats, or with AI',
   },
   {
     id: 'transactions',
     label: 'Transactions',
     path: '/transactions',
-    key: '3',
+    key: goKey('transactions'),
     description: 'Query and edit transactions from your ledger',
   },
-  { id: 'accounts', label: 'Accounts', path: '/accounts', key: '4', description: 'Manage your Beancount accounts' },
+  {
+    id: 'accounts',
+    label: 'Accounts',
+    path: '/accounts',
+    key: goKey('accounts'),
+    description: 'Manage your Beancount accounts',
+  },
   {
     id: 'budgets',
     label: 'Budgets',
     path: '/budgets',
-    key: '5',
+    key: goKey('budgets'),
     description: 'Set a budget for any account, effective from a date',
   },
   {
     id: 'investments',
     label: 'Investments',
     path: '/investments',
-    key: '6',
+    key: goKey('investments'),
     description: 'Record buys, sales, dividends and other investment activity, and manage prices',
   },
   {
@@ -70,14 +81,14 @@ export const PAGES: readonly Page[] = [
     id: 'activity',
     label: 'Activity',
     path: '/activity',
-    key: '7',
+    key: goKey('activity'),
     description: 'Every change Finzytrack saved, newest first',
   },
   {
     id: 'assistant',
     label: 'AI Assistant',
     path: '/assistant',
-    key: '8',
+    key: goKey('assistant'),
     description: 'Ask about your finances and get help with your ledger',
   },
 ]
@@ -86,7 +97,7 @@ export const SETTINGS: Page = {
   id: 'settings',
   label: 'Settings',
   path: '/settings',
-  key: ',',
+  key: goKey('settings'),
   description: 'Application preferences and configuration',
 }
 

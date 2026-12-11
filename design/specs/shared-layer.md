@@ -56,6 +56,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 
 - **Components:** ConfirmDialog with ConfirmHost and `useConfirm`, DialogShell, ErrorDialog with ErrorHost, ToastHost with `useToasts`, FormField with `useFieldErrors`, QueryState with `useQueryState`, EmptyState, ErrorState, UpdatingNote, PageTabs, IconButton, DestructiveButton, PopupLayer, `useUnsavedGuard`.
 - **Shell:** NoticeBand (the band), NotificationPanel and NotificationsButton (the bell), PageSearch, the keymap and ShortcutsDialog (INV-33), and the dev gallery.
+- **Keys (ADR-0075, S0295):** the key registry, `components/app/keyGroups.ts` with its catalogue `keyActions.ts`: every shortcut is an action (id, words, scope, page, default chords); handlers ask it which action a press is, labels and the `?` list are written from it, the clash rules run over it in a test, and the lint rule `ft/keys-through-registry` refuses a key compared anywhere else (a widget's own WAI-ARIA keys are marked native).
 - **Missing:**
   - money and number formatting (`domain/` has only `brands.ts`);
   - `features/` and `catalog/`;

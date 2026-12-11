@@ -19,6 +19,11 @@
 // chord (`?`, the key list) is not typed into a cell (S0237 verifier V1). A key that belongs to an IME composition
 // (`isComposing`, or WebKit's keyCode 229) is never the table's.
 // In an editor, `editorKey`: Enter keeps and moves down, Tab right, Shift+Tab left, Esc cancels.
+// S0295 (ADR-0075): the keys are the key registry's table and editor actions (`KEYS.table`, `KEYS.editor`): `gridKey`
+// asks the registry which action a press is (or which character it types) and `gridEffect` says what that action does
+// at the table's position; no key is compared here.
+import { KEYS } from '../keyActions'
+import { actionFor, typedCharacter, type KeyAction } from '../keyGroups'
 
 export interface GridKeyFacts {
   key: string
@@ -104,97 +109,98 @@ export function nextSort(current: SortState | null, key: string): SortState {
   return { key, direction: current.direction === 'asc' ? 'desc' : 'asc' }
 }
 
-/** The editor's own keys (S0237; B.1.5 "In an editor"): null for every other key, which stays in the editor. */
+/** The editor's own keys (S0237; B.1.5 "In an editor"): null for every other key, which stays in the editor. The
+ * editor's keys take no ⌘ or Ctrl, so the platform does not change them. */
 export type EditorExit = 'down' | 'right' | 'left' | 'cancel'
+const E = KEYS.editor
+const EXITS: readonly (readonly [KeyAction, EditorExit])[] = [
+  [E.down, 'down'],
+  [E.right, 'right'],
+  [E.left, 'left'],
+  [E.cancel, 'cancel'],
+]
 export function editorKey(e: GridKeyFacts): EditorExit | null {
-  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return null
-  if (e.key === 'Tab') return e.shiftKey ? 'left' : 'right'
-  if (e.shiftKey) return null
-  if (e.key === 'Enter') return 'down'
-  if (e.key === 'Escape') return 'cancel'
-  return null
+  if (e.isComposing) return null
+  const found = actionFor(
+    e,
+    EXITS.map(([a]) => a),
+    true,
+  )
+  return EXITS.find(([a]) => a === found)?.[1] ?? null
 }
 
 const clamp = (n: number, count: number) => Math.min(count - 1, Math.max(0, n))
 
+const T = KEYS.table
+const TABLE_ACTIONS: readonly KeyAction[] = Object.values(T)
+
 export function gridKey(e: GridKeyFacts, s: RowState, apple: boolean): RowEffect | null {
   if (e.isComposing || e.inField) return null
-  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  const otherMod = apple ? e.ctrlKey : e.metaKey
-  if (e.altKey || otherMod) return null
+  // a typed character edits the active cell, replacing its text (S0237); the shell's `?` passes on
+  const typed = e.shellKey === true ? null : typedCharacter(e)
+  return gridEffect(actionFor(e, TABLE_ACTIONS, apple), typed, s)
+}
+
+/** What table action `a` (or the typed character `typed`) does at the table's position `s`; null: nothing, and the key
+ * passes on. The editor's exits run it with the move they ask for (Enter down, Tab right, Shift+Tab left). */
+export function gridEffect(a: KeyAction | null, typed: string | null, s: RowState): RowEffect | null {
   const sortable = s.sortable ?? []
   const header = s.header ?? null
-  if (header !== null && sortable.length > 0) return headerKey(e, s, mod, header, sortable.length - 1)
+  if (header !== null && sortable.length > 0) return headerEffect(a, s, header, sortable.length - 1)
   if (s.count === 0) return null
   const from = s.active
   const step = (delta: number) => (from === null ? 0 : clamp(from + delta, s.count))
   const cell = s.cell ?? null
 
-  if (mod) {
-    if (e.shiftKey) return null
-    if (cell !== null && from !== null && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-      const to = e.key === 'ArrowUp' ? 0 : s.count - 1
-      return { kind: 'cell', to, line: e.key === 'ArrowUp' ? 0 : lastLine(cell, cell.col, to), col: cell.col }
+  if (a === T.first_row || a === T.last_row) {
+    const top = a === T.first_row
+    if (cell !== null && from !== null) {
+      const to = top ? 0 : s.count - 1
+      return { kind: 'cell', to, line: top ? 0 : lastLine(cell, cell.col, to), col: cell.col }
     }
-    if (e.key === 'ArrowUp') return { kind: 'move', to: 0 }
-    if (e.key === 'ArrowDown') return { kind: 'move', to: s.count - 1 }
-    // By the letter; by its place only when the layout's key is not a Latin letter (Cyrillic, Greek), so Dvorak's ⌘J,
-    // on the place of QWERTY's C, does not copy.
-    const letter = e.key.toLowerCase()
-    const latin = /^[a-z]$/.test(letter)
-    if (letter === 'c' || (!latin && e.code === 'KeyC')) return { kind: 'copy' }
-    if (letter === 'a' || (!latin && e.code === 'KeyA')) return s.selectable ? { kind: 'selectAll' } : null
-    return null
+    return { kind: 'move', to: top ? 0 : s.count - 1 }
   }
-  // `/` is Shift+7 on some layouts (German), and `.` is shifted on others (French), so their Shift is not read.
-  if (e.key === '/' && s.canFilter) return { kind: 'filter' }
-  if (e.key === '.' && s.canMenu && from !== null) return { kind: 'menu' }
-  // A typed character edits the active cell, replacing its text (S0237); the shell's `?` passes on.
-  if (cell !== null && from !== null && typed(e) && e.shellKey !== true)
-    return editable(cell) ? { kind: 'edit', text: e.key } : null
-  if (e.key === '/' || e.key === '.') return null
-  if (e.shiftKey) {
-    if (e.key === 'F10') return s.canMenu && from !== null ? { kind: 'menu' } : null
+  if (a === T.copy) return { kind: 'copy' }
+  if (a === T.select_all) return s.selectable ? { kind: 'selectAll' } : null
+  // `/` is Shift+7 on some layouts (German), and `.` is shifted on others (French): the registry reads no Shift on them
+  if (a === T.filter && s.canFilter) return { kind: 'filter' }
+  if (a === T.menu && s.canMenu && from !== null) return { kind: 'menu' }
+  if (cell !== null && from !== null && typed !== null) return editable(cell) ? { kind: 'edit', text: typed } : null
+  if (a === T.filter || a === T.menu) return null
+  if (a === T.extend_up || a === T.extend_down) {
     if (!s.selectable) return null
-    if (e.key === 'ArrowUp') return { kind: 'extend', to: step(-1) }
-    if (e.key === 'ArrowDown') return { kind: 'extend', to: step(1) }
-    return null
+    return { kind: 'extend', to: step(a === T.extend_up ? -1 : 1) }
   }
   if (cell !== null && from !== null) {
-    const moved = cellKey(e.key, s, cell, from, sortable)
+    const moved = cellEffect(a, s, cell, from, sortable)
     if (moved !== undefined) return moved
   }
-  switch (e.key) {
-    case 'ArrowUp':
+  switch (a) {
+    case T.up:
       if (from === 0 && sortable.length > 0) return { kind: 'header', to: s.sorted ?? 0 }
       return { kind: 'move', to: step(-1) }
-    case 'ArrowDown':
+    case T.down:
       return { kind: 'move', to: step(1) }
-    case 'Home':
+    case T.home:
       return { kind: 'move', to: 0 }
-    case 'End':
+    case T.end:
       return { kind: 'move', to: s.count - 1 }
-    case 'PageUp':
+    case T.page_up:
       return { kind: 'move', to: step(-Math.max(1, s.page)) }
-    case 'PageDown':
+    case T.page_down:
       return { kind: 'move', to: step(Math.max(1, s.page)) }
-    case ' ':
+    case T.select:
       return from === null || !s.selectable ? null : { kind: 'toggle' }
-    case 'Enter':
+    case T.enter:
       if (cell !== null) return null
       return from === null || !s.canOpen ? null : { kind: 'open' }
-    case 'Escape':
+    case T.clear:
       return s.hasSelection ? { kind: 'clear' } : null
     default:
       return null
   }
 }
 
-/** A printable character the user typed: not Space, and not a named key (`Dead`, `F2`, `Enter`, `Unidentified`: every
- * named key is two or more ASCII letters and digits; a typed character, an emoji included, never is). */
-function typed(e: GridKeyFacts): boolean {
-  return e.key !== '' && e.key !== ' ' && !/^[A-Za-z][A-Za-z0-9]+$/.test(e.key)
-}
 const editable = (cell: CellState) => cell.columns[cell.col]?.editable === true
 const scopeOf = (cell: CellState, col: number) => cell.columns[col]?.scope ?? 'block'
 /** The last line of block `index` in column `col` (0 in a block column). */
@@ -207,9 +213,9 @@ function lineInto(cell: CellState, to: number): number {
   return scopeOf(cell, to) === 'line' && scopeOf(cell, cell.col) === 'line' ? cell.line : 0
 }
 
-/** Cell mode's moves and edits; undefined for a key that is the same in both modes. */
-function cellKey(
-  key: string,
+/** Cell mode's moves and edits; undefined for an action that is the same in both modes. */
+function cellEffect(
+  a: KeyAction | null,
   s: RowState,
   cell: CellState,
   from: number,
@@ -219,19 +225,19 @@ function cellKey(
   const at = (to: number, line: number, col: number): RowEffect => ({ kind: 'cell', to, line, col })
   const across = (col: number) => at(from, lineInto(cell, col), col)
   const lineCol = scopeOf(cell, cell.col) === 'line'
-  switch (key) {
-    case 'ArrowLeft':
+  switch (a) {
+    case T.left:
       return across(Math.max(0, cell.col - 1))
-    case 'ArrowRight':
+    case T.right:
       return across(Math.min(last, cell.col + 1))
-    case 'Home':
+    case T.home:
       return across(0)
-    case 'End':
+    case T.end:
       return across(last)
-    case 'ArrowDown':
+    case T.down:
       if (lineCol && cell.line < cell.lines(from) - 1) return at(from, cell.line + 1, cell.col)
       return at(Math.min(s.count - 1, from + 1), from + 1 < s.count ? 0 : cell.line, cell.col)
-    case 'ArrowUp':
+    case T.up:
       if (lineCol && cell.line > 0) return at(from, cell.line - 1, cell.col)
       if (from === 0) {
         if (sortable.length === 0) return at(0, cell.line, cell.col)
@@ -239,12 +245,12 @@ function cellKey(
         return { kind: 'header', to: own >= 0 ? own : (s.sorted ?? 0) }
       }
       return at(from - 1, lastLine(cell, cell.col, from - 1), cell.col)
-    case 'PageUp':
+    case T.page_up:
       return at(clamp(from - Math.max(1, s.page), s.count), 0, cell.col)
-    case 'PageDown':
+    case T.page_down:
       return at(clamp(from + Math.max(1, s.page), s.count), 0, cell.col)
-    case 'Enter':
-    case 'F2':
+    case T.enter:
+    case T.edit:
       return editable(cell) ? { kind: 'edit', text: null } : null
     default:
       return undefined
@@ -252,34 +258,30 @@ function cellKey(
 }
 
 /** The header row's keys (S0237): ← → Home End among the sortable headers, Enter sorts, ↓ back to the first row. */
-function headerKey(e: GridKeyFacts, s: RowState, mod: boolean, header: number, last: number): RowEffect | null {
-  if (mod) {
-    if (e.shiftKey) return null
-    const letter = e.key.toLowerCase()
-    const latin = /^[a-z]$/.test(letter)
-    if (letter === 'c' || (!latin && e.code === 'KeyC')) return { kind: 'copy' }
-    if (letter === 'a' || (!latin && e.code === 'KeyA')) return s.selectable ? { kind: 'selectAll' } : null
-    return null
-  }
-  if (e.key === '/') return s.canFilter ? { kind: 'filter' } : null
-  if (e.shiftKey) return null
-  switch (e.key) {
-    case 'ArrowLeft':
+function headerEffect(a: KeyAction | null, s: RowState, header: number, last: number): RowEffect | null {
+  switch (a) {
+    case T.copy:
+      return { kind: 'copy' }
+    case T.select_all:
+      return s.selectable ? { kind: 'selectAll' } : null
+    case T.filter:
+      return s.canFilter ? { kind: 'filter' } : null
+    case T.left:
       return { kind: 'header', to: Math.max(0, header - 1) }
-    case 'ArrowRight':
+    case T.right:
       return { kind: 'header', to: Math.min(last, header + 1) }
-    case 'Home':
+    case T.home:
       return { kind: 'header', to: 0 }
-    case 'End':
+    case T.end:
       return { kind: 'header', to: last }
-    case 'Enter':
+    case T.enter:
       return { kind: 'sort' }
-    case 'ArrowDown': {
+    case T.down: {
       if (s.count === 0) return null
       const col = (s.sortable ?? [])[header] ?? 0
       return s.cell === null || s.cell === undefined ? { kind: 'move', to: 0 } : { kind: 'cell', to: 0, line: 0, col }
     }
-    case 'Escape':
+    case T.clear:
       return s.hasSelection ? { kind: 'clear' } : null
     default:
       return null

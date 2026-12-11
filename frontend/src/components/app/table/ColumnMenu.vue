@@ -23,7 +23,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../ui/dropdown-menu'
-import { chordText } from '../keyGroups'
+import { KEYS } from '../keyActions'
+import { actionFor, keysText } from '../keyGroups'
 import { usePopupLayer } from '../popupLayer'
 import type { Density } from './tableSettings'
 
@@ -60,27 +61,35 @@ const idOf = (el: Element | null): string | null => {
   return item === null || item === undefined ? null : decodeURIComponent(item.id.slice(prefix.length))
 }
 
-const reorderKeys = computed(
-  () =>
-    `${chordText({ key: 'ArrowUp', alt: true }, props.apple)} ${chordText({ key: 'ArrowDown', alt: true }, props.apple)}`,
-)
+const C = KEYS.columns
+const reorderKeys = computed(() => `${keysText(C.move_up, props.apple)} ${keysText(C.move_down, props.apple)}`)
 const hint = computed(
   () =>
-    `↑↓ move · Space show/hide · ${chordText({ key: 'ArrowUp', alt: true }, props.apple)}↓ reorder · ` +
-    `${chordText({ key: 'ArrowLeft', alt: true }, props.apple)}→ width`,
+    `↑↓ move · Space show/hide · ${keysText(C.move_up, props.apple)}↓ reorder · ${keysText(C.narrower, props.apple)}→ width`,
 )
+/** Each of the column item's own keys (the key registry's) and the step it takes. */
+const STEPS = [
+  [C.move_up, 'move', -1],
+  [C.move_down, 'move', 1],
+  [C.narrower, 'resize', -1],
+  [C.wider, 'resize', 1],
+] as const
 
 /** ⌥↑ ⌥↓ ⌥← ⌥→ on a column's item; every other key is the menu's (Reka's). */
 function onKeydown(e: KeyboardEvent): void {
-  if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+  const found = actionFor(
+    e,
+    STEPS.map(([a]) => a),
+    props.apple,
+  )
+  const step = STEPS.find(([a]) => a === found)
+  if (step === undefined) return
   const id = idOf(e.target instanceof Element ? e.target : null)
   if (id === null) return
-  const delta =
-    e.key === 'ArrowUp' || e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : 0
-  if (delta === 0) return
+  const [, kind, delta] = step
   e.preventDefault()
   e.stopPropagation()
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+  if (kind === 'move') {
     emit('move', id, delta)
     // the item moved with its column: focus stays on it (a moved element loses focus in some engines)
     void nextTick(() => {

@@ -6,6 +6,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 import boundaries from './eslint.boundaries.js'
+import { keysPlugin, REGISTRY_FILES } from './scripts/keys-rule.mjs'
 import { plugin as rawColours } from './scripts/raw-colours.mjs'
 
 const today = 'INV-07: no system "today" or clock; use src/domain dates'
@@ -393,6 +394,8 @@ const appSyntax = [
   ...networkSyntax,
   ...nativeDialogSyntax,
 ]
+// Our own rules, one plugin (a flat config may name a plugin twice only as the same object).
+const ft = { rules: { ...rawColours.rules, ...keysPlugin.rules } }
 const srcFiles = ['src/**/*.{ts,mts,cts,tsx,js,mjs,cjs,jsx,vue}']
 
 const appProperties = [
@@ -538,8 +541,16 @@ export default tseslint.config(
     // copies are the CLI's bytes and keep shadcn-vue's own classes (`text-white` on the destructive button).
     files: srcFiles,
     ignores: ['src/components/ui/**'],
-    plugins: { ft: rawColours },
+    plugins: { ft },
     rules: { 'ft/no-raw-colour': 'error' },
+  },
+  {
+    // ADR-0075 (S0295, BL-0508): every key goes through the key registry; only its files read keys and write chords
+    // (scripts/keys-rule.mjs, with its stated limits). A widget's own WAI-ARIA keys are marked native on their line.
+    files: srcFiles,
+    ignores: REGISTRY_FILES,
+    plugins: { ft },
+    rules: { 'ft/keys-through-registry': 'error' },
   },
   {
     // L2-03 (S0166): the home of the one QueryClient.

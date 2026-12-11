@@ -102,6 +102,7 @@ function onPick(value: AcceptableValue): void {
   emit('update:modelValue', value)
 }
 function onTriggerKey(e: KeyboardEvent): void {
+  // eslint-disable-next-line ft/keys-through-registry -- native: a combobox opens on ↓
   if (e.key !== 'ArrowDown' || e.ctrlKey || e.metaKey || e.shiftKey) return
   e.preventDefault()
   setOpen(true)
@@ -115,8 +116,11 @@ function retry(): void {
  * one they leave the popup as if it had never opened: focus moves on from the button (fix round 1, F1). */
 function onContentKey(e: KeyboardEvent): void {
   // S0287: after Reka has moved the highlight on ↑ or ↓, it is held until the user's next act (`HighlightFirst`)
+  // eslint-disable-next-line ft/keys-through-registry -- native: a combobox’s list moves on ↑ ↓
   if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.isComposing) ends.value?.holdCurrent()
+  // eslint-disable-next-line ft/keys-through-registry -- native: Tab leaves a combobox’s popup
   if (e.key !== 'Tab' || e.altKey || e.ctrlKey || e.metaKey) return
+  // eslint-disable-next-line ft/keys-through-registry -- native: Shift+Tab leaves it backwards
   const side = e.shiftKey ? 'before' : 'after'
   const at = e.target instanceof HTMLElement ? e.target : null
   const box = content.value
@@ -136,6 +140,7 @@ function onContentKey(e: KeyboardEvent): void {
  * ends the highlight's hold (S0287): what the key does is the user's act. */
 function onEndsKey(e: KeyboardEvent): void {
   ends.value?.release()
+  // eslint-disable-next-line ft/keys-through-registry -- native: Home and End go to a combobox list’s ends
   const end = (e.key === 'Home' || e.key === 'End') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey
   const shown = e.target instanceof HTMLInputElement && listShown.value && names.value.length > 0
   const list = scroller.value
@@ -146,6 +151,7 @@ function onEndsKey(e: KeyboardEvent): void {
   }
   e.preventDefault()
   e.stopPropagation()
+  // eslint-disable-next-line ft/keys-through-registry -- native: Home or End
   highlighter.toEnd(e.key === 'Home' ? 'first' : 'last', list)
 }
 function onTriggerRef(el: unknown): void {

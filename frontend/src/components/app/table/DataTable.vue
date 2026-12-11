@@ -77,13 +77,18 @@ import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
 import { formatCount } from '../../../domain/format'
+import { KEYS } from '../keyActions'
 import {
   chordText,
   keepAccepted,
+  keysText,
   matchesChord,
   pageKeyProblems,
+  pressFacts,
+  pressIs,
   useKeyGroup,
   useKeyRegistry,
+  type KeyAction,
   type KeyChord,
 } from '../keyGroups'
 import { STILL_WORKING } from '../timing'
@@ -94,7 +99,15 @@ import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
 import { firstRowIndexes, groupHeads } from './groups'
-import { gridKey, nextSort, type CellState, type EditorExit, type RowEffect, type RowState } from './gridKeys'
+import {
+  gridEffect,
+  gridKey,
+  nextSort,
+  type CellState,
+  type EditorExit,
+  type RowEffect,
+  type RowState,
+} from './gridKeys'
 import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
 import RowMenu, { type RowMenuItem } from './RowMenu.vue'
@@ -930,10 +943,11 @@ function startEdit(text: string | null): void {
     lineCount: entry.lines.length,
   }
 }
-const EXIT_KEY: Record<'down' | 'right' | 'left', string> = {
-  down: 'ArrowDown',
-  right: 'ArrowRight',
-  left: 'ArrowLeft',
+/** The table action an editor's exit moves by (Enter down, Tab right, Shift+Tab left). */
+const EXIT_MOVE: Record<'down' | 'right' | 'left', KeyAction> = {
+  down: KEYS.table.down,
+  right: KEYS.table.right,
+  left: KEYS.table.left,
 }
 /** The editor ended (a stable function: every block takes it, P3). The move is made first, so a page whose
  * `onCommit` throws still finds the table moved on; the error goes on to Vue's handler. */
@@ -943,23 +957,13 @@ function editDone(how: EditorExit | 'blur', value: string): void {
   editing.value = null
   if (how === 'cancel') void focusSoon(e.blockId)
   else if (how !== 'blur') {
-    const effect = gridKey(plainKey(EXIT_KEY[how]), keyState(null), port.apple)
+    const effect = gridEffect(EXIT_MOVE[how], null, keyState(null))
     if (effect?.kind === 'cell') void activateCell(effect.to, effect.line, effect.col)
     else void focusSoon(e.blockId)
   }
   if (how !== 'cancel' && value !== e.original)
     props.onCommit?.({ blockId: e.blockId, line: e.scope === 'line' ? e.line : null, columnId: e.columnId, value })
 }
-const plainKey = (key: string) => ({
-  key,
-  code: '',
-  metaKey: false,
-  ctrlKey: false,
-  altKey: false,
-  shiftKey: false,
-  isComposing: false,
-  inField: false,
-})
 
 // --- The header checkbox (v0.3's 5.2) and ⌘A ------------------------------------------------------------------
 const header = computed(() => headerState(selection.value, order.value))
@@ -973,33 +977,10 @@ function onHeaderPress(): void {
 }
 
 // --- The page's keys and the `?` group "This table" (O4) -------------------------------------------------------
-const mod = (key: string): KeyChord => ({ key, mod: true })
-/** Every key the table reads in row mode, whatever its options: a page key may take none of them (O4). */
-const TABLE_CHORDS: readonly KeyChord[] = [
-  { key: 'ArrowUp' },
-  { key: 'ArrowDown' },
-  { key: 'ArrowLeft' },
-  { key: 'ArrowRight' },
-  { key: 'Home' },
-  { key: 'End' },
-  mod('ArrowUp'),
-  mod('ArrowDown'),
-  { key: 'PageUp' },
-  { key: 'PageDown' },
-  { key: 'Enter' },
-  { key: ' ' },
-  { key: 'ArrowUp', shift: true },
-  { key: 'ArrowDown', shift: true },
-  mod('a'),
-  mod('c'),
-  { key: '/' },
-  { key: '.' },
-  { key: 'F10', shift: true },
-  { key: 'Escape' },
-  { key: 'Tab' },
-  { key: 'Tab', shift: true },
-  { key: 'F2' },
-]
+/** Every key the table and its editor read, whatever their options: a page key may take none of them (O4). */
+const TABLE_CHORDS: readonly KeyChord[] = [...Object.values(KEYS.table), ...Object.values(KEYS.editor)].flatMap(
+  (a: KeyAction) => a.chords,
+)
 /** The page's keys this table accepts: in development and tests a key equal to a table key or a shell chord throws;
  * a shipped build says so in the console and leaves that key out (the table's or the shell's meaning stays). */
 const pageKeys = computed((): readonly PageKey<B>[] => {
@@ -1014,39 +995,38 @@ const pageKeys = computed((): readonly PageKey<B>[] => {
 // refused at mount, not at the first key press
 watch(pageKeys, () => undefined, { immediate: true })
 useKeyGroup(() => {
-  const t = (c: KeyChord) => chordText(c, port.apple)
+  const T = KEYS.table
+  const E = KEYS.editor
+  const k = (...actions: KeyAction[]) => actions.map((a) => keysText(a, port.apple)).join(' ')
   const rows = cellMode
     ? [
-        { what: 'Move by line or row', keys: '↑ ↓' },
-        { what: 'Previous or next column', keys: '← →' },
-        { what: 'First or last column', keys: 'Home End' },
-        { what: 'First or last row', keys: `${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
-        { what: 'One screen up or down', keys: 'PageUp PageDown' },
-        { what: 'Edit the cell', keys: 'Enter F2, or type' },
-        { what: 'In a cell: keep and move down, right or left; cancel', keys: 'Enter Tab ⇧Tab Esc' },
+        { what: 'Move by line or row', keys: k(T.up, T.down) },
+        { what: 'Previous or next column', keys: k(T.left, T.right) },
+        { what: 'First or last column', keys: k(T.home, T.end) },
+        { what: 'First or last row', keys: k(T.first_row, T.last_row) },
+        { what: 'One screen up or down', keys: k(T.page_up, T.page_down) },
+        { what: 'Edit the cell', keys: `${k(T.enter, T.edit)}, or type` },
+        { what: 'In a cell: keep and move down, right or left; cancel', keys: k(E.down, E.right, E.left, E.cancel) },
       ]
     : [
-        { what: 'Previous or next row', keys: '↑ ↓' },
-        { what: 'First or last row', keys: `Home End ${t(mod('ArrowUp'))} ${t(mod('ArrowDown'))}` },
-        { what: 'One screen up or down', keys: 'PageUp PageDown' },
+        { what: 'Previous or next row', keys: k(T.up, T.down) },
+        { what: 'First or last row', keys: k(T.home, T.end, T.first_row, T.last_row) },
+        { what: 'One screen up or down', keys: k(T.page_up, T.page_down) },
       ]
   if (sortable.value.length > 0)
-    rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: 'Enter' })
-  if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: 'Enter' })
+    rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: k(T.enter) })
+  if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: k(T.enter) })
   if (props.selectable)
     rows.push(
-      { what: 'Select or clear the row', keys: t({ key: ' ' }) },
-      {
-        what: 'Extend the selection',
-        keys: `${t({ key: 'ArrowUp', shift: true })} ${t({ key: 'ArrowDown', shift: true })}`,
-      },
-      { what: 'Select all loaded rows', keys: t(mod('a')) },
-      { what: 'Clear the selection', keys: 'Esc' },
+      { what: T.select.words, keys: k(T.select) },
+      { what: 'Extend the selection', keys: k(T.extend_up, T.extend_down) },
+      { what: T.select_all.words, keys: k(T.select_all) },
+      { what: T.clear.words, keys: k(T.clear) },
     )
-  rows.push({ what: 'Copy rows as text for a spreadsheet', keys: t(mod('c')) })
-  if (props.focusFilter !== null) rows.push({ what: 'Go to the filter bar', keys: '/' })
-  if (hasMenu.value) rows.push({ what: 'Open the row’s menu', keys: `. ${t({ key: 'F10', shift: true })}` })
-  for (const k of pageKeys.value) rows.push({ what: k.label, keys: t(k.key) })
+  rows.push({ what: T.copy.words, keys: k(T.copy) })
+  if (props.focusFilter !== null) rows.push({ what: T.filter.words, keys: k(T.filter) })
+  if (hasMenu.value) rows.push({ what: T.menu.words, keys: k(T.menu) })
+  for (const p of pageKeys.value) rows.push({ what: p.label, keys: chordText(p.key, port.apple) })
   return { name: 'This table', rows }
 })
 
@@ -1159,7 +1139,7 @@ function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
 }
 /** The press is one of the shell's chords with no modifier (`?`, the key list; B.1.5: it works from the table). */
 function shellPlainKey(e: KeyboardEvent): boolean {
-  if (e.key === '?') return true
+  if (pressIs(KEYS.shell.help, e, port.apple)) return true
   return (registry?.chords ?? []).some((c) => c.mod !== true && c.alt !== true && matchesChord(c, e, port.apple))
 }
 function onKeydown(e: KeyboardEvent): void {
@@ -1167,12 +1147,7 @@ function onKeydown(e: KeyboardEvent): void {
   const page = pageKeyFor(e)
   const effect = gridKey(
     {
-      key: e.key,
-      code: e.code,
-      metaKey: e.metaKey,
-      ctrlKey: e.ctrlKey,
-      altKey: e.altKey,
-      shiftKey: e.shiftKey,
+      ...pressFacts(e),
       isComposing: e.isComposing || imeKey(e),
       inField: isTypingTarget(e.target),
       shellKey: shellPlainKey(e),

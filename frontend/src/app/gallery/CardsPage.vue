@@ -6,8 +6,10 @@
 // (INV-23).
 import { ref } from 'vue'
 
+import { chordOf, pageKey } from '../../components/app/keyGroups'
 import DataTable from '../../components/app/table/DataTable.vue'
 import type { RowMenuItem } from '../../components/app/table/RowMenu.vue'
+import { GALLERY_KEYS } from './galleryKeys'
 import { CHANGE_CARDS, CHANGE_COLUMNS, makeChanges, type Change } from './changesSpecimen'
 
 const params = new URLSearchParams(window.location.search)
@@ -19,15 +21,17 @@ const selected = ref(0)
 const rowLabel = (c: Change) => `${c.who}, ${c.when}`
 const rowMenu = (c: Change): readonly RowMenuItem[] => [
   { label: 'Open', run: () => (opened.value = `#${String(c.n)}`) },
-  { label: 'Looks right', keys: { key: 'r', alt: true }, run: () => (opened.value = `reviewed #${String(c.n)}`) },
+  {
+    label: 'Looks right',
+    keys: chordOf(GALLERY_KEYS.cards.looks_right),
+    run: () => (opened.value = `reviewed #${String(c.n)}`),
+  },
 ]
 const keys = [
-  {
-    key: { key: 'r', alt: true },
-    label: 'Looks right',
-    run: ({ block }: { block: Change | null }) =>
-      (opened.value = block === null ? 'none' : `reviewed #${String(block.n)}`),
-  },
+  pageKey(
+    GALLERY_KEYS.cards.looks_right,
+    ({ block }: { block: Change | null }) => (opened.value = block === null ? 'none' : `reviewed #${String(block.n)}`),
+  ),
 ]
 </script>
 

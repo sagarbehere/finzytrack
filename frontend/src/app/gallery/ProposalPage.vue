@@ -8,9 +8,11 @@
 import { onBeforeUnmount, onMounted, shallowRef } from 'vue'
 
 import { useApi } from '../../api/client'
+import { pressIs } from '../../components/app/keyGroups'
 import { useTablePort } from '../../components/app/table/tablePort'
 import { Button } from '../../components/ui/button'
 import { ProposalReview, useProposal, type ApplyOutcome } from '../../features/changes'
+import { GALLERY_KEYS } from './galleryKeys'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 const api = useApi()
@@ -36,8 +38,7 @@ const flow = useProposal(HARNESS_WORKSPACE, {
 })
 
 function onKey(e: KeyboardEvent): void {
-  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  if (!mod || e.altKey || e.defaultPrevented || e.code !== 'KeyS') return
+  if (e.defaultPrevented || !pressIs(GALLERY_KEYS.proposal.save, e, apple)) return
   e.preventDefault()
   flow.save()
 }

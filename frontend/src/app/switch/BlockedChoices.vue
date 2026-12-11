@@ -7,6 +7,8 @@
 import { ref } from 'vue'
 
 import ConfirmDialog from '../../components/app/ConfirmDialog.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { ariaKeys, chordIndex, withModifier } from '../../components/app/keyGroups'
 import { Button } from '../../components/ui/button'
 import { rovingIndex } from '../shell/roving'
 import type { Choice, ChoiceAction, ProblemScreen } from './view'
@@ -28,14 +30,17 @@ function focusAt(i: number): void {
   list.value?.querySelectorAll<HTMLElement>('button')[i]?.focus()
 }
 
+/** A number key (the key registry's `switch.choice`; plain keys, so the platform does not change them) goes to its
+ * choice; ↑ ↓ Home End rove. */
 function onKey(e: KeyboardEvent, i: number): void {
-  if (e.altKey || e.ctrlKey || e.metaKey) return
-  const n = Number(e.key)
-  if (Number.isInteger(n) && n >= 1 && n <= props.choices.length) {
+  if (withModifier(e)) return
+  const n = chordIndex(KEYS.switch.choice, e, true)
+  if (n >= 0 && n < props.choices.length) {
     e.preventDefault()
-    focusAt(n - 1)
+    focusAt(n)
     return
   }
+  // eslint-disable-next-line ft/keys-through-registry -- native: roving focus in a list (↑ ↓ Home End)
   const next = rovingIndex(i, e.key, props.choices.length)
   if (next === null) return
   e.preventDefault()
@@ -75,7 +80,7 @@ defineExpose({ focus })
       <Button
         variant="ghost"
         class="w-full justify-start gap-3"
-        :aria-keyshortcuts="String(i + 1)"
+        :aria-keyshortcuts="ariaKeys(KEYS.switch.choice, true, i)"
         v-bind="roving(i)"
         @click="press(choice)"
       >

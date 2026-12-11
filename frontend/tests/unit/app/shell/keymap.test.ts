@@ -146,7 +146,7 @@ describe('[INV-33] the shell keymap', () => {
       'R',
       'O',
       'Esc',
-      '1–3',
+      '1–4',
       '⌥T',
       'Esc',
       '?',
@@ -157,13 +157,13 @@ describe('[INV-33] the shell keymap', () => {
       { what: 'Leave the messages', key: 'Esc' },
     ])
     // Every listed chord reaches an action, except the plain keys a screen or a dialog handles itself.
-    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–3' && k !== '⌥T')) {
+    for (const key of keys.filter((k) => k !== 'Esc' && k !== '?' && k !== '1–4' && k !== '⌥T')) {
       expect(shortcutFor(mac(key.toLowerCase()), true), key).not.toBeNull()
     }
     expect(SHORTCUT_GROUPS.find((g) => g.name === 'Workspace')?.rows).toEqual([
       { what: 'Open the workspace menu', key: 'O' },
       { what: 'Stay in the current workspace while switching', key: 'Esc' },
-      { what: 'Go to a choice on the blocked screen', key: '1–3' },
+      { what: 'Go to a choice on the blocked screen', key: '1–4' },
     ])
   })
 })

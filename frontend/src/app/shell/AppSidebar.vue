@@ -22,6 +22,7 @@ import { browserStorage } from '../../platform/storage'
 import type { BootWorkspace } from '../boot/view'
 import type { Strip } from '../switch/view'
 import { pagePath } from '../routes'
+import { KEYS } from '../../components/app/keyActions'
 import { useOpenWorkspace } from './openWorkspace'
 import { PAGES, SETTINGS, type Page, type PageId } from './pages'
 import { usePlatform } from './platform'
@@ -71,6 +72,7 @@ watch(currentIndex, (i) => (stop.value = i))
 const list = ref<HTMLElement | null>(null)
 
 function onListKey(e: KeyboardEvent, i: number): void {
+  // eslint-disable-next-line ft/keys-through-registry -- native: roving focus in the sidebar’s page list (↑ ↓ Home End)
   const next = rovingIndex(i, e.key, PAGES.length)
   if (next === null) return
   e.preventDefault()
@@ -122,13 +124,15 @@ const inactiveClass = `${base} text-muted-foreground`
           :to="to(page)"
           :class="itemClass"
           :tabindex="i === stop ? 0 : -1"
-          :aria-keyshortcuts="keys(page.key)"
+          :aria-keyshortcuts="keys(KEYS.shell.go[page.id])"
           @keydown="onListKey($event, i)"
           @focus="stop = i"
         >
           <component :is="ICONS[page.id]" aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
           <span class="flex-1">{{ page.label }}</span>
-          <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{ hint(page.key) }}</span>
+          <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{
+            hint(KEYS.shell.go[page.id])
+          }}</span>
         </RouterLink>
       </li>
     </ul>
@@ -148,11 +152,13 @@ const inactiveClass = `${base} text-muted-foreground`
         :to="to(SETTINGS)"
         tabindex="0"
         :class="itemClass"
-        :aria-keyshortcuts="keys(SETTINGS.key)"
+        :aria-keyshortcuts="keys(KEYS.shell.go.settings)"
       >
         <Settings aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />
         <span class="flex-1">{{ SETTINGS.label }}</span>
-        <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{ hint(SETTINGS.key) }}</span>
+        <span aria-hidden="true" class="text-muted-foreground text-xs font-medium">{{
+          hint(KEYS.shell.go.settings)
+        }}</span>
       </RouterLink>
       <span v-else aria-disabled="true" :class="inactiveClass">
         <Settings aria-hidden="true" class="size-5 shrink-0" :stroke-width="1.7" />

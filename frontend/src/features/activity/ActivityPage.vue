@@ -59,6 +59,8 @@ import { useFilters } from '../../components/app/filters/useFilters'
 import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { chordOf, pageKey } from '../../components/app/keyGroups'
 import { useTablePort } from '../../components/app/table/tablePort'
 import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
@@ -189,9 +191,8 @@ function nextOne(v: RowView | null): void {
   }
   void table.value?.activateBlock(id)
 }
-const LOOKS_RIGHT = { key: 'r', alt: true } as const
-const NEXT = { key: 'j', alt: true } as const
-const UNDO = { key: 'z', alt: true } as const
+/** The page's keys (the key registry's, `KEYS.activity`): ⌥R, ⌥J, ⌥Z. */
+const A = KEYS.activity
 /** Why Undo is not offered for change `c` now (null: it is). */
 function undoBlocked(c: ListedChange): string | null {
   if (stale.value) return STALE_TEXT
@@ -232,27 +233,15 @@ function chainItem(c: ListedChange): RowMenuItem | null {
   }
 }
 const keys: readonly PageKey<RowView>[] = [
-  {
-    key: LOOKS_RIGHT,
-    label: 'Looks right: mark the change reviewed',
-    run: ({ block }) => {
-      looksRight(block)
-    },
-  },
-  {
-    key: NEXT,
-    label: 'Next change not reviewed',
-    run: ({ block }) => {
-      nextOne(block)
-    },
-  },
-  {
-    key: UNDO,
-    label: 'Undo the change',
-    run: ({ block }) => {
-      undoRow(block)
-    },
-  },
+  pageKey(A.looks_right, ({ block }: { block: RowView | null }) => {
+    looksRight(block)
+  }),
+  pageKey(A.next_not_reviewed, ({ block }: { block: RowView | null }) => {
+    nextOne(block)
+  }),
+  pageKey(A.undo, ({ block }: { block: RowView | null }) => {
+    undoRow(block)
+  }),
 ]
 function rowMenu(v: RowView): readonly RowMenuItem[] {
   if (v.row.change === null && v.outside === null)
@@ -276,7 +265,7 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
     { label: 'Open', run: () => void openChange(id) },
     {
       label: 'Looks right',
-      keys: LOOKS_RIGHT,
+      keys: chordOf(A.looks_right),
       disabled: v.row.change.reviewed === true || stale.value || mark.busy.value,
       run: () => {
         looksRight(v)
@@ -284,14 +273,14 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
     },
     {
       label: 'Next not reviewed',
-      keys: NEXT,
+      keys: chordOf(A.next_not_reviewed),
       run: () => {
         nextOne(v)
       },
     },
     {
       label: 'Undo',
-      keys: UNDO,
+      keys: chordOf(A.undo),
       disabled: blocked !== null,
       ...(blocked === null ? {} : { note: blocked }),
       run: () => {
