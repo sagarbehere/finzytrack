@@ -11,6 +11,9 @@ a line), so the counts agree wherever no quoted cell holds a line break.
 
 from __future__ import annotations
 
+import csv
+import io
+import itertools
 from collections.abc import Iterator
 
 import pytest
@@ -275,7 +278,8 @@ def test_a_cut_line_strict_csv_refuses_is_read_alone_leniently(line: str, cells:
     """A cut line is never read as the body's rows are: a stray quote in it does not refuse the file; it is read alone
     as a spreadsheet would read it, for the reader's data-row shape check. In the body the same line refuses the
     file (strict CSV)."""
-    assert read(f"{line}\n2026-03-02,-1.00\n".encode(), skip_start=1)[0] == SourceRow(HEADER, cells, line)
+    row = read(f"{line}\n2026-03-02,-1.00\n".encode(), skip_start=1)[0]
+    assert (row.part, row.cells, row.text) == (HEADER, cells, line)
 
 
 def test_a_cut_line_with_a_cell_beyond_the_csv_limit_has_no_cells() -> None:
@@ -283,8 +287,96 @@ def test_a_cut_line_with_a_cell_beyond_the_csv_limit_has_no_cells() -> None:
     sets it aside)."""
     line = "x" * 200_000
     out = read(f"{line}\n2026-03-02,-1.00\n".encode(), skip_start=1)
-    assert out[0] == SourceRow(HEADER, None, line)
+    assert out[0] == SourceRow(HEADER, None, line[: 128 * 1024] + " [cut short]")  # the text bounded too (F3)
     assert out[1] == SourceRow(BODY, ["2026-03-02", "-1.00"])
+
+
+@pytest.mark.parametrize(
+    ("header", "states"),
+    [
+        (['a,"b', "c", 'd",e', "f"], [True, True, False, False]),  # opened, carried, closed
+        (['"a', 'b""c', 'd"'], [True, True, False]),  # an escaped quote does not close it
+        (['a,b"c', '"x"y,z'], [False, False]),  # a quote inside an unquoted cell is text; text after a close
+        (['"a"', '""'], [False, False]),  # closed on its own line; an empty quoted cell
+        (['a,""", b'], [True]),  # an escaped quote right after the opening one
+        (["x", 'a,"'], [False, True]),  # opened by the line's last character
+    ],
+)
+@pytest.mark.parametrize("separator", [",", ";", "\t"])
+def test_each_header_line_says_whether_the_header_read_as_csv_is_inside_a_quote_after_it(
+    header: list[str], states: list[bool], separator: str
+) -> None:
+    """S0290 round 1 (owner, 2026-12-11: "Boundary check (Recommended)"): the cut header lines, read as CSV from the
+    file's first line (quote state only, as Python's `csv` reads quotes without its strict mode), say after each line
+    whether a quoted cell is still open (`quote_open`); a body or footer row never says it. Fails on a9c5c5fa (no
+    such field)."""
+    lines = [h.replace(",", separator) for h in header]
+    data = "\n".join([*lines, "2026-03-02,-1.00".replace(",", separator), "End"]).encode()
+    out = read(data, separator=separator, skip_start=len(lines), skip_end=1)
+    assert [r.quote_open for r in out[: len(lines)]] == states
+    assert not any(r.quote_open for r in out[len(lines) :])
+
+
+def test_the_quote_state_agrees_with_pythons_csv_reader() -> None:
+    """The header's quote state is the one Python's `csv` (lenient) has after the same lines: a sentinel record after
+    them is read as its own row exactly when no quote is open. Every text of up to three lines over a small alphabet
+    with a quote, the separator, a letter and line breaks (S0290 round 1). Fails on a9c5c5fa (no such field)."""
+    alphabet = ['"', ",", "a"]
+    seen = 0
+    for n in range(1, 6):
+        for chars in itertools.product([*alphabet, "\n"], repeat=n):
+            text = "".join(chars)
+            lines = io.StringIO(text, newline="").readlines()
+            if not lines or text.endswith("\n"):
+                continue
+            sentinel = list(csv.reader(io.StringIO(text + "\nEND\u00a7\n", newline="")))
+            expected = not (sentinel and sentinel[-1] == ["END\u00a7"])
+            out = read((text + "\nbody").encode(), skip_start=len(lines))
+            assert out[len(lines) - 1].quote_open is expected, (text, out)
+            seen += 1
+    assert seen > 500
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-16-le", "utf-16-be", "utf-32", "utf-32-le", "utf-32-be"])
+def test_a_leading_byte_order_mark_is_dropped_in_every_unicode_encoding(encoding: str) -> None:
+    """S0290 RT11-F3: Python's `utf-16-le`, `utf-16-be` (and the UTF-32 ones) keep a byte order mark as U+FEFF; it is
+    dropped from the first line whatever the encoding, so it is never part of a header line's text or a date's cell.
+    Fails on a9c5c5fa for the -le and -be encodings."""
+    data = "\ufeff2026-03-02,-1.00\n".encode(encoding)
+    if encoding in ("utf-16", "utf-32"):
+        data = "2026-03-02,-1.00\n".encode(encoding)  # the codec writes the mark itself
+    assert read(data, encoding=encoding)[0] == SourceRow(BODY, ["2026-03-02", "-1.00"])
+    assert read(data, encoding=encoding, skip_start=1)[0].text == "2026-03-02,-1.00"
+
+
+def test_a_mark_inside_the_file_is_text() -> None:
+    """S0290 round 1 mutant `bom-stripped-every-line`: only the text's first character can be a byte order mark; a
+    U+FEFF that starts a later line (two exports pasted together) is a cell's text, as `csv` reads it, so its date
+    does not read and the row is listed, never quietly changed. @regression-guard (kept on a9c5c5fa too)."""
+    out = read("\ufeffTitle\n\ufeff2026-03-02,-1.00\n".encode(), skip_start=1)
+    assert out[0].text == "Title"
+    assert out[1] == SourceRow(BODY, ["\ufeff2026-03-02", "-1.00"])
+
+
+def test_a_file_that_is_a_byte_order_mark_alone_has_no_line() -> None:
+    """As before S0290 round 1 for UTF-8 (read as `utf-8-sig`): a file of only a byte order mark has no line, now in
+    any Unicode encoding. Fails on a9c5c5fa for `utf-16-le` (one row); UTF-8 had none there too."""
+    assert read("\ufeff".encode()) == []
+    assert read("\ufeff".encode("utf-16-le"), encoding="utf-16-le") == []
+
+
+def test_a_cut_lines_text_is_kept_up_to_the_cell_limit_and_marked_cut_short() -> None:
+    """S0290 verifier F3 (A-import B.3: a huge cell never exhausts the sidecar): a cut line's text is kept up to
+    128 Ki characters, the CSV cell limit's number, then marked `[cut short]`, whether it has cells or not; a line
+    at the limit is kept whole. Fails on a9c5c5fa (kept whole)."""
+    limit = 128 * 1024
+    many = ",".join(["x"] * (limit // 2 + 10))  # small cells, past the limit in all
+    out = read(f"{many}\n{'y' * 300_000}\n{'z' * limit}\n2026-03-02,-1.00\n".encode(), skip_start=3)
+    assert out[0].text == many[:limit] + " [cut short]"
+    assert out[0].cells is not None
+    assert out[1] == SourceRow(HEADER, None, "y" * limit + " [cut short]")
+    assert out[2].text == "z" * limit
+    assert out[3] == SourceRow(BODY, ["2026-03-02", "-1.00"])
 
 
 def test_bytes_not_in_the_encoding_in_a_cut_line_still_make_the_file_unreadable() -> None:

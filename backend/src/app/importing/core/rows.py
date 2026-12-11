@@ -9,9 +9,14 @@ last `skip_end` are `FOOTER` rows (the header first when the file is shorter tha
 are read as the file's rows (`BODY`). What a line is belongs to the source: a CSV file's physical line
 (`app.importing.core.csv_rows`), a sheet's row (`grid_rows`, for sources that hand over rows, and for the tests).
 
-A cut row carries `text`, the line as the file has it (its line break dropped), when the source has one; `cells` is
-the line read alone as one row, or None when it cannot be read as one (the reader then sets it aside with its text).
-A body row carries its cells and no text.
+A cut row carries `text`, the line as the file has it (its line break dropped; a CSV source keeps its first 128 Ki
+characters, `csv_rows`), when the source has one; `cells` is the line read alone as one row, or None when it cannot be
+read as one (the reader then sets it aside with its text). A body row carries its cells and no text.
+
+`quote_open` is one plain fact about the file (owner, 2026-12-11: "Boundary check (Recommended)"): on a header row,
+whether the header read as CSV from its first line is still inside a quoted cell after this line. The reader lists
+the row after a header that ends so (it may be the rest of a row the header cut), and the proposal reads header lines
+a quote joins as one row. Footer and body rows, and a sheet's rows, never set it.
 """
 
 from __future__ import annotations
@@ -37,6 +42,7 @@ class SourceRow:
     part: Part
     cells: Sequence[str] | None
     text: str | None = None
+    quote_open: bool = False
 
 
 type OpenRows = Callable[[int, int], Iterable[SourceRow]]

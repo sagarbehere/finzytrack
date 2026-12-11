@@ -8,7 +8,8 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
 - **`ColumnsNotConfirmed`** when the rule has no `column_count` (a v0.3 rule, a seed, a new rule): no row is read, so
   nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's number of cells
   with its titles, never widened to the rows' (the title row is the last skipped row with at least two cells holding
-  a letter, its last filled cell reaching the rule's rightmost mapped column; never a row of asterisks), else the
+  a letter, its last filled cell reaching the rule's rightmost mapped column; never a row of asterisks; header lines
+  a quote joins are one row here, so a title cell holding a line break is one title, S0290 verifier F2), else the
   number of cells most rows holding a digit have (the smaller on a tie), never below the rule's rightmost mapped
   column (owner, 2026-12-10: "Yes, B as chosen; no heuristic (Recommended)"; S0282 V5-F1: a proposal widened to the
   rows' width read shifted amounts). Both count every cell, empty trailing ones included, as the check does (S0282
@@ -22,10 +23,11 @@ as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)`
   CSV reader sees the file** (owner, 2026-12-11: "Count physical lines (Recommended)"; `csv_rows`), so a quote opened
   in the header ends with its line and never swallows a transaction. Each cut line is one row (`header` or
   `footer`), each CSV record of the body one row: a row number is the file's physical line number until the first
-  body cell that holds a line break (a row the reader lists itself), and one less per extra line after it; a
-  spreadsheet program counts the same rows. `open_rows` is called twice (a first pass finds how the file's debits
-  are written; the second must see as many rows, else `ValueError`, S0282 R3-03). Both passes are linear in the rows
-  and the source holds back only the last `skip_lines_end` lines.
+  body cell that holds a line break (a row the reader lists itself), and one less per extra line after it. A
+  spreadsheet program counts the same rows only while no cut line holds part of a quoted cell spanning lines (it
+  shows such a cell as one row, the reader one row per line; S0290 verifier F4). `open_rows` is called twice (a
+  first pass finds how the file's debits are written; the second must see as many rows, else `ValueError`, S0282
+  R3-03). Both passes are linear in the rows and the source holds back only the last `skip_lines_end` lines.
 
 **No row that may move money is set aside unasked** (INV-14 "ambiguity goes to the user"; owner, 2026-12-10). Each
 row is decided in this order:
@@ -43,7 +45,14 @@ row is decided in this order:
    line break and a date is gone with the rows a header quote swallowed (S0290). Nothing else is guessed: a damaged
    transaction line (any other number of cells, an impossible date, its amount lost) inside a miscounted header or
    footer is two faults at once and stays `header` or `footer` (A-import IR12 p); the Import page shows the
-   set-aside rows with their text;
+   set-aside rows with their text. **The row after a header that ends inside a quote** is listed, whatever it would
+   read as and whichever part it is in (`header_ends_in_quote`; owner, 2026-12-11: "Boundary check (Recommended)":
+   "If the cut header lines, read as CSV, end inside an open quote, the first body row is listed (the footer side
+   already refuses)"): a header count one line too large has cut only the first line of a transaction whose quoted
+   cell spans lines, and its next line, read alone, can realign into a line with the wrong date or half its payee
+   (S0290 RT11-F1, RT11-F2, verifier F1). The source says where the header ends inside a quote (`SourceRow.quote_open`,
+   `csv_rows`); the false alarm is a stray quote never closed in the last header lines (a title cell
+   `"Statement March,,,`), which lists the first transaction for the user to confirm, the cost the owner accepted;
 2. every cell empty: `blank`;
 3. a cell holding a line break: listed (`cell_has_line_break`), whatever the column: a quote closed late swallows the
    rows between into one cell, and a real multi-line narration is rare (owner, 2026-12-10: "B: Simplify by policy
@@ -84,7 +93,9 @@ row is decided in this order:
 Stated limits: a row that gained a separator and lost one keeps `column_count` cells and reads with its cells
 shifted (A-import IR12 d); a damaged row (without the data row's shape, or one that lost its amount) in a
 miscounted header or footer is set aside (IR12 p), and so is a transaction with a quoted line break whose every
-line a miscounted count cuts, each line read alone (IR12 r). Signs are flipped with `copy_negate` and sizes taken
+line a miscounted count cuts, each line read alone (IR12 r, the owner's "Stated limit (Recommended)"); of a quoted
+cell of three or more lines whose first line the header cuts, only the next row is listed and its last line may
+read as a line (IR12 r). Signs are flipped with `copy_negate` and sizes taken
 with `copy_abs`, exact at any number of digits.
 """
 
@@ -120,6 +131,7 @@ __all__ = [
     "DEBIT_AND_CREDIT",
     "DEBIT_SIGN_MIXED",
     "DR_CR_UNKNOWN",
+    "HEADER_ENDS_IN_QUOTE",
     "ROW_WIDTH_WHY",
     "SIGN_CONTRADICTS_COLUMN",
     "SIGN_CONTRADICTS_DR_CR",
@@ -152,6 +164,10 @@ SIGN_CONTRADICTS_DR_CR: Final = Unreadable(
 )
 SKIPPED_READS_AS_LINE: Final = Unreadable(
     "skipped_row_reads_as_line", "The rule skips this row, but it reads as a transaction."
+)
+HEADER_ENDS_IN_QUOTE: Final = Unreadable(
+    "header_ends_in_quote",
+    "The rule's header lines end inside a quote, so this row may be the rest of a row the header cut off.",
 )
 _DASHES: Final = frozenset("-\N{EN DASH}\N{EM DASH}")
 _PLACEHOLDER_WORDS: Final = frozenset({"NIL", "N.A.", "N/A"})
@@ -194,9 +210,21 @@ def read_rows(open_rows: OpenRows, rule: TabularRule) -> Iterator[RowOutcome] | 
 def _read(open_rows: OpenRows, rule: TabularRule, columns: int) -> Iterator[RowOutcome]:
     count, listed = _survey(open_rows(rule.skip_start, rule.skip_end), rule, columns)
     number = 0
+    quote_open = False  # the header so far ends inside a quote
     for number, source in enumerate(open_rows(rule.skip_start, rule.skip_end), 1):
+        if source.part is not Part.HEADER and quote_open:
+            quote_open = False
+            yield Rejected(
+                number,
+                rule.columns.date,
+                HEADER_ENDS_IN_QUOTE.why,
+                HEADER_ENDS_IN_QUOTE.message,
+                _text(source, rule),
+            )
+            continue
         match source.part:
             case Part.HEADER:
+                quote_open = source.quote_open
                 yield _skipped(number, source, rule, columns, NotTransactionWhy.HEADER)
             case Part.FOOTER:
                 yield _skipped(number, source, rule, columns, NotTransactionWhy.FOOTER)
@@ -212,14 +240,13 @@ def _proposal(rows: Iterable[SourceRow], rule: TabularRule) -> ColumnsNotConfirm
     holding a digit have, the smaller on a tie; never below the rule's rightmost mapped column (module docstring)."""
     title: tuple[int, Sequence[str]] | None = None
     widths: Counter[int] = Counter()
-    for number, source in enumerate(rows, 1):
-        cells = source.cells
+    for number, part, cells in _proposal_rows(rows, rule.separator):
         if cells is None:
             continue
-        if source.part is Part.HEADER:
+        if part is Part.HEADER:
             if sum(1 for c in cells if _has_letter(c)) >= 2 and _last_filled(cells) >= rule.columns.highest:
                 title = (number, cells)
-        elif source.part is Part.BODY and any(has_digit(c) for c in cells):
+        elif part is Part.BODY and any(has_digit(c) for c in cells):
             widths[len(cells)] += 1
     if title is not None:
         row, cells = title  # at least the rule's columns: its last filled cell reaches them
@@ -229,6 +256,33 @@ def _proposal(rows: Iterable[SourceRow], rule: TabularRule) -> ColumnsNotConfirm
     most = max(widths.values())
     common = min(w for w, n in widths.items() if n == most)
     return ColumnsNotConfirmed(max(common, rule.columns.highest), (), None)
+
+
+def _proposal_rows(rows: Iterable[SourceRow], separator: str) -> Iterator[tuple[int, Part, Sequence[str] | None]]:
+    """The rows the proposal looks at, numbered: header lines that a quote opened in one and closed in a later one
+    joins are read as one row, numbered by its first line, so a title cell holding a line break is one title (S0290
+    verifier F2); lines of a quote still open where the header ends are read alone, as a stray quote never joins a
+    preamble line to the title row."""
+    joined: list[tuple[int, SourceRow]] = []
+    for number, source in enumerate(rows, 1):
+        if source.part is Part.HEADER and (joined or source.quote_open):
+            joined.append((number, source))
+            if not source.quote_open:
+                yield joined[0][0], Part.HEADER, _joined_cells([s.text or "" for _, s in joined], separator)
+                joined = []
+            continue
+        yield from ((n, s.part, s.cells) for n, s in joined)
+        joined = []
+        yield number, source.part, source.cells
+    yield from ((n, s.part, s.cells) for n, s in joined)
+
+
+def _joined_cells(texts: Sequence[str], separator: str) -> Sequence[str] | None:
+    """Header lines a quote joins, read as one row, leniently; None past the cell limit."""
+    try:
+        return next(csv.reader(io.StringIO("\n".join(texts), newline=""), delimiter=separator), None)
+    except csv.Error:
+        return None
 
 
 def _has_letter(text: str) -> bool:
