@@ -90,6 +90,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0072](ADR-0072-re-plan-to-parity.md) | Re-plan v0.4.0 to parity, lighter review, parallel verticals | Accepted (owner, 2026-12-03) | 2026-12-03 | scope, process, sequencing |
 | [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03) | 2026-12-03 | architecture, AI, MCP, process |
 | [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
+| [ADR-0075](ADR-0075-keys-through-one-registry.md) | Every key goes through one registry; remapping comes later | Accepted (owner, 2026-12-11) | 2026-12-11 | frontend, keyboard |
 
 ## Template
 
