@@ -73,12 +73,14 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app.workspaces.applies",
         "ChangeMemory",
         "UserContainer",  # S0238: this session's changes in flight, kept across a switch like the used plan ids
-        "the changes whose apply is queued or saving (at most the queue's jobs) and the last MAX_ENDED (256) ended "
-        "ones, each a workspace key, a change id, a phase, a status and a code; and the last trail place (`seq`) given "
-        "per workspace, at most MAX_SEQS (64) workspaces (S0240 round 1); the workspaces whose settling at open met an "
-        "engine failure this session, at most MAX_SEQS (S0259 round 1, F1); one lock",
-        "an ended change past MAX_ENDED is forgotten, oldest first (its records on disk still answer it); a change "
-        "whose job did not start is forgotten at once; a workspace's place past MAX_SEQS is forgotten, oldest first "
+        "the changes whose apply is queued or saving (at most the queue's jobs), the last MAX_ENDED (256) ended "
+        "ones and the last MAX_ENDED refused at submit after an answer named them (S0291), each a workspace key, a "
+        "change id, a phase, a status and a code; and the last trail place (`seq`) given per workspace, at most "
+        "MAX_SEQS (64) workspaces (S0240 round 1); the workspaces whose settling at open met an engine failure this "
+        "session, at most MAX_SEQS (S0259 round 1, F1); one lock",
+        "an ended change past MAX_ENDED is forgotten, oldest first (its records on disk still answer it), and a named "
+        "refusal past its own MAX_ENDED likewise; a change refused at submit that no answer named is forgotten at "
+        "once; a workspace's place past MAX_SEQS is forgotten, oldest first "
         "(read again from its trail); a workspace past MAX_SEQS whose settling failed is forgotten, oldest first (its "
         "next open asks again)",
     ),

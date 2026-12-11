@@ -2697,3 +2697,100 @@ def test_an_ai_caller_naming_an_expired_plan_of_another_is_told_it_expired(rig: 
     rig.clock.at = T0 + timedelta(minutes=15)  # past the plan's time to live
     assert code(rig.apply(p, applier=AGENT)) == ErrorCode.PLAN_EXPIRED
     assert (rig.trail.pending, rig.saves()) == ({}, 0)
+
+
+# -- S0291 (BL-0431; S0253 round 2, V2-1): a change named by an answer and then refused at its submit ------------------
+
+
+def refused_at_submit_after(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch, inside: Callable[[], object]
+) -> list[object]:
+    """The next save's submit runs `inside` (an apply that reads the claim meanwhile), then the queue refuses that
+    job; later submits go to the queue."""
+    real = rig.jobs.submit
+    seen: list[object] = []
+
+    def submit(spec: JobSpec, work: Any) -> Any:
+        if spec.kind != "save" or seen:
+            return real(spec, work)
+        seen.append(None)
+        seen[0] = inside()
+        return Failed(error(ErrorCode.ENGINE_QUEUE_FULL))
+
+    monkeypatch.setattr(rig.jobs, "submit", submit)
+    return seen
+
+
+def test_s0291_a_repeat_told_queued_before_a_refusal_at_submit_then_reads_not_applied(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must-not-pass: the repeat's caller was told `queued` with the change's id; the id then reads "not found" (the
+    change forgotten), or `queued` for a job that will never run. It reads `not_applied` with the queue's code, nothing
+    saved, and the plan may be applied again."""
+    p = rig.propose()
+    seen = refused_at_submit_after(rig, monkeypatch, lambda: rig.apply(p))
+    assert code(rig.apply(p)) == ErrorCode.ENGINE_QUEUE_FULL
+    [told] = seen
+    assert isinstance(told, Applied)
+    assert told.status == "queued"
+    change_id = told.change_id
+    s = known(rig.applies, change_id)
+    assert (s.status, s.code) == ("not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.trail.pending == {}
+    assert rig.saves() == 0
+    assert rig.plans.change_of(W1, p.plan_id) is None  # the claim is let go: the plan may be applied again
+    rig.script_saved()
+    again = rig.apply(p)
+    assert isinstance(again, Applied)
+    assert again.status == "applied"
+    assert again.change_id != change_id
+    assert (known(rig.applies, change_id).status, rig.saves()) == ("not_applied", 1)
+
+
+def test_s0291_an_apply_that_lost_the_claim_names_the_winner_so_its_refusal_is_not_applied(rig: ApplyRig) -> None:
+    """The second way an answer names a queued change: a concurrent first apply that lost the claim answers the
+    winner's id (`queued`); the winner's refusal at submit then ends it `not_applied`, never forgets it."""
+    p = rig.propose()
+    rig.memory.queued(W1, "c-first")
+    assert rig.plans.claim(W1, p.plan_id, "c-first") == "c-first"
+    assert rig.apply(p) == Applied("c-first", "queued")
+    assert rig.memory.refused_at_submit(W1, "c-first", ErrorCode.ENGINE_QUEUE_FULL)
+    assert rig.memory.get(W1, "c-first") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+def test_s0291_a_change_no_answer_named_is_still_forgotten_at_a_refusal_at_submit() -> None:
+    """Must-not-pass of the other side (S0253 round 1, RT-1): a refusal at submit of a change no answer named takes no
+    ended slot, so a flood of refusals never pushes a saved change out of memory; `changes.get`'s read names nothing.
+    A change that started is never ended or forgotten by it (its work records what happened)."""
+    memory = ChangeMemory()
+    memory.queued(W1, "c-quiet")
+    assert memory.get(W1, "c-quiet") == ("queued", None, None)  # a plain read (`changes.get`) names nothing
+    assert memory.refused_at_submit(W1, "c-quiet", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-quiet") is None
+    memory.queued(W1, "c-named")
+    assert memory.get(W1, "c-named", name=True) == ("queued", None, None)
+    assert memory.refused_at_submit(W1, "c-named", ErrorCode.WORKSPACE_NOT_OPEN)
+    assert memory.get(W1, "c-named") == ("ended", "not_applied", ErrorCode.WORKSPACE_NOT_OPEN)
+    memory.queued(W1, "c-started")
+    assert memory.get(W1, "c-started", name=True) is not None
+    assert memory.start(W1, "c-started")
+    assert not memory.refused_at_submit(W1, "c-started", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-started") == ("started", None, None)
+    assert not memory.refused_at_submit(W1, "c-unknown", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+def test_s0291_named_refusals_at_submit_never_push_a_change_whose_job_ran_out_of_memory() -> None:
+    """Must-not-pass (RT-1's flood, by the named path): refusals at submit that an answer named keep their own
+    `MAX_ENDED` slots, so any number of them leaves an applied change known only to memory `applied`; past the bound
+    the oldest refused one is forgotten."""
+    memory = ChangeMemory(max_ended=2)
+    memory.queued(W1, "c-saved")
+    assert memory.start(W1, "c-saved")
+    memory.end(W1, "c-saved", "applied", None)
+    for n in range(3):
+        memory.queued(W1, f"c-refused-{n}")
+        memory.get(W1, f"c-refused-{n}", name=True)
+        assert memory.refused_at_submit(W1, f"c-refused-{n}", ErrorCode.ENGINE_QUEUE_FULL)
+    assert memory.get(W1, "c-saved") == ("ended", "applied", None)
+    assert memory.get(W1, "c-refused-0") is None
+    assert memory.get(W1, "c-refused-2") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)

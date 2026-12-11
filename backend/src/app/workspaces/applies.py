@@ -23,12 +23,17 @@
    (`ChangeMemory`).
 4. **The save job** (one job at a time): it starts (`ChangeMemory.start`; a job that never starts, cancelled or refused
    by the queue, leaves the plan unclaimed and records nothing: a job the queue refused at its submit is forgotten
-   (no answer named it), one cancelled or refused once queued ends `not_applied` with that code in memory, since an
-   early answer or a repeat may have named it; S0253), takes the plan by its claim (`PlanStore.take`),
+   unless an answer named it (below), one cancelled or refused once queued ends `not_applied` with that code in
+   memory, since an early answer or a repeat may have named it; S0253), takes the plan by its claim (`PlanStore.take`),
    checks the published generation is the plan's, then **writes the pending record** (`TrailStore.write_pending`; a
    failure refuses the apply with `TRAIL_UNAVAILABLE` and saves nothing), runs the save unchanged
    (`save.save_work`, with the job name the record names), and writes the outcome record. Every refusal in the job
-   ends the change `not_applied` in memory.
+   ends the change `not_applied` in memory. **A refusal at submit after an answer named the change** (S0291, BL-0431;
+   S0253 round 2, V2-1): a repeat apply, or a concurrent first apply that lost the claim, answers the change's id
+   (`queued`) in the moment between the claim and the queue's refusal; that answer marks it named under the memory's
+   lock (`ChangeMemory.get(name=True)`), and the refusal then ends it `not_applied` with the queue's code
+   (`ChangeMemory.refused_at_submit`), in slots of its own so no refusal pushes out a change whose job ran; one no
+   answer named is forgotten as before.
 5. **The answer** waits for the job: `Applied(change_id, "applied")` once the save said saved; otherwise the save's own
    refusal (its registry text, as the confirm answered it), the trail holding `not_applied` or `unknown`. **An AI
    caller's apply** (an agent's or the assistant's; S0253, BL-0411, shared-layer §2.4 "MCP_WAIT") waits at most
@@ -113,10 +118,11 @@ cannot be written answers every change "not marked": `TRAIL_UNAVAILABLE`'s text 
 **Stated limits:** the window waits for the save (a caller that leaves does not stop it: the outcome is recorded and
 `changes.get` tells it). A job that fails after its work started but before it took its plan (a bug of ours, no
 known path) leaves its change `queued` in memory for the session, as before S0253; an AI caller polling it reads
-`queued` until the next start, then "not found". A repeat apply that found the claim in the moment between the
-claim and a refusal at submit was answered `queued`; the change is then forgotten, so that caller reads "not found"
-(never "saved"; as before S0253). The memory holds the changes in flight and the last `MAX_ENDED`
-ended ones (ids, a status and a code each): an ended change forgotten is answered from its records.
+`queued` until the next start, then "not found". A repeat that found the claim and then read the memory just after a
+refusal at submit forgot the change is answered `not_applied` (true: nothing was saved; S0238 round 2, R2-2's rule),
+and the id then reads "not found" (S0291). More than `MAX_ENDED` refusals named this way forget the oldest of them
+(they then read "not found"), never a change whose job ran. The memory holds the changes in flight and the last
+`MAX_ENDED` ended ones (ids, a status and a code each): an ended change forgotten is answered from its records.
 """
 
 from __future__ import annotations
@@ -357,6 +363,9 @@ class _Flight:
     phase: Phase
     status: Settled | None = None
     code: str | None = None
+    named: bool = False
+    """An answer told this change's id while it was queued (S0291, BL-0431: `get(name=True)`, a repeat's or a
+    concurrent apply's answer); a refusal at its submit then ends it `not_applied` instead of forgetting it."""
 
 
 class ChangeMemory:
@@ -367,6 +376,7 @@ class ChangeMemory:
         self._lock = threading.Lock()
         self._flights: dict[tuple[str, str], _Flight] = {}
         self._ended: list[tuple[str, str]] = []
+        self._refused: list[tuple[str, str]] = []
         self._max_ended = max_ended
         self._seqs: dict[str, int] = {}
         self._unsettled: dict[str, None] = {}
@@ -435,12 +445,17 @@ class ChangeMemory:
                 return
             self._end(workspace, change_id, f, status, code)
 
-    def _end(self, workspace: str, change_id: str, f: _Flight, status: Settled, code: str | None) -> None:
-        """Under the lock: the change ends with `status`; the oldest ended ones past `MAX_ENDED` are forgotten."""
+    def _end(
+        self, workspace: str, change_id: str, f: _Flight, status: Settled, code: str | None, *, refused: bool = False
+    ) -> None:
+        """Under the lock: the change ends with `status`; the oldest ended ones past `MAX_ENDED` are forgotten. A change
+        refused at its submit (`refused`) is kept in its own `MAX_ENDED` slots (S0291), so refusals never push out a
+        change whose job ran (S0253 round 1, RT-1)."""
         f.phase, f.status, f.code = "ended", status, code
-        self._ended.append((workspace, change_id))
-        while len(self._ended) > self._max_ended:
-            self._flights.pop(self._ended.pop(0), None)
+        slots = self._refused if refused else self._ended
+        slots.append((workspace, change_id))
+        while len(slots) > self._max_ended:
+            self._flights.pop(slots.pop(0), None)
 
     def end_if_queued(self, workspace: str, change_id: str, code: str) -> bool:
         """A queued job ended without starting (a cancel, a switch, the scheduler's close): the change ends
@@ -454,9 +469,25 @@ class ChangeMemory:
             self._end(workspace, change_id, f, "not_applied", code)
             return True
 
+    def refused_at_submit(self, workspace: str, change_id: str, code: str) -> bool:
+        """The queue refused the change's job at its submit (S0291, BL-0431): a change an answer named while it was
+        queued (`_Flight.named`) ends `not_applied` with `code`, in the refused changes' own slots; one no answer named
+        is forgotten (S0253 round 1, RT-1). True either way; False when the change has started (then its work records
+        what happened) or is not known. Decided under the lock that `get(name=True)` takes, so an answer that told
+        `queued` is always followed by this change's `not_applied`, never by "not found"."""
+        with self._lock:
+            f = self._flights.get((workspace, change_id))
+            if f is None or f.phase != "queued":
+                return False
+            if f.named:
+                self._end(workspace, change_id, f, "not_applied", code, refused=True)
+            else:
+                del self._flights[(workspace, change_id)]
+            return True
+
     def forget_if_queued(self, workspace: str, change_id: str) -> bool:
-        """The job never started (cancelled, or the queue refused it): forget the change and answer True; False when
-        it has started (then its work records what happened)."""
+        """The change's apply lost the plan's claim to another apply, so no answer named it: forget it and answer True;
+        False when it has started (then its work records what happened) or is not known."""
         with self._lock:
             f = self._flights.get((workspace, change_id))
             if f is None or f.phase != "queued":
@@ -477,9 +508,15 @@ class ChangeMemory:
                 None,
             )
 
-    def get(self, workspace: str, change_id: str) -> tuple[Phase, Settled | None, str | None] | None:
+    def get(
+        self, workspace: str, change_id: str, *, name: bool = False
+    ) -> tuple[Phase, Settled | None, str | None] | None:
+        """The change's phase, status and code; with `name`, the read is an answer that tells the id (S0291:
+        `_Flight.named`), marked in the same hold of the lock."""
         with self._lock:
             f = self._flights.get((workspace, change_id))
+            if f is not None and name:
+                f.named = True
             return None if f is None else (f.phase, f.status, f.code)
 
 
@@ -574,9 +611,9 @@ class WorkspaceApplies:
         work = self._work(target, plan, change_id, applier, acknowledged)
         ticket = services.jobs.submit(save_spec(key), work)
         if isinstance(ticket, Failed):
-            # refused at submit: no answer has named the change, so it is forgotten, not ended (round 1, RT-1/F2: an
-            # ended entry takes one of the `MAX_ENDED` slots, and a flood of refusals would push real changes out)
-            if self.memory.forget_if_queued(key, change_id):
+            # refused at submit: forgotten unless an answer named it meanwhile, then ended `not_applied` (S0291,
+            # BL-0431; round 1, RT-1/F2: an unnamed one takes no ended slot, so a flood never pushes real changes out)
+            if self.memory.refused_at_submit(key, change_id, ticket.error.code):
                 services.plans.unclaim(key, plan_id, change_id)
             return ticket.error
         out = ticket.wait(None if applier.kind == "window" else self.agent_wait)
@@ -595,11 +632,12 @@ class WorkspaceApplies:
             case _:  # no outcome, or a value of another kind: a bug of ours (INV-22); the trail tells what happened
                 return error(ErrorCode.INTERNAL)
 
-    def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
+    def status(self, key: str, change_id: str, *, name: bool = False) -> ChangeStatus | DomainError:
         """`changes.get`: the change's status by the module's rule (memory first, then the trail), or
         `CHANGE_NOT_FOUND` when this session did not issue the id here and this workspace's trail has no record of it
-        (S0238 round 1, F2: "no record" proves "not saved" only for an id this session issued here)."""
-        seen = self.memory.get(key, change_id)
+        (S0238 round 1, F2: "no record" proves "not saved" only for an id this session issued here). `name`: the
+        status goes into an answer that tells the id (`_answer`; S0291, `ChangeMemory.get`)."""
+        seen = self.memory.get(key, change_id, name=name)
         read = self.trail.read(key, change_id)
         known = _status_of(change_id, seen, read)
         if known is not None:
@@ -734,8 +772,9 @@ class WorkspaceApplies:
     def _answer(self, key: str, change_id: str) -> Applied | DomainError:
         """A repeat's answer for a change the plan store says this session issued here (S0238 round 2, R2-2): when
         the memory has forgotten it and the trail has no record of it, its job never wrote one, so nothing was
-        saved: `not_applied`, never "not found"."""
-        known = self.status(key, change_id)
+        saved: `not_applied`, never "not found". The answer names the change (S0291, BL-0431), so a refusal at its
+        submit after a `queued` here ends it `not_applied`, never forgotten."""
+        known = self.status(key, change_id, name=True)
         if isinstance(known, DomainError):
             return Applied(change_id, "not_applied") if known.code == ErrorCode.CHANGE_NOT_FOUND else known
         return Applied(change_id, known.status)
