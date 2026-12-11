@@ -37,8 +37,9 @@ Rules:
     `Status` columns): each ID is on one row only (S0033), the status is one of STATUSES, and an open or
     in-progress item names a milestone; in a milestone-exit run, an open or in-progress item due by the exit fails.
     Review findings are closed by slices, not by the passage of time (S0023). A row renumbered to settle an ID given
-    out on two branches says `renumbered from <BL ID>` (S0292, IMP-0119): one old ID is claimed by one row, a row
-    claims one old ID, never its own, and claims form no cycle (`renumber_problems`; the act is check_deferrals');
+    out on two branches says `renumbered from <BL ID>` as a `;`-part of its Ref cell (S0292, IMP-0119): one old ID
+    is claimed by one row, a row claims one old ID, never its own, and claims form no cycle (`renumber_problems`;
+    the act is check_deferrals');
   - fixme markers in the test trees (S0029): each names an open or in-progress backlog row with the same
     milestone (so the row keeps a milestone-exit run red), and a milestone-exit run fails on a fixme due by it.
 With `--ran DIR` (S0105, BL-0078; the pre-push hook, after the last test runner) it checks instead that the
@@ -81,8 +82,10 @@ DUE = re.compile(r"^(" + "|".join(re.escape(m) for m in MILESTONES) + r")(?=$| \
 MOVES_WITH_RULE = "IMP-0070"
 MOVES_WITH = re.compile(r"(?<![\w-])moves with ([A-Z][\w.-]*) \(" + MOVES_WITH_RULE + r"\)")
 # A row renumbered to settle an ID given out on two branches (S0292, IMP-0119): the row that took the new ID says
-# `renumbered from <old ID>`. Read here (what one file shows) and by the deferral check (the act, per pushed range).
-RENUMBERED_FROM = re.compile(r"(?<![\w-])renumbered from (BL-\d{4})(?![\w-])")
+# `renumbered from <old ID>` in its Ref cell, as a `;`-separated part of its own that starts with those words (S0292
+# verifier F2: the words elsewhere, in a title or inside a sentence, are prose and claim nothing). Read here (what one
+# file shows) and by the deferral check (the act, per pushed range).
+RENUMBERED_FROM = re.compile(r"renumbered from (BL-\d{4})(?![\w-])")
 # The git hooks that run checks (S0031, M4): a check run only by the manual CI does not count as enforcing.
 RUNNERS = [".githooks/pre-commit", ".githooks/pre-push"]
 # Test folders, and the text in .githooks/pre-push that runs each (S0031): a test counts as enforcement only
@@ -229,10 +232,12 @@ def duplicate_ids(rows: list[dict[str, str]]) -> list[str]:
 
 
 def renumber_claims(rows: list[dict[str, str]]) -> dict[str, list[str]]:
-    """Row ID -> every old ID its text says it was `renumbered from` (S0292), in order, repeats kept."""
+    """Row ID -> every old ID its Ref cell claims, one `;`-separated part starting `renumbered from <BL ID>` each
+    (S0292; verifier F2: prose elsewhere is no claim), in order, repeats kept."""
     out: dict[str, list[str]] = {}
     for r in rows:
-        out.setdefault(r.get("ID", ""), []).extend(RENUMBERED_FROM.findall(" | ".join(r.values())))
+        parts = (RENUMBERED_FROM.match(part.strip()) for part in r.get("Ref", "").split(";"))
+        out.setdefault(r.get("ID", ""), []).extend(m.group(1) for m in parts if m)
     return out
 
 

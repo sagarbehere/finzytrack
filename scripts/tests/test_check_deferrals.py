@@ -316,6 +316,15 @@ class Renumbered(unittest.TestCase):
         self.assertEqual(problems([row("BL-0001", "S"), row("BL-0504", "S")],
                                   [row("BL-0001", "S"), row("BL-0505", "S", ref=renum("BL-0504"))]), [])
 
+    def test_prose_about_the_renumbering_is_no_second_claim(self) -> None:
+        # S0292 verifier F2 (P5): another row that mentions the renumbering in prose is not a second claim
+        self.assertEqual(problems([row("BL-0490", "S"), row("BL-0504", "S")],
+                                  [row("BL-0490", "S", ref="see BL-0505 (renumbered from BL-0504)"),
+                                   row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+        self.assertEqual(problems([row("BL-0490", "S"), row("BL-0504", "S")],
+                                  [row("BL-0490", "S", title="BL-0505, renumbered from BL-0504, first"),
+                                   row("BL-0505", "S", ref=renum("BL-0504"))]), [])
+
     def test_the_claim_rests_on_its_row_in_later_pushes(self) -> None:  # @regression-guard (S0292, D3)
         self.assertEqual(problems([row("BL-0505", "S", ref=renum("BL-0504"))],
                                   [row("BL-0505", "S", ref=renum("BL-0504"))]), [])
@@ -390,6 +399,12 @@ class RenumberedRefused(unittest.TestCase):
 
     def test_a_row_claims_its_own_id(self) -> None:
         self.refused([row("BL-0504", "S")], [row("BL-0504", "S", ref=renum("BL-0504"))])
+
+    def test_a_claim_in_prose_is_no_claim(self) -> None:  # @regression-guard (S0292 F2: the base 9b2a0004 passes it; the hand-off 00d68e93 fails it)
+        # S0292 verifier F2 (P6): the words outside the Ref cell, or inside a sentence there, do not renumber
+        self.refused([row("BL-0504", "S")], [row("BL-0507", "S", ref="unrelated; note: BL-0505 was renumbered from BL-0504")])
+        self.refused([row("BL-0504", "S")], [row("BL-0505", "S", title="renumbered from BL-0504")])
+        self.refused([row("BL-0504", "S")], [row("BL-0505", "S", ref="`S0288` (renumbered from BL-0504)")])
 
     def test_a_pushed_claim_is_dropped_or_changed(self) -> None:
         was = [row("BL-0505", "S", ref=renum("BL-0504"))]

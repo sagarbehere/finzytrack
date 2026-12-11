@@ -43,5 +43,12 @@
 - Population: none claimed.
 
 ## Verifier
+- Round 1, head 00d68e93 (Light, tooling): PASS WITH FINDINGS. Attacks: 12 (the merge simulation of the two backlogs, sound, one BL-0504, the lane's; the deferral check empty on every side); 8 untagged tests fail on base; 3 mutants, all killed. One round (the stop rule); the fix below is a small fix on a tooling check and was not reviewed again.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Two branches that both renumber one clash can never merge: the record check refuses two claims on one old ID, and a pushed claim cannot be dropped (probe P4). Stated limit: backlog.md's rule now says to check every other branch for a row already saying `renumbered from` that ID before renumbering (`git show origin/<branch>:design/backlog.md \| grep ...`), and that the branch that finds one does nothing; `check_deferrals.py`'s docstring names the limit. |
+| F2 | Low | c | `renumber_claims` read the claim from any cell, so prose counted: a row mentioning "renumbered from BL-0504" was a second claimer (false refusal, P5), and a prose mention passed for the claim (P6). Fixed: the claim is read only from the Ref cell, as a `;`-separated part that starts `renumbered from BL-nnnn` (`check_invariants.RENUMBERED_FROM`, `renumber_claims`); backlog.md's rule says where the claim sits; BL-0505's claim was already there. Tests: `Renumbered.test_prose_about_the_renumbering_is_no_second_claim` (P5; fails on base and hand-off), `RenumberedRefused.test_a_claim_in_prose_is_no_claim` (P6, also a title and a parenthesis) and `RenumberingRecord.test_prose_is_no_second_claim` (both `@regression-guard`: the base 9b2a0004 passes them, the hand-off 00d68e93 fails them, checked in a scratch copy). The "one row says it twice" test now separates its two claims with `;` (a second mention inside one part is prose under the new rule). Mutants not seeded (optional on tooling, as at hand-off). |
 
 ## Retro
+- Build about 60 min, fix about 20 min, 1 verifier round, findings H0/M0/L2 (2 (c)). Cheaper gate: a marker read from free text should be anchored to one column and a fixed position from the start, since prose quoting the marker is the first thing a reader writes. Process checks: invariants, capabilities, generated 0 catch / 0 false positive; the verifier's probes 2 catches.

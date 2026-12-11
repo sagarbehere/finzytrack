@@ -24,13 +24,17 @@ not itself move later on such a citation (a decision of its own is needed, so tw
 anywhere). This form needs no newness: the row can only follow its consumer, whose own move is checked here.
 
 A gone row may instead have been renumbered, to settle a `BL-nnnn` ID given out on two branches (S0292, IMP-0119;
-owner, 2026-12-11: "Yes to the tooling slice"): exactly one TIP row says `renumbered from <its ID>`, and that row
+owner, 2026-12-11: "Yes to the tooling slice"): exactly one TIP row's Ref cell has a `;`-part that starts
+`renumbered from <its ID>` (prose elsewhere claims nothing, S0292 verifier F2), and that row
 is new (its ID on no row at BASE), `open` or `in-progress`, on the gone row's milestone, and the gone row was not
 itself renumbered (no chains). The row moves: no tombstone stays under the old ID, which after a merge belongs to the
 other branch's item (S0292 journal D1). A claim pushed once stays on its row. A claim that covers no open row gone in
 the range (one that came in by a merge of `next`, or one naming a closed row) is not checked as a renumbering. Stated limits (S0292 journal D2):
 whether the old ID is given out again later is not checked (the backlog's allocation rule prevents it on its own
-branch, and the merge reuses it on purpose), and whether the new row is the same item is read in review.
+branch, and the merge reuses it on purpose); whether the new row is the same item is read in review; and two
+branches that each renumber the same clash leave two claims on one old ID after the merge, which the record check
+refuses; a pushed claim cannot be dropped, so the merge stays refused (a stated limit: the backlog's rule has the
+renumbering branch check every other branch for a claim on that ID first; S0292 verifier F1).
 
 An ID on more than one row at TIP is refused, cited or not (S0033 verifier F2: a reader keeping
 the first row and one keeping the last would disagree, so a done row could hide an open duplicate). A fixme test's

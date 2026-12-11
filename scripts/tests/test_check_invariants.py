@@ -373,7 +373,7 @@ class RenumberingRecord(unittest.TestCase):
 
     def test_one_row_claims_two_old_ids(self) -> None:
         self.assertTrue(self.errors(("BL-0505", "open", "renumbered from BL-0503; renumbered from BL-0504")))
-        self.assertTrue(self.errors(("BL-0505", "open", "renumbered from BL-0504, renumbered from BL-0504")))
+        self.assertTrue(self.errors(("BL-0505", "open", "renumbered from BL-0504; renumbered from BL-0504")))
 
     def test_a_row_claims_its_own_id(self) -> None:
         self.assertTrue(self.errors(("BL-0504", "open", "renumbered from BL-0504")))
@@ -384,6 +384,12 @@ class RenumberingRecord(unittest.TestCase):
         self.assertTrue(self.errors(("BL-0504", "open", "renumbered from BL-0506"),
                                     ("BL-0505", "done", "renumbered from BL-0504"),
                                     ("BL-0506", "open", "renumbered from BL-0505")))
+
+    def test_prose_is_no_second_claim(self) -> None:  # @regression-guard (S0292 F2: the base 9b2a0004 passes it; the hand-off 00d68e93 fails it)
+        # S0292 verifier F2 (P5): the claim is a `;`-part of the Ref cell; the words inside a sentence are prose
+        self.assertEqual(self.errors(("BL-0490", "open", "see BL-0505 (renumbered from BL-0504)"),
+                                     ("BL-0505", "open", "x; renumbered from BL-0504")), [])
+        self.assertEqual(self.errors(("BL-0505", "open", "x, renumbered from BL-0504; renumbered from BL-0503")), [])
 
     def test_the_merged_shapes_pass(self) -> None:  # @regression-guard (S0292, D3)
         # the old ID is the other branch's row after the merge; a row of the old ID renumbered from a third (a rare
