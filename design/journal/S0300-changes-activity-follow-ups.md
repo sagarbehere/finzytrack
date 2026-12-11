@@ -69,3 +69,6 @@
 - One commit for F1-F5 (tests first: F2, F3, F4 failed before the fix; F1 and F5 pass on the hand-off head and kill their mutants, tagged `@regression-guard`).
 - Loosening mutants on the changed lines (`s0300-plan3.toml` in the session scratchpad): F3's guard dropped, F3's guard on any status, F1's `regular` dropped: 3 tried, 3 killed. The window's F2/F4 lines were checked by their tests' both sides (a named undo and none; the first day and a malformed date).
 - **Flake, first sighting (IMP-0095):** in the hand-off's full backend run (`pytest -n 6` at 7f3d53e1; 1-minute load 6.4 at start, the 5-minute load about 16.9 during the run while another agent ran tests), `tests/test_serve.py::test_a_closed_connection_stops_counting` and `tests/test_main.py::test_BL_0449_strangers_waiting_connections_are_capped_while_the_window_and_an_agent_are_served` (S0299's) failed; both passed when run alone at the same SHA (load 8.2). This slice does not touch the serving code.
+
+## Retro
+- Build ~49 min, fix ~15 min, rounds 1, findings H0/M1/L4. Cheaper gate: none found; the verifier's per-cause reading of `cannot_tell` (F2) is the check a words change needs: every cause of a reason, not only the one the row named. verifier 5 catch / 0 false positive. BL-0505 cut from the batch (a loosening of Mark all's skip, IMP-0072) and stays open with its direction.
