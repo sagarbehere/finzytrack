@@ -30,6 +30,7 @@ from app.changes.activity import (
     Line,
     Marking,
     clients_of,
+    flagged_of,
     mark_named,
     mark_through,
     ordered_effect,
@@ -804,6 +805,43 @@ def test_a_flagged_change_whose_marker_cannot_be_told_is_left_for_review() -> No
     review: Mark all leaves the flagged change and counts it."""
     listed = [flagged_change(1, 1, proposer=CLAUDE, applier=CLAUDE, marker=None)]
     assert mark_through(listed, cid(1), Filters(), skip_flagged=True) == Marking((), (), 1)
+
+
+# -- S0288 (BL-0447): a change not saved broke no balance --------------------------------------------------------------
+
+SAVED_OR_MAYBE = ("applied", "unknown", "pending", "queued")
+
+
+def test_s0288_only_a_change_that_was_or_may_have_been_saved_is_flagged() -> None:
+    """The window's rule (S0252 Status, S0263's page): a change not saved broke nothing; one that cannot be told may
+    have (INV-22: "cannot tell" is never "not saved"). Must-not-pass: a `not_applied` change flagged; a flagged change
+    saved, saving or that cannot be told not flagged."""
+    got = {s: flagged_of(dataclasses.replace(flagged_change(1, 2), status=s)) for s in (*SAVED_OR_MAYBE, "not_applied")}
+    assert got == {"applied": True, "unknown": True, "pending": True, "queued": True, "not_applied": False}
+    for status in got:
+        assert flagged_of(dataclasses.replace(flagged_change(1, 0), status=status)) is False
+        assert flagged_of(dataclasses.replace(flagged_change(1, None), status=status)) is False
+
+
+def test_s0288_the_flagged_filter_leaves_a_change_not_saved_to_the_other_half() -> None:
+    statuses = [*SAVED_OR_MAYBE, "not_applied"]
+    listed = [dataclasses.replace(flagged_change(n, 1), status=s) for n, s in enumerate(statuses, 1)]
+    lines = timeline(listed)
+    assert changes_of(select(lines, Filters(flagged=True))) == [cid(4), cid(3), cid(2), cid(1)]
+    assert changes_of(select(lines, Filters(flagged=False))) == [cid(5)]
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_s0288_mark_all_marks_a_flagged_change_not_saved_and_never_counts_it_left() -> None:
+    """D2 leaves only the changes that broke a balance; a change not saved broke none, so Mark all marks it and the
+    toast never says it was left. Must-not-pass (the loosening's other side): a flagged change that was saved or cannot
+    be told marked by Mark all."""
+    listed = [
+        dataclasses.replace(agents(n, breaks=1)[0], status=s)
+        for n, s in enumerate(("applied", "not_applied", "unknown", "pending", "queued"), 1)
+    ]
+    got = mark_through(listed, cid(5), Filters(reviewed=False), skip_flagged=True)
+    assert got == Marking((cid(2),), (), 4)
 
 
 # -- S0256 (S-U2 U2-1, T1): a change recorded by a newer Finzytrack ----------------------------------------------------

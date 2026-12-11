@@ -59,7 +59,8 @@
   are in it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
   times; the trail's time is an instant, so a civil date would need a zone: the window turns the user's day into
   instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it), `kind`
-  (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change). The first page
+  (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change; S0288, BL-0447:
+  a change not saved breaks none, one that cannot be told may). The first page
   (no cursor) also answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and
   `clients_more`; never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
@@ -92,7 +93,7 @@
   changes chosen that are reviewed now: marked by this call, or before it, the window's own applies included),
   `not_marked` (a review mark that cannot be written or read: a name of another kind, the system's refusal, a folder
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
-  (the flagged changes not yet reviewed that were left). One-way (Q3 (a)).
+  (the flagged changes not yet reviewed that were left; a change not saved is never flagged, S0288). One-way (Q3 (a)).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -923,7 +924,8 @@ LIST: Final[Op[Any, Any]] = Op(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
         "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
-        "assistant, as either party), flagged (true: it breaks a reconciled balance), reviewed, or an entry's "
+        "assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved breaks "
+        "none), reviewed, or an entry's "
         "content_hash or key_digest (every change that names it). The first page also lists the client names in "
         "the whole trail (clients)."
     ),

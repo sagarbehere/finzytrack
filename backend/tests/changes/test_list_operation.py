@@ -586,6 +586,31 @@ def test_kind_and_flagged_reach_the_list(rig: ListRig, params: dict[str, str], e
     assert data["total"] == len(expected)
 
 
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        pytest.param({"flagged": "true"}, [4, 3, 1], id="flagged: saved or cannot tell"),
+        pytest.param({"flagged": "false"}, [2], id="not flagged: the change not saved"),
+        pytest.param({"kind": "agent", "flagged": "true", "reviewed": "false"}, [4, 3, 1], id="the band's filters"),
+    ],
+)
+def test_s0288_a_change_not_saved_never_reaches_the_flagged_list(
+    rig: ListRig, params: dict[str, str], expected: list[int]
+) -> None:
+    """BL-0447: the plan's flag says what saving would have done; a change not saved broke nothing (S0252, S0263),
+    while one that cannot be told may have (INV-22)."""
+    statuses = ("applied", "not_applied", "unknown", "pending")
+    rig.applies.rows = tuple(
+        dataclasses.replace(made(n, applier=CLAUDE, breaks=1, broken=("Liabilities:Card",)), status=s)
+        for n, s in enumerate(statuses, 1)
+    )
+    data = rig.get("changes.list", **params)["data"]
+    assert ids(data) == [cid(n) for n in expected]
+    assert data["total"] == len(expected)
+    every = rig.get("changes.list")["data"]["items"]
+    assert [i["change"]["breaks_reconciled"] for i in every] == [1, 1, 1, 1]  # the record's count stays (D3)
+
+
 def test_an_agent_filters_by_kind_and_flag(rig: ListRig) -> None:
     rig.applies.rows = who_rows()
     data = data_of(agent_of(rig).call("changes_list", {"workspace": K, "kind": "agent", "flagged": True}))
