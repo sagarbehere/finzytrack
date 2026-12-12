@@ -261,6 +261,15 @@ REVIEWED: dict[Site, str] = {
         "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
         "S0296 V2); no account name is read with it"
     ),
+    Site("app.importing.adapters.ofx", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_AMOUNT` is OFX's lexical shape of an amount (OFX 2.2 §3.2.9: an optional leading sign, digits, `.` or `,` "
+        "as the decimal mark, no grouping; S0304), checked before `app.domain.parse.parse_amount` reads the number: "
+        "a number from a statement file, never from ledger text"
+    ),
+    Site("app.importing.adapters.ofx", "<module>", "currency-grammar", "a regex on commodity codes"): (
+        "`_CODE` is the shape OFX gives CURDEF and CURSYM (ISO 4217: three capital letters; S0304): a statement "
+        "file's field checked as OFX writes it, never a commodity of a ledger"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"

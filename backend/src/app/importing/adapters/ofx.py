@@ -75,7 +75,7 @@ from xml.sax import saxutils
 from ofxtools.header import parse_header
 from ofxtools.Types import DT_REGEX
 
-from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, Unreadable
+from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, Unreadable, parse_amount
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile
 
@@ -484,8 +484,10 @@ def _amount(text: str) -> Decimal | Unreadable:
         return AMOUNT_EMPTY
     if len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text):
         return OFX_AMOUNT
-    value = Decimal(text.replace(",", "."))
-    return abs(value) if value.is_zero() else value
+    # The kernel reads the number (`app.domain.parse`: exact, the written scale kept, a zero never negative); the shape
+    # above has left one decimal mark at most and nothing to group.
+    value = parse_amount(text, "," if "," in text else ".")
+    return OFX_AMOUNT if isinstance(value, Unreadable) else value
 
 
 def _signed(amount: Decimal, flip: bool) -> Decimal:
