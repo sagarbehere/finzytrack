@@ -33,7 +33,6 @@ export const BREAK = {
   expected: '-1240.00',
   actual: '-1340.35',
   off_by: '-100.35',
-  sense: 'owed', // S0300 (BL-0470): the propose says each broken balance's sense
 } as Break
 
 export const BALANCE_ERROR = {

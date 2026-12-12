@@ -33,7 +33,7 @@ function row(id: string, over: Partial<ListedChange> = {}, at = '2026-12-02T13:3
   } as unknown as ListedChange
   return { id, at, newer: false, change, outside: null }
 }
-const brk = (account: string, off_by: string | null, commodity = 'EUR', sense: string | null = 'owed') =>
+const brk = (account: string, off_by: string | null, commodity = 'EUR') =>
   ({
     key: 'k',
     account,
@@ -42,7 +42,6 @@ const brk = (account: string, off_by: string | null, commodity = 'EUR', sense: s
     expected: null,
     actual: null,
     off_by,
-    sense,
   }) as unknown as RecordedBreak
 
 describe('which changes count', () => {
@@ -84,13 +83,13 @@ describe('the band and the bell', () => {
     expect(alertView([], ZONE, null)).toEqual({ band: null, entries: [] })
   })
 
-  it('one change: who, when (the computer’s time), each broken balance with off by in words (S0300, JA-1)', () => {
+  it('one change: who, when (the computer’s time), each broken balance as the change the ledger needs (BL-0520)', () => {
     const v = alertView(flaggedAgentChanges([row('a')]), ZONE, [brk('Liabilities:Shop', '-100.35')])
     expect(v.band).toEqual({
       title: ALERT_TITLE,
       body:
-        'Claude Desktop (agent), 2026-12-02 14:32: Liabilities:Shop at the end of 2026-11-30, off by 100.35 EUR, ' +
-        'your ledger says you owe more.',
+        'Claude Desktop (agent), 2026-12-02 14:32: Liabilities:Shop at the end of 2026-11-30: to agree, your ledger ' +
+        'would need +100.35 EUR.',
       changeId: 'a', // S0263 (BL-0448): its Review opens this change's page
     })
     expect(v.entries).toEqual([
@@ -104,17 +103,17 @@ describe('the band and the bell', () => {
 
   it('several balances of one change, a positive off-by, lakh grouping, and one Beancount may have rounded', () => {
     const v = alertView(flaggedAgentChanges([row('a', { breaks_reconciled: 3 })]), ZONE, [
-      brk('Assets:Cash:Main', '1234.50', 'EUR', 'held'),
-      brk('Assets:Cash:Spare', '-123456.00', 'INR', 'held'),
+      brk('Assets:Cash:Main', '1234.50', 'EUR'),
+      brk('Assets:Cash:Spare', '-123456.00', 'INR'),
       brk('Liabilities:Shop', null),
-      brk('Income:Other', '-4.20', 'EUR', null),
+      brk('Income:Other', '-4.20', 'EUR'),
     ])
-    // must not pass: a signed off by, or a direction for a balance with no kind
+    // must not pass: the server's off_by sign kept (after − statement), a magnitude with no sign, or a kind's words
     expect(v.band?.body).toBe(
-      'Claude Desktop (agent), 2026-12-02 14:32: Assets:Cash:Main at the end of 2026-11-30, off by 1,234.50 EUR, the ' +
-        'ledger has more; Assets:Cash:Spare at the end of 2026-11-30, off by 1,23,456.00 INR, the ledger has less; ' +
-        'Liabilities:Shop at the end of 2026-11-30, no longer agrees with the statement; Income:Other at the end of ' +
-        '2026-11-30, off by 4.20 EUR.',
+      'Claude Desktop (agent), 2026-12-02 14:32: Assets:Cash:Main at the end of 2026-11-30: to agree, your ledger ' +
+        'would need −1,234.50 EUR; Assets:Cash:Spare at the end of 2026-11-30: to agree, your ledger would need ' +
+        '+1,23,456.00 INR; Liabilities:Shop at the end of 2026-11-30: your ledger no longer agrees with the statement; ' +
+        'Income:Other at the end of 2026-11-30: to agree, your ledger would need +4.20 EUR.',
     )
   })
 

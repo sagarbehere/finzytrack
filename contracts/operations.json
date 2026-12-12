@@ -718,16 +718,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "sense": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Sense"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -738,8 +728,7 @@
               "expected",
               "actual",
               "off_by",
-              "account_kind",
-              "sense"
+              "account_kind"
             ],
             "title": "RecordedBreak",
             "type": "object"
@@ -1118,14 +1107,6 @@
               "undone",
               "newer_after",
               "cannot_tell"
-            ],
-            "type": "string"
-          },
-          "Sense": {
-            "enum": [
-              "held",
-              "owed",
-              "flow"
             ],
             "type": "string"
           }
@@ -2202,16 +2183,6 @@
                   }
                 ],
                 "title": "Off By"
-              },
-              "sense": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Sense"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -2221,8 +2192,7 @@
               "commodity",
               "expected",
               "actual",
-              "off_by",
-              "sense"
+              "off_by"
             ],
             "title": "BrokenBalanceItem",
             "type": "object"
@@ -2597,14 +2567,6 @@
             ],
             "title": "ProposalEntry",
             "type": "object"
-          },
-          "Sense": {
-            "enum": [
-              "held",
-              "owed",
-              "flow"
-            ],
-            "type": "string"
           },
           "Undoing": {
             "additionalProperties": false,
@@ -3374,16 +3336,6 @@
                   }
                 ],
                 "title": "Off By"
-              },
-              "sense": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Sense"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -3393,8 +3345,7 @@
               "commodity",
               "expected",
               "actual",
-              "off_by",
-              "sense"
+              "off_by"
             ],
             "title": "BrokenBalanceItem",
             "type": "object"
@@ -3723,14 +3674,6 @@
             ],
             "title": "ProposalEntry",
             "type": "object"
-          },
-          "Sense": {
-            "enum": [
-              "held",
-              "owed",
-              "flow"
-            ],
-            "type": "string"
           }
         },
         "additionalProperties": false,

@@ -177,9 +177,9 @@ describe('the band (board 1)', () => {
     expect(bandText()).toHaveLength(1)
     expect(bandText()[0]).toContain('An agent’s change broke a reconciled balance.')
     expect(bandText()[0]).toContain('Claude Desktop (agent), ')
-    // S0300 (JA-1, JA-7): off by in words, the check named by the end of the day it confirms
+    // S0306 (BL-0520, UX-D8; JA-7): the change the ledger would need, signed, the check named by the end of its day
     expect(bandText()[0]).toContain(
-      ': Liabilities:Card at the end of 2026-11-30, off by 100.35 EUR, your ledger says you owe more.',
+      ': Liabilities:Card at the end of 2026-11-30: to agree, your ledger would need +100.35 EUR.',
     )
     const buttons = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent.trim(),

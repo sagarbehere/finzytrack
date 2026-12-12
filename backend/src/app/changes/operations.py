@@ -120,7 +120,6 @@ from app.changes import activity
 from app.changes.party import Party, party_of
 from app.changes.undo import PROPOSE_UNDO
 from app.changes.undone import Refused, Undone, refused_of, undone_of
-from app.domain.accounts import Sense, sense_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
@@ -283,9 +282,6 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     actual: Money | None
     off_by: Money | None
     account_kind: activity.AccountKind | None
-    sense: Sense | None
-    """S0263 (S-U2 D3): which plain words the balance's direction takes (`app.domain.accounts.sense_of`; null with no
-    kind), so the window never names a kind (ADR-0024)."""
 
 
 class RecordedError(BaseModel, frozen=True, extra="forbid"):
@@ -478,7 +474,6 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
                 actual=b.actual,
                 off_by=b.off_by,
                 account_kind=r.kind_of(b.account),
-                sense=sense_of(r.kind_of(b.account)),
             )
             for b in r.breaks_reconciled
         ],

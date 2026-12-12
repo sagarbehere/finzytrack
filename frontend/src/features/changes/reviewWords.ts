@@ -120,8 +120,8 @@ function oldOf(old: ProposalEntry['old']): ShownOld | null {
 
 const entryOf = (e: ProposalEntry): ShownEntry => ({ ...e, old: oldOf(e.old) })
 
-/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip, each with its `sense`
- * (S0300, BL-0470: the direction in words before a save), and under it the other new errors, so a broken balance's own error is not
+/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (S0300, BL-0470: their
+ * words before a save; S0306: one wording for every kind), and under it the other new errors, so a broken balance's own error is not
  * counted twice (fix round 1, verifier V1: one count on the whole dialog, `warningsOf`). */
 export function shownOfProposal(p: Proposal): ShownChange {
   const others = otherErrors(p)

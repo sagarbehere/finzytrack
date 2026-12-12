@@ -590,7 +590,6 @@ export function createActivityServer(options: ActivityServerOptions) {
             expected: '-1240.00',
             actual: '-1139.65',
             off_by: '100.35',
-            sense: 'owed', // S0300 (BL-0470)
           },
         ]
       : []
@@ -711,7 +710,6 @@ export function createActivityServer(options: ActivityServerOptions) {
               expected: '-1240.00',
               actual: '-1340.35',
               off_by: '-100.35',
-              sense: f1 ? null : 'owed',
             },
           ]
         : []

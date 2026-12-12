@@ -22,7 +22,6 @@ import pytest
 from anyio import to_thread
 
 from app.changes.operations import AGENT_MAX_ENTRIES, AGENT_MAX_ENTRY_BYTES, ChangeAnswer
-from app.domain.accounts import KINDS, SENSES, sense_of
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
@@ -242,7 +241,6 @@ def test_get_answers_the_status_and_the_record_with_every_text_marked(rig: Chang
             "actual": "-145.00",
             "off_by": "-45.00",
             "account_kind": "Liabilities",
-            "sense": "owed",  # S0263: the plain words' direction for a liability
         }
     ]
     assert datetime.fromisoformat(change["at"]) == datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
@@ -740,12 +738,10 @@ def test_s0300_bl0465_get_says_newer_after_for_a_newer_record_after_the_change(r
     assert (data["undone"], data["undone_by"], data["undo_refused"]) == (None, UNDO, "newer_after")
 
 
-# -- changes.get's order and senses (S0263, S-U2 U2-6; Part A "ChangeView" items 1 and 3, T7, D3, D9) ----------------
+# -- changes.get's order (S0263, S-U2 U2-6; Part A "ChangeView" items 1 and 3, T7, D9) --------------------------------
 # The order is the list's (`activity.ordered_effect`, S0251): broken accounts first, then the canonical kind in the
-# balance sheet's order, then the name; a line with no kind last. `sense` tells the window which plain words a broken
-# balance's direction takes (ADR-0024: the window names no kind, EP-23's lint): `held` (Assets, Equity: "has … more/less
-# in this account"), `owed` (Liabilities: "says you owe … more/less"), `flow` (Income, Expenses: "the balance is …
-# higher/lower"), null with no kind.
+# balance sheet's order, then the name; a line with no kind last. A broken balance carries no direction read from its
+# kind (S0306, BL-0520, MR14; S0263's `sense` is gone): the window says it from the figures, the same for every kind.
 
 # invented accounts of every kind, and one the mirror gave no kind (INV-23: invented names)
 KINDS_OF = (
@@ -789,48 +785,18 @@ def test_the_net_effect_is_answered_broken_first_then_by_kind_then_by_name(rig: 
     ]
 
 
-@pytest.mark.parametrize(
-    ("account", "sense"),
-    [
-        ("Assets:Bank", "held"),
-        ("Equity:Opening", "flow"),
-        ("Liabilities:Card", "owed"),
-        ("Income:Salary", "flow"),
-        ("Expenses:Food", "flow"),
-        ("Unknown:Thing", None),
-    ],
-)
-def test_each_broken_balance_says_its_sense(rig: ChangesRig, account: str, sense: str | None) -> None:
-    """Must not pass: a liability told as `held` (the plain words would say "has less" where the person owes more)."""
+@pytest.mark.parametrize("account", [a for a, _ in KINDS_OF] + ["Unknown:Thing"])
+def test_no_broken_balance_says_a_sense_from_its_kind(rig: ChangesRig, account: str) -> None:
+    """S0306 (BL-0520; MR14, owner 2026-12-12: "never, ever assume that all numbers of a particular account have a
+    particular sign"): the window says a broken balance in one wording for every kind, from its figures, so the answer
+    carries no direction read from the kind. Must not pass: the S0263 `sense` ("owed" for a liability)."""
     broke = BrokenBalance("e" * 64, account, "2026-12-05", "EUR", "-100.00", "-145.00", "-45.00")
     record = pending(breaks_reconciled=(broke,), account_kinds=KINDS_OF)
     rig.applies.state = ChangeStatus(CID, "applied", None, record)
     change = rig.get("changes.get", change_id=CID)["data"]["change"]
-    assert [b["sense"] for b in change["breaks_reconciled"]] == [sense]
-
-
-# Beancount's sign rule (its "Double-Entry Counting Method"): Assets and Expenses are normally positive (debit),
-# Liabilities, Equity and Income normally negative (credit). `held`'s words ("has … more") read `off_by > 0` as more,
-# so they are right only for a debit-normal kind; `owed`'s ("you owe … more" for `off_by < 0`) only for a credit-normal
-# one; `flow`'s ("the balance is … higher/lower") are literal and right for either (fix round 1, finance red team F1;
-# owner, 2026-12-07: "Neutral words (Cheapest, Recommended)" for Equity).
-NORMAL_SIGN = {"Assets": 1, "Expenses": 1, "Liabilities": -1, "Equity": -1, "Income": -1}
-RIGHT_FOR = {"held": {1}, "owed": {-1}, "flow": {1, -1}}
-
-
-@pytest.mark.parametrize("kind", KINDS)
-def test_each_kinds_words_point_the_right_way_for_its_normal_side(kind: str) -> None:
-    """Must not pass: Equity (credit-normal) given `held`, so an opening balance growing from -5,000 to -5,060 reads
-    "has 60.00 less in this account"."""
-    sense = sense_of(kind)  # pyright: ignore[reportArgumentType] (a kind of `KINDS`)
-    assert sense is not None
-    assert NORMAL_SIGN[kind] in RIGHT_FOR[sense]
-
-
-def test_every_kind_has_a_sense_and_no_kind_none() -> None:
-    assert all(sense_of(k) in SENSES for k in KINDS)
-    assert sense_of(None) is None
-    assert set(SENSES) == {"held", "owed", "flow"}
+    [row] = change["breaks_reconciled"]
+    assert "sense" not in row
+    assert (row["account"], row["off_by"]) == (account, "-45.00")
 
 
 # -- changes.get's review mark (S0263 fix round 1, verifier V2: the page reads it for THIS change) --------------------

@@ -116,8 +116,8 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
     expect(t).toContain('AI can make mistakes — review output carefully.')
     expect(t).toContain('Breaks a reconciled balance.')
     expect(t).toContain(
-      // S0300 (BL-0470): the conventions' words (JA-1, JA-7, D1)
-      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
+      // S0306 (BL-0520): one wording for every kind, the change the ledger would need (UX-D8, MR14; JA-7)
+      'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: to agree, it would need +100.35 EUR.',
     )
     expect(t).toContain('Saved with 1 warning accepted.')
     expect(t).toContain('BalanceError: Balance failed for Liabilities:Card (Liabilities:Card, 2026-12-01)')
@@ -130,9 +130,9 @@ describe('[CAP-AI-PROPOSALS] an agent’s change (board 2)', () => {
       'Assets:Cash −1.00 EUR',
       '1 more',
     ])
-    expect(t).toContain(
-      '+ means the balance goes up, − means it goes down. On a card or a loan, − means you owe more. On income, − means you earned more.',
-    )
+    expect(t).toContain('+ means the balance goes up, − means it goes down.')
+    // S0306 (BL-0520, MR14): the key reads no meaning from an account's kind
+    expect(t).not.toMatch(/owe more|earned more/)
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Transactions (3)', 'File diff (1 file)'])
     expect(t).toContain('Market Hall')
     expect(t).toContain('Files: main.beancount')
@@ -276,15 +276,14 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(toastEntries.value).toEqual([])
   })
 
-  it('a format-1 record: no diff, the warnings’ text not kept, the facts without plain words', async () => {
+  it('a format-1 record: no diff, the warnings’ text not kept, the same sentence (no kind needed)', async () => {
     const { w } = await open(`/w/${WS}/activity/c0`, { format1: true })
     const t = text(w)
     expect(t).toContain('This change was recorded before Finzytrack kept the text of its warnings.')
-    // no kind known (a format-1 record kept none): the figures as written, off by with no direction (S0300)
+    // no kind known (a format-1 record kept none): the same words, since none is read from a kind (S0306, BL-0520)
     expect(t).toContain(
-      'the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: off by 100.35 EUR.',
+      'the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: to agree, it would need +100.35 EUR.',
     )
-    expect(t).not.toContain('your ledger says you owe')
     expect(w.findAll('[role="tab"]').map((x) => x.text())).toEqual(['Transactions (3)', 'File diff'])
   })
 })
@@ -422,7 +421,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     const t = text(w)
     expect(field(w, 'Status')).toContain('Not saved')
     expect(t).not.toContain('reconciled balance')
-    expect(t).not.toContain('off by')
+    expect(t).not.toContain('would need')
     expect(t).toContain('1 warning accepted for this change.')
   })
 
@@ -437,7 +436,7 @@ describe('[INV-22] fix round 1: the verifier’s findings', () => {
     expect(t).toContain('If this change was saved, it breaks a reconciled balance.')
     // S0300: the sentence speaks of "after this change", so it holds whether or not the change was saved
     expect(t).toContain(
-      'Liabilities:Card at the end of 2026-11-30: the statement says you owe 1,240.00 (your ledger agreed); after this change your ledger says you owe 1,340.35: off by 100.35 EUR, your ledger says you owe more.',
+      'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this change your ledger has −1,340.35: to agree, it would need +100.35 EUR.',
     )
     expect(t).not.toContain('ledger now')
     expect(t).not.toContain('Saved with')

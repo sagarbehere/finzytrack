@@ -468,7 +468,7 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await openActivity(page, 'count=3', theme)
       const band = page.getByRole('status').filter({ hasText: 'An agent’s change broke a reconciled balance.' })
       await expect(band).toContainText(
-        'Liabilities:Card at the end of 2026-11-30, off by 100.35 EUR, your ledger says you owe more.',
+        'Liabilities:Card at the end of 2026-11-30: to agree, your ledger would need +100.35 EUR.',
       )
       await expect(band.getByRole('button')).toHaveText(['Review'])
       await settled(page)

@@ -41,11 +41,6 @@ export interface ShownEntry {
   readonly old: ShownOld | null
 }
 
-/** Which plain words a broken balance's direction takes, as the server says from the account's kind (ADR-0024):
- * `held` (has … more/less in this account), `owed` (says you owe … more/less), `flow` (the balance is …
- * higher/lower); null: no kind known, so no plain words. */
-type Sense = 'held' | 'owed' | 'flow'
-
 export interface ShownBreak {
   readonly key: string
   readonly account: string
@@ -54,7 +49,6 @@ export interface ShownBreak {
   readonly expected: Money | null
   readonly actual: Money | null
   readonly off_by: Money | null
-  readonly sense: Sense | null
 }
 
 interface ShownError {
