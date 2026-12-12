@@ -59,3 +59,6 @@
 ## Fix round 1
 - F1: `useToasts.ts` `handOver` hands over only while a host shows (`hostKeys`), otherwise the toast stays held (`handed: false`); `setToastHostKeys(null)` marks every live toast held again, so the next host draws it as it attaches (`redrawToasts`) or, if the window is hidden then, when it is shown (`setToastsShown`). The duration test ("one edit of TOAST_DURATION_MS…") now mounts a host, since with none nothing is handed over.
 - Mutants on the changed lines (in place, restored): newest-first hand-over on show (F2) killed (1 test); no host gate in `handOver` killed (2); no reset when a host goes killed (1). Both new tests fail on the hand-off head `9019ab15`.
+
+## Retro
+- Build ~120 min, fix ~25 min, rounds 1, findings H0/M1/L1. Cheaper gate: the brief's Neighbours for BL-0477 listed "a host mounting" among the ways in but named no test for a host mounting while hidden; that test would have found F1. verifier 2 catch / 0 false positive. For the owner's batch: an Undo toast raised while the window is hidden closes unseen (as before this slice); its bell entry stays.
