@@ -36,7 +36,7 @@ export default defineConfig<object, HarnessOptions>({
   ],
   webServer: {
     command:
-      'pnpm exec vite build --mode perf --logLevel warn && pnpm exec vite preview --mode perf --port 0 --strictPort',
+      'pnpm exec vite build --mode perf --logLevel warn && node scripts/e2e-serve.mjs /perf.html preview --mode perf --port 0 --strictPort',
     wait: { stdout: printedPort(PERF_PORT) },
     reuseExistingServer: false,
   },

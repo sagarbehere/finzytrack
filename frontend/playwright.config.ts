@@ -9,8 +9,9 @@ import { GALLERY_PORT, PREVIEW_PORT, printedPort, serverOrigin } from './e2e/har
 // spec answers the dev client's WebSocket itself (the harness refuses every real one). They check what only a real
 // browser shows (toasts over a dialog). The perf project (S0242) is not here: its own config, playwright.perf.config.ts
 // (`pnpm perf`), and the app projects ignore e2e/perf, so neither `pnpm e2e` nor a bare `playwright test` runs it.
-// S0305 (BL-0481): no fixed port. Each server binds a port the kernel gives it (`--port 0`) and prints it; the wait
-// reads it into the run's environment, and the baseURLs follow (e2e/harness/ports.ts). Two runs never share a port.
+// S0305 (BL-0481): no fixed port. Each server binds a port the kernel gives it (`--port 0`); scripts/e2e-serve.mjs
+// asks it for its page until it answers (as the base's `url` probe did), then prints the port; the wait reads it
+// into the run's environment, and the baseURLs follow (e2e/harness/ports.ts). Two runs never share a port.
 process.env['TZ'] = 'America/Los_Angeles'
 const west = { timezoneId: 'America/Los_Angeles', locale: 'en-US' }
 const PREVIEW = serverOrigin(PREVIEW_PORT)
@@ -51,12 +52,12 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: 'pnpm build && pnpm exec vite preview --port 0 --strictPort',
+      command: 'pnpm build && node scripts/e2e-serve.mjs / preview --port 0 --strictPort',
       wait: { stdout: printedPort(PREVIEW_PORT) },
       reuseExistingServer: false,
     },
     {
-      command: 'pnpm exec vite --port 0 --strictPort',
+      command: 'node scripts/e2e-serve.mjs /dev/gallery --port 0 --strictPort',
       wait: { stdout: printedPort(GALLERY_PORT) },
       reuseExistingServer: false,
     },

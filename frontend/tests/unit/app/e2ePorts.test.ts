@@ -3,9 +3,9 @@
 // (1) The configs: every web server of `playwright.config.ts` and `playwright.perf.config.ts` is started with
 // `--port 0` and waits for the port it prints, with no `url` or `port` of its own (Playwright would probe that fixed
 // address); every project's baseURL is the printed port's origin; no fixed loopback port is left in the configs, the
-// perf build plugin or any e2e file. (2) The wait patterns read the port from the real servers' own output (the
-// preview, the gallery's dev server and the perf preview, by the configs' command lines and the app's Vite config,
-// coloured as under Playwright), and four started at once get four ports and each answers: the nearest honest proof
+// perf build plugin or any e2e file. (2) The wait patterns read the port from the real servers' ready lines (the
+// preview, the gallery's dev server and the perf preview, by the configs' command lines through the warm-up wrapper and
+// the app's Vite config, coloured as under Playwright), and four started at once get four ports and each answers: the nearest honest proof
 // that two runs do not collide, short of two whole runs (the one-off run of that is in the S0305 journal). (3) The
 // run's port is refused when it is not a number, privileged, or the owner's running app (8001, INV-24).
 // Must not pass: a fixed port in a config or a spec; a web server Playwright probes at a fixed URL; a pattern that
@@ -57,8 +57,8 @@ describe('[BL-0481] the configs start every server on a port the kernel gives it
       [undefined, undefined],
     ])
     expect(s.map((x) => x.command)).toEqual([
-      'pnpm build && pnpm exec vite preview --port 0 --strictPort',
-      'pnpm exec vite --port 0 --strictPort',
+      'pnpm build && node scripts/e2e-serve.mjs / preview --port 0 --strictPort',
+      'node scripts/e2e-serve.mjs /dev/gallery --port 0 --strictPort',
     ])
     expect(s.map((x) => String(x.wait?.stdout))).toEqual([
       String(printedPort(PREVIEW_PORT)),
@@ -84,7 +84,7 @@ describe('[BL-0481] the configs start every server on a port the kernel gives it
       [
         undefined,
         undefined,
-        'pnpm exec vite build --mode perf --logLevel warn && pnpm exec vite preview --mode perf --port 0 --strictPort',
+        'pnpm exec vite build --mode perf --logLevel warn && node scripts/e2e-serve.mjs /perf.html preview --mode perf --port 0 --strictPort',
         String(printedPort(PERF_PORT)),
       ],
     ])
@@ -137,15 +137,18 @@ describe('[BL-0481] the run`s origin', () => {
     }
   })
 
-  it('the pattern takes the Local line only, as Playwright reads it (VT codes stripped), never the Network line', () => {
-    const out = '  VITE v8.3.4  ready in 153 ms\n\n  ➜  Local:   http://localhost:51125/\n  ➜  Network: use --host\n'
+  it('the pattern takes the wrapper`s ready line only, never Vite`s own Local or Network line (S0305 fix round 2)', () => {
+    const out =
+      '  ➜  Local:   http://localhost:51125/\n  ➜  Network: use --host\ne2e-serve ready: http://localhost:51125/\n'
     const m = printedPort(GALLERY_PORT).exec(out)
     expect(m?.groups).toEqual({ [GALLERY_PORT.toLowerCase()]: '51125' })
+    expect(printedPort(GALLERY_PORT).exec('  ➜  Local:   http://localhost:51125/\n')).toBeNull()
     expect(printedPort(GALLERY_PORT).exec('  ➜  Network: http://192.168.1.2:51125/\n')).toBeNull()
   })
 })
 
-// The servers by the configs' own command lines and the app's own Vite config, as Playwright starts them (its
+// The servers by the configs' own command lines (the warm-up wrapper, S0305 fix round 2) and the app's own Vite
+// config, as Playwright starts them (its
 // `FORCE_COLOR=1`, so the port arrives wrapped in colour codes), each with its dependency cache and preview folder in a
 // folder of its own under the run's temp folder (S0305 fix round 1, verifier F2). A Vite started from a test must not
 // use the checkout's `node_modules/.vite`: under vitest its config hash differs (NODE_ENV=test), so it removes that
@@ -162,20 +165,23 @@ afterEach(async () => {
   }
 })
 
-/** Vite's arguments in a web server's command: the part after its last `&&` (the build before it is not run here). */
-function viteArgs(command: string): string[] {
+/** The wrapper's arguments in a web server's command (its page, then Vite's): the part after its last `&&` (the build
+ * before it is not run here). */
+function serverArgs(command: string): string[] {
   const server = command.split('&&').at(-1)?.trim() ?? ''
-  const prefix = 'pnpm exec vite'
+  const prefix = 'node scripts/e2e-serve.mjs'
   expect(server.startsWith(prefix), command).toBe(true)
   return server.slice(prefix.length).trim().split(/\s+/)
 }
 
-/** Starts Vite with `args` over the app's own config (its cache and preview folder moved to a folder of its own) and
- * answers the port its Local line names, read by the config's pattern with VT codes stripped (as Playwright reads it). */
+/** Starts the wrapper with `args` over the app's own Vite config (its cache and preview folder moved to a folder of its
+ * own) and answers the port its ready line names, read by the config's pattern with VT codes stripped (as Playwright
+ * reads it): the line comes only after the server's page answered 200. */
 function serve(args: readonly string[], pattern: RegExp, group: string): Promise<number> {
   const folder = mkdtempSync(join(tmpdir(), 'ft-ports-'))
   mkdirSync(join(folder, 'out'))
-  writeFileSync(join(folder, 'out', 'index.html'), '<!doctype html><title>ports</title>')
+  for (const page of ['index.html', 'perf.html'])
+    writeFileSync(join(folder, 'out', page), '<!doctype html><title>ports</title>')
   const wrapper = join(folder, 'vite.config.mjs')
   const at = (p: string) => JSON.stringify(p)
   writeFileSync(
@@ -184,8 +190,7 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
       `export default { ...base, root: ${at(root)}, cacheDir: ${at(join(folder, 'cache'))}, ` +
       `build: { ...base.build, outDir: ${at(join(folder, 'out'))} } }\n`,
   )
-  const vite = join(root, 'node_modules/vite/bin/vite.js')
-  const child = spawn(process.execPath, [vite, ...args, '--config', wrapper], {
+  const child = spawn(process.execPath, [join(root, 'scripts/e2e-serve.mjs'), ...args, '--config', wrapper], {
     cwd: root,
     env: { ...process.env, FORCE_COLOR: '1' },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -195,9 +200,9 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
     let out = ''
     child.stdout.on('data', (d: Buffer) => {
       out += stripVTControlCharacters(d.toString())
-      // the server's own Local line, whole: the pattern must read the port from it (a line it misses fails here, never
-      // waits)
-      const line = /^.*Local:.*\n/m.exec(out)?.[0]
+      // the wrapper's ready line, whole: the pattern must read the port from it (a line it misses fails here, never
+      // waits; a Vite Local line the wrapper cannot read ends the wrapper, which fails below)
+      const line = /^.*e2e-serve ready:.*\n/m.exec(out)?.[0]
       if (line === undefined) return
       pattern.lastIndex = 0
       const port = pattern.exec(line)?.groups?.[group]
@@ -218,11 +223,11 @@ describe('[BL-0481] two runs at once: each server on its own port', () => {
       { server: app[0], group: PREVIEW_PORT, path: '/' },
       { server: app[1], group: GALLERY_PORT, path: '/dev/gallery' },
       { server: app[1], group: GALLERY_PORT, path: '/dev/gallery' },
-      { server: perf[0], group: PERF_PORT, path: '/' },
+      { server: perf[0], group: PERF_PORT, path: '/perf.html' },
     ].map(({ server, group, path }) => {
       const pattern = server?.wait?.stdout
       if (server === undefined || pattern === undefined) throw new Error(`no server for ${group}`)
-      return { port: serve(viteArgs(server.command), pattern, group.toLowerCase()), path }
+      return { port: serve(serverArgs(server.command), pattern, group.toLowerCase()), path }
     })
     const ports = await Promise.all(runs.map((r) => r.port))
     expect(new Set(ports).size).toBe(ports.length)

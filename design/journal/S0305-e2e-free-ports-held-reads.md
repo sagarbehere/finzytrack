@@ -199,3 +199,20 @@
   first requests are the tests' own, eight at once. A crawl that finds a dependency late reloads the page over the
   hot-reload socket the specs answer with nothing, which would leave exactly this blank page; inferred, not shown.
   Two sightings make it a fault (PROCESS.md §9), so the slice waits for the orchestrator's decision.
+
+## Fix round 2 (the orchestrator's option B)
+- The orchestrator's decision on the two blank-gallery runs (2026-12-12): "take option B (restore the base's warm-up:
+  start Vite, read its "Local:" line, request /dev/gallery until it answers 200, then print the line Playwright waits
+  for; keep the port-0 discovery)", then two full e2e runs, one from a deleted `deps` cache right after a full unit
+  run (the failing shape), and a backlog row for option C.
+- Built: `frontend/scripts/e2e-serve.mjs <page> <vite arguments…>`, the command of all three web servers (preview `/`,
+  gallery `/dev/gallery`, perf `/perf.html`: the pages the base's `url` probes asked for). It starts Vite, reads the
+  port from Vite's Local line (`vitePort`), asks for the page until it answers 200 (`warmUp`), then prints
+  "e2e-serve ready: http://localhost:N/" (`readyLine`), which `printedPort` now reads; Vite's own Local line is no
+  longer a ready line. A Local line naming another host stops the wrapper at once (exit non-zero), so a run fails
+  at its web server's start instead of waiting. Tests first: `tests/unit/app/e2eServe.test.ts` (fails before the
+  script exists: the port only from the Local line, coloured or not; the ready line read by the config's pattern and
+  Vite's Local line not; no ready line before a 200, the warm-up asking again after a refused connection, a 503 and
+  a 404); `e2ePorts.test.ts`'s commands and test (2) now go through the wrapper (the four servers' ready lines, each
+  page answering 200; the verifier's host repro now ends the wrapper: "the server ended (143) before naming its
+  port"). The checkout's `.vite` is listed the same before and after.
