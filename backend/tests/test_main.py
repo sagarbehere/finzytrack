@@ -2988,10 +2988,13 @@ def test_BL_0516_only_a_turned_away_connect_is_tried_again(
     def fails(*_: object, **__: object) -> None:
         raise OSError(code, os.strerror(code))
 
+    def connected(_self: http.client.HTTPConnection) -> None:
+        return None
+
     if where == "connect":
         monkeypatch.setattr(http.client.HTTPConnection, "connect", fails)
     else:
-        monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda _self: None)
+        monkeypatch.setattr(http.client.HTTPConnection, "connect", connected)
         monkeypatch.setattr(http.client.HTTPConnection, "request", fails)
     with pytest.raises(OSError, match=re.escape(os.strerror(code))) as caught:
         _window_health(1)
