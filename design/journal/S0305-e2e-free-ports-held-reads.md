@@ -216,3 +216,11 @@
   a 404); `e2ePorts.test.ts`'s commands and test (2) now go through the wrapper (the four servers' ready lines, each
   page answering 200; the verifier's host repro now ends the wrapper: "the server ended (143) before naming its
   port"). The checkout's `.vite` is listed the same before and after.
+- Fix round 2 runs at 7ee66073: full unit 3007 passed (6 expected fail); full e2e run 1, from a deleted `deps` cache
+  right after the full unit run (the failing shape): 730 passed, 21 skipped (load 2.7). Full e2e run 2: 729 passed,
+  1 failed (load 4.2): `gallery-webkit` `e2e/gallery/accounts.spec.ts:271` "[INV-18] the highlighted option scrolled
+  out of the drawn window …" (S0302's test): the search box still named `reka-combobox-item-v-121` after the
+  wheel scrolled option 0 out of the drawn window (`not.toHaveAttribute('aria-activedescendant', /.+/)`, 5 s). Not
+  the blank-gallery shape (every other gallery test passed); a first sighting of that test failing (IMP-0095),
+  outside this slice's change (the spec's only S0305 edit is its dev-socket line). Per the orchestrator's terms the
+  slice stops here and reports.
