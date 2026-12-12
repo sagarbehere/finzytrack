@@ -112,7 +112,6 @@ describe('[S0046] the generated API types', () => {
       | 'OPERATION_UNKNOWN' // S0230: a name no operation has, or one not offered to the caller
       | 'SESSION_UNKNOWN' // S0307: Import's sessions (A-import B.2)
       | 'SESSION_HELD'
-      | 'SESSION_TAKE_OVER_REFUSED'
       | 'SESSION_UNREADABLE'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'

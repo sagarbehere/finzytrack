@@ -178,7 +178,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "UNDO_ORDER_UNKNOWN": ErrorClass.CONFLICT,
         "SESSION_UNKNOWN": ErrorClass.NOT_FOUND,  # S0307: another caller's session is not told
         "SESSION_HELD": ErrorClass.CONFLICT,  # S0307: its save has no known outcome yet
-        "SESSION_TAKE_OVER_REFUSED": ErrorClass.CONFLICT,  # S0307: the window has one, or the session is held
         "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
@@ -231,7 +230,6 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "TRAIL_SET_ASIDE_FAILED",  # S0240 round 3: a move that failed just now may pass
         "AGENT_SWITCH_NOT_SAVED",  # S0248: a write of the switch that failed just now may pass
         "SESSION_HELD",  # S0307: once the save's outcome is known
-        "SESSION_TAKE_OVER_REFUSED",  # S0307: once the window's import is done or the agent's save has an outcome
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable

@@ -4,7 +4,7 @@ shared-layer §2.8; S0307).
 Calls on one session run one at a time, in arrival order: each awaits its turn on the event loop (an
 `asyncio.Lock`, which wakes its waiters first come, first served), so **a waiting call holds no worker thread** and a
 burst of cell edits parks none. A call names its keys (`stage_keys`): the session's, and for a call that adds to its
-owner's count (a create, the window's take-over) the owner's creation key, so two creates of one caller cannot both
+owner's count (a create) the owner's creation key, so two creates of one caller cannot both
 pass its bound. Keys are taken in sorted order, so two calls never wait on each other.
 
 **A caller that leaves** (T7): the call's turn and run are a task of their own, which the caller only awaits

@@ -32,7 +32,6 @@ from app.platform.sessions import (
     Full,
     NewSource,
     NotNow,
-    Refused,
     SessionStore,
     Stale,
     Step,
@@ -100,6 +99,11 @@ def created(store: SessionStore, owner: PlanCaller = WINDOW, n: int = 3) -> tupl
     out = store.create(owner, session_id, uid(), Step("source_added", echo, source=src))
     assert isinstance(out, Answered), out
     return session_id, source_id
+
+
+def edit_with(store: SessionStore, session_id: str, rid: str, owner: PlanCaller = WINDOW) -> Any:
+    """An edit of `d0` under the request id `rid`."""
+    return store.stage(owner, session_id, rid, Step("edited", echo, edits=((draft_target("d0"), set_fields({})),)))
 
 
 def edit(store: SessionStore, session_id: str, draft: str, owner: PlanCaller = WINDOW, **fields: Any) -> Any:
@@ -231,37 +235,64 @@ def test_the_window_reads_an_agents_session_but_an_agent_never_reads_the_windows
     assert store.view(AGENT, mine) == Unknown()
 
 
-def test_the_window_takes_over_an_agents_session_and_the_agent_then_finds_it_unknown(store: SessionStore) -> None:
+def test_the_window_discards_an_agents_session_and_the_agents_next_call_is_unknown(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """Owner, 2026-12-12: the user may trash any in-progress session of the workspace, an AI's included, even while it
+    works; the AI's next call fails (`Unknown`), so it tells the user to start again. Its repeat of an earlier call is
+    `Unknown` too: only the call that ended a session keeps its answer, and that call was the window's."""
     session_id, _ = created(store, owner=AGENT)
-    out = store.take_over(WINDOW, session_id, uid(), echo)
-    assert isinstance(out, Answered)
-    assert out.view is not None
-    assert (out.view.owner, out.view.revision) == (WINDOW, 2)
+    earlier = uid()
+    assert isinstance(edit_with(store, session_id, earlier, owner=AGENT), Answered)
+    rid = uid()
+    first = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    assert not (root(tmp_path) / session_id).exists()
     assert edit(store, session_id, "d0", owner=AGENT, payee="late") == Unknown()
-    assert isinstance(edit(store, session_id, "d0", payee="mine now"), Answered)
-    assert store.view(AGENT, session_id) == Unknown()
+    assert edit_with(store, session_id, earlier, owner=AGENT) == Unknown()
+    assert store.discard(AGENT, session_id, uid(), Step("discarded", echo)) == Unknown()
+    again = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+    assert store.views(WINDOW) == []
 
 
-def test_a_take_over_is_refused_when_the_window_has_one_or_the_session_is_held(store: SessionStore) -> None:
+def test_only_the_window_discards_another_callers_session(store: SessionStore, tmp_path: Path) -> None:
+    """An AI caller discards only its own; another's id is unknown to it, and nothing changes (F5)."""
+    mine, _ = created(store, owner=WINDOW)
+    theirs, _ = created(store, owner=OTHER)
+    before = {p: p.read_bytes() for p in root(tmp_path).rglob("*") if p.is_file()}
+    for session_id in (mine, theirs):
+        assert store.discard(AGENT, session_id, uid(), Step("discarded", echo)) == Unknown()
+    assert {p: p.read_bytes() for p in root(tmp_path).rglob("*") if p.is_file()} == before
+    assert isinstance(store.discard(OTHER, theirs, uid(), Step("discarded", echo)), Answered)
+
+
+def test_the_windows_discard_of_another_callers_session_only_ever_ends_it(store: SessionStore) -> None:
+    """A call through `discard` that would not end the session, or that carries edits, is a bug of ours (`BadCall`)."""
+    from app.platform.sessions import BadCall
+
     session_id, _ = created(store, owner=AGENT)
-    created(store, owner=WINDOW)
-    assert store.take_over(WINDOW, session_id, uid(), echo) == Refused("window_has_one")
-    held, _ = created(store, owner=OTHER)
-    for event in ("proposed", "outcome_unknown"):
-        assert isinstance(store.stage(OTHER, held, uid(), Step(event, echo, plan_id="plan-1")), Answered)
-    assert store.take_over(WINDOW, held, uid(), echo) == Refused("held")
-    v = store.view(OTHER, held)
+    with pytest.raises(BadCall):
+        store.discard(WINDOW, session_id, uid(), Step("edited", echo))
+    with pytest.raises(BadCall):
+        store.discard(WINDOW, session_id, uid(), Step("discarded", echo, edits=((draft_target("d0"), {}),)))
+    v = store.view(AGENT, session_id)
     assert isinstance(v, View)
-    assert v.owner == OTHER
+    assert v.revision == 1
 
 
-def test_a_family_may_refuse_a_take_over_for_a_reason_of_its_own(tmp_path: Path, clock: Clock) -> None:
-    family = Family(
-        "reconcile", "reconcile-sessions", CHART, FAMILY.fold, lambda v, own: "window_has_one_for_this_account"
-    )
-    s = SessionStore(tmp_path / "local" / "k", family, clock.now)
-    session_id, _ = created(s, owner=AGENT)
-    assert s.take_over(WINDOW, session_id, uid(), echo) == Refused("window_has_one_for_this_account")
+def test_the_window_discards_but_never_edits_an_agents_session(store: SessionStore) -> None:
+    session_id, _ = created(store, owner=AGENT)
+    assert edit(store, session_id, "d0", owner=WINDOW, payee="X") == Unknown()
+
+
+def test_a_held_session_is_not_discarded_by_the_window_either(store: SessionStore) -> None:
+    """A held session's save has no known outcome: discarding it would lose the link to that outcome."""
+    session_id, _ = created(store, owner=AGENT)
+    for event in ("proposed", "outcome_unknown"):
+        assert isinstance(store.stage(AGENT, session_id, uid(), Step(event, echo, plan_id="p1")), Answered)
+    assert store.discard(WINDOW, session_id, uid(), Step("discarded", echo)) == NotNow("held", True)
 
 
 # -- the count bound -------------------------------------------------------------------------------------------------

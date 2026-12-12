@@ -52,7 +52,6 @@ export const serverErrorClasses = {
   REQUEST_TOO_LARGE: 'invalid',
   ROUTE_NOT_FOUND: 'not_found',
   SESSION_HELD: 'conflict',
-  SESSION_TAKE_OVER_REFUSED: 'conflict',
   SESSION_UNKNOWN: 'not_found',
   SESSION_UNREADABLE: 'unavailable',
   SWITCH_BROKEN: 'conflict',

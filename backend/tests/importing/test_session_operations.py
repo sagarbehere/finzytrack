@@ -26,7 +26,6 @@ pytestmark = [
     pytest.mark.op("import.sessions.list"),
     pytest.mark.op("import.sessions.get"),
     pytest.mark.op("import.sessions.discard"),
-    pytest.mark.op("import.sessions.take_over"),
 ]
 
 
@@ -48,6 +47,9 @@ def test_the_window_lists_its_own_and_the_agents_sessions_read_only(rig: Session
         "reviewing",
     )
     assert by_id[mine]["last_change"] == "2026-12-12T09:00:00+00:00"
+    # enough for the window's one plain line about an AI's import and its Discard (owner, 2026-12-12): who, which
+    # files, since when, in what state
+    assert (by_id[theirs]["files"], by_id[theirs]["created"]) == (["statement.csv"], "2026-12-12T09:00:00+00:00")
 
 
 def test_an_agent_sees_only_its_own(rig: SessionRig) -> None:
@@ -92,15 +94,31 @@ def test_an_agent_cannot_discard_the_windows_session_nor_tell_it_from_none(rig: 
 
 
 @pytest.mark.error_code("SESSION_UNKNOWN")
-def test_after_a_take_over_the_agents_discard_is_unknown_and_the_session_lives_on(rig: SessionRig) -> None:
-    """F5 (shared-layer §2.8: the agent's next stage into it is unknown): never a false "discarded"."""
+def test_the_window_discards_an_agents_session_and_the_agents_next_call_is_unknown(rig: SessionRig) -> None:
+    """Owner, 2026-12-12: "a user can trash that session from the Finzytrack app and the AI's next action will fail and
+    it'll have to tell the user to restart the reconcile/import"."""
     theirs = rig.session(AGENT)
-    rig.ok("import.sessions.take_over", {"request_id": uid(), "session_id": theirs})
-    out = rig.agent().call(
-        "import_sessions_discard", {"workspace": "000000000000000a", "request_id": uid(), "session_id": theirs}
-    )
-    assert error_of(out)["code"] == "SESSION_UNKNOWN"
-    assert rig.get("import.sessions.get", session_id=theirs)["data"]["read_only"] is False
+    rid = uid()
+    assert rig.ok("import.sessions.discard", {"request_id": rid, "session_id": theirs}) == {}
+    assert not (rig.sessions_dir / theirs).exists()
+    assert rig.ok("import.sessions.discard", {"request_id": rid, "session_id": theirs}) == {}  # the window's repeat
+    agent = rig.agent()
+    for op, args in (
+        ("import_sessions_discard", {"request_id": uid(), "session_id": theirs}),
+        ("import_sessions_get", {"session_id": theirs}),
+    ):
+        assert error_of(agent.call(op, {"workspace": "000000000000000a", **args}))["code"] == "SESSION_UNKNOWN"
+    assert data_of(agent.call("import_sessions_list", {"workspace": "000000000000000a"})) == {"sessions": []}
+
+
+@pytest.mark.error_code("SESSION_HELD")
+def test_the_window_cannot_discard_an_agents_held_session(rig: SessionRig) -> None:
+    theirs = rig.session(AGENT)
+    for event in ("proposed", "outcome_unknown"):
+        assert isinstance(rig.store.stage(AGENT, theirs, uid(), Step(event, echo, plan_id="p1")), Answered)
+    r = rig.post("import.sessions.discard", {"request_id": uid(), "session_id": theirs})
+    assert (r.status_code, body(r)["error"]["code"]) == (409, "SESSION_HELD")
+    assert (rig.sessions_dir / theirs).exists()
 
 
 def test_the_agents_repeat_of_its_own_discard_answers_its_first_answer(rig: SessionRig) -> None:
@@ -123,40 +141,12 @@ def test_a_held_session_is_not_discarded(rig: SessionRig) -> None:
     assert (rig.sessions_dir / mine).exists()
 
 
-def test_the_window_takes_over_an_agents_session(rig: SessionRig) -> None:
-    theirs = rig.session(AGENT)
-    rid = uid()
-    data = rig.ok("import.sessions.take_over", {"request_id": rid, "session_id": theirs})
-    assert (data["session_id"], data["read_only"], data["client"], data["revision"]) == (theirs, False, None, 2)
-    before = rig.files()
-    assert rig.ok("import.sessions.take_over", {"request_id": rid, "session_id": theirs}) == data
-    assert rig.files() == before
-    err = error_of(rig.agent().call("import_sessions_get", {"workspace": "000000000000000a", "session_id": theirs}))
-    assert err["code"] == "SESSION_UNKNOWN"
+def test_there_is_no_take_over(rig: SessionRig) -> None:
+    """Owner, 2026-12-12: "One rule, no take-over (Recommended)"."""
+    from app.main import REGISTRY
 
-
-@pytest.mark.error_code("SESSION_TAKE_OVER_REFUSED")
-def test_a_take_over_is_refused_when_the_window_has_one_or_the_session_is_held(rig: SessionRig) -> None:
-    theirs = rig.session(AGENT)
-    mine = rig.session(WINDOW)
-    r = rig.post("import.sessions.take_over", {"request_id": uid(), "session_id": theirs})
-    err = body(r)["error"]
-    assert (r.status_code, err["code"], err["details"]) == (409, "SESSION_TAKE_OVER_REFUSED", {"why": "window_has_one"})
-    rig.ok("import.sessions.discard", {"request_id": uid(), "session_id": mine})
-    for event in ("proposed", "outcome_unknown"):
-        rig.store.stage(AGENT, theirs, uid(), Step(event, echo, plan_id="p1"))
-    r = rig.post("import.sessions.take_over", {"request_id": uid(), "session_id": theirs})
-    assert body(r)["error"]["details"] == {"why": "held"}
-
-
-def test_take_over_is_not_offered_to_an_agent(rig: SessionRig) -> None:
-    agent = rig.agent()
-    assert "import_sessions_take_over" not in tools(agent)
-    theirs = rig.session(AGENT)
-    out = agent.call(
-        "import_sessions_take_over", {"workspace": "000000000000000a", "request_id": uid(), "session_id": theirs}
-    )
-    assert error_of(out)["code"] == "OPERATION_UNKNOWN"
+    assert not [op.name for op in REGISTRY.ops if "take_over" in op.name]
+    assert not [name for name in tools(rig.agent()) if "take_over" in name]
 
 
 @pytest.mark.error_code("SESSION_UNREADABLE")
@@ -255,15 +245,15 @@ def test_a_queued_call_whose_open_ended_is_refused_at_its_turn_and_applies_nothi
     theirs = rig.session(AGENT)
     old = rig.container.containers[K]
     started, release = threading.Event(), threading.Event()
-    real = SessionStore.stage
+    real = SessionStore.discard
 
-    def stage(self: SessionStore, owner: Any, *args: Any, **kwargs: Any) -> Any:
-        if owner == AGENT:
+    def discard(self: SessionStore, caller: Any, *args: Any, **kwargs: Any) -> Any:
+        if caller == AGENT:
             started.set()
             release.wait(10)
-        return real(self, owner, *args, **kwargs)
+        return real(self, caller, *args, **kwargs)
 
-    monkeypatch.setattr(SessionStore, "stage", stage)
+    monkeypatch.setattr(SessionStore, "discard", discard)
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
 
     async def scenario() -> tuple[Any, str]:
@@ -271,12 +261,13 @@ def test_a_queued_call_whose_open_ended_is_refused_at_its_turn_and_applies_nothi
         first = asyncio.ensure_future(
             dispatcher.call("import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, agent)
         )
-        while not started.is_set():
+        for _ in range(1000):  # at most 10 s: a call that never starts fails the test, never hangs it
+            if started.is_set():
+                break
             await asyncio.sleep(0.01)
+        assert started.is_set()
         second = asyncio.ensure_future(
-            dispatcher.call(
-                "import.sessions.take_over", K, {"request_id": uid(), "session_id": theirs}, Caller("window")
-            )
+            dispatcher.call("import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, Caller("window"))
         )
         await asyncio.sleep(0.05)
         assert not second.done()
@@ -294,3 +285,63 @@ def test_a_queued_call_whose_open_ended_is_refused_at_its_turn_and_applies_nothi
     data, code = asyncio.run(scenario())
     assert data.model_dump() == {}
     assert code == "MIRROR_UNAVAILABLE"
+
+
+def test_an_agents_call_queued_behind_the_windows_discard_never_applies_after_it(
+    rig: SessionRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Owner, 2026-12-12: the window's discard of an AI's session wins even while the AI works: a call of the AI that
+    waits behind it in the session's queue answers SESSION_UNKNOWN and changes nothing."""
+    import asyncio
+    import threading
+
+    from anyio import to_thread
+
+    from app.domain.errors import DomainError
+    from app.main import REGISTRY
+    from app.ops.dispatcher import Dispatcher
+    from app.ops.op import Caller
+    from app.platform.sessions import SessionStore
+    from tests.transactions.support import K
+
+    theirs = rig.session(AGENT)
+    started, release = threading.Event(), threading.Event()
+    real = SessionStore.discard
+
+    def discard(self: SessionStore, caller: Any, *args: Any, **kwargs: Any) -> Any:
+        if caller == WINDOW:
+            started.set()
+            release.wait(10)
+        return real(self, caller, *args, **kwargs)
+
+    monkeypatch.setattr(SessionStore, "discard", discard)
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+
+    async def scenario() -> tuple[Any, str]:
+        window = dispatcher.call(
+            "import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, Caller("window")
+        )
+        first = asyncio.ensure_future(window)
+        for _ in range(1000):  # at most 10 s: a call that never starts fails the test, never hangs it
+            if started.is_set():
+                break
+            await asyncio.sleep(0.01)
+        assert started.is_set()
+        agent = Caller("agent", "tests-agent")
+        second = asyncio.ensure_future(
+            dispatcher.call("import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, agent)
+        )
+        await asyncio.sleep(0.05)
+        assert not second.done()
+        release.set()
+        done = await first
+        try:
+            await second
+        except DomainError as e:
+            return done.envelope.data, e.code
+        return done.envelope.data, "answered"
+
+    data, code = asyncio.run(scenario())
+    assert data.model_dump() == {}
+    assert code == "SESSION_UNKNOWN"
+    assert not (rig.sessions_dir / theirs).exists()

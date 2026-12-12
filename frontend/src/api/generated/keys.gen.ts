@@ -60,9 +60,6 @@ export const operations = {
   '/api/w/{ws}/ops/import.sessions.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
-  '/api/w/{ws}/ops/import.sessions.take_over': {
-    post: { scope: 'ledger', writes: 'none' },
-  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },

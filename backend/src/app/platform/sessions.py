@@ -8,9 +8,9 @@ B.3 "Session store"; shared-layer §2.8; S0307).
 - `edits.jsonl`: one line per applied call, **appended**: its revision `r`, its `request_id` `q`, its event `e`, its
   answer `a`, its edits `t` (each `[target, ops]`, the target a draft, a ledger entry with its `key_digest`, or a
   pair: `draft_target`, `ledger_target`, `pair_target`), and what it changed of the session (`st` state, `o` owner,
-  `s` a source, `p` plan, `u` its draft edits' bytes);
+  `s` a source, `p` plan, `u` its draft edits' bytes, `by` the window when it discarded another caller's session);
 - `answers/<request_id>.json`: the answer of each applied call, written once after its line;
-- `session.json`: the snapshot (family, owner, creator, state, revision, plan, sources with each generation's sizes,
+- `session.json`: the snapshot (family, owner, state, revision, plan, sources with each generation's sizes,
   times, `folded_through`, `unfolded`), **replaced** after each call.
 
 **The commit point of a call is its edit line** (a create's: its folder renamed into place). After it come its answer
@@ -36,16 +36,19 @@ or the last line when its file is missing, before the revision check, so a retry
 twice and never refused as stale. **The call that ended a session** keeps its answer for a repeat after the folder is
 gone (`.ended/<session_id>.json`, the last `ENDED_KEPT` of the family), so a retried discard answers its first answer
 while another caller's id stays unknown (owner, 2026-12-12, F5: "Unknown (Recommended)"); any other call on an ended
-session is `Unknown`. **A create's repeat** is found in the sessions its caller created, whoever holds them now (RT-8:
-a take-over never makes the agent's retry a second session; the answer then names a session the agent may no longer
-use). **The revision** rises by one per applied call; a call naming another `expected_revision` is `Stale`.
-**One writer** (J-D1): only the owner stages into, proposes from or discards a session; another caller's id is
-`Unknown`, so its existence is not told. The window may read an agent's session (it shows it live, read-only) and
-**take it over** (`take_over`: the user's choice, ADR-0076), after which it is the window's.
+session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (kind, client and
+conversation), never another thread's. **The revision** rises by one per applied call; a call naming another
+`expected_revision` is `Stale`.
+**One writer** (J-D1): only the owner stages into or proposes from a session; another caller's id is `Unknown`, so
+its existence is not told. **The window may discard any session of the family** (`discard`; owner, 2026-12-12: the
+user may trash an AI's session even while it works, and the AI's next call fails, so it tells the user to start
+again; no take-over: "One rule, no take-over (Recommended)"). The window reads an AI caller's sessions (to name
+them in one line with Discard) and never edits them. After the window's discard every call of the AI on that session
+is `Unknown`, its repeats of earlier calls too: only the ending call (the window's) keeps its answer.
 **The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted.
 **The statechart** is the family's table: an event with no row from the session's state is `NotNow`; a state the
 table calls an end removes the session's folder (a create's sweep finishes a removal that failed, RT-10); a `held`
-state refuses discard and take-over.
+state refuses a discard, the window's included (its save's outcome would lose its session).
 
 **The fold** (keyed by edit target): a page of drafts applies, to each draft in it, the ops of every line past
 `folded_through` that targets it, in revision order (O(page + e)). When the edits that target drafts grow past the
@@ -76,7 +79,7 @@ import hashlib
 import json
 import os
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -95,7 +98,6 @@ __all__ = [
     "Full",
     "NewSource",
     "NotNow",
-    "Refused",
     "SessionStore",
     "Source",
     "Stale",
@@ -158,15 +160,13 @@ class Unreadable(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Family:
-    """One stage family (`app.platform.staged`): its name (its bound's), its folder, its statechart, how one edit's
-    ops apply to a record (pure), and any take-over refusal of its own (Reconcile's `window_has_one_for_this_account`,
-    JB-3), given the session and the window's own sessions of the family."""
+    """One stage family (`app.platform.staged`): its name (its bound's), its folder, its statechart, and how one
+    edit's ops apply to a record (pure)."""
 
     name: str
     folder: str
     chart: Chart
     fold: Callable[[dict[str, Any], Any], dict[str, Any]]
-    take_over_refusal: Callable[[View, Sequence[View]], str | None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,7 +187,6 @@ class View:
     session_id: str
     family: str
     owner: PlanCaller
-    creator: PlanCaller
     state: str
     revision: int
     plan_id: str | None
@@ -255,13 +254,6 @@ class Full:
 
 
 @dataclass(frozen=True, slots=True)
-class Refused:
-    """A take-over refused: `held`, `window_has_one`, or the family's own reason."""
-
-    why: str
-
-
-@dataclass(frozen=True, slots=True)
 class Damaged:
     """A session folder whose files do not read: whose it is cannot be told. Only the window is shown it, and only
     the window may remove it (`remove_damaged`), the way out of INV-22's refusal; it counts in no caller's bound."""
@@ -274,7 +266,7 @@ class StoppedWrite:
     """The caller's stop came while the source was written: nothing was applied."""
 
 
-type Outcome = Answered | Unknown | Stale | NotNow | Full | Refused | StoppedWrite
+type Outcome = Answered | Unknown | Stale | NotNow | Full | StoppedWrite
 
 
 @dataclass(frozen=True, slots=True)
@@ -337,7 +329,6 @@ def _snapshot_json(v: View) -> dict[str, Any]:
         "family": v.family,
         "id": v.session_id,
         "owner": _owner_json(v.owner),
-        "creator": _owner_json(v.creator),
         "state": v.state,
         "revision": v.revision,
         "plan": v.plan_id,
@@ -537,10 +528,10 @@ class SessionStore:
                 self._finish_end(got)  # RT-10: an ended session whose removal failed
         open_ = [got.view for got in scanned if isinstance(got, _Loaded) and not got.ended]
         for v in open_:
-            if v.creator == owner:  # RT-8: the repeat is found whoever holds the session now
+            if v.owner == owner:  # the very caller: another thread's request ids are its own (F10(c))
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
-                    return Answered(earlier.answer, v if v.owner == owner else None, repeated=True)
+                    return Answered(earlier.answer, v, repeated=True)
         bound = bound_for(self._family.name, owner)
         if bound is not None and len([v for v in open_ if count_key(v.owner) == count_key(owner)]) >= bound:
             return Full(bound)
@@ -553,7 +544,6 @@ class SessionStore:
             session_id=session_id,
             family=self._family.name,
             owner=owner,
-            creator=owner,
             state=chart.first,
             revision=0,
             plan_id=None,
@@ -584,6 +574,27 @@ class SessionStore:
         stop: Callable[[], bool] = lambda: False,
     ) -> Outcome:
         """One call on the owner's session (the module's docstring)."""
+        return self._call(owner, session_id, request_id, step, expected_revision, stop, anyones=False)
+
+    def discard(self, caller: PlanCaller, session_id: str, request_id: str, step: Step) -> Outcome:
+        """The family's discard (`step`, an event its chart leads to an end) by the session's owner, or by the window
+        of any AI caller's session (the module's docstring, "One writer")."""
+        if step.source is not None or step.edits:
+            raise BadCall(BAD_CALL)  # a discard writes nothing but its line
+        return self._call(caller, session_id, request_id, step, None, lambda: False, anyones=caller.kind == "window")
+
+    def _call(
+        self,
+        owner: PlanCaller,
+        session_id: str,
+        request_id: str,
+        step: Step,
+        expected_revision: int | None,
+        stop: Callable[[], bool],
+        *,
+        anyones: bool,
+    ) -> Outcome:
+        """A call by `owner`; `anyones`: on any session of the family (the window's discard), else on its own."""
         if not valid_id(request_id):
             raise BadCall(BAD_CALL)  # a request id is a lower-case UUID
         if not valid_id(session_id):
@@ -594,7 +605,7 @@ class SessionStore:
             if loaded is None or loaded.ended:
                 return self._after_end(owner, session_id, request_id, loaded)
             v = loaded.view
-            if v.owner != owner:
+            if v.owner != owner and not anyones:
                 return Unknown()
             earlier = self._repeat(session_id, request_id, loaded)
             if earlier is not None:
@@ -609,8 +620,10 @@ class SessionStore:
         to = self._family.chart.to(v.state, step.event)
         if to is None:
             return NotNow(v.state, v.state in self._family.chart.held)
+        if to not in self._family.chart.ends and v.owner != owner:
+            raise BadCall(BAD_CALL)  # another caller's session is only ever ended (discarded) by the window
         try:
-            done, clean = self._apply(folder, v, request_id, step, to, stop)
+            done, clean = self._apply(folder, v, request_id, step, to, stop, by=owner if v.owner != owner else None)
         except files.Stopped:
             return StoppedWrite()
         # After the commit point nothing turns the applied call's answer into a failure: the end's removal and the
@@ -622,37 +635,6 @@ class SessionStore:
             self._maybe_fold(folder, done.view)
         return done
 
-    def take_over(self, window: PlanCaller, session_id: str, request_id: str, answer: Callable[[View], Any]) -> Outcome:
-        """The window takes an AI caller's session (J-D1, ADR-0076): from then on it is the window's."""
-        if window.kind != "window" or not valid_id(request_id):
-            raise BadCall(BAD_CALL)  # only the window takes a session over, with a lower-case UUID request id
-        if not valid_id(session_id):
-            return Unknown()
-        folder = self._root / session_id
-        loaded = self._load(session_id)
-        if loaded is None or loaded.ended:
-            return Unknown()  # a take-over never ends a session: no ending answer is its
-        v = loaded.view
-        earlier = self._repeat(session_id, request_id, loaded)
-        if earlier is not None:
-            return Answered(earlier.answer, v, repeated=True)
-        self._repair(folder, loaded)
-        if v.owner == window:
-            return Answered(answer(v), v)
-        if v.state in self._family.chart.held:
-            return Refused("held")
-        own = [got.view for got in self._scan() if isinstance(got, _Loaded) and not got.ended]
-        own = [o for o in own if o.owner.kind == "window"]
-        bound = bound_for(self._family.name, window)
-        if bound is not None and len(own) >= bound:
-            return Refused("window_has_one")
-        hook = self._family.take_over_refusal
-        why = hook(v, own) if hook is not None else None
-        if why is not None:
-            return Refused(why)
-        step = Step(event="", answer=answer, plan_id=_KEEP)
-        return self._apply(folder, v, request_id, step, v.state, lambda: False, owner=window)[0]
-
     # -- inside -----------------------------------------------------------------------------------------------------
 
     def _apply(
@@ -663,9 +645,9 @@ class SessionStore:
         step: Step,
         to: str,
         stop: Callable[[], bool],
-        owner: PlanCaller | None = None,
         *,
         strict: bool = False,
+        by: PlanCaller | None = None,
     ) -> tuple[Answered, bool]:
         """The call applied: its source written, its line appended (the commit point), then its answer file and the
         snapshot. `strict` (a create, inside its folder not yet in place): their failure fails the call. Answers the
@@ -679,11 +661,9 @@ class SessionStore:
             added = _write_source(folder, step.source, stop)
             sources = (*sources, added)
         plan = v.plan_id if step.plan_id == _KEEP else step.plan_id
-        new_owner = owner if owner is not None else v.owner
         draft_bytes = sum(len(_dumps(ops)) for target, ops in step.edits if is_draft_target(target))
         after = replace(
             v,
-            owner=new_owner,
             state=to,
             revision=revision,
             plan_id=plan,
@@ -698,8 +678,8 @@ class SessionStore:
             line["s"] = _source_json(added)
         if step.plan_id != _KEEP:
             line["p"] = plan
-        if owner is not None:
-            line["o"] = _owner_json(owner)
+        if by is not None:
+            line["by"] = _owner_json(by)  # the window, ending another caller's session
         if draft_bytes:
             line["u"] = draft_bytes
         answer = step.answer(after)
@@ -832,7 +812,7 @@ class SessionStore:
     def _finish_end(self, loaded: _Loaded) -> None:
         last = loaded.last
         if last is not None and "a" in last.raw:
-            self._end(loaded.view.session_id, loaded.view.owner, last.q, last.raw["a"])
+            self._end(loaded.view.session_id, _ender(loaded.view, last), last.q, last.raw["a"])
 
     def _keep_ending(self, session_id: str, owner: PlanCaller, request_id: str, answer: Any) -> bool:
         """The ending call's answer written to `.ended/<session_id>.json`, then the oldest past `ENDED_KEPT` removed;
@@ -860,7 +840,7 @@ class SessionStore:
         if loaded is not None:  # ended, its folder still here
             last = loaded.last
             self._finish_end(loaded)
-            if last is not None and loaded.view.owner == owner and last.q == request_id and "a" in last.raw:
+            if last is not None and _ender(loaded.view, last) == owner and last.q == request_id and "a" in last.raw:
                 return Answered(last.raw["a"], None, repeated=True)
             return Unknown()
         try:
@@ -947,6 +927,12 @@ def _sweep_drafts(folder: Path, v: View) -> None:
             files.remove(folder, name)
 
 
+def _ender(v: View, last: _Line) -> PlanCaller:
+    """Who applied an ended session's last line: the window when it discarded another caller's session, else the
+    owner."""
+    return _owner(last.raw["by"]) if "by" in last.raw else v.owner
+
+
 def _prefix(owner: PlanCaller) -> str:
     """A file-name-safe name of the owner's count (its creates are serialized by its creation turn)."""
     kind, client = count_key(owner)
@@ -1009,7 +995,6 @@ def _view(raw: Any, session_id: str, family: str) -> View:
         session_id=session_id,
         family=family,
         owner=_owner(snap.get("owner")),
-        creator=_owner(snap.get("creator")),
         state=_text(snap.get("state")),
         revision=_int(snap.get("revision")),
         plan_id=plan,
@@ -1055,7 +1040,6 @@ def _applied(v: View, line: _Line) -> View:
     if "s" in raw:
         sources = (*sources, _source(raw["s"]))
     plan = raw.get("p", v.plan_id)
-    owner = _owner(raw["o"]) if "o" in raw else v.owner
     unfolded = raw.get("u", 0)
     touched = raw.get("at", v.touched)
     if not (isinstance(unfolded, int) and isinstance(touched, str) and (plan is None or isinstance(plan, str))):
@@ -1066,7 +1050,6 @@ def _applied(v: View, line: _Line) -> View:
         state=state,
         sources=sources,
         plan_id=plan,
-        owner=owner,
         unfolded=v.unfolded + unfolded,
         touched=touched,
     )

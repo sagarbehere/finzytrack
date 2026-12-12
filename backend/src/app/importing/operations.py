@@ -1,24 +1,23 @@
-"""Import's operations (A-import B.2; shared-layer §2.1; S0307): `import.sessions.list`, `import.sessions.get`,
-`import.sessions.discard` and `import.sessions.take_over`, over the one session store (`app.platform.sessions`) with
-Import's family (`app.importing.core.session`).
+"""Import's operations (A-import B.2; shared-layer §2.1; S0307): `import.sessions.list`, `import.sessions.get` and
+`import.sessions.discard`, over the one session store (`app.platform.sessions`) with Import's family
+(`app.importing.core.session`). There is no take-over (owner, 2026-12-12: "One rule, no take-over (Recommended)").
 
 - **`import.sessions.list`** and **`import.sessions.get`** (queries): the caller's own sessions, oldest first, each
-  with its state, revision, the time of its last stage call (its age, D9), its source and draft counts. The window also
-  gets the AI callers' sessions, read-only, with the client that holds each (J-D1), and the damaged ones (`damaged`,
-  INV-22's way out: only the window may discard one); an AI caller never sees the window's or another caller's.
+  with its state, revision, when it was made, the time of its last stage call (its age, D9), its source and draft
+  counts and its files' names (`files`, never a path). The window also gets the AI callers' sessions, read-only, with
+  the client that holds each: enough for one plain line and its Discard; and the damaged ones (`damaged`, INV-22's way
+  out: only the window may discard one); an AI caller never sees the window's or another caller's.
   `get` of a session the caller may not see is `SESSION_UNKNOWN`; of a damaged one, `SESSION_UNREADABLE`.
-- **`import.sessions.discard`** (stage): the caller's session removed with its files; a repeat answers the same empty
-  result and changes nothing, after the folder is gone too (the store keeps the ending call's answer). An id the caller
-  holds no session under (another caller's, one the window took over, one never made) is `SESSION_UNKNOWN`, so the
-  agent is never told "discarded" of a session that lives on (owner, 2026-12-12, F5: "Unknown (Recommended)"). A
-  session whose save has no known outcome is `SESSION_HELD`. A damaged session is removed by the window's discard
+- **`import.sessions.discard`** (stage): the caller's session removed with its files; **the window may discard any
+  session of the workspace, an AI's included, even while the AI works** (owner, 2026-12-12: "a user can trash that
+  session from the Finzytrack app and the AI's next action will fail"): the AI's next call on it, a call already
+  queued behind the discard included, is `SESSION_UNKNOWN`. A repeat answers the same empty result and changes
+  nothing, after the folder is gone too (the store keeps the ending call's answer). An AI caller's id of a session it
+  does not hold (another caller's, one the window discarded, one never made) is `SESSION_UNKNOWN`, so it is never
+  told "discarded" of a session that lives on (F5: "Unknown (Recommended)"). A session whose save has no known outcome
+  is `SESSION_HELD`, to the window too. A damaged session is removed by the window's discard
   (INV-22's way out); one the store refuses but cannot remove (a repeat whose own answer file is damaged) is
   `SESSION_UNREADABLE`, never "discarded" (RT-9).
-- **`import.sessions.take_over`** (stage, the window only, `agents=False`; J-D1, ADR-0076: the user's choice to
-  finish what an agent left): the AI caller's session becomes the window's, its sources keeping who read them; the
-  agent's next call on it is `SESSION_UNKNOWN`. Refused (`SESSION_TAKE_OVER_REFUSED {why}`) when the window has an
-  import of its own (`window_has_one`) or the session is held (`held`). It runs in the session's queue and the
-  window's creation turn, so a call of the agent already queued runs first.
 
 Every stage call carries `request_id` (§2.8): a repeat answers the first result, kept by the session store
 (`own_answers`). Each answer names the ledger version of the generation the call pinned (the session's matches are of
@@ -31,17 +30,16 @@ from typing import Any, Final
 
 from pydantic import BaseModel
 
-from app.importing.core.session import FAMILY
+from app.importing.core.session import FAMILY, SOURCE_NAME
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted
 from app.ops.op import Caller, NoInput, Op
-from app.platform.errors import ErrorCode, SessionTakeOverRefusedDetails, error
+from app.platform.errors import ErrorCode, error
 from app.platform.sessions import (
     Answered,
     Damaged,
     Full,
     NotNow,
-    Refused,
     SessionStore,
     Stale,
     Step,
@@ -50,7 +48,7 @@ from app.platform.sessions import (
     Unreadable,
     View,
 )
-from app.workspaces.queues import creation_key, session_key
+from app.workspaces.queues import session_key
 
 __all__ = ["OPERATIONS"]
 
@@ -65,6 +63,7 @@ class SessionInfo(BaseModel, frozen=True):
     last_change: str
     sources: int
     drafts: int
+    files: list[Untrusted]
     client: Untrusted | None
     read_only: bool
     damaged: bool
@@ -97,6 +96,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             last_change="",
             sources=0,
             drafts=0,
+            files=[],
             client=None,
             read_only=False,
             damaged=True,
@@ -110,6 +110,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
         last_change=v.touched,
         sources=len(v.sources),
         drafts=sum(s.drafts for s in v.sources),
+        files=[name for s in v.sources if isinstance(name := s.meta.get(SOURCE_NAME), str)],
         client=None if v.owner.kind == "window" else v.owner.client,
         read_only=not mine,
         damaged=False,
@@ -148,7 +149,7 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     store = _store(ctx)
     owner = ctx.caller.as_plan()
     try:
-        out = store.stage(owner, inp.session_id, inp.request_id, Step(event="discarded", answer=_discarded))
+        out = store.discard(owner, inp.session_id, inp.request_id, Step(event="discarded", answer=_discarded))
     except Unreadable:
         # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
         if store.remove_damaged(owner, inp.session_id):
@@ -161,34 +162,12 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
             raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
             raise error(ErrorCode.SESSION_HELD)
-        case NotNow() | Stale() | Full() | Refused() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
-            raise error(ErrorCode.INTERNAL)
-
-
-def _take_over(ctx: OpContext, inp: SessionCall) -> SessionInfo:
-    ctx.read()
-    window = ctx.caller.as_plan()
-    try:
-        out = _store(ctx).take_over(window, inp.session_id, inp.request_id, lambda v: _info(v, ctx.caller).model_dump())
-    except Unreadable:
-        raise error(ErrorCode.SESSION_UNREADABLE) from None
-    match out:
-        case Answered(answer=answer):
-            return SessionInfo.model_validate(answer)
-        case Unknown():
-            raise error(ErrorCode.SESSION_UNKNOWN)
-        case Refused(why="held" | "window_has_one" as why):
-            raise error(ErrorCode.SESSION_TAKE_OVER_REFUSED, SessionTakeOverRefusedDetails(why))
-        case Refused() | NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (no other refusal here)
+        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
             raise error(ErrorCode.INTERNAL)
 
 
 def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
     return (session_key(FAMILY.name, inp.session_id),)
-
-
-def _take_over_queues(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
-    return (session_key(FAMILY.name, inp.session_id), creation_key(FAMILY.name, "window", None))
 
 
 LIST: Final[Op[Any, Any]] = Op(
@@ -235,19 +214,4 @@ DISCARD: Final[Op[Any, Any]] = Op(
     own_answers=True,
 )
 
-TAKE_OVER: Final[Op[Any, Any]] = Op(
-    kind="stage",
-    name="import.sessions.take_over",
-    version=1,
-    scope="ledger",
-    summary="Open an AI agent's import in the window, which then holds it; the agent can no longer change it.",
-    input=SessionCall,
-    output=SessionInfo,
-    errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_TAKE_OVER_REFUSED, ErrorCode.SESSION_UNREADABLE),
-    run=_take_over,
-    agents=False,
-    queues=_take_over_queues,
-    own_answers=True,
-)
-
-OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, GET, DISCARD, TAKE_OVER)
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, GET, DISCARD)

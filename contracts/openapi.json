@@ -4273,7 +4273,6 @@
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
-                "SESSION_TAKE_OVER_REFUSED": "#/components/schemas/SessionTakeOverRefusedError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
@@ -4473,9 +4472,6 @@
               },
               {
                 "$ref": "#/components/schemas/SessionHeldError"
-              },
-              {
-                "$ref": "#/components/schemas/SessionTakeOverRefusedError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnreadableError"
@@ -8847,6 +8843,14 @@
             "title": "Drafts",
             "type": "integer"
           },
+          "files": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Files",
+            "type": "array"
+          },
           "last_change": {
             "title": "Last Change",
             "type": "string"
@@ -8880,6 +8884,7 @@
           "last_change",
           "sources",
           "drafts",
+          "files",
           "client",
           "read_only",
           "damaged"
@@ -8901,88 +8906,6 @@
           "sessions"
         ],
         "title": "SessionList",
-        "type": "object"
-      },
-      "SessionTakeOverRefusedDetails": {
-        "description": "Why the window cannot take over an AI caller's session (A-import B.2, J-D1, S0307): `held`, its plan was applied\nand the outcome is not known yet; `window_has_one`, the window has an import of its own (the reconcile family adds\nits own reason with its first operation, JB-3).",
-        "properties": {
-          "why": {
-            "$ref": "#/components/schemas/TakeOverRefusal"
-          }
-        },
-        "required": [
-          "why"
-        ],
-        "title": "SessionTakeOverRefusedDetails",
-        "type": "object"
-      },
-      "SessionTakeOverRefusedError": {
-        "properties": {
-          "class": {
-            "const": "conflict",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "SESSION_TAKE_OVER_REFUSED",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "$ref": "#/components/schemas/SessionTakeOverRefusedDetails"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id"
-        ],
-        "title": "SessionTakeOverRefusedError",
         "type": "object"
       },
       "SessionUnknownError": {
@@ -9535,13 +9458,6 @@
         ],
         "title": "SwitchWorkspace",
         "type": "object"
-      },
-      "TakeOverRefusal": {
-        "enum": [
-          "held",
-          "window_has_one"
-        ],
-        "type": "string"
       },
       "TrailRecordUnreadableError": {
         "properties": {
@@ -12526,57 +12442,6 @@
           }
         },
         "summary": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.",
-        "x-ft-scope": "ledger",
-        "x-ft-writes": "none"
-      }
-    },
-    "/api/w/{ws}/ops/import.sessions.take_over": {
-      "post": {
-        "operationId": "import_sessions_take_over",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "ws",
-            "required": true,
-            "schema": {
-              "title": "Ws",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SessionCall"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_SessionInfo_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Open an AI agent's import in the window, which then holds it; the agent can no longer change it.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

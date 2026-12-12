@@ -574,7 +574,7 @@ def test_every_fold_keeps_the_edits_of_draft_targets_no_source_holds(store: Sess
     assert count(store, session_id, source_id) == 6
 
 
-# -- repeats: the ended session (F5, F13), the create after a take-over (RT-8), the creator's thread -----------------
+# -- repeats: the ended session (F5, F13), the window's discard, the creating caller ---------------------------------
 
 
 def test_the_call_that_ended_a_session_answers_its_repeat_and_no_other_call_does(
@@ -631,21 +631,40 @@ def test_an_ended_session_whose_removal_failed_is_removed_by_a_later_create(
     assert again.repeated
 
 
-def test_an_agents_create_retried_after_the_window_took_it_over_answers_its_first_answer(
-    store: SessionStore,
+def test_the_windows_discard_whose_removal_failed_is_finished_by_a_create_and_answers_only_the_window(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """RT-8: the retry never makes a second session from the same file; the agent's next call is unknown."""
+    """The ending answer names who ended the session (the window), not its owner (the AI)."""
+    session_id, _ = created(store, owner=AGENT, n=1)
     rid = uid()
-    session_id = uid()
-    step = Step("source_added", echo, source=NewSource(uid(), {}, iter([{"draft_id": "d0"}])))
-    first = store.create(AGENT, session_id, rid, step)
-    assert isinstance(first, Answered)
-    assert isinstance(store.take_over(WINDOW, session_id, uid(), echo), Answered)
-    again = store.create(AGENT, uid(), rid, Step("source_added", echo, source=NewSource(uid(), {}, iter([]))))
+    real = session_files.retire_folder
+
+    def fails(parent: Path, name: str) -> None:
+        raise OSError(errno.EACCES, "held open")
+
+    real_write = session_files.write_new
+
+    def no_ending_record(folder: Path, name: str, chunks: Any, stop: Callable[[], bool] = lambda: False) -> None:
+        if folder.name == ".ended":
+            raise OSError(errno.ENOSPC, "full")
+        real_write(folder, name, chunks, stop)
+
+    monkeypatch.setattr(session_files, "retire_folder", fails)
+    monkeypatch.setattr(session_files, "write_new", no_ending_record)  # the sweep writes the ending record
+    assert isinstance(store.discard(WINDOW, session_id, rid, Step("discarded", echo)), Answered)
+    assert bump(store, session_id, owner=AGENT) == Unknown()  # ended, though its folder is still here
+    while_here = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(while_here, Answered)  # read from the line, which names the window
+    assert while_here.repeated
+    assert store.discard(AGENT, session_id, rid, Step("discarded", echo)) == Unknown()
+    monkeypatch.setattr(session_files, "write_new", real_write)
+    monkeypatch.setattr(session_files, "retire_folder", real)
+    created(store, owner=OTHER, n=1)
+    assert not (root(tmp_path) / session_id).exists()
+    again = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
     assert isinstance(again, Answered)
-    assert (again.answer, again.repeated) == (first.answer, True)
-    assert len(store.views(WINDOW)) == 1
-    assert store.view(AGENT, session_id) == Unknown()
+    assert again.repeated
+    assert store.discard(AGENT, session_id, rid, Step("discarded", echo)) == Unknown()
 
 
 def test_a_create_repeat_is_matched_to_the_exact_caller_never_another_thread_of_its_client(
@@ -665,21 +684,6 @@ def test_a_create_repeat_is_matched_to_the_exact_caller_never_another_thread_of_
 
 
 # -- the mutants that survived the hand-off (F7, F10) ----------------------------------------------------------------
-
-
-def test_a_repeated_take_over_answers_its_first_answer_though_the_session_moved_on(store: SessionStore) -> None:
-    """F7: a fresh take-over of a session the window holds answers it as it is now; the repeat answers as it was."""
-    session_id, _ = created(store, owner=AGENT, n=1)
-    rid = uid()
-    first = store.take_over(WINDOW, session_id, rid, echo)
-    assert isinstance(first, Answered)
-    assert isinstance(bump(store, session_id), Answered)
-    again = store.take_over(WINDOW, session_id, rid, echo)
-    assert isinstance(again, Answered)
-    assert (again.answer, again.repeated) == (first.answer, True)
-    fresh = store.take_over(WINDOW, session_id, uid(), echo)
-    assert isinstance(fresh, Answered)
-    assert fresh.answer != first.answer
 
 
 def test_an_expected_revision_newer_than_the_sessions_is_stale_too(store: SessionStore) -> None:

@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-from app.importing.core.session import FAMILY
+from app.importing.core.session import FAMILY, SOURCE_NAME
 from app.platform.clock import FrozenClock
 from app.platform.plans import PlanCaller
 from app.platform.sessions import Answered, NewSource, SessionStore, Step, View
@@ -54,7 +54,10 @@ class SessionRig(Rig):
         session_id = uid()
         drafts = ({"draft_id": f"d{i}", "payee": f"P{i}"} for i in range(n))
         out = self.store.create(
-            owner, session_id, uid(), Step("source_added", echo, source=NewSource(uid(), {}, drafts))
+            owner,
+            session_id,
+            uid(),
+            Step("source_added", echo, source=NewSource(uid(), {SOURCE_NAME: "statement.csv"}, drafts)),
         )
         assert isinstance(out, Answered)
         return session_id

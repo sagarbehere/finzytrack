@@ -320,7 +320,6 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
-        "import.sessions.take_over",
         "ledger.errors",
         "query.schema",
         "query.sql",

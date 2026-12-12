@@ -10,7 +10,11 @@ call is applied whole or not at all, so a crash never leaves a session "reading"
 removed or read again, suggestions filled, a revalidation that changed something: I6, I9), `proposed`
 (propose_commit, I8), `plan_gone` (the held plan is no longer in the plan store, `PLAN_UNKNOWN` or `PLAN_EXPIRED`:
 back to reviewing with "Preview again", JB-20), the plan's outcome as `changes.get` tells it (`applied`,
-`not_applied`, `outcome_unknown`; I8) and `discarded`. A `held` session refuses a discard and a take-over.
+`not_applied`, `outcome_unknown`; I8) and `discarded`. A `held` session refuses a discard, the window's too (there is
+no take-over: owner, 2026-12-12).
+
+**A source's facts** (`Source.meta`) name its file as `SOURCE_NAME` (the file's name, never its path), shown in the
+window's line about an AI's import (I4b writes it).
 """
 
 from __future__ import annotations
@@ -21,9 +25,11 @@ from typing import Any, Final
 from app.platform.sessions import Family
 from app.platform.staged import Chart, Row
 
-__all__ = ["CHART", "FAMILY", "FOLDER", "fold_draft", "set_fields"]
+__all__ = ["CHART", "FAMILY", "FOLDER", "SOURCE_NAME", "fold_draft", "set_fields"]
 
 FOLDER: Final = "import-sessions"
+SOURCE_NAME: Final = "name"
+"""The key of a source's file name in its facts (never a path: INV-23)."""
 
 CHART: Final = Chart(
     first="created",

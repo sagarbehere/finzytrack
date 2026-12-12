@@ -16,10 +16,9 @@ from typing import Any
 import pytest
 
 from app.main import REGISTRY
-from app.platform.sessions import Answered, Step, draft_target
 from tests.api.support import body, client, create_app
 from tests.changes.test_list_operation import CLAUDE, ListRig, cid, listed
-from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
+from tests.importing.session_support import WINDOW, SessionRig, uid
 from tests.transactions.support import K
 
 
@@ -46,17 +45,6 @@ def _discard(tmp: Path) -> Case:
     # a fresh discard of a session that is gone answers SESSION_UNKNOWN; the repeat answers the first `{}`
     session_id = rig.session(WINDOW)
     return Case(_post(rig.container, "import.sessions.discard"), {"session_id": session_id}, lambda: None, rig.files)
-
-
-def _take_over(tmp: Path) -> Case:
-    rig = SessionRig(tmp)
-    session_id = rig.session(AGENT)
-
-    def between() -> None:  # the window edits it: a fresh take-over would answer its revision now
-        step = Step("edited", echo, edits=((draft_target("d0"), {"set": {"payee": "x"}}),))
-        assert isinstance(rig.store.stage(WINDOW, session_id, uid(), step), Answered)
-
-    return Case(_post(rig.container, "import.sessions.take_over"), {"session_id": session_id}, between, rig.files)
 
 
 def _set_aside(tmp: Path) -> Case:
@@ -89,14 +77,13 @@ def _mark_reviewed(tmp: Path) -> Case:
 
 CASES: dict[str, Callable[[Path], Case]] = {
     "import.sessions.discard": _discard,
-    "import.sessions.take_over": _take_over,
     "changes.set_aside_damaged": _set_aside,
     "changes.mark_reviewed": _mark_reviewed,
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
 STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
-LISTED = ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard", "import.sessions.take_over"]
+LISTED = ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"]
 
 
 def test_every_stage_has_a_case() -> None:
@@ -106,7 +93,7 @@ def test_every_stage_has_a_case() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard", "import.sessions.take_over"],
+    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"],
 )
 def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name: str, tmp_path: Path) -> None:
     case = CASES[name](tmp_path)

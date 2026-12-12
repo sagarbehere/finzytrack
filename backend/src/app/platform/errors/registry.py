@@ -106,7 +106,6 @@ class ErrorCode(StrEnum):
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
     SESSION_UNKNOWN = "SESSION_UNKNOWN"
     SESSION_HELD = "SESSION_HELD"
-    SESSION_TAKE_OVER_REFUSED = "SESSION_TAKE_OVER_REFUSED"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
@@ -168,18 +167,6 @@ class CursorStaleDetails:
     generation now: rows added or removed since may be passed over or seen again."""
 
     restart_cursor: str
-
-
-type TakeOverRefusal = Literal["held", "window_has_one"]
-
-
-@dataclass(frozen=True, slots=True)
-class SessionTakeOverRefusedDetails:
-    """Why the window cannot take over an AI caller's session (A-import B.2, J-D1, S0307): `held`, its plan was applied
-    and the outcome is not known yet; `window_has_one`, the window has an import of its own (the reconcile family adds
-    its own reason with its first operation, JB-3)."""
-
-    why: TakeOverRefusal
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -1105,9 +1092,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.SESSION_UNKNOWN,
             ErrorClass.NOT_FOUND,
             retryable=False,
-            message="There is no open import with that id.",
+            message="There is no open import with that id. It may have been saved or discarded.",
             data_safe=True,  # nothing was changed
-            next_step="List your open imports and use one of them, or start a new one.",
+            # S0307 fix round 2 (owner, 2026-12-12): the user may discard an AI's import in the window; the AI says so
+            next_step="Start the import again, or list your open imports and use one of them.",
             details=None,
         ),
         # S0307 (A-import B.2 `import.sessions.discard`): its plan was applied and the outcome is not known yet
@@ -1119,15 +1107,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Wait until Finzytrack knows whether the save happened, then try again.",
             details=None,
-        ),
-        ErrorSpec(
-            ErrorCode.SESSION_TAKE_OVER_REFUSED,
-            ErrorClass.CONFLICT,
-            retryable=True,
-            message="This import cannot be opened here now.",
-            data_safe=True,  # nothing was changed
-            next_step="Save or discard the open import first, or wait until the agent's save has an outcome.",
-            details=SessionTakeOverRefusedDetails,
         ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
         ErrorSpec(

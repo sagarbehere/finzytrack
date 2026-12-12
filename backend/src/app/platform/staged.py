@@ -68,7 +68,7 @@ class Row:
 @dataclass(frozen=True, slots=True)
 class Chart:
     """A family's statechart (one table, a test per row): its first state, its rows, and the states that end a
-    session (its folder is then removed) and those that refuse a discard and a take-over (`held`)."""
+    session (its folder is then removed) and those that refuse a discard (`held`)."""
 
     first: str
     rows: tuple[Row, ...]
