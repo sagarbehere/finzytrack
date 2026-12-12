@@ -1998,12 +1998,6 @@ def _formats_twice(first: str, second: str) -> bytes:
     return sheets.with_members(sheets.with_sheet_xml(row, calc=False), xl__styles_xml=styles.encode())
 
 
-def _sheet_names_twice(second: str) -> bytes:
-    files = sheets.members(xlsx(*TWO_SHEETS))
-    workbook = files["xl/workbook.xml"].decode().replace('name="B"', f'name="{second}"')
-    return sheets.rezip({**files, "xl/workbook.xml": workbook.encode()})
-
-
 @pytest.mark.parametrize(
     "data",
     [
