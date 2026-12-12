@@ -224,3 +224,17 @@
   the blank-gallery shape (every other gallery test passed); a first sighting of that test failing (IMP-0095),
   outside this slice's change (the spec's only S0305 edit is its dev-socket line). Per the orchestrator's terms the
   slice stops here and reports.
+- The orchestrator's decision on run 2's failure (2026-12-12): "land. Record the WebKit failure of
+  `e2e/gallery/accounts.spec.ts:271` (S0302's test) as a first sighting under IMP-0095 in the journal (not this
+  slice's)". Recorded above: first sighting, load 4.2, S0302's mechanism (`drawnHighlight.ts`), not S0305's. The
+  blank gallery's mechanism is BL-0517 (option C), open.
+
+## Retro
+- S0305 (Light, tooling and tests): build about 70 min (to the hand-off), fix about 2 h over two rounds (most of it
+  the blank-gallery runs: two sightings, six later runs, the warm-up), 1 verifier round, findings 0H/0M/2L, both
+  class (c). Cheaper gate: the brief's Neighbours named `node_modules/.vite` as shared but gave it no test, and the
+  base's `url` probe was dropped without the brief listing what it did besides waiting (it started the dev server's
+  dependency crawl before the tests). Process checks: the docs-mode inventory meta-test 1 catch / 0 false positive
+  (the ports test's walk); the privacy scan 0 / 0.
+- For the owner's batch: browser tests now pick their own free ports, so two lanes can run them at the same time;
+  the Activity page's race tests now hold their server answers instead of guessing with timers.
