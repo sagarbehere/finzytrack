@@ -103,6 +103,7 @@ import uvicorn
 from fastapi import FastAPI
 from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
 from uvicorn.server import ServerState
+from uvicorn.server import logger as uvicorn_log
 
 from app.accounts import operations as accounts
 from app.api import create_app
@@ -765,21 +766,20 @@ class Waiting:
         self._order.pop(connection, None)
 
 
-UVICORN_LOG: Final = "uvicorn.error"
-"""The logger uvicorn's server and protocols write to. Its h11 protocol's warnings are all about the peer's bytes,
-never a fault of ours: a head that is not HTTP ("Invalid HTTP request received.") and a head asking for an upgrade
-("Unsupported upgrade request." and the websocket-library line); `CappedH11` writes them at debug through a `PeerLog`
-(S0308, BL-0514). `uvicorn.error` itself is left as it is, so the server's own errors (its bind, its shutdown) log."""
-
-
 class ServeConfig(uvicorn.Config):
     """uvicorn's config with the server's `Waiting` set and its protocols' `PeerLog`, which every connection's
-    protocol reaches through it."""
+    protocol reaches through it.
+
+    The `PeerLog` (S0308, BL-0514) wraps `uvicorn.error`, the logger uvicorn's server and protocols write to. The h11
+    protocol's warnings are all about the peer's bytes, never a fault of ours: a head that is not HTTP ("Invalid HTTP
+    request received.") and a head asking for an upgrade ("Unsupported upgrade request." and the websocket-library
+    line); through it they are written at debug. `uvicorn.error` itself is left as it is, so the server's own errors
+    (its bind, its shutdown) log."""
 
     def __init__(self, app: FastAPI, policy: ServePolicy, **options: object) -> None:
         super().__init__(app, **options)  # pyright: ignore[reportArgumentType] (uvicorn's own keyword options)
         self.waiting = Waiting(policy.max_waiting)
-        self.peer_log = PeerLog(UVICORN_LOG)  # S0308: one per server, outside logging's registry
+        self.peer_log = PeerLog(uvicorn_log)  # S0308: one per server, outside logging's registry
 
 
 class CappedH11(H11Protocol):

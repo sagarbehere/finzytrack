@@ -169,9 +169,11 @@ class PeerLog(logging.Logger):
     logger is left as it is, so its other records log unchanged. `app.main.CappedH11` uses one for uvicorn's h11
     protocol."""
 
-    def __init__(self, name: str) -> None:
-        super().__init__(name)
-        self.parent = logging.getLogger(name)
+    def __init__(self, library: logging.Logger) -> None:
+        """`library`: the library's own logger, which is neither looked up nor changed here (nothing configures
+        logging after the start: `tests/architecture/test_logging_config.py`)."""
+        super().__init__(library.name)
+        self.parent = library
 
     warning = logging.Logger.debug
 
