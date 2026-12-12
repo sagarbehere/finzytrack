@@ -188,3 +188,14 @@
   test (2) passes on the unchanged config and fails on the verifier's host repro. Loosening mutant on the changed
   helper lines (IMP-0096; tooling, by hand): the guard-less handler is the base, killed above; the listener removal
   alone or the `indexOf` guard alone each keep the test green (either suffices; both kept).
+- **Not landed: a second sighting of the blank gallery** (agent, 2026-12-12). The full e2e at 4c30c9ca, started at
+  load 2.7 right after a full unit run, failed every gallery test again (457; app projects 273 passed; 22 min), each
+  page the app's own `index.html` (`<html lang="en">`) with nothing mounted (axe: no main, no h1), and `deps` absent
+  afterwards. The unit run before it left `.vite` untouched (listed before and after), so the fixed test is not the
+  cause this time. Four later runs at the same head passed: full e2e warm (730), gallery-chromium alone after a full
+  unit run (228), full e2e warm again (730), and three projects from a deleted `deps` (547). Not reproduced, so
+  not explained. The one behaviour this slice changed near it: on the base Playwright probed `GET /dev/gallery`
+  before any test (the web server's `url`), which made the dev server start its dependency crawl early; now the
+  first requests are the tests' own, eight at once. A crawl that finds a dependency late reloads the page over the
+  hot-reload socket the specs answer with nothing, which would leave exactly this blank page; inferred, not shown.
+  Two sightings make it a fault (PROCESS.md §9), so the slice waits for the orchestrator's decision.
