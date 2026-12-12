@@ -580,11 +580,19 @@ def test_an_exception_in_the_app_still_reaches_the_log() -> None:
     assert str(errors[0].exc_info[1]) == "a fault of ours"
 
 
-def test_a_token_holders_broken_body_ends_its_request_as_a_disconnect() -> None:
-    """A route reading its body when uvicorn refuses the rest with its 400 sees the request end as a disconnect (as
-    when the client goes), and nothing at warning or above is logged for it."""
+def test_a_route_whose_body_uvicorn_refuses_with_its_400_logs_nothing() -> None:
+    """A request whose head arrived and whose body then breaks its framing, so uvicorn answers with its own 400 and
+    closes. A route that answers without reading its body (as the caller gate refuses) has its answer dropped instead
+    of raising on the ended connection: that is the disconnect mark of `CappedH11.send_400_response`, since the
+    route runs before uvicorn's `connection_lost` (S0308 verifier V2). A route that reads its body sees a disconnect,
+    as when the client goes (`connection_lost` wakes it). Nothing at warning or above is logged for either."""
     app = FastAPI()
     seen: list[str] = []
+
+    @app.post("/answers")
+    async def answers() -> dict[str, int]:  # async: it answers on the loop at once, as the gate does
+        seen.append("answered")
+        return {"answered": 1}
 
     @app.post("/reads")
     async def reads(request: Request) -> dict[str, int]:
@@ -599,6 +607,10 @@ def test_a_token_holders_broken_body_ends_its_request_as_a_disconnect() -> None:
     server, thread, sock, port = start(app, ServePolicy())
     try:
         with recorded(logging.getLogger()) as log:
+            head = f"POST /answers HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nTransfer-Encoding: chunked\r\n\r\n"
+            answer = answer_of(port, f"{head}ZZ\r\n".encode())  # the head and the broken body arrive together
+            assert answer.startswith(b"HTTP/1.1 400 "), answer[:80]
+            wait_until(lambda: seen == ["answered"])
             head = f"POST /reads HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nTransfer-Encoding: chunked\r\n\r\n".encode()
             with socket.create_connection(("127.0.0.1", port), timeout=DEADLINE) as s:
                 s.sendall(head)
@@ -608,8 +620,8 @@ def test_a_token_holders_broken_body_ends_its_request_as_a_disconnect() -> None:
                 while chunk := s.recv(65536):
                     answer += chunk
             assert answer.startswith(b"HTTP/1.1 400 "), answer[:80]
-            wait_until(lambda: seen == ["disconnect"])
-            assert probe(port) == 404
+            wait_until(lambda: seen == ["answered", "disconnect"])
+            assert probe(port) == 404  # the barrier: the work both requests scheduled has run
     finally:
         server.should_exit = True
         thread.join(DEADLINE)

@@ -496,6 +496,35 @@ def test_a_peer_logs_warnings_write_nothing_and_its_errors_are_library_records(c
     assert logging.getLogger("thirdparty.server") is library  # the registry still holds the library's own
 
 
+def test_a_peer_log_follows_its_librarys_level_when_it_changes_later() -> None:
+    """S0308 verifier V1: a `PeerLog` sits outside `logging`'s registry, whose level changes clear only the cache of
+    the loggers it holds; so a level set on the library's logger after the `PeerLog` first logged was never seen. A
+    debug handler set later still sees the downgraded warnings, as a registry child of that logger would."""
+    library = logging.Logger("thirdparty.peer")  # private: this test changes its level
+    seen: list[str] = []
+
+    class Seen(logging.Handler):
+        @override
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    library.addHandler(Seen())
+    library.setLevel(logging.WARNING)
+    peer = PeerLog(library)
+    peer.warning("first, while the library is at warning")
+    library.setLevel(logging.DEBUG)
+    peer.warning("second, after the library went to debug")
+    library.setLevel(logging.WARNING)
+    peer.warning("third, back at warning")
+    library.setLevel(logging.DEBUG)
+    logging.disable(logging.DEBUG)  # the process-wide switch still holds
+    try:
+        peer.warning("fourth, while logging is disabled")
+    finally:
+        logging.disable(logging.NOTSET)
+    assert seen == ["second, after the library went to debug"]
+
+
 def test_release_restores_the_process_hooks(logs: Logs) -> None:
     before = (sys.excepthook, threading.excepthook, logging.getLogger().handlers[:])
     release = logs.log.capture_process()

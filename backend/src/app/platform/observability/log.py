@@ -177,6 +177,13 @@ class PeerLog(logging.Logger):
 
     warning = logging.Logger.debug
 
+    @override
+    def isEnabledFor(self, level: int) -> bool:
+        """Asked of the library's logger chain each time, never cached: `logging` clears the level caches only of
+        the loggers in its registry, so a cached answer would miss a level the library's logger gets later (S0308
+        verifier V1)."""
+        return self.manager.disable < level and level >= self.getEffectiveLevel()
+
 
 class EventLog:
     """The `EventSink` of the main sidecar. Thread-safe (the handler's lock); one line is written whole."""
