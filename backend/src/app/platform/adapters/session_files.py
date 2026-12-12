@@ -78,7 +78,7 @@ class Stopped(Exception):
 
 
 def _open_read(path: Path) -> int:
-    fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY") | os.O_CLOEXEC)
+    fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise NotRegular(path.name)
@@ -146,9 +146,7 @@ def _write_part(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable
     part = folder / (name + PART)
     with contextlib.suppress(FileNotFoundError):
         os.unlink(part)  # a crash's leftover: removed, never opened (a link there is removed itself)
-    fd = os.open(
-        part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC, FILE_MODE
-    )
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"), FILE_MODE)
     written = False
     try:
         _copy(fd, chunks, stop)
@@ -212,7 +210,7 @@ def remove(folder: Path, name: str) -> None:
 def append(path: Path, data: bytes) -> None:
     """Whole lines `data` added at the end in one write, then synced."""
     fd = os.open(
-        path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC, FILE_MODE
+        path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"), FILE_MODE
     )
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
@@ -227,7 +225,7 @@ def append(path: Path, data: bytes) -> None:
 
 def cut(path: Path, length: int) -> None:
     """The file cut back to `length` bytes (a torn last line dropped), then synced."""
-    fd = os.open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC)
+    fd = os.open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
     try:
         os.ftruncate(fd, length)
         full_sync(fd)
