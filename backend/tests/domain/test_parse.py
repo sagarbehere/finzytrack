@@ -423,3 +423,12 @@ def test_a_symbol_beside_a_code_reads_and_the_reason_names_codes_only() -> None:
     """S0282 F9: the refusal is for two different codes; a symbol and a code read (stated: not compared)."""
     assert parse_amount("$500 INR", ".") == Decimal("500")
     assert "codes" in AMOUNT_CURRENCIES.message
+
+
+@pytest.mark.parametrize("code", ["HRK", "CUC", "SLL", "ZWL"])
+def test_a_recently_withdrawn_currency_code_beside_an_amount_is_a_currency_mark(code: str) -> None:
+    """S0304 fix round 3 (verifier round 4, F3): the parser's codes are `minor_units.ISO_4217_CODES`, which keeps the
+    codes withdrawn since 2021, so `HRK 753,45` reads 753.45 with the code dropped, as any code is (A-import IR12 h);
+    before, HRK was no code and the cell was refused."""
+    assert parse_amount(f"{code} 753,45", ",") == Decimal("753.45")
+    assert parse_amount(f"753.45 {code}", ".") == Decimal("753.45")

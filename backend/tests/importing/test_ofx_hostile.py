@@ -144,32 +144,35 @@ def _read(data: bytes) -> None:
         read_ofx(io.BytesIO(data))
 
 
-def _plain(size: int) -> bytes:
-    """A plain statement of about `size` bytes: the reference whose cost is linear (`plain-statement-v1` holds it)."""
-    one = trn()
-    return v1(bank(*([one] * max(1, size // len(one)))))
+_TAGS = re.compile(rb"<([^<>]{0,64})>([^<]*)")
+
+
+def _reference(data: bytes) -> None:
+    """A pass linear by construction and independent of the reader (verifier round 4, F1): every tag of `data` and
+    the text after it, as a list of tuples, so it allocates per element as the reader's tree does."""
+    [(match[1], match[2].strip()) for match in _TAGS.finditer(data)]
 
 
 def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
     a ratio, never a fixed budget (owner, "no fixed time budgets"). The bound is widened by as much as a reference
-    grew past four: the same reader on a plain statement of the same sizes, timed in the same moments, so load on the
-    machine, and the memory a large input needs under parallel test workers, slow both alike (relative hang
-    detection; flakes at 1-minute loads of 19 and 51 and under eight workers, S0304 fix rounds 2 and 3); small and
+    grew past four: a linear pass over the same bytes that shares no code with the reader (`_reference`), timed in
+    the same moments, so load on the machine, and the memory a large input needs under parallel test workers, slow
+    both alike, while a super-linear walk in the reader is still caught (relative hang detection; flakes at 1-minute
+    loads of 19 and 51 and under eight workers, S0304 fix rounds 2 and 3; verifier round 4, F1); small and
     large are timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing
     only if every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
     (base `8250453e`); the last is large enough that the work, not the call, is what is timed."""
     for n in sizes:
         small_data, large_data = make(n), make(4 * n)
-        ref_small, ref_large = _plain(len(small_data)), _plain(len(large_data))
         tries: list[tuple[float, float]] = []
         for _ in range(6):
             costs = {key: float("inf") for key in ("small", "large", "ref_small", "ref_large")}
             for _ in range(3):
                 costs["small"] = min(costs["small"], _cost(_read, small_data))
-                costs["ref_small"] = min(costs["ref_small"], _cost(_read, ref_small))
+                costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small_data))
                 costs["large"] = min(costs["large"], _cost(_read, large_data))
-                costs["ref_large"] = min(costs["ref_large"], _cost(_read, ref_large))
+                costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large_data))
             ratio = costs["large"] / costs["small"]
             allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
             tries.append((round(ratio, 2), round(allowed, 2)))
