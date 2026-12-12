@@ -6,7 +6,7 @@ from __future__ import annotations
 import io
 import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 
 import pytest
@@ -75,13 +75,15 @@ def test_a_bank_statement_reads_its_lines(make: Callable[..., bytes]) -> None:
 
 
 def test_the_written_scale_is_kept() -> None:
-    amounts = [o.amount for o in lines(only(v1(bank(trn("-5"), trn("-5.5"), trn("-5.500"), trn("+7.25"), trn(".75")))))]
-    assert [str(a) for a in amounts] == ["-5", "-5.5", "-5.500", "7.25", "0.75"]
+    amounts = [o.amount for o in lines(only(v1(bank(trn("-5"), trn("-5.5"), trn("-5.50"), trn("+7.25"), trn(".75")))))]
+    assert [str(a) for a in amounts] == ["-5", "-5.5", "-5.50", "7.25", "0.75"]
+    kwd = only(v1(bank(trn("-5.500"), curdef="KWD", balance=ledgerbal("1.000"))))
+    assert [str(o.amount) for o in lines(kwd)] == ["-5.500"]
 
 
 def test_a_comma_is_a_decimal_mark_as_ofx_says() -> None:
-    s = only(v1(bank(trn("-12,50"), trn("1,234"), balance=ledgerbal("1234,50"))))
-    assert [str(o.amount) for o in lines(s)] == ["-12.50", "1.234"]
+    s = only(v1(bank(trn("-12,50"), trn("1,23"), balance=ledgerbal("1234,50"))))
+    assert [str(o.amount) for o in lines(s)] == ["-12.50", "1.23"]
 
 
 def test_a_zero_is_never_negative() -> None:
@@ -265,50 +267,72 @@ def test_a_payee_name_stated_twice_is_listed() -> None:
     assert outcome.why == "ofx_repeated_field"
 
 
-# --- one decimal mark per statement (red team F4) -------------------------------------------------------------------
+# --- amounts against their currency's minor unit, one decimal mark per file (red team F4, N1, N2; verifier R2-3) ------
 
 
-def test_a_line_written_with_the_other_decimal_mark_is_listed() -> None:
-    s = only(v1(bank(trn("-12.50"), trn("1,500"))))
+@pytest.mark.parametrize(
+    ("currency", "amount", "balance"),
+    [
+        ("EUR", "1,500", "1234,50"),
+        ("EUR", "1.500", "1234.50"),
+        ("USD", "2,500", "3210.00"),
+        ("JPY", "-1,500", "1000"),
+        ("JPY", "12.5", "1000"),
+        ("INR", "1.234", "5.00"),
+        ("EUR", "-12.505", "1234.50"),
+    ],
+)
+def test_an_amount_with_more_decimals_than_its_currency_posts_is_listed(
+    currency: str, amount: str, balance: str
+) -> None:
+    s = only(v1(bank(trn("-3"), trn(amount), curdef=currency, balance=ledgerbal(balance))))
     a, b = s.outcomes
     assert isinstance(a, Line)
     assert isinstance(b, Rejected)
-    assert b.why == "ofx_decimal_mark"
+    assert b.why == "ofx_minor_unit"
 
 
-def test_the_balances_mark_decides_when_the_lines_disagree() -> None:
-    s = only(v1(bank(trn("-12,50"), trn("1.500"), trn("7"), balance=ledgerbal("1234,50"))))
-    a, b, c = s.outcomes
-    assert isinstance(a, Line)
-    assert a.amount == Decimal("-12.50")
-    assert isinstance(b, Rejected)
-    assert b.why == "ofx_decimal_mark"
-    assert isinstance(c, Line)
+@pytest.mark.parametrize(
+    ("currency", "amount", "balance", "read"),
+    [
+        ("KWD", "1.500", "2.000", "1.500"),
+        ("JPY", "1500.00", "1000", "1500.00"),
+        ("JPY", "-1500", "1000", "-1500"),
+        ("EUR", "-12,50", "1234,50", "-12.50"),
+        ("CLF", "1.2345", "1", "1.2345"),
+        ("XYZ", "1,500", "1,000", "1.500"),
+    ],
+    ids=["kwd-three", "jpy-zeros", "jpy-whole", "eur-comma", "clf-four", "unknown-currency-unchecked"],
+)
+def test_an_amount_within_its_currencys_minor_unit_reads(currency: str, amount: str, balance: str, read: str) -> None:
+    (line,) = lines(only(v1(bank(trn(amount), curdef=currency, balance=ledgerbal(balance)))))
+    assert str(line.amount) == read
 
 
 @pytest.mark.parametrize(
     ("amounts", "balance"),
-    [(("-12.50", "-3.00"), "1234,50"), (("-12.50", "1,500"), ""), (("-12.50", "1,500"), "1234")],
-    ids=["balance-disagrees", "no-balance", "balance-without-mark"],
+    [(("-12.50", "-40.00", "2,500"), "3,210"), (("-1,500", "2,000"), "12,345"), (("-12.50",), "3.210")],
+    ids=["us-thousands", "all-thousands", "balance-three-decimals"],
 )
-def test_a_statement_that_does_not_state_one_decimal_mark_refuses_the_file(
+def test_a_balance_with_more_decimals_than_its_currency_posts_refuses_the_file(
     amounts: tuple[str, ...], balance: str
 ) -> None:
-    bal = ledgerbal(balance) if balance else ""
-    assert "decimal mark" in refusal(v1(bank(*(trn(a) for a in amounts), balance=bal)))
+    assert "decimals" in refusal(v1(bank(*(trn(a) for a in amounts), balance=ledgerbal(balance))))
 
 
-def test_one_mark_throughout_reads() -> None:
-    s = only(v1(bank(trn("-12,50"), trn("1,500"), trn("3"), balance=ledgerbal("1234,50"))))
-    assert [o.amount for o in s.outcomes if isinstance(o, Line)] == [Decimal("-12.50"), Decimal("1.500"), Decimal(3)]
+def test_every_thousands_amount_is_listed_when_there_is_no_balance() -> None:
+    s = only(v1(bank(trn("-1,500"), trn("-2,250"), balance="")))
+    assert [o.why for o in s.outcomes if isinstance(o, Rejected)] == ["ofx_minor_unit", "ofx_minor_unit"]
 
 
-def test_a_rejected_transaction_carries_its_elements_for_the_window() -> None:
-    outcome = one(only(v1(bank(trn("NaN", "SECRET SHOP")))))
-    assert isinstance(outcome, Rejected)
-    assert "SECRET SHOP" in outcome.raw_line.text
-    assert "NaN" in outcome.raw_line.text
-    assert "SECRET" not in outcome.message
+def test_one_decimal_mark_per_file() -> None:
+    both = v1(bank(trn("-12.50")) + bank(trn("-12,50"), acct="SAV-0007", balance=ledgerbal("12")))
+    assert "decimal mark" in refusal(both)
+    assert "decimal mark" in refusal(v1(bank(trn("-12.50"), trn("-3,25"), balance="")))
+    assert "decimal mark" in refusal(v1(bank(trn("-12.50"), balance=ledgerbal("1234,50"))))
+    split = v1(bank(trn("-12.50")) + bank(trn("1,500"), acct="SAV-0007", balance=ledgerbal("12")))
+    second = read(split).statements[1]
+    assert [o.why for o in second.outcomes if isinstance(o, Rejected)] == ["ofx_minor_unit"]
 
 
 # --- currencies (D10) --------------------------------------------------------------------------------------------
@@ -398,11 +422,23 @@ def test_the_closing_balance_is_as_of_the_last_fully_closed_day() -> None:
         statement_amount=Decimal("1234.50"),
         as_of=date(2026, 3, 15),
         stated=date(2026, 3, 16),
+        stated_time=time(9, 12),
         day_lines=0,
         day_sum=Decimal(0),
         after_lines=0,
         after_sum=Decimal(0),
     )
+
+
+def test_the_as_of_time_is_kept_as_the_file_writes_it() -> None:
+    """Verifier R2-1: a date-only DTASOF (midnight in OFX's reading, or the bank's end of day) and one with a time are
+    told apart, so the page can say which."""
+    timed = only(v1(bank(balance=ledgerbal("1.00", "20260316" + "235959[-5:EST]")))).closing
+    dated = only(v1(bank(balance=ledgerbal("1.00", "20260316")))).closing
+    assert isinstance(timed, ClosingBalance)
+    assert isinstance(dated, ClosingBalance)
+    assert (timed.stated_time, dated.stated_time) == (time(23, 59, 59), None)
+    assert timed != dated
 
 
 def test_a_date_only_as_of_is_still_the_day_before() -> None:

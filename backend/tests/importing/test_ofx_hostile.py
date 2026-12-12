@@ -130,46 +130,58 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
 
 
 def _cost(data: bytes) -> float:
-    """The best of three reads of `data` (refused or read)."""
+    """Seconds per read of `data` (refused or read): reads repeated until 0.1 s has passed, the lower of two such
+    rounds, so even a small input's cost is measured, never cut off by a floor (verifier R2-2)."""
     best = float("inf")
-    for _ in range(3):
-        started = time.perf_counter()
-        with contextlib.suppress(UnreadableFile):
-            read_ofx(io.BytesIO(data))
-        best = min(best, time.perf_counter() - started)
+    for _ in range(2):
+        calls, started = 0, time.perf_counter()
+        while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
+            with contextlib.suppress(UnreadableFile):
+                read_ofx(io.BytesIO(data))
+            calls += 1
+        best = min(best, elapsed / calls)
     return best
 
 
-def _linear(make: Callable[[int], bytes], n: int) -> None:
-    """Four times the input costs under eight times the time (linear gives about 4, quadratic 16): a ratio, never a
-    fixed budget (owner, "no fixed time budgets"); below 50 ms both are noise."""
-    small, large = _cost(make(n)), _cost(make(4 * n))
-    assert large < 0.05 or large < 8 * small, (small, large)
+def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
+    """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
+    a ratio, never a fixed budget (owner, "no fixed time budgets"). The first size is small enough that ofxtools' own
+    super-linear patterns fail it in seconds (base `8250453e`); the last is large enough that the work, not the call,
+    is what is timed."""
+    for n in sizes:
+        small, large = _cost(make(n)), _cost(make(4 * n))
+        assert large < 8 * small, (n, small, large)
 
 
-_SHAPES: dict[str, tuple[Callable[[int], bytes], int]] = {
+_BIG = 1_000_000
+_SHAPES: dict[str, tuple[Callable[[int], bytes], tuple[int, ...]]] = {
     # ofxtools' header patterns, which the reader no longer runs (verifier F1, red team F1 and F2): cubic, quadratic.
-    "xml-declaration-spaces": (lambda n: b"<?xml" + b" " * n + b"!\n", 100),
-    "leading-tabs": (lambda n: b"\t" * n + b"y\n", 20_000),
-    "v1-header-spaces": (lambda n: b"OFXHEADER:100" + b" " * n + b"x\n", 10_000),
-    "lt-spaces": (lambda n: b"<" + b" " * n + b"x", 20_000),
-    "xml-attribute-spaces": (lambda n: b'<?xml version="1.0"' + b" " * n + b"\n", 100),
-    "ofx-declaration-spaces": (lambda n: b'<?xml version="1.0"?><?OFX' + b" " * n + b"?>", 100),
+    "xml-declaration-spaces": (lambda n: b"<?xml" + b" " * n + b"!\n", (100, _BIG)),
+    "leading-tabs": (lambda n: b"\t" * n + b"y\n", (20_000, _BIG)),
+    "v1-header-spaces": (lambda n: b"OFXHEADER:100" + b" " * n + b"x\n", (10_000, _BIG)),
+    "lt-spaces": (lambda n: b"<" + b" " * n + b"x", (20_000, _BIG)),
+    "xml-attribute-spaces": (lambda n: b'<?xml version="1.0"' + b" " * n + b"\n", (200, _BIG)),
+    "ofx-declaration-spaces": (lambda n: b'<?xml version="1.0"?><?OFX' + b" " * n + b"?>", (200, _BIG)),
     # the tokenizer (ofxtools' own took 7.9 s on 176 KB of unclosed CDATA openers, Characterisation)
-    "cdata-openers": (lambda n: header_v1().encode() + b"<OFX>" + b"<A><![CDATA[xxxxxxxxxx" * n + b"</OFX>", 2_000),
+    "cdata-openers": (lambda n: header_v1().encode() + b"<OFX>" + b"<A><![CDATA[xxxxxxxxxx" * n + b"</OFX>", (20_000,)),
     "cdata-closed": (
         lambda n: v1(bank("".join(trn(name="<![CDATA[N]]>", memo="<![CDATA[M]]>").rstrip() for _ in range(n)))),
-        1_000,
+        (2_000,),
     ),
-    "plain-statement-v1": (lambda n: v1(bank(*(trn() for _ in range(n)))), 1_000),
-    "plain-statement-v2": (lambda n: v2(bank(*(trn() for _ in range(n)))), 1_000),
+    # the walk (verifier R2-2)
+    "plain-statement-v1": (lambda n: v1(bank(*(trn() for _ in range(n)))), (2_000,)),
+    "plain-statement-v2": (lambda n: v2(bank(*(trn() for _ in range(n)))), (2_000,)),
+    "many-statements": (lambda n: v1(bank(trn()) * n), (500,)),
+    "rejected-rows": (lambda n: v1(bank(*(trn("NaN") for _ in range(n)))), (2_000,)),
+    "deep-nesting": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</X>" * n + b"</SONRS>"), (20_000,)),
+    "unclosed-aggregates": (lambda n: v1(bank(trn())).replace(b"</SONRS>", b"<X>" * n + b"</SONRS>"), (20_000,)),
 }
 
 
 @pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_every_pass_costs_linear_time(shape: str) -> None:
-    make, n = _SHAPES[shape]
-    _linear(make, n)
+    make, sizes = _SHAPES[shape]
+    _linear(make, sizes)
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------
@@ -364,6 +376,62 @@ def test_a_part_holding_a_value_is_refused(
 def test_a_statement_holding_a_value_is_refused() -> None:  # @regression-guard (kills M27 (verifier F5))
     text = re.sub(r"<CCSTMTRS>.*</CCSTMTRS>", "<CCSTMTRS>x</CCSTMTRS>", card(trn()), flags=re.S)
     refused(v1(bank(trn()), text))
+
+
+# --- round 2: header layouts, statuses, fields twice --------------------------------------------------------------
+
+
+def _v2_head(xml: str, ofx: str) -> bytes:
+    data = v2(bank(trn()))
+    return (xml + "\r\n" + ofx).encode() + data[data.index(b"?>", data.index(b"<?OFX")) + 2 :]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        _v2_head(
+            '<?xml version="1.0"\r\n encoding="UTF-8"?>', '<?OFX OFXHEADER="200"\r\n VERSION="220" SECURITY="NONE"?>'
+        ),
+        _v2_head('<?xml version = "1.0"?>', '<?OFX OFXHEADER = "200" VERSION = "220"?>'),
+        _v2_head("<?xml version='1.0'?>", "<?OFX OFXHEADER='200' VERSION='220' SECURITY='NONE'?>"),
+        b"\xef\xbb\xbf" * 2 + v2(bank(trn())),
+        header_v1().replace("COMPRESSION:NONE\r\n", "").encode() + body(bank(trn())).encode(),
+        header_v1().replace(":", ": ").encode() + body(bank(trn())).encode(),
+    ],
+    ids=["line-breaks", "spaces-around-equals", "single-quotes", "two-boms", "no-compression", "space-after-colon"],
+)
+def test_a_header_layout_ofxtools_read_is_read(data: bytes) -> None:  # @regression-guard for the last two (R2-5)
+    (statement,) = read_ofx(io.BytesIO(data)).statements
+    assert tally(statement.outcomes).lines == 1
+
+
+def test_a_1x_value_on_the_line_after_its_name_is_refused() -> None:
+    """OFX 1.x writes each header element as `NAME:value` on its own line (IR14 i)."""
+    refused(header_v1().replace("OFXHEADER:", "OFXHEADER:\r\n").encode() + body(bank(trn())).encode())
+
+
+@pytest.mark.parametrize("severity", ["error", "Error"])
+def test_a_status_of_error_in_any_case_refuses_the_file(severity: str) -> None:
+    refused(v1(bank(trn())).replace(b"<SEVERITY>INFO", b"<SEVERITY>" + severity.encode(), 1))
+
+
+def test_a_second_sign_on_response_is_refused() -> None:
+    second = b"<SONRS><STATUS><CODE>15500<SEVERITY>ERROR</STATUS><DTSERVER>20260316<LANGUAGE>ENG</SONRS>"
+    refused(v1(bank(trn())).replace(b"</SIGNONMSGSRSV1>", second + b"</SIGNONMSGSRSV1>"))
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("<ACCTTYPE>CHECKING", "<ACCTTYPE>CHECKING<ACCTTYPE>SAVINGS"),
+        ("<ACCTID>CHK-0042", "<ACCTID>CHK-0042<ACCTID>CHK-0043"),
+        ("<BALAMT>1234.50", "<BALAMT>1234.50<BALAMT>999.00"),
+        ("<CURDEF>EUR", "<CURDEF>EUR<CURDEF>EUR"),
+    ],
+    ids=["accttype", "acctid", "balamt", "curdef"],
+)
+def test_a_field_stated_twice_is_refused_saying_so(old: str, new: str) -> None:
+    assert "twice" in refused(v1(bank(trn()).replace(old, new)))
 
 
 # --- the fuzz ------------------------------------------------------------------------------------------------------

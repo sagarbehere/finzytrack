@@ -97,3 +97,31 @@
 - **One decimal mark per statement, BALAMT decides** (agent, the orchestrator's direction): no vote between lines; a statement whose lines agree is read in their mark unless BALAMT says the other (refused: the file contradicts itself), and one whose lines disagree needs BALAMT to say which. An amount with no mark is read under either.
 - **STATUS ERROR refuses** (agent; red team F5's first option): a bank that says it failed may have sent part of a statement.
 - Self-mutation on the changed lines (`s0304/plan-r1.toml`, the importing suite): 16 tried, 15 killed (the header's charset check, its v2 fields, `search` in place of `match` for each declaration and the 1.x header, decoding with replacement, STATUS ERROR in a response and in the sign-on, known-twice first-wins, each of the three decimal-mark checks, the as-of day and after-day counts, a PAYEE's two names, the raw text unbounded). Survivor `raw-piece-uncut` was equivalent (the text is cut at `RAW_LIMIT` after each piece anyway); the per-piece cut was removed. The licence check (tooling) got tests, no mutants.
+
+## Verifier round 2, head `bcf816de`: no High; 1 Medium, 6 Low
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Medium | d | The inbox note's options needed DTASOF's time, which the reader dropped, and a date-only DTASOF (00:00 in OFX's reading) was not told apart. Fixed: `ClosingBalance.stated_time` (None for a date-only DTASOF); the note's options rewritten against the code (option 2 subtracts only with a stated time; listed lines are in neither sum and are named). |
+| R2-2 | Low | c | Timing shapes stayed under the 50 ms floor, so no ratio was measured. Fixed: each read repeated until measured, no floor; each header shape at a base-failing size and at 1 M bytes; four new passes (many statements, rejected rows, deep nesting, unclosed aggregates). `xml-attribute-spaces` at 200/800 bytes costs 2.2 ms / 114 ms through ofxtools' `parse_header` (ratio 52, so it fails on `8250453e`). |
+| R2-3 | Low | b | Marks decided per statement. Fixed: one decimal mark per file, from the amounts that fit their currency's minor unit. |
+| R2-4 | Low | e | The own header parse refused layouts ofxtools read. Fixed: white space (line breaks too) between declaration attributes and around `=`, single quotes, several BOMs; a 1.x value on the next line stays refused (OFX 1.x writes `NAME:value` on one line), stated in IR14 (i). |
+| R2-5 | Low | c | Three surviving mutants. Killed: `no-compression`, `space-after-colon` header layouts read; ACCTTYPE twice refused. |
+| R2-6 | Low | d | A field stated twice refused as "parts ... does not read". Fixed: its own reason (`_TWICE`), test checks it. |
+| R2-7 | Low | d | B.6 and ADR-0042's bullet still named the shared list. Fixed. |
+
+## Red team run 2, head `bcf816de`
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| N1 | Medium | a | Every amount `d,ddd` (or `d.ddd`) read 1000x too small. Fixed: an ISO 4217 minor-unit table (`app.domain.minor_units`, hand-transcribed from List One with its source; unknown codes unchecked); an amount with more decimals than its currency (or than two for a 0-decimal currency), or a non-zero digit past the unit, is listed `ofx_minor_unit`; such a BALAMT refuses the file. |
+| N2 | Medium | a | "BALAMT decides" let a grouped BALAMT turn `.` lines into listed rows and read `2,500` as 2.500. Fixed: "BALAMT decides" is gone; the grouped BALAMT `3,210` (USD) refuses the file, and `2,500` is listed by the minor unit. |
+| N3 | Low | e | = R2-4. |
+| N4 | Low | e | A second SONRS and a lowercase `error` read. Fixed: a second SONRS is refused (`_only`), severity compared case-insensitively. |
+
+## Fix round 2
+- Range `bcf816de..` (head in the report). Tests first: 26 OFX tests fail on `bcf816de` (minor units, file marks, the as-of time, header layouts, statuses, the twice reason, the characterisation's `scale` difference); the mutant-killing `no-compression` and `space-after-colon` layouts pass there (`@regression-guard`).
+- **The minor-unit rule** (orchestrator's direction; agent's reading of "more fraction digits than the currency posts"): a 0-decimal currency written with `.00` is common in generic OFX exports and holds no value past the unit, so up to two decimals are allowed when the extra digits are zeros; three decimals are allowed only in a 3- or 4-decimal currency. This catches `1,500` / `1.500` grouping in every 0- and 2-decimal currency and lets KWD `1.500` read. It replaces "BALAMT decides" (N2): with the misfits removed, two marks left in one file can only be a contradiction, so the file is refused.
+- **Marks per file** (R2-3): one rule over all statements; a file with a `.` statement and a `,` statement is refused (rare; refuse first).
+- **ISO 4217 table** in the kernel's domain, hand-written: 166 codes (140 with 2 decimals, 17 with 0, 7 with 3, 2 with 4), source cited in its docstring.
+- Self-mutation on the changed lines (`s0304/plan-r2.toml`, the three OFX test files): 14 tried, 14 killed (each half of the minor-unit fit and the check off; the file's marks unchecked and taken from misfits; a misfit BALAMT listed instead of refused; severity case; a second SONRS; one BOM only; a date-only DTASOF given midnight; a field twice first-wins, in an account or balance and among a statement's parts; JPY and KWD read as 2-decimal).

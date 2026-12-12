@@ -16,9 +16,9 @@ line's dates when DTSTART and DTEND were missing (`no-dtstart`; v0.4 states none
 statement covers); decoded every file as UTF-8, so a CHARSET 1252 file's `É` became U+FFFD (`charset-1252`); read a
 line in another currency as the statement's (`foreign`); read `NaN` as an amount (`nan`); refused a file written
 with a decimal comma (`comma`: decimal.js read neither `-12,50` nor `1234,50`); read a correction as a new line
-(`correction`); showed a PAYEE aggregate as `[object Object]` (`payee-aggregate`); dropped the scale (`scale`); and
-had no sign flip (`card-positive`). Both refuse a truncated file. Neither reads a lowercase tag's value (`<memo>`):
-v0.3 dropped it silently, v0.4 refuses the file.
+(`correction`); showed a PAYEE aggregate as `[object Object]` (`payee-aggregate`); dropped the scale (`scale`: v0.4
+lists `-5.500`, three decimals in EUR, by the minor-unit check); and had no sign flip (`card-positive`). Both refuse
+a truncated file. Neither reads a lowercase tag's value (`<memo>`): v0.3 dropped it silently, v0.4 refuses the file.
 """
 
 from __future__ import annotations
@@ -133,7 +133,7 @@ DIFFERENT: dict[str, str] = {
     "correction": "lists the line",
     "lowercase-memo": "refuses the file",
     "payee-aggregate": "reads the PAYEE's NAME",
-    "scale": "keeps -5.500",
+    "scale": "lists -5.500 (three decimals in EUR, which posts two) and reads +7.25",
     "availbal-only": "no closing balance: AVAILBAL (what may be spent) is not LEDGERBAL",
     "no-dtstart": "no period: v0.3 made it from the first and last line (2026-03-04 to 2026-03-09)",
     "truncated": "refuses the file",
@@ -193,7 +193,7 @@ def test_each_difference_is_as_listed() -> None:
         result = _read(name)
         assert result is not None
         assert [o.why for o in result.statements[0].outcomes if isinstance(o, Rejected)] == [why]
-    for name, amounts in (("comma", ["-12.50"]), ("scale", ["-5.500", "7.25"])):
+    for name, amounts in (("comma", ["-12.50"]), ("scale", ["7.25"])):
         result = _read(name)
         assert result is not None
         assert [str(o.amount) for o in result.statements[0].outcomes if isinstance(o, Line)] == amounts

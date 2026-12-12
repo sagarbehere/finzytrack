@@ -8,7 +8,9 @@ found by the reader's own patterns, not by `parse_header`, whose patterns backtr
 spaces: 800 bytes took 20 s; quadratic on a long first line; S0304 verifier F1, red team F1 and F2): after white
 space only, either the nine 1.x lines `OFXHEADER:` to `NEWFILEUID:` in their order (`COMPRESSION` optional, each
 value bounded as OFX bounds it) or the 2.x `<?xml ...?>` declaration, white space and the `<?OFX ...?>` declaration
-(its five fields, each once; `VERSION` required), each matched once at one place in linear time. Anything else
+(its five fields, each once; `VERSION` required; white space, line breaks included, between attributes and around
+`=`, values in double or single quotes; red team N3), each matched once at one place in linear time. A 1.x value
+stands on its name's line (`NAME:value`, OFX 1.x's header; a value on the next line is refused). Anything else
 before or between them refuses the file (ofxtools' `search` skipped it, a whole statement among it; verifier F3, red
 team F9). A UTF-8 byte-order mark before the header is skipped. The body is tokenized with ofxtools' own pattern
 (one regex for SGML and XML alike; no XML parser, so no entity is ever expanded and nothing is fetched: T9's
@@ -55,26 +57,33 @@ of the download). Apart, the count and sum of the statement's lines dated on `DT
 taken that day holds so far) and of those dated after it (which it cannot hold; red team F3); what the screen says
 about them is the owner's (inbox `20261212-ofx-closing-balance-meaning`). None when the statement has no
 `LEDGERBAL`; an `Unreadable` when its amount or date cannot be read (or `DTASOF` is 0001-01-01, which has no day
-before it). `BALAMT` and `DTASOF` stated twice refuse the file.
+before it). `stated_time` is DTASOF's time of day as the file writes it, None for a date-only DTASOF (verifier
+R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must say it cannot tell). `BALAMT` and
+`DTASOF` stated twice refuse the file.
 
-**One decimal mark per statement** (red team F4): OFX allows `.` or `,`, so `1,500` is 1.500; a statement that writes
-both cannot be read safely. When its lines write both, `BALAMT`'s mark decides and each line with the other is listed
-(`ofx_decimal_mark`); when `BALAMT` writes none, or the lines agree on one mark and `BALAMT` writes the other, the
-file is refused. An amount with no mark (`7`) reads under either.
+**Amounts against their currency, one decimal mark per file** (red team F4, N1, N2; verifier R2-3): OFX allows `.` or
+`,` as the decimal mark, so a thousands separator read as one writes three decimals (`1,500`). Every amount is read
+against its statement's currency's ISO 4217 minor unit (`app.domain.minor_units`): one with more decimals than the
+unit, or than two when the unit is smaller (a 0-decimal currency written `1500.00` reads), or with a non-zero digit
+past the unit (`12.5` JPY), is not read: a line is listed (`ofx_minor_unit`), a BALAMT refuses the file. A currency
+the table does not list is not checked. The marks of the amounts that fit (TRNAMT and BALAMT of every statement) must
+then agree: a file that writes both refuses. An amount with no mark (`7`) says nothing about the mark.
 
 **Refused** (`UnreadableFile`, each reason quoting nothing of the file), before any line is read: a file that is not
 OFX or breaks the checks above; text not in the CHARSET it states, or a CHARSET ofxtools does not know; an
-investment statement; a pending-transaction list (`BANKTRANLISTP`); a statement response with no statement (the
-bank says it failed), or a sign-on or statement response whose STATUS says ERROR (red team F5); any other message set
-or statement part; a part stated twice, and an account's `ACCTID`, `BANKID` or `ACCTTYPE` stated twice (verifier
-F4); a `STMTTRN` anywhere but in a statement's transaction list; no statement at all; a `CURDEF` that is no currency
-code; a statement that does not state one decimal mark.
+investment statement; a pending-transaction list (`BANKTRANLISTP`); a statement response with no statement (the bank
+says it failed), or a sign-on or statement response whose STATUS says ERROR (red team F5); any other message set or
+statement part; a part stated twice, and an account's `ACCTID`, `BANKID` or `ACCTTYPE` stated twice (verifier F4); a
+`STMTTRN` anywhere but in a statement's transaction list; no statement at all; a `CURDEF` that is no currency code;
+a file that writes both decimal marks; a BALAMT with more decimals than its currency has. A field stated twice is
+refused with its own reason (verifier R2-6).
 
 **Bounds** (the owner's rule: by ratio or format, never by file size): the reader holds the file, its decoded text
 and its tree: about 12 to 25 times the file's size on statements, up to about 50 times on pathological markup
 (300,000 unclosed aggregates, refused after the build; measured by tracemalloc's peak, S0304 and its red team F7).
-Every pass is linear in the file, the header's included (a size-doubling test per pass). No recursion: the walk
-goes only through the parts it knows, a fixed depth.
+Every pass is linear in the file, the header's included (a test per pass: four times the input costs under eight
+times the time, each read repeated until it is measured, at a size ofxtools' patterns fail in seconds and at a size
+where the work, not the call, is timed). No recursion: the walk goes only through the parts it knows, a fixed depth.
 
 Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
 module imports ofxtools, whose package imports its network client (`ofxtools.Client`: `urllib.request`,
@@ -87,7 +96,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 from typing import BinaryIO, Final
 from xml.etree.ElementTree import Element, TreeBuilder
@@ -96,6 +105,7 @@ from xml.sax import saxutils
 from ofxtools.header import OFXHeaderV1, OFXHeaderV2
 from ofxtools.Types import DT_REGEX
 
+from app.domain.minor_units import minor_unit
 from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, DecimalMark, Unreadable, parse_amount
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, raw_text
@@ -132,10 +142,16 @@ _CORRECTION: Final = Unreadable(
     "ofx_correction", "The transaction corrects an earlier one. Make the change by hand with ⌥N."
 )
 _CURRENCY: Final = Unreadable("ofx_currency", "The transaction states a currency that is not a currency code.")
-_OTHER_MARK: Final = Unreadable(
-    "ofx_decimal_mark", "The amount's decimal mark is not the one the statement's other amounts use."
+_MINOR_UNIT: Final = Unreadable(
+    "ofx_minor_unit",
+    "The amount has more decimals than its currency has. The file may write a thousands separator as a decimal mark.",
 )
-_MARKS: Final = "A statement in the file writes its amounts with both a point and a comma as the decimal mark."
+_MARKS: Final = "The file writes its amounts with both a point and a comma as the decimal mark."
+_BALANCE_UNIT: Final = (
+    "A statement's balance has more decimals than its currency has. The file may write a thousands separator as a "
+    "decimal mark."
+)
+_TWICE: Final = "The file states a field of one of its statements twice."
 _FIELD: Final = Unreadable("ofx_field", "A field of the transaction is not written as OFX writes it.")
 
 _BOM: Final = b"\xef\xbb\xbf"
@@ -155,11 +171,15 @@ _V1_HEADER: Final = re.compile(
     rb"OLDFILEUID:[ \t]*(?P<oldfileuid>[A-Za-z0-9_-]{1,36})\s*"
     rb"NEWFILEUID:[ \t]*(?P<newfileuid>[A-Za-z0-9_-]{1,36})"
 )
+# A declaration's attributes as XML writes them (red team N3): white space of any kind between them and around `=`, the
+# value in double or single quotes.
 _XML_DECLARATION: Final = re.compile(
-    rb"<\?xml(?:[ \t]+[a-z]{1,16}[ \t]*=[ \t]*(?:\"[^\"<>?]{0,64}\"|'[^'<>?]{0,64}')){0,3}[ \t]*\?>"
+    rb"<\?xml(?:\s+[a-z]{1,16}\s*=\s*(?:\"[^\"<>?]{0,64}\"|'[^'<>?]{0,64}')){0,3}\s*\?>"
 )
-_OFX_DECLARATION: Final = re.compile(rb'<\?OFX(?P<attributes>(?:[ \t]+[A-Z]{1,16}="[^"<>?]{0,64}"){0,8})[ \t]*\?>')
-_ATTRIBUTE: Final = re.compile(rb'([A-Z]{1,16})="([^"<>?]{0,64})"')
+_OFX_DECLARATION: Final = re.compile(
+    rb"<\?OFX(?P<attributes>(?:\s+[A-Z]{1,16}\s*=\s*(?:\"[^\"<>?]{0,64}\"|'[^'<>?]{0,64}')){0,8})\s*\?>"
+)
+_ATTRIBUTE: Final = re.compile(rb"([A-Z]{1,16})\s*=\s*(?:\"([^\"<>?]{0,64})\"|'([^'<>?]{0,64})')")
 _TOKEN: Final = re.compile(
     # ofxtools 1.0.1's pattern (`Parser.TreeBuilder.regex`) with tag names as OFX writes them and a CDATA section ended
     # at its first `]]>`, across lines (module docstring).
@@ -226,6 +246,7 @@ class ClosingBalance:
     statement_amount: Decimal
     as_of: date
     stated: date
+    stated_time: time | None
     day_lines: int
     day_sum: Decimal
     after_lines: int
@@ -251,10 +272,12 @@ def read_ofx(file: BinaryIO, *, flip: bool = False) -> OfxFile:
     """Every statement of the OFX file `file` (read from its start); raises `UnreadableFile` (module docstring)."""
     file.seek(0)
     data = file.read()
-    if data.startswith(_BOM):
+    while data.startswith(_BOM):  # one or more (red team N3): each says only "UTF-8"
         data = data[len(_BOM) :]
     root = _tree(_body(data))
-    statements = tuple(_statement(card, part, flip) for card, part in _statement_parts(root))
+    parts = _statement_parts(root)
+    _check_marks(parts)
+    statements = tuple(_statement(card, part, flip) for card, part in parts)
     if not statements:
         raise UnreadableFile(_NO_STATEMENT)
     if sum(len(s.outcomes) for s in statements) != sum(1 for _ in root.iter("STMTTRN")):
@@ -291,7 +314,7 @@ def _body(data: bytes) -> str:
         if declaration is None:
             raise UnreadableFile(NOT_OFX)
         attributes = _ATTRIBUTE.findall(declaration["attributes"])
-        f = {k.decode("ascii"): v.decode("ascii") for k, v in attributes}
+        f = {k.decode("ascii"): (double or single).decode("ascii") for k, double, single in attributes}
         if len(f) != len(attributes) or not f.keys() <= _V2_FIELDS or "VERSION" not in f:
             raise UnreadableFile(NOT_OFX)
         header = _header(
@@ -391,7 +414,7 @@ def _statement_parts(root: Element) -> list[tuple[bool, Element]]:
     for message_set in root:
         match message_set.tag:
             case "SIGNONMSGSRSV1":
-                _status(message_set.find("SONRS"))
+                _status(_only(message_set, "SONRS"))
             case "BANKMSGSRSV1":
                 out.extend((False, part) for part in _responses(message_set, "STMTTRNRS", "STMTRS"))
             case "CREDITCARDMSGSRSV1":
@@ -423,7 +446,7 @@ def _responses(message_set: Element, wrapper: str, statement: str) -> list[Eleme
 
 def _status(response: Element | None) -> None:
     """A response whose STATUS says ERROR is refused, statement or not (red team F5)."""
-    if response is not None and any(_text(e) == "ERROR" for e in response.findall("STATUS/SEVERITY")):
+    if response is not None and any(_text(e).upper() == "ERROR" for e in response.findall("STATUS/SEVERITY")):
         raise UnreadableFile(_FAILED)
 
 
@@ -431,7 +454,7 @@ def _only(parent: Element, name: str) -> Element | None:
     """The one `name` in `parent`; a second refuses the file (verifier F4: never first-wins)."""
     found = parent.findall(name)
     if len(found) > 1:
-        raise UnreadableFile(_PARTS)
+        raise UnreadableFile(_TWICE)
     return found[0] if found else None
 
 
@@ -451,8 +474,10 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
     for child in part:
         if child.tag == "BANKTRANLISTP":
             raise UnreadableFile(_PENDING)
-        if child.tag not in allowed or child.tag in seen:
+        if child.tag not in allowed:
             raise UnreadableFile(_PARTS)
+        if child.tag in seen:
+            raise UnreadableFile(_TWICE)
         seen[child.tag] = child
     currency = _currency(seen.get("CURDEF"))
     account = _account(card, seen.get("CCACCTFROM" if card else "BANKACCTFROM"))
@@ -460,29 +485,40 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
     if ledgerbal is not None:
         _aggregate(ledgerbal)
     tranlist = seen.get("BANKTRANLIST")
-    mark = _decimal_mark(tranlist, ledgerbal)
+    unit = minor_unit(currency) if currency is not None else None
     start = end = None
     outcomes: list[RowOutcome] = []
     if tranlist is not None:
-        start, end, outcomes = _transactions(tranlist, currency, mark, flip)
-    closing = _closing(ledgerbal, mark, outcomes, flip)
+        start, end, outcomes = _transactions(tranlist, currency, unit, flip)
+    closing = _closing(ledgerbal, unit, outcomes, flip)
     return OfxStatement(account, currency, start, end, tuple(outcomes), closing)
 
 
-def _decimal_mark(tranlist: Element | None, ledgerbal: Element | None) -> DecimalMark | None:
-    """The statement's one decimal mark (red team F4): the mark its amounts write, TRNAMT and BALAMT (an amount with
-    no mark says nothing). When the lines write both, BALAMT's mark decides and the other lines are listed
-    (`ofx_decimal_mark`); when BALAMT has none, or the lines agree on one mark and BALAMT writes the other, the
-    statement does not say which and the file is refused."""
-    lines: set[DecimalMark] = set()
-    for trn in tranlist.iter("STMTTRN") if tranlist is not None else ():
-        amount = trn.find("TRNAMT")
-        if amount is not None and (m := _mark(_text(amount))) is not None:
-            lines.add(m)
-    balance = _mark(_text(b)) if ledgerbal is not None and (b := ledgerbal.find("BALAMT")) is not None else None
-    if (len(lines) == 2 and balance is None) or (len(lines) == 1 and balance not in (None, *lines)):
+def _check_marks(parts: list[tuple[bool, Element]]) -> None:
+    """One decimal mark per file (red team F4, verifier R2-3): the marks of every TRNAMT and BALAMT that OFX allows and
+    that fits its statement's minor unit (an amount that does not fit is not read, `_amount`, so it says nothing about
+    the mark); a file that writes both is refused."""
+    marks: set[DecimalMark] = set()
+    for _, part in parts:
+        curdef = part.find("CURDEF")
+        code = _text(curdef) if curdef is not None else ""
+        unit = minor_unit(code) if _CODE.fullmatch(code) else None
+        for element in (*part.iter("TRNAMT"), *part.findall("LEDGERBAL/BALAMT")):
+            text = _text(element)
+            if (mark := _mark(text)) is not None and _fits(text, unit):
+                marks.add(mark)
+    if len(marks) > 1:
         raise UnreadableFile(_MARKS)
-    return balance if balance is not None else next(iter(lines), None)
+
+
+def _fits(text: str, unit: int | None) -> bool:
+    """Whether an amount OFX allows fits its currency's minor unit (module docstring): its written decimals are at most
+    the unit, or two (a 0-decimal currency written `1500.00`), and any beyond the unit are zeros. No unit, no check."""
+    if unit is None:
+        return True
+    mark = _mark(text)
+    fraction = text.rpartition(mark)[2] if mark is not None else ""
+    return len(fraction) <= max(unit, 2) and not fraction[unit:].strip("0")
 
 
 def _mark(text: str) -> DecimalMark | None:
@@ -511,22 +547,22 @@ def _account(card: bool, part: Element | None) -> OfxAccount:
 
 
 def _transactions(
-    tranlist: Element, currency: str | None, mark: DecimalMark | None, flip: bool
+    tranlist: Element, currency: str | None, unit: int | None, flip: bool
 ) -> tuple[date | Unreadable | None, date | Unreadable | None, list[RowOutcome]]:
     _aggregate(tranlist)
     dates: dict[str, date | Unreadable] = {}
     outcomes: list[RowOutcome] = []
     for child in tranlist:
         if child.tag == "STMTTRN":
-            outcomes.append(_transaction(len(outcomes) + 1, child, currency, mark, flip))
+            outcomes.append(_transaction(len(outcomes) + 1, child, currency, unit, flip))
         elif child.tag in ("DTSTART", "DTEND") and child.tag not in dates and not len(child):
-            dates[child.tag] = _date(_text(child))
+            dates[child.tag] = _day(_text(child))
         else:
             raise UnreadableFile(_PARTS)
     return dates.get("DTSTART"), dates.get("DTEND"), outcomes
 
 
-def _transaction(row: int, trn: Element, currency: str | None, mark: DecimalMark | None, flip: bool) -> RowOutcome:
+def _transaction(row: int, trn: Element, currency: str | None, unit: int | None, flip: bool) -> RowOutcome:
     fields: dict[str, tuple[int, Element]] = {}
     for column, child in enumerate(trn, 1):
         if child.tag not in _FIELDS:
@@ -543,11 +579,11 @@ def _transaction(row: int, trn: Element, currency: str | None, mark: DecimalMark
     if (fault := _foreign(fields, currency)) is not None:
         return _rejected(row, fault[0], fault[1], trn)
     column, value = _field(fields, "TRNAMT")
-    amount = _amount(value, mark) if value is not None else AMOUNT_EMPTY
+    amount = _amount(value, unit) if value is not None else AMOUNT_EMPTY
     if isinstance(amount, Unreadable):
         return _rejected(row, column, amount, trn)
     column, value = _field(fields, "DTPOSTED")
-    day = _date(value) if value is not None else DATE_EMPTY
+    day = _day(value) if value is not None else DATE_EMPTY
     if isinstance(day, Unreadable):
         return _rejected(row, column, day, trn)
     payee = _field(fields, "NAME")[1]
@@ -603,18 +639,21 @@ def _field(fields: dict[str, tuple[int, Element]], name: str) -> tuple[int, str 
 
 
 def _closing(
-    ledgerbal: Element | None, mark: DecimalMark | None, outcomes: list[RowOutcome], flip: bool
+    ledgerbal: Element | None, unit: int | None, outcomes: list[RowOutcome], flip: bool
 ) -> ClosingBalance | Unreadable | None:
     if ledgerbal is None:
         return None
     text = _value(_only(ledgerbal, "BALAMT"))
-    amount = _amount(text, mark) if text else AMOUNT_EMPTY
+    amount = _amount(text, unit) if text else AMOUNT_EMPTY
+    if amount is _MINOR_UNIT:  # a balance the statement's currency does not post: its amounts may be grouped (N1, N2)
+        raise UnreadableFile(_BALANCE_UNIT)
     if isinstance(amount, Unreadable):
         return amount
     text = _value(_only(ledgerbal, "DTASOF"))
-    stated = _date(text) if text else DATE_EMPTY
-    if isinstance(stated, Unreadable):
-        return stated
+    moment = _moment(text) if text else DATE_EMPTY
+    if isinstance(moment, Unreadable):
+        return moment
+    stated, clock = moment
     if stated == date.min:  # no day before it
         return OFX_DATE
     day = [o.amount for o in outcomes if isinstance(o, Line) and o.date == stated]
@@ -624,6 +663,7 @@ def _closing(
         statement_amount=amount,
         as_of=stated - timedelta(days=1),
         stated=stated,
+        stated_time=clock,
         day_lines=len(day),
         day_sum=sum(day, Decimal(0)),
         after_lines=len(after),
@@ -634,18 +674,17 @@ def _closing(
 # --- values --------------------------------------------------------------------------------------------------------
 
 
-def _amount(text: str, mark: DecimalMark | None) -> Decimal | Unreadable:
-    """An OFX amount, exact and with its written scale, its decimal mark the statement's (module docstring)."""
+def _amount(text: str, unit: int | None) -> Decimal | Unreadable:
+    """An OFX amount, exact and with its written scale, within its currency's minor unit (module docstring)."""
     if not text:
         return AMOUNT_EMPTY
-    written = _mark(text)
-    if written is None and (len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text)):
+    if len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text):
         return OFX_AMOUNT
-    if written is not None and written != mark:
-        return _OTHER_MARK
+    if not _fits(text, unit):
+        return _MINOR_UNIT
     # The kernel reads the number (`app.domain.parse`: exact, the written scale kept, a zero never negative); the shape
     # above has left one decimal mark at most and nothing to group.
-    value = parse_amount(text, written or ".")
+    value = parse_amount(text, _mark(text) or ".")
     return OFX_AMOUNT if isinstance(value, Unreadable) else value
 
 
@@ -654,17 +693,28 @@ def _signed(amount: Decimal, flip: bool) -> Decimal:
     return -amount if flip else amount
 
 
-def _date(text: str) -> date | Unreadable:
+def _day(text: str) -> date | Unreadable:
     """An OFX date's civil date as the file writes it (module docstring)."""
+    moment = _moment(text)
+    return moment if isinstance(moment, Unreadable) else moment[0]
+
+
+def _moment(text: str) -> tuple[date, time | None] | Unreadable:
+    """An OFX date as the file writes it: its civil date, and its time of day when it states one (its own zone; never
+    moved through UTC)."""
     if not text:
         return DATE_EMPTY
     match = DT_REGEX.match(text)
     if match is None or match.end() != len(text):
         return OFX_DATE
     try:
-        return date(int(match["year"]), int(match["month"]), int(match["day"]))
+        day = date(int(match["year"]), int(match["month"]), int(match["day"]))
     except ValueError:
         return DATE_NO_SUCH_DAY
+    if match["hour"] is None:
+        return day, None
+    second = min(int(match["second"] or 0), 59)  # OFX allows a leap second, 60
+    return day, time(int(match["hour"]), int(match["minute"]), second)
 
 
 def _text(element: Element) -> str:
