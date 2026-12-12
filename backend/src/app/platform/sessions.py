@@ -924,15 +924,16 @@ class SessionStore:
     ) -> Source:
         def folded() -> Iterator[Mapping[str, Any]]:
             for text in files.lines(folder / _drafts_name(s.source_id, s.gen)):
-                record = _loads(text)
-                if not isinstance(record, dict):
+                raw = _loads(text)
+                if not isinstance(raw, dict):
                     raise Unreadable
-                target = draft_target(str(record.get("draft_id")))  # pyright: ignore[reportUnknownMemberType]
+                record: dict[str, Any] = raw  # pyright: ignore[reportUnknownVariableType]
+                target = draft_target(str(record.get("draft_id")))
                 if target in mentioned:
                     consumed.add(target)
                 for ops in by_target.get(target, ()):
-                    record = self._family.fold(record, ops)  # pyright: ignore[reportUnknownArgumentType]
-                yield record  # pyright: ignore[reportUnknownArgumentType]
+                    record = self._family.fold(record, ops)
+                yield record
 
         return _write_source(folder, NewSource(s.source_id, s.meta, folded()), lambda: False, s.gen + 1)
 

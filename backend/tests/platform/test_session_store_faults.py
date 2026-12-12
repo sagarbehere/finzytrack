@@ -67,6 +67,10 @@ def bump(store: SessionStore, session_id: str, draft: str = "d0", rid: str | Non
     return store.stage(owner, session_id, rid or uid(), Step("edited", echo, edits=((draft_target(draft), "x" * 40),)))
 
 
+def _keep(folder: Path, name: str) -> None:
+    """`session_files.remove` as a crash before it, or a reader holding the file on Windows, leaves it: nothing."""
+
+
 def count(store: SessionStore, session_id: str, source_id: str) -> int:
     return store.page(WINDOW, session_id, source_id, 0, 1)[0].get("n", 0)
 
@@ -470,7 +474,7 @@ def test_a_page_read_that_meets_a_fold_whose_old_generation_stays_readable_never
     real_remove = session_files.remove
 
     def meanwhile() -> None:
-        monkeypatch.setattr(session_files, "remove", lambda folder, name: None)  # the old generation stays
+        monkeypatch.setattr(session_files, "remove", _keep)  # the old generation stays
         for _ in range(2):
             assert isinstance(bump(store, session_id), Answered)
         monkeypatch.setattr(session_files, "remove", real_remove)
@@ -533,7 +537,7 @@ def test_a_generation_left_by_a_crash_after_a_folds_commit_is_removed_by_the_nex
     removes every drafts file its snapshot does not name."""
     session_id, source_id = created(store, n=1)
     real = session_files.remove
-    monkeypatch.setattr(session_files, "remove", lambda folder, name: None)  # the crash: nothing removed
+    monkeypatch.setattr(session_files, "remove", _keep)  # the crash: nothing removed
     for _ in range(2):
         assert isinstance(bump(store, session_id), Answered)
     monkeypatch.setattr(session_files, "remove", real)
@@ -558,7 +562,7 @@ def test_every_fold_keeps_the_edits_of_draft_targets_no_source_holds(store: Sess
     hand = draft_target("hand-1")
     out = store.stage(WINDOW, session_id, uid(), Step("edited", echo, edits=((hand, {"set": {"payee": "Kept"}}),)))
     assert isinstance(out, Answered)
-    folds = set()
+    folds: set[int] = set()
     for _ in range(6):
         assert isinstance(bump(store, session_id), Answered)
         v = store.view(WINDOW, session_id)
