@@ -45,3 +45,5 @@
 ## Golden changes
 
 ## Retro
+- Build ~75 min, fix ~15 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: the brief's Neighbours (2) named the Undo preview as covered through ChangeView without naming its own test; a Neighbours entry should name a test per screen, not per component. Process checks: none fired.
+- Owner batch: built Activity now says a broken balance as "to agree, it would need +100.35 EUR" for every account kind, and the server no longer sends the per-kind `sense`.
