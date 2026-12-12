@@ -124,6 +124,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "goes with its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.queues",
+        "SessionQueues",
+        "WorkspaceContainer",  # S0307 (A-import B.2 "Concurrency", JB-3): one queue per staged session
+        "one entry (a lock and a count) per session or creation key with a call queued or running, and one task per "
+        "such call: bounded by the calls in flight, never by the sessions",
+        "an entry is removed when its last call ends and made again by the next; every entry goes with the container "
+        "when its workspace closes",
+    ),
+    StateEntry(
         "app.workspaces.containers",
         "GenerationFloors",
         "UserContainer",  # S0204 (BL-0126, publish.md §3): survives a switch, so A's numbers never go back in a session

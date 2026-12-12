@@ -3182,6 +3182,11 @@
         "title": "CursorStaleError",
         "type": "object"
       },
+      "Discarded": {
+        "properties": {},
+        "title": "Discarded",
+        "type": "object"
+      },
       "DriveNotice": {
         "description": "A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`\nits words (`app.platform.engine_jobs.save_text.drive_notices`).",
         "properties": {
@@ -3924,6 +3929,22 @@
         "title": "Envelope[CurrentData]",
         "type": "object"
       },
+      "Envelope_Discarded_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Discarded"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Discarded]",
+        "type": "object"
+      },
       "Envelope_HealthData_": {
         "properties": {
           "data": {
@@ -4050,6 +4071,38 @@
           "meta"
         ],
         "title": "Envelope[QuitData]",
+        "type": "object"
+      },
+      "Envelope_SessionInfo_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SessionInfo]",
+        "type": "object"
+      },
+      "Envelope_SessionList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SessionList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SessionList]",
         "type": "object"
       },
       "Envelope_SetAside_": {
@@ -4218,6 +4271,10 @@
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
+                "SESSION_HELD": "#/components/schemas/SessionHeldError",
+                "SESSION_TAKE_OVER_REFUSED": "#/components/schemas/SessionTakeOverRefusedError",
+                "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
+                "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
@@ -4409,6 +4466,18 @@
               },
               {
                 "$ref": "#/components/schemas/RequestTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionHeldError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionTakeOverRefusedError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionUnreadableError"
               },
               {
                 "$ref": "#/components/schemas/CursorStaleError"
@@ -8649,6 +8718,403 @@
         ],
         "type": "string"
       },
+      "SessionCall": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A UUID the caller makes, lower case.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id"
+        ],
+        "title": "SessionCall",
+        "type": "object"
+      },
+      "SessionHeldError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_HELD",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionHeldError",
+        "type": "object"
+      },
+      "SessionInfo": {
+        "description": "One import session as a list shows it (no drafts).",
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
+          "last_change": {
+            "title": "Last Change",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "revision",
+          "created",
+          "last_change",
+          "sources",
+          "drafts",
+          "client",
+          "read_only",
+          "damaged"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "SessionList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList",
+        "type": "object"
+      },
+      "SessionTakeOverRefusedDetails": {
+        "description": "Why the window cannot take over an AI caller's session (A-import B.2, J-D1, S0307): `held`, its plan was applied\nand the outcome is not known yet; `window_has_one`, the window has an import of its own (the reconcile family adds\nits own reason with its first operation, JB-3).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/TakeOverRefusal"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "SessionTakeOverRefusedDetails",
+        "type": "object"
+      },
+      "SessionTakeOverRefusedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_TAKE_OVER_REFUSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SessionTakeOverRefusedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionTakeOverRefusedError",
+        "type": "object"
+      },
+      "SessionUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionUnknownError",
+        "type": "object"
+      },
+      "SessionUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionUnreadableError",
+        "type": "object"
+      },
       "SetAside": {
         "additionalProperties": false,
         "description": "How many changes the call moved damaged records of out of the activity list (0: none was damaged).",
@@ -9042,6 +9508,13 @@
         ],
         "title": "SwitchWorkspace",
         "type": "object"
+      },
+      "TakeOverRefusal": {
+        "enum": [
+          "held",
+          "window_has_one"
+        ],
+        "type": "string"
       },
       "TrailRecordUnreadableError": {
         "properties": {
@@ -11873,6 +12346,200 @@
           }
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.discard": {
+      "post": {
+        "operationId": "import_sessions_discard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCall"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Discarded_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Discard one of your open imports and the work in it. Your ledger is not changed. Refused while its save has no known outcome.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.get": {
+      "get": {
+        "operationId": "import_sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SessionInfo_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read one of your open imports: its state, revision, last change and counts.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.list": {
+      "get": {
+        "operationId": "import_sessions_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SessionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.take_over": {
+      "post": {
+        "operationId": "import_sessions_take_over",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCall"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SessionInfo_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Open an AI agent's import in the window, which then holds it; the agent can no longer change it.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

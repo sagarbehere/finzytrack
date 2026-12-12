@@ -12,6 +12,7 @@ brands; INV-06, INV-07, INV-09; S0231).
   `MAX_AMOUNT_DIGITS` digits (the engine's exact context: a longer one could not be summed exactly) and never a negative
   zero (Beancount books `-0.00` as `0.00`, so the written amount would not be the booked one). The engine's
   `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
+- `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs.
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
 """
 
@@ -25,7 +26,18 @@ from pydantic import AfterValidator, Field
 from app.domain.money import PLAIN_NOTATION
 from app.ops.envelope import ft_type
 
-__all__ = ["MAX_AMOUNT_DIGITS", "AbsoluteAmount", "AmountInput", "CivilDate", "CivilDateInput", "Money", "Untrusted"]
+__all__ = [
+    "MAX_AMOUNT_DIGITS",
+    "REQUEST_ID_PATTERN",
+    "AbsoluteAmount",
+    "AmountInput",
+    "CivilDate",
+    "CivilDateInput",
+    "Money",
+    "RequestId",
+    "SessionId",
+    "Untrusted",
+]
 
 DATE_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
 MAX_AMOUNT_DIGITS: Final = 64
@@ -51,6 +63,12 @@ CivilDate = Annotated[str, ft_type("CivilDate")]
 Money = Annotated[str, ft_type("Money")]
 CivilDateInput = Annotated[str, Field(pattern=DATE_PATTERN), AfterValidator(_real_date)]
 AbsoluteAmount = Annotated[str, Field(pattern=r"^[0-9]{1,30}(\.[0-9]{1,30})?$")]
+REQUEST_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+RequestId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN, description="A UUID the caller makes, lower case.")]
+"""A stage call's `request_id` (shared-layer §2.8, B-J13; S0307): a repeat answers the first result. Lower case, so
+it names one answer file whatever the caller's spelling would have been."""
+SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
+"""A staged session's id (a lower-case UUID the store made; S0307)."""
 AmountInput = Annotated[
     str, Field(pattern=PLAIN_NOTATION, max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
 ]

@@ -16,7 +16,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    open workspace's container** (`OpsHost.workspace`); a container missing for a key the gate serves is asked of the
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
 3. **the run, on a worker thread** (EP-25: the event loop only awaits), through the edge's `offload`; a joined
-   operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1);
+   operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1); a stage that
+   names queue keys first awaits its turn in the open workspace's session queues, holding no thread, and its run's
+   stop check (`OpContext.stopped`) is true once its open has ended (S0307);
 4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
    only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
    a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
@@ -191,11 +193,21 @@ class Dispatcher:
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
-        ctx = OpContext(caller, admitted, self.host.current_workspace)
+        ctx = OpContext(caller, admitted, self.host.current_workspace, stopped=partial(self._stopped, admitted))
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
-        return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
+        run = partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode)
+        if op.queues is not None and admitted is not None:
+            # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
+            # runs to its end even when its caller leaves (`app.workspaces.queues`)
+            return await admitted.queues.run(op.queues(caller, inp), partial(self.offload, run))
+        return await self.offload(run)
+
+    def _stopped(self, admitted: WorkspaceContainer | None) -> bool:
+        """The run's stop check (S0307, T7): its workspace's open has ended (a switch or a close) since it was
+        admitted."""
+        return admitted is not None and not same_open(self.host.workspace, admitted)
 
     def check_caller(self, caller: Caller) -> None:
         """Step 1's first rule: an outside agent is served only while the user allows agents (`AGENT_ACCESS_OFF`).

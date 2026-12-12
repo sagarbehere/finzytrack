@@ -22,6 +22,9 @@ export const queryLimits = {
     since: {},
     until: {},
   },
+  '/api/w/{ws}/ops/import.sessions.get': {
+    session_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
   },

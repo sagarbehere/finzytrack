@@ -9,7 +9,8 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`,
 `propose`, `stage`, `apply`), `scope` (`ledger`, `config`, `app`), `input`, `output`, `errors`, `agents`, `run`;
-`idempotent` follows from the kind. Two fields this file adds, each a policy the registry checks:
+`idempotent` follows from the kind. Three fields this file adds, each a policy the registry checks (the third,
+`queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -46,6 +47,7 @@ __all__ = [
     "implied_errors",
     "propose",
     "query",
+    "stage",
 ]
 
 type Kind = Literal["query", "propose", "stage", "apply"]
@@ -108,6 +110,9 @@ class Op[I: BaseModel, O: BaseModel]:
     agents: bool = True
     transport: Transport = "get"
     joined: bool = False
+    queues: Callable[[Caller, I], tuple[str, ...]] | None = None
+    """A stage on staged state names the queue keys it runs in (`app.workspaces.queues`, S0307): its session's, and
+    its owner's creation key when it adds to the owner's count. None: the call takes no turn."""
 
     @property
     def idempotent(self) -> bool:
@@ -168,3 +173,21 @@ def propose[I: BaseModel, O: BaseModel](
     `x-ft-writes: none`, each call makes a new plan (not idempotent), and only `changes.apply` naming the plan may
     write (INV-13; S-W1b)."""
     return Op(name, version, "propose", scope, summary, input, output, errors, run, agents)
+
+
+def stage[I: BaseModel, O: BaseModel](
+    *,
+    name: str,
+    version: int,
+    scope: Scope,
+    summary: str,
+    input: type[I],
+    output: type[O],
+    errors: tuple[ErrorCode, ...],
+    run: Callable[[OpContext, I], O],
+    agents: bool = True,
+    queues: Callable[[Caller, I], tuple[str, ...]] | None = None,
+) -> Op[I, O]:
+    """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
+    B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
+    return Op(name, version, "stage", scope, summary, input, output, errors, run, agents, queues=queues)

@@ -17,6 +17,10 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
 - a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
   a structured input does not belong in a query string, and is declared `transport="post"`;
 - a joined operation with input fields, of the app scope, or a second joined operation (one join per open);
+- a `stage` whose input has no required `request_id` of the kernel's form (`app.ops.fields.RequestId`: a string
+  with its lower-case UUID pattern; shared-layer §2.8, B-J13, BL-0498 part 1; S0307), unless it is one of
+  `REQUEST_ID_EXEMPT`'s two trail operations, which hold no staged state and whose repeat changes nothing by its effect
+  (a moved record is not there to move again; a marked change stays marked); and `queues` on any kind but a stage;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -31,16 +35,22 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Final
 
+from app.ops.fields import REQUEST_ID_PATTERN
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, error
 
-__all__ = ["NAME", "Registry", "RegistryError", "registry_problems"]
+__all__ = ["NAME", "REQUEST_ID_EXEMPT", "Registry", "RegistryError", "registry_problems"]
 
 NAME: Final = re.compile(r"[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+")
 MAX_NAME: Final = 64
 SERVED_KINDS: Final = frozenset({"query", "propose", "stage", "apply"})
 APPLY_NAME: Final = "changes.apply"
 SCALARS: Final = frozenset({"string", "integer", "number", "boolean", "null"})
+REQUEST_ID_EXEMPT: Final = (
+    ("changes.set_aside_damaged", "moves only damaged records: a repeat finds none of them to move"),
+    ("changes.mark_reviewed", "one-way marks: a repeat leaves every change as marked"),
+)
+"""The stage operations that hold no staged state and take no `request_id` (S0307 decision; the module's docstring)."""
 
 
 class RegistryError(ValueError):
@@ -98,6 +108,10 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a query declares its transport (propose, stage and apply are always POST)"
     if op.method == "GET" and not _flat(op.input.model_json_schema()):
         yield 'a GET input is flat (scalars, enums, lists of scalars); declare transport="post" for another'
+    if op.kind == "stage" and op.name not in dict(REQUEST_ID_EXEMPT) and not _has_request_id(op.input):
+        yield "a stage's input has a required request_id: a lower-case UUID (app.ops.fields.RequestId; §2.8)"
+    if op.queues is not None and op.kind != "stage":
+        yield "only a stage runs in a session's queue"
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
@@ -106,6 +120,16 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
             yield "a joined operation takes no input (every caller asks the same question)"
         if op.scope == "app":
             yield "a joined operation is a workspace operation (the open's container holds its join)"
+
+
+def _has_request_id(model: type[Any]) -> bool:
+    schema: dict[str, Any] = model.model_json_schema(mode="validation")
+    field: object = schema.get("properties", {}).get("request_id")
+    required: list[str] = schema.get("required", [])
+    if not isinstance(field, dict) or "request_id" not in required:
+        return False
+    spec: dict[str, Any] = field  # pyright: ignore[reportUnknownVariableType]
+    return spec.get("type") == "string" and spec.get("pattern") == REQUEST_ID_PATTERN
 
 
 def _flat(schema: dict[str, Any]) -> bool:

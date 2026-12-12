@@ -62,12 +62,16 @@ from app.platform.errors import (
     error,
 )
 from app.platform.plans import NO_BINDING, Binding, PlanCaller
+from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
+from app.workspaces.queues import SessionQueues
 from app.workspaces.writes import Guard, Kinds, Previewed
 
+LOCAL: Final = "local"
+"""The folder of the workspaces' machine-local state under the app's folder (as the trail's, `trail_files.LOCAL`)."""
 MAX_FLOOR: Final = 999_999_999_999
 """The largest generation number (publish.md §3: `N` has at most 12 digits, the floor's bound too)."""
 
@@ -263,6 +267,21 @@ class WorkspaceContainer:
     joined: CheckJoin = field(default_factory=CheckJoin)
     previews: Previews | None = None
     applies: Applies | None = None
+    queues: SessionQueues = field(default_factory=SessionQueues)
+
+    def local_dir(self) -> Path | None:
+        """The workspace's machine-local folder, `<app_local_data>/local/<key>/` (ADR-0017): its staged sessions live
+        there (S0307). None when the container was made without the app's folder (tests of the slot alone)."""
+        return None if self.checks is None else self.checks.app_local_data / LOCAL / self.key
+
+    def session_store(self, family: Family) -> SessionStore | None:
+        """The store of `family`'s staged sessions in this workspace (S0307), made per call; None without the app's
+        folder (tests of the slot alone)."""
+        local = self.local_dir()
+        checks = self.checks
+        if local is None or checks is None:
+            return None
+        return SessionStore(local, family, checks.clock.now)
 
     def preview(
         self,

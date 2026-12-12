@@ -1,0 +1,264 @@
+"""The session store's file calls (`app.platform.sessions`; A-import B.2 "The session", B.3 "Session store"; S0307).
+
+Three kinds of file, each with one rule, under `<app_local_data>/local/<key>/<family folder>/<session_id>/`:
+
+- **written once** (`write_new`: a source's drafts and their index, an answer): the bytes go to `<name>.part`, made
+  new (`O_EXCL`, no link followed, mode 0600), written, synced and renamed to `<name>`, then the folder synced; a
+  stop asked for meanwhile removes the temporary and writes nothing (`Stopped`);
+- **appended** (`append`: the edits): one `write` of whole lines at the end (`O_APPEND`), then synced; a crash may
+  leave the last line torn, which the store drops whole (`cut`: the file cut back to its last line break);
+- **replaced** (`replace`: the snapshot `session.json`, and a fold's new drafts and edits): as written once, but
+  renamed over the old file, so the name holds the old bytes or the new, never a mix.
+
+A session's folder is made under a temporary name and renamed into place (`publish_folder`), so a session appears
+whole with its first call; one being removed is renamed out first (`retire_folder`), so a crash never shows half of
+one. Names that start with `.` are never sessions.
+
+**Who writes here:** only Finzytrack (ADR-0062: one instance per app folder), and inside it only the store, one call
+per session at a time (its queue). So a link, a folder or a file of another kind at a session's name is not
+repaired: it is refused as unreadable (`NotRegular`). No path and no file text goes into a log (INV-23).
+
+**Stated limits:** the calls are path-based, not relative to held descriptors as the trail's are (S0238, S0246):
+something replacing a session's parent folders while the app runs is outside this store's contract (refuse first,
+IMP-0075: nothing but Finzytrack writes in its app folder). On Windows a read shares reading, writing and deleting
+(`windows_files.read_shared`) where it reads a whole file, and no folder is synced beyond what NTFS keeps.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import stat
+import sys
+from collections.abc import Callable, Iterable, Iterator
+from pathlib import Path
+from typing import Final
+
+from app.platform.adapters.app_folder import full_sync, sync_folder
+
+__all__ = [
+    "PART",
+    "NotRegular",
+    "Stopped",
+    "append",
+    "cut",
+    "lines",
+    "listed",
+    "publish_folder",
+    "read",
+    "read_at",
+    "replace",
+    "retire_folder",
+    "size",
+    "sweep",
+    "write_new",
+]
+
+PART: Final = ".part"
+FILE_MODE: Final = 0o600
+FOLDER_MODE: Final = 0o700
+NOFOLLOW: Final = getattr(os, "O_NOFOLLOW", 0)
+NONBLOCK: Final = getattr(os, "O_NONBLOCK", 0)
+BINARY: Final = getattr(os, "O_BINARY", 0)
+
+
+class NotRegular(OSError):
+    """A name in a session's folder holds something other than a regular file (a link, a folder, a FIFO)."""
+
+
+class Stopped(Exception):
+    """A write was stopped by its caller's stop check before its file was in place: nothing was written."""
+
+
+def _open_read(path: Path) -> int:
+    fd = os.open(path, os.O_RDONLY | NOFOLLOW | NONBLOCK | BINARY | os.O_CLOEXEC)
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise NotRegular(path.name)
+    return fd
+
+
+def read(path: Path, most: int | None = None) -> bytes | None:
+    """The file's bytes (at most `most`), or None when nothing is at its name. `NotRegular` for another kind."""
+    if sys.platform == "win32":  # pragma: no cover (Windows runner): a read never blocks a writer's rename
+        from app.platform.adapters import windows_files  # Windows only
+
+        try:
+            # the buffer is sized from the file (a file that grew since is read whole: twice its size and more)
+            limit = most if most is not None else 2 * os.lstat(path).st_size + 65536
+            return windows_files.read_shared(path, limit)
+        except FileNotFoundError:
+            return None
+        except windows_files.NotRegularError as e:
+            raise NotRegular(path.name) from e
+    if path.is_symlink():
+        raise NotRegular(path.name)
+    try:
+        fd = _open_read(path)
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        if e.errno in (getattr(os, "ELOOP", -1), getattr(os, "ENXIO", -1)):
+            raise NotRegular(path.name) from e
+        raise
+    with os.fdopen(fd, "rb") as f:
+        return f.read() if most is None else f.read(most)
+
+
+def read_at(path: Path, offset: int, most: int) -> bytes:
+    """At most `most` bytes of the file from `offset` (a page of drafts, a line found by its index)."""
+    if path.is_symlink():
+        raise NotRegular(path.name)
+    fd = _open_read(path)
+    with os.fdopen(fd, "rb") as f:
+        f.seek(offset)
+        return f.read(most)
+
+
+def lines(path: Path) -> Iterator[bytes]:
+    """The file's lines, streamed (a fold reads a source's drafts this way: one line held at a time)."""
+    if path.is_symlink():
+        raise NotRegular(path.name)
+    fd = _open_read(path)
+    with os.fdopen(fd, "rb") as f:
+        yield from f
+
+
+def size(path: Path) -> int:
+    """The file's size; 0 when nothing is there."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return 0
+    if not stat.S_ISREG(st.st_mode):
+        raise NotRegular(path.name)
+    return st.st_size
+
+
+def _write_part(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable[[], bool]) -> Path:
+    part = folder / (name + PART)
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(part)  # a crash's leftover: removed, never opened (a link there is removed itself)
+    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW | BINARY | os.O_CLOEXEC, FILE_MODE)
+    try:
+        _copy(fd, chunks, stop)
+        full_sync(fd)
+    except BaseException:
+        os.close(fd)
+        with contextlib.suppress(OSError):
+            os.unlink(part)
+        raise
+    os.close(fd)
+    return part
+
+
+def _copy(fd: int, chunks: Iterable[bytes], stop: Callable[[], bool]) -> None:
+    with os.fdopen(fd, "wb", closefd=False) as f:
+        for chunk in chunks:
+            if stop():
+                raise Stopped
+            f.write(chunk)
+
+
+def _never() -> bool:
+    return False
+
+
+def write_new(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable[[], bool] = _never) -> None:
+    """`name` written once (the module's docstring); `FileExistsError` when something is at the name already."""
+    target = folder / name
+    if os.path.lexists(target):
+        raise FileExistsError(name)
+    part = _write_part(folder, name, chunks, stop)
+    try:
+        os.rename(part, target)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(part)
+        raise
+    sync_folder(folder)
+
+
+def replace(folder: Path, name: str, data: bytes) -> None:
+    """`name` replaced whole (the module's docstring): the old bytes or the new at every moment."""
+    part = _write_part(folder, name, (data,), _never)
+    try:
+        os.replace(part, folder / name)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(part)
+        raise
+    sync_folder(folder)
+
+
+def append(path: Path, data: bytes) -> None:
+    """Whole lines `data` added at the end in one write, then synced."""
+    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | BINARY | os.O_CLOEXEC, FILE_MODE)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise NotRegular(path.name)
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view) :]
+        full_sync(fd)
+    finally:
+        os.close(fd)
+
+
+def cut(path: Path, length: int) -> None:
+    """The file cut back to `length` bytes (a torn last line dropped), then synced."""
+    fd = os.open(path, os.O_WRONLY | NOFOLLOW | BINARY | os.O_CLOEXEC)
+    try:
+        os.ftruncate(fd, length)
+        full_sync(fd)
+    finally:
+        os.close(fd)
+
+
+def publish_folder(parent: Path, name: str, fill: Callable[[Path], None], prefix: str) -> None:
+    """A new folder `name` in `parent`, filled by `fill` under a temporary name (`.<prefix>-<name>.part`, the prefix
+    naming whose creates may sweep it, `sweep`) and then renamed into place."""
+    parent.mkdir(mode=FOLDER_MODE, parents=True, exist_ok=True)
+    part = parent / f".{prefix}-{name}{PART}"
+    if os.path.lexists(part):
+        shutil.rmtree(part)
+    part.mkdir(mode=FOLDER_MODE)
+    try:
+        fill(part)
+        os.rename(part, parent / name)
+    except BaseException:
+        shutil.rmtree(part, ignore_errors=True)
+        raise
+    sync_folder(parent)
+
+
+def retire_folder(parent: Path, name: str) -> None:
+    """The session folder `name` renamed out of the listing, then removed (a crash leaves only a hidden name)."""
+    gone = parent / ("." + name + ".gone")
+    if os.path.lexists(gone):
+        shutil.rmtree(gone)
+    os.rename(parent / name, gone)
+    sync_folder(parent)
+    shutil.rmtree(gone, ignore_errors=True)
+
+
+def sweep(parent: Path, prefix: str) -> None:
+    """Hidden leftovers of a crash removed: folders being removed, and folders being made under `prefix`. A create
+    sweeps only its own owner's prefix, since only that owner's creates (one at a time, its creation turn) make them:
+    another owner's create may be filling its folder now."""
+    try:
+        names = os.listdir(parent)
+    except FileNotFoundError:
+        return
+    for name in names:
+        if name.endswith(".gone") or (name.startswith(f".{prefix}-") and name.endswith(PART)):
+            shutil.rmtree(parent / name, ignore_errors=True)
+
+
+def listed(parent: Path) -> list[str]:
+    """The names in `parent` that may be sessions (none hidden); empty when the folder is not there."""
+    try:
+        return sorted(n for n in os.listdir(parent) if not n.startswith("."))
+    except FileNotFoundError:
+        return []

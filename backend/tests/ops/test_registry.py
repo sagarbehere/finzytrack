@@ -9,15 +9,16 @@ declaration that must pass (EP-29).
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
-from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query
-from app.ops.registry import Registry, RegistryError, registry_problems
+from app.ops.fields import RequestId
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query, stage
+from app.ops.registry import REQUEST_ID_EXEMPT, Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
 
@@ -150,9 +151,15 @@ def test_a_version_below_one_is_refused(version: int) -> None:
     assert "a version is 1 or more" in problems(op(version=version))
 
 
+class Staged(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId
+
+
 def test_a_stage_is_served_as_a_post_that_writes_no_ledger() -> None:
     """S0240 round 3: its first operation, `changes.set_aside_damaged` (shared-layer §2.1: machine-local state)."""
-    declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run)
+    declared = Op("area.verb", 1, "stage", "ledger", "s", Staged, Out, (), run)
     assert registry_problems((declared,)) == []
     assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", True)
 
@@ -310,6 +317,10 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "import.sessions.discard",
+        "import.sessions.get",
+        "import.sessions.list",
+        "import.sessions.take_over",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -320,3 +331,65 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "workspaces.current",
     ]
     assert isinstance(REGISTRY.ops, tuple)  # immutable: nothing registers at run time (INV-11)
+
+
+# -- a stage's request_id (shared-layer §2.8, B-J13; BL-0498 part 1; S0307) ------------------------------------------
+
+
+class NoRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    session_id: str
+
+
+class OptionalRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId | None = None
+
+
+class DefaultedRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId = "00000000-0000-4000-8000-000000000000"
+
+
+class AnyText(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: str
+
+
+class UpperCaseUuid(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: Annotated[str, Field(pattern=r"^[0-9A-F-]{36}$")]
+
+
+@pytest.mark.parametrize("model", [NoInput, NoRequestId, OptionalRequestId, DefaultedRequestId, AnyText, UpperCaseUuid])
+def test_a_stage_without_a_required_request_id_of_the_kernels_form_is_refused(model: type[BaseModel]) -> None:
+    declared = stage(
+        name="area.verb", version=1, scope="ledger", summary="s", input=model, output=Out, errors=(), run=run
+    )
+    assert "a stage's input has a required request_id" in problems(declared)
+
+
+def test_a_stage_with_the_kernels_request_id_passes() -> None:
+    declared = stage(
+        name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
+    )
+    assert registry_problems((declared,)) == []
+
+
+def test_only_the_two_trail_stages_are_exempt_and_they_are_the_products_own() -> None:
+    assert [name for name, _ in REQUEST_ID_EXEMPT] == ["changes.set_aside_damaged", "changes.mark_reviewed"]
+    stages = {op.name: op for op in REGISTRY.ops if op.kind == "stage"}
+    assert {name for name, _ in REQUEST_ID_EXEMPT} <= set(stages)
+    for name, _ in REQUEST_ID_EXEMPT:  # the exemption is by name: another op under a new name is not exempt
+        renamed = Op(name + "x", 1, "stage", "ledger", "s", stages[name].input, Out, (), run)
+        assert "a stage's input has a required request_id" in problems(renamed)
+
+
+def test_queue_keys_are_for_a_stage_only() -> None:
+    declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
+    assert "only a stage runs in a session's queue" in problems(declared)

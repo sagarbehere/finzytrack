@@ -107,6 +107,7 @@ from app.boot.sequence import Boot, current_workspace
 from app.boot.switching import Switcher
 from app.changes import operations as changes
 from app.domain.text import UntrustedText
+from app.importing import operations as importing
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.ops.registry import Registry
@@ -217,7 +218,12 @@ class UserContainer:
 
 
 REGISTRY = Registry(
-    status.OPERATIONS + query.OPERATIONS + accounts.OPERATIONS + transactions.OPERATIONS + changes.OPERATIONS
+    status.OPERATIONS
+    + query.OPERATIONS
+    + accounts.OPERATIONS
+    + transactions.OPERATIONS
+    + changes.OPERATIONS
+    + importing.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""

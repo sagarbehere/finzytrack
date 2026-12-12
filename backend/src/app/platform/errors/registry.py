@@ -104,6 +104,10 @@ class ErrorCode(StrEnum):
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
     AGENT_APPLY_NOT_YET = "AGENT_APPLY_NOT_YET"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
+    SESSION_UNKNOWN = "SESSION_UNKNOWN"
+    SESSION_HELD = "SESSION_HELD"
+    SESSION_TAKE_OVER_REFUSED = "SESSION_TAKE_OVER_REFUSED"
+    SESSION_UNREADABLE = "SESSION_UNREADABLE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -164,6 +168,18 @@ class CursorStaleDetails:
     generation now: rows added or removed since may be passed over or seen again."""
 
     restart_cursor: str
+
+
+type TakeOverRefusal = Literal["held", "window_has_one"]
+
+
+@dataclass(frozen=True, slots=True)
+class SessionTakeOverRefusedDetails:
+    """Why the window cannot take over an AI caller's session (A-import B.2, J-D1, S0307): `held`, its plan was applied
+    and the outcome is not known yet; `window_has_one`, the window has an import of its own (the reconcile family adds
+    its own reason with its first operation, JB-3)."""
+
+    why: TakeOverRefusal
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -1081,6 +1097,47 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request is too large for Finzytrack.",
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
+            details=None,
+        ),
+        # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,
+        # or another caller's: its existence is not told)
+        ErrorSpec(
+            ErrorCode.SESSION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="There is no open import with that id.",
+            data_safe=True,  # nothing was changed
+            next_step="List your open imports and use one of them, or start a new one.",
+            details=None,
+        ),
+        # S0307 (A-import B.2 `import.sessions.discard`): its plan was applied and the outcome is not known yet
+        ErrorSpec(
+            ErrorCode.SESSION_HELD,
+            ErrorClass.CONFLICT,
+            retryable=True,  # once the outcome is known
+            message="This import cannot be discarded while its save has no known outcome.",
+            data_safe=True,  # nothing was changed
+            next_step="Wait until Finzytrack knows whether the save happened, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.SESSION_TAKE_OVER_REFUSED,
+            ErrorClass.CONFLICT,
+            retryable=True,
+            message="This import cannot be opened here now.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard the open import first, or wait until the agent's save has an outcome.",
+            details=SessionTakeOverRefusedDetails,
+        ),
+        # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
+        ErrorSpec(
+            ErrorCode.SESSION_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # it stays damaged until it is discarded
+            message="Finzytrack could not read this import's saved work.",
+            data_safe=True,  # your ledger is not touched by an import until it is saved
+            next_step="Discard this import and read the file again. If it keeps happening, copy the diagnostics and "
+            "report a problem.",
             details=None,
         ),
         ErrorSpec(
