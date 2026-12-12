@@ -130,26 +130,29 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
 
 
 def _cost(data: bytes) -> float:
-    """Seconds per read of `data` (refused or read): reads repeated until 0.1 s has passed, the lower of two such
-    rounds, so even a small input's cost is measured, never cut off by a floor (verifier R2-2)."""
-    best = float("inf")
-    for _ in range(2):
-        calls, started = 0, time.perf_counter()
-        while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
-            with contextlib.suppress(UnreadableFile):
-                read_ofx(io.BytesIO(data))
-            calls += 1
-        best = min(best, elapsed / calls)
-    return best
+    """Seconds per read of `data` (refused or read): reads repeated until 0.1 s has passed, so even a small input's
+    cost is measured, never cut off by a floor (verifier R2-2)."""
+    calls, started = 0, time.perf_counter()
+    while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
+        with contextlib.suppress(UnreadableFile):
+            read_ofx(io.BytesIO(data))
+        calls += 1
+    return elapsed / calls
 
 
 def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
-    a ratio, never a fixed budget (owner, "no fixed time budgets"). The first size is small enough that ofxtools' own
-    super-linear patterns fail it in seconds (base `8250453e`); the last is large enough that the work, not the call,
-    is what is timed."""
+    a ratio, never a fixed budget (owner, "no fixed time budgets"). Small and large are timed in turn, three times,
+    and the best of each is compared, so a burst of load on the machine during one of them does not decide it (a
+    flake at a 1-minute load of 19, S0304 fix round 2). The first size is small enough that ofxtools' own
+    super-linear patterns fail it in seconds (base `8250453e`); the last is large enough that the work, not the
+    call, is what is timed."""
     for n in sizes:
-        small, large = _cost(make(n)), _cost(make(4 * n))
+        small_data, large_data = make(n), make(4 * n)
+        small = large = float("inf")
+        for _ in range(3):
+            small = min(small, _cost(small_data))
+            large = min(large, _cost(large_data))
         assert large < 8 * small, (n, small, large)
 
 
