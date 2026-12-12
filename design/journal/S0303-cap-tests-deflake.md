@@ -40,3 +40,7 @@
 - Stability: the two new tests and the burst test, 20 runs in a row: 20 of 20 (started at load 7.1; the 1-minute load rose to about 50 from another source by the end).
 
 ## Retro
+
+## Retro
+- Build ~45 min, fix ~25 min, rounds 1, findings H0/M1/L0. Cheaper gate: a test helper that blocks the server's loop, plus one sweep of every S0299 helper that retries a connect, would have caught all three shapes at once. verifier 1 catch / 0 false positive; pyright 1 catch / 0 false positive.
+- **First sighting (IMP-0095), not this slice's:** CI on ab8eacec (S0302's landing), job repo-checks, `scripts/tests/test_git_isolation.py::TheHookClearsGitsEnvironment::test_a_push_from_a_linked_worktree_leaves_the_shared_repository_unchanged` found `objects/maintenance.lock` in the shared repository (git's background maintenance, not the hook); the re-run of the job passed. A second sighting makes it a fault.
