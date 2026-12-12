@@ -298,24 +298,27 @@ def test_a_status_of_error_refuses_the_file(where: str) -> None:
     refused(data)
 
 
+_ENVELOPE_FAULTS: list[Callable[[str], str]] = [
+    lambda b: b.replace("<STMTRS>", "<FOO>1<STMTRS>"),
+    lambda b: b.replace("</STMTRS>", "</STMTRS><STMTRS><CURDEF>EUR</STMTRS>"),
+    lambda b: b.replace("<DTEND>", "<DTSTART>20260302<DTEND>"),
+    lambda b: b.replace("<BANKACCTFROM>", "<CCACCTFROM><ACCTID>X</CCACCTFROM><BANKACCTFROM>"),
+    lambda b: b.replace("<CURDEF>EUR", "<CURDEF>EUR<REWARDINFO><NAME>X</REWARDINFO>"),
+    lambda b: b.replace("<ACCTID>CHK-0042", "<ACCTID>CHK-0042<ACCTID>CHK-0043"),
+    lambda b: b.replace("<BANKID>BANK-01", "<BANKID>BANK-01<BANKID>BANK-02"),
+    lambda b: b.replace("<BALAMT>1234.50", "<BALAMT>1234.50<BALAMT>999.00"),
+    lambda b: b.replace("<DTASOF>", "<DTASOF>20260301<DTASOF>"),
+    lambda b: re.sub(r"<BANKTRANLIST>.*</BANKTRANLIST>", "<BANKTRANLIST>x</BANKTRANLIST>", b, flags=re.S),
+    lambda b: b.replace(
+        "<BANKACCTFROM><BANKID>BANK-01<ACCTID>CHK-0042<ACCTTYPE>CHECKING</BANKACCTFROM>",
+        "<BANKACCTFROM>x</BANKACCTFROM>",
+    ),
+]
+
+
 @pytest.mark.parametrize(
     "mutate",
-    [
-        lambda b: b.replace("<STMTRS>", "<FOO>1<STMTRS>"),
-        lambda b: b.replace("</STMTRS>", "</STMTRS><STMTRS><CURDEF>EUR</STMTRS>"),
-        lambda b: b.replace("<DTEND>", "<DTSTART>20260302<DTEND>"),
-        lambda b: b.replace("<BANKACCTFROM>", "<CCACCTFROM><ACCTID>X</CCACCTFROM><BANKACCTFROM>"),
-        lambda b: b.replace("<CURDEF>EUR", "<CURDEF>EUR<REWARDINFO><NAME>X</REWARDINFO>"),
-        lambda b: b.replace("<ACCTID>CHK-0042", "<ACCTID>CHK-0042<ACCTID>CHK-0043"),
-        lambda b: b.replace("<BANKID>BANK-01", "<BANKID>BANK-01<BANKID>BANK-02"),
-        lambda b: b.replace("<BALAMT>1234.50", "<BALAMT>1234.50<BALAMT>999.00"),
-        lambda b: b.replace("<DTASOF>", "<DTASOF>20260301<DTASOF>"),
-        lambda b: re.sub(r"<BANKTRANLIST>.*</BANKTRANLIST>", "<BANKTRANLIST>x</BANKTRANLIST>", b, flags=re.S),
-        lambda b: b.replace(
-            "<BANKACCTFROM><BANKID>BANK-01<ACCTID>CHK-0042<ACCTTYPE>CHECKING</BANKACCTFROM>",
-            "<BANKACCTFROM>x</BANKACCTFROM>",
-        ),
-    ],
+    _ENVELOPE_FAULTS,
     ids=[
         "unknown-in-response",
         "two-statements-in-one-response",
