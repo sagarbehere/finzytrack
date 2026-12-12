@@ -96,6 +96,10 @@
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
   (the flagged changes not yet reviewed that were left; a change not saved is never flagged, S0288). One-way (Q3 (a)).
 
+Both stages take a required `request_id` (S0307 fix round 1, F9; owner, 2026-12-12: "Add request_id (Recommended)"):
+a repeat answers the first result from the kernel's answer book (`app.workspaces.answers`), never running again;
+the book is memory only, so a repeat after a restart runs again and finds nothing more to move or mark.
+
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
 """
@@ -116,8 +120,8 @@ from app.domain.accounts import Sense, sense_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
-from app.ops.fields import CivilDate, Money, Untrusted
-from app.ops.op import NoInput, Op
+from app.ops.fields import CivilDate, Money, RequestId, Untrusted
+from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.engine import PreviewPosting
@@ -658,6 +662,12 @@ class ActivityPage(Page[ActivityRow], frozen=True):
     clients_more: int | None
 
 
+class SetAsideCall(BaseModel, frozen=True, extra="forbid"):
+    """A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result)."""
+
+    request_id: RequestId
+
+
 class SetAside(BaseModel, frozen=True, extra="forbid"):
     """How many changes the call moved damaged records of out of the activity list (0: none was damaged)."""
 
@@ -790,8 +800,10 @@ ChangeId = Annotated[str, Field(pattern=CHANGE_ID_PATTERN)]
 
 class MarkReviewed(ChangeFilters, frozen=True, extra="forbid"):
     """Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's
-    filters and `skip_flagged`."""
+    filters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first
+    result)."""
 
+    request_id: RequestId
     change_ids: list[ChangeId] | None = Field(default=None, min_length=1, max_length=MAX_MARKS)
     through: ChangeId | None = None
     account_match: Literal["exact", "subtree"] | None = Field(
@@ -853,7 +865,7 @@ def _mark(ctx: OpContext, inp: MarkReviewed) -> MarkedReviewed:
     return MarkedReviewed(marked=len(marks.marked), not_marked=len(marks.not_marked), left_flagged=chosen.left_flagged)
 
 
-def _set_aside(ctx: OpContext, _inp: NoInput) -> SetAside:
+def _set_aside(ctx: OpContext, _inp: SetAsideCall) -> SetAside:
     ctx.read()
     moved = ctx.ws.set_aside_damaged()
     if isinstance(moved, DomainError):
@@ -951,7 +963,7 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
         "deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or "
         "changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved."
     ),
-    input=NoInput,
+    input=SetAsideCall,
     output=SetAside,
     errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED),
     run=_set_aside,

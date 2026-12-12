@@ -9,6 +9,7 @@ be read is `TRAIL_UNREADABLE`, a failed move `TRAIL_SET_ASIDE_FAILED`.
 
 from __future__ import annotations
 
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -32,8 +33,10 @@ def rig(tmp_path: Path) -> ListRig:
 
 
 def post(rig: ListRig, payload: Any) -> Any:
+    """The call, with a fresh `request_id` unless the payload names one (S0307 fix round 1, F9)."""
     app = create_app(lambda: rig.container)
-    return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{NAME}", json=payload)
+    body = {"request_id": str(uuid.uuid4()), **payload}
+    return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{NAME}", json=body)
 
 
 def test_the_window_sets_the_damaged_changes_aside_and_is_told_how_many(rig: ListRig) -> None:
@@ -45,9 +48,9 @@ def test_the_window_sets_the_damaged_changes_aside_and_is_told_how_many(rig: Lis
 
 
 def test_an_agents_argument_beside_the_workspace_is_refused_before_the_trail_is_touched(rig: ListRig) -> None:
-    """The tool takes no input but the workspace: an agent cannot name a change or a path to move."""
+    """The tool takes no input but the workspace and its request id: an agent cannot name a change or a path."""
     agent = agent_of(rig)
-    args = {"workspace": K, "change_id": "0193a8f0-0000-7abc-8def-000000000001"}
+    args = {"workspace": K, "request_id": str(uuid.uuid4()), "change_id": "0193a8f0-0000-7abc-8def-000000000001"}
     assert error_of(agent.call("changes_set_aside_damaged", args))["code"] == "VALIDATION_FAILED"
     assert rig.applies.set_aside_asked == []
 
@@ -85,6 +88,9 @@ def test_an_agent_may_set_aside_and_the_tool_says_it_moves_records_out_of_the_li
         "openWorldHint": False,
     }
     rig.applies.set_aside_answer = 1
-    assert data_of(agent.call("changes_set_aside_damaged", {"workspace": K})) == {"moved": 1}
+    assert data_of(agent.call("changes_set_aside_damaged", {"workspace": K, "request_id": str(uuid.uuid4())})) == {
+        "moved": 1
+    }
     rig.applies.set_aside_answer = error(ErrorCode.TRAIL_SET_ASIDE_FAILED)
-    assert error_of(agent.call("changes_set_aside_damaged", {"workspace": K}))["code"] == "TRAIL_SET_ASIDE_FAILED"
+    args = {"workspace": K, "request_id": str(uuid.uuid4())}
+    assert error_of(agent.call("changes_set_aside_damaged", args))["code"] == "TRAIL_SET_ASIDE_FAILED"

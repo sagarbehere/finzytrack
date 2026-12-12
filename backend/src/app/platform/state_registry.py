@@ -126,11 +126,21 @@ REGISTRY: tuple[StateEntry, ...] = (
     StateEntry(
         "app.workspaces.queues",
         "SessionQueues",
-        "WorkspaceContainer",  # S0307 (A-import B.2 "Concurrency", JB-3): one queue per staged session
-        "one entry (a lock and a count) per session or creation key with a call queued or running, and one task per "
-        "such call: bounded by the calls in flight, never by the sessions",
-        "an entry is removed when its last call ends and made again by the next; every entry goes with the container "
-        "when its workspace closes",
+        "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open
+        "one entry (a lock and a count) per workspace and session or creation key with a call queued or running, and "
+        "one task per such call: bounded by the calls in flight, never by the sessions or the opens",
+        "an entry is removed when its last call ends and made again by the next; the map is kept for the app's run "
+        "and given to every open's container by the slot, so a re-open's call waits for the old open's running call "
+        "(a queued call of an ended open is refused at its turn)",
+    ),
+    StateEntry(
+        "app.workspaces.answers",
+        "StageAnswers",
+        "UserContainer",  # S0307 fix round 1 (F9): given to every open; the stages that keep no answers of their own
+        "at most MAX_ANSWERS (256) results, one per workspace, caller, operation and request_id, each an asyncio "
+        "future holding a small envelope",
+        "the oldest goes first past the bound; a call that failed leaves none; the book is kept for the app's run and "
+        "given to every open's container by the slot",
     ),
     StateEntry(
         "app.workspaces.containers",

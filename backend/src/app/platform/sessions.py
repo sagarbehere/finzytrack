@@ -8,38 +8,64 @@ B.3 "Session store"; shared-layer §2.8; S0307).
 - `edits.jsonl`: one line per applied call, **appended**: its revision `r`, its `request_id` `q`, its event `e`, its
   answer `a`, its edits `t` (each `[target, ops]`, the target a draft, a ledger entry with its `key_digest`, or a
   pair: `draft_target`, `ledger_target`, `pair_target`), and what it changed of the session (`st` state, `o` owner,
-  `s` a source, `p` plan);
+  `s` a source, `p` plan, `u` its draft edits' bytes);
 - `answers/<request_id>.json`: the answer of each applied call, written once after its line;
-- `session.json`: the snapshot (family, owner, state, revision, plan, sources, times, `folded_through`), **replaced**
-  after each call.
+- `session.json`: the snapshot (family, owner, creator, state, revision, plan, sources with each generation's sizes,
+  times, `folded_through`, `unfolded`), **replaced** after each call.
 
-**The commit point of a call is its edit line.** After it come its answer and the snapshot; a crash before them is
-repaired by the next call (`_load`): the lines past the snapshot's revision are read back from the end of the edits
-and applied to it, and the last line's answer is written when it is missing. A torn last line (no line break) was
-never applied: it is dropped whole, and cut away before the next append. Any other line that does not read, or a
-snapshot that does not, makes the session unreadable (`Unreadable`), never half read (INV-22).
+**The commit point of a call is its edit line** (a create's: its folder renamed into place). After it come its answer
+file and the snapshot, each best effort: a failure there never turns the applied call's answer into an error, since
+the line carries both (S0307 fix round 1, F2/RT-4). The next call on the session repairs what is missing before it
+applies anything: a torn last line (no line break; never applied) is cut away, the last line's answer file is written
+(a failure here fails that next call, so only the last line can ever lack its answer file, and a repeat of it is
+answered from the line), the snapshot is replaced. A change in place whose sync failed (`files.NotDurable`) counts as
+made. A create is made whole or not at all: its answer and snapshot are written inside its folder before it is
+renamed into place, and their failure fails the create (RT-3). A call that fails before its line leaves no file of
+its own: a source's files are removed, and written anew by a retry with the same source id (F8/RT-11).
+
+**Damage** (INV-22): a session is unreadable (`Unreadable`) when what a call reads does not read as the store wrote
+it: its folder or a name in it not of its kind (a link, a file where the answers folder belongs; F4, F11), its
+snapshot, the lines past the snapshot and the line before them (revisions rise by one past the snapshot and strictly
+throughout, RT-12), a named generation's files of other sizes than the snapshot names, the last line's answer file.
+Every read and every write reads these, so the list, a get, a page and a stage agree. **Stated limit:** a line before
+those is read only by a page and a fold (a stage stays O(1), A-import B.2's cost table): a page refuses it whole, a
+fold that meets it leaves the session as it is, and a stage still appends.
 
 **A repeated `request_id`** (B-J13) answers the first answer and changes nothing: found by its answer file in O(1),
-before the revision check, so a retry after a lost answer is never applied twice and never refused as stale.
-**The revision** rises by one per applied call; a call naming an older `expected_revision` is `Stale`.
+or the last line when its file is missing, before the revision check, so a retry after a lost answer is never applied
+twice and never refused as stale. **The call that ended a session** keeps its answer for a repeat after the folder is
+gone (`.ended/<session_id>.json`, the last `ENDED_KEPT` of the family), so a retried discard answers its first answer
+while another caller's id stays unknown (owner, 2026-12-12, F5: "Unknown (Recommended)"); any other call on an ended
+session is `Unknown`. **A create's repeat** is found in the sessions its caller created, whoever holds them now (RT-8:
+a take-over never makes the agent's retry a second session; the answer then names a session the agent may no longer
+use). **The revision** rises by one per applied call; a call naming another `expected_revision` is `Stale`.
 **One writer** (J-D1): only the owner stages into, proposes from or discards a session; another caller's id is
 `Unknown`, so its existence is not told. The window may read an agent's session (it shows it live, read-only) and
 **take it over** (`take_over`: the user's choice, ADR-0076), after which it is the window's.
 **The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted.
 **The statechart** is the family's table: an event with no row from the session's state is `NotNow`; a state the
-table calls an end removes the session's folder; a `held` state refuses discard and take-over.
+table calls an end removes the session's folder (a create's sweep finishes a removal that failed, RT-10); a `held`
+state refuses discard and take-over.
 
 **The fold** (keyed by edit target): a page of drafts applies, to each draft in it, the ops of every line past
 `folded_through` that targets it, in revision order (O(page + e)). When the edits that target drafts grow past the
 drafts' own bytes, they are folded into a new generation of each source's drafts (amortised linear): the new files
-are written beside the old, the snapshot naming them is the fold's commit point, then the old generation and the
-folded edits go. Edits of other targets (Reconcile's ledger entries and pairs) are kept.
+are written beside the old, the snapshot naming them is the fold's commit point (once renamed, never undone, F1/RT-1),
+then the old generation and the folded edits go; every drafts file the snapshot does not name (a crash's leftover) is
+removed by the next fold (RT-14). Edits of other targets (Reconcile's ledger entries and pairs), and of a draft target
+no source holds (RT-7: I6's hand lines), are kept, fold after fold. **The contract a family keeps:** a draft id names
+one draft in a session for its life (a source never holds a draft id another source or an edit already used for
+another draft).
 
 **The stop check** (T7): a source's drafts are written with the caller's `stop`, asked before each draft; a stop
 writes nothing and leaves the session at its revision (`StoppedWrite`).
 
-**Concurrency:** every call that reads or writes a session's files holds that session's turn in the workspace's
-queue map (`app.workspaces.queues`), and a create holds its owner's creation turn; the store itself takes no lock.
+**Concurrency:** every call that writes a session's files holds that session's turn in the app's queue map
+(`app.workspaces.queues`, one map for every open of every workspace, RT-2), and a create holds its owner's creation
+turn. Reads (`view`, `views`, `page`) take no turn: a read compares the snapshot before and after it and reads again
+when a write changed it meanwhile, so it never sees a session half written nor calls it damaged for that (RT-5, F6,
+RT-6). The store itself takes no lock. A create's sweep removes the folders of ended sessions without their turn: no
+call writes an ended session.
 **No deletion by age** (D9): a session ends only by its statechart (committed, discarded).
 """
 
@@ -48,11 +74,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import os
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
@@ -86,6 +114,9 @@ __all__ = [
 SESSION: Final = "session.json"
 EDITS: Final = "edits.jsonl"
 ANSWERS: Final = "answers"
+ENDED: Final = ".ended"
+ENDED_KEPT: Final = 256
+"""How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
 FORMAT: Final = 1
 OFFSET_BYTES: Final = 8
 TAIL_BLOCK: Final = 1 << 16
@@ -156,6 +187,7 @@ class View:
     session_id: str
     family: str
     owner: PlanCaller
+    creator: PlanCaller
     state: str
     revision: int
     plan_id: str | None
@@ -245,6 +277,13 @@ class StoppedWrite:
 type Outcome = Answered | Unknown | Stale | NotNow | Full | Refused | StoppedWrite
 
 
+@dataclass(frozen=True, slots=True)
+class _Earlier:
+    """The first answer of a request id (an answer may itself be JSON null, so None means "none")."""
+
+    answer: Any
+
+
 def _owner_json(owner: PlanCaller) -> list[str | None]:
     return [owner.kind, owner.client, owner.conversation]
 
@@ -298,6 +337,7 @@ def _snapshot_json(v: View) -> dict[str, Any]:
         "family": v.family,
         "id": v.session_id,
         "owner": _owner_json(v.owner),
+        "creator": _owner_json(v.creator),
         "state": v.state,
         "revision": v.revision,
         "plan": v.plan_id,
@@ -314,6 +354,19 @@ class _Line:
     r: int
     q: str
     raw: dict[str, Any] = field(default_factory=lambda: {})
+
+
+@dataclass(frozen=True, slots=True)
+class _Loaded:
+    """A session as a call reads it: its view, its last whole line, the length to cut a torn last line back to, whether
+    the last line's answer file is in place, whether the snapshot is behind the lines, and whether it has ended."""
+
+    view: View
+    last: _Line | None
+    whole: int | None
+    answered: bool
+    behind: bool
+    ended: bool
 
 
 def _drafts_name(source_id: str, gen: int) -> str:
@@ -343,20 +396,24 @@ class SessionStore:
         if not valid_id(session_id):
             return Unknown()
         try:
-            loaded = self._load(session_id, repair=False)
+            loaded = self._read(session_id)
         except Unreadable:
             if viewer.kind == "window":
                 raise
             return Unknown()
-        if loaded is None or not _may_read(viewer, loaded.owner):
+        if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
             return Unknown()
-        return loaded
+        return loaded.view
 
     def views(self, viewer: PlanCaller) -> list[View | Damaged]:
         """Every session `viewer` may see, oldest first, then the damaged ones (the window only)."""
-        out = [v for v in self._all() if isinstance(v, Damaged) or _may_read(viewer, v.owner)]
-        if viewer.kind != "window":
-            out = [v for v in out if not isinstance(v, Damaged)]
+        out: list[View | Damaged] = []
+        for got in self._scan():
+            if isinstance(got, Damaged):
+                if viewer.kind == "window":
+                    out.append(got)
+            elif not got.ended and _may_read(viewer, got.view.owner):
+                out.append(got.view)
         return sorted(
             out, key=lambda v: ("~", "", v.session_id) if isinstance(v, Damaged) else ("", v.created, v.session_id)
         )
@@ -366,45 +423,47 @@ class SessionStore:
         if window.kind != "window" or not valid_id(session_id):
             return False
         try:
-            if self._load(session_id, repair=False) is not None:
-                return False
+            self._read(session_id)
         except Unreadable:
             files.retire_folder(self._root, session_id)
             return True
         return False
 
-    def _all(self) -> list[View | Damaged]:
-        out: list[View | Damaged] = []
-        for name in files.listed(self._root):
-            if not valid_id(name):
-                continue
-            try:
-                loaded = self._load(name, repair=False)
-            except (Unreadable, files.NotRegular):
-                out.append(Damaged(name))
-                continue
-            if loaded is not None:
-                out.append(loaded)
-        return out
-
     def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
-        v = self.view(viewer, session_id)
-        if isinstance(v, Unknown):
+        if not valid_id(session_id):
             return []
+        try:
+            return self._settled(session_id, partial(self._page, viewer, session_id, source_id, start, count))
+        except Unreadable:
+            if viewer.kind == "window":
+                raise
+            return []
+
+    def _page(
+        self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int
+    ) -> list[dict[str, Any]]:
+        loaded = self._load(session_id)
+        if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
+            return []
+        v = loaded.view
         source = next((s for s in v.sources if s.source_id == source_id), None)
         if source is None or start >= source.drafts or count <= 0:
             return []
         folder = self._root / session_id
         end = min(source.drafts, start + count)
-        idx = files.read_at(folder / _idx_name(source_id, source.gen), start * OFFSET_BYTES, (end - start) * 8)
-        offsets = [int.from_bytes(idx[i : i + OFFSET_BYTES], "big") for i in range(0, len(idx), OFFSET_BYTES)]
-        if len(offsets) != end - start:
-            raise Unreadable
-        stop = source.size
-        if end < source.drafts:
-            stop = int.from_bytes(files.read_at(folder / _idx_name(source_id, source.gen), end * 8, 8), "big")
-        chunk = files.read_at(folder / _drafts_name(source_id, source.gen), offsets[0], stop - offsets[0])
+        try:
+            index = folder / _idx_name(source_id, source.gen)
+            idx = files.read_at(index, start * OFFSET_BYTES, (end - start) * OFFSET_BYTES)
+            offsets = [int.from_bytes(idx[i : i + OFFSET_BYTES], "big") for i in range(0, len(idx), OFFSET_BYTES)]
+            if len(offsets) != end - start:
+                raise Unreadable
+            stop = source.size
+            if end < source.drafts:
+                stop = int.from_bytes(files.read_at(index, end * OFFSET_BYTES, OFFSET_BYTES), "big")
+            chunk = files.read_at(folder / _drafts_name(source_id, source.gen), offsets[0], stop - offsets[0])
+        except files.NotRegular as e:
+            raise Unreadable from e
         records: list[dict[str, Any]] = []
         for i, off in enumerate(offsets):
             to = (offsets[i + 1] if i + 1 < len(offsets) else stop) - offsets[0]
@@ -420,41 +479,99 @@ class SessionStore:
                     records[i] = self._family.fold(records[i], ops)
         return records
 
+    def _read(self, session_id: str) -> _Loaded | None:
+        """A read's load: settled against the writes that land meanwhile (the module's docstring, "Concurrency")."""
+        return self._settled(session_id, partial(self._load, session_id))
+
+    def _settled[T](self, session_id: str, read: Callable[[], T]) -> T:
+        """`read` run until the session's snapshot is the same before and after it: a write that lands meanwhile (its
+        line, its snapshot, a fold's new generation and its removals) changes the snapshot, so the read is done again
+        rather than answering a mix or calling the session damaged. Each retry follows a write's commit, and one
+        session's writes run one at a time, so a read ends as soon as it fits between two of them."""
+        while True:
+            before = self._stamp(session_id)
+            try:
+                out = read()
+            except (Unreadable, OSError):
+                if self._stamp(session_id) == before:
+                    raise
+                continue
+            if self._stamp(session_id) == before:
+                return out
+
+    def _stamp(self, session_id: str) -> bytes | None:
+        try:
+            return files.read(self._root / session_id / SESSION)
+        except OSError:
+            return None  # not a snapshot the store wrote: the read itself says so
+
+    def _scan(self) -> list[_Loaded | Damaged]:
+        """Every session folder of the family, read: its session, or `Damaged`."""
+        out: list[_Loaded | Damaged] = []
+        for name in files.listed(self._root):
+            if not valid_id(name):
+                continue
+            try:
+                loaded = self._read(name)
+            except Unreadable:
+                out.append(Damaged(name))
+                continue
+            if loaded is not None:
+                out.append(loaded)
+        return out
+
     # -- writes -----------------------------------------------------------------------------------------------------
 
     def create(
         self, owner: PlanCaller, session_id: str, request_id: str, step: Step, stop: Callable[[], bool] = lambda: False
     ) -> Outcome:
         """A new session of `owner`, made whole with its first call (`step` from the chart's first state), or the
-        first answer of `request_id` when one of the owner's sessions applied it, or `Full`."""
+        first answer of `request_id` when a session `owner` created applied it, or `Full`."""
         if not (valid_id(session_id) and valid_id(request_id)):
             raise BadCall(BAD_CALL)  # ids are lower-case UUIDs
         prefix = _prefix(owner)
         files.sweep(self._root, prefix)
-        mine = [v for v in self._all() if isinstance(v, View) and count_key(v.owner) == count_key(owner)]
-        for v in mine:
-            if v.owner == owner:
+        scanned = self._scan()
+        for got in scanned:
+            if isinstance(got, _Loaded) and got.ended:
+                self._finish_end(got)  # RT-10: an ended session whose removal failed
+        open_ = [got.view for got in scanned if isinstance(got, _Loaded) and not got.ended]
+        for v in open_:
+            if v.creator == owner:  # RT-8: the repeat is found whoever holds the session now
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
-                    return Answered(earlier, v, repeated=True)
+                    return Answered(earlier.answer, v if v.owner == owner else None, repeated=True)
         bound = bound_for(self._family.name, owner)
-        if bound is not None and len(mine) >= bound:
+        if bound is not None and len([v for v in open_ if count_key(v.owner) == count_key(owner)]) >= bound:
             return Full(bound)
         chart = self._family.chart
         to = chart.to(chart.first, step.event)
         if to is None:
             return NotNow(chart.first, False)
         now = self._now().isoformat()
-        before = View(session_id, self._family.name, owner, chart.first, 0, None, (), now, now)
-        result: list[Outcome] = []
+        before = View(
+            session_id=session_id,
+            family=self._family.name,
+            owner=owner,
+            creator=owner,
+            state=chart.first,
+            revision=0,
+            plan_id=None,
+            sources=(),
+            created=now,
+            touched=now,
+        )
+        result: list[Answered] = []
 
         def fill(folder: Path) -> None:
-            result.append(self._apply(folder, before, request_id, step, to, stop))
+            result.append(self._apply(folder, before, request_id, step, to, stop, strict=True)[0])
 
         try:
             files.publish_folder(self._root, session_id, fill, prefix)
         except files.Stopped:
             return StoppedWrite()
+        except files.NotDurable:
+            pass  # the folder is in place: the session is made
         return result[0]
 
     def stage(
@@ -471,33 +588,37 @@ class SessionStore:
             raise BadCall(BAD_CALL)  # a request id is a lower-case UUID
         if not valid_id(session_id):
             return Unknown()
+        folder = self._root / session_id
         try:
-            v = self._load(session_id, repair=True)
+            loaded = self._load(session_id)
+            if loaded is None or loaded.ended:
+                return self._after_end(owner, session_id, request_id, loaded)
+            v = loaded.view
+            if v.owner != owner:
+                return Unknown()
+            earlier = self._repeat(session_id, request_id, loaded)
+            if earlier is not None:
+                return Answered(earlier.answer, v, repeated=True)
+            self._repair(folder, loaded)
         except Unreadable:
             if owner.kind == "window":
                 raise
             return Unknown()  # whose it is cannot be told: never told to an AI caller
-        if v is None or v.owner != owner:
-            return Unknown()
-        earlier = self._answer(session_id, request_id)
-        if earlier is not None:
-            return Answered(earlier, v, repeated=True)
         if expected_revision is not None and expected_revision != v.revision:
             return Stale(v.revision)
         to = self._family.chart.to(v.state, step.event)
         if to is None:
             return NotNow(v.state, v.state in self._family.chart.held)
-        folder = self._root / session_id
         try:
-            done = self._apply(folder, v, request_id, step, to, stop)
+            done, clean = self._apply(folder, v, request_id, step, to, stop)
         except files.Stopped:
             return StoppedWrite()
-        # After the commit point nothing may turn an applied call's answer into a failure: the removal of an ended
-        # session and the fold are best effort (an ended session reads as gone; a fold not done is done later)
+        # After the commit point nothing turns the applied call's answer into a failure: the end's removal and the
+        # fold are best effort; a fold waits for a call whose answer file and snapshot are both in place (`clean`), so
+        # it never drops the line a missing answer file is read from
         if to in self._family.chart.ends:
-            with contextlib.suppress(OSError):
-                files.retire_folder(self._root, session_id)
-        elif isinstance(done, Answered) and done.view is not None:
+            self._end(session_id, owner, request_id, done.answer)
+        elif clean and done.view is not None:
             self._maybe_fold(folder, done.view)
         return done
 
@@ -507,17 +628,21 @@ class SessionStore:
             raise BadCall(BAD_CALL)  # only the window takes a session over, with a lower-case UUID request id
         if not valid_id(session_id):
             return Unknown()
-        v = self._load(session_id, repair=True)
-        if v is None:
-            return Unknown()
-        earlier = self._answer(session_id, request_id)
+        folder = self._root / session_id
+        loaded = self._load(session_id)
+        if loaded is None or loaded.ended:
+            return Unknown()  # a take-over never ends a session: no ending answer is its
+        v = loaded.view
+        earlier = self._repeat(session_id, request_id, loaded)
         if earlier is not None:
-            return Answered(earlier, v, repeated=True)
+            return Answered(earlier.answer, v, repeated=True)
+        self._repair(folder, loaded)
         if v.owner == window:
             return Answered(answer(v), v)
         if v.state in self._family.chart.held:
             return Refused("held")
-        own = [o for o in self._all() if isinstance(o, View) and o.owner.kind == "window"]
+        own = [got.view for got in self._scan() if isinstance(got, _Loaded) and not got.ended]
+        own = [o for o in own if o.owner.kind == "window"]
         bound = bound_for(self._family.name, window)
         if bound is not None and len(own) >= bound:
             return Refused("window_has_one")
@@ -526,7 +651,7 @@ class SessionStore:
         if why is not None:
             return Refused(why)
         step = Step(event="", answer=answer, plan_id=_KEEP)
-        return self._apply(self._root / session_id, v, request_id, step, v.state, lambda: False, owner=window)
+        return self._apply(folder, v, request_id, step, v.state, lambda: False, owner=window)[0]
 
     # -- inside -----------------------------------------------------------------------------------------------------
 
@@ -539,7 +664,12 @@ class SessionStore:
         to: str,
         stop: Callable[[], bool],
         owner: PlanCaller | None = None,
-    ) -> Outcome:
+        *,
+        strict: bool = False,
+    ) -> tuple[Answered, bool]:
+        """The call applied: its source written, its line appended (the commit point), then its answer file and the
+        snapshot. `strict` (a create, inside its folder not yet in place): their failure fails the call. Answers the
+        outcome and whether the answer file and the snapshot are both in place."""
         revision = v.revision + 1
         sources = v.sources
         added: Source | None = None
@@ -574,108 +704,246 @@ class SessionStore:
             line["u"] = draft_bytes
         answer = step.answer(after)
         line["a"] = answer  # in the line, so a crash before its answer file is repaired with this very answer
-        files.append(folder / EDITS, _dumps(line) + b"\n")  # the commit point
-        self._write_answer(folder, request_id, answer)
-        self._snapshot(folder, after)
-        return Answered(answer, after)
+        committed = False
+        try:
+            files.append(folder / EDITS, _dumps(line) + b"\n")  # the commit point
+            committed = True
+        except files.NotDurable:
+            committed = True  # the line is in place: applied
+        finally:
+            if not committed and added is not None:  # not applied: the source's files are this call's own (F8/RT-11)
+                for name in (_drafts_name(added.source_id, added.gen), _idx_name(added.source_id, added.gen)):
+                    files.remove(folder, name)
+        clean = True
+        for write in (partial(self._write_answer, folder, request_id, answer), partial(self._snapshot, folder, after)):
+            try:
+                write()
+            except files.NotDurable:
+                pass  # in place
+            except OSError:
+                if strict:
+                    raise
+                clean = False  # best effort after the commit point: the line carries both (F2/RT-4)
+        return Answered(answer, after), clean
 
     def _write_answer(self, folder: Path, request_id: str, answer: Any) -> None:
         (folder / ANSWERS).mkdir(mode=files.FOLDER_MODE, exist_ok=True)
         files.write_new(folder / ANSWERS, f"{request_id}.json", (_dumps(answer),))
 
     def _snapshot(self, folder: Path, v: View) -> None:
-        # Best effort after the commit point: a snapshot not replaced is rebuilt from the lines past it (`_load`), so
-        # a failure here never makes an applied call's answer untrue
-        try:
-            files.replace(folder, SESSION, _dumps(_snapshot_json(v)))
-        except OSError:
-            return
+        files.replace(folder, SESSION, _dumps(_snapshot_json(v)))
 
-    def _answer(self, session_id: str, request_id: str) -> Any | None:
-        data = files.read(self._root / session_id / ANSWERS / f"{request_id}.json")
-        return None if data is None else _loads(data)
-
-    def _load(self, session_id: str, *, repair: bool) -> View | None:
-        """The session from its snapshot and the lines past it; None when its folder is not there. With `repair`
-        (a write's load, holding the session's turn), a torn last line is cut away and a missing last answer written."""
-        folder = self._root / session_id
+    def _answer(self, session_id: str, request_id: str) -> _Earlier | None:
+        """The answer file of `request_id` in the session; `Unreadable` when it does not read."""
         try:
-            data = files.read(folder / SESSION)
+            data = files.read(self._root / session_id / ANSWERS / f"{request_id}.json")
         except files.NotRegular as e:
             raise Unreadable from e
-        if data is None:
-            if (folder / EDITS).exists() or (folder / ANSWERS).exists():
-                raise Unreadable  # a session's files without its snapshot: not as the store leaves them
-            return None
-        raw = _loads(data)
-        v = _view(raw, session_id, self._family.name)
-        ahead, last, whole = _tail(folder / EDITS, v.revision)
-        for line in ahead:
-            v = _applied(v, line)
-        if v.state in self._family.chart.ends:
-            return None  # an ended session whose removal did not finish reads as gone
-        if repair:
-            if whole is not None:
-                files.cut(folder / EDITS, whole)
-            if last is not None and self._answer(session_id, last.q) is None:
-                if "a" not in last.raw:
-                    raise Unreadable  # every line the store writes carries its answer
+        return None if data is None else _Earlier(_loads(data))
+
+    def _repeat(self, session_id: str, request_id: str, loaded: _Loaded) -> _Earlier | None:
+        """The first answer of `request_id` in the session: its answer file, or the last line when that line's own
+        file is missing (the only line that can lack it)."""
+        earlier = self._answer(session_id, request_id)
+        last = loaded.last
+        if earlier is None and last is not None and last.q == request_id and "a" in last.raw:
+            return _Earlier(last.raw["a"])
+        return earlier
+
+    def _repair(self, folder: Path, loaded: _Loaded) -> None:
+        """What a crash or a failed write after a commit point left, mended before this call applies anything: the
+        torn last line cut away and the last line's answer file written (a failure fails this call, nothing applied),
+        then the snapshot replaced (best effort)."""
+        if loaded.whole is not None:
+            files.cut(folder / EDITS, loaded.whole)
+        last = loaded.last
+        if last is not None and not loaded.answered:
+            with contextlib.suppress(files.NotDurable):  # in place
                 self._write_answer(folder, last.q, last.raw["a"])
-            if ahead:
-                self._snapshot(folder, v)
-        return v
+        if loaded.behind:
+            with contextlib.suppress(OSError):
+                self._snapshot(folder, loaded.view)
+
+    def _load(self, session_id: str) -> _Loaded | None:
+        """The session from its snapshot and the lines past it, checked as the module's docstring says ("Damage");
+        None when its folder is not there. Reads only: a write repairs (`_repair`), a read settles (`_settled`)."""
+        folder = self._root / session_id
+        try:
+            kind = files.kind(folder)
+            if kind == "none":
+                return None
+            if kind != "folder":
+                raise Unreadable  # a link at the session's name is never followed (F11)
+            data = files.read(folder / SESSION)
+            if data is None:
+                if files.kind(folder / EDITS) != "none" or files.kind(folder / ANSWERS) != "none":
+                    raise Unreadable  # a session's files without its snapshot: not as the store leaves them
+                return None
+            if files.kind(folder / ANSWERS) not in ("none", "folder"):
+                raise Unreadable
+            v = _view(_loads(data), session_id, self._family.name)
+            ahead, last, whole = _tail(folder / EDITS, v.revision)
+            for line in ahead:
+                v = _applied(v, line)
+            if v.state in self._family.chart.ends:  # an ended session whose removal did not finish
+                return _Loaded(v, last, whole, answered=True, behind=bool(ahead), ended=True)
+            for s in v.sources:
+                drafts, idx = folder / _drafts_name(s.source_id, s.gen), folder / _idx_name(s.source_id, s.gen)
+                if files.size(drafts) != s.size or files.size(idx) != OFFSET_BYTES * s.drafts:
+                    raise Unreadable  # a generation cut short, grown or gone
+            answered = True
+            if last is not None:
+                answer = files.read(folder / ANSWERS / f"{last.q}.json")
+                if answer is None:
+                    answered = False
+                    if "a" not in last.raw:
+                        raise Unreadable  # every line the store writes carries its answer
+                else:
+                    _loads(answer)
+        except files.NotRegular as e:
+            raise Unreadable from e
+        return _Loaded(v, last, whole, answered=answered, behind=bool(ahead), ended=False)
 
     def _lines(self, folder: Path, *, after: int) -> Iterator[_Line]:
-        data = files.read(folder / EDITS) or b""
+        """The edits' whole lines past `after`; their revisions rise strictly through the file (RT-12)."""
+        try:
+            data = files.read(folder / EDITS) or b""
+        except files.NotRegular as e:
+            raise Unreadable from e
         end = data.rfind(b"\n") + 1  # a torn last line was never applied
+        previous = 0
         for text in data[:end].splitlines():
             line = _line(text)
+            if line.r <= previous:
+                raise Unreadable  # a repeat or a step back: not as the store writes them
+            previous = line.r
             if line.r > after:
                 yield line
+
+    # -- an end -------------------------------------------------------------------------------------------------------
+
+    def _end(self, session_id: str, owner: PlanCaller, request_id: str, answer: Any) -> None:
+        """An ended session: its ending answer kept for a repeat, then its folder removed (best effort, after the
+        commit point). The folder goes only once the answer is kept; a removal that fails is finished by a create."""
+        if self._keep_ending(session_id, owner, request_id, answer):
+            with contextlib.suppress(OSError):
+                files.retire_folder(self._root, session_id)
+
+    def _finish_end(self, loaded: _Loaded) -> None:
+        last = loaded.last
+        if last is not None and "a" in last.raw:
+            self._end(loaded.view.session_id, loaded.view.owner, last.q, last.raw["a"])
+
+    def _keep_ending(self, session_id: str, owner: PlanCaller, request_id: str, answer: Any) -> bool:
+        """The ending call's answer written to `.ended/<session_id>.json`, then the oldest past `ENDED_KEPT` removed;
+        False when it could not be written."""
+        ended = self._root / ENDED
+        record = _dumps({"owner": _owner_json(owner), "q": request_id, "a": answer})
+        try:
+            ended.mkdir(mode=files.FOLDER_MODE, exist_ok=True)
+            files.write_new(ended, f"{session_id}.json", (record,))
+        except (FileExistsError, files.NotDurable):
+            pass  # in place (a create's sweep and the ending call may both finish one end)
+        except OSError:
+            return False
+        with contextlib.suppress(OSError):
+            names = [n for n in files.entries(ended) if n.endswith(".json")]
+            if len(names) > ENDED_KEPT:
+                dated = sorted((os.lstat(ended / n).st_mtime_ns, n) for n in names)
+                for _, name in dated[: len(names) - ENDED_KEPT]:
+                    files.remove(ended, name)
+        return True
+
+    def _after_end(self, owner: PlanCaller, session_id: str, request_id: str, loaded: _Loaded | None) -> Outcome:
+        """A call on a session that has ended (or never was): the ending call's own repeat is answered (F5, F13), every
+        other call is `Unknown`."""
+        if loaded is not None:  # ended, its folder still here
+            last = loaded.last
+            self._finish_end(loaded)
+            if last is not None and loaded.view.owner == owner and last.q == request_id and "a" in last.raw:
+                return Answered(last.raw["a"], None, repeated=True)
+            return Unknown()
+        try:
+            data = files.read(self._root / ENDED / f"{session_id}.json")
+            raw = _loads(data) if data is not None else None
+            if isinstance(raw, dict) and _owner(raw.get("owner")) == owner and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
+                return Answered(raw.get("a"), None, repeated=True)  # pyright: ignore[reportUnknownMemberType]
+        except (OSError, Unreadable):
+            pass  # a kept answer that does not read answers nothing
+        return Unknown()
+
+    # -- the fold ----------------------------------------------------------------------------------------------------
 
     def _maybe_fold(self, folder: Path, v: View) -> None:
         size = sum(s.size for s in v.sources)
         if size == 0 or v.unfolded <= size:
             return
-        by_target: dict[str, list[Any]] = {}
-        kept: list[bytes] = []
-        for line in self._lines(folder, after=0):
-            others = [[t, ops] for t, ops in _edits_of(line) if not is_draft_target(t)]
-            if others:
-                kept.append(_dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": others}) + b"\n")
-            if line.r > v.folded_through:
-                for t, ops in _edits_of(line):
-                    if is_draft_target(t):
-                        by_target.setdefault(t, []).append(ops)
         new_sources: list[Source] = []
         try:
+            lines = list(self._lines(folder, after=0))
+            by_target: dict[str, list[Any]] = {}
+            mentioned: set[str] = set()
+            for line in lines:
+                for t, ops in _edits_of(line):
+                    if is_draft_target(t):
+                        mentioned.add(t)
+                        if line.r > v.folded_through:
+                            by_target.setdefault(t, []).append(ops)
+            _sweep_drafts(folder, v)
+            consumed: set[str] = set()
             for s in v.sources:
-                new_sources.append(self._fold_source(folder, s, by_target))
+                new_sources.append(self._fold_source(folder, s, by_target, mentioned, consumed))
             after = replace(v, sources=tuple(new_sources), folded_through=v.revision, unfolded=0)
-            files.replace(folder, SESSION, _dumps(_snapshot_json(after)))  # the fold's commit point
-        except OSError:
+            try:
+                files.replace(folder, SESSION, _dumps(_snapshot_json(after)))  # the fold's commit point
+            except files.NotDurable:
+                return  # renamed: the new generation is named; the old one goes with a later fold (F1/RT-1)
+        except (OSError, Unreadable):
             for s in new_sources:  # the new generation is named by no snapshot: removed, the old one stays
                 for name in (_drafts_name(s.source_id, s.gen), _idx_name(s.source_id, s.gen)):
                     files.remove(folder, name)
-            return
+            return  # damage the fold meets is the next page's to refuse; this call has applied
         for s in v.sources:
             for name in (_drafts_name(s.source_id, s.gen), _idx_name(s.source_id, s.gen)):
                 files.remove(folder, name)
+        kept: list[bytes] = []
+        for line in lines:  # other targets, and draft targets no source holds (RT-7), stay
+            keep = [[t, ops] for t, ops in _edits_of(line) if not is_draft_target(t) or t not in consumed]
+            if keep:
+                kept.append(_dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": keep}) + b"\n")
         with contextlib.suppress(OSError):  # the old edits stay readable: the snapshot's folded_through skips them
             files.replace(folder, EDITS, b"".join(kept))
 
-    def _fold_source(self, folder: Path, s: Source, by_target: Mapping[str, list[Any]]) -> Source:
+    def _fold_source(
+        self,
+        folder: Path,
+        s: Source,
+        by_target: Mapping[str, list[Any]],
+        mentioned: set[str],
+        consumed: set[str],
+    ) -> Source:
         def folded() -> Iterator[Mapping[str, Any]]:
             for text in files.lines(folder / _drafts_name(s.source_id, s.gen)):
                 record = _loads(text)
-                for ops in by_target.get(draft_target(str(record.get("draft_id"))), ()):
-                    record = self._family.fold(record, ops)
-                yield record
+                if not isinstance(record, dict):
+                    raise Unreadable
+                target = draft_target(str(record.get("draft_id")))  # pyright: ignore[reportUnknownMemberType]
+                if target in mentioned:
+                    consumed.add(target)
+                for ops in by_target.get(target, ()):
+                    record = self._family.fold(record, ops)  # pyright: ignore[reportUnknownArgumentType]
+                yield record  # pyright: ignore[reportUnknownArgumentType]
 
-        gen = s.gen + 1
-        for name in (_drafts_name(s.source_id, gen), _idx_name(s.source_id, gen)):
-            files.remove(folder, name)  # a crashed fold's leftover, never named by the snapshot
-        return _write_source(folder, NewSource(s.source_id, s.meta, folded()), lambda: False, gen)
+        return _write_source(folder, NewSource(s.source_id, s.meta, folded()), lambda: False, s.gen + 1)
+
+
+def _sweep_drafts(folder: Path, v: View) -> None:
+    """Every drafts file (and temporary) in the folder that the snapshot does not name removed: a crash's leftover of
+    an old generation, a fold's or a source's (RT-14, RT-11). Called by a fold, which holds the session's turn."""
+    named = {n for s in v.sources for n in (_drafts_name(s.source_id, s.gen), _idx_name(s.source_id, s.gen))}
+    for name in files.entries(folder):
+        if name.startswith("drafts-") and name not in named:
+            files.remove(folder, name)
 
 
 def _prefix(owner: PlanCaller) -> str:
@@ -701,6 +969,8 @@ def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen
             at += len(data)
             yield data
 
+    for name in (_drafts_name(source.source_id, gen), _idx_name(source.source_id, gen)):
+        files.remove(folder, name)  # a leftover of this very source: a crash, or a failed call before its line
     files.write_new(folder, _drafts_name(source.source_id, gen), lines(), stop)
     indexed = False
     try:
@@ -735,17 +1005,18 @@ def _view(raw: Any, session_id: str, family: str) -> View:
     if not isinstance(sources, list) or (plan is not None and not isinstance(plan, str)):
         raise Unreadable
     return View(
-        session_id,
-        family,
-        _owner(snap.get("owner")),
-        _text(snap.get("state")),
-        _int(snap.get("revision")),
-        plan,
-        tuple(_source(x) for x in sources),  # pyright: ignore[reportUnknownVariableType]
-        _text(snap.get("created")),
-        _text(snap.get("touched")),
-        _int(snap.get("folded_through")),
-        _int(snap.get("unfolded")),
+        session_id=session_id,
+        family=family,
+        owner=_owner(snap.get("owner")),
+        creator=_owner(snap.get("creator")),
+        state=_text(snap.get("state")),
+        revision=_int(snap.get("revision")),
+        plan_id=plan,
+        sources=tuple(_source(x) for x in sources),  # pyright: ignore[reportUnknownVariableType]
+        created=_text(snap.get("created")),
+        touched=_text(snap.get("touched")),
+        folded_through=_int(snap.get("folded_through")),
+        unfolded=_int(snap.get("unfolded")),
     )
 
 
@@ -817,12 +1088,20 @@ def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | N
     end = pos + nl + 1
     ahead: list[_Line] = []
     last: _Line | None = None
+    later: int | None = None
+    past = False
     for text in _backwards(path, end):
         line = _line(text)
+        if later is not None and line.r >= later:
+            raise Unreadable  # revisions rise strictly: a repeated or swapped line (RT-12)
+        later = line.r
         if last is None:
             last = line
+        if past:
+            break  # the line before the first one at or below the snapshot: read to check its order, then done
         if line.r <= revision:
-            break
+            past = True
+            continue
         ahead.append(line)
     ahead.reverse()
     return ahead, last, (end if end < total else None)

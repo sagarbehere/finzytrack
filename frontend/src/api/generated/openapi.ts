@@ -2569,7 +2569,8 @@ export interface components {
         /**
          * MarkReviewed
          * @description Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's
-         *     filters and `skip_flagged`.
+         *     filters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first
+         *     result).
          */
         MarkReviewed: {
             /** Account */
@@ -2589,6 +2590,11 @@ export interface components {
             flagged?: boolean | null;
             /** Kind */
             kind?: ("window" | "agent" | "assistant") | null;
+            /**
+             * Request Id
+             * @description A UUID the caller makes, lower case.
+             */
+            request_id: string;
             /** Reviewed */
             reviewed?: boolean | null;
             /** Since */
@@ -3965,6 +3971,17 @@ export interface components {
         SetAside: {
             /** Moved */
             moved: number;
+        };
+        /**
+         * SetAsideCall
+         * @description A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).
+         */
+        SetAsideCall: {
+            /**
+             * Request Id
+             * @description A UUID the caller makes, lower case.
+             */
+            request_id: string;
         };
         /** SqlInput */
         SqlInput: {
@@ -5411,7 +5428,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAsideCall"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

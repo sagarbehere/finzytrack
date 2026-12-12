@@ -5545,7 +5545,7 @@
       },
       "MarkReviewed": {
         "additionalProperties": false,
-        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first\nresult).",
         "properties": {
           "account": {
             "anyOf": [
@@ -5645,6 +5645,12 @@
             ],
             "title": "Kind"
           },
+          "request_id": {
+            "description": "A UUID the caller makes, lower case.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
           "reviewed": {
             "anyOf": [
               {
@@ -5705,6 +5711,9 @@
             "title": "Until"
           }
         },
+        "required": [
+          "request_id"
+        ],
         "title": "MarkReviewed",
         "type": "object"
       },
@@ -9131,6 +9140,23 @@
         "title": "SetAside",
         "type": "object"
       },
+      "SetAsideCall": {
+        "additionalProperties": false,
+        "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
+        "properties": {
+          "request_id": {
+            "description": "A UUID the caller makes, lower case.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "SetAsideCall",
+        "type": "object"
+      },
       "SqlInput": {
         "additionalProperties": false,
         "properties": {
@@ -12324,6 +12350,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAsideCall"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {

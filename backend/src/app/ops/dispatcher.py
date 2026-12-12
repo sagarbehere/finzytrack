@@ -17,8 +17,12 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
 3. **the run, on a worker thread** (EP-25: the event loop only awaits), through the edge's `offload`; a joined
    operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1); a stage that
-   names queue keys first awaits its turn in the open workspace's session queues, holding no thread, and its run's
-   stop check (`OpContext.stopped`) is true once its open has ended (S0307);
+   names queue keys first awaits its turn in the app's session queues (one map for every open, keyed by workspace),
+   holding no thread, and is refused as its gate refuses a call of an ended open (`MIRROR_UNAVAILABLE` "busy", or the
+   gate's own refusal) when its turn comes after its open ended, applying nothing; its run's stop check
+   (`OpContext.stopped`) is true once its open has ended (S0307; fix round 1, RT-2); a stage whose state keeps no
+   answers of its own (`Op.own_answers` false) is run once per `request_id` and caller, a repeat answered from the
+   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`);
 4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
    only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
    a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
@@ -88,6 +92,11 @@ pool, which a stop never waits for, S0205 R2-1)."""
 
 type Encoder = Callable[[Envelope[Any]], bytes]
 """Turns an answer's envelope into the bytes the caller sends, on the worker thread (step 6)."""
+
+
+def _bare(_envelope: Envelope[Any]) -> bytes:
+    """No bytes: the answer book keeps an envelope, which each caller of it encodes for itself."""
+    return b""
 
 
 def http_json(envelope: Envelope[Any]) -> bytes:
@@ -201,8 +210,38 @@ class Dispatcher:
         if op.queues is not None and admitted is not None:
             # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
             # runs to its end even when its caller leaves (`app.workspaces.queues`)
-            return await admitted.queues.run(op.queues(caller, inp), partial(self.offload, run))
+            return await admitted.in_turn(op.queues(caller, inp), partial(self._in_turn, admitted, ctx, run))
+        if op.kind == "stage" and not op.own_answers and admitted is not None:
+            # S0307 fix round 1 (F9): a repeated request_id answers the first result from the kernel's answer book
+            return await self._once(op, admitted, ctx, inp, rid, encode)
         return await self.offload(run)
+
+    async def _once(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer, ctx: OpContext, inp: BaseModel, rid: str, encode: Encoder
+    ) -> Answered:
+        """A stage whose state keeps no answers, run once per caller and `request_id` (`app.workspaces.answers`)."""
+        request = inp.model_dump(include={"request_id"}).get("request_id")  # every registered stage has one
+        if not isinstance(request, str):  # pragma: no cover (a test's unchecked registry): run as any call
+            return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
+        caller = ctx.caller
+        key = (caller.kind, caller.client or "", caller.conversation or "", op.name, request)
+        first = await admitted.once(key, partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid)))
+        return Answered(first, await self.offload(partial(encode, first)))
+
+    async def _in_turn(self, admitted: WorkspaceContainer, ctx: OpContext, run: Callable[[], Answered]) -> Answered:
+        """A queued stage's turn (S0307 fix round 1, RT-2): a call whose open ended while it waited is refused as the
+        gate refuses a call of an ended open, before it reads or writes anything, so no call of an old open runs beside
+        the next open's."""
+        if ctx.stopped():
+            served(self.host.workspaces.access(admitted.key), admitted.key)
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+        return await self.offload(run)
+
+    def _envelope(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer, ctx: OpContext, inp: BaseModel, rid: str
+    ) -> Envelope[Any]:
+        """A run's envelope, encoded by each caller of the answer book for itself."""
+        return self._finish(op, admitted, _run(op, ctx, inp), rid, _bare).envelope
 
     def _stopped(self, admitted: WorkspaceContainer | None) -> bool:
         """The run's stop check (S0307, T7): its workspace's open has ended (a switch or a close) since it was

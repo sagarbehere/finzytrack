@@ -757,6 +757,20 @@ export function createActivityServer(options: ActivityServerOptions) {
       await wait(options.delay ?? 0, input.signal)
       return path === 'changes.apply' ? applyUndoAnswer(body) : proposeUndoAnswer(String(body['change_id']))
     }
+    if (path === 'changes.set_aside_damaged') {
+      reads.push({ path, query, body: (await input.json()) as Readonly<Record<string, unknown>> })
+      await wait(options.delay ?? 0, input.signal)
+      if (failSetAside > 0) {
+        failSetAside -= 1
+        return failure('TRAIL_SET_ASIDE_FAILED')
+      }
+      const moved = state === 'damaged' ? 2 : 0
+      if (state === 'damaged') {
+        state = 'ok'
+        setAside = (setAside ?? 0) + moved
+      }
+      return json(200, { data: { moved }, meta: meta() })
+    }
     if (path === 'changes.mark_reviewed') {
       const body = (await input.json()) as Readonly<Record<string, unknown>>
       reads.push({ path, query, body })
@@ -776,18 +790,6 @@ export function createActivityServer(options: ActivityServerOptions) {
         data: { items: [], next_cursor: null, prev_cursor: null, total: 0 },
         meta: meta(),
       })
-    if (path === 'changes.set_aside_damaged') {
-      if (failSetAside > 0) {
-        failSetAside -= 1
-        return failure('TRAIL_SET_ASIDE_FAILED')
-      }
-      const moved = state === 'damaged' ? 2 : 0
-      if (state === 'damaged') {
-        state = 'ok'
-        setAside = (setAside ?? 0) + moved
-      }
-      return json(200, { data: { moved }, meta: meta() })
-    }
     if (failReads > 0) {
       failReads -= 1
       return failure('TRAIL_UNREADABLE')

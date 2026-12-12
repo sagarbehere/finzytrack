@@ -18,7 +18,7 @@ from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.fields import RequestId
 from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query, stage
-from app.ops.registry import REQUEST_ID_EXEMPT, Registry, RegistryError, registry_problems
+from app.ops.registry import Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
 
@@ -381,13 +381,22 @@ def test_a_stage_with_the_kernels_request_id_passes() -> None:
     assert registry_problems((declared,)) == []
 
 
-def test_only_the_two_trail_stages_are_exempt_and_they_are_the_products_own() -> None:
-    assert [name for name, _ in REQUEST_ID_EXEMPT] == ["changes.set_aside_damaged", "changes.mark_reviewed"]
-    stages = {op.name: op for op in REGISTRY.ops if op.kind == "stage"}
-    assert {name for name, _ in REQUEST_ID_EXEMPT} <= set(stages)
-    for name, _ in REQUEST_ID_EXEMPT:  # the exemption is by name: another op under a new name is not exempt
-        renamed = Op(name + "x", 1, "stage", "ledger", "s", stages[name].input, Out, (), run)
-        assert "a stage's input has a required request_id" in problems(renamed)
+def test_no_stage_is_exempt_and_every_stage_of_the_product_has_the_kernels_request_id() -> None:
+    """F9 (owner, 2026-12-12: "Add request_id (Recommended)"): the two trail stages take one like every stage."""
+    import app.ops.registry as registry
+
+    assert not hasattr(registry, "REQUEST_ID_EXEMPT")
+    stages = [op for op in REGISTRY.ops if op.kind == "stage"]
+    assert {op.name for op in stages} >= {"changes.set_aside_damaged", "changes.mark_reviewed"}
+    for op in stages:
+        assert registry_problems((op,)) == [], op.name
+
+
+def test_a_stage_whose_repeats_its_own_state_answers_is_declared_so() -> None:
+    """A stage either keeps the answers its repeats get (the session store's answer files: `own_answers`) or has the
+    kernel's answer book answer them; only a stage declares either."""
+    declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, own_answers=True)
+    assert "only a stage keeps its own answers" in problems(declared)
 
 
 def test_queue_keys_are_for_a_stage_only() -> None:

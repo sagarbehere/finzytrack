@@ -151,12 +151,14 @@ from app.query import operations as query
 from app.status import operations as status
 from app.transactions import operations as transactions
 from app.workspaces.access import Current
+from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import ChangeMemory, WorkspaceApplies
 from app.workspaces.containers import Checks, GenerationFloors, WorkspaceContainer, WorkspaceSlot
 from app.workspaces.format.registry import REGISTRY_FILE
 from app.workspaces.open_record import Refused
 from app.workspaces.open_workspace import OpenWorkspace
 from app.workspaces.probe import probe_workspace
+from app.workspaces.queues import SessionQueues
 from app.workspaces.registry import WorkspaceRegistry
 from app.workspaces.settling import TrailSettler
 from app.workspaces.writes import WorkspacePreviews, WriteServices
@@ -198,6 +200,8 @@ class UserContainer:
     workspaces: OpenWorkspace  # the open-workspace record, the API's workspace gate (S0179)
     floors: GenerationFloors  # the highest generation number seen per workspace this session (BL-0126)
     slot: WorkspaceSlot  # the open workspace's container (S0204)
+    queues: SessionQueues  # the staged sessions' queue map, every open's (S0307 fix round 1, RT-2), given to the slot
+    answers: StageAnswers  # the stages' answer book, every open's (S0307 fix round 1, F9), given to the slot
     boot: Boot
     switch: Switcher  # the switch's shell (S0188)
     quit: Quit  # the quit's actions over the scheduler (S0189)
@@ -435,7 +439,10 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         args.app_cache.resolve(),
         ui_origin=args.ui_origin,
     )
-    slot = WorkspaceSlot(args.app_cache.resolve(), floors, checks, previews, applies)  # the engine publishes under it
+    queues, answers = SessionQueues(), StageAnswers()  # S0307 fix round 1: one of each for every open (RT-2, F9)
+    slot = WorkspaceSlot(  # the engine publishes under it
+        args.app_cache.resolve(), floors, checks, previews, applies, queues=queues, answers=answers
+    )
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
     )
@@ -493,6 +500,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         workspaces=workspaces,
         floors=floors,
         slot=slot,
+        queues=queues,
+        answers=answers,
         boot=boot,
         switch=switch,
         quit=Quit(jobs),

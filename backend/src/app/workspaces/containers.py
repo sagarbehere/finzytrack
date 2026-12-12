@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -65,6 +65,7 @@ from app.platform.plans import NO_BINDING, Binding, PlanCaller
 from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
+from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
@@ -268,6 +269,18 @@ class WorkspaceContainer:
     previews: Previews | None = None
     applies: Applies | None = None
     queues: SessionQueues = field(default_factory=SessionQueues)
+    """The app's one queue map (S0307; fix round 1, RT-2): the slot gives every open the same one, keyed by workspace
+    (`in_turn`), so a call of a new open waits for the old open's call on the same session."""
+    answers: StageAnswers = field(default_factory=StageAnswers)
+    """The app's one answer book for a stage that keeps no answers of its own (S0307 fix round 1, F9), shared alike."""
+
+    async def in_turn[T](self, keys: Iterable[str], work: Callable[[], Awaitable[T]]) -> T:
+        """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""
+        return await self.queues.run([f"{self.key}/{k}" for k in keys], work)
+
+    async def once[T](self, key: tuple[str, ...], work: Callable[[], Awaitable[T]]) -> T:
+        """`work`'s result for a stage call's `key` in this workspace, run once (`app.workspaces.answers`)."""
+        return await self.answers.once((self.key, *key), work)
 
     def local_dir(self) -> Path | None:
         """The workspace's machine-local folder, `<app_local_data>/local/<key>/` (ADR-0017): its staged sessions live
@@ -442,7 +455,17 @@ class WorkspaceSlot:
     """The user container's one workspace container, kept in step with the open-workspace record as its listener
     (`app.workspaces.open_workspace.Listener`; the module's docstring)."""
 
-    __slots__ = ("_app_cache", "_applies", "_checks", "_current", "_floors", "_lock", "_previews")
+    __slots__ = (
+        "_answers",
+        "_app_cache",
+        "_applies",
+        "_checks",
+        "_current",
+        "_floors",
+        "_lock",
+        "_previews",
+        "_queues",
+    )
 
     def __init__(
         self,
@@ -451,9 +474,14 @@ class WorkspaceSlot:
         checks: Checks | None = None,
         previews: Previews | None = None,
         applies: Applies | None = None,
+        *,
+        queues: SessionQueues | None = None,
+        answers: StageAnswers | None = None,
     ) -> None:
         """`checks`: how a focus check runs (S0205); `previews`: how a propose plans (S0236); `applies`: how an apply
-        saves and a change's status is read (S0238). None (tests of the slot alone): its containers refuse them."""
+        saves and a change's status is read (S0238). None (tests of the slot alone): its containers refuse them.
+        `queues`, `answers` (S0307 fix round 1, RT-2, F9): the user container's, given to every open (a slot made
+        alone makes its own)."""
         self._app_cache = app_cache
         self._floors = floors
         self._checks = checks
@@ -461,6 +489,8 @@ class WorkspaceSlot:
         self._applies = applies
         self._current: WorkspaceContainer | None = None
         self._lock = threading.Lock()
+        self._queues = queues if queues is not None else SessionQueues()  # one for every open (RT-2)
+        self._answers = answers if answers is not None else StageAnswers()
 
     def workspace(self, key: str) -> WorkspaceContainer | None:
         """The open workspace's container when `key` names it; None otherwise. Reads one reference: no wait."""
@@ -480,6 +510,8 @@ class WorkspaceSlot:
                 self._checks,
                 previews=self._previews,
                 applies=self._applies,
+                queues=self._queues,
+                answers=self._answers,
             )
 
     def workspace_closing(self) -> None:

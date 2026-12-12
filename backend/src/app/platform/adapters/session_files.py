@@ -2,31 +2,41 @@
 
 Three kinds of file, each with one rule, under `<app_local_data>/local/<key>/<family folder>/<session_id>/`:
 
-- **written once** (`write_new`: a source's drafts and their index, an answer): the bytes go to `<name>.part`, made
-  new (`O_EXCL`, no link followed, mode 0600), written, synced and renamed to `<name>`, then the folder synced; a
-  stop asked for meanwhile removes the temporary and writes nothing (`Stopped`);
+- **written once** (`write_new`: a source's drafts and their index, an answer, an ended session's answer): the bytes
+  go to `<name>.part`, made new (`O_EXCL`, no link followed, mode 0600), written, synced and renamed to `<name>`, then
+  the folder synced; a stop asked for meanwhile removes the temporary and writes nothing (`Stopped`);
 - **appended** (`append`: the edits): one `write` of whole lines at the end (`O_APPEND`), then synced; a crash may
-  leave the last line torn, which the store drops whole (`cut`: the file cut back to its last line break);
+  leave the last line torn, which the store drops whole (`cut`: the file cut back to its last line break); a write or
+  sync that fails cuts the file back to its length before, so a raised append added nothing;
 - **replaced** (`replace`: the snapshot `session.json`, and a fold's new drafts and edits): as written once, but
   renamed over the old file, so the name holds the old bytes or the new, never a mix.
+
+**In place, not synced** (`NotDurable`, S0307 fix round 1, F1/RT-1): when the rename (or the append, and its cut back
+then failed too) has happened and only the sync after it fails, the call raises `NotDurable`: the new bytes are at
+the name and every later read sees them, so its caller treats the change as made (it never removes what it just put
+in place); only a power loss before the next sync could still undo it.
 
 A session's folder is made under a temporary name and renamed into place (`publish_folder`), so a session appears
 whole with its first call; one being removed is renamed out first (`retire_folder`), so a crash never shows half of
 one. Names that start with `.` are never sessions.
 
 **Who writes here:** only Finzytrack (ADR-0062: one instance per app folder), and inside it only the store, one call
-per session at a time (its queue). So a link, a folder or a file of another kind at a session's name is not
-repaired: it is refused as unreadable (`NotRegular`). No path and no file text goes into a log (INV-23).
+per session at a time (its queue). So a link, a folder or a file of another kind at a session's name, or a file where
+a folder belongs (`ENOTDIR`), is not repaired: it is refused as unreadable (`NotRegular`); `kind` tells a session's
+folder from a link at its name. No path and no file text goes into a log (INV-23).
 
 **Stated limits:** the calls are path-based, not relative to held descriptors as the trail's are (S0238, S0246):
-something replacing a session's parent folders while the app runs is outside this store's contract (refuse first,
-IMP-0075: nothing but Finzytrack writes in its app folder). On Windows a read shares reading, writing and deleting
-(`windows_files.read_shared`) where it reads a whole file, and no folder is synced beyond what NTFS keeps.
+something replacing a session's parent folders while the app runs, or a session's own folder between its check and
+its use, is outside this store's contract (refuse first, IMP-0075: nothing but Finzytrack writes in its app folder).
+On Windows a whole-file read shares reading, writing and deleting (`windows_files.read_shared`), a read of part of a
+file does not (a fold's removal of an old generation a page reads then fails, and a later fold removes it), and a
+folder is synced as the app folder's files are (`app_folder.sync_folder`: `FlushFileBuffers` on the folder).
 """
 
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import shutil
 import stat
@@ -39,10 +49,13 @@ from app.platform.adapters.app_folder import full_sync, sync_folder
 
 __all__ = [
     "PART",
+    "NotDurable",
     "NotRegular",
     "Stopped",
     "append",
     "cut",
+    "entries",
+    "kind",
     "lines",
     "listed",
     "publish_folder",
@@ -77,12 +90,55 @@ class Stopped(Exception):
     """A write was stopped by its caller's stop check before its file was in place: nothing was written."""
 
 
+class NotDurable(OSError):
+    """The change is in place (renamed, or appended and not cut back) but the sync after it failed: every later read
+    sees it, so it is made (the module's docstring)."""
+
+
+NOT_REGULAR_ERRNOS: Final = ("ELOOP", "ENXIO", "ENOTDIR")
+"""What `open` answers for a link (`O_NOFOLLOW`), a socket or FIFO, and a file where a folder belongs (by name: an OS
+may lack one)."""
+
+
+def _not_regular(e: OSError) -> bool:
+    return any(e.errno == getattr(errno, name, None) for name in NOT_REGULAR_ERRNOS)
+
+
 def _open_read(path: Path) -> int:
-    fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
+    try:
+        fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
+    except FileNotFoundError:
+        raise
+    except OSError as e:
+        if _not_regular(e):
+            raise NotRegular(path.name) from e
+        raise
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise NotRegular(path.name)
     return fd
+
+
+def kind(path: Path) -> str:
+    """What is at `path`, not following a link: `none`, `folder`, `file` or `other` (a link, a FIFO); a file where a
+    folder of the path belongs reads as `other`."""
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return "none"
+    except NotADirectoryError:
+        return "other"
+    if stat.S_ISDIR(st.st_mode):
+        return "folder"
+    return "file" if stat.S_ISREG(st.st_mode) else "other"
+
+
+def entries(folder: Path) -> list[str]:
+    """Every name in `folder`, hidden ones too; empty when it is not there."""
+    try:
+        return os.listdir(folder)
+    except FileNotFoundError:
+        return []
 
 
 def read(path: Path, most: int | None = None) -> bytes | None:
@@ -98,23 +154,19 @@ def read(path: Path, most: int | None = None) -> bytes | None:
             return None
         except windows_files.NotRegularError as e:
             raise NotRegular(path.name) from e
-    if path.is_symlink():
+    if kind(path) == "other":
         raise NotRegular(path.name)
     try:
         fd = _open_read(path)
     except FileNotFoundError:
         return None
-    except OSError as e:
-        if e.errno in (getattr(os, "ELOOP", -1), getattr(os, "ENXIO", -1)):
-            raise NotRegular(path.name) from e
-        raise
     with os.fdopen(fd, "rb") as f:
         return f.read() if most is None else f.read(most)
 
 
 def read_at(path: Path, offset: int, most: int) -> bytes:
     """At most `most` bytes of the file from `offset` (a page of drafts, a line found by its index)."""
-    if path.is_symlink():
+    if kind(path) == "other":
         raise NotRegular(path.name)
     fd = _open_read(path)
     with os.fdopen(fd, "rb") as f:
@@ -124,7 +176,7 @@ def read_at(path: Path, offset: int, most: int) -> bytes:
 
 def lines(path: Path) -> Iterator[bytes]:
     """The file's lines, streamed (a fold reads a source's drafts this way: one line held at a time)."""
-    if path.is_symlink():
+    if kind(path) == "other":
         raise NotRegular(path.name)
     fd = _open_read(path)
     with os.fdopen(fd, "rb") as f:
@@ -137,6 +189,8 @@ def size(path: Path) -> int:
         st = os.lstat(path)
     except FileNotFoundError:
         return 0
+    except NotADirectoryError as e:
+        raise NotRegular(path.name) from e
     if not stat.S_ISREG(st.st_mode):
         raise NotRegular(path.name)
     return st.st_size
@@ -173,20 +227,30 @@ def _never() -> bool:
 
 
 def write_new(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable[[], bool] = _never) -> None:
-    """`name` written once (the module's docstring); `FileExistsError` when something is at the name already."""
+    """`name` written once (the module's docstring); `FileExistsError` when something is at the name already;
+    `NotDurable` when it is in place but the folder's sync failed."""
     target = folder / name
     if os.path.lexists(target):
         raise FileExistsError(name)
     part = _write_part(folder, name, chunks, stop)
     _rename(part, target, replacing=False)
-    sync_folder(folder)
+    _synced(folder)
 
 
 def replace(folder: Path, name: str, data: bytes) -> None:
-    """`name` replaced whole (the module's docstring): the old bytes or the new at every moment."""
+    """`name` replaced whole (the module's docstring): the old bytes or the new at every moment; `NotDurable` when the
+    new bytes are in place but the folder's sync failed."""
     part = _write_part(folder, name, (data,), _never)
     _rename(part, folder / name, replacing=True)
-    sync_folder(folder)
+    _synced(folder)
+
+
+def _synced(folder: Path) -> None:
+    """The folder synced after a rename in it: a failure now is `NotDurable` (the rename has happened)."""
+    try:
+        sync_folder(folder)
+    except OSError as e:
+        raise NotDurable(e.errno, "the change is in place, its folder's sync failed") from e
 
 
 def _rename(part: Path, target: Path, *, replacing: bool) -> None:
@@ -208,17 +272,28 @@ def remove(folder: Path, name: str) -> None:
 
 
 def append(path: Path, data: bytes) -> None:
-    """Whole lines `data` added at the end in one write, then synced."""
+    """Whole lines `data` added at the end in one write, then synced. A failed write or sync cuts the file back to its
+    length before and raises (nothing added); when the cut fails too, `NotDurable` (the lines are in place)."""
     fd = os.open(
         path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"), FILE_MODE
     )
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
             raise NotRegular(path.name)
-        view = memoryview(data)
-        while view:
-            view = view[os.write(fd, view) :]
-        full_sync(fd)
+        try:
+            view = memoryview(data)
+            while view:
+                view = view[os.write(fd, view) :]
+            full_sync(fd)
+        except OSError as e:
+            try:
+                os.ftruncate(fd, st.st_size)  # one writer per session: the length before is this call's start
+                full_sync(fd)
+            except OSError as cut_failed:
+                if os.fstat(fd).st_size > st.st_size:
+                    raise NotDurable(e.errno, "the lines are in place, their sync failed") from cut_failed
+            raise
     finally:
         os.close(fd)
 
@@ -249,7 +324,7 @@ def publish_folder(parent: Path, name: str, fill: Callable[[Path], None], prefix
     finally:
         if not published:
             shutil.rmtree(part, ignore_errors=True)
-    sync_folder(parent)
+    _synced(parent)
 
 
 def retire_folder(parent: Path, name: str) -> None:

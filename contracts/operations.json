@@ -1873,7 +1873,7 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first\nresult).",
         "properties": {
           "account": {
             "anyOf": [
@@ -1983,6 +1983,12 @@
             "default": null,
             "title": "Flagged"
           },
+          "request_id": {
+            "description": "A UUID the caller makes, lower case.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
           "change_ids": {
             "anyOf": [
               {
@@ -2045,6 +2051,9 @@
             "title": "Skip Flagged"
           }
         },
+        "required": [
+          "request_id"
+        ],
         "title": "MarkReviewed",
         "type": "object"
       },
@@ -2753,9 +2762,19 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "The input of an operation that takes none (besides the workspace in its address).",
-        "properties": {},
-        "title": "NoInput",
+        "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
+        "properties": {
+          "request_id": {
+            "description": "A UUID the caller makes, lower case.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "SetAsideCall",
         "type": "object"
       },
       "output": {
@@ -2830,6 +2849,8 @@
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
         "SESSION_HELD",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"

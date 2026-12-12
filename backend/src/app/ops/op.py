@@ -9,8 +9,10 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`,
 `propose`, `stage`, `apply`), `scope` (`ledger`, `config`, `app`), `input`, `output`, `errors`, `agents`, `run`;
-`idempotent` follows from the kind. Three fields this file adds, each a policy the registry checks (the third,
-`queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`):
+`idempotent` follows from the kind. Four fields this file adds, each a policy the registry checks (the third,
+`queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth, `own_answers`,
+S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book does,
+`app.workspaces.answers`):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -113,6 +115,9 @@ class Op[I: BaseModel, O: BaseModel]:
     queues: Callable[[Caller, I], tuple[str, ...]] | None = None
     """A stage on staged state names the queue keys it runs in (`app.workspaces.queues`, S0307): its session's, and
     its owner's creation key when it adds to the owner's count. None: the call takes no turn."""
+    own_answers: bool = False
+    """A stage whose state keeps the answer of each applied `request_id` (the session store's answer files, S0307):
+    its repeats are its own. False: the dispatcher answers a stage's repeats from the kernel's answer book."""
 
     @property
     def idempotent(self) -> bool:
@@ -187,7 +192,21 @@ def stage[I: BaseModel, O: BaseModel](
     run: Callable[[OpContext, I], O],
     agents: bool = True,
     queues: Callable[[Caller, I], tuple[str, ...]] | None = None,
+    own_answers: bool = False,
 ) -> Op[I, O]:
     """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
     B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
-    return Op(name, version, "stage", scope, summary, input, output, errors, run, agents, queues=queues)
+    return Op(
+        name,
+        version,
+        "stage",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        queues=queues,
+        own_answers=own_answers,
+    )

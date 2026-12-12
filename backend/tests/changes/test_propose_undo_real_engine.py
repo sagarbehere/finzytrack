@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -237,7 +238,9 @@ def test_rt4_an_inverse_whose_text_is_already_gone_is_refused_never_planned(ws: 
     start = len(before[path].decode())
     u = ws.craft(path, PreviewSplice(start, start + len(added), added, "", start), undoes=(c,))
     (ws.activity / f"{u}.pending.json").write_bytes(b"damaged")
-    assert call(ws.copy, "changes.set_aside_damaged", ws.key, {}).envelope.data.moved == 1
+    assert (
+        call(ws.copy, "changes.set_aside_damaged", ws.key, {"request_id": str(uuid.uuid4())}).envelope.data.moved == 1
+    )
     code, _ = ws.refused(c)
     assert code == ErrorCode.CHANGE_CHANGED_OUTSIDE
     assert ledger_bytes(ws.folder) == before

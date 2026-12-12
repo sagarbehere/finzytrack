@@ -7,17 +7,22 @@ Import's family (`app.importing.core.session`).
   gets the AI callers' sessions, read-only, with the client that holds each (J-D1), and the damaged ones (`damaged`,
   INV-22's way out: only the window may discard one); an AI caller never sees the window's or another caller's.
   `get` of a session the caller may not see is `SESSION_UNKNOWN`; of a damaged one, `SESSION_UNREADABLE`.
-- **`import.sessions.discard`** (stage): the caller's session removed with its files. A repeat, or an id the caller
-  holds no session under, answers the same empty result and changes nothing (B.2 lists no `SESSION_UNKNOWN` for it).
-  A session whose save has no known outcome is `SESSION_HELD`.
+- **`import.sessions.discard`** (stage): the caller's session removed with its files; a repeat answers the same empty
+  result and changes nothing, after the folder is gone too (the store keeps the ending call's answer). An id the caller
+  holds no session under (another caller's, one the window took over, one never made) is `SESSION_UNKNOWN`, so the
+  agent is never told "discarded" of a session that lives on (owner, 2026-12-12, F5: "Unknown (Recommended)"). A
+  session whose save has no known outcome is `SESSION_HELD`. A damaged session is removed by the window's discard
+  (INV-22's way out); one the store refuses but cannot remove (a repeat whose own answer file is damaged) is
+  `SESSION_UNREADABLE`, never "discarded" (RT-9).
 - **`import.sessions.take_over`** (stage, the window only, `agents=False`; J-D1, ADR-0076: the user's choice to
   finish what an agent left): the AI caller's session becomes the window's, its sources keeping who read them; the
   agent's next call on it is `SESSION_UNKNOWN`. Refused (`SESSION_TAKE_OVER_REFUSED {why}`) when the window has an
   import of its own (`window_has_one`) or the session is held (`held`). It runs in the session's queue and the
   window's creation turn, so a call of the agent already queued runs first.
 
-Every stage call carries `request_id` (§2.8): a repeat answers the first result. Each answer names the ledger version
-of the generation the call pinned (the session's matches are of the ledger, I5).
+Every stage call carries `request_id` (§2.8): a repeat answers the first result, kept by the session store
+(`own_answers`). Each answer names the ledger version of the generation the call pinned (the session's matches are of
+the ledger, I5).
 """
 
 from __future__ import annotations
@@ -145,11 +150,15 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     try:
         out = store.stage(owner, inp.session_id, inp.request_id, Step(event="discarded", answer=_discarded))
     except Unreadable:
-        store.remove_damaged(owner, inp.session_id)  # the window's way out (an AI caller gets Unknown, never this)
-        return Discarded()
-    match out:
-        case Answered() | Unknown():
+        # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
+        if store.remove_damaged(owner, inp.session_id):
             return Discarded()
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    match out:
+        case Answered():
+            return Discarded()
+        case Unknown():
+            raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
             raise error(ErrorCode.SESSION_HELD)
         case NotNow() | Stale() | Full() | Refused() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
@@ -220,9 +229,10 @@ DISCARD: Final[Op[Any, Any]] = Op(
     ),
     input=SessionCall,
     output=Discarded,
-    errors=(ErrorCode.SESSION_HELD,),
+    errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_HELD, ErrorCode.SESSION_UNREADABLE),
     run=_discard,
     queues=_session_queue,
+    own_answers=True,
 )
 
 TAKE_OVER: Final[Op[Any, Any]] = Op(
@@ -237,6 +247,7 @@ TAKE_OVER: Final[Op[Any, Any]] = Op(
     run=_take_over,
     agents=False,
     queues=_take_over_queues,
+    own_answers=True,
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, GET, DISCARD, TAKE_OVER)
