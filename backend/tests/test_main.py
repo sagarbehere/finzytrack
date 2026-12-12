@@ -2729,20 +2729,32 @@ def test_BL_0449_strangers_waiting_connections_are_capped_while_the_window_and_a
     dirs: tuple[Path, Path],
 ) -> None:
     """Connections that sent part of a request head, or nothing, are waiting; the sidecar keeps at most
-    `ServePolicy.max_waiting` of them, closing the oldest, and serves the window and the agent's signed exchange."""
-    cap = main.ServePolicy().max_waiting
+    `ServePolicy.max_waiting` of them, closing the oldest, and serves the window and the agent's signed exchange.
+
+    The strangers come in batches of half the accept batch, each followed by a window request whose answer means
+    the server has accepted them all (as in the RT-1 test below), so the kernel's listen queue never holds more
+    than a batch and the window's connect: macOS resets a connect past a full queue (somaxconn 128, S0299 red team
+    RT-2, a stated limit of a flood), and 192 connects made faster than a loaded sidecar accepts them filled it and
+    reset the window's own connect (S0303, BL-0516). The window is thus asked while strangers wait, 24 times."""
+    policy = main.ServePolicy()
+    cap = policy.max_waiting
+    batch = policy.accept_batch // 2
     sidecar = Sidecar(dirs)
     held: list[socket.socket] = []
     try:
         port = sidecar.handshake()
         agent_token = str(run_file(dirs[0])["token"])
-        for i in range(3 * cap):
-            s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
-            held.append(s)
-            if i % 2 == 0:
-                s.sendall(_head_part(port))
+        while len(held) < 3 * cap:
+            for _ in range(batch):
+                s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                held.append(s)
+                if len(held) % 2 == 1:  # every other one sends part of a head; the rest send nothing
+                    s.sendall(_head_part(port))
+            assert get(port, "/health")[0] == 200  # the server has accepted this batch, and the cap has done its work
         _served(port, agent_token)
-        assert len(_left_open(held, cap)) <= cap
+        # the last window request was counted from its accept while strangers held the other places, so it pushed
+        # one out: at most cap - 1 strangers are left (a cap one too high would leave cap)
+        assert len(_left_open(held, cap - 1)) <= cap - 1
         _quiet(sidecar)
     finally:
         for s in held:

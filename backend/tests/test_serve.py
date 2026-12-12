@@ -252,16 +252,22 @@ def test_a_connection_answered_before_its_body_arrived_waits_from_its_response()
 
 
 def test_a_closed_connection_stops_counting() -> None:
+    """A connection its client closed leaves the count. The closed ones are made before they close (the barrier
+    probe below), as the server must have counted them for the test to mean anything: under load a client can
+    connect, close and connect again before the server's loop runs, and then the server accepts the closed ones and
+    the next together and counts them all before it reads any end of stream (S0303, BL-0516). Once made, a
+    connection's end is read no later than a connect made after it is accepted, and its close runs before that newer
+    connection is made (asyncio makes an accepted connection two loop passes later)."""
     with served() as srv, connections() as held:
         first = waiting(srv.port, held)
-        gone = [waiting(srv.port, held) for _ in range(CAP - 1)]
+        gone = [waiting(srv.port, held) for _ in range(CAP - 2)]
+        assert probe(srv.port) == 200  # the fourth: first and gone are made and waiting, nothing to close
         for s in gone:
             s.close()  # the client leaves: the server sees the end and drops it
         held[:] = [first]
         assert probe(srv.port) == 200
-        assert probe(srv.port) == 200
         rest = [waiting(srv.port, held) for _ in range(CAP - 2)]
-        assert probe(srv.port) == 200  # first, rest and the probe: four, nothing to close
+        assert probe(srv.port) == 200  # first, rest and the probe: four; with gone still counted, first would go
         assert closed_now([first, *rest]) == set()
 
 
