@@ -424,6 +424,7 @@ class Config:
     pending: frozenset[str]
     engine: Policy
     mapping: dict[str, Reviewed]
+    backend: Policy = field(default_factory=lambda: Policy(frozenset(), frozenset()))
     acknowledgments: dict[str, Acknowledgment] = field(default_factory=dict)
     textless: dict[str, Textless] = field(default_factory=dict)
     elsewhere: dict[str, Elsewhere] = field(default_factory=dict)
@@ -460,8 +461,12 @@ def load_config(path: Path) -> Config:
             raise SystemExit(f"check-licences: [other_platform.{name}] needs version, spdx, source (where its licence "
                              "was read) and acknowledgment (\"\" for none)")
         elsewhere[norm(name)] = Elsewhere(entry["version"], entry["spdx"], entry["source"], entry["acknowledgment"])
+    backend = cfg.get("backend", {})
+    allowed = frozenset(cfg["allowed"])
     return Config(
-        allowed=frozenset(cfg["allowed"]),
+        backend=Policy((allowed | frozenset(backend.get("also_allowed", []))) - frozenset(backend.get("not_allowed", [])),
+                       frozenset(cfg.get("pending_legal_advice", {}))),
+        allowed=allowed,
         pending=frozenset(cfg.get("pending_legal_advice", {})),
         engine=Policy(frozenset(engine.get("allowed", [])), frozenset(),
                       {norm(n): e for n, e in engine.get("reviewed", {}).items()}),
@@ -604,7 +609,8 @@ def evaluate(
                 if verdict == PENDING:
                     warnings.append(f"{name} {version}: {lic} (pending legal advice)")
                 elif verdict == REFUSED:
-                    where = " of the ledger engine (ADR-0054)" if policy is not shared else ""
+                    where = {ENGINE_GROUP: " of the ledger engine (ADR-0054)",
+                             BACKEND_GROUP: " of the main sidecar (ADR-0042, ADR-0054)"}.get(title, "")
                     problems.append(f"{name} {version}: licence {lic!r} is not on the allowlist{where}")
             lines.append(f"{name} {version}  {lic}\n")
             if (title, norm(name), version) in (notes or {}):
@@ -639,7 +645,7 @@ def main(argv: list[str]) -> int:
               ENGINE_GROUP: mapped(python_deps("engine", texts[ENGINE_GROUP], cfg.elsewhere, used)),
               "JavaScript (frontend)": js_deps(), "Rust (desktop shell)": rust_deps()}
     ack_problems, notes = acknowledgments(groups, texts, cfg.acknowledgments, cfg.textless, cfg.elsewhere)
-    problems, warnings, text = evaluate(groups, set(cfg.allowed), set(cfg.pending), {ENGINE_GROUP: cfg.engine}, notes)
+    problems, warnings, text = evaluate(groups, set(cfg.allowed), set(cfg.pending), {ENGINE_GROUP: cfg.engine, BACKEND_GROUP: cfg.backend}, notes)
     problems = mapping_problems + ack_problems + stale_elsewhere(cfg.elsewhere, used) + problems
     if "--write-notices" in argv:
         NOTICES.write_text(text, encoding="utf-8")

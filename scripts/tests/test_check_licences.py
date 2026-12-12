@@ -799,6 +799,52 @@ class Config(unittest.TestCase):
                 cl.load_config(path)
 
 
+class BackendAllowlist(unittest.TestCase):
+    """ADR-0042's amendment of 2026-12-10 (S0304 verifier F2): GPL-3.0-only is allowed in the main sidecar only (the
+    owner approved ofxtools "there"), and there without GPL-2.0-only, which cannot be combined with it."""
+
+    def setUp(self) -> None:
+        self.cfg = cl.load_config(cl.ROOT / "licences.allow.toml")
+
+    def run_groups(self, groups: dict[str, list[tuple[str, str, str]] | None]) -> list[str]:
+        problems, _, _ = cl.evaluate(groups, set(self.cfg.allowed), set(self.cfg.pending),
+                                     {cl.ENGINE_GROUP: self.cfg.engine, cl.BACKEND_GROUP: self.cfg.backend})
+        return problems
+
+    def test_ofxtools_passes_in_the_backend(self) -> None:
+        self.assertEqual(self.run_groups({cl.BACKEND_GROUP: [("ofxtools", "1.0.1", "GPL-3.0-only")]}), [])
+
+    def test_gpl_3_0_only_is_refused_in_the_frontend_the_shell_and_the_engine(self) -> None:
+        for group in ("JavaScript (frontend)", "Rust (desktop shell)", cl.ENGINE_GROUP):
+            with self.subTest(group=group):
+                self.assertEqual(len(self.run_groups({group: [("lib", "1", "GPL-3.0-only")]})), 1)
+
+    def test_gpl_2_0_only_is_refused_in_the_backend(self) -> None:
+        problems = self.run_groups({cl.BACKEND_GROUP: [("lib", "1", "GPL-2.0-only")]})
+        self.assertEqual(len(problems), 1)
+        self.assertIn("main sidecar", problems[0])
+
+    def test_the_backend_list_is_the_shared_list_with_its_two_changes(self) -> None:
+        self.assertEqual(set(self.cfg.backend.allowed), (set(self.cfg.allowed) | {"GPL-3.0-only"}) - {"GPL-2.0-only"})
+        self.assertNotIn("GPL-3.0-only", self.cfg.allowed)
+
+    def test_main_judges_the_backend_by_its_own_list(self) -> None:  # @regression-guard
+        seen: list[dict[str, object]] = []
+
+        def fake_evaluate(groups: object, allowed: object, pending: object, overrides: dict[str, object], notes: object):
+            seen.append(overrides)
+            return [], [], ""
+
+        with mock.patch.object(cl, "evaluate", fake_evaluate), \
+                mock.patch.object(cl, "runtime_deps", lambda: []), mock.patch.object(cl, "js_deps", lambda: []), \
+                mock.patch.object(cl, "rust_deps", lambda: []), \
+                mock.patch.object(cl, "python_deps", lambda *_a, **_k: []), \
+                mock.patch.object(cl, "acknowledgments", lambda *_a: ([], {})), \
+                mock.patch.object(cl, "NOTICES", mock.Mock(exists=lambda: True, read_text=lambda **_k: "")):
+            cl.main([])
+        self.assertIn("GPL-3.0-only", seen[0][cl.BACKEND_GROUP].allowed)  # type: ignore[attr-defined]
+
+
 class EngineWiring(unittest.TestCase):
     def test_the_engine_group_reads_the_engine_environment(self) -> None:  # @regression-guard
         calls: list[list[str]] = []

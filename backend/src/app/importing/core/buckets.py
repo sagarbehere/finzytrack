@@ -19,16 +19,20 @@ doubles a row fails loudly).
 
 from __future__ import annotations
 
+import io
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
+from typing import Final
 
 from app.domain.parse import Unreadable
 from app.domain.text import UntrustedText
 
 __all__ = [
+    "CUT_SHORT",
+    "RAW_LIMIT",
     "Buckets",
     "Line",
     "NotTransaction",
@@ -36,8 +40,14 @@ __all__ = [
     "Rejected",
     "RowOutcome",
     "UnreadableFile",
+    "raw_text",
     "tally",
 ]
+
+RAW_LIMIT: Final = 128 * 1024
+"""Characters of a row's text kept for the window (A-import T15; the CSV cell limit's number, A-import B.3)."""
+CUT_SHORT: Final = " [cut short]"
+"""What ends a row's text cut at `RAW_LIMIT`."""
 
 
 class NotTransactionWhy(StrEnum):
@@ -132,3 +142,14 @@ class UnreadableFile(Exception):
     def __init__(self, message: str) -> None:
         super().__init__(message)
         self.message = message
+
+
+def raw_text(pieces: Iterable[str]) -> UntrustedText:
+    """A row's text for the window only (A-import T15), written piece by piece up to `RAW_LIMIT` characters, then
+    marked `CUT_SHORT`: it stops there, so a row of many long pieces is never built whole (S0296 RT-1)."""
+    out = io.StringIO()
+    for piece in pieces:
+        out.write(piece)
+        if out.tell() > RAW_LIMIT:
+            return UntrustedText(out.getvalue()[:RAW_LIMIT] + CUT_SHORT)
+    return UntrustedText(out.getvalue())

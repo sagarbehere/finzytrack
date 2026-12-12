@@ -4,19 +4,25 @@
 # ADR-0054). Entries marked "pending legal advice" may change.
 #
 # Two lists, one per kind of program (ADR-0054 decision 5):
-# - the shared list below judges the main sidecar (GPLv3), the frontend and the shell;
+# - the shared list below judges the frontend and the shell, and the main sidecar (GPLv3) with [backend]'s changes;
 # - [engine] judges the ledger engine, a GPL-2.0-only program because it holds Beancount.
 
 allowed = [
   "MIT", "MIT-0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Zlib", "Unlicense", "CC0-1.0",
   "PSF-2.0", "Python-2.0", "MPL-2.0", "LGPL-2.1-or-later", "LGPL-3.0-or-later",
   "GPL-2.0-only", "GPL-2.0-or-later", "Unicode-3.0", "Unicode-DFS-2016", "BSL-1.0",
-  # ofxtools, the main backend's OFX reader (Import slice I3, S0304). ADR-0054's context names ofxtools among the
-  # reasons Beancount runs in its own engine process: the main sidecar is distributed under GPLv3 so it can hold it;
-  # the [engine] list below does not change, so the check still refuses it there. Owner (2026-12-09/10, IR7):
-  # "Use ofxtools (Recommended)"; ADR-0042, amendment of 2026-12-10. This list also judges the frontend and the shell.
-  "GPL-3.0-only",
 ]
+
+[backend]
+# The main sidecar (backend/) is judged by the shared list with these two changes (ADR-0042, amendment of 2026-12-10).
+# also_allowed: ofxtools, the main backend's OFX reader (Import slice I3, S0304). ADR-0054's context names ofxtools
+# among the reasons Beancount runs in its own engine process: the main sidecar is distributed under GPLv3 so it can
+# hold it. Owner (2026-12-09/10, IR7): "Use ofxtools (Recommended)", asked about the main backend only; so the
+# frontend, the shell and [engine] do not take it (S0304 verifier F2).
+# not_allowed: GPL-2.0-only cannot be combined with GPL-3.0-only code in one program, so the sidecar, which takes
+# GPL-3.0-only, refuses GPL-2.0-only.
+also_allowed = ["GPL-3.0-only"]
+not_allowed = ["GPL-2.0-only"]
 
 [pending_legal_advice]
 "Apache-2.0" = "echarts, the openai SDK, several Rust crates; the FSF considers Apache-2.0 incompatible with GPL-2.0"

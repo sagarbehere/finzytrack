@@ -50,16 +50,13 @@ import csv
 import io
 from collections import deque
 from collections.abc import Buffer, Callable, Iterable, Iterator
-from typing import Final, override
+from typing import override
 
-from app.importing.core.buckets import UnreadableFile
+from app.importing.core.buckets import CUT_SHORT, RAW_LIMIT, UnreadableFile
 from app.importing.core.rows import OpenRows, Part, SourceRow
 from app.importing.rules.model import TabularRule
 
 __all__ = ["UnreadableFile", "csv_rows", "open_csv"]
-
-_TEXT_LIMIT: Final = 128 * 1024  # characters of a cut line's text kept: the CSV cell limit's number (A-import B.3)
-_CUT_SHORT: Final = " [cut short]"
 
 
 def csv_rows(chunks: Iterable[bytes], rule: TabularRule, skip_start: int = 0, skip_end: int = 0) -> Iterator[SourceRow]:
@@ -175,7 +172,7 @@ def _cut(part: Part, line: str, separator: str, quote_open: bool) -> SourceRow:
     """A header or footer line: its text without its line break, kept up to the limit, and its cells read alone,
     leniently (the empty last line has none)."""
     text = line.removesuffix("\n").removesuffix("\r")
-    kept = text if len(text) <= _TEXT_LIMIT else text[:_TEXT_LIMIT] + _CUT_SHORT
+    kept = text if len(text) <= RAW_LIMIT else text[:RAW_LIMIT] + CUT_SHORT
     try:
         cells = next(csv.reader([text], delimiter=separator), list[str]())
     except csv.Error:  # a cell beyond the limit

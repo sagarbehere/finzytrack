@@ -8,9 +8,11 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 
 from __future__ import annotations
 
+import contextlib
 import io
 import re
 import time
+from collections.abc import Callable
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -18,7 +20,7 @@ from hypothesis import strategies as st
 
 from app.importing.adapters.ofx import read_ofx
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
-from tests.importing.ofx_files import bank, body, card, header_v1, trn, v1, v2
+from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
 
 pytestmark = [pytest.mark.cap("CAP-IMP-OFX")]
 
@@ -127,20 +129,47 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
     refused(v1(bank(trn(name=name))))
 
 
-def test_unclosed_cdata_openers_cost_linear_time() -> None:
-    """ofxtools' own tokenizer took 7.9 s on 176 KB of these (quadratic; Characterisation); this file is twice that."""
-    data = header_v1().encode() + b"<OFX>" + b"<A><![CDATA[xxxxxxxxxx" * 16_000 + b"</OFX>"
-    started = time.perf_counter()
-    refused(data)
-    assert time.perf_counter() - started < 5
+def _cost(data: bytes) -> float:
+    """The best of three reads of `data` (refused or read)."""
+    best = float("inf")
+    for _ in range(3):
+        started = time.perf_counter()
+        with contextlib.suppress(UnreadableFile):
+            read_ofx(io.BytesIO(data))
+        best = min(best, time.perf_counter() - started)
+    return best
 
 
-def test_closed_cdata_on_one_long_line_costs_linear_time() -> None:
-    many = "".join(trn(name="<![CDATA[N]]>", memo="<![CDATA[M]]>").rstrip() for _ in range(20_000))
-    started = time.perf_counter()
-    (statement,) = read_ofx(io.BytesIO(v1(bank(many)))).statements
-    assert time.perf_counter() - started < 10
-    assert tally(statement.outcomes).lines == 20_000
+def _linear(make: Callable[[int], bytes], n: int) -> None:
+    """Four times the input costs under eight times the time (linear gives about 4, quadratic 16): a ratio, never a
+    fixed budget (owner, "no fixed time budgets"); below 50 ms both are noise."""
+    small, large = _cost(make(n)), _cost(make(4 * n))
+    assert large < 0.05 or large < 8 * small, (small, large)
+
+
+_SHAPES: dict[str, tuple[Callable[[int], bytes], int]] = {
+    # ofxtools' header patterns, which the reader no longer runs (verifier F1, red team F1 and F2): cubic, quadratic.
+    "xml-declaration-spaces": (lambda n: b"<?xml" + b" " * n + b"!\n", 100),
+    "leading-tabs": (lambda n: b"\t" * n + b"y\n", 20_000),
+    "v1-header-spaces": (lambda n: b"OFXHEADER:100" + b" " * n + b"x\n", 10_000),
+    "lt-spaces": (lambda n: b"<" + b" " * n + b"x", 20_000),
+    "xml-attribute-spaces": (lambda n: b'<?xml version="1.0"' + b" " * n + b"\n", 100),
+    "ofx-declaration-spaces": (lambda n: b'<?xml version="1.0"?><?OFX' + b" " * n + b"?>", 100),
+    # the tokenizer (ofxtools' own took 7.9 s on 176 KB of unclosed CDATA openers, Characterisation)
+    "cdata-openers": (lambda n: header_v1().encode() + b"<OFX>" + b"<A><![CDATA[xxxxxxxxxx" * n + b"</OFX>", 2_000),
+    "cdata-closed": (
+        lambda n: v1(bank("".join(trn(name="<![CDATA[N]]>", memo="<![CDATA[M]]>").rstrip() for _ in range(n)))),
+        1_000,
+    ),
+    "plain-statement-v1": (lambda n: v1(bank(*(trn() for _ in range(n)))), 1_000),
+    "plain-statement-v2": (lambda n: v2(bank(*(trn() for _ in range(n)))), 1_000),
+}
+
+
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
+def test_every_pass_costs_linear_time(shape: str) -> None:
+    make, n = _SHAPES[shape]
+    _linear(make, n)
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------
@@ -210,9 +239,137 @@ def test_deep_nesting_is_read_without_recursion() -> None:
     assert tally(statement.outcomes).lines == 1
 
 
+# --- round 1: text before the header, status, envelope, known elements twice -------------------------------------
+
+
+def test_a_statement_between_the_two_declarations_is_refused_never_dropped() -> None:
+    hidden = to_xml(body(bank(trn("-1.00", "HIDDEN"), acct="CHK-0001")))
+    seen = to_xml(body(bank(trn("-2.00", "SEEN"), acct="CHK-0002")))
+    data = (
+        '<?xml version="1.0" encoding="UTF-8"?>\r\n'
+        + hidden
+        + '<?OFX OFXHEADER="200" VERSION="220" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>\r\n'
+        + seen
+    ).encode()
+    refused(data)
+
+
+@pytest.mark.parametrize("before", [b"JUNK ", b"<!-- x -->", b"x\r\n"])
+def test_text_before_the_header_is_refused(before: bytes) -> None:
+    refused(before + v1(bank(trn())))
+    data = v2(bank(trn()))
+    cut = data.index(b"<?OFX")
+    refused(data[:cut] + before + data[cut:])
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        '<?OFX OFXHEADER="200" VERSION="220" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE" FOO="1"?>',
+        '<?OFX OFXHEADER="200" VERSION="220" VERSION="211" SECURITY="NONE"?>',
+        '<?OFX OFXHEADER="200" SECURITY="NONE"?>',
+        '<?OFX OFXHEADER="200" VERSION="999"?>',
+    ],
+    ids=["unknown-field", "field-twice", "no-version", "unknown-version"],
+)
+def test_an_ofx_declaration_ofxtools_would_not_take_is_refused(
+    declaration: str,
+) -> None:  # @regression-guard (pins the new header parse)
+    data = v2(bank(trn()))
+    start = data.index(b"<?OFX")
+    end = data.index(b"?>", start) + 2
+    refused(data[:start] + declaration.encode() + data[end:])
+
+
+def test_blank_lines_before_the_header_are_read() -> None:  # @regression-guard (the new header parse keeps this)
+    for data in (b"\r\n\r\n" + v1(bank(trn())), b"\n \n" + v2(bank(trn()))):
+        assert read_ofx(io.BytesIO(data)).statements
+
+
+@pytest.mark.parametrize("where", ["response", "signon"])
+def test_a_status_of_error_refuses_the_file(where: str) -> None:
+    data = v1(bank(trn()))
+    if where == "response":
+        data = data.replace(
+            b"<TRNUID>1001<STATUS><CODE>0<SEVERITY>INFO", b"<TRNUID>1001<STATUS><CODE>2000<SEVERITY>ERROR"
+        )
+    else:
+        data = data.replace(b"<SONRS><STATUS><CODE>0<SEVERITY>INFO", b"<SONRS><STATUS><CODE>15500<SEVERITY>ERROR")
+    refused(data)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda b: b.replace("<STMTRS>", "<FOO>1<STMTRS>"),
+        lambda b: b.replace("</STMTRS>", "</STMTRS><STMTRS><CURDEF>EUR</STMTRS>"),
+        lambda b: b.replace("<DTEND>", "<DTSTART>20260302<DTEND>"),
+        lambda b: b.replace("<BANKACCTFROM>", "<CCACCTFROM><ACCTID>X</CCACCTFROM><BANKACCTFROM>"),
+        lambda b: b.replace("<CURDEF>EUR", "<CURDEF>EUR<REWARDINFO><NAME>X</REWARDINFO>"),
+        lambda b: b.replace("<ACCTID>CHK-0042", "<ACCTID>CHK-0042<ACCTID>CHK-0043"),
+        lambda b: b.replace("<BANKID>BANK-01", "<BANKID>BANK-01<BANKID>BANK-02"),
+        lambda b: b.replace("<BALAMT>1234.50", "<BALAMT>1234.50<BALAMT>999.00"),
+        lambda b: b.replace("<DTASOF>", "<DTASOF>20260301<DTASOF>"),
+        lambda b: re.sub(r"<BANKTRANLIST>.*</BANKTRANLIST>", "<BANKTRANLIST>x</BANKTRANLIST>", b, flags=re.S),
+        lambda b: b.replace(
+            "<BANKACCTFROM><BANKID>BANK-01<ACCTID>CHK-0042<ACCTTYPE>CHECKING</BANKACCTFROM>",
+            "<BANKACCTFROM>x</BANKACCTFROM>",
+        ),
+    ],
+    ids=[
+        "unknown-in-response",
+        "two-statements-in-one-response",
+        "dtstart-twice",
+        "card-account-in-bank",
+        "card-part-in-bank",
+        "acctid-twice",
+        "bankid-twice",
+        "balamt-twice",
+        "dtasof-twice",
+        "tranlist-as-value",
+        "account-as-value",
+    ],
+)
+def test_an_envelope_fault_refuses_the_file(mutate: Callable[[str], str]) -> None:
+    """@regression-guard: the first five ids and the last two kill M28, M19, M12, M33, the part lists, M7 and M25
+    (verifier F5); the four "twice" ids are verifier F4 and fail on 8250453e."""
+    text = mutate(bank(trn()))
+    assert text != bank(trn())
+    refused(v1(text))
+
+
+def test_a_bank_part_in_a_card_statement_is_refused() -> None:  # @regression-guard (kills M33 (verifier F5))
+    refused(v1(cards=card(trn()).replace("<CURDEF>EUR", "<CURDEF>EUR<INTRATE>5")))
+    refused(v1(cards=card(trn()).replace("<CCACCTFROM>", "<BANKACCTFROM><ACCTID>X</BANKACCTFROM><CCACCTFROM>")))
+
+
+@pytest.mark.parametrize(
+    "replace",
+    [
+        ("<CREDITCARDMSGSRSV1>\r\n", "<CREDITCARDMSGSRSV1>x</CREDITCARDMSGSRSV1><CREDITCARDMSGSRSV1>\r\n"),
+    ],
+    ids=["message-set-as-value"],
+)
+def test_a_part_holding_a_value_is_refused(
+    replace: tuple[str, str],
+) -> None:  # @regression-guard (kills M23 (verifier F5))
+    data = v1(bank(trn()), card(trn()))
+    assert replace[0].encode() in data
+    refused(data.replace(replace[0].encode(), replace[1].encode(), 1))
+
+
+def test_a_statement_holding_a_value_is_refused() -> None:  # @regression-guard (kills M27 (verifier F5))
+    text = re.sub(r"<CCSTMTRS>.*</CCSTMTRS>", "<CCSTMTRS>x</CCSTMTRS>", card(trn()), flags=re.S)
+    refused(v1(bank(trn()), text))
+
+
 # --- the fuzz ------------------------------------------------------------------------------------------------------
 
 _TOKEN = re.compile(r"(<[^<>]*>)")
+_V2_HEAD = (
+    '<?xml version="1.0" encoding="UTF-8" standalone="no"?>\r\n'
+    '<?OFX OFXHEADER="200" VERSION="220" SECURITY="NONE" OLDFILEUID="NONE" NEWFILEUID="NONE"?>\r\n'
+)
 _RENAMES = ["<STMTTRN>", "</STMTTRN>", "<CURRENCY>", "<TRNAMT>", "<OFX>", "</OFX>"]
 _AMOUNTS = st.sampled_from(["-12.50", "5", "0.00", "+1.5", "1,25", "NaN", "1E3", "", "1,234.00", "-0.00"])
 _NAMES = st.text(st.characters(codec="cp1252", exclude_characters="<>&\r\n"), max_size=8)
@@ -224,8 +381,12 @@ def _files(draw: st.DrawFn) -> bytes:
         trn(draw(_AMOUNTS), draw(_NAMES), draw(st.sampled_from(["20260304", "20260230", "2026030"])), f"F-{n}")
         for n in range(draw(st.integers(0, 4)))
     ]
+    xml = draw(st.booleans())
     text = body(bank(*trns), card(*trns[:2]))
-    tokens = [t for t in _TOKEN.split(text) if t]
+    head = _V2_HEAD if xml else header_v1()
+    # the header's lines (or declarations) are tokens too (verifier F6), so the fuzz reaches the header parse
+    tokens = [t for t in re.split(r"(\r\n|<[^<>]*>)", head) if t]
+    tokens += [t for t in _TOKEN.split(to_xml(text) if xml else text) if t]
     for _ in range(draw(st.integers(0, 3))):
         if not tokens:
             break
@@ -245,10 +406,10 @@ def _files(draw: st.DrawFn) -> bytes:
                 tokens[i] = draw(st.sampled_from(_RENAMES))
             case _:
                 tokens.insert(i, draw(st.sampled_from(["x", " ", "<![CDATA[", "]]>", "&amp;"])))
-    return (header_v1() + "".join(tokens)).encode("cp1252")
+    return "".join(tokens).encode("utf-8" if xml else "cp1252")
 
 
-@settings(max_examples=400, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@settings(max_examples=600, deadline=None, suppress_health_check=[HealthCheck.too_slow])
 @given(_files(), st.booleans())
 def test_every_transaction_is_in_one_bucket_or_the_file_is_refused(data: bytes, flip: bool) -> None:
     try:

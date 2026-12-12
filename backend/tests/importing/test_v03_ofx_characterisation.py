@@ -9,10 +9,13 @@ states), 2026-12-12. v0.3 wrote amounts without their scale, so they are compare
 DTPOSTED's first eight digits, as v0.4 does.
 
 v0.4 gives the same date, amount, payee, memo and FITID for every line v0.3 read right. The differences, each a fix
-named in A-import F7, D10 or the reader's docstring: v0.3 read only the first statement of a file (`two-statements`);
-defaulted a missing CURDEF to USD (`no-curdef`); decoded every file as UTF-8, so a CHARSET 1252 file's `É` became
-U+FFFD (`charset-1252`); read a line in another currency as the statement's (`foreign`); read `NaN` as an amount
-(`nan`); stopped the whole import at Proceed on a decimal comma (`comma`); read a correction as a new line
+named in A-import F7, D10 or the reader's docstring: v0.3 read only the first statement of a file
+(`two-statements`); defaulted a missing CURDEF to USD (`no-curdef`); showed AVAILBAL (what may be spent) as the
+balance when LEDGERBAL was missing (`availbal-only`; v0.4 shows none); made the period from the first and last
+line's dates when DTSTART and DTEND were missing (`no-dtstart`; v0.4 states none: the lines do not say what the
+statement covers); decoded every file as UTF-8, so a CHARSET 1252 file's `É` became U+FFFD (`charset-1252`); read a
+line in another currency as the statement's (`foreign`); read `NaN` as an amount (`nan`); refused a file written
+with a decimal comma (`comma`: decimal.js read neither `-12,50` nor `1234,50`); read a correction as a new line
 (`correction`); showed a PAYEE aggregate as `[object Object]` (`payee-aggregate`); dropped the scale (`scale`); and
 had no sign flip (`card-positive`). Both refuse a truncated file. Neither reads a lowercase tag's value (`<memo>`):
 v0.3 dropped it silently, v0.4 refuses the file.
@@ -52,7 +55,11 @@ FILES: dict[str, Callable[[], bytes]] = {
     "charset-1252": lambda: v1(bank(trn(name="CAFÉ MÜNCHEN"))),
     "late-tz": lambda: v1(bank(trn(posted="20260304" + "220000[-5:EST]"))),
     "foreign": lambda: v1(bank(trn(extra="<CURRENCY><CURRATE>1.0821<CURSYM>USD</CURRENCY>"))),
-    "comma": lambda: v1(bank(trn("-12,50"))),
+    "comma": lambda: v1(bank(trn("-12,50"), balance=ledgerbal("1234,50"))),
+    "availbal-only": lambda: v1(bank(trn(), balance="", extra="<AVAILBAL><BALAMT>1200.00<DTASOF>20260316</AVAILBAL>")),
+    "no-dtstart": lambda: v1(
+        bank(trn(posted="20260304"), trn("5.00", posted="20260309")).replace("<DTSTART>20260301<DTEND>20260316", "")
+    ),
     "xml-v2": lambda: v2(bank(trn(), trn("5.00", "REFUND SHOP", memo="X"))),
     "nan": lambda: v1(bank(trn("NaN"))),
     "correction": lambda: v1(bank(trn(extra="<CORRECTFITID>F-0301-1<CORRECTACTION>DELETE"))),
@@ -95,7 +102,9 @@ V03: dict[str, tuple[str, str, list[V03Line]] | str] = {
     "charset-1252": ("EUR", "1234.5", [("2026-03-04", "-12.5", "CAF� M�NCHEN", "", "F-0304-1")]),
     "late-tz": ("EUR", "1234.5", [_BAKERY]),
     "foreign": ("EUR", "1234.5", [_BAKERY]),
-    "comma": "ERROR at Proceed: [DecimalError] Invalid argument: 12,50",
+    "comma": "ERROR: [DecimalError] Invalid argument: 1234,50",
+    "availbal-only": ("EUR", "1200", [_BAKERY]),
+    "no-dtstart": ("EUR", "1234.5", [_BAKERY, ("2026-03-09", "5", "CORNER BAKERY", "", "F-0304-1")]),
     "xml-v2": ("EUR", "1234.5", [_BAKERY, ("2026-03-04", "5", "REFUND SHOP", "X", "F-0304-1")]),
     "nan": ("EUR", "1234.5", [("2026-03-04", "NaN", "CORNER BAKERY", "", "F-0304-1")]),
     "correction": ("EUR", "1234.5", [_BAKERY]),
@@ -125,6 +134,8 @@ DIFFERENT: dict[str, str] = {
     "lowercase-memo": "refuses the file",
     "payee-aggregate": "reads the PAYEE's NAME",
     "scale": "keeps -5.500",
+    "availbal-only": "no closing balance: AVAILBAL (what may be spent) is not LEDGERBAL",
+    "no-dtstart": "no period: v0.3 made it from the first and last line (2026-03-04 to 2026-03-09)",
     "truncated": "refuses the file",
 }
 
@@ -186,5 +197,11 @@ def test_each_difference_is_as_listed() -> None:
         result = _read(name)
         assert result is not None
         assert [str(o.amount) for o in result.statements[0].outcomes if isinstance(o, Line)] == amounts
+    availbal = _read("availbal-only")
+    assert availbal is not None
+    assert availbal.statements[0].closing is None
+    no_period = _read("no-dtstart")
+    assert no_period is not None
+    assert (no_period.statements[0].start, no_period.statements[0].end) == (None, None)
     assert _read("lowercase-memo") is None
     assert _read("truncated") is None

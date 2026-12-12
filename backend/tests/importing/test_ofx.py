@@ -80,7 +80,8 @@ def test_the_written_scale_is_kept() -> None:
 
 
 def test_a_comma_is_a_decimal_mark_as_ofx_says() -> None:
-    assert [str(o.amount) for o in lines(only(v1(bank(trn("-12,50"), trn("1,234")))))] == ["-12.50", "1.234"]
+    s = only(v1(bank(trn("-12,50"), trn("1,234"), balance=ledgerbal("1234,50"))))
+    assert [str(o.amount) for o in lines(s)] == ["-12.50", "1.234"]
 
 
 def test_a_zero_is_never_negative() -> None:
@@ -244,6 +245,64 @@ def test_a_date_with_anything_after_it_is_listed() -> None:
     assert outcome.why == "ofx_date"
 
 
+def test_two_currency_symbols_are_listed() -> None:  # @regression-guard (kills mutant M8 (verifier F5))
+    outcome = one(only(v1(bank(trn(extra="<CURRENCY><CURRATE>1<CURSYM>EUR<CURSYM>USD</CURRENCY>")))))
+    assert isinstance(outcome, Rejected)
+    assert outcome.why == "ofx_currency"
+
+
+def test_a_corrected_id_alone_is_a_correction() -> None:  # @regression-guard (kills M34 (verifier F5))
+    outcome = one(only(v1(bank(trn(extra="<CORRECTFITID>F-0301-1")))))
+    assert isinstance(outcome, Rejected)
+    assert outcome.why == "ofx_correction"
+
+
+def test_a_payee_name_stated_twice_is_listed() -> None:
+    outcome = one(
+        only(v1(bank(trn(name=None, extra="<PAYEE><NAME>A<NAME>B<ADDR1>X<CITY>Y<STATE>Z<POSTALCODE>1</PAYEE>"))))
+    )
+    assert isinstance(outcome, Rejected)
+    assert outcome.why == "ofx_repeated_field"
+
+
+# --- one decimal mark per statement (red team F4) -------------------------------------------------------------------
+
+
+def test_a_line_written_with_the_other_decimal_mark_is_listed() -> None:
+    s = only(v1(bank(trn("-12.50"), trn("1,500"))))
+    a, b = s.outcomes
+    assert isinstance(a, Line)
+    assert isinstance(b, Rejected)
+    assert b.why == "ofx_decimal_mark"
+
+
+def test_the_balances_mark_decides_when_the_lines_disagree() -> None:
+    s = only(v1(bank(trn("-12,50"), trn("1.500"), trn("7"), balance=ledgerbal("1234,50"))))
+    a, b, c = s.outcomes
+    assert isinstance(a, Line)
+    assert a.amount == Decimal("-12.50")
+    assert isinstance(b, Rejected)
+    assert b.why == "ofx_decimal_mark"
+    assert isinstance(c, Line)
+
+
+@pytest.mark.parametrize(
+    ("amounts", "balance"),
+    [(("-12.50", "-3.00"), "1234,50"), (("-12.50", "1,500"), ""), (("-12.50", "1,500"), "1234")],
+    ids=["balance-disagrees", "no-balance", "balance-without-mark"],
+)
+def test_a_statement_that_does_not_state_one_decimal_mark_refuses_the_file(
+    amounts: tuple[str, ...], balance: str
+) -> None:
+    bal = ledgerbal(balance) if balance else ""
+    assert "decimal mark" in refusal(v1(bank(*(trn(a) for a in amounts), balance=bal)))
+
+
+def test_one_mark_throughout_reads() -> None:
+    s = only(v1(bank(trn("-12,50"), trn("1,500"), trn("3"), balance=ledgerbal("1234,50"))))
+    assert [o.amount for o in s.outcomes if isinstance(o, Line)] == [Decimal("-12.50"), Decimal("1.500"), Decimal(3)]
+
+
 def test_a_rejected_transaction_carries_its_elements_for_the_window() -> None:
     outcome = one(only(v1(bank(trn("NaN", "SECRET SHOP")))))
     assert isinstance(outcome, Rejected)
@@ -339,8 +398,10 @@ def test_the_closing_balance_is_as_of_the_last_fully_closed_day() -> None:
         statement_amount=Decimal("1234.50"),
         as_of=date(2026, 3, 15),
         stated=date(2026, 3, 16),
-        later_lines=0,
-        later_sum=Decimal(0),
+        day_lines=0,
+        day_sum=Decimal(0),
+        after_lines=0,
+        after_sum=Decimal(0),
     )
 
 
@@ -356,7 +417,9 @@ def test_the_closing_balance_takes_the_flip_and_keeps_the_files_sign() -> None:
     assert (s.closing.amount, s.closing.statement_amount) == (Decimal("-142.50"), Decimal("142.50"))
 
 
-def test_lines_on_or_after_the_as_of_day_are_counted() -> None:
+def test_lines_of_the_as_of_day_and_lines_after_it_are_counted_apart() -> None:
+    """A ledger balance taken at DTASOF holds the lines of that day so far; a line dated after that day cannot be in
+    it (red team F3)."""
     s = only(
         v1(
             bank(
@@ -369,7 +432,28 @@ def test_lines_on_or_after_the_as_of_day_are_counted() -> None:
         flip=False,
     )
     assert isinstance(s.closing, ClosingBalance)
-    assert (s.closing.later_lines, s.closing.later_sum) == (2, Decimal("-6.50"))
+    assert (s.closing.day_lines, s.closing.day_sum) == (1, Decimal("-4.50"))
+    assert (s.closing.after_lines, s.closing.after_sum) == (1, Decimal("-2.00"))
+
+
+def test_a_listed_line_is_not_counted_and_the_counts_take_the_flip() -> None:
+    s = only(
+        v1(
+            cards=card(
+                trn("42.50", posted="20260316"), trn("NaN", posted="20260316"), balance=ledgerbal("142.50", "20260316")
+            )
+        ),
+        flip=True,
+    )
+    assert isinstance(s.closing, ClosingBalance)
+    assert (s.closing.day_lines, s.closing.day_sum) == (1, Decimal("-42.50"))
+
+
+def test_an_as_of_on_the_first_day_there_is_is_unreadable() -> None:  # @regression-guard (kills M15 (verifier F5))
+    closing = only(v1(bank(trn(), balance=ledgerbal("1.00", "00010101")))).closing
+    assert closing is not None
+    assert not isinstance(closing, ClosingBalance)
+    assert closing.why == "ofx_date"
 
 
 def test_no_closing_balance_is_none_and_an_unreadable_one_says_why() -> None:
@@ -398,9 +482,9 @@ def test_bytes_that_do_not_fit_the_stated_charset_refuse_the_file() -> None:
     assert "CAF" not in message
 
 
-@pytest.mark.parametrize("charset", ["8859-1", "UTF-16", "X"])
-def test_a_charset_ofxtools_does_not_know_refuses_the_file(charset: str) -> None:
-    refusal(v1(bank(trn()), charset=charset, codec="ascii"))
+@pytest.mark.parametrize("charset", ["8859-1", "UTF-16", "X", "UTF-8", "ISO-8859-15"])
+def test_a_charset_ofxtools_does_not_know_refuses_the_file_naming_the_character_set(charset: str) -> None:
+    assert "character set" in refusal(v1(bank(trn()), charset=charset, codec="ascii"))
 
 
 def test_a_utf8_bom_before_an_ofx2_file_is_read() -> None:
@@ -422,6 +506,26 @@ def test_nothing_of_the_file_is_logged(caplog: pytest.LogCaptureFixture) -> None
         with pytest.raises(UnreadableFile):
             read(v1(bank(trn(name="LOGGED SHOP")), charset="NONE", codec="cp1252") + b"\xc9")
     assert not [r for r in caplog.records if "LOGGED" in r.getMessage()]
+
+
+def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guard (verifier F9, red team F8)
+    """Importing ofxtools loads its network client's modules (`ofxtools/__init__` imports `ofxtools.Client`: urllib,
+    http.client, ssl); a fresh interpreter importing the reader raises no socket or URL audit event."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys\n"
+        "events = []\n"
+        "sys.addaudithook(lambda e, a: events.append(e) if e.startswith(('socket.', 'urllib.')) else None)\n"
+        "import app.importing.adapters.ofx\n"
+        "assert 'ofxtools.Client' in sys.modules\n"
+        "print(events)\n"
+    )
+    out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter and a constant)
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert out.stdout.strip() == "[]"
 
 
 def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch) -> None:

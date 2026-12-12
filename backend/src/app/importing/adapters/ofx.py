@@ -1,12 +1,19 @@
 """The OFX/QFX reader: a bank's or card's statement file into the import's buckets (A-import slice I3, S0304;
 ADR-0027 "each adapter is pure bytes → statement"; INV-14, INV-06; CAP-IMP-OFX; F7, D10, D16; IR7).
 
-**What ofxtools does here** (owner, IR7: "Use ofxtools (Recommended)"): `ofxtools.header.parse_header` reads the
-header, tells OFX 1.x (SGML, its header lines) from 2.x (XML, its `<?OFX?>` declaration) and decodes the body in the
-CHARSET the file states (`ISO-8859-1`, `1252`, `NONE` as UTF-8; 2.x always UTF-8); `ofxtools.Types.DT_REGEX` says
-what an OFX date is. The body is tokenized with ofxtools' own pattern (one regex for SGML and XML alike; no XML
-parser, so no entity is ever expanded and nothing is fetched: T9's defusedxml has nothing to guard), with four checks
-its tokenizer lacks, each a refusal (journal S0304, Characterisation):
+**What ofxtools does here** (owner, IR7: "Use ofxtools (Recommended)"): its header classes (`OFXHeaderV1`,
+`OFXHeaderV2`) check each header field's value and name the codec of the CHARSET the file states (`ISO-8859-1`,
+`1252`, `NONE` as UTF-8; 2.x always UTF-8); `ofxtools.Types.DT_REGEX` says what an OFX date is. **The header** is
+found by the reader's own patterns, not by `parse_header`, whose patterns backtrack (cubic on `<?xml` and a run of
+spaces: 800 bytes took 20 s; quadratic on a long first line; S0304 verifier F1, red team F1 and F2): after white
+space only, either the nine 1.x lines `OFXHEADER:` to `NEWFILEUID:` in their order (`COMPRESSION` optional, each
+value bounded as OFX bounds it) or the 2.x `<?xml ...?>` declaration, white space and the `<?OFX ...?>` declaration
+(its five fields, each once; `VERSION` required), each matched once at one place in linear time. Anything else
+before or between them refuses the file (ofxtools' `search` skipped it, a whole statement among it; verifier F3, red
+team F9). A UTF-8 byte-order mark before the header is skipped. The body is tokenized with ofxtools' own pattern
+(one regex for SGML and XML alike; no XML parser, so no entity is ever expanded and nothing is fetched: T9's
+defusedxml has nothing to guard), with four checks its tokenizer lacks, each a refusal (journal S0304,
+Characterisation):
 - nothing is skipped: the body is matched element after element, so a comment, a DOCTYPE, a processing instruction,
   a lowercase tag or text between elements refuses the file (ofxtools' `finditer` dropped them silently);
 - every end tag closes the element open, and every element is closed at the end (ofxtools popped whatever was open
@@ -39,32 +46,46 @@ in the statement's order, and lands in exactly one bucket (`tally` holds; there 
   names it; `ORIGCURRENCY` only records where a line in the statement's currency came from, so that line reads), an
   aggregate written as a value (`ofx_field`), no amount or date (`amount_empty`, `date_empty`), an amount or date OFX
   does not allow (`ofx_amount`, `ofx_date`), a day that does not exist (`date_no_such_day`). `raw_line` is the
-  transaction's elements for the window only, up to 128 Ki characters (A-import T15).
+  transaction's elements for the window only, bounded as every reader's (`buckets.raw_text`, A-import T15). A
+  `PAYEE` holding two `NAME`s is listed as a field stated twice.
 
 **The closing balance** (`ClosingBalance`, D16, ADR-0028): `BALAMT` in the file's sign and in the ledger's (the same
 flip), as of the end of the day before `DTASOF`'s civil date (the last fully closed day: `DTASOF` is often the moment
-of the download), with the count and sum of the statement's lines dated on or after `DTASOF`'s day, which that
-figure already holds (what the screen says about them is the owner's: inbox `20261212-ofx-closing-balance-meaning`).
-None when the statement has no `LEDGERBAL`; an `Unreadable` when its amount or date cannot be read.
+of the download). Apart, the count and sum of the statement's lines dated on `DTASOF`'s day (which a ledger balance
+taken that day holds so far) and of those dated after it (which it cannot hold; red team F3); what the screen says
+about them is the owner's (inbox `20261212-ofx-closing-balance-meaning`). None when the statement has no
+`LEDGERBAL`; an `Unreadable` when its amount or date cannot be read (or `DTASOF` is 0001-01-01, which has no day
+before it). `BALAMT` and `DTASOF` stated twice refuse the file.
+
+**One decimal mark per statement** (red team F4): OFX allows `.` or `,`, so `1,500` is 1.500; a statement that writes
+both cannot be read safely. When its lines write both, `BALAMT`'s mark decides and each line with the other is listed
+(`ofx_decimal_mark`); when `BALAMT` writes none, or the lines agree on one mark and `BALAMT` writes the other, the
+file is refused. An amount with no mark (`7`) reads under either.
 
 **Refused** (`UnreadableFile`, each reason quoting nothing of the file), before any line is read: a file that is not
 OFX or breaks the checks above; text not in the CHARSET it states, or a CHARSET ofxtools does not know; an
 investment statement; a pending-transaction list (`BANKTRANLISTP`); a statement response with no statement (the
-bank says it failed); any other message set or statement part; a part stated twice; a `STMTTRN` anywhere but in a
-statement's transaction list; no statement at all; a `CURDEF` that is no currency code.
+bank says it failed), or a sign-on or statement response whose STATUS says ERROR (red team F5); any other message set
+or statement part; a part stated twice, and an account's `ACCTID`, `BANKID` or `ACCTTYPE` stated twice (verifier
+F4); a `STMTTRN` anywhere but in a statement's transaction list; no statement at all; a `CURDEF` that is no currency
+code; a statement that does not state one decimal mark.
 
 **Bounds** (the owner's rule: by ratio or format, never by file size): the reader holds the file, its decoded text
-and its tree, about 12 times the file's size (measured on 1 and 4 MB files); every pass is linear in the file. No
-recursion: the walk goes only through the parts it knows, a fixed depth.
+and its tree: about 12 to 25 times the file's size on statements, up to about 50 times on pathological markup
+(300,000 unclosed aggregates, refused after the build; measured by tracemalloc's peak, S0304 and its red team F7).
+Every pass is linear in the file, the header's included (a size-doubling test per pass). No recursion: the walk
+goes only through the parts it knows, a fixed depth.
 
-Silent: nothing is logged (ofxtools' parse logs only the header; its per-element debug lines are in the tokenizer this
-reader replaces) and no warning is raised.
+Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
+module imports ofxtools, whose package imports its network client (`ofxtools.Client`: `urllib.request`,
+`http.client`, `ssl`) and `ofxtools.config` (which only computes its folders); neither is called, and importing
+opens no connection (test).
 """
 
 from __future__ import annotations
 
-import io
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -72,12 +93,12 @@ from typing import BinaryIO, Final
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.sax import saxutils
 
-from ofxtools.header import parse_header
+from ofxtools.header import OFXHeaderV1, OFXHeaderV2
 from ofxtools.Types import DT_REGEX
 
-from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, Unreadable, parse_amount
+from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, DecimalMark, Unreadable, parse_amount
 from app.domain.text import UntrustedText
-from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile
+from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, raw_text
 
 __all__ = [
     "INVESTMENT",
@@ -111,9 +132,34 @@ _CORRECTION: Final = Unreadable(
     "ofx_correction", "The transaction corrects an earlier one. Make the change by hand with ⌥N."
 )
 _CURRENCY: Final = Unreadable("ofx_currency", "The transaction states a currency that is not a currency code.")
+_OTHER_MARK: Final = Unreadable(
+    "ofx_decimal_mark", "The amount's decimal mark is not the one the statement's other amounts use."
+)
+_MARKS: Final = "A statement in the file writes its amounts with both a point and a comma as the decimal mark."
 _FIELD: Final = Unreadable("ofx_field", "A field of the transaction is not written as OFX writes it.")
 
 _BOM: Final = b"\xef\xbb\xbf"
+_V2_FIELDS: Final = frozenset({"OFXHEADER", "VERSION", "SECURITY", "OLDFILEUID", "NEWFILEUID"})
+# The header, each pattern matched once at one place, with every repeat bounded or followed by a character it cannot
+# take, so each runs in time linear in the file (ofxtools' own header patterns backtrack: cubic on `<?xml` and spaces,
+# quadratic on a long first line; S0304 verifier F1, red team F1, F2). The field names and value shapes are
+# ofxtools' (`OFXHeaderV1.regex`, `OFXHeaderV2.regex`, `XML_REGEX`), the values bounded by OFX's header (2.2 §2.2).
+_V1_HEADER: Final = re.compile(
+    rb"OFXHEADER:[ \t]*(?P<ofxheader>[0-9]{1,3})\s*"
+    rb"DATA:[ \t]*(?P<data>[A-Z]{1,16})\s*"
+    rb"VERSION:[ \t]*(?P<version>[0-9]{1,3})\s*"
+    rb"SECURITY:[ \t]*(?P<security>[A-Z0-9_]{1,16})\s*"
+    rb"ENCODING:[ \t]*(?P<encoding>[A-Z0-9-]{1,16})\s*"
+    rb"CHARSET:[ \t]*(?P<charset>[A-Za-z0-9_-]{1,16})\s*"
+    rb"(?:COMPRESSION:[ \t]*(?P<compression>[A-Z]{1,16})\s*)?"
+    rb"OLDFILEUID:[ \t]*(?P<oldfileuid>[A-Za-z0-9_-]{1,36})\s*"
+    rb"NEWFILEUID:[ \t]*(?P<newfileuid>[A-Za-z0-9_-]{1,36})"
+)
+_XML_DECLARATION: Final = re.compile(
+    rb"<\?xml(?:[ \t]+[a-z]{1,16}[ \t]*=[ \t]*(?:\"[^\"<>?]{0,64}\"|'[^'<>?]{0,64}')){0,3}[ \t]*\?>"
+)
+_OFX_DECLARATION: Final = re.compile(rb'<\?OFX(?P<attributes>(?:[ \t]+[A-Z]{1,16}="[^"<>?]{0,64}"){0,8})[ \t]*\?>')
+_ATTRIBUTE: Final = re.compile(rb'([A-Z]{1,16})="([^"<>?]{0,64})"')
 _TOKEN: Final = re.compile(
     # ofxtools 1.0.1's pattern (`Parser.TreeBuilder.regex`) with tag names as OFX writes them and a CDATA section ended
     # at its first `]]>`, across lines (module docstring).
@@ -128,8 +174,6 @@ _CDATA_CLOSE: Final = "]]>"
 _AMOUNT: Final = re.compile(r"[+-]?(?:[0-9]+(?:[.,][0-9]+)?|[.,][0-9]+)")
 _AMOUNT_LENGTH: Final = 32  # OFX 2.2 §3.2.9: an amount is at most 32 characters (a format limit)
 _CODE: Final = re.compile(r"[A-Z]{3}")
-_RAW_LIMIT: Final = 131_072  # what the tabular reader keeps of a row (`tabular._RAW_LIMIT`)
-_CUT_SHORT: Final = " [cut short]"
 
 # fmt: off
 # Data elements (leaves) of the parts this reader walks, and of the envelope around them (OFX 2.2's DTD).
@@ -174,15 +218,18 @@ class OfxAccount:
 @dataclass(frozen=True, slots=True)
 class ClosingBalance:
     """`LEDGERBAL` (module docstring): `amount` in the ledger's sign, `statement_amount` in the file's, at the end of
-    `as_of`, the day before `stated` (`DTASOF`'s civil date); `later_lines` and `later_sum` (ledger sign) are the
-    statement's lines dated on or after `stated`."""
+    `as_of`, the day before `stated` (`DTASOF`'s civil date). `day_lines` and `day_sum` (ledger sign) are the
+    statement's lines dated on `stated`, which a ledger balance taken that day holds so far; `after_lines` and
+    `after_sum` those dated after it, which it cannot hold (red team F3). Listed lines are not counted."""
 
     amount: Decimal
     statement_amount: Decimal
     as_of: date
     stated: date
-    later_lines: int
-    later_sum: Decimal
+    day_lines: int
+    day_sum: Decimal
+    after_lines: int
+    after_sum: Decimal
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,19 +253,79 @@ def read_ofx(file: BinaryIO, *, flip: bool = False) -> OfxFile:
     data = file.read()
     if data.startswith(_BOM):
         data = data[len(_BOM) :]
-    try:
-        _, message = parse_header(io.BytesIO(data))
-    except UnicodeError:
-        raise UnreadableFile(_CHARSET) from None
-    except (SyntaxError, ValueError):  # ofxtools' OFXHeaderError (a SyntaxError) and its type checks (ValueError)
-        raise UnreadableFile(NOT_OFX) from None
-    root = _tree(message)
+    root = _tree(_body(data))
     statements = tuple(_statement(card, part, flip) for card, part in _statement_parts(root))
     if not statements:
         raise UnreadableFile(_NO_STATEMENT)
     if sum(len(s.outcomes) for s in statements) != sum(1 for _ in root.iter("STMTTRN")):
         raise UnreadableFile(_PARTS)  # a transaction outside a statement's transaction list
     return OfxFile(statements)
+
+
+# --- the header ----------------------------------------------------------------------------------------------------
+
+
+def _body(data: bytes) -> str:
+    """The body after the header, decoded (module docstring, "The header")."""
+    pos = _spaces(data, 0)
+    if (v1 := _V1_HEADER.match(data, pos)) is not None:
+        f = {k: v.decode("ascii") for k, v in v1.groupdict().items() if v is not None}
+        if f["charset"] not in OFXHeaderV1.codecs:
+            raise UnreadableFile(_CHARSET)
+        header: OFXHeaderV1 | OFXHeaderV2 = _header(
+            lambda: OFXHeaderV1(
+                f["version"],
+                int(f["ofxheader"]),
+                f["data"],
+                f["security"],
+                f["encoding"],
+                f["charset"],
+                f.get("compression"),
+                f["oldfileuid"],
+                f["newfileuid"],
+            )
+        )
+        end = v1.end()
+    elif (xml := _XML_DECLARATION.match(data, pos)) is not None:
+        declaration = _OFX_DECLARATION.match(data, _spaces(data, xml.end()))
+        if declaration is None:
+            raise UnreadableFile(NOT_OFX)
+        attributes = _ATTRIBUTE.findall(declaration["attributes"])
+        f = {k.decode("ascii"): v.decode("ascii") for k, v in attributes}
+        if len(f) != len(attributes) or not f.keys() <= _V2_FIELDS or "VERSION" not in f:
+            raise UnreadableFile(NOT_OFX)
+        header = _header(
+            lambda: OFXHeaderV2(
+                f["VERSION"],
+                int(f.get("OFXHEADER", "200")),
+                f.get("SECURITY"),
+                f.get("OLDFILEUID"),
+                f.get("NEWFILEUID"),
+            )
+        )
+        end = declaration.end()
+    else:
+        raise UnreadableFile(NOT_OFX)
+    try:
+        return data[end:].decode(header.codec)
+    except UnicodeError:
+        raise UnreadableFile(_CHARSET) from None
+
+
+def _spaces(data: bytes, pos: int) -> int:
+    """Where the white space from `pos` ends."""
+    while pos < len(data) and data[pos] in b" \t\r\n\f\v":
+        pos += 1
+    return pos
+
+
+def _header[T](make: Callable[[], T]) -> T:
+    """ofxtools' header classes check each field's value (`OFXHeaderError`, a `SyntaxError`, or a `TypeError` for a
+    field they do not take)."""
+    try:
+        return make()
+    except (SyntaxError, ValueError, TypeError):
+        raise UnreadableFile(NOT_OFX) from None
 
 
 # --- the tree ------------------------------------------------------------------------------------------------------
@@ -278,13 +385,13 @@ def _check_cdata(message: str) -> None:
 
 def _statement_parts(root: Element) -> list[tuple[bool, Element]]:
     """Every statement's `STMTRS` or `CCSTMTRS`, in file order, with whether it is a card's."""
-    if root.tag != "OFX" or _text(root):
+    if root.tag != "OFX":  # a root holding a value has no statement: refused below
         raise UnreadableFile(NOT_OFX)
     out: list[tuple[bool, Element]] = []
     for message_set in root:
         match message_set.tag:
             case "SIGNONMSGSRSV1":
-                continue
+                _status(message_set.find("SONRS"))
             case "BANKMSGSRSV1":
                 out.extend((False, part) for part in _responses(message_set, "STMTTRNRS", "STMTRS"))
             case "CREDITCARDMSGSRSV1":
@@ -302,7 +409,7 @@ def _responses(message_set: Element, wrapper: str, statement: str) -> list[Eleme
     for response in message_set:
         if response.tag != wrapper:
             raise UnreadableFile(_PARTS)
-        _aggregate(response)
+        _status(response)  # a response holding a value has no statement: refused below
         parts = [child for child in response if child.tag == statement]
         if any(child.tag not in _WRAPPER and child.tag != statement for child in response):
             raise UnreadableFile(_PARTS)
@@ -312,6 +419,20 @@ def _responses(message_set: Element, wrapper: str, statement: str) -> list[Eleme
             raise UnreadableFile(_PARTS)
         out.append(parts[0])
     return out
+
+
+def _status(response: Element | None) -> None:
+    """A response whose STATUS says ERROR is refused, statement or not (red team F5)."""
+    if response is not None and any(_text(e) == "ERROR" for e in response.findall("STATUS/SEVERITY")):
+        raise UnreadableFile(_FAILED)
+
+
+def _only(parent: Element, name: str) -> Element | None:
+    """The one `name` in `parent`; a second refuses the file (verifier F4: never first-wins)."""
+    found = parent.findall(name)
+    if len(found) > 1:
+        raise UnreadableFile(_PARTS)
+    return found[0] if found else None
 
 
 def _aggregate(element: Element) -> None:
@@ -335,12 +456,40 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
         seen[child.tag] = child
     currency = _currency(seen.get("CURDEF"))
     account = _account(card, seen.get("CCACCTFROM" if card else "BANKACCTFROM"))
+    ledgerbal = seen.get("LEDGERBAL")
+    if ledgerbal is not None:
+        _aggregate(ledgerbal)
+    tranlist = seen.get("BANKTRANLIST")
+    mark = _decimal_mark(tranlist, ledgerbal)
     start = end = None
     outcomes: list[RowOutcome] = []
-    if (tranlist := seen.get("BANKTRANLIST")) is not None:
-        start, end, outcomes = _transactions(tranlist, currency, flip)
-    closing = _closing(seen.get("LEDGERBAL"), outcomes, flip)
+    if tranlist is not None:
+        start, end, outcomes = _transactions(tranlist, currency, mark, flip)
+    closing = _closing(ledgerbal, mark, outcomes, flip)
     return OfxStatement(account, currency, start, end, tuple(outcomes), closing)
+
+
+def _decimal_mark(tranlist: Element | None, ledgerbal: Element | None) -> DecimalMark | None:
+    """The statement's one decimal mark (red team F4): the mark its amounts write, TRNAMT and BALAMT (an amount with
+    no mark says nothing). When the lines write both, BALAMT's mark decides and the other lines are listed
+    (`ofx_decimal_mark`); when BALAMT has none, or the lines agree on one mark and BALAMT writes the other, the
+    statement does not say which and the file is refused."""
+    lines: set[DecimalMark] = set()
+    for trn in tranlist.iter("STMTTRN") if tranlist is not None else ():
+        amount = trn.find("TRNAMT")
+        if amount is not None and (m := _mark(_text(amount))) is not None:
+            lines.add(m)
+    balance = _mark(_text(b)) if ledgerbal is not None and (b := ledgerbal.find("BALAMT")) is not None else None
+    if (len(lines) == 2 and balance is None) or (len(lines) == 1 and balance not in (None, *lines)):
+        raise UnreadableFile(_MARKS)
+    return balance if balance is not None else next(iter(lines), None)
+
+
+def _mark(text: str) -> DecimalMark | None:
+    """The decimal mark of an amount OFX allows (`_AMOUNT`), else None."""
+    if len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text):
+        return None
+    return "," if "," in text else "." if "." in text else None
 
 
 def _currency(curdef: Element | None) -> str | None:
@@ -357,19 +506,19 @@ def _account(card: bool, part: Element | None) -> OfxAccount:
         return OfxAccount(card, None, None, None)
     _aggregate(part)
     return OfxAccount(
-        card, _untrusted(part.find("ACCTID")), _untrusted(part.find("BANKID")), _untrusted(part.find("ACCTTYPE"))
+        card, _untrusted(_only(part, "ACCTID")), _untrusted(_only(part, "BANKID")), _untrusted(_only(part, "ACCTTYPE"))
     )
 
 
 def _transactions(
-    tranlist: Element, currency: str | None, flip: bool
+    tranlist: Element, currency: str | None, mark: DecimalMark | None, flip: bool
 ) -> tuple[date | Unreadable | None, date | Unreadable | None, list[RowOutcome]]:
     _aggregate(tranlist)
     dates: dict[str, date | Unreadable] = {}
     outcomes: list[RowOutcome] = []
     for child in tranlist:
         if child.tag == "STMTTRN":
-            outcomes.append(_transaction(len(outcomes) + 1, child, currency, flip))
+            outcomes.append(_transaction(len(outcomes) + 1, child, currency, mark, flip))
         elif child.tag in ("DTSTART", "DTEND") and child.tag not in dates and not len(child):
             dates[child.tag] = _date(_text(child))
         else:
@@ -377,7 +526,7 @@ def _transactions(
     return dates.get("DTSTART"), dates.get("DTEND"), outcomes
 
 
-def _transaction(row: int, trn: Element, currency: str | None, flip: bool) -> RowOutcome:
+def _transaction(row: int, trn: Element, currency: str | None, mark: DecimalMark | None, flip: bool) -> RowOutcome:
     fields: dict[str, tuple[int, Element]] = {}
     for column, child in enumerate(trn, 1):
         if child.tag not in _FIELDS:
@@ -394,7 +543,7 @@ def _transaction(row: int, trn: Element, currency: str | None, flip: bool) -> Ro
     if (fault := _foreign(fields, currency)) is not None:
         return _rejected(row, fault[0], fault[1], trn)
     column, value = _field(fields, "TRNAMT")
-    amount = _amount(value) if value is not None else AMOUNT_EMPTY
+    amount = _amount(value, mark) if value is not None else AMOUNT_EMPTY
     if isinstance(amount, Unreadable):
         return _rejected(row, column, amount, trn)
     column, value = _field(fields, "DTPOSTED")
@@ -403,7 +552,10 @@ def _transaction(row: int, trn: Element, currency: str | None, flip: bool) -> Ro
         return _rejected(row, column, day, trn)
     payee = _field(fields, "NAME")[1]
     if payee is None and "PAYEE" in fields:
-        payee = _value(fields["PAYEE"][1].find("NAME"))
+        names = fields["PAYEE"][1].findall("NAME")
+        if len(names) > 1:
+            return _rejected(row, fields["PAYEE"][0], _REPEATED_FIELD, trn)
+        payee = _text(names[0]) if names else None
     memo = _field(fields, "MEMO")[1]
     if memo is None:
         memo = _field(fields, "CHECKNUM")[1]
@@ -450,43 +602,50 @@ def _field(fields: dict[str, tuple[int, Element]], name: str) -> tuple[int, str 
     return column, _text(element)
 
 
-def _closing(ledgerbal: Element | None, outcomes: list[RowOutcome], flip: bool) -> ClosingBalance | Unreadable | None:
+def _closing(
+    ledgerbal: Element | None, mark: DecimalMark | None, outcomes: list[RowOutcome], flip: bool
+) -> ClosingBalance | Unreadable | None:
     if ledgerbal is None:
         return None
-    _aggregate(ledgerbal)
-    text = _value(ledgerbal.find("BALAMT"))
-    amount = _amount(text) if text else AMOUNT_EMPTY
+    text = _value(_only(ledgerbal, "BALAMT"))
+    amount = _amount(text, mark) if text else AMOUNT_EMPTY
     if isinstance(amount, Unreadable):
         return amount
-    text = _value(ledgerbal.find("DTASOF"))
+    text = _value(_only(ledgerbal, "DTASOF"))
     stated = _date(text) if text else DATE_EMPTY
     if isinstance(stated, Unreadable):
         return stated
-    if stated == date.min:
+    if stated == date.min:  # no day before it
         return OFX_DATE
-    later = [o.amount for o in outcomes if isinstance(o, Line) and o.date >= stated]
+    day = [o.amount for o in outcomes if isinstance(o, Line) and o.date == stated]
+    after = [o.amount for o in outcomes if isinstance(o, Line) and o.date > stated]
     return ClosingBalance(
         amount=_signed(amount, flip),
         statement_amount=amount,
         as_of=stated - timedelta(days=1),
         stated=stated,
-        later_lines=len(later),
-        later_sum=sum(later, Decimal(0)),
+        day_lines=len(day),
+        day_sum=sum(day, Decimal(0)),
+        after_lines=len(after),
+        after_sum=sum(after, Decimal(0)),
     )
 
 
 # --- values --------------------------------------------------------------------------------------------------------
 
 
-def _amount(text: str) -> Decimal | Unreadable:
-    """An OFX amount, exact and with its written scale (module docstring)."""
+def _amount(text: str, mark: DecimalMark | None) -> Decimal | Unreadable:
+    """An OFX amount, exact and with its written scale, its decimal mark the statement's (module docstring)."""
     if not text:
         return AMOUNT_EMPTY
-    if len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text):
+    written = _mark(text)
+    if written is None and (len(text) > _AMOUNT_LENGTH or not _AMOUNT.fullmatch(text)):
         return OFX_AMOUNT
+    if written is not None and written != mark:
+        return _OTHER_MARK
     # The kernel reads the number (`app.domain.parse`: exact, the written scale kept, a zero never negative); the shape
     # above has left one decimal mark at most and nothing to group.
-    value = parse_amount(text, "," if "," in text else ".")
+    value = parse_amount(text, written or ".")
     return OFX_AMOUNT if isinstance(value, Unreadable) else value
 
 
@@ -530,11 +689,5 @@ def _rejected(row: int, column: int, why: Unreadable, trn: Element) -> Rejected:
 
 
 def _raw_line(trn: Element) -> UntrustedText:
-    """The transaction's elements, for the window only, up to `_RAW_LIMIT` characters (module docstring)."""
-    out = io.StringIO()
-    for element in trn.iter():
-        out.write(f"<{element.tag}>")
-        out.write(_text(element)[: _RAW_LIMIT + 1])
-        if out.tell() > _RAW_LIMIT:
-            return UntrustedText(out.getvalue()[:_RAW_LIMIT] + _CUT_SHORT)
-    return UntrustedText(out.getvalue())
+    """The transaction's elements, for the window only, bounded by `raw_text` (module docstring)."""
+    return raw_text(piece for element in trn.iter() for piece in (f"<{element.tag}>", _text(element)))

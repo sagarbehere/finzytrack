@@ -266,6 +266,10 @@ REVIEWED: dict[Site, str] = {
         "as the decimal mark, no grouping; S0304), checked before `app.domain.parse.parse_amount` reads the number: "
         "a number from a statement file, never from ledger text"
     ),
+    Site("app.importing.adapters.ofx", "<module>", "account-grammar", "a regex on account names"): (
+        "`_V1_HEADER` reads an OFX 1.x header's `NAME:VALUE` lines (S0304 fix round 1, verifier F1): a statement "
+        "file's header, never an account name"
+    ),
     Site("app.importing.adapters.ofx", "<module>", "currency-grammar", "a regex on commodity codes"): (
         "`_CODE` is the shape OFX gives CURDEF and CURSYM (ISO 4217: three capital letters; S0304): a statement "
         "file's field checked as OFX writes it, never a commodity of a ledger"
