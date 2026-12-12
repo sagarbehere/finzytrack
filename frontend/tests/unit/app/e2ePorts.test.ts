@@ -3,14 +3,15 @@
 // (1) The configs: every web server of `playwright.config.ts` and `playwright.perf.config.ts` is started with
 // `--port 0` and waits for the port it prints, with no `url` or `port` of its own (Playwright would probe that fixed
 // address); every project's baseURL is the printed port's origin; no fixed loopback port is left in the configs, the
-// perf build plugin or any e2e file. (2) The wait's pattern reads the port from a real Vite dev server's own output,
-// and two servers started at once with the gallery command's arguments get two ports and each answers: the nearest honest proof
+// perf build plugin or any e2e file. (2) The wait patterns read the port from the real servers' own output (the
+// preview, the gallery's dev server and the perf preview, by the configs' command lines and the app's Vite config,
+// coloured as under Playwright), and four started at once get four ports and each answers: the nearest honest proof
 // that two runs do not collide, short of two whole runs (the one-off run of that is in the S0305 journal). (3) The
 // run's port is refused when it is not a number, privileged, or the owner's running app (8001, INV-24).
 // Must not pass: a fixed port in a config or a spec; a web server Playwright probes at a fixed URL; a pattern that
 // misses Vite's line; two servers on one port; a run's origin on port 8001.
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -144,10 +145,11 @@ describe('[BL-0481] the run`s origin', () => {
   })
 })
 
-// Two dev servers by the gallery's own command line, at once, each in a folder of its own under the run's temp folder:
-// a dev server in the checkout would write its dependency cache (`node_modules/.vite/deps`), and one stopped while it
-// writes leaves no cache, so the next gallery run's pages wait for a reload that never comes (seen in S0305's first
-// full run: every gallery test failed). Each is stopped at the end and its folder removed.
+// The servers by the configs' own command lines and the app's own Vite config, as Playwright starts them (its
+// `FORCE_COLOR=1`, so the port arrives wrapped in colour codes), each with its dependency cache and preview folder in a
+// folder of its own under the run's temp folder (S0305 fix round 1, verifier F2). A Vite started from a test must not
+// use the checkout's `node_modules/.vite`: under vitest its config hash differs (NODE_ENV=test), so it removes that
+// cache and rebuilds it, and one stopped half-way leaves none (S0305's first full e2e run: every gallery page blank).
 const started: { child: ChildProcess; folder: string }[] = []
 afterEach(async () => {
   for (const { child, folder } of started.splice(0)) {
@@ -160,21 +162,47 @@ afterEach(async () => {
   }
 })
 
-/** Starts Vite with `args` (the gallery command's own) in a folder of its own and answers the port its output names,
- * read by the config's pattern from the output with VT codes stripped (as Playwright reads it). */
+/** Vite's arguments in a web server's command: the part after its last `&&` (the build before it is not run here). */
+function viteArgs(command: string): string[] {
+  const server = command.split('&&').at(-1)?.trim() ?? ''
+  const prefix = 'pnpm exec vite'
+  expect(server.startsWith(prefix), command).toBe(true)
+  return server.slice(prefix.length).trim().split(/\s+/)
+}
+
+/** Starts Vite with `args` over the app's own config (its cache and preview folder moved to a folder of its own) and
+ * answers the port its Local line names, read by the config's pattern with VT codes stripped (as Playwright reads it). */
 function serve(args: readonly string[], pattern: RegExp, group: string): Promise<number> {
   const folder = mkdtempSync(join(tmpdir(), 'ft-ports-'))
-  writeFileSync(join(folder, 'index.html'), '<!doctype html><title>ports</title>')
+  mkdirSync(join(folder, 'out'))
+  writeFileSync(join(folder, 'out', 'index.html'), '<!doctype html><title>ports</title>')
+  const wrapper = join(folder, 'vite.config.mjs')
+  const at = (p: string) => JSON.stringify(p)
+  writeFileSync(
+    wrapper,
+    `import base from ${at(join(root, 'vite.config.ts'))}\n` +
+      `export default { ...base, root: ${at(root)}, cacheDir: ${at(join(folder, 'cache'))}, ` +
+      `build: { ...base.build, outDir: ${at(join(folder, 'out'))} } }\n`,
+  )
   const vite = join(root, 'node_modules/vite/bin/vite.js')
-  const child = spawn(process.execPath, [vite, ...args], { cwd: folder, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [vite, ...args, '--config', wrapper], {
+    cwd: root,
+    env: { ...process.env, FORCE_COLOR: '1' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  })
   started.push({ child, folder })
   return new Promise((resolve, reject) => {
     let out = ''
     child.stdout.on('data', (d: Buffer) => {
       out += stripVTControlCharacters(d.toString())
+      // the server's own Local line, whole: the pattern must read the port from it (a line it misses fails here, never
+      // waits)
+      const line = /^.*Local:.*\n/m.exec(out)?.[0]
+      if (line === undefined) return
       pattern.lastIndex = 0
-      const port = pattern.exec(out)?.groups?.[group]
-      if (port !== undefined) resolve(Number(port))
+      const port = pattern.exec(line)?.groups?.[group]
+      if (port === undefined) reject(new Error(`the pattern ${String(pattern)} misses the server's line: ${line}`))
+      else resolve(Number(port))
     })
     child.on('exit', (code) => {
       reject(new Error(`the server ended (${String(code)}) before naming its port:\n${out}`))
@@ -183,21 +211,25 @@ function serve(args: readonly string[], pattern: RegExp, group: string): Promise
 }
 
 describe('[BL-0481] two runs at once: each server on its own port', () => {
-  it('two dev servers by the gallery command`s arguments get two ports the kernel chose, and each answers', async () => {
-    const c = await config('playwright.config.ts', PORTS)
-    const gallery = servers(c)[1]
-    const pattern = gallery?.wait?.stdout
-    if (gallery === undefined || pattern === undefined) throw new Error('no gallery server')
-    const prefix = 'pnpm exec vite '
-    expect(gallery.command.startsWith(prefix)).toBe(true)
-    const args = gallery.command.slice(prefix.length).split(' ')
-    const group = GALLERY_PORT.toLowerCase()
-    const [a, b] = await Promise.all([serve(args, pattern, group), serve(args, pattern, group)])
-    expect(a).not.toBe(b)
-    for (const port of [a, b]) {
+  it('the preview, two gallery and the perf servers, at once, by the configs: each prints a port of its own', async () => {
+    const app = servers(await config('playwright.config.ts', PORTS))
+    const perf = servers(await config('playwright.perf.config.ts', PORTS))
+    const runs = [
+      { server: app[0], group: PREVIEW_PORT, path: '/' },
+      { server: app[1], group: GALLERY_PORT, path: '/dev/gallery' },
+      { server: app[1], group: GALLERY_PORT, path: '/dev/gallery' },
+      { server: perf[0], group: PERF_PORT, path: '/' },
+    ].map(({ server, group, path }) => {
+      const pattern = server?.wait?.stdout
+      if (server === undefined || pattern === undefined) throw new Error(`no server for ${group}`)
+      return { port: serve(viteArgs(server.command), pattern, group.toLowerCase()), path }
+    })
+    const ports = await Promise.all(runs.map((r) => r.port))
+    expect(new Set(ports).size).toBe(ports.length)
+    for (const [k, port] of ports.entries()) {
       expect(port).toBeGreaterThan(1024)
       expect(port).not.toBe(OWNER_PORT)
-      expect((await fetch(`http://localhost:${String(port)}/`)).status).toBe(200)
+      expect((await fetch(`http://localhost:${String(port)}${runs[k]?.path ?? ''}`)).status).toBe(200)
     }
   })
 })

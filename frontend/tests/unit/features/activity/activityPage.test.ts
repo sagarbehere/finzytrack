@@ -163,12 +163,23 @@ function holdReads(server: ActivityServer) {
     if (!pick(path, u.searchParams)) return respond(input)
     asked += 1
     const gate = new Promise<void>((resolve, reject) => {
-      const entry: Held = { path, query: Object.fromEntries(u.searchParams), go: resolve }
-      held.push(entry)
+      // a request let go no longer listens for its abort (S0305 fix round 1, verifier F1: a later abort would take
+      // another request out of the queue)
       const abort = () => {
-        held.splice(held.indexOf(entry), 1)
+        const at = held.indexOf(entry)
+        if (at < 0) return
+        held.splice(at, 1)
         reject(new DOMException('The read was aborted.', 'AbortError'))
       }
+      const entry: Held = {
+        path,
+        query: Object.fromEntries(u.searchParams),
+        go: () => {
+          input.signal.removeEventListener('abort', abort)
+          resolve()
+        },
+      }
+      held.push(entry)
       if (input.signal.aborted) abort()
       else input.signal.addEventListener('abort', abort, { once: true })
     })
@@ -267,6 +278,29 @@ describe('the set-aside line (board 8)', () => {
   it('nothing when none is set aside', async () => {
     const { w } = await page(createActivityServer({ count: 3, setAside: 0 }))
     expect(text(w)).not.toContain('set aside')
+  })
+})
+
+// S0305 fix round 1 (verifier F1): the hold helper itself
+describe('the test helper holdReads', () => {
+  it('must not pass: a request let go and then aborted takes a later held request out of the queue', async () => {
+    const hold = holdReads(createActivityServer({ count: 3 }))
+    const fetch = hold.server.respond as unknown as (input: Request) => Promise<Response>
+    const list = (signal?: AbortSignal) =>
+      new Request(`http://127.0.0.1:9/api/w/${WS}/ops/changes.list`, signal === undefined ? {} : { signal })
+    const first = new AbortController()
+    hold.hold((path) => path === 'changes.list')
+    const answered = fetch(list(first.signal))
+    await settle()
+    hold.releaseAll()
+    expect((await answered).status).toBe(200)
+    hold.hold((path) => path === 'changes.list')
+    const later = fetch(list())
+    await settle()
+    first.abort() // the first request's signal ends after its answer, as a left page's does
+    expect(hold.held()).toHaveLength(1)
+    hold.releaseAll()
+    expect((await later).status).toBe(200)
   })
 })
 

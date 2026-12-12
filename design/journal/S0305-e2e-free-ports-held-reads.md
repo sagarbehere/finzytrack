@@ -156,3 +156,35 @@
 - Stated limits: two runs of one checkout still both build into its `dist/` and share `node_modules/.vite` (two
   lanes are two checkouts); a Vite whose Local line changes stops the run at its web server's start (60 s, Playwright's
   default), never runs against another server; `pnpm preview` keeps Vite's default port.
+
+## Verifier
+- Round 1, head e685deb365f663a94304e9e2743d561f5541aec4: **PASS WITH FINDINGS**, two Low (c); class not raised. Attacks:
+  12 (Vite's coloured output as Playwright reads it, IPv6 against IPv4, two printed URLs, the workers reading the
+  config again, stale shell values (4173/5299 set with nothing on them: 29 of 29 passed; `=8001` refused loudly),
+  fixed ports anywhere, 14 own mutants of the mark code (all killed by the named tests), vacuity and lateness, the
+  hold helper, and the two loose ends below).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | `holdReads`: a request let go kept its abort listener; a later abort ran `splice(indexOf(...) = -1, 1)` and took the newest request of a later hold out of the queue, which then never answered (latent: no test holds again after `releaseAll`). Fixed: letting a request go removes its listener, and the handler ignores a request no longer waiting; must-not-pass test "the test helper holdReads" (fails before the fix: `expected [] to have a length of 1`). |
+| F2 | Low | c | `e2ePorts.test.ts` (2) ran Vite in an empty folder, without the app's `vite.config.ts` or Playwright's `FORCE_COLOR=1`, and never ran `vite preview`: a config that made a server print `127.0.0.1` would have passed it. Fixed: the test now starts the preview, two gallery and the perf servers at once by the configs' own command lines over the app's own Vite config (a wrapper config that only moves the dependency cache and the preview folder into a temp folder), coloured as under Playwright, and fails at once when a server's Local line is not one the pattern reads. The verifier's repro (`host: '127.0.0.1'` in `vite.config.ts`) now fails it ("the pattern … misses the server's line: Local: http://127.0.0.1:…"); the checkout's `node_modules/.vite` is listed the same before and after. |
+
+- Loose end 1, the vanishing `node_modules/.vite/deps` (the verifier's mechanism, recorded): Vite 8 stores a hash of
+  each dev server's config with the cache (`deps/_metadata.json`); a dev server started with another hash removes
+  the cache before it rebuilds it, and one stopped mid-rebuild leaves no `deps` (and a `deps_temp_*` with only a
+  `package.json`). A Vite started from inside vitest inherits `NODE_ENV=test`, which changes the hash (replayed by
+  the verifier on a scratch cache). So the first version of the two-server test wiped the gallery's cache; the next
+  e2e gallery server rebuilt it while pages loaded, and a late "optimized deps changed, reloading" over the blocked
+  hot-reload socket would leave them blank (that last step inferred, not reproduced). At e685deb3 no unit test
+  touches it (full unit run watched). The 331 leaked `deps_temp_*` folders are Vite's, removed by Vite after 24 h.
+- Loose end 2, `frontend/.vitest/json/output.json`: vitest 5's json reporter given no `--outputFile` writes there,
+  with absolute paths (INV-23); this slice's first mutant script wrote it and it was deleted. `.vitest/` is now
+  ignored (`.gitignore`, with its reason). The push gate's ignored-code check still treats a `.json` there as code
+  (`.vitest` is not one of its trusted folder names), so a stray report is refused at a push rather than pushed;
+  left as is.
+
+## Fix round 1
+- F1 and F2 above; `.gitignore` ignores `.vitest/`. Tests first: the helper test fails on e685deb3; the rewritten
+  test (2) passes on the unchanged config and fails on the verifier's host repro. Loosening mutant on the changed
+  helper lines (IMP-0096; tooling, by hand): the guard-less handler is the base, killed above; the listener removal
+  alone or the `indexOf` guard alone each keep the test green (either suffices; both kept).

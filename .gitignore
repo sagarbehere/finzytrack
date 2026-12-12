@@ -42,6 +42,9 @@ dist-ssr/
 .eslintcache
 playwright-report/
 test-results/
+# vitest's own folder: its json reporter given no --outputFile writes output.json there, with absolute home
+# paths (INV-23; S0305)
+.vitest/
 reports/stryker/
 .stryker-tmp/
 
