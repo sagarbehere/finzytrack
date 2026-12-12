@@ -432,7 +432,7 @@ def test_no_csv_is_read_without_the_rules_separator_check() -> None:
         csv_rows([b"02-03-2026,-12,50\n"], comma.rule)
     src = Path(module.__file__).resolve().parents[3]
     readers = sorted(
-        str(path.relative_to(src))
+        path.relative_to(src).as_posix()
         for path in src.rglob("*.py")
         if re.search(r"\bcsv\.(reader|DictReader)\(", path.read_text(encoding="utf-8"))
     )
