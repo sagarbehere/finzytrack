@@ -50,8 +50,22 @@
 - **Tests on the base** (b8b6faa8, the new tests with the base's code): backend 13 failed (every S0301 test and parameter but the regression guard, plus the S0288 `flagged_of` test whose call now names `undone`), 8 passed (the S0288 tests and the regression guard); frontend 2 failed of 2.
 - **Self-mutation** (`scripts/mutants.py`, plan `s0301-plan.toml` in the session scratchpad; the copy's `src` first on `PYTHONPATH`; the three backend test files): 5 tried, 5 killed, 0 survived. M1 the undone test off (the base), M2 "cannot tell" unflagged, M3 an undo of unknown outcome counted as undone, M4 the newer records left out of the undone rule, M5 Mark all leaving only changes whose undone state is known. Equivalent and not run: `_flagged` treating a line with no answer as undone (every change line gets one from `timeline`; `_row` raises on a missing one). The gallery's `flaggedOf` (a stand-in, not shipped) is pinned by its test only.
 - **Population:** the flag's consumers, by behaviour (every caller of `flagged_of` and every reader of `Filters.flagged`, `git grep` over `backend/src`): `activity._flagged`, called by `_selects` (the list's and Mark all's `select`) and `mark_through` (the skip); 2 paths in, 2 covered. Every producer of `Line` for a change: `timeline` only (1, which sets `undone`). The window's readers of the server's flag: `useActivityAlerts.ts` (the band's read; `alerts.ts` already drops undone, now also given fewer rows) and `review.ts` (the toast, counting `left_flagged`); no window change needed. The stand-in server: `activityServer.ts` `flaggedOf` (its filter and its Mark all), changed.
-- **Stated limits:** an agent's change that an agent itself undid is marked by Mark all with no look (the undo is its own "Not reviewed" row, and the ledger holds neither's effect); an undo set aside as damaged is not seen, so its change stays flagged (`undone.py`'s stated limit, the safe side).
+- **Stated limits:** an agent's change that an agent itself undid is marked by Mark all with no look, and the same Mark all marks the undo too, so both rows leave "Not reviewed" (the ledger holds neither's effect; verifier V2; the owner question `design/inbox/20261212-agent-self-undo-and-mark-all.md`, to settle before U2-11); an undo set aside as damaged is not seen, so its change stays flagged (`undone.py`'s stated limit, the safe side).
 
 ## Verifier
 
 ## Retro
+
+## Verifier
+- Round 1, head 4d68780f: PASS WITH FINDINGS (Full, no (a)/(b), so no data-safety red team). The loosening held under every listed attack (unknown/pending/queued/not_applied undos, a newer record, a redo, a backward reference); undone and flagged come from one trail read; 4 loosening mutants killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | e | An agent's undo of its own change clears the flag, so Mark all marks both unseen once agents may apply (U2-11). Not reachable today. Owner question `design/inbox/20261212-agent-self-undo-and-mark-all.md` (recommended: only a person's undo clears the flag), to settle before U2-11; BL-0505's "direction decided" was S0300's (an agent), not the owner's. |
+| V2 | Low | d | The stated limit said the undo stays its own "Not reviewed" row; Mark all marks it too. Reworded above. |
+| V3 | Low | c | Pre-existing (S0280): the gallery stand-in reads an undo of unknown outcome as "not undone", where the sidecar answers "cannot tell"; backlog BL-0515. |
+
+- No further round: no product-code fix.
+
+## Retro
+- Build ~49 min, fix 0 (docs), rounds 1, findings H0/M1/L2. Cheaper gate: the brief's own "design question" check should have asked who made the undo, not only whether the design reads "broke" as "breaks now"; the verifier found it. verifier 3 catch / 0 false positive.
