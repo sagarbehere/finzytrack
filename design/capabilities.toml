@@ -1410,7 +1410,7 @@ id = "CAP-IMP-XLS"
 area = "Import"
 capability = "XLS/XLSX import with a rule (sheet by index or name)"
 v04 = "change"
-v04_note = "backend reader, after characterizing today's SheetJS semantics (review:12 §5 step 1; L4 M5) **S0296 (A-import I2):** XLSX read through the I1 tabular reader by the reader's own streamed parts reader (defusedxml, no DTD; fix round 1), the sheet by `sheet_name` or `sheet_index`, rows and columns counted from the sheet's stated range as v0.3 counted them; a typed cell read as what it is (a number from its own digits at 15 significant digits with the scale its format shows, a date as its day on the workbook's epoch), not as SheetJS showed it; formulas with no or stale results and signs a format contradicts listed; the expansion-ratio guard (100), deflate only, Excel's own limits; a web page or text under an .xls name refused (inbox). The old binary .xls waits for the owner's answer on xlrd's licence (BL-0512). Picking, preview and Proceed come with the Import page (I4b, I10)"
+v04_note = "backend reader, after characterizing today's SheetJS semantics (review:12 §5 step 1; L4 M5) **S0296 (A-import I2):** XLSX read through the I1 tabular reader by the reader's own streamed parts reader (defusedxml, no DTD; fix round 1), the sheet by `sheet_name` or `sheet_index`, rows and columns counted from the sheet's stated range as v0.3 counted them; a typed cell read as what it is (a number from its own digits at 15 significant digits with the scale its format shows, a date as its day on the workbook's epoch), not as SheetJS showed it; formulas with no or stale results and signs a format contradicts listed; the expansion-ratio guard (100), deflate only, Excel's own limits; a web page or text under an .xls name refused (inbox). Fix rounds 1-7: every part read at its schema path, a second copy or a duplicate id refused, a shown Dr/Cr judged by the rule's sign semantics (IR13 c). XLSX built; the old binary .xls is parked until the owner's answer on xlrd's licence (BL-0512). Picking, preview and Proceed come with the Import page (I4b, I10)"
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1428,7 +1428,7 @@ id = "CAP-IMP-RULES-TABULAR"
 area = "Import"
 capability = "CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup, accounting negatives, debit/credit columns, negate), skip lines start/end, encoding, sheet, row filtering and error handling"
 v04 = "change"
-v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2) **S0282 (A-import I1):** the format read from a rule's mapping: every v0.3 key and default except the USD currency default (F7), `sign`, `columns.balance`, `balance_sign`, `column_count` and the debit/credit indicator column (`columns.dr_cr` with `dr_cr_values`, BL-0502) added, unknown keys warned and not read; the date formats (`%Y %y %m %d %b %B %H %M %S`) and the amount parser in `app.domain.parse`. The files (RuleStore, YAML), the sheet keys and saving come with I2, I11 and I13"
+v04_note = "one tabular rule format for CSV and XLS; the v1→v2 reader keeps existing files working; typo warnings first, then errors; one RuleStore write path (review:12 §2) **S0282 (A-import I1):** the format read from a rule's mapping: every v0.3 key and default except the USD currency default (F7), `sign`, `columns.balance`, `balance_sign`, `column_count` and the debit/credit indicator column (`columns.dr_cr` with `dr_cr_values`, BL-0502) added, unknown keys warned and not read; the date formats (`%Y %y %m %d %b %B %H %M %S`) and the amount parser in `app.domain.parse`. The files (RuleStore, YAML) and saving come with I11 and I13 **S0296 (A-import I2):** the sheet keys read (`sheet_index`, `sheet_name`: the exact name, the name wins with a warning); a v0.3 XLS rule with a `,` decimal mark and no separator loads, and every CSV read takes the rule and refuses it (`csv_rows.csv_rows`, `open_csv`)"
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1438,8 +1438,8 @@ legacy_entry = "`core/csv_rules_manager.py`, `core/xls_rules_manager.py`; `/api/
 demo = "no"
 backlog = ["L4-12", "L3-11"]
 adrs = ["ADR-0027"]
-code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/rules/model.py"]
-tests = ["backend/tests/importing/test_rule_model.py", "backend/tests/domain/test_parse.py"]
+code = ["backend/src/app/domain/parse.py", "backend/src/app/importing/rules/model.py", "backend/src/app/importing/core/csv_rows.py"]
+tests = ["backend/tests/importing/test_rule_model.py", "backend/tests/domain/test_parse.py", "backend/tests/importing/test_csv_rows.py"]
 
 [[capability]]
 id = "CAP-IMP-RULE-EDITOR"
@@ -1716,7 +1716,7 @@ id = "CAP-IMP-BUCKETS"
 area = "Import"
 capability = "Every row of a file is accounted for: a line, rejected with a reason, or a recognised non-transaction, with the counts shown"
 v04 = "new"
-v04_note = "(review:12 §2 principle 3) **S0282 (A-import I1):** the bucket model and the CSV reader's buckets: lines, not transactions (`header`, `footer`, `blank`, `no_amount`) and rejected rows (row, column, reason, the raw line for the window only); `rows = lines + not transactions + rejected` held by a property test. The counts on screen come with the Import page (I10)"
+v04_note = "(review:12 §2 principle 3) **S0282 (A-import I1):** the bucket model and the CSV reader's buckets: lines, not transactions (`header`, `footer`, `blank`, `no_amount`) and rejected rows (row, column, reason, the raw line for the window only); `rows = lines + not transactions + rejected` held by a property test. The counts on screen come with the Import page (I10) **S0296 (A-import I2):** a sheet's rows go through the same buckets (`grid_rows`); a cell the file cannot vouch for (a formula with no or a stale result, a format showing a side its rule contradicts) lists its row with the reason"
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1726,8 +1726,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = ["L4-04"]
 adrs = ["ADR-0027"]
-code = ["backend/src/app/importing/core/buckets.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/core/tabular.py"]
-tests = ["backend/tests/importing/test_tabular.py", "backend/tests/importing/test_v03_characterisation.py"]
+code = ["backend/src/app/importing/core/buckets.py", "backend/src/app/importing/core/csv_rows.py", "backend/src/app/importing/core/tabular.py", "backend/src/app/importing/core/sheet_rows.py"]
+tests = ["backend/tests/importing/test_tabular.py", "backend/tests/importing/test_v03_characterisation.py", "backend/tests/importing/test_spreadsheet.py"]
 
 [[capability]]
 id = "CAP-IMP-ANCHOR-CHECK"

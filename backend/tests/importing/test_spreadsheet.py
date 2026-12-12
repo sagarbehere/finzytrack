@@ -2124,3 +2124,14 @@ def test_a_relationship_the_package_allows_once_given_twice_is_refused(part: str
     twice in the package's own relationships before or after the workbook's, refuses the file: which is meant is not
     stated, and each order read differently."""
     assert refused(_with_rels(part, extra, where), rule(DATED)) == DAMAGED
+
+
+@pytest.mark.parametrize("where", ["end", "start"])
+def test_an_external_office_document_relationship_is_not_a_second_workbook(where: str) -> None:
+    """R8-1: an external `officeDocument` relationship points outside the package, so it is not the package's
+    workbook and never makes the internal one ambiguous."""
+    extra = (
+        f'<Relationship Type="{DOC_RELS}/officeDocument" Target="https://example.invalid/book.xlsx" '
+        'TargetMode="External" Id="rId90" />'
+    )
+    assert [a for _, _, a, _, _ in lines(_with_rels("_rels/.rels", extra, where), rule(DATED))] == [D("-5")]

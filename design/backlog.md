@@ -310,7 +310,7 @@ Evidence: `review:L4`, `review:L4-verif`, `review:12`; index `review:99 §4.5`.
 | L4.M2 | The classifier handles payee-less entries | Medium | WS-IMPORT | L-A | open | — | `review:L4-verif` |
 | L4.M3 | No silent currency defaults on import paths (profile reporting currency) | Low-Med | WS-IMPORT | L-A | open | — | `review:L4-verif` |
 | L4.M4 | OFX amount sign has a per-mapping flip option | Medium | WS-IMPORT | L-A | open | — | `review:L4-verif` |
-| L4.M5 | XLS reader semantics are characterized before parsing moves to the backend | Medium | WS-IMPORT | L-A | in-progress | — | `review:L4-verif`; `S0296` (v0.3's SheetJS reading characterised on the seed layouts and an edge sheet, XLSX and BIFF8; `backend/tests/importing/test_v03_xls_characterisation.py`, the journal's Characterisation) |
+| L4.M5 | XLS reader semantics are characterized before parsing moves to the backend | Medium | WS-IMPORT | L-A | done | — | `review:L4-verif`; `S0296` (v0.3's SheetJS reading characterised on the seed layouts and an edge sheet, XLSX and BIFF8; `backend/tests/importing/test_v03_xls_characterisation.py`, the journal's Characterisation) |
 | L4.M6 | Constraints between import fixes are respected (L4-01 with L3-14; L4-02 skip-and-report; I5 with 1:1 matching) | Process | WS-IMPORT | L-A | open | — | `review:L4-verif` |
 | L4.M7 | Proposed balance assertions handle pending entries and intraday `DTASOF` | High | WS-IMPORT | L-A | open | — | `review:L4-verif` |
 | L4.M8 | The idempotency key does not hash the account; anchors are immutable during review | Medium | WS-IMPORT | L-A | open | — | `review:L4-verif` |
