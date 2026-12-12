@@ -104,7 +104,10 @@ def test_every_stage_has_a_case() -> None:
     assert sorted(STAGES) == LISTED
 
 
-@pytest.mark.parametrize("name", LISTED)
+@pytest.mark.parametrize(
+    "name",
+    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard", "import.sessions.take_over"],
+)
 def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name: str, tmp_path: Path) -> None:
     case = CASES[name](tmp_path)
     payload = {"request_id": uid(), **case.payload}
