@@ -19,6 +19,7 @@ import select
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
@@ -2897,21 +2898,41 @@ def test_BL_0449_a_burst_of_connects_under_a_256_descriptor_limit_never_exhausts
             sidecar.stop()
 
 
+def _window_health(port: int) -> int | None:
+    """The window's `/health` status, or None when a full listen queue turned the connect away. macOS resets such a
+    connect (a ConnectionResetError, or a BrokenPipeError on the request), and about as often `http.client`'s
+    `setsockopt(TCP_NODELAY)` on the reset socket fails with EINVAL (S0303 verifier F1, BL-0516's second sighting).
+    EINVAL counts only from the connect; any other error is the test's failure."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        try:
+            conn.connect()
+        except OSError as e:
+            if e.errno == errno.EINVAL:
+                return None
+            raise
+        conn.request("GET", "/health", headers={TOKEN_HEADER: TOKEN})
+        response = conn.getresponse()
+        response.read()
+    except (ConnectionResetError, BrokenPipeError):
+        return None
+    else:
+        return response.status
+    finally:
+        conn.close()
+
+
 def _served_once_drained(port: int, agent_token: str) -> None:
     """`_served`, once the burst has left the kernel's listen queue: a connect made while the queue is still full is
-    reset by macOS before the sidecar can accept it (S0299 red team RT-2, a stated limit of the flood, not the cap's
-    work), so a reset window request or a failed exchange is tried again; DEADLINE is a hang guard."""
+    turned away by macOS before the sidecar can accept it (S0299 red team RT-2, a stated limit of the flood, not the
+    cap's work), so a turned-away window request (`_window_health`) or a failed exchange is tried again; DEADLINE is
+    a hang guard."""
     end = time.monotonic() + DEADLINE
     tick = threading.Event()
-    while True:
-        try:
-            status = get(port, "/health")[0]
-        except (ConnectionResetError, BrokenPipeError):
-            assert time.monotonic() < end, "the window was not served again within the hang guard"
-            tick.wait(0.1)
-            continue
-        assert status == 200
-        break
+    while (status := _window_health(port)) is None:
+        assert time.monotonic() < end, "the window was not served again within the hang guard"
+        tick.wait(0.1)
+    assert status == 200
     body = json.dumps(
         {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "workspaces_current", "arguments": {}}}
     ).encode()
@@ -2920,6 +2941,61 @@ def _served_once_drained(port: int, agent_token: str) -> None:
         tick.wait(0.1)
     result = cast("dict[str, object]", json.loads(answer)["result"])
     assert tool_error_code(result) == "AGENT_ACCESS_OFF"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the reset and EINVAL of a full listen queue are macOS's")
+def test_BL_0516_a_window_connect_turned_away_by_a_full_listen_queue_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S0303 verifier F1: on macOS `http.client`'s connect past a full listen queue fails as a reset or, about as
+    often, as `OSError(EINVAL)` from its `setsockopt(TCP_NODELAY)` on the reset socket (BL-0516's second sighting).
+    `_served_once_drained` tries both again until its hang guard. A listener of this test's own that never accepts,
+    its queue full: the helper ends at the hang guard (an AssertionError), never with the connect's error."""
+    monkeypatch.setattr(sys.modules[__name__], "DEADLINE", 3.0)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    port = listener.getsockname()[1]
+    held: list[socket.socket] = []
+    try:
+        for _ in range(16):
+            s = socket.socket()
+            s.settimeout(2)
+            try:
+                s.connect(("127.0.0.1", port))
+                held.append(s)
+            except OSError:
+                s.close()
+        with pytest.raises(AssertionError, match="hang guard"):
+            _served_once_drained(port, "not-a-token")
+    finally:
+        for s in held:
+            with contextlib.suppress(OSError):  # closed with a reset, so nothing lingers in the kernel
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            s.close()
+        listener.close()
+
+
+@pytest.mark.parametrize(
+    ("where", "code"), [("connect", errno.ECONNREFUSED), ("request", errno.EINVAL)], ids=["refused", "einval-late"]
+)
+def test_BL_0516_only_a_turned_away_connect_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch, where: str, code: int
+) -> None:
+    """The retry stays narrow: a refused connect, or an EINVAL after the connect, is the test's failure, not a full
+    queue (`_window_health` raises it)."""
+
+    def fails(*_: object, **__: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    if where == "connect":
+        monkeypatch.setattr(http.client.HTTPConnection, "connect", fails)
+    else:
+        monkeypatch.setattr(http.client.HTTPConnection, "connect", lambda _self: None)
+        monkeypatch.setattr(http.client.HTTPConnection, "request", fails)
+    with pytest.raises(OSError, match=re.escape(os.strerror(code))) as caught:
+        _window_health(1)
+    assert caught.value.errno == code
 
 
 def _until_connects_settle(socks: list[socket.socket]) -> None:

@@ -27,5 +27,16 @@
 - Population: none.
 
 ## Verifier
+- Round 1, head 4b85389d: PASS WITH FINDINGS. Attacks: the two rewritten tests and their causes, S0299's mutants, the other S0299 real-sidecar tests for the same race shapes.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | The burst test's `_served_once_drained` retried a window connect turned away by a full listen queue only as a reset; macOS fails it about as often with EINVAL from `http.client`'s `setsockopt(TCP_NODELAY)`, BL-0516's second-sighting error, so this was the same fault's third shape. Fixed in fix round 1 (`_window_health`; tests `test_BL_0516_a_window_connect_turned_away_by_a_full_listen_queue_is_tried_again`, `test_BL_0516_only_a_turned_away_connect_is_tried_again`). |
+
+## Fix round 1 (tests only)
+- Range 4b85389d..(this commit), on the orchestrator's instruction. `_window_health` makes the window's `/health` request and returns None when a full queue turned the connect away: a reset or broken pipe anywhere in the exchange (as before), or EINVAL raised by the connect only; `_served_once_drained` retries on None until its hang guard.
+- Must-not-pass: the verifier's repro as `test_BL_0516_a_window_connect_turned_away_by_a_full_listen_queue_is_tried_again` (a listener of the test's own that never accepts, its queue full, closed with resets; macOS only, since Linux drops the SYN and Windows refuses at once): before the fix 5 of 5 runs failed with `OSError: [Errno 22]` at `http/client.py:1055`; after it the helper ends at its hang guard. `test_BL_0516_only_a_turned_away_connect_is_tried_again`: a refused connect, and an EINVAL after the connect, still raise (the retry is not any OSError).
+- Mutants (`scripts/mutants.py`, plan `s0303/planC.toml` in the session scratchpad, the BL_0516 tests; load 7.4): C1 any OSError at the connect retried, C2 EINVAL retried after the connect too, C3 EINVAL not retried: 3 tried, 3 killed.
+- Stability: the two new tests and the burst test, 20 runs in a row: 20 of 20 (started at load 7.1; the 1-minute load rose to about 50 from another source by the end).
 
 ## Retro
