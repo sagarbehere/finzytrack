@@ -24,8 +24,9 @@ agents; amounts are `Money` (INV-06), dates `CivilDate` (INV-07): the shared fie
 this module's own copies into them).
 
 `breaks_reconciled` (S0239; the reconciled-balance guard, §3.4, `app.ops.guard`): the balance assertions that passed
-before the change and fail after it, each with the numbers the review shows ("Checking on 2026-11-30: statement 4,210.00
-(the ledger matched it); after this change 4,150.00, off by -60.00 EUR"; shared-layer §3.4). Each is also a new error,
+before the change and fail after it, each with the numbers the review shows ("Checking at the end of 2026-11-30: the
+statement says 4,210.00 (your ledger agreed); after this change your ledger has 4,150.00: to agree, it would need +60.00
+EUR"; shared-layer §3.4, S-U2 as amended by S0306). Each is also a new error,
 whose key the apply must acknowledge, so `ack_required` is true whenever the list is not empty. No direction is read
 from the account's kind (S0306, BL-0520, MR14): the window words the gap from the figures, the same for every kind.
 """

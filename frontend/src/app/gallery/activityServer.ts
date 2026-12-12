@@ -12,7 +12,7 @@
 // before `through` with `skip_flagged`, default true; a change the window applied counts as marked by rule; a change
 // made unmarkable by `refuseMarks` is "not marked"; an id not in the trail is `CHANGE_NOT_FOUND`), keeping the marks
 // so the list then says `reviewed: true`; and `changes.get` with each agent change's broken balance
-// (`Liabilities:Card`, off by −100.35 EUR), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
+// (`Liabilities:Card`, its ledger 100.35 EUR below the statement), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
 // "Not reviewed" list holds agent changes Mark all marks and ones it leaves.
 // S0263: `changes.get` answers a whole record (entries added, changed and removed, the net effect, an accepted warning,
 // the diff, an undo's `undoes`), as format 2 or, with `format1`, as format 1; `newer` adds a record by a newer

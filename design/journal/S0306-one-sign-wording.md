@@ -35,6 +35,12 @@
   - key: "+ means the balance goes up, − means it goes down. On a card or a loan, − means you owe more. On income, − means you earned more." → "+ means the balance goes up, − means it goes down."
 
 ## Verifier
+- Round 1, head 28d1ab6d: PASS WITH FINDINGS (Light, not raised). Attacks: the figure's sign recomputed from `off_by`'s definition, both signs, zero, null figures, the first calendar day, INR grouping; every reader of `sense`; the contract and generated types; the conventions and S-U2 text.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | c | No test pinned the Undo preview's strip, the one built path with the ledger above its statement. Added `undoHost.test.ts` "S0306: the strip says the change the ledger would need … (−100.35)" (fails on the base: the old words). |
+| V2 | Low | d | Three comments still quoted the retired "off by" words (`activityServer.ts`, `ops/proposal.py`, `ops/guard.py`); reworded to the new sentence. |
 
 ## Golden changes
 
