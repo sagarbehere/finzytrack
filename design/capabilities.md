@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 22, deferred 26, partial 23, planned 267; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
+**Totals:** built 11, cut 22, deferred 26, partial 24, planned 266; 349 rows; release-blocking 299; writes: config 66, ledger 94, none 189.
 
 ## Setup and workspaces
 
@@ -115,7 +115,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-IMP-OFX | OFX/QFX import: parsed in the browser, file summary (count, date range, balance), account and… | change | planned | L-A | yes | none |
+| CAP-IMP-OFX | OFX/QFX import: parsed in the browser, file summary (count, date range, balance), account and… | change | partial | L-A | yes | none |
 | CAP-IMP-OFX-DETECT | Detect the account from the OFX `ACCTID` via `ofx_mappings.yaml` | change | planned | L-A | yes | ledger |
 | CAP-IMP-OFX-CREATE-ACCT | "Learn account" offers to create a missing account (native confirm, opened today) | cut | cut | M6 | n/a | ledger |
 | CAP-IMP-OFX-MAPPINGS | Settings → Import Rules → OFX: raw YAML editor for `ofx_mappings.yaml` | cut | cut | M6 | n/a | config |

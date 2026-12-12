@@ -172,6 +172,7 @@ dependencies = [
     { name = "defusedxml" },
     { name = "fastapi" },
     { name = "mcp-types" },
+    { name = "ofxtools" },
     { name = "pydantic" },
     { name = "pydantic-core" },
     { name = "starlette" },
@@ -204,6 +205,7 @@ requires-dist = [
     { name = "defusedxml", specifier = "==0.7.1" },
     { name = "fastapi", specifier = "==0.143.0" },
     { name = "mcp-types", specifier = "==2.3.0" },
+    { name = "ofxtools", specifier = "==1.0.1" },
     { name = "pydantic", specifier = "==2.14.0" },
     { name = "pydantic-core", specifier = "==2.50.0" },
     { name = "starlette", specifier = "==1.8.0" },
@@ -446,6 +448,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/9a/8e/105de02c1322cfada6d9710d9146ef8026419d433c9d08359a2d35805811/nodeenv-1.11.0.tar.gz", hash = "sha256:3ce8fe5b71d16e8af7039ca65257354100bc772965d6bc549070649e53b1b146", size = 99301, upload-time = "2026-09-26T11:29:21.367Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/54/c8/12811c9b48fde162bb72b6f2e78fada9a247a09d7bb5be2050a5d099c77b/nodeenv-1.11.0-py2.py3-none-any.whl", hash = "sha256:edaa16e6c14d7cf395d75d4bbd5a26390f4dc06501a33b4e76282b02cc688a25", size = 34277, upload-time = "2026-09-26T11:29:19.933Z" },
+]
+
+[[package]]
+name = "ofxtools"
+version = "1.0.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/71/a8/69317b33019751224b65794c41b0acabbd639bbe2391cfd82c13adea62e0/ofxtools-1.0.1.tar.gz", hash = "sha256:68bacbc67848e802f69ccdb77a9ee5679a1847f56389204c207888cecdc3ca97", size = 195174, upload-time = "2026-06-12T05:36:19.271Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/5d/49/d3e2729556b76d970596d32c8184a5ce80ae6b4f4301d4c69903842fea6e/ofxtools-1.0.1-py3-none-any.whl", hash = "sha256:fc4d09e95128d854e4b47629181ac1870f565d9c96aa018dc14d3e2803b1ae3c", size = 235195, upload-time = "2026-06-12T05:36:17.792Z" },
 ]
 
 [[package]]

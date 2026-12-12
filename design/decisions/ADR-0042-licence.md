@@ -43,6 +43,7 @@ The owner chose `ofxtools` (`GPL-3.0-only`) as the main backend's OFX reader (20
 - The reason: ADR-0054's context names ofxtools among the reasons Beancount runs in its own engine process; the main sidecar is distributed under GPLv3 so it can hold it. The engine's allowlist does not change, so the licence check still refuses ofxtools there.
 - "GPL-3.0-only" joins the shared list of `licences.allow.toml` in the slice that adds the dependency (Import slice I3), with this reason beside it; not before.
 - It keeps the main sidecar on GPLv3; the pre-v0.4.0 legal review above still covers the bundle.
+- Applied by S0304 (Import I3, 2026-12-12) with `ofxtools==1.0.1`. Its METADATA states `License-Expression: GPL-3.0-only`; its LICENSE file's notice reads "version 3 of the License, or (at your option) any later version". The check judges the metadata, the narrower of the two. The shared list also judges the frontend and the shell, so a GPL-3.0-only package there would now pass the check too.
 
 ## References
 

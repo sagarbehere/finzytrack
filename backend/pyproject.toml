@@ -9,6 +9,7 @@ dependencies = [
     "defusedxml==0.7.1",
     "fastapi==0.143.0",
     "mcp-types==2.3.0",
+    "ofxtools==1.0.1",
     "pydantic==2.14.0",
     "pydantic-core==2.50.0",
     "starlette==1.8.0",

@@ -52,7 +52,9 @@ class Line:
     """A transaction row. `amount` is in the ledger's sign (after the rule's `sign`), `statement_amount` in the
     file's own sign (what the statement check adds up, A-import D2). `balance` is the row's Balance cell (times the
     rule's `balance_sign`): `None` when the rule has no balance column or the cell has no digit, an `Unreadable` when
-    it cannot be read (a break for the statement check, never a reason to reject the line; A-import B.2)."""
+    it cannot be read (a break for the statement check, never a reason to reject the line; A-import B.2).
+    `reference` is the bank's own id for the line when the file states one (OFX's FITID, S0304), for exact matching
+    later (A-import "Already in your ledger"); None from the tabular reader."""
 
     row: int
     date: date
@@ -62,6 +64,7 @@ class Line:
     narration: UntrustedText
     memo: UntrustedText
     balance: Decimal | Unreadable | None
+    reference: UntrustedText | None = None
 
 
 @dataclass(frozen=True, slots=True)

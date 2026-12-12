@@ -11,6 +11,11 @@ allowed = [
   "MIT", "MIT-0", "ISC", "BSD-2-Clause", "BSD-3-Clause", "0BSD", "Zlib", "Unlicense", "CC0-1.0",
   "PSF-2.0", "Python-2.0", "MPL-2.0", "LGPL-2.1-or-later", "LGPL-3.0-or-later",
   "GPL-2.0-only", "GPL-2.0-or-later", "Unicode-3.0", "Unicode-DFS-2016", "BSL-1.0",
+  # ofxtools, the main backend's OFX reader (Import slice I3, S0304). ADR-0054's context names ofxtools among the
+  # reasons Beancount runs in its own engine process: the main sidecar is distributed under GPLv3 so it can hold it;
+  # the [engine] list below does not change, so the check still refuses it there. Owner (2026-12-09/10, IR7):
+  # "Use ofxtools (Recommended)"; ADR-0042, amendment of 2026-12-10. This list also judges the frontend and the shell.
+  "GPL-3.0-only",
 ]
 
 [pending_legal_advice]
