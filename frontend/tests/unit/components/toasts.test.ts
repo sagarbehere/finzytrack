@@ -777,3 +777,65 @@ describe('[CAP-NOTIFY-TOASTS] [CAP-NOTIFY-PANEL] every toast is a bell entry (S0
     expect(titles()).toEqual(['Alone'])
   })
 })
+
+// S0302 (BL-0477; S0270 verifier Q1): in a hidden window the browser runs no animation frames, so vue-sonner's items
+// never leave the page and their ids stay busy. Toasts raised meanwhile are kept in the store and handed over only once
+// the window is shown again, so a recurring error makes no new id while hidden. Must not pass: a new id in vue-sonner's
+// never-trimmed history for each repeat (INV-10).
+describe('[INV-10] toasts while the window is hidden (BL-0477)', () => {
+  const setHidden = (hidden: boolean): void => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  afterEach(() => {
+    setHidden(false)
+    Reflect.deleteProperty(document, 'visibilityState')
+  })
+
+  it('the same error raised 100 times with no frames makes at most a few ids; shown again, it reads ×100', async () => {
+    mountHost()
+    showToast({ tone: 'error', title: 'Shown before' })
+    await settle()
+    const frames: FrameRequestCallback[] = []
+    const rafs = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      frames.push(cb)
+      return frames.length
+    })
+    setHidden(true)
+    const before = sonner.getHistory().length
+    for (let i = 0; i < 100; i += 1) {
+      showToast({ tone: 'error', title: 'Could not reach the sidecar' })
+      await settle()
+    }
+    expect(sonner.getHistory().length - before).toBeLessThanOrEqual(2)
+    expect(cards().some((c) => c.textContent.includes('Could not reach the sidecar'))).toBe(false)
+    // shown again: frames run, and the toast is drawn once with its count
+    rafs.mockRestore()
+    for (const cb of frames.splice(0)) requestAnimationFrame(cb)
+    setHidden(false)
+    await settle()
+    const drawn = cards().filter((c) => c.textContent.includes('Could not reach the sidecar'))
+    expect(drawn).toHaveLength(1)
+    expect(drawn[0]?.querySelector('p span[aria-hidden="true"]')?.textContent.trim()).toBe('×100')
+    expect(titles()).toEqual(['Could not reach the sidecar', 'Shown before'])
+  })
+
+  it('distinct errors while hidden: only the ones the store holds are drawn once shown, oldest first', async () => {
+    mountHost()
+    setHidden(true)
+    const before = sonner.getHistory().length
+    for (let i = 0; i < 40; i += 1) showToast({ tone: 'error', title: `E${String(i)}` })
+    await settle()
+    expect(sonner.getHistory().length - before).toBe(0)
+    setHidden(false)
+    await settle()
+    expect(
+      cards()
+        .map((c) => c.textContent.trim().split(/\s/)[0])
+        .sort(),
+    ).toEqual(['E35', 'E36', 'E37', 'E38', 'E39'])
+  })
+})

@@ -44,3 +44,37 @@ describe('the invented server: an undone change is not flagged (S0301)', () => {
     expect(s.marked()).toContain('c0')
   })
 })
+
+// S0302 (BL-0515; S0301 verifier V3): an undo whose outcome is unknown leaves its change "cannot tell whether undone",
+// as the sidecar's undone rule answers it (`undone: null`, `undo_refused: 'cannot_tell'`, `undone_by` the undo), and
+// such a change keeps its flag. Must not pass: the change read "not undone" (`undone: false`), or left out of
+// `flagged=true` (the mutant `c.undone === false` in `flaggedOf`).
+describe('the invented server: an undo of unknown outcome (S0302)', () => {
+  for (const answer of [{ error: 'CHANGE_OUTCOME_UNKNOWN' as const }, { status: 'unknown' as const }]) {
+    it(`reads "cannot tell whether undone" after ${JSON.stringify(answer)}, and keeps the flag`, async () => {
+      const s = createActivityServer({ count: 10 })
+      s.applyUndo(answer)
+      await undo(s, 'c0')
+      const rows = (await call(s, 'changes.list'))['items'] as { id: string; change: Record<string, unknown> }[]
+      const c0 = rows.find((r) => r.id === 'c0')?.change
+      expect(c0).toMatchObject({ undone: null, undone_by: 'u1', undo_refused: 'cannot_tell' })
+      expect(s.undone().get('c0')).toBeUndefined()
+      expect(await listed(s, 'flagged=true')).toEqual(['c0', 'c5'])
+      const answerMark = await call(s, 'changes.mark_reviewed', { through: 'c0', reviewed: false, skip_flagged: true })
+      expect(answerMark['left_flagged']).toBe(1) // c0 (c5 was saved by the window: never left)
+      expect(s.marked()).not.toContain('c0')
+    })
+  }
+
+  it('an undo not saved leaves the change not undone', async () => {
+    const s = createActivityServer({ count: 10 })
+    s.applyUndo({ status: 'not_applied' })
+    await undo(s, 'c0')
+    const rows = (await call(s, 'changes.list'))['items'] as { id: string; change: Record<string, unknown> }[]
+    expect(rows.find((r) => r.id === 'c0')?.change).toMatchObject({
+      undone: false,
+      undone_by: null,
+      undo_refused: null,
+    })
+  })
+})

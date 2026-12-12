@@ -264,6 +264,37 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect.poll(() => url(page)['account']).toBe('Expenses:Invented:Item 1499')
   })
 
+  // S0302 (BL-0506; S0287 verifier F1's observation): a scroll (a wheel) takes the highlighted option
+  // out of the virtualizer's drawn window; Reka keeps pointing at the element that left. The search box names only an
+  // option that is drawn and highlighted. Must not pass: `aria-activedescendant` naming an id no longer in the page.
+  test('[INV-18] the highlighted option scrolled out of the drawn window: the search box names no option that is gone; ↓ names a drawn one', async ({
+    page,
+  }) => {
+    await open(page, '&accounts=1500')
+    await openField(page)
+    await expect(listbox(page).getByRole('option').first()).toBeVisible()
+    await page.keyboard.press('Home')
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    const first = await highlighted(page).getAttribute('id')
+    expect(first).toBeTruthy()
+    await expect(searchBox(page)).toHaveAttribute('aria-activedescendant', first ?? '')
+    // a wheel (its event, then the scroll it makes; the pointer stays off the list, which would highlight what it is
+    // over): the user's act, which ends Home's watching of the list (S0245)
+    await listbox(page).evaluate((el) => {
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 4000 }))
+      el.scrollTop = el.scrollHeight / 2
+    })
+    await expect(listbox(page).locator('[role="option"][data-index="0"]')).not.toBeAttached()
+    await expect(searchBox(page)).not.toHaveAttribute('aria-activedescendant', /.+/)
+    await settled(page)
+    await checkA11y(page)
+    await page.keyboard.press('ArrowDown')
+    await expect(highlighted(page)).toHaveCount(1)
+    const now = await highlighted(page).getAttribute('id')
+    await expect(searchBox(page)).toHaveAttribute('aria-activedescendant', now ?? '')
+    await expect(page.locator(`[id="${now ?? ''}"]`)).toBeAttached()
+  })
+
   test('the accounts read failing: Tab reaches Try again, Enter reads again with focus back in the search box; no toast (fix round 1, F1, F2)', async ({
     page,
   }) => {

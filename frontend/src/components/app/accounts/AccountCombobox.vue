@@ -18,6 +18,8 @@
 //   but on a page stalled about 350 ms or more a held ↑ or ↓ can lose presses (only the press is lost) (S0285);
 //   Nothing is highlighted until the user moves or types, however the popup was opened; the option a key moved to is
 //   held until the user's next act, so a highlight Reka or we ask for a frame later never undoes it (S0287);
+//   the search box names only an option drawn and highlighted: a scroll that takes the highlighted option out of
+//   the drawn window leaves it naming none (`drawnHighlight.ts`, S0302, BL-0506);
 //   Enter picks; Esc closes and focus returns to the button; Tab and Shift+Tab move between the popup's own controls
 //   (the search box, "Try again"), and past them close it and move on from the button, as if it had never opened
 //   (the popup is drawn in the popup layer, elsewhere in the page).
@@ -42,6 +44,7 @@ import {
 } from '../../ui/combobox'
 import { usePopupLayer } from '../popupLayer'
 import { accountChoices, noMatchText, type ChoiceMark } from './choices'
+import { useDrawnHighlight } from './drawnHighlight'
 import { tabbableBeside, tabbableWithin } from './focusOrder'
 import HighlightFirst from './HighlightFirst.vue'
 
@@ -67,6 +70,8 @@ const scroller = shallowRef<HTMLElement | null>(null)
 const trigger = shallowRef<HTMLElement | null>(null)
 const content = shallowRef<HTMLElement | null>(null)
 const ends = shallowRef<InstanceType<typeof HighlightFirst> | null>(null)
+/** The search box names only an option drawn and highlighted (S0302, BL-0506: never one scrolled out of the page). */
+const active = useDrawnHighlight(scroller)
 const uid = useId()
 const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
@@ -206,6 +211,7 @@ function onTriggerRef(el: unknown): void {
             v-model="search"
             :aria-label="`Search accounts (${props.label})`"
             :aria-controls="listShown ? `${uid}-list` : `${uid}-state`"
+            :aria-activedescendant="active"
             placeholder="Search accounts…"
             :aria-describedby="props.use === 'filter' ? `${uid}-subtree` : undefined"
           />

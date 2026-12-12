@@ -23,7 +23,8 @@
 // `changes.propose_undo` (a plan removing what the change added, putting back what it removed; its registry refusal
 // by `undo_refused`; a test queues other answers with `proposeUndo`, such as a plan with a warning or
 // `CHANGE_TOUCHED_LATER`) and `changes.apply` of such a plan (default `applied`: the change then reads undone and the
-// ledger moves on; a test queues refusals and statuses with `applyUndo`).
+// ledger moves on; a test queues refusals and statuses with `applyUndo`; an undo whose outcome is unknown leaves the
+// change "cannot tell whether undone", `undone: null` naming the undo, as the sidecar's rule does: S0302, BL-0515).
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -276,17 +277,21 @@ const two = (n: number) => String(n).padStart(2, '0')
 type Refused = 'not_applied' | 'not_settled' | 'newer' | 'an_undo' | 'undone' | 'cannot_tell'
 
 /** The undone rule's fields of change `i` (S0280): change 1 is an undo of change 6; change 11 cannot be told;
- * `undone` holds the undos the server applied since (change id → the undo's id). */
+ * `undone` holds the undos the server applied since (change id → the undo's id), `maybe` those whose outcome is
+ * unknown (S0302, BL-0515: the sidecar's rule then answers "cannot tell", `undone: null`, naming the undo). */
 function undoFields(
   i: number,
   status: string,
   undone: ReadonlyMap<string, string>,
+  maybe: ReadonlyMap<string, string> = new Map(),
 ): { undone: boolean | null; undone_by: string | null; undo_refused: Refused | null } {
   const by = undone.get(`c${String(i)}`) ?? (i === 6 ? 'c1' : null)
   if (status === 'not_applied') return { undone: false, undone_by: null, undo_refused: 'not_applied' }
   if (status !== 'applied') return { undone: false, undone_by: null, undo_refused: 'not_settled' }
   if (i === 1) return { undone: false, undone_by: null, undo_refused: 'an_undo' }
   if (by !== null) return { undone: true, undone_by: by, undo_refused: 'undone' }
+  const unsure = maybe.get(`c${String(i)}`)
+  if (unsure !== undefined) return { undone: null, undone_by: unsure, undo_refused: 'cannot_tell' }
   if (i === 11) return { undone: null, undone_by: null, undo_refused: 'cannot_tell' }
   return { undone: false, undone_by: null, undo_refused: null }
 }
@@ -305,6 +310,7 @@ function changeRow(
   agents: readonly string[] = AGENTS,
   flaggedEvery = 1,
   undone: ReadonlyMap<string, string> = new Map(),
+  maybe: ReadonlyMap<string, string> = new Map(),
 ) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
@@ -332,7 +338,7 @@ function changeRow(
       breaks_reconciled: k === 0 && Math.floor(i / 5) % flaggedEvery === 0 ? 1 : 0,
       entries: 1,
       reviewed: k === 0 ? false : k === 4 ? null : true,
-      ...undoFields(i, status, undone),
+      ...undoFields(i, status, undone, maybe),
     },
   }
 }
@@ -411,6 +417,8 @@ export function createActivityServer(options: ActivityServerOptions) {
   let markRefusedAll = false
   /** S0280: the undos applied (change id → undo id), the plans proposed and the answers a test queued. */
   const undone = new Map<string, string>()
+  /** S0302 (BL-0515): the undos whose outcome is unknown (change id → undo id): the change cannot tell. */
+  const maybeUndone = new Map<string, string>()
   const undoPlans = new Map<string, { target: string; hash: string; status: string | null; undoId: string }>()
   const undoProposes: UndoProposeAnswer[] = []
   const undoApplies: UndoApplyAnswer[] = []
@@ -418,7 +426,7 @@ export function createActivityServer(options: ActivityServerOptions) {
   /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
   const unsettled = new Set<string>()
   const rowOf = (i: number) => {
-    const made = changeRow(i, options.agents, options.flaggedEvery, undone)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone)
     const r = unsettled.has(made.change.change_id)
       ? {
           ...made,
@@ -637,10 +645,14 @@ export function createActivityServer(options: ActivityServerOptions) {
       throw new TypeError('Failed to fetch')
     }
     if ('error' in next) {
-      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') plan.status = 'unknown'
+      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') {
+        plan.status = 'unknown'
+        maybeUndone.set(plan.target, plan.undoId)
+      }
       return failure(next.error)
     }
     plan.status = next.status
+    if (next.status === 'unknown') maybeUndone.set(plan.target, plan.undoId)
     if (next.status === 'applied') {
       undone.set(plan.target, plan.undoId)
       generation += 1

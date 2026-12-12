@@ -18,7 +18,8 @@
 //   item for it leave the page (vue-sonner adds a toast a tick later and removes a closed one a few frames and an
 //   animation later; an id reused before that merges into the old item and never shows: S0198 verifier V2), and two
 //   frames more, since the leaving item dismisses its id once more as it unmounts (S0270). A new
-//   id is made only when none is free, so the history holds at most the most toasts drawn or leaving at once.
+//   id is made only when none is free, so the history holds at most the most toasts drawn or leaving at once. In a
+//   hidden window no frames run, so no item leaves: toasts are handed over only once it is shown again (S0302, BL-0477).
 // - The bell (S0207, CAP-NOTIFY-PANEL): every toast is handed once to the one recorder (`setToastRecorder`, the
 //   shell's), which makes its bell entry; a repeat of a toast on screen names the record it had, so the bell updates
 //   that entry; the first press of the toast also marks its record read.
@@ -240,6 +241,16 @@ export function showToast(options: ToastOptions): string {
 // that mount in the same render all get the same list, so the stack's open order comes out scrambled (seen in the
 // gallery's "Five at once", S0198). So toasts are handed over one per task: the first at once, each next one after
 // the previous one's render.
+// S0302 (BL-0477): in a hidden window (a hidden tab, a minimized window) the browser runs no animation frames, so
+// vue-sonner's items do not leave the page and their ids stay busy; a toast handed over then would take a new id each
+// time (a recurring error, every repeat a fresh toast), and vue-sonner's history, never trimmed, would grow for as
+// long as the window stays hidden (INV-10). So while the host reports the window hidden, toasts stay in the store
+// (their clocks, repeats, cap and bell entries as ever) and are handed over, oldest first, once it is shown again:
+// only the ids handed over before it was hidden can stay busy meanwhile (at most MAX_TOASTS). A toast raised in a
+// hidden window is drawn, and announced, when the person can see it. Stated limit: a window that reports itself
+// visible while its frames do not run keeps the old growth.
+let pageShown = true
+
 let queue: Live[] = []
 let drawing = false
 
@@ -256,8 +267,10 @@ function handOver(l: Live): void {
 }
 
 function drawNext(): void {
-  const next = queue.shift()
+  // hidden meanwhile: what is left is handed over when the window is shown (`setToastsShown`)
+  const next = pageShown ? queue.shift() : undefined
   if (next === undefined) {
+    queue = []
     drawing = false
     return
   }
@@ -270,6 +283,13 @@ function draw(l: Live): void {
   if (drawing) return
   drawing = true
   drawNext()
+}
+
+/** The showing host reports whether the window is shown (`document.visibilityState`); true when no host reports. */
+export function setToastsShown(shown: boolean): void {
+  if (shown === pageShown) return
+  pageShown = shown
+  if (shown) for (const l of [...live.value].reverse()) if (!l.handed) draw(l)
 }
 
 /** Hands every toast on screen to vue-sonner again, oldest first: a toaster draws only what is published after it
@@ -348,8 +368,7 @@ export function setToastHostKeys(keys: HostKeys | null): void {
  * `ToastState.dismiss` publishes a frame later, and the toaster marks the id deleted a frame after that); a toast that
  * took the id in between was closed by it and never seen (S0270: the gallery's repeat flow, WebKit on a slow runner).
  * That dismiss was asked before the item left the page, so its frames run before ours: the id is free after two. While
- * frames do not run (a hidden tab) the id stays busy and each toast shown meanwhile makes a new id, so vue-sonner's
- * history grows for as long as the tab stays hidden (BL-0477). */
+ * frames do not run (a hidden window) the id stays busy; no toast is handed over meanwhile (`setToastsShown`, BL-0477). */
 export function releaseToastId(id: string): void {
   const slot = slots.find((s) => slotId(s) === id)
   if (slot === undefined) return
