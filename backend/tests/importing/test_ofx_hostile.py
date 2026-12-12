@@ -9,7 +9,6 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 from __future__ import annotations
 
 import contextlib
-import hashlib
 import io
 import re
 import time
@@ -145,29 +144,32 @@ def _read(data: bytes) -> None:
         read_ofx(io.BytesIO(data))
 
 
-def _reference(data: bytes) -> None:
-    """A pass that is linear by construction, over the same bytes: what the machine's load does to a linear cost."""
-    hashlib.blake2b(data).digest()
+def _plain(size: int) -> bytes:
+    """A plain statement of about `size` bytes: the reference whose cost is linear (`plain-statement-v1` holds it)."""
+    one = trn()
+    return v1(bank(*([one] * max(1, size // len(one)))))
 
 
 def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
-    a ratio, never a fixed budget (owner, "no fixed time budgets"). The bound is widened by as much as a linear
-    reference pass on the same bytes, timed in the same moments, grew past four (relative hang detection: load on the
-    machine slows both alike; flakes at 1-minute loads of 19 and 51, S0304 fix rounds 2 and 3); small and large are
-    timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing only if
-    every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
+    a ratio, never a fixed budget (owner, "no fixed time budgets"). The bound is widened by as much as a reference
+    grew past four: the same reader on a plain statement of the same sizes, timed in the same moments, so load on the
+    machine, and the memory a large input needs under parallel test workers, slow both alike (relative hang
+    detection; flakes at 1-minute loads of 19 and 51 and under eight workers, S0304 fix rounds 2 and 3); small and
+    large are timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing
+    only if every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
     (base `8250453e`); the last is large enough that the work, not the call, is what is timed."""
     for n in sizes:
         small_data, large_data = make(n), make(4 * n)
+        ref_small, ref_large = _plain(len(small_data)), _plain(len(large_data))
         tries: list[tuple[float, float]] = []
         for _ in range(6):
             costs = {key: float("inf") for key in ("small", "large", "ref_small", "ref_large")}
             for _ in range(3):
                 costs["small"] = min(costs["small"], _cost(_read, small_data))
-                costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small_data))
+                costs["ref_small"] = min(costs["ref_small"], _cost(_read, ref_small))
                 costs["large"] = min(costs["large"], _cost(_read, large_data))
-                costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large_data))
+                costs["ref_large"] = min(costs["ref_large"], _cost(_read, ref_large))
             ratio = costs["large"] / costs["small"]
             allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
             tries.append((round(ratio, 2), round(allowed, 2)))
