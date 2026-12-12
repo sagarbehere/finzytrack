@@ -67,7 +67,8 @@
   instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it), `kind`
   (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change whose record
   is read, a change recorded by a newer Finzytrack being in neither half; S0288, BL-0447: a change not saved breaks
-  none, one that cannot be told may). The first page (no cursor) also answers `clients`, the claimed names in the
+  none, one that cannot be told may; S0301, BL-0505: an undone change breaks none, one that cannot tell whether it is
+  undone may). The first page (no cursor) also answers `clients`, the claimed names in the
   whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`; never narrowed by the filters (S-U2 T10);
   null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
@@ -100,7 +101,8 @@
   changes chosen that are reviewed now: marked by this call, or before it, the window's own applies included),
   `not_marked` (a review mark that cannot be written or read: a name of another kind, the system's refusal, a folder
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
-  (the flagged changes not yet reviewed that were left; a change not saved is never flagged, S0288). One-way (Q3 (a)).
+  (the flagged changes not yet reviewed that were left; a change not saved, S0288, or undone, S0301, is never
+  flagged). One-way (Q3 (a)).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -108,7 +110,6 @@ the apply's save is checked against the plan's own generation inside its job.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Self, cast, override
@@ -721,12 +722,18 @@ def _listed(c: Listed, s: Summary, undone: Undone) -> ListedChange:
     )
 
 
-def _row(line: activity.Line, undone: Mapping[str, Undone]) -> ActivityRow:
-    out, c = line.outside, line.change
+def _row(line: activity.Line) -> ActivityRow:
+    out, c, undone = line.outside, line.change, line.undone
+    listed = None
+    if c is not None and isinstance(c.summary, Summary):
+        if undone is None:  # pragma: no cover (`timeline` gives every change's line its answer: a bug of ours)
+            msg = "a change's line without its undone answer"
+            raise RuntimeError(msg)
+        listed = _listed(c, c.summary, undone)
     return ActivityRow(
         id=line.id,
         at=line.at,
-        change=_listed(c, c.summary, undone[c.change_id]) if c is not None and isinstance(c.summary, Summary) else None,
+        change=listed,
         newer=c is not None and c.newer,
         outside=None
         if out is None
@@ -795,12 +802,11 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         raise listed
     filters = _filters(ctx, inp, listed)
     clients = None if at is not None else activity.clients_of(listed, MAX_CLIENTS)
-    lines = activity.select(activity.timeline(listed), filters)
-    undone = undone_of(listed)  # S0261: over the whole trail, whatever the filters
+    lines = activity.select(activity.timeline(listed), filters)  # S0261: undone over the whole trail (`timeline`)
     rows, before, after = activity.page(lines, at, inp.limit)
     g = pinned.generation
     return ActivityPage(
-        items=[_row(line, undone) for line in rows],
+        items=[_row(line) for line in rows],
         next_cursor=_cursor(rows[-1], digest=digest, generation=g, forward=True) if rows and after else None,
         prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
         total=len(lines),
@@ -952,8 +958,8 @@ LIST: Final[Op[Any, Any]] = Op(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
         "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
-        "assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved breaks "
-        "none), reviewed, or an entry's "
+        "assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved or undone "
+        "breaks none), reviewed, or an entry's "
         "content_hash or key_digest (every change that names it). The first page also lists the client names in "
         "the whole trail (clients)."
     ),

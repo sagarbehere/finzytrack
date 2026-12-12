@@ -292,9 +292,10 @@ function undoFields(
 }
 
 /** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
- * was saved or cannot be told; a change not saved broke nothing. */
-function flaggedOf(c: { status: string; breaks_reconciled: number | null }): boolean {
-  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied'
+ * was saved or cannot be told; a change not saved broke nothing; an undone one breaks none now (S0301, BL-0505: its
+ * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. */
+function flaggedOf(c: { status: string; breaks_reconciled: number | null; undone: boolean | null }): boolean {
+  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && c.undone !== true
 }
 
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every

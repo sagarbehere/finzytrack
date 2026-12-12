@@ -854,3 +854,32 @@ def test_s0300_bl0465_a_row_followed_by_a_newer_record_says_newer_after(rig: Lis
     rig.applies.rows = (listed(1, pre=0, post=1), Listed(cid(2), "applied", None, 2, False, Newer(3, at, 2), True))
     items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
     assert (items[cid(1)]["undone"], items[cid(1)]["undo_refused"]) == (None, "newer_after")
+
+
+# -- S0301 (BL-0505): an undone change no longer breaks a reconciled balance -----------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("params", "expected"),
+    [
+        pytest.param({"flagged": "true"}, [3], id="flagged: only the one whose undo cannot be told"),
+        pytest.param({"flagged": "false"}, [4, 2, 1], id="not flagged: the undone change and both undos"),
+        pytest.param({"kind": "agent", "flagged": "true", "reviewed": "false"}, [3], id="the band's filters"),
+    ],
+)
+def test_s0301_an_undone_change_never_reaches_the_flagged_list(
+    rig: ListRig, params: dict[str, str], expected: list[int]
+) -> None:
+    """BL-0505: the window's Status drops "Breaks balance" and the band leaves on undo (S0280); the filter agrees. A
+    change whose undo's outcome is not known stays flagged (cannot tell, the safe side)."""
+    rig.applies.rows = (
+        made(1, applier=CLAUDE, breaks=1, broken=("Liabilities:Card",)),
+        undoing(2, 1),
+        made(3, applier=CLAUDE, breaks=1, broken=("Liabilities:Card",)),
+        undoing(4, 3, status="unknown"),
+    )
+    data = rig.get("changes.list", **params)["data"]
+    assert ids(data) == [cid(n) for n in expected]
+    assert data["total"] == len(expected)
+    every = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
+    assert (every[cid(1)]["breaks_reconciled"], every[cid(1)]["undone"]) == (1, True)  # the record's count stays

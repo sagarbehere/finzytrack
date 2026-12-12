@@ -34,7 +34,7 @@ from app.platform.adapters.trail_files import TrailFiles, marker_name
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
-from app.workspaces.applies import ChangeMemory, Listed, WorkspaceApplies
+from app.workspaces.applies import ChangeMemory, Listed, Summary, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import WriteServices
@@ -352,3 +352,17 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
     (app.path / "local" / K / "activity" / marker_name(cid(2))).mkdir()  # another program's folder at the name
     assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 1, "not_marked": 1, "left_flagged": 0}
     assert reviewed() == {cid(2): None, cid(1): True}
+
+
+def test_s0301_mark_all_marks_an_undone_flagged_change_and_leaves_one_whose_undo_cannot_be_told(rig: ListRig) -> None:
+    """BL-0505: an undone change breaks no balance now (its undo put it back), so "left" never counts it; one whose
+    undo's outcome is not known may still break one, so it is left (D2, INV-22)."""
+
+    def undo(n: int, target: int, status: str = "applied") -> Listed:
+        c = dataclasses.replace(agent_change(n), status=status)
+        assert isinstance(c.summary, Summary)
+        return dataclasses.replace(c, summary=dataclasses.replace(c.summary, undoes=(cid(target),)))
+
+    rig.applies.rows = (agent_change(1, breaks=1), undo(2, 1), agent_change(3, breaks=1), undo(4, 3, "unknown"))
+    assert answer(rig, {"through": cid(4), "reviewed": False}) == {"marked": 3, "not_marked": 0, "left_flagged": 1}
+    assert rig.applies.marks_asked == [(cid(4), cid(2), cid(1))]

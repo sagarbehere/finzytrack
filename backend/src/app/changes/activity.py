@@ -20,9 +20,11 @@ changes not known to be reviewed, so "Not reviewed" never hides one), `entry` (w
 `key_digest` or `content_hash`, `Summary.names_entry`: every change that names it, since two entries written alike
 share both, so a client is never told "the" change where there may be two), `kind` (the proposer's or the applier's
 kind: `window`, `agent` or `assistant`; S0251, BL-0428) and `flagged` (S0251: `True` takes the changes that break one or
-more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing), `False`
-every other change, one whose plan was not checked or that was not saved included, so the two halves partition the
-changes whose record is read; a change recorded by a newer Finzytrack is in neither, S0256).
+more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing) and are
+not undone (S0301, BL-0505: by the undone rule over the whole trail, `timeline`'s; its undo put the balance back; one
+that cannot tell whether it is undone keeps its flag), `False` every other change, one whose plan was not checked, that
+was not saved or that is undone included, so the two halves partition the changes whose record is read; a change
+recorded by a newer Finzytrack is in neither, S0256).
 
 **The names in the trail** (S0251; S-U2 T10): `clients_of` answers the distinct claimed names of either party (a window
 party has none), newest first by the trail's place (never the clock), each name at its newest place, the proposer's
@@ -34,10 +36,11 @@ status or the filters: the window offers these names in its Who filter.
 `through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed "Mark all"
 is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the filter since
 (another tab marked it); outside rows are never marked; with `skip_flagged` the changes not yet reviewed that break a
-reconciled balance are left and counted (each needs a look of its own, D2; round 1, verifier F1: one already reviewed is
-not "left"). A change the window applied is reviewed by rule (`reviewed_by_rule`) and only handed on to be counted under
-the trail's lock (round 1, RT F2); every other change goes to the create, where a marker already there is found and
-counted "there" from the disk, never from the scan's word (fix round 2, RT2-F1).
+reconciled balance (`flagged_of`, as the filter: an undone change is not left, S0301, judged by the whole trail even
+when its undo lies after `through`) are left and counted (each needs a look of its own, D2; round 1, verifier F1: one
+already reviewed is not "left"). A change the window applied is reviewed by rule (`reviewed_by_rule`) and only handed on
+to be counted under the trail's lock (round 1, RT F2); every other change goes to the create, where a marker already
+there is found and counted "there" from the disk, never from the scan's word (fix round 2, RT2-F1).
 
 **A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
 balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
@@ -76,6 +79,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.changes.undone import Undone, undone_of
 from app.domain.accounts import KINDS, AccountKind
 from app.platform.plans import CallerKind
 from app.workspaces.applies import Listed, Summary
@@ -148,13 +152,15 @@ class Outside:
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """One row of the list: a change or an outside row, its keyset key, its id and its time."""
+    """One row of the list: a change or an outside row, its keyset key, its id and its time; a change's line also holds
+    the undone rule's answer for it, judged over the whole trail `timeline` was given (S0301, BL-0505)."""
 
     key: Key
     id: str
     at: datetime
     change: Listed | None = None
     outside: Outside | None = None
+    undone: Undone | None = None
 
 
 def outside_id(change_id: str) -> str:
@@ -168,12 +174,15 @@ class _Chain:
 
 
 def timeline(listed: Iterable[Listed]) -> list[Line]:
-    """Every change, newest first, with the outside rows derived from the sha chains (the module's docstring)."""
+    """Every change, newest first, with the outside rows derived from the sha chains and each change's undone answer
+    (`undone_of`, S0301), both over the whole trail, which is what `listed` must be (the module's docstring)."""
+    every = list(listed)
+    undone = undone_of(every)
     chains: dict[str, _Chain] = {}
     lines: list[Line] = []
-    for c in sorted(listed, key=lambda c: (c.seq, c.change_id)):
+    for c in sorted(every, key=lambda c: (c.seq, c.change_id)):
         order, s = f"{c.seq:018d}", c.summary
-        lines.append(Line((order, c.change_id, CHANGE), c.change_id, s.at, change=c))
+        lines.append(Line((order, c.change_id, CHANGE), c.change_id, s.at, change=c, undone=undone[c.change_id]))
         if not isinstance(s, Summary):
             if c.status != "not_applied":
                 chains.clear()  # S0256: a newer change's files are not read, so nothing is excluded after it
@@ -219,13 +228,28 @@ def reviewed_by_rule(c: Listed) -> bool:
     return isinstance(c.summary, Summary) and c.summary.applier.kind == "window"
 
 
-def flagged_of(c: Listed) -> bool:
-    """Whether the change broke, or may have broken, one or more reconciled balances: its plan's guard flag (S0239)
-    and a save that happened or cannot be told (S0288, BL-0447: a change not saved broke nothing, as the window's
-    Status and the change's page say; INV-22: "cannot tell" is never "not saved"). A plan not checked is not flagged,
-    nor a change recorded by a newer Finzytrack, whose record is not read."""
+def flagged_of(c: Listed, *, undone: bool | None) -> bool:
+    """Whether the change breaks, or may break, one or more reconciled balances: its plan's guard flag (S0239), a save
+    that happened or cannot be told (S0288, BL-0447: a change not saved broke nothing, as the window's Status and the
+    change's page say; INV-22: "cannot tell" is never "not saved"), and not undone (S0301, BL-0505: `undone`, the undone
+    rule's state over the whole trail; an undo put the balance back, as the window's Status and the band say since
+    S0280; "cannot tell whether undone", None, stays flagged). A plan not checked is not flagged, nor a change recorded
+    by a newer Finzytrack, whose record is not read."""
     s = c.summary
-    return isinstance(s, Summary) and c.status != "not_applied" and s.breaks is not None and s.breaks >= 1
+    return (
+        isinstance(s, Summary)
+        and c.status != "not_applied"
+        and undone is not True
+        and s.breaks is not None
+        and s.breaks >= 1
+    )
+
+
+def _flagged(line: Line) -> bool:
+    """`flagged_of` for a change's line, by the undone answer `timeline` gave it (none: not judged, so
+    it keeps its flag, as "cannot tell")."""
+    c = line.change
+    return c is not None and flagged_of(c, undone=None if line.undone is None else line.undone.state)
 
 
 def _in_time(at: datetime, f: Filters) -> bool:
@@ -258,7 +282,7 @@ def _selects(line: Line, f: Filters) -> bool:
         and (f.reviewed is None or (reviewed is True) == f.reviewed)
         and (f.entry is None or s.names_entry is True)
         and (f.kind is None or f.kind in (s.proposer.kind, s.applier.kind))
-        and (f.flagged is None or flagged_of(c) == f.flagged)
+        and (f.flagged is None or _flagged(line) == f.flagged)
     )
 
 
@@ -329,14 +353,15 @@ class Marking:
     left_flagged: int
 
 
-def _marking(chosen: Iterable[Listed], *, skip_flagged: bool = False) -> Marking:
+def _marking(chosen: Iterable[Listed], *, flagged: frozenset[str] = frozenset()) -> Marking:
+    """The marking of `chosen`; `flagged` names the chosen changes `skip_flagged` leaves when not yet reviewed."""
     create: list[str] = []
     reviewed: list[str] = []
     left = 0
     for c in chosen:
         if reviewed_by_rule(c):
             reviewed.append(c.change_id)
-        elif skip_flagged and flagged_of(c) and c.marker is not True:
+        elif c.change_id in flagged and c.marker is not True:
             left += 1  # round 1, verifier F1: only a change not yet reviewed is "left: review each one"
         else:
             # fix round 2 (RT2-F1): a change whose marker the scan saw goes to the create too, so the locked step
@@ -361,9 +386,10 @@ def mark_through(listed: Iterable[Listed], through: str, f: Filters, *, skip_fla
     last = next(((c.seq, c.change_id) for c in every if c.change_id == through), None)
     if last is None:
         return None
-    chosen = [
-        line.change
+    lines = [
+        line
         for line in select(timeline(every), f)
         if line.change is not None and (line.change.seq, line.change.change_id) <= last
     ]
-    return _marking(chosen, skip_flagged=skip_flagged)
+    flagged = frozenset(line.id for line in lines if skip_flagged and _flagged(line))
+    return _marking((line.change for line in lines if line.change is not None), flagged=flagged)
