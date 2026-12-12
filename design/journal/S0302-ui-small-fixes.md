@@ -45,3 +45,17 @@
 - **Self-mutation** (Light row, UI and the gallery: optional; run in place with each file restored): M1 `flaggedOf` `c.undone === false` (BL-0515's named survivor) killed (2 tests); M2 the refocus rule without the `fetchMore` term killed (1); M3 `draw`'s gate removed survived → equivalent, the gate removed (Decisions); M3b `drawNext`'s gate removed killed (2); M4 no hand-over on show killed (2). Base checks: the 5 new unit tests and the new e2e flow (both browsers) fail on `3fcd7518`'s code.
 - **Population:** none claimed.
 - **Stated limits:** a window that reports itself visible while its frames do not run keeps BL-0477's growth; after a wheel scroll the picker's highlight is gone (Reka's), the search box names none, and ↓ starts from the first option drawn.
+
+## Verifier
+- Round 1 (Light, one round), head 9019ab153e264b4dc3126335b0bc14af8a0c6e0b: PASS WITH FINDINGS. Attacks: 12 (the refocus predicate over TanStack's `fetchMeta` lifetime and two mutants; hide and show sequences; a host mounting while hidden; the hand-over order; the picker in real Chromium and WebKit, 3 flows; the stand-in against `undone.py`).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | a | A toast raised before the host mounted was handed to no toaster yet marked handed, so a host mounting (or taking over) while the window was hidden never drew it. Fixed in fix round 1: a toast is handed over only to a showing host, and a host that goes leaves its toasts held for the next; tests "a toast raised before the host mounts, the host mounting while hidden…" (the verifier's V1) and "a second host taking over while hidden…". |
+| F2 | Low | c | "…drawn once shown, oldest first" sorted before comparing, so a newest-first hand-over survived. Fixed (test only): the test records `sonner.custom`'s calls and checks their order. |
+
+- Observation, not a finding (attack 8): a timed toast raised while the window is hidden (the saved toast's Undo) runs its 5 s clock while hidden and is never seen; it was so on the base too, and its bell entry stays. For the owner's batch.
+
+## Fix round 1
+- F1: `useToasts.ts` `handOver` hands over only while a host shows (`hostKeys`), otherwise the toast stays held (`handed: false`); `setToastHostKeys(null)` marks every live toast held again, so the next host draws it as it attaches (`redrawToasts`) or, if the window is hidden then, when it is shown (`setToastsShown`). The duration test ("one edit of TOAST_DURATION_MS…") now mounts a host, since with none nothing is handed over.
+- Mutants on the changed lines (in place, restored): newest-first hand-over on show (F2) killed (1 test); no host gate in `handOver` killed (2); no reset when a host goes killed (1). Both new tests fail on the hand-off head `9019ab15`.

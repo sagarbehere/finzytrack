@@ -109,7 +109,7 @@ interface Live {
   timed: boolean
   timer: ReturnType<typeof setTimeout> | undefined
   pauses: Set<PauseReason>
-  /** Handed over to vue-sonner (it may draw it). */
+  /** Handed over to a showing host's vue-sonner (it may draw it); false while held (no host, or the window hidden). */
   handed: boolean
   /** Its bell entry, if a recorder made one. */
   record: ToastRecord | null
@@ -255,7 +255,10 @@ let queue: Live[] = []
 let drawing = false
 
 function handOver(l: Live): void {
-  if (hostKeys !== null) busy.add(l.slot) // with no host nothing draws it, so it is free again once it leaves the store
+  // only a showing host's toaster draws it (S0302 fix round 1, F1): with none, it is held, and the next host to show
+  // hands it over (`redrawToasts` as it attaches, or `setToastsShown` when the window is shown)
+  if (hostKeys === null) return
+  busy.add(l.slot)
   l.handed = true
   sonner.custom(markRaw(ToastCard), {
     id: slotId(l.slot),
@@ -358,6 +361,9 @@ let hostKeys: HostKeys | null = null
 /** The showing host registers how to reach its toasts. */
 export function setToastHostKeys(keys: HostKeys | null): void {
   hostKeys = keys
+  // a host that goes takes its toaster's items with it: what it was handed is held again for the next host (S0302 fix
+  // round 1, F1: one taking over while the window is hidden draws them once it is shown)
+  if (keys === null) for (const l of live.value) l.handed = false
   // `busy` is kept: vue-sonner sends a dismiss a frame after it is asked, to whatever toaster is listening then, so an
   // id freed when a host goes could be closed under a new one. Ids busy then stay busy (a host that goes is the app's
   // or the gallery's end, or a rare take-over), and new ids are made instead.

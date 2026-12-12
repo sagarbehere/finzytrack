@@ -191,7 +191,9 @@ describe('[L8.M-15] [CAP-NOTIFY-TOASTS] how long a toast stays (D4b)', () => {
       const allowed = f.endsWith('useToasts.ts') ? ['5000'] : []
       expect(numbers, f).toEqual(allowed)
     }
-    // vue-sonner's own timer is never used: every toast handed to it lasts forever, and ours closes it.
+    // vue-sonner's own timer is never used: every toast handed to it lasts forever, and ours closes it. A host is
+    // mounted: with none, nothing is handed over (S0302 fix round 1, F1).
+    mountHost()
     const custom = vi.spyOn(sonner, 'custom')
     showToast({ tone: 'info', title: 'A' })
     showToast({ tone: 'error', title: 'B' })
@@ -830,12 +832,62 @@ describe('[INV-10] toasts while the window is hidden (BL-0477)', () => {
     for (let i = 0; i < 40; i += 1) showToast({ tone: 'error', title: `E${String(i)}` })
     await settle()
     expect(sonner.getHistory().length - before).toBe(0)
+    // the hand-over order (fix round 1, F2): oldest first, so the stack opens newest in front (the stack's test)
+    const handed: string[] = []
+    const custom = vi.spyOn(sonner, 'custom')
     setHidden(false)
     await settle()
+    for (const call of custom.mock.calls)
+      handed.push((call[1]?.componentProps as { entry: { title: string } } | undefined)?.entry.title ?? '')
+    expect(handed).toEqual(['E35', 'E36', 'E37', 'E38', 'E39'])
     expect(
       cards()
         .map((c) => c.textContent.trim().split(/\s/)[0])
         .sort(),
     ).toEqual(['E35', 'E36', 'E37', 'E38', 'E39'])
+  })
+})
+
+// S0302 fix round 1 (verifier F1, Medium (a)): a toast is handed over only to a host that is showing; one raised before
+// any host, or held by a host that went, is drawn by the next host once the window is shown, even when that host
+// mounts or takes over while the window is hidden. Must not pass: the toast in the store and the bell, never drawn.
+describe('[INV-10] [L9-13] a host that arrives while the window is hidden (BL-0477, fix round 1)', () => {
+  const setHidden = (hidden: boolean): void => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => (hidden ? 'hidden' : 'visible'),
+    })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  afterEach(() => {
+    setHidden(false)
+    Reflect.deleteProperty(document, 'visibilityState')
+  })
+
+  it('a toast raised before the host mounts, the host mounting while hidden: drawn once shown (verifier V1)', async () => {
+    setHidden(true)
+    showToast({ tone: 'error', title: 'Early' })
+    await settle()
+    mountHost()
+    await settle()
+    expect(cards()).toHaveLength(0)
+    setHidden(false)
+    await settle()
+    expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('Early')])
+  })
+
+  it('a second host taking over while hidden draws, once shown, the toasts the first one had drawn', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const first = mountHost()
+    mountHost()
+    showToast({ tone: 'error', title: 'Before the take-over' })
+    await settle()
+    expect(cards()).toHaveLength(1)
+    setHidden(true)
+    first.unmount()
+    await settle()
+    setHidden(false)
+    await settle()
+    expect(cards().map((c) => c.textContent)).toEqual([expect.stringContaining('Before the take-over')])
   })
 })
