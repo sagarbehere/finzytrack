@@ -41,9 +41,9 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0023](ADR-0023-money-dates-and-number-formatting.md) | Money, dates and number formatting | Accepted | 2026-10-24 | domain kernel |
 | [ADR-0024](ADR-0024-beancount-oracle-and-ledger-profile.md) | Beancount is the oracle; one Ledger Profile serves ledger facts | Accepted | 2026-10-24 | domain kernel, ledger |
 | [ADR-0025](ADR-0025-finance-semantics-defaults.md) | Finance semantics defaults | Accepted | 2026-10-24 | domain kernel, finance |
-| [ADR-0026](ADR-0026-ledger-metadata-contract.md) | The ledger metadata contract; one import identity key; optional cleanup | Accepted | 2026-10-24 | ledger format, import |
+| [ADR-0026](ADR-0026-ledger-metadata-contract.md) | The ledger metadata contract; one import identity key; optional cleanup | Accepted; amended 2026-12-11 (several OFX ids on one account) | 2026-10-24 | ledger format, import |
 | [ADR-0027](ADR-0027-import-pipeline-and-categorization.md) | Import pipeline on the backend, anchored on postings; tiered categorization | Accepted | 2026-10-24 | import |
-| [ADR-0028](ADR-0028-statement-reconciliation.md) | Statement reconciliation is a first-class use of the matcher | Accepted | 2026-10-24 | import, reconciliation |
+| [ADR-0028](ADR-0028-statement-reconciliation.md) | Statement reconciliation is a first-class use of the matcher | Accepted; amended 2026-12-10 (where reconciliation starts) and 2026-12-11 (the reconcile operations live in Import's slice) | 2026-10-24 | import, reconciliation |
 | [ADR-0029](ADR-0029-dashboards-as-recipes.md) | Dashboards are user-authored recipes, run on the backend; budgets as measures | Accepted | 2026-10-24 | recipes, dashboards, budgets |
 | [ADR-0030](ADR-0030-investment-scope-reset-and-prices.md) | Investment scope reset; prices | Accepted | 2026-10-24 | investments, prices |
 | [ADR-0031](ADR-0031-every-beancount-booking-method.md) | Every booking method Beancount books is supported | Accepted | 2026-10-24 | investments, ledger |
@@ -64,7 +64,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0046](ADR-0046-g1-checkpoint-and-pilot.md) | The G1 go/no-go checkpoint, the pilot, and the M1a/M1b split | Accepted | 2026-10-24 | process, planning |
 | [ADR-0047](ADR-0047-product-defaults.md) | Product defaults for v0.4.0 | Accepted | 2026-10-24 | product |
 | [ADR-0048](ADR-0048-v0-2-2-names-kept-through-0-4-x.md) | v0.2.2 mirror tables and compute functions keep their names through 0.4.x | Accepted; the `lots` part awaits the owner's re-confirmation | 2026-10-24 | mirror, recipes, compatibility |
-| [ADR-0049](ADR-0049-account-move-merge-delete.md) | Account rename, merge and delete are built on one move-postings primitive | Accepted | 2026-10-24 | accounts, write path |
+| [ADR-0049](ADR-0049-account-move-merge-delete.md) | Account rename, merge and delete are built on one move-postings primitive | Accepted; amended 2026-12-12 (merge offers the budget move and close; rename moves a folder on request; S0309) | 2026-10-24 | accounts, write path |
 | [ADR-0050](ADR-0050-agent-level-architecture-and-toolchain-choices.md) | Agent-level architecture and toolchain choices | Accepted; amended by S0056 (Vue 3) | 2026-10-24 | architecture, stack, verification |
 | [ADR-0051](ADR-0051-working-principles-from-the-review.md) | Working principles carried over from the review | Accepted | 2026-10-24 | process, engineering |
 | [ADR-0052](ADR-0052-default-currency-lives-in-the-ledger.md) | The default currency lives in the ledger; the tool setting is only an override | Accepted | 2026-10-24 | workspaces, settings, ledger |
@@ -82,7 +82,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0064](ADR-0064-one-engine-one-job-at-a-time.md) | One engine, one job at a time | Accepted; amended by S0047; the re-check's hold on the next save superseded by ADR-0067; parts superseded by ADR-0068 | 2026-10-27 | engine, scheduling, write path, performance |
 | [ADR-0065](ADR-0065-agents-ask-the-owner-to-stop-the-running-app.md) | Agents ask the owner to stop the running app; the guard protects data, not the app | Accepted | 2026-10-29 | process, agents, invariants |
 | [ADR-0066](ADR-0066-frontend-composables-folder-and-inv-12-wording.md) | The features' headless logic lives in `composables/`; INV-12 says "composables" | Accepted; note by S0056 (the check made exact) | 2026-10-29 | frontend, invariants |
-| [ADR-0067](ADR-0067-integrity-blocks-accounting-advises.md) | Integrity blocks, accounting advises | Accepted; parts superseded by ADR-0068 | 2026-10-31 | write path, data safety, engine |
+| [ADR-0067](ADR-0067-integrity-blocks-accounting-advises.md) | Integrity blocks, accounting advises | Accepted; parts superseded by ADR-0068; note 2026-12-12 (Reconcile's advice cases; S0309) | 2026-10-31 | write path, data safety, engine |
 | [ADR-0068](ADR-0068-step-back-simplifications.md) | Step-back simplifications | Accepted; D6 narrowed and moved into the review budget (IMP-0067, IMP-0068) | 2026-11-01 | write path, data safety, engine, formal model, process |
 | [ADR-0069](ADR-0069-the-replace-on-windows.md) | The replace on Windows (Windows has no one-step swap) | Accepted (owner, 2026-11-17; S0126) | 2026-11-17 | write path, data safety, platforms |
 | [ADR-0070](ADR-0070-the-engines-placeholder-mode.md) | The engine's placeholder mode (cloud files on Windows) | Accepted (owner, 2026-11-22; S0149) | 2026-11-22 | write path, data safety, platforms |
@@ -91,7 +91,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03); note 2026-12-12 (ADR-0076: no exception for what an agent read) | 2026-12-03 | architecture, AI, MCP, process |
 | [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
 | [ADR-0075](ADR-0075-keys-through-one-registry.md) | Every key goes through one registry; remapping comes later | Accepted (owner, 2026-12-11) | 2026-12-11 | frontend, keyboard |
-| [ADR-0076](ADR-0076-ai-changes-apply-directly-review-afterwards.md) | AI changes apply directly; review moves after the fact | Accepted (owner, 2026-12-12) | 2026-12-12 | AI, MCP |
+| [ADR-0076](ADR-0076-ai-changes-apply-directly-review-afterwards.md) | AI changes apply directly; review moves after the fact | Accepted (owner, 2026-12-12); amended 2026-12-12 (no take-over; the user may discard an agent's staged state; S0309) | 2026-12-12 | AI, MCP |
 
 ## Template
 

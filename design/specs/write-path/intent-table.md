@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-52 mutators: 28 decided, 24 draft; kinds 14 add, 16 change-one, 22 many; 17 with no old-app counterpart.
+53 mutators: 28 decided, 25 draft; kinds 14 add, 17 change-one, 22 many; 18 with no old-app counterpart.
 
 ## Summary
 
@@ -21,6 +21,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `account.close` | add | POST /api/accounts/{name}/close | insert | decided | M4 |
 | `account.reopen` | change-one | POST /api/accounts/{name}/reopen | delete | decided | M4 |
 | `account.note-add` | add | n/a | insert | draft | M4 |
+| `account.note-edit` | change-one | n/a | replace | draft | M4 |
 | `account.note-delete` | change-one | n/a | delete | draft | M4 |
 | `balance.add` | many | POST /api/accounts/{name}/balance-directives | insert | decided | M4 |
 | `balance.edit` | many | PUT /api/accounts/{name}/balance-directives | replace; insert; delete | decided | M4 |
@@ -236,6 +237,22 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted `note` (the account is not open on its date)
 - **Refused when:** target: the account is not in the ledger (ACCOUNT_UNKNOWN; INV-15)
+- **v0.3 oracle expectation:** none: no old endpoint
+- **Status:** draft
+- **Milestone:** M4
+- **ADRs:** ADR-0009
+
+### `account.note-edit`
+
+- **Capabilities:** CAP-ACCT-NOTES
+- **Kind of edit:** change-one
+- **Old endpoint:** n/a
+- **Edits:** replace
+- **Files:** the file holding the note
+- **Intended change:** that `note`'s whole entry replaced by the same entry with the new date or text, nothing else (A-accounts MR5-3, B.4; written in full by the slice that builds the producer, AC7a)
+- **Metadata written:** —
+- **The preview may list (never a refusal, ADR-0067):** ValidationError on the replaced `note` (the account is not open on its new date)
+- **Refused when:** target: the note changed since it was read (TARGET_CHANGED)
 - **v0.3 oracle expectation:** none: no old endpoint
 - **Status:** draft
 - **Milestone:** M4

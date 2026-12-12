@@ -1089,3 +1089,11 @@ Format:
 - Why: the fixed cost of review, CI and landing per small slice, and the test-flake tax, are the cost the process can lose without losing per-slice review where data or money is at stake.
 - Expected effect: agent days per vertical fall against the plan. Pace gate: after the first 10 Accounts slices, the measured agent days are compared with the plan's rows for those slices, and the owner sees the result. Metrics: escapes found after a batch landed (target 0 High); landings per Light slice (target ≤ 1/3); slices spent on flake fixes (target well under a quarter).
 - Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
+
+## IMP-0121: Mock-ups explain in margin notes, outside the drawn UI (owner, 2026-12-12)
+- Trigger: the Accounts design's first mock-up drew its explanations, parity numbers and review IDs inside the screens; the owner found most of it confusing (A-accounts.md, Reviews, "Owner's mock-up review (2026-12-12)"). Mock-up v2 moved every explanation into yellow margin notes beside each board, kept internal IDs out of the drawn UI and put the common path first; the owner asked for it on every mock-up (A-accounts MR2-18).
+- What changed: process, on the owner's words ("All subsequent mock ups should follow this practice", 2026-12-12): a vertical's mock-up keeps every explanation in yellow margin notes beside the screen, outside the drawn UI; the drawn UI carries no internal IDs; the common path comes first. Recorded by S0309.
+- PROCESS.md section: §3, "Vertical design review" (Part A's mock-up); `design/specs/verticals/README.md`, "The mock-up".
+- Why: a mock-up is read by the owner as the product; notes drawn inside it read as UI, and IDs mean nothing to a user.
+- Expected effect: fewer owner rounds per mock-up. Metric: owner review rounds per vertical mock-up (Accounts took two).
+- Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).

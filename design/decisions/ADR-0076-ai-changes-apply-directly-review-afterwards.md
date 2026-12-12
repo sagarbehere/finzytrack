@@ -42,6 +42,13 @@ The owner, 2026-12-12, in session, verbatim: "For AI changes, let's go with B."
 - **A reconciliation by an agent** can save fixes and a write-off line, all on the change's page in Activity, but never a failing balance check (decision 5).
 - The designs and records that held the rule change with this record: shared-layer §2.4 items 3 and 5 and §4.4; conventions §6; A-transactions (R2-T4, J-D7); A-accounts (the AI path, `propose_attach`, `propose_fix`, Q5); S-U2 (U2-11); capabilities CAP-AI-PROPOSALS, CAP-RECON-MCP, CAP-DOC-TXN; backlog BL-0499; A-import on `lane/import` (jobs 12 and 14, the AI path, I6, I8, I10b) when that lane next writes.
 
+## Amendment (2026-12-12): no take-over; the user may discard an agent's staged state
+
+Owner, 2026-12-12, on the Accounts design's mock-up v2 and its redraw (`design/specs/verticals/A-accounts.md`, Reviews, MR2-14 and MR3-14), verbatim: "One rule, no take-over (Recommended)" and "There should be a way for the user to discard any in-progress reconcile.. especially that an AI is doing. Can we build it that way? So even if the AI is actually working (and not just stuck), a user can trash that session from the Finzytrack app and the AI's next action will fail and it'll have to tell the user to restart the reconcile/import.."; the design and mock-up accepted, owner, 2026-12-12: "Yes, the boards look rigt to me now. Go ahead with the commits." (S0309).
+- **Taking over an agent's staged state is removed**, for imports and reconciliations alike; the Consequences line above that kept it as the user's choice is superseded. Instead the user may discard any staged state from the app, even while the agent works; the agent's next call fails (`SESSION_UNKNOWN`) and it tells the user to start again.
+- The window shows nothing of an agent's work in progress beyond one plain line with "Discard it…" where the user would run into it (Reconcile on that account; the Import page). There is no time lapse.
+- Records changed with it: shared-layer §2.8 ("Owned by its caller", "The reconcile family"); conventions §1 and §6; S-U2 (JA-22's "saved by You" credit); CAP-RECON-MCP; on `lane/import`, A-import (J-D1's take-over, its live read-only view and `import.sessions.take_over`, which S0307 removes) and the CAP-IMP-* rows that name the take-over.
+
 ## References
 
 ADR-0033 (superseded in part), ADR-0067, ADR-0073 and its note and amendment; INV-13; shared-layer §2.4, §4.4, §6; S-U2 D2, D10, U2-11; BL-0476, BL-0495, BL-0498, BL-0499; CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-RECON-MCP, CAP-DOC-TXN, CAP-DOC-ACCOUNT.

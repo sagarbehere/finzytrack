@@ -53,6 +53,10 @@ Example: the bank says your account holds 1,200.00 on 31 October, but you have e
 
 `design/specs/engine-jobs.md` §6.1, §6.5, §6.7, §11, §15; `design/specs/write-path/README.md`; ADR-0008, ADR-0010, ADR-0012, ADR-0013, ADR-0059, ADR-0064; INV-01, INV-22; BL-0106, BL-0113, BL-0169, BL-0175; S0066, S0067, S0068.
 
+## Note (2026-12-12): Reconcile's advice cases
+
+Applying decision 2 to the Accounts design v2 (`design/specs/verticals/A-accounts.md`, MR4-4, MR4-13; accepted by the owner, 2026-12-12: "Yes, the boards look rigt to me now. Go ahead with the commits."; S0309): on Reconcile, a `pad` with no check after it (a Beancount error until one follows) and a statement that ends today are advice, shown above the button with "Reconcile anyway", never a block. No decision changes.
+
 ## Note (2026-11-01): superseded in part by ADR-0068
 
 - Decision 3 (R4 compares and shows a notice) is superseded: R4 is removed with the save's own load, and a background rebuild with Beancount's loader updates the screens after every save (D1, built in S0070; its publish: BL-0113). Decisions 1, 2 and 4 stand (owner, 2026-11-01, in session: "I agree with 3,4,5,6, and 7." and "Yes, go ahead with all of those"; ADR-0068).

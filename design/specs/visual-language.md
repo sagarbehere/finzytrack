@@ -77,7 +77,7 @@ Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the f
 - **Balances are links to their transactions** (owner: "the balances ARE links"). They are **neutral**: the text's own colour with a dotted `link-underline`, turning `primary` with a solid underline on hover (owner: "Balance links should be neutral"). The dots are the cue that it is a link, so the link does not rely on colour (WCAG 1.4.1).
 
 ## 8. Filters
-- **Segmented period control:** a `muted` track (8 px radius, 3 px padding) with buttons; the chosen one sits on `card` with a small shadow (`shadow-segment`) and `foreground` text, the others `muted-foreground`. Each segment is a toggle button with `aria-pressed`; the group has a name ("Period"). The last segment opens more periods. The chosen range is shown beside it in helper text ("1 Jan – 28 Nov 2026").
+- **Segmented period control:** a `muted` track (8 px radius, 3 px padding) with buttons; the chosen one sits on `card` with a small shadow (`shadow-segment`) and `foreground` text, the others `muted-foreground`. Each segment is a toggle button with `aria-pressed`; the group has a name ("Period"). The segments are "All time · Year to date · This month · More"; More opens the other periods and shows the active one's name. Beside the group, two date boxes, From and To (DateField, BL-0360), show the chosen range; typing a date in either makes a custom range with no segment pressed. One component and one look on every page with a period (MR3; owner, 2026-12-12: board 1's look of the Accounts mock-up).
 - **Filter field:** compact (240 px), a search icon inside, on `card` with the `input` edge.
 - **Selects:** labelled ("Type"), 36 px, `input` edge, on `card`. One select family is L9-08.
 - **Toggles:** a checkbox with its label to the right ("Show closed").
@@ -145,7 +145,7 @@ Keyboard use is part of the look (INV-33, ADR-0071). The focus ring of §14 is d
 
 ## 16. Phone-ready
 The look is for the desktop first; no phone or iPad layout is built before the desktop app is done, but nothing here may foreclose one (ADR-0036's phone principle; owner, 2026-12-01, S0201; EP-31 is the verifier's check):
-- **Nothing hover-only.** What a hover or a tooltip reveals is also reachable by tap and by keyboard focus. A tooltip only repeats the control's own name or shows its shortcut (§15); help text, a value or a chart's hovered figure opens on tap and focus too (CAP-DASH-HELP's popover).
+- **Nothing hover-only.** What a hover or a tooltip reveals is also reachable by tap and by keyboard focus. A tooltip only repeats the control's own name or shows its shortcut (§15); help text, a value or a chart's hovered figure opens on tap and focus too (CAP-DASH-HELP's popover). A hover never shows anything on its own (owner, 2026-12-12, A-accounts MR2-4): a row's ⋯ shows on the selected or focused row (a click or tap selects); a marker's detail and an ⓘ's help open as a popover on a click, a tap or keyboard focus. Mock-ups draw them that way.
 - **No right-click-only action.** Every action in a context menu also has a visible button or sits in a `⋯` menu.
 - **Pointer events, not mouse-only events**: `pointer*` events or `click`, never `mouse*` events alone.
 - **Primitives work at 400 px** without the page scrolling sideways: a primitive shrinks, wraps or scrolls inside its own box (a table inside its card, §7). The dev gallery does not meet this yet at 400 px (BL-0363).

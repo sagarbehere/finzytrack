@@ -258,6 +258,22 @@ milestone = "M4"
 adrs = ["ADR-0009"]
 
 [[mutator]]
+id = "account.note-edit"
+caps = ["CAP-ACCT-NOTES"]
+kind = "change-one"
+old = "n/a"
+edits = ["replace"]
+files = "the file holding the note"
+intent = "that `note`'s whole entry replaced by the same entry with the new date or text, nothing else (A-accounts MR5-3, B.4; written in full by the slice that builds the producer, AC7a)"
+meta = []
+ack = ["ValidationError on the replaced `note` (the account is not open on its new date)"]
+refuses = ["target: the note changed since it was read (TARGET_CHANGED)"]
+oracle = ["none: no old endpoint"]
+status = "draft"
+milestone = "M4"
+adrs = ["ADR-0009"]
+
+[[mutator]]
 id = "account.note-delete"
 caps = ["CAP-ACCT-NOTES"]
 kind = "change-one"
