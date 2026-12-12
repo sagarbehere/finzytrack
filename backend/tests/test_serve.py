@@ -16,6 +16,7 @@ probe's answer is read, every earlier connection has been made and every evictio
 from __future__ import annotations
 
 import http.client
+import logging
 import select
 import socket
 import sys
@@ -24,10 +25,11 @@ import time
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, override
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from starlette.requests import ClientDisconnect
 
 from app import main
 from app.api.callers import CALLER_KEY
@@ -466,3 +468,150 @@ def test_the_policy_reaches_uvicorn() -> None:
 def test_a_policy_with_no_room_is_refused(bad: dict[str, int]) -> None:
     with pytest.raises(ValueError, match="at least 1"):
         ServePolicy(**bad)
+
+
+# --- BL-0514 (S0308; ADR-0040): a peer's bad bytes write nothing at warning or above -------------------------------
+# The caller gate's rule is that strangers are not logged; the structured log admits other libraries' records at
+# warning and above (ARCHITECTURE.md §6A.1), so a record at that level per bad request would let a program without the
+# token rotate the log's history away. uvicorn's h11 protocol warned for every malformed head and every head asking
+# for an upgrade, and a head answered while its broken body was refused by uvicorn's own 400 raised in the app's
+# answer, which uvicorn logged as an error with its exception. The app's own exceptions still log.
+
+
+class _Records(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.NOTSET)
+        self.records: list[logging.LogRecord] = []
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+    def at_least(self, level: int) -> list[str]:
+        return [f"{r.name} {r.levelname} {r.getMessage()!r}" for r in self.records if r.levelno >= level]
+
+
+@contextmanager
+def recorded(logger: logging.Logger) -> Generator[_Records]:
+    handler = _Records()
+    logger.addHandler(handler)
+    try:
+        yield handler
+    finally:
+        logger.removeHandler(handler)
+
+
+def bad_requests(port: int) -> dict[str, bytes]:
+    """Requests no client of ours sends: a head that is not HTTP, heads that ask to change protocol, and a complete
+    head followed by a body that breaks its own framing (the route answers without reading it). Each closes its
+    connection after the answer (the caller gate closes after every refusal)."""
+    host = f"Host: 127.0.0.1:{port}\r\n"
+    upgrade = f"GET /ok HTTP/1.1\r\n{host}Connection: Upgrade, close\r\nUpgrade: "
+    return {
+        "not http": b"NOT HTTP\r\n\r\n",
+        "upgrade websocket": f"{upgrade}websocket\r\n\r\n".encode(),
+        "upgrade h2c": f"{upgrade}h2c\r\n\r\n".encode(),
+        "broken body": f"POST /ok HTTP/1.1\r\n{host}Transfer-Encoding: chunked\r\n\r\nZZ\r\n".encode(),
+    }
+
+
+def answer_of(port: int, request: bytes) -> bytes:
+    """Sends `request` on a new connection and reads until the server closes it."""
+    with socket.create_connection(("127.0.0.1", port), timeout=DEADLINE) as s:
+        s.sendall(request)
+        answer = b""
+        while chunk := s.recv(65536):
+            answer += chunk
+        return answer
+
+
+def test_a_peers_bad_bytes_log_nothing_at_warning_or_above() -> None:
+    with served() as srv, recorded(logging.getLogger()) as log:
+        for name, request in bad_requests(srv.port).items():
+            for _ in range(3):
+                answer = answer_of(srv.port, request)
+                assert answer.startswith(b"HTTP/1.1 "), (name, answer[:80])
+        assert answer_of(srv.port, bad_requests(srv.port)["not http"]).startswith(b"HTTP/1.1 400 ")
+        # the barrier: the work each bad request scheduled ran before this later connection is answered
+        assert probe(srv.port) == 200
+        assert log.at_least(logging.WARNING) == []
+
+
+def test_a_peers_bad_bytes_are_kept_at_debug() -> None:
+    """Downgraded, not dropped: a handler that asks for uvicorn's debug records still sees them."""
+    uvicorn_log = logging.getLogger("uvicorn.error")
+    saved = uvicorn_log.level
+    uvicorn_log.setLevel(logging.DEBUG)
+    try:
+        with served() as srv, recorded(uvicorn_log) as log:
+            for request in bad_requests(srv.port).values():
+                answer_of(srv.port, request)
+            assert probe(srv.port) == 200
+    finally:
+        uvicorn_log.setLevel(saved)
+    debug = {r.getMessage() for r in log.records if r.levelno == logging.DEBUG}
+    assert {"Invalid HTTP request received.", "Unsupported upgrade request."} <= debug
+    assert log.at_least(logging.WARNING) == []
+
+
+def test_an_exception_in_the_app_still_reaches_the_log() -> None:
+    """@regression-guard (passes on 97b23784): the downgrade leaves the app's real faults at error, with the
+    exception, under uvicorn's logger name."""
+    app = FastAPI()
+
+    @app.get("/fails")
+    def fails() -> None:
+        msg = "a fault of ours"
+        raise RuntimeError(msg)
+
+    server, thread, sock, port = start(app, ServePolicy())
+    try:
+        with recorded(logging.getLogger()) as log:
+            assert probe(port, "/fails") == 500
+            assert probe(port) == 404  # the barrier: the failing request's log call has run
+    finally:
+        server.should_exit = True
+        thread.join(DEADLINE)
+        sock.close()
+    errors = [r for r in log.records if r.levelno >= logging.ERROR]
+    assert len(errors) == 1, log.at_least(logging.WARNING)
+    assert errors[0].name == "uvicorn.error"
+    assert errors[0].exc_info is not None
+    assert str(errors[0].exc_info[1]) == "a fault of ours"
+
+
+def test_a_token_holders_broken_body_ends_its_request_as_a_disconnect() -> None:
+    """A route reading its body when uvicorn refuses the rest with its 400 sees the request end as a disconnect (as
+    when the client goes), and nothing at warning or above is logged for it."""
+    app = FastAPI()
+    seen: list[str] = []
+
+    @app.post("/reads")
+    async def reads(request: Request) -> dict[str, int]:
+        try:
+            await request.body()
+        except ClientDisconnect:
+            seen.append("disconnect")
+            return {"read": 0}  # its answer goes nowhere: the connection is gone
+        seen.append("body")
+        return {"read": 1}
+
+    server, thread, sock, port = start(app, ServePolicy())
+    try:
+        with recorded(logging.getLogger()) as log:
+            head = f"POST /reads HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nTransfer-Encoding: chunked\r\n\r\n".encode()
+            with socket.create_connection(("127.0.0.1", port), timeout=DEADLINE) as s:
+                s.sendall(head)
+                wait_until(lambda: bool(server.server_state.tasks))  # the route is waiting for its body
+                s.sendall(b"ZZ\r\n")
+                answer = b""
+                while chunk := s.recv(65536):
+                    answer += chunk
+            assert answer.startswith(b"HTTP/1.1 400 "), answer[:80]
+            wait_until(lambda: seen == ["disconnect"])
+            assert probe(port) == 404
+    finally:
+        server.should_exit = True
+        thread.join(DEADLINE)
+        sock.close()
+    assert log.at_least(logging.WARNING) == []

@@ -3012,3 +3012,41 @@ def _until_connects_settle(socks: list[socket.socket]) -> None:
             return
         finished = set(done)
         pending = [s for s in pending if s not in finished]
+
+
+def _strangers_requests(port: int) -> list[bytes]:
+    """Requests without the token that no client of ours sends: a head that is not HTTP, heads that ask to change
+    protocol, and a complete head followed by a body that breaks its own framing (BL-0514)."""
+    host = f"Host: 127.0.0.1:{port}\r\n"
+    return [
+        b"NOT HTTP\r\n\r\n",
+        f"GET /health HTTP/1.1\r\n{host}Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n".encode(),
+        f"GET /health HTTP/1.1\r\n{host}Connection: Upgrade\r\nUpgrade: h2c\r\n\r\n".encode(),
+        f"POST /health HTTP/1.1\r\n{host}Transfer-Encoding: chunked\r\n\r\nZZ\r\n".encode(),
+    ]
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_BL_0514_strangers_malformed_upgrade_and_broken_requests_write_nothing_to_the_log(
+    dirs: tuple[Path, Path],
+) -> None:
+    """The caller gate's rule (ADR-0040): strangers are not logged, so a program without the token cannot rotate the
+    log's history away. uvicorn wrote a warning for each malformed head and two for each head asking for an upgrade,
+    and an error with an exception for a refused head whose body broke its framing (S0299 red team RT-3, verifier
+    V6; S0308)."""
+    sidecar = Sidecar(dirs)
+    try:
+        port = sidecar.handshake()
+        for _ in range(5):
+            for request in _strangers_requests(port):
+                with socket.create_connection(("127.0.0.1", port), timeout=DEADLINE) as s:
+                    s.sendall(request)
+                    answer = b""
+                    while chunk := s.recv(65536):
+                        answer += chunk
+                assert answer.startswith(b"HTTP/1.1 4"), answer[:80]
+        assert get(port, "/health")[0] == 200  # served on; and a barrier: the strangers' work has run
+        _quiet(sidecar)
+    finally:
+        sidecar.stop()
+    _quiet(sidecar)

@@ -36,6 +36,9 @@ own logging setup, access log, lifespan, proxy headers, websockets and server he
 structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app. Its h11
 protocol is `CappedH11` (S0299, BL-0449): at most `ServePolicy.max_waiting` connections whose request head has not
 arrived are kept, the oldest closed first, so a local program without the token cannot hold the sidecar's descriptors.
+Nor can it write to the log (S0308, BL-0514): the protocol writes its warnings about a peer's bytes at debug
+(`PeerLog`), and a request whose body uvicorn refuses with its own 400 counts as disconnected, so the gate's answer is
+dropped instead of raising.
 
 Ledger work runs through the engine job scheduler (`app.platform.engine_jobs.scheduler.EngineJobs`, S0058;
 engine-jobs §3-§5): one queue and one engine, spawned when a job needs one. Its start, before the bind, waits for the
@@ -81,6 +84,7 @@ import asyncio
 import contextlib
 import errno
 import json
+import logging
 import os
 import re
 import secrets
@@ -761,12 +765,37 @@ class Waiting:
         self._order.pop(connection, None)
 
 
+UVICORN_LOG: Final = "uvicorn.error"
+"""The logger uvicorn's server and protocols write to."""
+
+
+class PeerLog(logging.Logger):
+    """The h11 protocol's logger: `uvicorn.error` with its warnings written at debug (S0308, BL-0514; ADR-0040).
+
+    Every warning that protocol writes is about the peer's bytes, never a fault of ours: a head that is not HTTP
+    ("Invalid HTTP request received.") and a head asking for an upgrade ("Unsupported upgrade request." and the
+    websocket-library line). The structured log admits other libraries' records only at warning and above
+    (`EventLog`), so at debug a program without the token cannot fill it and rotate its history away (the caller
+    gate's rule: strangers are not logged). Its errors (an exception in the app, an app that breaks the ASGI rules)
+    are unchanged and still logged. It carries uvicorn's name and has `uvicorn.error` as its parent, so its records
+    reach the same handlers under the same name; it is outside `logging`'s registry, one per server (`ServeConfig`),
+    and `uvicorn.error` itself is left as it is, so the server's own errors (its bind, its shutdown) still log."""
+
+    def __init__(self) -> None:
+        super().__init__(UVICORN_LOG)
+        self.parent = logging.getLogger(UVICORN_LOG)
+
+    warning = logging.Logger.debug
+
+
 class ServeConfig(uvicorn.Config):
-    """uvicorn's config with the server's `Waiting` set, which every connection's protocol reaches through it."""
+    """uvicorn's config with the server's `Waiting` set and its protocols' `PeerLog`, which every connection's
+    protocol reaches through it."""
 
     def __init__(self, app: FastAPI, policy: ServePolicy, **options: object) -> None:
         super().__init__(app, **options)  # pyright: ignore[reportArgumentType] (uvicorn's own keyword options)
         self.waiting = Waiting(policy.max_waiting)
+        self.peer_log = PeerLog()
 
 
 class CappedH11(H11Protocol):
@@ -802,6 +831,20 @@ class CappedH11(H11Protocol):
             msg = "CappedH11 is served only through server_config"
             raise TypeError(msg)
         self._waiting = config.waiting
+        self.logger = config.peer_log  # S0308: the peer's bad bytes are logged at debug; errors unchanged
+
+    @override
+    def send_400_response(self, msg: str) -> None:
+        """uvicorn's answer to bytes h11 cannot parse, which closes the connection (S0308, BL-0514). A request whose
+        head had arrived is in progress: its task (the caller gate's refusal, or a route) is already scheduled and
+        would answer on a connection whose HTTP state has ended, which raised in the app and was logged as an error
+        with its exception, a line a program without the token could write at will. So the request counts as gone
+        from here, as uvicorn's `connection_lost` marks it a moment later: its answer is dropped, and a `receive`
+        waiting for its body says `http.disconnect` once `connection_lost` wakes it (the close below brings it)."""
+        cycle = cast("RequestResponseCycle | None", self.cycle)
+        if cycle is not None and not cycle.response_complete:
+            cycle.disconnected = True
+        super().send_400_response(msg)
 
     def _track(self) -> None:
         cycle = cast("RequestResponseCycle | None", self.cycle)
