@@ -160,6 +160,22 @@ class _Handler(RotatingFileHandler):
                 return
 
 
+class PeerLog(logging.Logger):
+    """A library's logger for records about what a peer sent: its warnings are written at debug, its errors as they
+    are (S0308, BL-0514; ADR-0040). `EventLog` admits other libraries' records only at warning and above, so at debug a
+    program without the token cannot fill the log and rotate its history away (the caller gate's rule: strangers are
+    not logged). It carries the library logger's name and has that logger as its parent, so its records reach the
+    same handlers under the same name; it is outside `logging`'s registry (its owner holds it), and the library's own
+    logger is left as it is, so its other records log unchanged. `app.main.CappedH11` uses one for uvicorn's h11
+    protocol."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.parent = logging.getLogger(name)
+
+    warning = logging.Logger.debug
+
+
 class EventLog:
     """The `EventSink` of the main sidecar. Thread-safe (the handler's lock); one line is written whole."""
 

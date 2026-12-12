@@ -84,7 +84,6 @@ import asyncio
 import contextlib
 import errno
 import json
-import logging
 import os
 import re
 import secrets
@@ -147,6 +146,7 @@ from app.platform.observability import (
     EventSink,
     LogContext,
     LogRefusal,
+    PeerLog,
     Roots,
     log_file,
     new_session_id,
@@ -766,26 +766,10 @@ class Waiting:
 
 
 UVICORN_LOG: Final = "uvicorn.error"
-"""The logger uvicorn's server and protocols write to."""
-
-
-class PeerLog(logging.Logger):
-    """The h11 protocol's logger: `uvicorn.error` with its warnings written at debug (S0308, BL-0514; ADR-0040).
-
-    Every warning that protocol writes is about the peer's bytes, never a fault of ours: a head that is not HTTP
-    ("Invalid HTTP request received.") and a head asking for an upgrade ("Unsupported upgrade request." and the
-    websocket-library line). The structured log admits other libraries' records only at warning and above
-    (`EventLog`), so at debug a program without the token cannot fill it and rotate its history away (the caller
-    gate's rule: strangers are not logged). Its errors (an exception in the app, an app that breaks the ASGI rules)
-    are unchanged and still logged. It carries uvicorn's name and has `uvicorn.error` as its parent, so its records
-    reach the same handlers under the same name; it is outside `logging`'s registry, one per server (`ServeConfig`),
-    and `uvicorn.error` itself is left as it is, so the server's own errors (its bind, its shutdown) still log."""
-
-    def __init__(self) -> None:
-        super().__init__(UVICORN_LOG)
-        self.parent = logging.getLogger(UVICORN_LOG)
-
-    warning = logging.Logger.debug
+"""The logger uvicorn's server and protocols write to. Its h11 protocol's warnings are all about the peer's bytes,
+never a fault of ours: a head that is not HTTP ("Invalid HTTP request received.") and a head asking for an upgrade
+("Unsupported upgrade request." and the websocket-library line); `CappedH11` writes them at debug through a `PeerLog`
+(S0308, BL-0514). `uvicorn.error` itself is left as it is, so the server's own errors (its bind, its shutdown) log."""
 
 
 class ServeConfig(uvicorn.Config):
@@ -795,7 +779,7 @@ class ServeConfig(uvicorn.Config):
     def __init__(self, app: FastAPI, policy: ServePolicy, **options: object) -> None:
         super().__init__(app, **options)  # pyright: ignore[reportArgumentType] (uvicorn's own keyword options)
         self.waiting = Waiting(policy.max_waiting)
-        self.peer_log = PeerLog()
+        self.peer_log = PeerLog(UVICORN_LOG)  # S0308: one per server, outside logging's registry
 
 
 class CappedH11(H11Protocol):

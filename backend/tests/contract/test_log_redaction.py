@@ -36,6 +36,7 @@ from app.platform.observability import (
     Kind,
     LogContext,
     LogSettings,
+    PeerLog,
     Roots,
     bound_context,
 )
@@ -477,6 +478,22 @@ def test_an_unraisable_exception_keeps_only_its_type_and_locations(captured: Log
     assert line["event"] == "app.uncaught"
     assert is_exception(line["exception"]), line
     assert_no_leak(captured.text())
+
+
+def test_a_peer_logs_warnings_write_nothing_and_its_errors_are_library_records(captured: Logs) -> None:
+    """S0308 (BL-0514): a library's records about what a peer sent are written at debug, below what the log admits,
+    so a program without the token cannot fill it; the library's errors still arrive, under its own name, and its own
+    logger is left as it was."""
+    peer = PeerLog("thirdparty.server")
+    peer.warning("a peer sent bytes that are not HTTP")
+    assert captured.lines() == []
+    peer.error("a fault of ours")
+    line = captured.last()
+    assert (line["event"], line["level"], line["logger"]) == ("lib.record", "error", "thirdparty.server")
+    logging.getLogger("thirdparty.server").warning("the library's own logger")
+    assert captured.last()["level"] == "warning"
+    assert "thirdparty.server" in logging.Logger.manager.loggerDict
+    assert logging.getLogger("thirdparty.server") is not peer
 
 
 def test_release_restores_the_process_hooks(logs: Logs) -> None:
