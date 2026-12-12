@@ -8,13 +8,14 @@ import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
+import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef'
 
 async function open(page: Page, at: 'dashboard' | 'transactions', query = ''): Promise<void> {
   // Vue's listeners need a running clock (BL-0398; as the table spec): from an invented instant.
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/return/w/${WS}/${at}${query}`)
   const heading = at === 'dashboard' ? 'Dashboards' : 'Transactions'
   await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible()

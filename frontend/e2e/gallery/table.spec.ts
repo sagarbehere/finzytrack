@@ -13,6 +13,7 @@ import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
+import { quietDevClient } from './devClient'
 
 async function openTable(
   page: Page,
@@ -26,7 +27,7 @@ async function openTable(
   // an invented instant (the gallery reads no date; S0233; BL-0398 for the harness).
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
   // The dev server's hot-reload socket is answered by one that reaches nothing (INV-24), as in the other gallery specs.
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/table?blocks=${String(blocks)}&theme=${theme}${mode === 'cell' ? '&mode=cell' : ''}`)
   await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
 }
@@ -1011,7 +1012,7 @@ test.describe('[INV-33] S0237: cell mode', () => {
 test.describe('[INV-33] [L9-15] group header rows (S0249)', () => {
   async function openGrouped(page: Page, theme: 'light' | 'dark' = 'light'): Promise<void> {
     await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-    await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+    await quietDevClient(page)
     await page.goto(`/dev/gallery/table?blocks=200&groups=1&theme=${theme}`)
     await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()
   }

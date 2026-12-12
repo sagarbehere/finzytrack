@@ -9,13 +9,14 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
+import { quietDevClient } from './devClient'
 
 async function openPaged(
   page: Page,
   o: { blocks?: number; delay?: number; theme?: 'light' | 'dark'; totals?: 'slow' | 'fail' } = {},
 ) {
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z')) // the clock runs (BL-0398, as table.spec.ts)
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   const q = `blocks=${String(o.blocks ?? 1000)}&delay=${String(o.delay ?? 150)}&theme=${o.theme ?? 'light'}`
   await page.goto(`/dev/gallery/paged?${q}${o.totals === undefined ? '' : `&totals=${o.totals}`}`)
   await expect(page.getByRole('grid', { name: 'Transactions' })).toBeVisible()

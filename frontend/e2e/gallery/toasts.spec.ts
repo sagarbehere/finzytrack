@@ -11,11 +11,12 @@ import { expect, test } from '../harness/fixtures'
 // cannot load); the test stays right if that constant is lowered.
 const PAST_THE_DURATION_MS = 6500
 import { settled } from '../keys'
+import { quietDevClient } from './devClient'
 
 async function openGallery(page: Page, theme: 'light' | 'dark' = 'light'): Promise<Locator> {
   // The dev server's client opens a WebSocket for hot reload; it is answered here, by a socket that reaches nothing
   // (the harness refuses every real WebSocket, INV-24), and the page is never reloaded.
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery?theme=${theme}`)
   const section = page.locator('section[aria-labelledby="g-toasts"]')
   await section.scrollIntoViewIfNeeded()

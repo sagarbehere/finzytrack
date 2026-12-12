@@ -9,11 +9,12 @@ import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
+import { quietDevClient } from './devClient'
 
 async function openGallery(page: Page, theme: 'light' | 'dark' = 'light'): Promise<Locator> {
   // The dev server's client opens a WebSocket for hot reload; answered here by a socket that reaches nothing (the
   // harness refuses every real WebSocket, INV-24), and the page is never reloaded.
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery?theme=${theme}`)
   const section = page.locator('section[aria-labelledby="g-states"]')
   await section.scrollIntoViewIfNeeded()

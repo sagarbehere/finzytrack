@@ -3,7 +3,6 @@
 import type { Plugin } from 'vite'
 
 export declare const PERF_MODE: 'perf'
-export declare const PERF_PORT: 4199
 export declare const PERF_ENTRY: string
 export declare const PERF_OUT_DIR: string
 export declare function perfBuild(): Plugin

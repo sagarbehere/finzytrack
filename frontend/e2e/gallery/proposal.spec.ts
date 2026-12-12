@@ -15,12 +15,13 @@ import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys, tabTo } from '../keys'
+import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
 
 async function openForm(page: Page, query = 'case=plain', theme: 'light' | 'dark' = 'light'): Promise<void> {
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/proposal/w/${WS}/transactions?${query}&theme=${theme}`)
   await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
 }

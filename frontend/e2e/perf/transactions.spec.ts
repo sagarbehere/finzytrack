@@ -1,6 +1,6 @@
 // [BL-0413] P5-P7, D5's client share, on the production-built perf specimen (A-transactions.md B.1.13, T6; S0242):
-// `perf.html` built by `vite build --mode perf` and served by `vite preview --mode perf` on port 4199 with the app's
-// CSP. The DataTable over `useCursorPages` with the app's page bound (10 pages of 100), the real API layer, decoder and
+// `perf.html` built by `vite build --mode perf` and served by `vite preview --mode perf` with the app's CSP (on the
+// run's own port, S0305). The DataTable over `useCursorPages` with the app's page bound (10 pages of 100), the real API layer, decoder and
 // QueryClient, and the invented list server (`src/app/gallery/listServer.ts`; INV-23) as the API layer's fetch.
 // Run by the integrator only, on a quiet machine (`pnpm perf`; never in `pnpm e2e` or the push gate,
 // tests/unit/app/perfBuild.test.ts): one worker, Chromium.

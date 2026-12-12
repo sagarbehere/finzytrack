@@ -9,7 +9,7 @@
 // shown as a toast.
 import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
@@ -56,6 +56,7 @@ afterAll(() => {
 
 const mounted: VueWrapper[] = []
 afterEach(() => {
+  vi.useRealTimers() // S0305: a test that set the system time (Date only) gives it back
   for (const w of mounted.splice(0)) w.unmount()
   dismissAllToasts()
   width = 1000
@@ -141,6 +142,61 @@ const settle = async () => {
 const text = (w: VueWrapper) => w.text().replace(/\s+/g, ' ')
 const bodyText = () => document.body.textContent.replace(/\s+/g, ' ')
 const listReads = (s: ActivityServer) => s.reads.filter((r) => r.path === 'changes.list')
+
+/** Requests held until the test lets each go, never a clock (S0305, BL-0484; S0278's `holdBandReads`, for any
+ * request): a held list read answers the trail as it was when it was asked; a held mark is made when it is let go; a
+ * held request whose signal aborts (Vue Query's cancel) fails at once, as a real fetch does, and leaves the queue.
+ * Nothing is held until `hold` says what to hold. */
+function holdReads(server: ActivityServer) {
+  const respond = server.respond as unknown as (input: Request) => Promise<Response>
+  interface Held {
+    path: string
+    query: Readonly<Record<string, string>>
+    go: () => void
+  }
+  const held: Held[] = []
+  let asked = 0
+  let pick: (path: string, query: URLSearchParams) => boolean = () => false
+  const fetch = (async (input: Request) => {
+    const u = new URL(input.url)
+    const path = u.pathname.slice(u.pathname.lastIndexOf('/') + 1)
+    if (!pick(path, u.searchParams)) return respond(input)
+    asked += 1
+    const gate = new Promise<void>((resolve, reject) => {
+      const entry: Held = { path, query: Object.fromEntries(u.searchParams), go: resolve }
+      held.push(entry)
+      const abort = () => {
+        held.splice(held.indexOf(entry), 1)
+        reject(new DOMException('The read was aborted.', 'AbortError'))
+      }
+      if (input.signal.aborted) abort()
+      else input.signal.addEventListener('abort', abort, { once: true })
+    })
+    if (path === 'changes.mark_reviewed') {
+      await gate
+      return respond(input)
+    }
+    const answer = await respond(input)
+    await gate
+    return answer
+  }) as unknown as typeof globalThis.fetch
+  return {
+    server: { ...server, respond: fetch },
+    /** From now on, the requests `p` picks (by the operation's name and query) are held. */
+    hold: (p: (path: string, query: URLSearchParams) => boolean) => {
+      pick = p
+    },
+    /** The requests waiting now, oldest first. */
+    held: () => held.map(({ path, query }) => ({ path, query })),
+    /** How many requests were held since `hold` (those let go or aborted included). */
+    asked: () => asked,
+    /** Every waiting request goes on, and nothing more is held. */
+    releaseAll: () => {
+      pick = () => false
+      for (const h of held.splice(0)) h.go()
+    },
+  }
+}
 
 describe('a filled list (board 1)', () => {
   it('draws each change: who, its markers, the review pill, the outside row; and the Who field’s names', async () => {
@@ -567,14 +623,19 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     expect(toastEntries.value.map((t) => t.title)).toEqual(['Try again first: the list may be out of date.'])
   })
 
-  it('must not pass: a second ⌥R while the first mark runs sends a second mark', async () => {
-    const server = createActivityServer({ count: 12, markDelay: 50 })
-    const { w } = await page(server)
+  // S0305 (BL-0484): the first mark is held until the test lets it go, so the second press meets it running
+  it('must not pass: a second ⌥R while the first mark runs sends a second mark @regression-guard', async () => {
+    const server = createActivityServer({ count: 12 })
+    const hold = holdReads(server)
+    const { w } = await page(hold.server)
     await focusRow(w, 'c0')
+    hold.hold((path) => path === 'changes.mark_reviewed')
     const cell = w.find('[role="gridcell"][tabindex="0"]')
     await cell.trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
     await cell.trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await new Promise((r) => setTimeout(r, 100))
+    await settle()
+    expect(hold.asked()).toBe(1)
+    hold.releaseAll()
     await settle()
     expect(marks(server)).toHaveLength(1)
   })
@@ -697,19 +758,22 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     expect(toastEntries.value.map((t) => t.title)).toEqual(['Try again first: the list may be out of date.'])
   })
 
-  it('must not pass: a press while the rows on screen are another filter’s (the new filter’s first page reads)', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, delay: 300 })
-    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
-    await new Promise((r) => setTimeout(r, 400))
-    await settle()
+  // S0305 (BL-0484): the new filter's first page is held, so the old rows are on screen while the test presses
+  it('must not pass: a press while the rows on screen are another filter’s (the new filter’s first page reads) @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w, router } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
     expect(button(w)?.attributes('aria-disabled')).toBeUndefined()
+    hold.hold((path) => path === 'changes.list')
     await router.push(`/w/${WS}/activity?reviewed=false&kind=assistant`)
-    await new Promise((r) => setTimeout(r, 50)) // the new filter's first page is still being read
-    await nextTick()
+    await settle()
+    expect(hold.held().map((r) => r.query['kind'])).toEqual(['assistant']) // the new filter's first page is read
     expect(button(w)?.text()).toBe('Mark all reviewed (5)') // the old rows, still shown
     expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
-    await new Promise((r) => setTimeout(r, 400))
+    await settle()
+    expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+    hold.releaseAll()
     await settle()
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
   })
@@ -745,7 +809,6 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     await settle()
   }
   const button = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Mark all reviewed'))
-  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
   const live = () => document.querySelector('main p[aria-live="polite"].sr-only')?.textContent ?? ''
 
   it('V1: must not pass: a change marked by ⌥R reads "Not reviewed" again after a filter round trip', async () => {
@@ -762,25 +825,36 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
   })
 
   it('V1, another filter’s cached list shown again while it reads: its rows keep the mark made after they were read @regression-guard', async () => {
-    const server = createActivityServer({ count: 12, delay: 200 })
-    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
-    await sleep(300)
-    await settle()
+    const server = createActivityServer({ count: 12 })
+    const hold = holdReads(server)
+    // each step at its own instant (Date only; the timers stay real), so "read before the mark" never rests on a
+    // millisecond passing between two steps
+    const t0 = Date.parse('2026-12-04T10:00:00Z')
+    vi.setSystemTime(t0)
+    const { w, router, client } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
+    vi.setSystemTime(t0 + 1000)
     await router.push(`/w/${WS}/activity`)
-    await sleep(300)
     await settle()
     await focusRow(w, 'c0')
+    vi.setSystemTime(t0 + 2000)
     await pressR(w)
-    await sleep(300)
-    await settle()
     expect(server.marked()).toContain('c0')
-    // the "Not reviewed" list, read before the mark, is cached and out of date: it shows while it reads again
+    // S0305: the list on screen is read again after the mark (a newer ledger, a refocus), so the last read started
+    // after the mark while the cached list was read before it (must not pass: cached rows timed by the last read's
+    // start; S0257's `cached-rows-newest-start`, which this test had stopped catching once ⌥R no longer read the
+    // list on screen again)
+    vi.setSystemTime(t0 + 2500)
+    await client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
+    await settle()
+    // the "Not reviewed" list, read before the mark, is cached and out of date: it shows while it reads again (held)
+    hold.hold((path, q) => path === 'changes.list' && q.get('reviewed') === 'false')
+    vi.setSystemTime(t0 + 3000)
     await router.push(`/w/${WS}/activity?reviewed=false`)
-    await nextTick()
-    await nextTick()
+    await settle()
+    expect(hold.held()).toHaveLength(1)
     expect(rowOf(w, 'c0').exists()).toBe(true)
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
-    await sleep(300)
+    hold.releaseAll()
     await settle()
     expect(rowOf(w, 'c0').exists()).toBe(false) // the server's word: it is reviewed now
   })
@@ -816,99 +890,88 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(lists.map((q) => q.state.isInvalidated)).not.toContain(false)
   })
 
-  // the round 3 verifier's repros P, P2 and F, adopted
-  const slowNotReviewed = (server: ActivityServer, ms: number) => {
-    const respond = server.respond as unknown as (input: Request) => Promise<Response>
-    let slow = false
-    const fetch = (async (input: Request) => {
-      const res = await respond(input)
-      const u = new URL(input.url)
-      if (slow && u.pathname.endsWith('/changes.list') && u.searchParams.get('reviewed') === 'false') await sleep(ms)
-      return res
-    }) as unknown as typeof globalThis.fetch
-    return {
-      server: { ...server, respond: fetch },
-      on: (v: boolean) => {
-        slow = v
-      },
-    }
-  }
-
-  it('P: must not pass: ⌥R while a new filter’s first read runs, and that read’s rows from before the mark stay cached as fresh', async () => {
-    const base = createActivityServer({ count: 12, markDelay: 0 })
-    const s = slowNotReviewed(base, 300)
-    const { w, router } = await page(s.server)
-    s.on(true)
+  // the round 3 verifier's repros P, P2 and F, adopted; S0305 (BL-0484): the reads held, never a clock
+  it('P: must not pass: ⌥R while a new filter’s first read runs, and that read’s rows from before the mark stay cached as fresh @regression-guard', async () => {
+    const base = createActivityServer({ count: 12 })
+    const hold = holdReads(base)
+    const { w, router } = await page(hold.server)
+    hold.hold((path, q) => path === 'changes.list' && q.get('reviewed') === 'false')
     await router.push(`/w/${WS}/activity?reviewed=false`)
-    await nextTick()
-    await nextTick()
-    await focusRow(w, 'c0') // the old rows, shown while the new filter's first page reads
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await sleep(500)
     await settle()
+    expect(hold.held()).toHaveLength(1) // the new filter's first read runs (it saw the trail before the mark)
+    await focusRow(w, 'c0') // the old rows, shown while the new filter's first page reads
+    await pressR(w)
     expect(base.marked()).toContain('c0')
-    // the new filter's first read, cancelled by the mark, is read again: its rows are shown (c1, a window change, was
-    // only in the old filter's rows)
+    // that read was cancelled by the mark's answer and read again
+    expect(hold.asked()).toBe(2)
+    expect(hold.held()).toHaveLength(1)
+    hold.releaseAll()
+    await settle()
+    // the new filter's rows are shown (c1, a window change, was only in the old filter's rows)
     expect(rowOf(w, 'c1').exists()).toBe(false)
     expect(rowOf(w, 'c4').exists()).toBe(true)
-    s.on(false)
     await router.push(`/w/${WS}/activity`)
-    await sleep(100)
     await settle()
     await router.push(`/w/${WS}/activity?reviewed=false`)
-    await sleep(100)
     await settle()
     expect(rowOf(w, 'c0').exists() && rowOf(w, 'c0').text().includes('Not reviewed')).toBe(false)
   })
 
-  it('P2: must not pass: the same, then leaving Activity and coming back', async () => {
-    const base = createActivityServer({ count: 12, markDelay: 0 })
-    const s = slowNotReviewed(base, 300)
-    const { w, router } = await page(s.server)
-    s.on(true)
+  it('P2: must not pass: the same, then leaving Activity and coming back @regression-guard', async () => {
+    const base = createActivityServer({ count: 12 })
+    const hold = holdReads(base)
+    const { w, router } = await page(hold.server)
+    hold.hold((path, q) => path === 'changes.list' && q.get('reviewed') === 'false')
     await router.push(`/w/${WS}/activity?reviewed=false`)
-    await nextTick()
-    await nextTick()
-    await focusRow(w, 'c0')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await sleep(500)
     await settle()
-    s.on(false)
+    expect(hold.held()).toHaveLength(1)
+    await focusRow(w, 'c0')
+    await pressR(w)
+    expect(base.marked()).toContain('c0')
+    expect(hold.asked()).toBe(2)
+    hold.releaseAll()
+    await settle()
     await router.push(`/w/${WS}/other`)
     await settle()
     await router.push(`/w/${WS}/activity?reviewed=false`)
-    await sleep(100)
     await settle()
     expect(rowOf(w, 'c0').exists() && rowOf(w, 'c0').text().includes('Not reviewed')).toBe(false)
   })
 
-  it('F: must not pass: on "Not reviewed", ⌥R moves focus off the change or makes ⌥J skip the next one', async () => {
+  it('F: must not pass: on "Not reviewed", ⌥R moves focus off the change or makes ⌥J skip the next one @regression-guard', async () => {
     const server = createActivityServer({ count: 40, flaggedEvery: 2 })
-    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    const hold = holdReads(server)
+    const { w } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
     const active = () => document.activeElement?.closest('tbody')?.id.replace(/^.*-b-/, '') ?? null
     const order = w.findAll('tbody[id*="-b-"]').map((t) => t.attributes('id')?.replace(/^.*-b-/, '') ?? '')
     await focusRow(w, order[0] ?? '')
+    // S0305 (BL-0484): a read of the list would be held, so a re-read after ⌥R is seen whenever it would answer
+    hold.hold((path) => path === 'changes.list')
     const visited: (string | null)[] = []
     for (let i = 0; i < 3; i++) {
       await pressR(w)
-      await sleep(50)
-      await settle()
+      expect(server.marked()).toContain(order[i])
+      expect(hold.asked()).toBe(0) // the list on screen is not read again
       expect(active()).toBe(order[i]) // focus stays on the change just marked
       await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '∆', code: 'KeyJ', altKey: true })
       await settle()
       visited.push(active())
     }
     expect(visited).toEqual(order.slice(1, 4))
+    hold.releaseAll()
   })
 
-  it('R1: must not pass: ⌥R answered after the page left, and back on Activity the change reads "Not reviewed"', async () => {
-    const server = createActivityServer({ count: 12, markDelay: 150 })
-    const { w, router } = await page(server)
+  it('R1: must not pass: ⌥R answered after the page left, and back on Activity the change reads "Not reviewed" @regression-guard', async () => {
+    const server = createActivityServer({ count: 12 })
+    const hold = holdReads(server)
+    const { w, router } = await page(hold.server)
     await focusRow(w, 'c0')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await nextTick()
+    hold.hold((path) => path === 'changes.mark_reviewed')
+    await pressR(w)
+    expect(hold.held()).toHaveLength(1) // the mark runs
     await router.push(`/w/${WS}/other`) // leave before the answer
-    await sleep(300)
+    await settle()
+    hold.releaseAll()
     await settle()
     expect(server.marked()).toContain('c0')
     await router.push(`/w/${WS}/activity`)
@@ -917,19 +980,23 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
   })
 
-  it('R1b: must not pass: ⌥R answered after the page left leaves a cached list of the workspace up to date', async () => {
-    const server = createActivityServer({ count: 12, markDelay: 150 })
-    const { w, router, client } = await page(server)
+  it('R1b: must not pass: ⌥R answered after the page left leaves a cached list of the workspace up to date @regression-guard', async () => {
+    const server = createActivityServer({ count: 12 })
+    const hold = holdReads(server)
+    const { w, router, client } = await page(hold.server)
     await router.push(`/w/${WS}/activity?reviewed=false`)
     await settle()
     await router.push(`/w/${WS}/activity`)
     await settle()
     await focusRow(w, 'c0')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await nextTick()
+    hold.hold((path) => path === 'changes.mark_reviewed')
+    await pressR(w)
+    expect(hold.held()).toHaveLength(1)
     await router.push(`/w/${WS}/other`)
-    await sleep(300)
     await settle()
+    hold.releaseAll()
+    await settle()
+    expect(server.marked()).toContain('c0')
     const lists = client()
       .getQueryCache()
       .findAll({ queryKey: ['ws', WS] })
@@ -938,14 +1005,18 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(lists.map((q) => q.state.isInvalidated)).not.toContain(false)
   })
 
-  it('R1c: must not pass: Mark all answered after the page left, and back on Activity the list still offers them', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 150 })
-    const { w, router } = await page(server, `/w/${WS}/activity?reviewed=false`)
+  it('R1c: must not pass: Mark all answered after the page left, and back on Activity the list still offers them @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w, router } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
     expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    hold.hold((path) => path === 'changes.mark_reviewed')
     await button(w)?.trigger('click')
-    await nextTick()
+    await settle()
+    expect(hold.held()).toHaveLength(1)
     await router.push(`/w/${WS}/other`)
-    await sleep(300)
+    await settle()
+    hold.releaseAll()
     await settle()
     expect(server.marked()).toHaveLength(3)
     await router.push(`/w/${WS}/activity?reviewed=false`)
@@ -953,23 +1024,23 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(button(w)?.text()).toBe('Mark all reviewed (2)')
   })
 
-  it('R2: must not pass: a list read that started before Mark all answers after it and puts the marked rows back', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 0 })
-    // a list read sees the trail when it starts, then takes time to answer
-    const respond = server.respond as unknown as (input: Request) => Promise<Response>
-    let slow = false
-    const fetch = (async (input: Request) => {
-      const res = await respond(input)
-      if (slow && new URL(input.url).pathname.endsWith('/changes.list')) await sleep(300)
-      return res
-    }) as unknown as typeof globalThis.fetch
-    const { w, client } = await page({ ...server, respond: fetch }, `/w/${WS}/activity?reviewed=false`)
+  it('R2: must not pass: a list read that started before Mark all answers after it and puts the marked rows back @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w, client } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
     expect(button(w)?.text()).toBe('Mark all reviewed (5)')
-    slow = true
+    // a list read sees the trail when it starts; it is held until the test lets it go
+    hold.hold((path) => path === 'changes.list')
     void client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
-    await sleep(20)
+    await settle()
+    expect(hold.held()).toHaveLength(1)
     await button(w)?.trigger('click')
-    await sleep(700)
+    await settle()
+    // the mark answered; the older read was cancelled and the list reads again
+    expect(server.marked()).toHaveLength(3)
+    expect(hold.asked()).toBe(2)
+    expect(hold.held()).toHaveLength(1)
+    hold.releaseAll()
     await settle()
     expect(toastEntries.value.map((t) => t.title)).toEqual(['Marked 3 changes as reviewed.'])
     const marked = server.marked()
@@ -987,56 +1058,70 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(button(w)?.text()).toBe('Mark all reviewed (4)')
   })
 
-  it('A3: must not pass: a second Mark all after the answer, before the list is read again, sends a second mark', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, delay: 300, markDelay: 0 })
-    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
-    await sleep(400)
-    await settle()
+  it('A3: must not pass: a second Mark all after the answer, before the list is read again, sends a second mark @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
+    hold.hold((path) => path === 'changes.list')
     await button(w)?.trigger('click')
-    await settle() // the mark answered; the list's re-read (300 ms) runs
+    await settle()
+    // the mark answered; the list's re-read is held
+    expect(marks(server)).toHaveLength(1)
+    expect(hold.held()).toHaveLength(1)
     expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
     expect(live()).toBe('Still marking. Try again in a moment.')
-    await sleep(400)
+    hold.releaseAll()
     await settle()
     expect(marks(server)).toHaveLength(1)
     expect(toastEntries.value.map((t) => t.title)).toEqual(['Marked 3 changes as reviewed.'])
     expect(button(w)?.attributes('aria-disabled')).toBeUndefined()
   })
 
-  it('A4: must not pass: a mark answered after the page left still toasts', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 100 })
-    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+  it('A4: must not pass: a mark answered after the page left still toasts @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
+    hold.hold((path) => path === 'changes.mark_reviewed')
     await button(w)?.trigger('click')
+    await settle()
+    expect(hold.held()).toHaveLength(1)
     w.unmount()
     mounted.splice(mounted.indexOf(w), 1)
     dismissAllToasts() // the shell's dismissal at a switch, before the answer
-    await sleep(200)
+    hold.releaseAll()
     await settle()
     expect(marks(server)).toHaveLength(1)
     expect(toastEntries.value).toEqual([])
   })
 
-  it('A7: ⌥R while Mark all runs sends nothing and says so', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 150 })
-    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+  it('A7: ⌥R while Mark all runs sends nothing and says so @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
     await focusRow(w, 'c0')
+    hold.hold((path) => path === 'changes.mark_reviewed')
     await button(w)?.trigger('click')
     await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
-    await nextTick()
+    await settle()
+    expect(hold.asked()).toBe(1) // Mark all still runs; ⌥R sent nothing
     expect(live()).toBe('Still marking. Try again in a moment.')
-    await sleep(300)
+    hold.releaseAll()
     await settle()
     expect(marks(server).map((m) => m.body)).toEqual([{ reviewed: false, through: 'c0', skip_flagged: true }])
   })
 
-  it('F2: the button is never natively disabled (focus would fall to the page) while blocked', async () => {
-    const server = createActivityServer({ count: 12, flaggedEvery: 2, markDelay: 100 })
-    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+  it('F2: the button is never natively disabled (focus would fall to the page) while blocked @regression-guard', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const hold = holdReads(server)
+    const { w } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
+    hold.hold((path) => path === 'changes.mark_reviewed')
     await button(w)?.trigger('click')
+    await settle()
+    expect(hold.held()).toHaveLength(1) // the mark runs: the button is blocked
     expect(button(w)?.attributes('disabled')).toBeUndefined()
     expect(button(w)?.attributes('aria-disabled')).toBe('true')
-    await sleep(200)
+    hold.releaseAll()
     await settle()
   })
 })
