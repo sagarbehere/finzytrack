@@ -1757,7 +1757,10 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** Discarded */
+        /**
+         * Discarded
+         * @description Nothing: the session is gone (or was never the caller's).
+         */
         Discarded: Record<string, never>;
         /**
          * DriveNotice

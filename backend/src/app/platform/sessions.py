@@ -650,13 +650,11 @@ class SessionStore:
         except OSError:
             for s in new_sources:  # the new generation is named by no snapshot: removed, the old one stays
                 for name in (_drafts_name(s.source_id, s.gen), _idx_name(s.source_id, s.gen)):
-                    with contextlib.suppress(OSError):
-                        (folder / name).unlink(missing_ok=True)
+                    files.remove(folder, name)
             return
         for s in v.sources:
             for name in (_drafts_name(s.source_id, s.gen), _idx_name(s.source_id, s.gen)):
-                with contextlib.suppress(OSError):
-                    (folder / name).unlink(missing_ok=True)
+                files.remove(folder, name)
         with contextlib.suppress(OSError):  # the old edits stay readable: the snapshot's folded_through skips them
             files.replace(folder, EDITS, b"".join(kept))
 
@@ -670,7 +668,7 @@ class SessionStore:
 
         gen = s.gen + 1
         for name in (_drafts_name(s.source_id, gen), _idx_name(s.source_id, gen)):
-            (folder / name).unlink(missing_ok=True)  # a crashed fold's leftover, never named by the snapshot
+            files.remove(folder, name)  # a crashed fold's leftover, never named by the snapshot
         return _write_source(folder, NewSource(s.source_id, s.meta, folded()), lambda: False, gen)
 
 
@@ -686,25 +684,26 @@ def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:
 
 def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0) -> Source:
     offsets = bytearray()
-    count = 0
-    size = 0
+    sizes: list[int] = []  # each draft's line length, in order (its offset is the sum before it)
 
     def lines() -> Iterator[bytes]:
-        nonlocal count, size
+        at = 0
         for draft in source.drafts:
             data = _dumps(dict(draft)) + b"\n"
-            offsets.extend(size.to_bytes(OFFSET_BYTES, "big"))
-            count += 1
-            size += len(data)
+            offsets.extend(at.to_bytes(OFFSET_BYTES, "big"))
+            sizes.append(len(data))
+            at += len(data)
             yield data
 
     files.write_new(folder, _drafts_name(source.source_id, gen), lines(), stop)
+    indexed = False
     try:
         files.write_new(folder, _idx_name(source.source_id, gen), (bytes(offsets),), stop)
-    except BaseException:
-        (folder / _drafts_name(source.source_id, gen)).unlink(missing_ok=True)
-        raise
-    return Source(source.source_id, source.meta, count, size, gen)
+        indexed = True
+    finally:
+        if not indexed:  # drafts without their index are named by nothing: removed
+            files.remove(folder, _drafts_name(source.source_id, gen))
+    return Source(source.source_id, source.meta, len(sizes), sum(sizes), gen)
 
 
 def _int(value: object) -> int:

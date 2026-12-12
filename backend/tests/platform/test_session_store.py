@@ -571,7 +571,14 @@ def test_a_page_read_never_applies_a_torn_last_line(store: SessionStore, tmp_pat
     """A query reads without repairing: a last line with no line break was never applied, even when it parses."""
     session_id, source_id = created(store)
     edits = root(tmp_path) / session_id / EDITS
-    torn = {"r": 2, "q": uid(), "e": "edited", "st": "reviewing", "t": [["d:d0", {"set": {"payee": "torn"}}]], "a": {}}
+    torn: dict[str, Any] = {
+        "r": 2,
+        "q": uid(),
+        "e": "edited",
+        "st": "reviewing",
+        "t": [["d:d0", {"set": {"payee": "torn"}}]],
+        "a": {},
+    }
     edits.write_bytes(edits.read_bytes() + json.dumps(torn).encode())
     assert store.page(WINDOW, session_id, source_id, 0, 1)[0]["payee"] == "Payee 0"
 
@@ -579,7 +586,7 @@ def test_a_page_read_never_applies_a_torn_last_line(store: SessionStore, tmp_pat
 def test_a_gap_in_the_revisions_past_the_snapshot_is_unreadable(store: SessionStore, tmp_path: Path) -> None:
     session_id, _ = created(store)
     edits = root(tmp_path) / session_id / EDITS
-    line = {"r": 3, "q": uid(), "e": "edited", "st": "reviewing", "a": {}}
+    line: dict[str, Any] = {"r": 3, "q": uid(), "e": "edited", "st": "reviewing", "a": {}}
     edits.write_bytes(edits.read_bytes() + json.dumps(line).encode() + b"\n")
     with pytest.raises(Unreadable):
         store.view(WINDOW, session_id)

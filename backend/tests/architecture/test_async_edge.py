@@ -143,6 +143,23 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
+    # S0307: a stage's queue keys, made from its input's ids (`app.importing.operations`: string formatting)
+    ("app.ops.dispatcher:Dispatcher.call", "op.queues"): "a stage's queue keys from its input's ids (memory)",
+    # S0307: the session queues (`app.workspaces.queues`): a dict, a list and an asyncio lock, all in memory
+    ("app.workspaces.queues:SessionQueues._turn", "self._entries.get"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues._turn", "counted.append"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues._turn", "acquired.append"): "the queue map's bookkeeping in memory (S0307)",
+    (
+        "app.workspaces.queues:SessionQueues._turn",
+        "entry.lock.release",
+    ): "an asyncio lock's release: wakes a waiter, no wait",
+    (
+        "app.workspaces.queues:SessionQueues.run",
+        "asyncio.ensure_future",
+    ): "schedules the call's task on this loop, no wait",
+    ("app.workspaces.queues:SessionQueues.run", "self._running.add"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues.run", "task.add_done_callback"): "registers a callback in memory",
+    ("app.workspaces.queues:_Entry.__init__", "asyncio.Lock"): "makes an asyncio lock in memory",
     ("app.ops.dispatcher:Dispatcher._admitted", "self.host.workspaces.access"): (
         "the workspace gate, before and again when there is no container (S0204 V1): `WorkspaceAccess.access` must "
         "not do I/O or wait (memory)"

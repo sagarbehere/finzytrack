@@ -48,6 +48,7 @@ __all__ = [
     "publish_folder",
     "read",
     "read_at",
+    "remove",
     "replace",
     "retire_folder",
     "size",
@@ -58,9 +59,14 @@ __all__ = [
 PART: Final = ".part"
 FILE_MODE: Final = 0o600
 FOLDER_MODE: Final = 0o700
-NOFOLLOW: Final = getattr(os, "O_NOFOLLOW", 0)
-NONBLOCK: Final = getattr(os, "O_NONBLOCK", 0)
-BINARY: Final = getattr(os, "O_BINARY", 0)
+
+
+def _flags(*names: str) -> int:
+    """The open flags of this OS among `names` (O_NOFOLLOW and O_NONBLOCK are POSIX's, O_BINARY Windows')."""
+    out = 0
+    for name in names:
+        out |= getattr(os, name, 0)
+    return out
 
 
 class NotRegular(OSError):
@@ -72,7 +78,7 @@ class Stopped(Exception):
 
 
 def _open_read(path: Path) -> int:
-    fd = os.open(path, os.O_RDONLY | NOFOLLOW | NONBLOCK | BINARY | os.O_CLOEXEC)
+    fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY") | os.O_CLOEXEC)
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise NotRegular(path.name)
@@ -140,16 +146,19 @@ def _write_part(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable
     part = folder / (name + PART)
     with contextlib.suppress(FileNotFoundError):
         os.unlink(part)  # a crash's leftover: removed, never opened (a link there is removed itself)
-    fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW | BINARY | os.O_CLOEXEC, FILE_MODE)
+    fd = os.open(
+        part, os.O_WRONLY | os.O_CREAT | os.O_EXCL | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC, FILE_MODE
+    )
+    written = False
     try:
         _copy(fd, chunks, stop)
         full_sync(fd)
-    except BaseException:
+        written = True
+    finally:
         os.close(fd)
-        with contextlib.suppress(OSError):
-            os.unlink(part)
-        raise
-    os.close(fd)
+        if not written:  # a failure or a stop: the temporary goes, nothing is at the name
+            with contextlib.suppress(OSError):
+                os.unlink(part)
     return part
 
 
@@ -171,30 +180,40 @@ def write_new(folder: Path, name: str, chunks: Iterable[bytes], stop: Callable[[
     if os.path.lexists(target):
         raise FileExistsError(name)
     part = _write_part(folder, name, chunks, stop)
-    try:
-        os.rename(part, target)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(part)
-        raise
+    _rename(part, target, replacing=False)
     sync_folder(folder)
 
 
 def replace(folder: Path, name: str, data: bytes) -> None:
     """`name` replaced whole (the module's docstring): the old bytes or the new at every moment."""
     part = _write_part(folder, name, (data,), _never)
-    try:
-        os.replace(part, folder / name)
-    except BaseException:
-        with contextlib.suppress(OSError):
-            os.unlink(part)
-        raise
+    _rename(part, folder / name, replacing=True)
     sync_folder(folder)
+
+
+def _rename(part: Path, target: Path, *, replacing: bool) -> None:
+    moved = False
+    try:
+        (os.replace if replacing else os.rename)(part, target)
+        moved = True
+    finally:
+        if not moved:
+            with contextlib.suppress(OSError):
+                os.unlink(part)
+
+
+def remove(folder: Path, name: str) -> None:
+    """`name` removed from `folder` when it is there (a fold's old generation, a crashed fold's leftover); a failure
+    is left for a later fold (no snapshot names the file)."""
+    with contextlib.suppress(OSError):
+        (folder / name).unlink(missing_ok=True)
 
 
 def append(path: Path, data: bytes) -> None:
     """Whole lines `data` added at the end in one write, then synced."""
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | NOFOLLOW | BINARY | os.O_CLOEXEC, FILE_MODE)
+    fd = os.open(
+        path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC, FILE_MODE
+    )
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise NotRegular(path.name)
@@ -208,7 +227,7 @@ def append(path: Path, data: bytes) -> None:
 
 def cut(path: Path, length: int) -> None:
     """The file cut back to `length` bytes (a torn last line dropped), then synced."""
-    fd = os.open(path, os.O_WRONLY | NOFOLLOW | BINARY | os.O_CLOEXEC)
+    fd = os.open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY") | os.O_CLOEXEC)
     try:
         os.ftruncate(fd, length)
         full_sync(fd)
@@ -224,12 +243,14 @@ def publish_folder(parent: Path, name: str, fill: Callable[[Path], None], prefix
     if os.path.lexists(part):
         shutil.rmtree(part)
     part.mkdir(mode=FOLDER_MODE)
+    published = False
     try:
         fill(part)
         os.rename(part, parent / name)
-    except BaseException:
-        shutil.rmtree(part, ignore_errors=True)
-        raise
+        published = True
+    finally:
+        if not published:
+            shutil.rmtree(part, ignore_errors=True)
     sync_folder(parent)
 
 

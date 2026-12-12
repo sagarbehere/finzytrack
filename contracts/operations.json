@@ -2821,6 +2821,7 @@
         "type": "object"
       },
       "output": {
+        "description": "Nothing: the session is gone (or was never the caller's).",
         "properties": {},
         "title": "Discarded",
         "type": "object"

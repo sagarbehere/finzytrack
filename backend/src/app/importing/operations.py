@@ -24,12 +24,12 @@ from __future__ import annotations
 
 from typing import Any, Final
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel
 
 from app.importing.core.session import FAMILY
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted
-from app.ops.op import Caller, NoInput, Op, query, stage
+from app.ops.op import Caller, NoInput, Op
 from app.platform.errors import ErrorCode, SessionTakeOverRefusedDetails, error
 from app.platform.sessions import (
     Answered,
@@ -50,10 +50,8 @@ from app.workspaces.queues import creation_key, session_key
 __all__ = ["OPERATIONS"]
 
 
-class SessionInfo(BaseModel):
+class SessionInfo(BaseModel, frozen=True):
     """One import session as a list shows it (no drafts)."""
-
-    model_config = ConfigDict(frozen=True)
 
     session_id: str
     state: str
@@ -67,27 +65,21 @@ class SessionInfo(BaseModel):
     damaged: bool
 
 
-class SessionList(BaseModel):
-    model_config = ConfigDict(frozen=True)
-
+class SessionList(BaseModel, frozen=True):
     sessions: list[SessionInfo]
 
 
-class SessionRef(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
+class SessionRef(BaseModel, frozen=True, extra="forbid"):
     session_id: SessionId
 
 
-class SessionCall(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
+class SessionCall(BaseModel, frozen=True, extra="forbid"):
     request_id: RequestId
     session_id: SessionId
 
 
-class Discarded(BaseModel):
-    model_config = ConfigDict(frozen=True)
+class Discarded(BaseModel, frozen=True):
+    """Nothing: the session is gone (or was never the caller's)."""
 
 
 def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
@@ -190,7 +182,8 @@ def _take_over_queues(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
     return (session_key(FAMILY.name, inp.session_id), creation_key(FAMILY.name, "window", None))
 
 
-LIST: Final[Op[Any, Any]] = query(
+LIST: Final[Op[Any, Any]] = Op(
+    kind="query",
     name="import.sessions.list",
     version=1,
     scope="ledger",
@@ -204,7 +197,8 @@ LIST: Final[Op[Any, Any]] = query(
     run=_list,
 )
 
-GET: Final[Op[Any, Any]] = query(
+GET: Final[Op[Any, Any]] = Op(
+    kind="query",
     name="import.sessions.get",
     version=1,
     scope="ledger",
@@ -215,7 +209,8 @@ GET: Final[Op[Any, Any]] = query(
     run=_get,
 )
 
-DISCARD: Final[Op[Any, Any]] = stage(
+DISCARD: Final[Op[Any, Any]] = Op(
+    kind="stage",
     name="import.sessions.discard",
     version=1,
     scope="ledger",
@@ -230,7 +225,8 @@ DISCARD: Final[Op[Any, Any]] = stage(
     queues=_session_queue,
 )
 
-TAKE_OVER: Final[Op[Any, Any]] = stage(
+TAKE_OVER: Final[Op[Any, Any]] = Op(
+    kind="stage",
     name="import.sessions.take_over",
     version=1,
     scope="ledger",
