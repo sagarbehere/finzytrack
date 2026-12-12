@@ -74,3 +74,5 @@ The owner, 2026-12-07, in session (S0261), asked: "How much undo should v0.4 hav
 
 Decision 3's "Each has a one-click **Undo**" and decision 4's "can be undone" now read: each applied change can be undone once, one change at a time; an undo itself has no Undo. INV-13's rule says so. Redo and multi-change undo are parked after v0.4 (BL-0455). It supersedes the owner's earlier answer of the same day in S0261 round 1 ("Limit redo by policy"). Where it went: shared-layer §3.3 "Scope", S-U2's design (Part A "Undo", B.2 item 7, Reviews), the `data.undo` intent row.
 
+## Note of 2026-12-12: no exception for what an agent read (ADR-0076)
+The owner, 2026-12-12, in session: "For AI changes, let's go with B." The direct-save rule of the note of 2026-12-03 now has no exception: an agent also applies an import of lines it read itself, a reconciliation it prepared and a file it attaches, and the review is after the fact in Activity ("Not reviewed", the band for a broken reconciled balance, Undo once). Decision 3's two steps and INV-13 are unchanged; "Untrusted content is marked" (above) stays. See ADR-0076.

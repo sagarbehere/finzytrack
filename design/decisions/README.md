@@ -48,7 +48,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0030](ADR-0030-investment-scope-reset-and-prices.md) | Investment scope reset; prices | Accepted | 2026-10-24 | investments, prices |
 | [ADR-0031](ADR-0031-every-beancount-booking-method.md) | Every booking method Beancount books is supported | Accepted | 2026-10-24 | investments, ledger |
 | [ADR-0032](ADR-0032-broker-sanity-check-and-one-upload-sync.md) | Broker sanity check, holdings reconciliation and one-upload sync | Accepted | 2026-10-24 | investments, import |
-| [ADR-0033](ADR-0033-ai-assistant-capabilities-and-proposals.md) | One AI assistant over shared capabilities; changes are proposals, never auto-applied | Accepted | 2026-10-24 | AI |
+| [ADR-0033](ADR-0033-ai-assistant-capabilities-and-proposals.md) | One AI assistant over shared capabilities; changes are proposals, never auto-applied | Accepted; amended by ADR-0073; the trust-level line and waiting for the window superseded by ADR-0076 | 2026-10-24 | AI |
 | [ADR-0034](ADR-0034-ai-stack.md) | AI stack: Pydantic AI, AI SDK v7, markdown-it + DOMPurify, our own components | Accepted; amended by S0056 (Vue 3) | 2026-10-24 | AI, stack |
 | [ADR-0035](ADR-0035-ui-layers-and-design-system.md) | UI layers and design system: shadcn/ui on Radix plus our own domain primitives | Accepted; amended by S0056 (Vue 3), S0169 (recorded type-gate patches) | 2026-10-24 | frontend, UI, accessibility |
 | [ADR-0036](ADR-0036-frontend-rewrite-structure-and-phone-principle.md) | Frontend rewrite from a behaviour spec; structure; desktop first, phone not precluded | Accepted; amended by ADR-0066 | 2026-10-24 | frontend |
@@ -88,9 +88,10 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0070](ADR-0070-the-engines-placeholder-mode.md) | The engine's placeholder mode (cloud files on Windows) | Accepted (owner, 2026-11-22; S0149) | 2026-11-22 | write path, data safety, platforms |
 | [ADR-0071](ADR-0071-keyboard-first-and-designs-shown-before-built.md) | Keyboard first, and every large GUI design shown before it is built | Accepted (owner, 2026-11-29); amended 2026-12-03 by ADR-0072 (S0215) | 2026-11-29 | frontend, UX, process |
 | [ADR-0072](ADR-0072-re-plan-to-parity.md) | Re-plan v0.4.0 to parity, lighter review, parallel verticals | Accepted (owner, 2026-12-03) | 2026-12-03 | scope, process, sequencing |
-| [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03) | 2026-12-03 | architecture, AI, MCP, process |
+| [ADR-0073](ADR-0073-operations-first-mcp-first.md) | Operations are the contract; MCP first; apply with a trail and undo | Accepted (owner, 2026-12-03); note 2026-12-12 (ADR-0076: no exception for what an agent read) | 2026-12-03 | architecture, AI, MCP, process |
 | [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
 | [ADR-0075](ADR-0075-keys-through-one-registry.md) | Every key goes through one registry; remapping comes later | Accepted (owner, 2026-12-11) | 2026-12-11 | frontend, keyboard |
+| [ADR-0076](ADR-0076-ai-changes-apply-directly-review-afterwards.md) | AI changes apply directly; review moves after the fact | Accepted (owner, 2026-12-12) | 2026-12-12 | AI, MCP |
 
 ## Template
 

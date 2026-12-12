@@ -389,7 +389,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-FINZYTRACK | "Finzytrack AI" provider mode (hosted proxy with a token) | change | deferred | M9 | no | config |
 | CAP-AI-DIAGNOSTICS | AI diagnostics log and endpoint | keep | planned | L-Assistant | yes | config |
 | CAP-AI-DATA-SHARING | "What is shared with the AI" links on every AI surface, and the reference page | keep | planned | L-A | yes | none |
-| CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → confirm → commit → undo | new | partial | L-Assistant | yes | ledger |
+| CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → apply naming the plan →… | new | partial | L-Assistant | yes | ledger |
 | CAP-ACT-REVIEWED | Mark changes in the activity list as reviewed: one change with one key ("Looks right"), or the… | new | built | M2 | yes | config |
 | CAP-ACT-PAGE | Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who… | new | partial | S | yes | none |
 | CAP-ACT-SHOW-IN | Show in Activity: from a transaction, open the change that wrote it (one change opens directly… | new | partial | S | yes | none |

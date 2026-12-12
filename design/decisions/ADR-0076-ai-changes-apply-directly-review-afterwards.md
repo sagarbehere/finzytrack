@@ -1,0 +1,47 @@
+# ADR-0076: AI changes apply directly; review moves after the fact
+
+This record decides that an AI agent finishes the work it was asked to do, and the user reviews it afterwards in Activity. It supersedes ADR-0033's trust-level line, and its "Proposals are never auto-applied" as far as that line means waiting for the window. INV-13 is unchanged.
+
+- **Status:** Accepted (owner, 2026-12-12, in session)
+- **Date:** 2026-12-12
+- **Deciders:** owner; written up by the orchestrator
+- **Area:** AI, MCP
+
+## Context
+
+ADR-0033's trust levels said: "A session that has read untrusted content cannot auto-apply anything." The designs turned that into a set of review reasons that refuse an agent's apply, so the change waits for the user's review in the window: `agent_read` (an import of lines the agent read itself: a PDF, a screenshot, pasted text; joint review J-D7, owner 2026-12-10: "Keep ADR-0033 (Recommended)"), `agent_reconcile` (every reconciliation an agent prepares; Accounts Q5, "Waits for you (Recommended)"), and `attach_by_agent` (any file an agent attaches; A-transactions R2-T4, JB-8). BL-0499 was to build that subset; shared-layer §2.4 item 3 and §4.4 declared it.
+
+The owner, 2026-12-12, in session, on why that stalls: "it'll require the user to be at their desktop with Finzytrack app open, in order to review and verify the ai agent's work. So if I'm talking to Hermes on my phone … the flow will stall".
+
+ADR-0073 had already set the direction for everything else (its note of 2026-12-03: "I don't foresee myself reviewing every single edit proposed by an AI agent."): agents apply directly, and the trail, "Not reviewed" and Undo are the safety net.
+
+## Decision
+
+The options were put as: A, keep the window review for AI-read files, AI reconciliation and AI attachments (Cheapest; stalls phone flows); B, agents finish and the user reviews afterwards (Cleanest and Recommended); C, B plus a per-workspace "Hold AI changes for my review" setting. B was put as: "Agents finish; you review afterwards. Integrity checks still block. Accounting problems come back to the AI as advice in Finzytrack's own words, for it to relay. Every change is a 'Not reviewed' entry in Activity with one Undo."
+
+The owner, 2026-12-12, in session, verbatim: "For AI changes, let's go with B."
+
+1. **No review reason refuses an agent's apply.** The declared refusal subset (`agent_read`, `agent_reconcile`, `attach_by_agent`) is dropped. An agent applies a plan it proposed (S0286's proposer rule stays) as soon as the user asked for the change, whatever it read to build it. The reasons stay as flags: bound by the preview hash, recorded with the change, shown in Activity and on the change's page, and they still open the review when the window saves the same kind of plan.
+2. **Integrity checks still block** (ADR-0067): a plan that fails the write-safety contract is refused to every caller, as today.
+3. **Accounting problems are advice the agent relays.** A broken reconciled balance or a new ledger error comes back in the Proposal (`ack_required`, `warnings`, `breaks_reconciled`) in Finzytrack's own words (the registry's texts, ledger text wrapped as untrusted, ADR-0033); the agent relays them. When to ask the user before acknowledging stays shared-layer §4.4's rule, which happens in the conversation and needs no window.
+4. **Every agent change is one entry in Activity** marked "Not reviewed", with one Undo (ADR-0073, its 2026-12-07 amendment). The band and bell show agent changes that broke a reconciled balance (S-U2 D2, D10); "Mark all reviewed" skips those.
+5. **An agent's reconciliation marks the account reconciled only when the statement's balance agrees.** The agent may save fixes, but the balance check is written only under `check: when_agrees` (or none); `check: anyway` (a failing check, ADR-0067's "Save anyway") is window only.
+6. **INV-13 stands as worded:** an AI change is applied only by an explicit apply call naming the server's plan, recorded in the trail and undoable once.
+
+## Alternatives considered and rejected
+
+- **A: keep the window review for AI-read files, AI reconciliation and AI attachments.** Rejected: the user must be at the desktop with Finzytrack open, so a conversation with an agent on the phone stalls.
+- **C: B plus a per-workspace "Hold AI changes for my review" setting.** Rejected for now: a second path through every agent flow (the refusal, the take-over, the waiting reply) for a choice the owner does not want; B leaves it addable later as a setting over the same flags.
+
+## Consequences
+
+- **The safety net is after the fact**, so it must hold: the trail and Undo (INV-13), "Not reviewed" on every agent change (an agent is never offered `changes.mark_reviewed`), the band and bell for broken reconciled balances, and the reasons recorded as flags. The owner's open question `design/inbox/20261212-agent-self-undo-and-mark-all.md` (whether an agent's undo of its own change clears the flag for Mark all) matters more now and must be settled before U2-11.
+- **BL-0499 is closed** without its refusal: the reasons are flags only. U2-11 (S-U2, "Agents may apply") has no exception list.
+- **Taking over an agent's staged state** (J-D1's one-way take-over of an import or reconciliation session) stays, but only as the user's choice to finish work an agent left unfinished; it is no longer the path every agent-read import or agent reconciliation goes through. An agent's own change reads as the agent's in Activity.
+- **An agent's attach** (`attach_by_agent`) applies directly; the change's page lists each source path, red when it lies outside Downloads, Desktop, Documents and the folders named in Settings (R2-T4's guard 2 becomes a flag, BL-0495). **Stated limit:** Undo of an attach keeps the copied file (R2-T17.3), so a file an agent copied in stays in the documents folder after Undo until removed from Settings' unused-documents list. `documents.read` stays window only.
+- **A reconciliation by an agent** can save fixes and a write-off line, all on the change's page in Activity, but never a failing balance check (decision 5).
+- The designs and records that held the rule change with this record: shared-layer §2.4 items 3 and 5 and §4.4; conventions §6; A-transactions (R2-T4, J-D7); A-accounts (the AI path, `propose_attach`, `propose_fix`, Q5); S-U2 (U2-11); capabilities CAP-AI-PROPOSALS, CAP-RECON-MCP, CAP-DOC-TXN; backlog BL-0499; A-import on `lane/import` (jobs 12 and 14, the AI path, I6, I8, I10b) when that lane next writes.
+
+## References
+
+ADR-0033 (superseded in part), ADR-0067, ADR-0073 and its note and amendment; INV-13; shared-layer §2.4, §4.4, §6; S-U2 D2, D10, U2-11; BL-0476, BL-0495, BL-0498, BL-0499; CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-RECON-MCP, CAP-DOC-TXN, CAP-DOC-ACCOUNT.

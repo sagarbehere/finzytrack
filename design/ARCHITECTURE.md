@@ -1043,7 +1043,7 @@ The investment "one upload, one confirm" sync is the same pipeline, run with the
 
 ### 9.5 AI proposal
 1. `POST /api/w/{ws}/chat` (AI SDK v7 stream) → `ai.usecases.chat_stream`. The capability profile picks a small tool set; `list_capabilities` / `load_guide` expand it (ADR-0033).
-2. Read capabilities call use cases and return data. Content from attachments, emails and payees is `UntrustedText`, and a session that has read it cannot auto-apply anything.
+2. Read capabilities call use cases and return data. Content from attachments, emails and payees is `UntrustedText` (marked). Since ADR-0076 (owner, 2026-12-12) reading it no longer stops an apply: an AI change is applied by naming its plan and reviewed afterwards in Activity.
 3. A write capability calls the slice's `preview_*`, which creates a plan in the `PlanStore` bound to (ws, conversation, preview hash). The stream emits a `data-proposal` part, and the card shows the diff.
 4. The user confirms → `POST …/plans/{id}:confirm` (**not** through the chat message array, which the client controls): the preview is recomputed, the hash compared, the plan used once, and the server's stored change committed (ADR-0033). An undo plan is offered.
 

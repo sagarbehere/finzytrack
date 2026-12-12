@@ -295,7 +295,7 @@ After M4's first replace, delete and multi-entry promotions: promoted mutators s
 - **Dogfood:** yes, for promoted investment and price mutators; one real broker statement or CAS through one-upload sync, on a copy first.
 
 ### M9: Assistant (L)
-- **Built:** one assistant over the slices' capabilities (ADR-0033); conversations per user; proposals bound to the workspace, conversation and preview hash, confirmed through the same plans as the UI; a session that read untrusted content cannot apply anything. No new ledger mutator.
+- **Built:** one assistant over the slices' capabilities (ADR-0033); conversations per user; proposals bound to the workspace, conversation and preview hash, confirmed through the same plans as the UI; untrusted content marked, and its changes reviewed afterwards in Activity like any AI change (ADR-0076 superseded "a session that read untrusted content cannot apply anything"). No new ledger mutator.
 - **Exit:** the tamper cases rejected; security red team at full strength (prompt injection through attachments, emails, payees, metadata); finance red team on analyst answers.
 - **Dogfood:** yes, within the promotion state of the mutators it calls.
 
