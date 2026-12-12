@@ -108,7 +108,7 @@ Undo is a change like any other: its own entry in Activity ("Undo of 'Add 1 tran
 - **Who:** All, You, AI Assistant, and the agent names Activity holds, newest first ("Claude Desktop"); when there are more than the server lists, a last item "More names are not listed. Filter by period first." (T10).
 - **Reviewed:** All, Not reviewed, Reviewed.
 - "+ Filter": "Breaks a reconciled balance".
-- **Show in Activity** arrives as a chip "Transaction: Market Hall, 2026-12-02 ×" (the entry filter).
+- **Show Activity** arrives as a chip "Transaction: Market Hall, 2026-12-02 ×" (the entry filter).
 
 **The table** (DataTable, row mode; horizontal hairlines only, visual-language §7):
 
@@ -162,7 +162,7 @@ States: loading (skeleton header and table); **not found** (`CHANGE_NOT_FOUND`):
 
 Back (and ⌘[) returns to the list with focus on the row it came from (`returnFocus`, S0224).
 
-#### Show in Activity (D3)
+#### Show Activity (D3)
 
 Lane A puts it on each transaction row (⌥H, the row's ⋯ menu). It opens Activity filtered to that transaction (the chip above). One change found: its detail page opens directly. Several (two transactions written alike, or an add followed by an edit): the filtered list. None: the list, empty, saying "No change in Activity wrote this transaction as it is now. It may be older than what Activity keeps, or written outside Finzytrack." (A transaction edited later is found by the change that wrote its current form; stated.)
 
@@ -311,7 +311,7 @@ All are operations (shared-layer §2): HTTP `…/ops/<name>`, MCP tools from the
 
 | Mechanism | (1) Ways in | (2) What it shares | (3) What stays silent | Tests |
 |---|---|---|---|---|
-| Activity list | ⌘7, the sidebar, page search, a `/w/:ws/activity?…` URL, Show in Activity, the band's Review, Back from a detail; filter change while a page loads; a ledger version change (one, or a burst); another tab marking | `useCursorPages` (`maxListPages`), PeriodControl, the key registry (⌥R, ⌥J, ⌥Z refused if equal to a shell chord, O4), the shell's ⌘R, the stale strip | no toast for a next-page failure or `CURSOR_STALE`; no Undo or mark from a stale list; no read per change of a burst | unit: filters ↔ URL round trip, PeriodControl's presets turned into instants at a DST change (must-not-pass: a UTC day); the burst gives one read; component: each state; e2e keyboard-only (INV-33), both browsers |
+| Activity list | ⌘7, the sidebar, page search, a `/w/:ws/activity?…` URL, Show Activity, the band's Review, Back from a detail; filter change while a page loads; a ledger version change (one, or a burst); another tab marking | `useCursorPages` (`maxListPages`), PeriodControl, the key registry (⌥R, ⌥J, ⌥Z refused if equal to a shell chord, O4), the shell's ⌘R, the stale strip | no toast for a next-page failure or `CURSOR_STALE`; no Undo or mark from a stale list; no read per change of a burst | unit: filters ↔ URL round trip, PeriodControl's presets turned into instants at a DST change (must-not-pass: a UTC day); the burst gives one read; component: each state; e2e keyboard-only (INV-33), both browsers |
 | ChangeView | ProposalReview, Undo preview, detail page; 1,000 entries; entries null; a format-1 record; a 400 px window | DataTable (row mode, groups), PageTabs, MoneyText, the popup layer in a dialog | never a sum or a cross-commodity comparison; never an `UntrustedText` as HTML | must-not-pass: the reason rendered as markup; a group header taking focus; a page that scrolls sideways at 400 px; a pill order that differs from the server's; a sort that splits a group (ChangeView sorts within its groups or offers no sort: the table refuses a group in two runs; S0249 verifier F2) |
 | `useProposal` and ProposalReview | lane A's ⌘S, Review…, Register; the gallery's add form; ⌘S while the dialog is open; a second ⌘S while applying; a switch or quit while applying; the window closed | the toasts, return focus, the unsaved guard, the engine's queue (an apply waits for its job; a switch waits for it: ADR-0063) | Enter and ⌘S never save in the dialog; Esc while applying does nothing; no "Not saved" for an unknown outcome | statechart tests over every answer of `changes.apply` (each registry code); must-not-pass: direct save with `ack_required`; direct save with rows not on screen; "Saved" for `unknown`; ⌘S confirming the dialog |
 | Undo | the toast, ⌥Z on the list or detail, "this and every later change by" (one by one, newest first) | `useProposal`, the toasts (an Undo toast replaced by the Undone toast), Activity's keys, the workspace switch | an Undo of a not-applied, unknown, undone or cannot-tell-undone change, of an undo, or of a change a newer Finzytrack recorded is never proposed (`undo_refused`); ⌘Z on Activity does nothing | must-not-pass: acting at once when the undo adds a warning (the `exact` term dropped in S0262: every planned undo is exact); ⌥Z with focus in a filter field (T8); a second undo while one is in flight; a toast's Undo after a switch |

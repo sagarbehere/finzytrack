@@ -392,7 +392,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → apply naming the plan →… | new | partial | L-Assistant | yes | ledger |
 | CAP-ACT-REVIEWED | Mark changes in the activity list as reviewed: one change with one key ("Looks right"), or the… | new | built | M2 | yes | config |
 | CAP-ACT-PAGE | Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who… | new | partial | S | yes | none |
-| CAP-ACT-SHOW-IN | Show in Activity: from a transaction, open the change that wrote it (one change opens directly… | new | partial | S | yes | none |
+| CAP-ACT-SHOW-IN | Show Activity (the label since the Accounts design v2, MR8): from a transaction, open the change… | new | partial | S | yes | none |
 | CAP-AI-LEDGER-WRITES | AI ledger proposals: create/update an account, recategorize, reconcile | new | planned | L-Assistant | yes | ledger |
 | CAP-AI-ATTACH-INTENT | Attach a statement and ask to reconcile it, import it once, or analyse it (one clarifying question… | new | planned | L-Assistant | yes | ledger |
 

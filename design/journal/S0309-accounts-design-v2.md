@@ -72,7 +72,19 @@ Target `design/specs/verticals/A-import.md` and the CAP-IMP-* rows on `lane/impo
 - Population: the neighbour-change list v2 (sections 1-10, 72 items plus 10.x: counted by the list itself) and the version-1 list (78 items). Applied, already applied, deferred and nothing-to-do are listed above item by item.
 
 ## Verifier
-- Round 1: pending.
+- Round 1, head 03db96a9: PASS WITH FINDINGS (six Low). Attacks: 10 (word diff of A-accounts against v2, the B.10 arithmetic and batches by script, IMP-0120 row by row, every owner quote traced, privacy range scan, the neighbour items one by one, a contradiction sweep, TS2's test and sum, lane/import claims, the document checks). All six fixed in this round (docs only, no further round, IMP-0075).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | d | visual-language §16's agent mark still said "(agent)": now points to conventions §1's "(AI app)" and accessible name, built by BL-0522. |
+| V2 | Low | d | S-U2 lines 111, 165, 314 still read "Show in Activity": now "Show Activity". |
+| V3 | Low | d | shared-layer 686, 714, 724, 832 and CAP-ACT-SHOW-IN's text: now "Show Activity"; the built label changes with BL-0522. |
+| V4 | Low | d | Four " ; " in capabilities.toml (1935, 2005, 4563, 6057): fixed; capabilities.md regenerated. |
+| V5 | Low | d | BL-0524 and conventions §1 quoted a summary as the owner's words: now attributed as the owner's point as the session record summarises it, no quote marks. |
+| V6 | Low | c | UI2a's "then holds" figure had no named source: `accounts.propose_open`'s Proposal now answers `parent_after` (B.2, AC3 within its estimate), so UI2a computes no money figure and stays Light; totals unchanged. |
+
+**Added with the fixes** (owner, 2026-12-12: "Yes, do that for Accounts. It's silly that we spent so much time reviewing the mock ups and you are saying that the agents actually building those screens can't see them. That's unacceptable and ridiculous"; HTML only): copying mock-up v2's `mockup.html` to `design/specs/verticals/assets/A-accounts/` is **not done**. The privacy scan passes (two date-and-time false positives took the rule's allow mark), but the staged-file guard refuses the file as statement-like (dated lines with amounts). Import's mock-up passes only through the guard's named exemption (IMP-0117, `STATEMENT_SNIFF_EXEMPT`), which exists only on `lane/import`; adding a path to it is a loosening of a data guard and the owner's. Asked in `design/inbox/20261212-accounts-mockup-guard-exemption.md` (recommended: add the path after `lane/import` merges into `next`). A-accounts' mock-up line stays as it is until the file is committed.
 
 ## Retro
-- pending.
+- Build about 150 min, fix about 30 min, 1 verifier round, findings 0H/0M/6L. Cheaper gate: a grep of the touched specs for every label the neighbour list renames ("Show in Activity", "(agent)") before hand-off would have caught V1-V3. Process checks: retired terms 2 catch / 0 false positive (two "one rule" wordings, one in capabilities.toml found by the orchestrator's stop check); capabilities 1 catch / 0 false positive (a cut row with no ADR); generated 1 catch / 0 (the intent table's generated file); staged-file guard 1 catch / 0 false positive (it refused the mock-up as designed; the exemption is the owner's question).
+- For the owner's batch: the Accounts mock-up cannot be committed until you approve its guard exemption, as you did for Import's (inbox note; recommended: right after `lane/import` merges).
