@@ -10,15 +10,16 @@ DTPOSTED's first eight digits, as v0.4 does.
 
 v0.4 gives the same date, amount, payee, memo and FITID for every line v0.3 read right. The differences, each a fix
 named in A-import F7, D10 or the reader's docstring: v0.3 read only the first statement of a file
-(`two-statements`); defaulted a missing CURDEF to USD (`no-curdef`); showed AVAILBAL (what may be spent) as the
-balance when LEDGERBAL was missing (`availbal-only`; v0.4 shows none); made the period from the first and last
-line's dates when DTSTART and DTEND were missing (`no-dtstart`; v0.4 states none: the lines do not say what the
-statement covers); decoded every file as UTF-8, so a CHARSET 1252 file's `É` became U+FFFD (`charset-1252`); read a
-line in another currency as the statement's (`foreign`); read `NaN` as an amount (`nan`); refused a file written
-with a decimal comma (`comma`: decimal.js read neither `-12,50` nor `1234,50`); read a correction as a new line
-(`correction`); showed a PAYEE aggregate as `[object Object]` (`payee-aggregate`); dropped the scale (`scale`: v0.4
-lists `-5.500`, three decimals in EUR, by the minor-unit check); and had no sign flip (`card-positive`). Both refuse
-a truncated file. Neither reads a lowercase tag's value (`<memo>`): v0.3 dropped it silently, v0.4 refuses the file.
+(`two-statements`); defaulted a missing CURDEF to USD (`no-curdef`; v0.4 refuses the file); showed AVAILBAL (what
+may be spent) as the balance when LEDGERBAL was missing (`availbal-only`; v0.4 shows none); made the period from the
+first and last line's dates when DTSTART and DTEND were missing (`no-dtstart`; v0.4 states none: the lines do not
+say what the statement covers); decoded every file as UTF-8, so a CHARSET 1252 file's `É` became U+FFFD
+(`charset-1252`); read a line in another currency as the statement's (`foreign`); read `NaN` as an amount (`nan`);
+refused a file written with a decimal comma (`comma`: decimal.js read neither `-12,50` nor `1234,50`); read a
+correction as a new line (`correction`); showed a PAYEE aggregate as `[object Object]` (`payee-aggregate`); dropped
+the scale (`scale`: v0.4 lists `-5.500`, three decimals in EUR, by the minor-unit check); and had no sign flip
+(`card-positive`). Both refuse a truncated file. Neither reads a lowercase tag's value (`<memo>`): v0.3 dropped it
+silently, v0.4 refuses the file.
 """
 
 from __future__ import annotations
@@ -125,7 +126,7 @@ V03: dict[str, tuple[str, str, list[V03Line]] | str] = {
 DIFFERENT: dict[str, str] = {
     "two-statements": "reads both statements",
     "card-positive": "same amounts unflipped; the flip turns them (test_ofx)",
-    "no-curdef": "no currency",
+    "no-curdef": "refuses the file: OFX requires CURDEF",
     "charset-1252": "reads É and Ü",
     "foreign": "lists the line (D10)",
     "comma": "reads -12.50",
@@ -182,9 +183,7 @@ def test_each_difference_is_as_listed() -> None:
     assert card_file is not None
     amounts = [o.amount for o in card_file.statements[0].outcomes if isinstance(o, Line)]
     assert amounts == [Decimal("42.50"), Decimal("-100.00")]
-    no_curdef = _read("no-curdef")
-    assert no_curdef is not None
-    assert no_curdef.statements[0].currency is None
+    assert _read("no-curdef") is None
     for name, payee in (("charset-1252", "CAFÉ MÜNCHEN"), ("payee-aggregate", "LANDLORD INVENTED")):
         result = _read(name)
         assert result is not None

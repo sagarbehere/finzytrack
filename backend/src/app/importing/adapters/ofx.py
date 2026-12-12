@@ -30,7 +30,8 @@ day through UTC, and refuse a whole file for one missing or over-long field that
 
 **What is read.** Every bank (`STMTRS`) and card (`CCSTMTRS`) statement of the file, in file order (v0.3 read the
 first only). Per statement: the account (`BANKID`, `ACCTID`, `ACCTTYPE`; `ACCTID` alone for a card), its currency
-(`CURDEF`: three capital letters, else the file is refused; absent, None: no default, F7), the period
+(`CURDEF`: three capital letters, else the file is refused; absent, the file is refused too, since OFX requires it
+and no amount could be checked without it: no default, F7; verifier R3-1), the period
 (`DTSTART`, `DTEND`), the lines, and the closing balance (`LEDGERBAL`). Each `STMTTRN` is one row, numbered from 1
 in the statement's order, and lands in exactly one bucket (`tally` holds; there are no recognised skips in OFX):
 - a `Line`: `date` is `DTPOSTED`'s civil date as the file writes it (its first eight digits, in the file's own
@@ -66,7 +67,8 @@ R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must 
 against its statement's currency's ISO 4217 minor unit (`app.domain.minor_units`): one with more decimals than the
 unit, or than two when the unit is smaller (a 0-decimal currency written `1500.00` reads), or with a non-zero digit
 past the unit (`12.5` JPY), is not read: a line is listed (`ofx_minor_unit`), a BALAMT refuses the file. A currency
-the table does not list is not checked. The marks of the amounts that fit (TRNAMT and BALAMT of every statement) must
+the table does not list (`app.domain.minor_units`: one with no minor unit, or not ISO 4217) is not checked; CLF and UYW
+have four decimals. The marks of the amounts that fit (TRNAMT and BALAMT of every statement) must
 then agree: a file that writes both refuses. An amount with no mark (`7`) says nothing about the mark.
 
 **Refused** (`UnreadableFile`, each reason quoting nothing of the file), before any line is read: a file that is not
@@ -152,6 +154,8 @@ _BALANCE_UNIT: Final = (
     "decimal mark."
 )
 _TWICE: Final = "The file states a field of one of its statements twice."
+_SIGNON_TWICE: Final = "The file holds two sign-on responses where OFX has one."
+_NO_CURDEF: Final = "A statement in the file states no currency (OFX's CURDEF), so its amounts cannot be checked."
 _FIELD: Final = Unreadable("ofx_field", "A field of the transaction is not written as OFX writes it.")
 
 _BOM: Final = b"\xef\xbb\xbf"
@@ -256,7 +260,7 @@ class ClosingBalance:
 @dataclass(frozen=True, slots=True)
 class OfxStatement:
     account: OfxAccount
-    currency: str | None
+    currency: str
     start: date | Unreadable | None
     end: date | Unreadable | None
     outcomes: tuple[RowOutcome, ...]
@@ -414,7 +418,7 @@ def _statement_parts(root: Element) -> list[tuple[bool, Element]]:
     for message_set in root:
         match message_set.tag:
             case "SIGNONMSGSRSV1":
-                _status(_only(message_set, "SONRS"))
+                _status(_only(message_set, "SONRS", _SIGNON_TWICE))
             case "BANKMSGSRSV1":
                 out.extend((False, part) for part in _responses(message_set, "STMTTRNRS", "STMTRS"))
             case "CREDITCARDMSGSRSV1":
@@ -450,11 +454,12 @@ def _status(response: Element | None) -> None:
         raise UnreadableFile(_FAILED)
 
 
-def _only(parent: Element, name: str) -> Element | None:
-    """The one `name` in `parent`; a second refuses the file (verifier F4: never first-wins)."""
+def _only(parent: Element, name: str, twice: str = "") -> Element | None:
+    """The one `name` in `parent`; a second refuses the file, with `twice` or the field reason (verifier F4: never
+    first-wins)."""
     found = parent.findall(name)
     if len(found) > 1:
-        raise UnreadableFile(_TWICE)
+        raise UnreadableFile(twice or _TWICE)
     return found[0] if found else None
 
 
@@ -485,7 +490,7 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
     if ledgerbal is not None:
         _aggregate(ledgerbal)
     tranlist = seen.get("BANKTRANLIST")
-    unit = minor_unit(currency) if currency is not None else None
+    unit = minor_unit(currency)
     start = end = None
     outcomes: list[RowOutcome] = []
     if tranlist is not None:
@@ -528,9 +533,10 @@ def _mark(text: str) -> DecimalMark | None:
     return "," if "," in text else "." if "." in text else None
 
 
-def _currency(curdef: Element | None) -> str | None:
+def _currency(curdef: Element | None) -> str:
+    """CURDEF, which OFX requires: without it no amount can be checked against its currency (verifier R3-1)."""
     if curdef is None:
-        return None
+        raise UnreadableFile(_NO_CURDEF)
     code = _text(curdef)
     if len(curdef) or not _CODE.fullmatch(code):
         raise UnreadableFile(_CURDEF)
@@ -547,7 +553,7 @@ def _account(card: bool, part: Element | None) -> OfxAccount:
 
 
 def _transactions(
-    tranlist: Element, currency: str | None, unit: int | None, flip: bool
+    tranlist: Element, currency: str, unit: int | None, flip: bool
 ) -> tuple[date | Unreadable | None, date | Unreadable | None, list[RowOutcome]]:
     _aggregate(tranlist)
     dates: dict[str, date | Unreadable] = {}
@@ -562,7 +568,7 @@ def _transactions(
     return dates.get("DTSTART"), dates.get("DTEND"), outcomes
 
 
-def _transaction(row: int, trn: Element, currency: str | None, unit: int | None, flip: bool) -> RowOutcome:
+def _transaction(row: int, trn: Element, currency: str, unit: int | None, flip: bool) -> RowOutcome:
     fields: dict[str, tuple[int, Element]] = {}
     for column, child in enumerate(trn, 1):
         if child.tag not in _FIELDS:
@@ -609,7 +615,7 @@ def _transaction(row: int, trn: Element, currency: str | None, unit: int | None,
     )
 
 
-def _foreign(fields: dict[str, tuple[int, Element]], currency: str | None) -> tuple[int, Unreadable] | None:
+def _foreign(fields: dict[str, tuple[int, Element]], currency: str) -> tuple[int, Unreadable] | None:
     """D10: a transaction in another currency than the statement's (module docstring)."""
     if "CURRENCY" in fields and "ORIGCURRENCY" in fields:
         return fields["ORIGCURRENCY"][0], _CURRENCY
@@ -622,10 +628,9 @@ def _foreign(fields: dict[str, tuple[int, Element]], currency: str | None) -> tu
         if not _CODE.fullmatch(code):
             return column, _CURRENCY
         if name == "CURRENCY" and code != currency:
-            stated = f"this account's {currency}" if currency else "a statement that states no currency"
             return column, Unreadable(
                 "foreign_currency",
-                f"In {code}, not in {stated}: foreign-currency lines come later (with email import). "
+                f"In {code}, not in this account's {currency}: foreign-currency lines come later (with email import). "
                 "Add it by hand with ⌥N.",
             )
     return None

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from app.domain import minor_units
-from app.domain.minor_units import minor_unit
+from app.domain.minor_units import ISO_4217_CODES, minor_unit
 
 pytestmark = [pytest.mark.cap("CAP-IMP-OFX")]
 
@@ -34,13 +34,28 @@ def test_a_listed_currency_has_its_iso_4217_minor_unit(code: str, unit: int) -> 
     assert minor_unit(code) == unit
 
 
-@pytest.mark.parametrize("code", ["XAU", "XDR", "XXX", "HRK", "SLL", "ZWL", "CUC", "BTC", "eur", "", "EURO"])
+@pytest.mark.parametrize("code", ["XAU", "XDR", "XXX", "BTC", "eur", "", "EURO"])
 def test_a_code_without_a_minor_unit_in_the_list_has_none(code: str) -> None:
     assert minor_unit(code) is None
 
 
+@pytest.mark.parametrize("code", ["CUC", "HRK", "SLL", "ZWL"])
+def test_a_recently_withdrawn_currency_keeps_its_last_minor_unit(code: str) -> None:
+    """An old statement may name it (ISO 4217 List Three gives its last unit)."""
+    assert minor_unit(code) == 2
+    assert code in ISO_4217_CODES
+
+
+def test_one_iso_4217_list() -> None:
+    """Verifier R3-2: the amount parser's currency words are this module's codes, one list."""
+    from app.domain import parse
+
+    assert parse._ISO_4217 is ISO_4217_CODES  # pyright: ignore[reportPrivateUsage]
+    assert {"XAU", "XDR", "XXX"} <= ISO_4217_CODES
+
+
 def test_the_lists_are_apart_and_hold_iso_codes() -> None:
-    lists = (minor_units._TWO, minor_units._ZERO, minor_units._THREE, minor_units._FOUR)  # pyright: ignore[reportPrivateUsage]
+    lists = (minor_units._TWO, minor_units._ZERO, minor_units._THREE, minor_units._FOUR, minor_units._NO_UNIT)  # pyright: ignore[reportPrivateUsage]
     every = [code for codes in lists for code in codes]
-    assert len(every) == len(set(every)) == 166
+    assert len(every) == len(set(every)) == len(ISO_4217_CODES) == 183
     assert all(len(code) == 3 and code.isascii() and code.isupper() for code in every)

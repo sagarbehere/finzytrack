@@ -247,6 +247,22 @@ def test_a_date_with_anything_after_it_is_listed() -> None:
     assert outcome.why == "ofx_date"
 
 
+def test_a_listed_lines_text_is_kept_for_the_window_and_its_reason_quotes_none_of_it() -> None:
+    """Verifier R3-4 (i): the window shows a listed line as the file has it; the reason an agent gets quotes none."""
+    outcome = one(only(v1(bank(trn("NaN", "SECRET SHOP", memo="SECRET MEMO")))))
+    assert isinstance(outcome, Rejected)
+    assert "<NAME>SECRET SHOP" in outcome.raw_line.text
+    assert "<TRNAMT>NaN" in outcome.raw_line.text
+    assert "SECRET" not in outcome.message
+    assert "NaN" not in outcome.message
+
+
+def test_a_leap_second_as_of_is_read() -> None:  # @regression-guard (verifier R3-4 ii)
+    closing = only(v1(bank(balance=ledgerbal("1.00", "20261231" + "235960")))).closing
+    assert isinstance(closing, ClosingBalance)
+    assert closing.stated_time == time(23, 59, 59)
+
+
 def test_two_currency_symbols_are_listed() -> None:  # @regression-guard (kills mutant M8 (verifier F5))
     outcome = one(only(v1(bank(trn(extra="<CURRENCY><CURRATE>1<CURSYM>EUR<CURSYM>USD</CURRENCY>")))))
     assert isinstance(outcome, Rejected)
@@ -373,16 +389,10 @@ def test_a_currency_that_is_no_code_is_listed(currency: str) -> None:
     assert outcome.why == "ofx_currency"
 
 
-def test_no_currency_default() -> None:
-    s = only(v1(bank(trn(), curdef=None)))
-    assert s.currency is None
-    assert len(lines(s)) == 1
-
-
-def test_a_transaction_with_its_own_currency_when_the_statement_states_none_is_listed() -> None:
-    outcome = one(only(v1(bank(trn(extra="<CURRENCY><CURRATE>1<CURSYM>USD</CURRENCY>"), curdef=None))))
-    assert isinstance(outcome, Rejected)
-    assert outcome.why == "foreign_currency"
+def test_a_statement_without_a_currency_refuses_the_file() -> None:
+    """OFX requires CURDEF; without it no amount can be checked against its currency (verifier R3-1): no default."""
+    assert "currency" in refusal(v1(bank(trn(), curdef=None)))
+    assert "currency" in refusal(v1(bank(trn("-1,500"), trn("-2,250"), curdef=None, balance="")))
 
 
 @pytest.mark.parametrize("curdef", ["eur", "EURO", "E1R", ""])

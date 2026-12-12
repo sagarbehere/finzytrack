@@ -9,6 +9,7 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import re
 import time
@@ -129,31 +130,51 @@ def test_an_unclosed_or_nested_cdata_is_refused(name: str) -> None:
     refused(v1(bank(trn(name=name))))
 
 
-def _cost(data: bytes) -> float:
-    """Seconds per read of `data` (refused or read): reads repeated until 0.1 s has passed, so even a small input's
-    cost is measured, never cut off by a floor (verifier R2-2)."""
+def _cost(read: Callable[[bytes], object], data: bytes) -> float:
+    """Seconds per call of `read` on `data`: calls repeated until 0.1 s has passed, so even a small input's cost is
+    measured, never cut off by a floor (verifier R2-2)."""
     calls, started = 0, time.perf_counter()
     while (elapsed := time.perf_counter() - started) < 0.1 or calls == 0:
-        with contextlib.suppress(UnreadableFile):
-            read_ofx(io.BytesIO(data))
+        read(data)
         calls += 1
     return elapsed / calls
 
 
+def _read(data: bytes) -> None:
+    with contextlib.suppress(UnreadableFile):
+        read_ofx(io.BytesIO(data))
+
+
+def _reference(data: bytes) -> None:
+    """A pass that is linear by construction, over the same bytes: what the machine's load does to a linear cost."""
+    hashlib.blake2b(data).digest()
+
+
 def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     """For each size n, four times the input costs under eight times the time (linear gives about 4, quadratic 16):
-    a ratio, never a fixed budget (owner, "no fixed time budgets"). Small and large are timed in turn, three times,
-    and the best of each is compared, so a burst of load on the machine during one of them does not decide it (a
-    flake at a 1-minute load of 19, S0304 fix round 2). The first size is small enough that ofxtools' own
-    super-linear patterns fail it in seconds (base `8250453e`); the last is large enough that the work, not the
-    call, is what is timed."""
+    a ratio, never a fixed budget (owner, "no fixed time budgets"). The bound is widened by as much as a linear
+    reference pass on the same bytes, timed in the same moments, grew past four (relative hang detection: load on the
+    machine slows both alike; flakes at 1-minute loads of 19 and 51, S0304 fix rounds 2 and 3); small and large are
+    timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing only if
+    every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
+    (base `8250453e`); the last is large enough that the work, not the call, is what is timed."""
     for n in sizes:
         small_data, large_data = make(n), make(4 * n)
-        small = large = float("inf")
-        for _ in range(3):
-            small = min(small, _cost(small_data))
-            large = min(large, _cost(large_data))
-        assert large < 8 * small, (n, small, large)
+        tries: list[tuple[float, float]] = []
+        for _ in range(6):
+            costs = {key: float("inf") for key in ("small", "large", "ref_small", "ref_large")}
+            for _ in range(3):
+                costs["small"] = min(costs["small"], _cost(_read, small_data))
+                costs["ref_small"] = min(costs["ref_small"], _cost(_reference, small_data))
+                costs["large"] = min(costs["large"], _cost(_read, large_data))
+                costs["ref_large"] = min(costs["ref_large"], _cost(_reference, large_data))
+            ratio = costs["large"] / costs["small"]
+            allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
+            tries.append((round(ratio, 2), round(allowed, 2)))
+            if ratio < allowed:
+                break
+        else:
+            pytest.fail(f"size {n}: four times the input cost more than the bound on every try (ratio, bound): {tries}")
 
 
 _BIG = 1_000_000
@@ -418,9 +439,9 @@ def test_a_status_of_error_in_any_case_refuses_the_file(severity: str) -> None:
     refused(v1(bank(trn())).replace(b"<SEVERITY>INFO", b"<SEVERITY>" + severity.encode(), 1))
 
 
-def test_a_second_sign_on_response_is_refused() -> None:
-    second = b"<SONRS><STATUS><CODE>15500<SEVERITY>ERROR</STATUS><DTSERVER>20260316<LANGUAGE>ENG</SONRS>"
-    refused(v1(bank(trn())).replace(b"</SIGNONMSGSRSV1>", second + b"</SIGNONMSGSRSV1>"))
+def test_a_second_sign_on_response_is_refused_saying_so() -> None:
+    second = b"<SONRS><STATUS><CODE>0<SEVERITY>INFO</STATUS><DTSERVER>20260316<LANGUAGE>ENG</SONRS>"
+    assert "sign-on" in refused(v1(bank(trn())).replace(b"</SIGNONMSGSRSV1>", second + b"</SIGNONMSGSRSV1>"))
 
 
 @pytest.mark.parametrize(

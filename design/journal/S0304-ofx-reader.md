@@ -126,3 +126,19 @@
 - **ISO 4217 table** in the kernel's domain, hand-written: 166 codes (140 with 2 decimals, 17 with 0, 7 with 3, 2 with 4), source cited in its docstring.
 - Self-mutation on the changed lines (`s0304/plan-r2.toml`, the three OFX test files): 14 tried, 14 killed (each half of the minor-unit fit and the check off; the file's marks unchecked and taken from misfits; a misfit BALAMT listed instead of refused; severity case; a second SONRS; one BOM only; a date-only DTASOF given midnight; a field twice first-wins, in an account or balance and among a statement's parts; JPY and KWD read as 2-decimal).
 - Flake named at first sighting (IMP-0095): the full suite at `eb38661c` (started at a 1-minute load of 6.0; the other checkout's tests raised it to about 19 during the run) failed `test_every_pass_costs_linear_time[xml-attribute-spaces]` once (1 M: 12 ms, 4 M: 134 ms). In isolation the shape is linear (250 K 2.2 ms, 1 M 8.8 ms, 4 M 33 ms, 16 M 135 ms). The test now times small and large in turn, three times, and compares the best of each.
+
+## Verifier round 3, head `40edd54a`: PASS WITH FINDINGS (no High)
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R3-1 | Low | b | A statement with no CURDEF had no unit, so all-`d,ddd` amounts read 1000x small. Fixed: no CURDEF refuses the file (OFX requires it; refuse first); IR14 (b) names CLF and UYW (4 decimals) and metals. |
+| R3-2 | Low | e | Two ISO 4217 lists disagreed (parse kept CUC, SLL, ZWL). Fixed: `app.domain.minor_units.ISO_4217_CODES` is the one list and `parse._ISO_4217` is it. Withdrawn codes: CUC, HRK, SLL, ZWL kept with their last unit (List Three), since old statements and ledgers name them; older ones not listed. List One's N.A. codes (metals, XDR, XTS, XXX) are currency words with no unit. Parse now also knows HRK (it lacked it). |
+| R3-3 | Medium | d | Option 2 of the inbox note was wrong for placeholder times (DTASOF `20260316`+`000000` with a −4.50 line of the 16th: 1,004.50 shown, 1,000.00 right). Fixed: the note rewritten. The recommended option claims a closed day only when no line is dated on DTASOF's day, none is listed, and DTEND reaches DTASOF's day; otherwise it shows the bank's figure at its stated moment. Each option checked on the verifier's example and the 09:12 example against the reader's fields (`stated`, `stated_time`, `day_lines`, `after_lines`, `end`, listed rows). |
+| R3-4 | Low | c | No test for a listed line's text and message, nor the leap-second clamp. Fixed: `test_a_listed_lines_text_is_kept_for_the_window_and_its_reason_quotes_none_of_it`, `test_a_leap_second_as_of_is_read`. |
+| R3-5 | Low | d | A second SONRS got the statement-field reason. Fixed: its own reason ("two sign-on responses"). |
+| R3-6 | Low | c | The timing test failed under a load of 51. Fixed: the bound is widened by as much as a linear reference (blake2b over the same bytes, timed in the same moments) grew past 4x, and a failed comparison is measured again, up to six tries (no sleeps: EP-28 bans them). The round-2 repro is not in the repository, so its shape is not changed. |
+
+## Fix round 3
+- Range `40edd54a..` (head in the report). Tests first: on `40edd54a` the no-CURDEF test, the sign-on reason, the characterisation's `no-curdef` difference and the one-list test (an import error there) fail; the raw-line and leap-second tests pass there by design (they kill mutants; `@regression-guard`).
+- `OfxStatement.currency` is now always a code (`str`); the dead branches for a statement without one are gone.
+- Self-mutation on the changed lines (`s0304/plan-r3.toml`): 7 tried, 7 killed (no CURDEF read, the sign-on reason, the leap-second clamp, an empty raw line, the N.A. codes and the withdrawn codes dropped from the list, the parser keeping its own list).
