@@ -2013,8 +2013,6 @@ def _sheet_names_twice(second: str) -> bytes:
         _rels_with_sheet_ids_twice(copy_first=False),
         _formats_twice("0.00", "0.00&quot; Dr&quot;"),
         _formats_twice("0.000", "0.00"),
-        _sheet_names_twice("A"),
-        _sheet_names_twice("a"),
     ],
     ids=[
         "dimension-twice",
@@ -2023,13 +2021,11 @@ def _sheet_names_twice(second: str) -> bytes:
         "relationship-id-twice-copy-second",
         "numFmtId-twice-sign",
         "numFmtId-twice-decimals",
-        "sheet-name-twice",
-        "sheet-name-twice-other-case",
     ],
 )
 def test_a_second_copy_that_would_change_what_is_read_is_refused(data: bytes) -> None:
-    """R6-1: a second `dimension`, a relationship id or a number format id given twice, or two sheets of one name
-    (Excel forbids it, in any case): which copy is meant is not stated, and each order read differently."""
+    """R6-1: a second `dimension`, or a relationship id or a number format id given twice: which copy is meant is not
+    stated, and each order read differently."""
     assert refused(data, rule(DATED)) == DAMAGED
 
 
@@ -2044,3 +2040,89 @@ def test_one_dimension_relationship_format_and_name_each_read() -> None:
         sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), xl__styles_xml=styles.encode()
     )
     assert [str(a) for _, _, a, _, _ in lines(data, rule(DATED))] == ["500.00"]
+
+
+# --- fix round 7 ------------------------------------------------------------------------------------------------------
+
+CASE_PAIRS = [("Straße", "STRASSE"), ("Konto \u03c2", "Konto \u03c3"), ("\ufb01le", "FILE"), ("A", "A"), ("Ä", "ä")]
+
+
+@pytest.mark.parametrize(("first", "second"), CASE_PAIRS, ids=["sharp-s", "final-sigma", "ligature", "same", "umlaut"])
+def test_sheets_named_alike_read_by_index(first: str, second: str) -> None:
+    """R7-3: names that full case folding joins (xlsxwriter writes the first three) never refuse a file read by
+    sheet_index, and neither do names that are equal: the rule chooses by number."""
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    workbook = (
+        files["xl/workbook.xml"].decode().replace('name="A"', f'name="{first}"').replace('name="B"', f'name="{second}"')
+    )
+    data = sheets.rezip({**files, "xl/workbook.xml": workbook.encode()})
+    assert [a for _, _, a, _, _ in lines(data, rule(DATED))] == [D("-5")]
+    assert [a for _, _, a, _, _ in lines(data, rule({**DATED, "sheet_index": 1}))] == [D("-900")]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "wanted", "expected"),
+    [
+        ("Straße", "STRASSE", "STRASSE", "-900"),  # .lower() keeps them apart
+        ("Konto \u03c2", "Konto \u03c3", "Konto \u03c3", "-900"),
+        ("\ufb01le", "FILE", "\ufb01le", "-5"),
+        ("A", "A", "A", None),
+        ("Ä", "ä", "ä", None),
+        ("Konto", "KONTO", "Konto", None),
+    ],
+    ids=["sharp-s", "final-sigma", "ligature", "same", "umlaut", "ascii-case"],
+)
+def test_a_sheet_name_naming_two_sheets_is_refused_with_both_names(
+    first: str, second: str, wanted: str, expected: str | None
+) -> None:
+    """R7-3: a rule's sheet_name is compared with each sheet's as `.lower()` does (xlsxwriter's own rule; Excel's is not
+    verified); when it is like two sheets, which one is meant is not stated, so the reason names both."""
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    workbook = (
+        files["xl/workbook.xml"].decode().replace('name="A"', f'name="{first}"').replace('name="B"', f'name="{second}"')
+    )
+    data = sheets.rezip({**files, "xl/workbook.xml": workbook.encode()})
+    r = rule({**DATED, "sheet_name": wanted})
+    if expected is None:
+        assert refused(data, r) == (
+            f'The spreadsheet has more than one sheet named like "{wanted}" ("{first}" and "{second}"). '
+            "Rename one of them, or choose the sheet by its number (sheet_index)."
+        )
+    else:
+        assert [str(a) for _, _, a, _, _ in lines(data, r)] == [expected]
+
+
+def _with_rels(part: str, extra: str, where: str = "end") -> bytes:
+    files = sheets.members(xlsx(*TWO_SHEETS))
+    rels = files[part].decode()
+    rels = (
+        rels.replace("</Relationships>", extra + "</Relationships>")
+        if where == "end"
+        else rels.replace("<Relationship ", extra + "<Relationship ", 1)
+    )
+    return sheets.rezip({**files, part: rels.encode()})
+
+
+DOC_RELS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+
+
+@pytest.mark.parametrize("where", ["end", "start"])
+@pytest.mark.parametrize(
+    ("part", "extra"),
+    [
+        ("xl/_rels/workbook.xml.rels", f'<Relationship Type="{DOC_RELS}/styles" Target="styles.xml" Id="rId90" />'),
+        (
+            "xl/_rels/workbook.xml.rels",
+            f'<Relationship Type="{DOC_RELS}/sharedStrings" Target="a.xml" Id="rId91" />'
+            f'<Relationship Type="{DOC_RELS}/sharedStrings" Target="b.xml" Id="rId92" />',
+        ),
+        ("_rels/.rels", f'<Relationship Type="{DOC_RELS}/officeDocument" Target="xl/workbook.xml" Id="rId90" />'),
+        ("_rels/.rels", '<Relationship Type="urn:x" Target="x.xml" Id="rId1" />'),
+    ],
+    ids=["second-styles", "two-shared-strings", "second-officeDocument", "repeated-id-in-package-rels"],
+)
+def test_a_relationship_the_package_allows_once_given_twice_is_refused(part: str, extra: str, where: str) -> None:
+    """R7-1, R7-2: a second styles, shared strings or officeDocument relationship (ECMA-376 allows one), or an id given
+    twice in the package's own relationships before or after the workbook's, refuses the file: which is meant is not
+    stated, and each order read differently."""
+    assert refused(_with_rels(part, extra, where), rule(DATED)) == DAMAGED

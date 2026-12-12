@@ -29,13 +29,15 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   and `cellXfs/xf`, a row only as a child of the one `sheetData`, a cell only as a child of a row, its value, formula
   and inline string only as its children, a string's text only in its `si` or in a run of it; an `extLst` and all it
   holds are skipped, never read; a second `sheets`, `workbookPr`, `calcPr`, `numFmts`, `cellXfs` or `dimension`, a
-  relationship id or number format id given twice, or two sheets of one name refuse the file (R5-2, R6-1); inside
-  `sheetData` and the shared strings every element is in the main namespace and one its parent may hold; a second
-  `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline string, or two of either) or two
-  formulas, and a string with two texts or a text beside runs refuse the file, never read partly. A cell reference's row
-  has at most 7 digits and its column at most 3 letters before either is read as a number; a number beyond a double's
-  range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair is refused; a part declaring an
-  encoding Python does not know is refused (the parser's own `LookupError`, caught in its step only).
+  relationship id or number format id given twice, a second `officeDocument`, `styles` or `sharedStrings` relationship
+  (each relationships part read whole first), or a rule's `sheet_name` like two sheets' names (`.lower()`, xlsxwriter's
+  rule; Excel's is not verified) refuse the file (R5-2, R6-1, R7-1 to R7-3); inside `sheetData` and the shared strings
+  every element is in the main namespace and one its parent may hold; a second `sheetData`, a row or cell elsewhere, a
+  cell with two values (a `v` and an inline string, or two of either) or two formulas, and a string with two texts or a
+  text beside runs refuse the file, never read partly. A cell reference's row has at most 7 digits and its column at
+  most 3 letters before either is read as a number; a number beyond a double's range (`1E+400`, `1E-999999999`) is
+  refused; an escape naming half a surrogate pair is refused; a part declaring an encoding Python does not know is
+  refused (the parser's own `LookupError`, caught in its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
   cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
   facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
@@ -312,13 +314,15 @@ class _Workbook:
             raise UnreadableFile(_DAMAGED)
         return _step(lambda: self._archive.open(info))
 
-    def _relations(self, path: str) -> Iterator[tuple[str, str, str, bool]]:
+    def _relations(self, path: str) -> list[tuple[str, str, str, bool]]:
         """A relationships part's entries: id, type, target, external; each only as a child of the part's root, as the
         schema places it (OPC's CT_Relationships; S0296 fix round 4, R4-1's rule for every part read); an id given
-        twice refuses the file (an `xsd:ID`: which entry it names is not stated; R6-1)."""
+        twice refuses the file (an `xsd:ID`: which entry it names is not stated; R6-1). The whole part is read before
+        any entry is used, so a repeated id refuses wherever it stands (R7-2)."""
         if path.casefold() not in self._parts:
-            return
+            return []
         ids: set[str] = set()
+        entries: list[tuple[str, str, str, bool]] = []
         with self.open(path) as stream:
             for event, element, open_ in _events(stream):
                 if event == "start" and len(open_) == 1 and _local(element.tag) != (_PKG_RELS, "Relationships"):
@@ -328,20 +332,28 @@ class _Workbook:
                     if a.get("Id", "") in ids:
                         raise UnreadableFile(_DAMAGED)
                     ids.add(a.get("Id", ""))
-                    yield (
-                        a.get("Id", ""),
-                        a.get("Type", ""),
-                        a.get("Target", ""),
-                        a.get("TargetMode", "").casefold() == "external",
+                    entries.append(
+                        (
+                            a.get("Id", ""),
+                            a.get("Type", ""),
+                            a.get("Target", ""),
+                            a.get("TargetMode", "").casefold() == "external",
+                        )
                     )
+        return entries
 
     def _office_document(self) -> str:
+        """The package's one workbook; a second `officeDocument` relationship refuses the file (ECMA-376 allows one;
+        R7-1)."""
+        found: list[str] = []
         for _, kind, target, external in self._relations("_rels/.rels"):
             if kind.startswith(_STRICT_DOC_RELS):
                 raise UnreadableFile(STRICT)
             if kind == f"{_DOC_RELS}/officeDocument" and not external:
-                return _resolve("", target)
-        raise UnreadableFile(_DAMAGED)
+                found.append(_resolve("", target))
+        if len(found) != 1:
+            raise UnreadableFile(_DAMAGED)
+        return found[0]
 
     def _workbook(self, path: str, sheet: int | str) -> tuple[bool, bool, str]:
         """The workbook's epoch (1904 or not), whether it asks for its formulas to be calculated again, and the
@@ -349,7 +361,7 @@ class _Workbook:
         date1904 = stale = False
         chosen: str | None = None
         count = 0
-        names: set[str] = set()
+        alike: list[str] = []  # the sheets named like the rule's `sheet_name` (R7-3)
         with self.open(path) as stream:
             for event, element, where in _owned(stream, _workbook_part()):
                 if event != "end":
@@ -360,13 +372,18 @@ class _Workbook:
                     stale = element.get("fullCalcOnLoad", "").casefold() in ("1", "true")
                 elif where == ("workbook", "sheets", "sheet"):
                     name = element.get("name", "")
-                    if name.casefold() in names:
-                        raise UnreadableFile(_DAMAGED)  # Excel forbids two sheets of one name (R6-1)
-                    names.add(name.casefold())
+                    if isinstance(sheet, str) and name.lower() == sheet.lower() and len(alike) < 2:
+                        alike.append(name[:31])  # a sheet name is at most 31 characters in Excel
                     found = (sheet == count) if isinstance(sheet, int) else (name == sheet)
                     if found and chosen is None:
                         chosen = element.get(f"{{{_DOC_RELS}}}id", "")
                     count += 1
+        if len(alike) > 1:
+            msg = (
+                f'The spreadsheet has more than one sheet named like "{sheet}" ("{alike[0]}" and "{alike[1]}"). '
+                "Rename one of them, or choose the sheet by its number (sheet_index)."
+            )
+            raise UnreadableFile(msg)
         if chosen is None:
             if isinstance(sheet, str):
                 msg = f'The spreadsheet has no sheet named "{sheet}".'
@@ -378,8 +395,9 @@ class _Workbook:
     def _relationships(
         self, workbook: str
     ) -> tuple[dict[str, tuple[str, str, bool]], dict[str, tuple[str, str, bool]]]:
-        """The workbook's relationships by id, and its styles and shared strings by kind (the first of each), in two
-        tables, so an id that reads like a kind (`styles`) is only an id (S0296 red team run 2)."""
+        """The workbook's relationships by id, and its styles and shared strings by kind, in two tables, so an id that
+        reads like a kind (`styles`) is only an id (S0296 red team run 2); a second styles or shared strings
+        relationship refuses the file (a workbook has at most one of each; R7-1)."""
         folder, name = posixpath.split(workbook)
         by_id: dict[str, tuple[str, str, bool]] = {}
         by_kind: dict[str, tuple[str, str, bool]] = {}
@@ -387,7 +405,9 @@ class _Workbook:
             short = kind.rsplit("/", 1)[-1] if kind.startswith(_DOC_RELS + "/") else ""
             entry = (short, _resolve(folder, target), external)
             if short in ("styles", "sharedStrings"):
-                by_kind.setdefault(short, entry)
+                if short in by_kind:
+                    raise UnreadableFile(_DAMAGED)
+                by_kind[short] = entry
             by_id.setdefault(rel_id, entry)
         return by_id, by_kind
 
