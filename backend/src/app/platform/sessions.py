@@ -77,6 +77,7 @@ __all__ = [
     "Unreadable",
     "View",
     "draft_target",
+    "is_draft_target",
     "ledger_target",
     "pair_target",
     "valid_id",
@@ -98,6 +99,11 @@ def valid_id(text: str) -> bool:
 
 def draft_target(draft_id: str) -> str:
     return f"d:{draft_id}"
+
+
+def is_draft_target(target: str) -> bool:
+    """Whether an edit targets a draft (its kind is the target's first letter: `d`, `l` or `p`)."""
+    return target[:1] == "d"
 
 
 def ledger_target(entry_id: str, key_digest: str) -> str:
@@ -544,7 +550,7 @@ class SessionStore:
             sources = (*sources, added)
         plan = v.plan_id if step.plan_id == _KEEP else step.plan_id
         new_owner = owner if owner is not None else v.owner
-        draft_bytes = sum(len(_dumps(ops)) for target, ops in step.edits if target.startswith("d:"))
+        draft_bytes = sum(len(_dumps(ops)) for target, ops in step.edits if is_draft_target(target))
         after = replace(
             v,
             owner=new_owner,
@@ -634,12 +640,12 @@ class SessionStore:
         by_target: dict[str, list[Any]] = {}
         kept: list[bytes] = []
         for line in self._lines(folder, after=0):
-            others = [[t, ops] for t, ops in _edits_of(line) if not t.startswith("d:")]
+            others = [[t, ops] for t, ops in _edits_of(line) if not is_draft_target(t)]
             if others:
                 kept.append(_dumps({"r": line.r, "q": line.q, "e": line.raw.get("e", ""), "t": others}) + b"\n")
             if line.r > v.folded_through:
                 for t, ops in _edits_of(line):
-                    if t.startswith("d:"):
+                    if is_draft_target(t):
                         by_target.setdefault(t, []).append(ops)
         new_sources: list[Source] = []
         try:
