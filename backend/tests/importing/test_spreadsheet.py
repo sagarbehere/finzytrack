@@ -2057,33 +2057,37 @@ def test_sheets_named_alike_read_by_index(first: str, second: str) -> None:
 @pytest.mark.parametrize(
     ("first", "second", "wanted", "expected"),
     [
-        ("Straße", "STRASSE", "STRASSE", "-900"),  # .lower() keeps them apart
-        ("Konto \u03c2", "Konto \u03c3", "Konto \u03c3", "-900"),
-        ("\ufb01le", "FILE", "\ufb01le", "-5"),
-        ("A", "A", "A", None),
-        ("Ä", "ä", "ä", None),
-        ("Konto", "KONTO", "Konto", None),
+        ("Straße", "STRASSE", "STRASSE", ["-900"]),
+        ("Konto \u03c2", "Konto \u03c3", "Konto \u03c3", ["-900"]),
+        ("\ufb01le", "FILE", "\ufb01le", ["-5"]),
+        ("Konto", "KONTO", "Konto", ["-5"]),  # the exact match: a v0.3 rule naming one sheet reads
+        ("Ä", "ä", "ä", ["-900"]),
+        (
+            "A",
+            "A",
+            "A",
+            'The spreadsheet has more than one sheet named "A". Rename one of them, or choose the sheet '
+            "by its number (sheet_index).",
+        ),
+        ("Konto", "KONTO", "konto", 'The spreadsheet has no sheet named "konto".'),
     ],
-    ids=["sharp-s", "final-sigma", "ligature", "same", "umlaut", "ascii-case"],
+    ids=["sharp-s", "final-sigma", "ligature", "ascii-case", "umlaut", "same-name", "no-exact-match"],
 )
-def test_a_sheet_name_naming_two_sheets_is_refused_with_both_names(
-    first: str, second: str, wanted: str, expected: str | None
+def test_a_sheet_name_reads_its_exact_match_and_refuses_two(
+    first: str, second: str, wanted: str, expected: list[str] | str
 ) -> None:
-    """R7-3: a rule's sheet_name is compared with each sheet's as `.lower()` does (xlsxwriter's own rule; Excel's is not
-    verified); when it is like two sheets, which one is meant is not stated, so the reason names both."""
+    """R7-3 (orchestrator): the rule's sheet_name selects the sheet of exactly that name, as v0.3 did; only two sheets
+    of exactly that name leave it unstated which one is meant, so only that is refused."""
     files = sheets.members(xlsx(*TWO_SHEETS))
     workbook = (
         files["xl/workbook.xml"].decode().replace('name="A"', f'name="{first}"').replace('name="B"', f'name="{second}"')
     )
     data = sheets.rezip({**files, "xl/workbook.xml": workbook.encode()})
     r = rule({**DATED, "sheet_name": wanted})
-    if expected is None:
-        assert refused(data, r) == (
-            f'The spreadsheet has more than one sheet named like "{wanted}" ("{first}" and "{second}"). '
-            "Rename one of them, or choose the sheet by its number (sheet_index)."
-        )
+    if isinstance(expected, str):
+        assert refused(data, r) == expected
     else:
-        assert [str(a) for _, _, a, _, _ in lines(data, r)] == [expected]
+        assert [str(a) for _, _, a, _, _ in lines(data, r)] == expected
 
 
 def _with_rels(part: str, extra: str, where: str = "end") -> bytes:

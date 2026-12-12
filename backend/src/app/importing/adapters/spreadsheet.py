@@ -30,14 +30,14 @@ found as OPC finds them, regardless of case; a name given twice in two cases is 
   and inline string only as its children, a string's text only in its `si` or in a run of it; an `extLst` and all it
   holds are skipped, never read; a second `sheets`, `workbookPr`, `calcPr`, `numFmts`, `cellXfs` or `dimension`, a
   relationship id or number format id given twice, a second `officeDocument`, `styles` or `sharedStrings` relationship
-  (each relationships part read whole first), or a rule's `sheet_name` like two sheets' names (`.lower()`, xlsxwriter's
-  rule; Excel's is not verified) refuse the file (R5-2, R6-1, R7-1 to R7-3); inside `sheetData` and the shared strings
-  every element is in the main namespace and one its parent may hold; a second `sheetData`, a row or cell elsewhere, a
-  cell with two values (a `v` and an inline string, or two of either) or two formulas, and a string with two texts or a
-  text beside runs refuse the file, never read partly. A cell reference's row has at most 7 digits and its column at
-  most 3 letters before either is read as a number; a number beyond a double's range (`1E+400`, `1E-999999999`) is
-  refused; an escape naming half a surrogate pair is refused; a part declaring an encoding Python does not know is
-  refused (the parser's own `LookupError`, caught in its step only).
+  (each relationships part read whole first), or a rule's `sheet_name` that two sheets' names equal exactly refuse the
+  file (R5-2, R6-1, R7-1 to R7-3); inside `sheetData` and the shared strings every element is in the main namespace and
+  one its parent may hold; a second `sheetData`, a row or cell elsewhere, a cell with two values (a `v` and an inline
+  string, or two of either) or two formulas, and a string with two texts or a text beside runs refuse the file, never
+  read partly. A cell reference's row has at most 7 digits and its column at most 3 letters before either is read as a
+  number; a number beyond a double's range (`1E+400`, `1E-999999999`) is refused; an escape naming half a surrogate pair
+  is refused; a part declaring an encoding Python does not know is refused (the parser's own `LookupError`, caught in
+  its step only).
 - **The shared strings** are kept as one text and an offset per string (each string at most 32,767 characters), so they
   cost about their own characters plus eight bytes a string; **the styles** keep each cell format's number format's
   facts, worked out once (`sheet_rows.number_format`: date or not, decimals shown, zero padding, the sign each section
@@ -361,7 +361,7 @@ class _Workbook:
         date1904 = stale = False
         chosen: str | None = None
         count = 0
-        alike: list[str] = []  # the sheets named like the rule's `sheet_name` (R7-3)
+        named = 0  # the sheets named exactly as the rule's `sheet_name` (R7-3)
         with self.open(path) as stream:
             for event, element, where in _owned(stream, _workbook_part()):
                 if event != "end":
@@ -372,15 +372,14 @@ class _Workbook:
                     stale = element.get("fullCalcOnLoad", "").casefold() in ("1", "true")
                 elif where == ("workbook", "sheets", "sheet"):
                     name = element.get("name", "")
-                    if isinstance(sheet, str) and name.lower() == sheet.lower() and len(alike) < 2:
-                        alike.append(name[:31])  # a sheet name is at most 31 characters in Excel
+                    named += isinstance(sheet, str) and name == sheet
                     found = (sheet == count) if isinstance(sheet, int) else (name == sheet)
                     if found and chosen is None:
                         chosen = element.get(f"{{{_DOC_RELS}}}id", "")
                     count += 1
-        if len(alike) > 1:
+        if named > 1:
             msg = (
-                f'The spreadsheet has more than one sheet named like "{sheet}" ("{alike[0]}" and "{alike[1]}"). '
+                f'The spreadsheet has more than one sheet named "{sheet}". '
                 "Rename one of them, or choose the sheet by its number (sheet_index)."
             )
             raise UnreadableFile(msg)
