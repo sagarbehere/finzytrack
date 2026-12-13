@@ -1068,3 +1068,45 @@ def test_a_denied_open_whose_lstat_fails_too_stays_the_opens_error(
     with pytest.raises(PermissionError) as raised:
         SITES[site](path)
     assert not isinstance(raised.value, session_files.NotRegular)
+
+
+WRITE_SITES: dict[str, Callable[[Path], object]] = {site: SITES[site] for site in ("append", "cut")}
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch, path: Path, code: int) -> None:
+    """Every open of `path` by its full path answers `code` (only the write sites: they open with no `kind` look)."""
+    real_open = os.open
+
+    def fail(p: str | os.PathLike[str], flags: int, *args: Any, **kwargs: Any) -> int:
+        if "dir_fd" not in kwargs and os.fspath(p) == os.fspath(path):
+            raise OSError(code, os.strerror(code), os.fspath(p))
+        return real_open(p, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", fail)
+
+
+@pytest.mark.parametrize("site", sorted(WRITE_SITES))
+def test_a_link_at_the_name_answered_eacces_as_windows_does_is_not_regular(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
+    """S0316 verifier V1 (kills `m_isdir`): Windows' `os.open` follows a link, and a link to a folder answers `EACCES`;
+    `lstat` shows the link, which is not a regular file either."""
+    (tmp_path / "target").mkdir()
+    link = tmp_path / EDITS
+    link.symlink_to(tmp_path / "target")
+    _failing(monkeypatch, link, errno.EACCES)
+    with pytest.raises(session_files.NotRegular):
+        WRITE_SITES[site](link)
+
+
+@pytest.mark.parametrize("site", sorted(WRITE_SITES))
+def test_a_folder_answered_with_another_errno_is_not_regular(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
+    """S0316 verifier V1 (kills `m_eacces_only`): any failed open on a name `lstat` shows is not a regular file is
+    `NotRegular`, whatever its errno (the module's rule)."""
+    folder = tmp_path / EDITS
+    folder.mkdir()
+    _failing(monkeypatch, folder, errno.EBUSY)
+    with pytest.raises(session_files.NotRegular):
+        WRITE_SITES[site](folder)

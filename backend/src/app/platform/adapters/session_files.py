@@ -32,6 +32,11 @@ its use, is outside this store's contract (refuse first, IMP-0075: nothing but F
 On Windows a whole-file read shares reading, writing and deleting (`windows_files.read_shared`), a read of part of a
 file does not (a fold's removal of an old generation a page reads then fails, and a later fold removes it), and a
 folder is synced as the app folder's files are (`app_folder.sync_folder`: `FlushFileBuffers` on the folder).
+Something other than a file at a temporary `<name>.part` (made only by an outside writer, ADR-0062) makes every write
+of `<name>` fail with the OS's error while the session still reads, so it is never listed damaged (S0316 verifier
+V3). On Windows the whole-file read refuses every reparse point, so a regular session file carrying a reparse tag that
+is no link (deduplication, a cloud placeholder) reads as damaged; the app folder is local app data, outside sync
+tools (ADR-0062; S0316 verifier's question).
 """
 
 from __future__ import annotations
