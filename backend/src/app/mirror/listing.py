@@ -286,7 +286,7 @@ _IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordina
 def _under(column: str, account: str = "?") -> str:
     """The one test of "an account or below it" (`account_match: subtree`; EP-23): `column` is the account, or starts
     with it and then `:`. It takes the account three times: bound (`?`, the default), or another column's name
-    (`_PARENTS`). `substr` compares the characters as they are, so `%` and `_` are literal and no case is folded; a
+    (`_parents`). `substr` compares the characters as they are, so `%` and `_` are literal and no case is folded; a
     name that only starts alike (`Expenses:FoodX`) is not below it."""
     return f"({column} = {account} OR substr({column}, 1, length({account}) + 1) = {account} || ':')"
 
@@ -782,7 +782,7 @@ class BalancePage:
     """What `accounts.balances` computes a page from, read on one connection to one generation:
     - `rows`, `before`, `after`: the page of `accounts_page` (the same names, the same order);
     - `parent`: each name the ledger has (`accounts.list`'s names and every account holding running balances, one no
-      `open` names included) mapped to its parent (None for a root), among those names (`_PARENTS`);
+      `open` names included) mapped to its parent (None for a root), among those names (`_parents`);
     - `kinds`: the canonical kind of each of those names `accounts.list` has (ADR-0024); a name only the running
       balances hold is absent;
     - `closed`: the accounts with a `close`;
@@ -803,21 +803,6 @@ class BalancePage:
     precision: dict[str, int | None]
 
 
-_PARENTS: Final = (
-    "WITH RECURSIVE s(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"  # noqa: S608 (fixed fragments)
-    " cut(name, k) AS (SELECT name, 1 FROM s WHERE 1 < length(name)"
-    " UNION ALL SELECT name, k + 1 FROM cut WHERE k + 1 < length(name))"
-    " SELECT s.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
-    f" WHERE c.name = s.name AND {_under('s.name', 'm.name')}) FROM s"
-)
-"""Each of the names in the JSON array mapped to its parent: the longest other name of the array it sits under, by
-`_under`, the mirror reads' one reading of Beancount's separator (EP-23: the build's account grammar names the parts;
-this only finds a name's place among names the build wrote). Each strictly shorter start of a name (`cut`) is looked
-up among the names (SQLite's automatic index), so the cost grows with the names' length, never with their number
-squared (2,000 names: 0.04 s, where comparing every pair takes 0.9 s); of a name's starts it sits under, the longest
-is the greatest (a start sorts before every longer text). NULL for a name under no other: a root. The parent is the
-direct one when the array holds every name above each of its names, as `balance_page` passes it (the running
-balances hold every account above a posting's, `m_account_parents` every name above an `open`)."""
 _CUTS: Final = (
     "SELECT MAX(CASE WHEN date <= ? THEN posting_id END), MIN(CASE WHEN date > ? THEN posting_id END),"
     " MAX(CASE WHEN date < ? THEN posting_id END), MIN(CASE WHEN date >= ? THEN posting_id END)"
@@ -876,7 +861,22 @@ def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
 
 
 def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | None]:
-    rows = _run(con, _PARENTS, (json.dumps(list(names), ensure_ascii=False),))
+    """Each of `names` mapped to its parent: the longest other of `names` it sits under, by `_under`, the mirror reads'
+    one reading of Beancount's separator (EP-23: the build's account grammar names the parts; this only finds a name's
+    place among names the build wrote). Each strictly shorter start of a name (`cut`) is looked up among the names
+    (SQLite's automatic index), so the cost grows with the names' length, never with their number squared (2,000 names:
+    0.04 s, where comparing every pair takes 0.9 s); of a name's starts it sits under, the longest is the greatest (a
+    start sorts before every longer text). NULL for a name under no other: a root. The parent is the direct one when
+    `names` holds every name above each of its names, as `balance_page` passes it (the running balances hold every
+    account above a posting's, `m_account_parents` every name above an `open`)."""
+    sql = (
+        "WITH RECURSIVE s(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"  # noqa: S608 (fixed fragments)
+        " cut(name, k) AS (SELECT name, 1 FROM s WHERE 1 < length(name)"
+        " UNION ALL SELECT name, k + 1 FROM cut WHERE k + 1 < length(name))"
+        " SELECT s.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
+        f" WHERE c.name = s.name AND {_under('s.name', 'm.name')}) FROM s"
+    )
+    rows = _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))
     return {_text(n): _opt_text(up) for n, up in rows}
 
 
