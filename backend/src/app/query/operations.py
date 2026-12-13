@@ -19,7 +19,9 @@ item 2).
     limit, `app.mirror.query.QueryLimits`), so the queries running at once share it with the window's own reads;
     `AGENT_QUERIES` (1) of an agent's `query.sql` run at once, another answers `BUSY` (retryable, nothing started;
     `Op.agents_at_once`, the MCP server's bound). The window's queries are not counted. Stated limit: the one agent
-    query may still take the whole heap by itself (a query over the 54k mirror needs 64 to 128 MiB of its 256).
+    query may still take the whole heap by itself (a query over the 54k mirror needs 64 to 128 MiB of its 256), and it
+    holds the only slot for up to `QueryLimits.timeout_s` (30 s), every other agent query `BUSY` meanwhile (the tool's
+    summary tells agents; S0311 verifier V2).
   - Stated limits: a REAL that is infinite (`SELECT 1e999`) is sent as null (JSON has no infinity); every text cell
     may be ledger text and is untrusted (INV-09: a client shows it as text, never markup): a row's cells are of mixed
     kinds, so they carry no `x-ft-type`, and `rows` is marked as a whole instead (`x-ft-untrusted-cells`, S0232,

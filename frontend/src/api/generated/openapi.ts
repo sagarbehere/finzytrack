@@ -213,7 +213,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance and needs a person's look; a change not saved, or undone by a person, breaks none), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
         get: operations["changes_list"];
         put?: never;
         post?: never;

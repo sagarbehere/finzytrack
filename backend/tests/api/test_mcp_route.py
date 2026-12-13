@@ -32,7 +32,8 @@ from app.mcp.signing import (
     new_nonce,
     open_answer,
 )
-from app.ops.op import NoInput, Op, query
+from app.ops.dispatcher import Dispatcher
+from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.workspaces.access import Unknown
@@ -162,28 +163,73 @@ def test_the_bound_is_four() -> None:
     assert AGENT_CALLS == 4
 
 
+def handled(ops: Blocking, server: McpServer, tool: str, an_id: int) -> asyncio.Task[bytes | None]:
+    """`McpServer.handle` itself as a task, so a test can cancel it as the route's request does when its client leaves
+    (S0311 verifier V1: cancelling an in-process httpx request never reached the handler)."""
+    container = FakeContainer(FixedAccess(Unknown()), agents=True)
+    dispatcher = Dispatcher(ops.registry(), container, to_thread.run_sync, strict=True)
+    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test"))
+
+
+async def busy_until_freed(ops: Blocking, server: McpServer, tool: str) -> dict[str, Any]:
+    """The answer of `tool` once its slot is free (a hang bound, not a time budget)."""
+    answer: dict[str, Any] = {}
+    for _ in range(1000):  # the run's end frees its slot on the loop's next turns
+        raw = await handled(ops, server, tool, 10)
+        assert raw is not None
+        answer = json.loads(raw)["result"]
+        if not answer["isError"]:
+            break
+        await asyncio.sleep(0)
+    return answer
+
+
 def test_a_call_whose_client_left_keeps_its_slot_until_its_run_ends() -> None:
     """§4.2: the bound counts work, not connections (S0232 round 1, V-F3: a cancelled request freed its slot while its
-    run went on)."""
-    ops, _, app = setup()
+    run went on). The handler itself is cancelled while the runs hold their threads (S0311 verifier V1). Must not
+    pass: a slot freed by the cancellation."""
+    ops = Blocking()
+    server = McpServer(ops.registry(), strict=True, fresh=False)
 
     async def go() -> None:
-        held = [asyncio.create_task(post(app, "/mcp", call_body("test_wait", i), AGENT_TOKEN)) for i in range(4)]
+        held = [handled(ops, server, "test_wait", i) for i in range(AGENT_CALLS)]
         assert await to_thread.run_sync(ops.all_started.wait, 30)
         held[0].cancel()  # the client left; its run is still blocked on its worker thread
         await asyncio.gather(held[0], return_exceptions=True)
-        fifth = error_of(result_of(await post(app, "/mcp", call_body("test_quick", 9), AGENT_TOKEN)))
-        assert fifth["code"] == "BUSY"  # the left call still holds its slot
+        assert held[0].cancelled()
+        assert server.in_flight == AGENT_CALLS
+        raw = await handled(ops, server, "test_quick", 9)
+        assert raw is not None
+        assert error_of(json.loads(raw)["result"])["code"] == "BUSY"  # the left call still holds its slot
         assert ops.callers == []
         ops.release.set()
         await asyncio.gather(*held[1:])
-        answer: dict[str, Any] = {}
-        for _ in range(1000):  # the left run's end frees its slot on the loop's next turns (a hang bound, not a budget)
-            answer = result_of(await post(app, "/mcp", call_body("test_quick", 10), AGENT_TOKEN))
-            if not answer["isError"]:
-                break
-            await asyncio.sleep(0)
-        assert data_of(answer) == {"n": 2}
+        assert data_of(await busy_until_freed(ops, server, "test_quick")) == {"n": 2}
+
+    asyncio.run(go())
+
+
+def test_s0311_a_cancelled_handle_keeps_the_operations_slot_until_its_run_ends() -> None:
+    """S0311 (BL-0395): the operation's own slot follows the same rule (verifier V1). Must not pass: the second
+    `test_heavy` started, or answered other than BUSY, after the first call's handler was cancelled while its run
+    still holds its thread."""
+    ops = Blocking()
+    server = McpServer(ops.registry(), strict=True, fresh=False)
+
+    async def go() -> None:
+        first = handled(ops, server, "test_heavy", 1)
+        assert await to_thread.run_sync(ops.heavy_running.wait, 30)
+        first.cancel()
+        await asyncio.gather(first, return_exceptions=True)
+        assert first.cancelled()
+        assert server.running == {"test.heavy": 1}
+        raw = await handled(ops, server, "test_heavy", 2)
+        assert raw is not None
+        assert error_of(json.loads(raw)["result"])["code"] == "BUSY"
+        assert ops.heavy_started == ["agent"]
+        ops.heavy_release.set()
+        assert data_of(await busy_until_freed(ops, server, "test_heavy")) == {"n": 3}
+        assert server.running == {}
 
     asyncio.run(go())
 
@@ -486,22 +532,17 @@ def test_s0311_a_second_agent_call_of_a_one_at_a_time_operation_is_busy_and_the_
     asyncio.run(go())
 
 
-@pytest.mark.parametrize("fails", ["refused", "bug", "left"])
+@pytest.mark.parametrize("fails", ["refused", "bug"])
 def test_s0311_the_operations_slot_is_freed_when_its_run_ends_however_it_ends(fails: str) -> None:
-    """A run refused (`QUERY_REFUSED`), a bug of ours (an internal error), or a call whose client left: the slot is held
-    until the run ends, then freed. Must not pass: a slot never freed (every later agent query `BUSY`), or freed while
-    the left call's run still holds its thread."""
+    """A run refused (`QUERY_REFUSED`) or a bug of ours (an internal error): the slot is freed when the run ends (a
+    client that left: `test_s0311_a_cancelled_handle_keeps_the_operations_slot_until_its_run_ends`). Must not pass: a
+    slot never freed (every later agent query `BUSY`)."""
     ops, _, app = setup()
-    ops.heavy_fails = None if fails == "left" else fails
+    ops.heavy_fails = fails
 
     async def go() -> None:
         first = held_heavy(app, ops)
         assert await to_thread.run_sync(ops.heavy_running.wait, 30)
-        if fails == "left":
-            first.cancel()
-            await asyncio.gather(first, return_exceptions=True)
-            held = error_of(result_of(await post(app, "/mcp", call_body("test_heavy", 2), AGENT_TOKEN)))
-            assert held["code"] == "BUSY"  # the left call's run still holds the slot
         ops.heavy_release.set()
         if fails == "refused":
             assert result_of(await first)["isError"] is True
