@@ -257,6 +257,14 @@ REVIEWED: dict[Site, str] = {
         "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "
         "never whether a transaction balances"
     ),
+    Site("app.importing.core.sheet_rows", "_number", "balance-check", "a magnitude compared with a tolerance"): (
+        "a spreadsheet cell's decimals compared with the most its number format shows (S0320, the owner's answer of "
+        "2026-12-12): whether the sheet shows the value rounded, never whether a transaction balances"
+    ),
+    Site("app.importing.core.sheet_rows", "_shown", "tolerance", "a number scaled from a scale"): (
+        "the step a spreadsheet cell is rounded to, the decimals its number format shows (S0320): the figure the "
+        "sheet shows, never a tolerance Beancount infers or allows"
+    ),
     Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
         "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
         "S0296 V2); no account name is read with it"
