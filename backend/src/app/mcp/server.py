@@ -27,10 +27,12 @@ set-aside moves records out of the activity list), `idempotentHint` from the kin
 `openWorldHint` false: only the user's own ledger is reached).
 
 **The bound** (§4.2, T7): at most `AGENT_CALLS` tool calls of agents run at once; another is `BUSY` (retryable) with
-nothing started. The window's calls never count, so the shared worker pool (anyio's, 40 threads) keeps room for the
-window. The count lives on this object, made once per app (`app.api.create_app`), and is touched on the event loop
-only. A call whose client left keeps its slot until its run ends (the run is never abandoned: its worker thread
-cannot be stopped), so the bound counts work, not connections.
+nothing started. Inside it, an operation may declare its own bound (`Op.agents_at_once`; S0311, BL-0395: `query.sql`
+runs one agent call at a time, so several agents' queries cannot fill SQLite's process-wide heap together, which the
+window's reads share), counted and freed with the same slot. The window's calls never count, so the shared worker pool
+(anyio's, 40 threads) keeps room for the window. The count lives on this object, made once per app
+(`app.api.create_app`), and is touched on the event loop only. A call whose client left keeps its slot until its run
+ends (the run is never abandoned: its worker thread cannot be stopped), so the bound counts work, not connections.
 
 **One answer encoded at a time** (BL-0384): wrapping an answer's texts is Python work, one step per text (about 25 ms
 of the GIL for 10,000 rows of 32 cells, in pieces); four such encodings at once kept the event loop waiting for the
@@ -184,6 +186,8 @@ class McpServer:
     fresh: bool = True
     limit: int = AGENT_CALLS
     in_flight: int = 0
+    running: dict[str, int] = field(init=False, default_factory=dict[str, int])
+    """S0311: the agent calls running now, by operation, for an operation's own bound (`Op.agents_at_once`)."""
     tools: Mapping[str, Tool] = field(init=False)
     listed: bytes = field(init=False)
     busy: bytes = field(init=False)
@@ -201,18 +205,27 @@ class McpServer:
         prepared: _Prepared = await dispatcher.offload(partial(self._prepare, body, caller, dispatcher, version))
         if not isinstance(prepared, _Call):
             return prepared
-        if self.in_flight >= self.limit:
+        name, at_once = prepared.tool.op.name, prepared.tool.op.agents_at_once
+        running = self.running.get(name, 0)
+        if self.in_flight >= self.limit or (at_once is not None and running >= at_once):
             return prepared.head + self.busy + b"}"
         self.in_flight += 1
+        self.running[name] = running + 1
         # S0232 round 1 (V-F3): the run is a task of its own, shielded from the request's cancellation (a client that
         # leaves), and only its end frees the slot, so the bound counts work, never connections
         work = asyncio.ensure_future(self._run(prepared, caller, dispatcher))
-        work.add_done_callback(self._release)
+        work.add_done_callback(partial(self._release, name))
         return await asyncio.shield(work)
 
-    def _release(self, work: asyncio.Future[bytes]) -> None:
-        """A run's end: its slot freed; its outcome read, so one nobody awaits any more is never reported unread."""
+    def _release(self, name: str, work: asyncio.Future[bytes]) -> None:
+        """A run's end: its slots freed (the server's and its operation's); its outcome read, so one nobody awaits any
+        more is never reported unread."""
         self.in_flight -= 1
+        left = self.running[name] - 1
+        if left:
+            self.running[name] = left
+        else:
+            del self.running[name]
         if not work.cancelled():
             work.exception()
 

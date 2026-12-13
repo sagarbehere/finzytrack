@@ -15,6 +15,11 @@ item 2).
   integer, a text or null (money is text, INV-06: a float is `VALIDATION_FAILED`).
   - A cell is an integer, a real, a text or null, as SQLite returns it. A **blob** cell (only a query can make one;
     the mirror stores none) is refused, `QUERY_REFUSED {invalid}`, with a hint to use `hex()`.
+  - **Agents' queries run one at a time** (S0311, BL-0395): SQLite's heap limit is process-wide (no per-connection
+    limit, `app.mirror.query.QueryLimits`), so the queries running at once share it with the window's own reads;
+    `AGENT_QUERIES` (1) of an agent's `query.sql` run at once, another answers `BUSY` (retryable, nothing started;
+    `Op.agents_at_once`, the MCP server's bound). The window's queries are not counted. Stated limit: the one agent
+    query may still take the whole heap by itself (a query over the 54k mirror needs 64 to 128 MiB of its 256).
   - Stated limits: a REAL that is infinite (`SELECT 1e999`) is sent as null (JSON has no infinity); every text cell
     may be ledger text and is untrusted (INV-09: a client shows it as text, never markup): a row's cells are of mixed
     kinds, so they carry no `x-ft-type`, and `rows` is marked as a whole instead (`x-ft-untrusted-cells`, S0232,
@@ -39,6 +44,7 @@ from app.query.surface_gen import SURFACE_VERSION, TABLES
 __all__ = [
     "AGENT_MAX_BYTES",
     "AGENT_MAX_ROWS",
+    "AGENT_QUERIES",
     "NOTES",
     "OPERATIONS",
     "SCHEMA",
@@ -160,6 +166,11 @@ RT-F2, BL-0393): the window's 64 MiB let 4 rows of 64 cells of 250 KB become a 3
 cut by it says `truncated: "bytes"`. Its answer's bytes are not bounded by the same number: measured worst case
 about 13 times it per call (round 2, F-R2-1: control characters are counted once here, written `\u0001` in the JSON
 and escaped again in the text block, plus each text's wrapper), about 13 MB, with at most 4 agent calls at once."""
+AGENT_QUERIES: Final = 1
+"""How many of the agents' `query.sql` calls run at once (S0311, BL-0395): one 54k self-join of postings needs 64 to 128
+MiB of SQLite's one 256 MiB heap, so two could fill it and leave the window's reads `MIRROR_UNAVAILABLE`; four agents
+running huge sorts at once did (S0232 round 2, R2-L1)."""
+
 AGENT_MAX_ROWS: Final = 1000
 """The most rows an AI caller's query answers (S0232): an agent reads its answer as text in its context, where 10,000
 rows of 29 cells (about 13 MB of JSON, its text block included) are of no use, and encoding them for four agents at
@@ -195,6 +206,7 @@ SQL = Op(
     errors=(ErrorCode.QUERY_REFUSED, ErrorCode.MIRROR_UNAVAILABLE),
     run=sql,
     transport="post",
+    agents_at_once=AGENT_QUERIES,
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (SCHEMA, SQL)

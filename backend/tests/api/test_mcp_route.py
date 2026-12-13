@@ -22,7 +22,7 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 from app.api.callers import CLIENT_HEADER, TOKEN_HEADER
-from app.mcp.server import AGENT_CALLS
+from app.mcp.server import AGENT_CALLS, McpServer
 from app.mcp.signing import (
     CHALLENGE_HEADER,
     PROOF_HEADER,
@@ -34,6 +34,7 @@ from app.mcp.signing import (
 )
 from app.ops.op import NoInput, Op, query
 from app.ops.registry import Registry
+from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.workspaces.access import Unknown
 from tests.api.support import AGENT_TOKEN, PORT, TOKEN, FakeContainer, FixedAccess, create_app
 from tests.mcp.support import Agent, SignedResponse, data_of, error_of, exchange
@@ -53,6 +54,10 @@ class Blocking:
         self.lock = threading.Lock()
         self.threads: list[str] = []
         self.callers: list[Any] = []
+        self.heavy_started: list[str] = []
+        self.heavy_running = threading.Event()
+        self.heavy_release = threading.Event()
+        self.heavy_fails: str | None = None
 
     def wait(self, ctx: Any, inp: NoInput) -> Out:
         with self.lock:
@@ -71,7 +76,33 @@ class Blocking:
         def op(name: str, run: Callable[[Any, NoInput], Out]) -> Op[NoInput, Out]:
             return query(name=name, version=1, scope="app", summary="s", input=NoInput, output=Out, errors=(), run=run)
 
-        return Registry((op("test.wait", self.wait), op("test.quick", self.quick)))
+        one = Op(
+            name="test.heavy",
+            version=1,
+            kind="query",
+            scope="app",
+            summary="s",
+            input=NoInput,
+            output=Out,
+            errors=(ErrorCode.QUERY_REFUSED,),
+            run=self.heavy,
+            agents_at_once=1,
+        )
+        return Registry((op("test.wait", self.wait), op("test.quick", self.quick), one))
+
+    def heavy(self, ctx: Any, inp: NoInput) -> Out:
+        """S0311: an operation of which one agent call runs at once (`agents_at_once=1`); it holds its thread until
+        `heavy_release`, and answers `QUERY_REFUSED` or raises while `heavy_fails` says so."""
+        with self.lock:
+            self.heavy_started.append(ctx.caller.kind)
+            self.heavy_running.set()
+        assert self.heavy_release.wait(30)
+        if self.heavy_fails == "refused":
+            raise error(ErrorCode.QUERY_REFUSED, QueryRefusedDetails("too_large", "Too large."))
+        if self.heavy_fails == "bug":
+            msg = "a bug of ours"
+            raise RuntimeError(msg)
+        return Out(n=3)
 
 
 def call_body(tool: str, an_id: int) -> bytes:
@@ -417,3 +448,86 @@ def test_S0260_a_body_flood_without_the_token_is_answered_before_any_body_byte_t
         server.should_exit = True
         serving.join(30)
         sock.close()
+
+
+# -- S0311 (BL-0395): an operation may bound its own agent calls (`query.sql`: one at a time) ------------------------
+
+
+def held_heavy(app: FastAPI, ops: Blocking) -> asyncio.Task[httpx.Response | SignedResponse]:
+    return asyncio.create_task(post(app, "/mcp", call_body("test_heavy", 1), AGENT_TOKEN))
+
+
+@pytest.mark.error_code("BUSY")
+def test_s0311_a_second_agent_call_of_a_one_at_a_time_operation_is_busy_and_the_rest_is_served() -> None:
+    """Must not pass: the second `test_heavy` started while the first runs; another agent tool refused meanwhile (the
+    four slots are not reduced); the window's call of the same operation counted; the slot kept after the run ends."""
+    ops, _, app = setup()
+
+    async def go() -> None:
+        first = held_heavy(app, ops)
+        assert await to_thread.run_sync(ops.heavy_running.wait, 30)
+        second = error_of(result_of(await post(app, "/mcp", call_body("test_heavy", 2), AGENT_TOKEN)))
+        assert (second["code"], second["retryable"]) == ("BUSY", True)
+        assert ops.heavy_started == ["agent"]  # nothing started for it
+        quick = result_of(await post(app, "/mcp", call_body("test_quick", 3), AGENT_TOKEN))
+        assert data_of(quick) == {"n": 2}  # another tool runs: the agents' four slots are not reduced
+        window = asyncio.create_task(post(app, "/api/ops/test.heavy", b"", TOKEN, "GET"))
+        for _ in range(3000):  # the window's call is never counted: it starts beside the agent's (a hang bound)
+            if len(ops.heavy_started) == 2:  # the agent's and the window's
+                break
+            await asyncio.sleep(0.01)
+        assert ops.heavy_started == ["agent", "window"]
+        ops.heavy_release.set()
+        assert data_of(result_of(await first)) == {"n": 3}
+        assert (await window).status_code == 200
+        again = result_of(await post(app, "/mcp", call_body("test_heavy", 4), AGENT_TOKEN))
+        assert data_of(again) == {"n": 3}  # the slot is free again
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("fails", ["refused", "bug", "left"])
+def test_s0311_the_operations_slot_is_freed_when_its_run_ends_however_it_ends(fails: str) -> None:
+    """A run refused (`QUERY_REFUSED`), a bug of ours (an internal error), or a call whose client left: the slot is held
+    until the run ends, then freed. Must not pass: a slot never freed (every later agent query `BUSY`), or freed while
+    the left call's run still holds its thread."""
+    ops, _, app = setup()
+    ops.heavy_fails = None if fails == "left" else fails
+
+    async def go() -> None:
+        first = held_heavy(app, ops)
+        assert await to_thread.run_sync(ops.heavy_running.wait, 30)
+        if fails == "left":
+            first.cancel()
+            await asyncio.gather(first, return_exceptions=True)
+            held = error_of(result_of(await post(app, "/mcp", call_body("test_heavy", 2), AGENT_TOKEN)))
+            assert held["code"] == "BUSY"  # the left call's run still holds the slot
+        ops.heavy_release.set()
+        if fails == "refused":
+            assert result_of(await first)["isError"] is True
+        if fails == "bug":  # the tests' apps are strict: a bug of ours is raised, never answered
+            (raised,) = await asyncio.gather(first, return_exceptions=True)
+            assert isinstance(raised, RuntimeError)
+        ops.heavy_fails = None
+        answer: dict[str, Any] = {}
+        for _ in range(1000):  # the run's end frees its slot on the loop's next turns (a hang bound, not a budget)
+            answer = result_of(await post(app, "/mcp", call_body("test_heavy", 9), AGENT_TOKEN))
+            if not answer["isError"]:
+                break
+            await asyncio.sleep(0)
+        assert data_of(answer) == {"n": 3}
+
+    asyncio.run(go())
+
+
+def test_s0311_query_sql_runs_one_agent_call_at_a_time() -> None:
+    """BL-0395: one 54k self-join needs 64 to 128 MiB of SQLite's one 256 MiB heap (`QueryLimits`), so one agent
+    query at a time leaves the window's reads at least half of it. Must not pass: `query.sql` unbounded or above one;
+    every other operation bounded (only the server's four)."""
+    from app.main import REGISTRY
+    from app.query.operations import AGENT_QUERIES
+
+    bounded = {op.name: op.agents_at_once for op in REGISTRY.ops if op.agents_at_once is not None}
+    assert bounded == {"query.sql": AGENT_QUERIES}
+    assert AGENT_QUERIES == 1
+    assert McpServer(REGISTRY).limit == AGENT_CALLS

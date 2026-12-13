@@ -101,6 +101,11 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
+    if op.agents_at_once is not None:  # S0311: a bound of 0 would refuse every agent call of it
+        if op.agents_at_once < 1:
+            yield f"agents_at_once is 1 or more (or None), not {op.agents_at_once}"
+        if not op.agents:
+            yield "agents_at_once bounds agent calls: only an operation offered to agents declares it"
     if op.joined:
         if op.input.model_fields:
             yield "a joined operation takes no input (every caller asks the same question)"

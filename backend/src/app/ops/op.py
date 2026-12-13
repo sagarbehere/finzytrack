@@ -108,6 +108,10 @@ class Op[I: BaseModel, O: BaseModel]:
     agents: bool = True
     transport: Transport = "get"
     joined: bool = False
+    agents_at_once: int | None = None
+    """S0311 (BL-0395): at most this many agent calls of it run at once, inside the MCP server's bound of all agent
+    calls (`app.mcp.server`); another is `BUSY` (retryable), nothing started. None: only the server's bound. The
+    window's calls are never counted."""
 
     @property
     def idempotent(self) -> bool:
@@ -147,9 +151,12 @@ def query[I: BaseModel, O: BaseModel](
     agents: bool = True,
     transport: Transport = "get",
     joined: bool = False,
+    agents_at_once: int | None = None,
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
-    return Op(name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined)
+    return Op(
+        name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined, agents_at_once
+    )
 
 
 def propose[I: BaseModel, O: BaseModel](

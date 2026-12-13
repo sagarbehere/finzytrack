@@ -1,0 +1,52 @@
+# S0311: Agents' SQL queries run one at a time, so they cannot use up the heap the window's reads share (BL-0395)
+
+## Brief
+- **Goal:** at most one outside agent's `query.sql` runs at once; another agent's `query.sql` meanwhile answers `BUSY` (retryable, nothing started), exactly as the fifth agent call does today. Example: four agents each ask for a large sort of every posting at the same moment. Today all four run, each can take 64-128 MiB of SQLite's one 256 MiB heap, and the window's own small reads meet the full heap and fail (`MIRROR_UNAVAILABLE`, 3 of 1554 reads in S0232's red team run), while the agents get `QUERY_REFUSED {too_large}`. After this slice one of them runs; the other three get `BUSY` and try again, and the heap keeps at least half for the window while the one runs. Every other agent tool keeps the four slots it has.
+- **The options in the row, checked in the code (and why this one):**
+  - "A per-agent share of the heap (agents' queries under a smaller soft limit)": **not buildable.** SQLite's soft and hard heap limits are both process-wide (`sqlite3_soft_heap_limit64`, `PRAGMA hard_heap_limit`; "the lowest value set in the process wins", `app.mirror.query.QueryLimits`), and Python's `sqlite3` exposes no per-connection memory reading (BL-0128 records the same). A smaller limit for an agent's connection would lower it for the window too. A soft limit also never refuses: it only asks SQLite to free cache. A real per-agent share would need the agents' queries in a process of their own (its own heap): days of work for a Low row; not proposed.
+  - "A rate limit on agents' `query.sql`" (calls per time): bounds how often, not how many at once, and the heap is used by the queries running **at the same moment**. A rate limit low enough to keep four huge sorts apart would refuse an agent's ordinary burst of small queries.
+  - **Chosen: a bound on how many run at once,** one, on the agents' existing bound (`McpServer`'s in-flight count, §4.2 T7), declared by the operation (`Op.agents_at_once`, so the server names no operation). It bounds the resource that ran out, adds no new answer (`BUSY` is already what agents get and are told to retry: `INSTRUCTIONS` item "BUSY means try again soon"), and costs a few lines. **Cheapest and cleanest of the buildable options.** Why one, not two: one 54k self-join of postings needs 64-128 MiB (`QueryLimits`' comment), so two can fill 256 MiB; one leaves at least half.
+- **Not escalated** (rubric checked): no ledger byte, no finance meaning, no ADR or invariant change, no capability added or cut; a performance trade-off that keeps the user-facing absolutes (the rubric's "agents decide alone"). The agents' visible behaviour changes only in more `BUSY` answers to a retryable call.
+- **Vertical design:** none (S-M's bound, `design/specs/shared-layer.md` §4.2 "Bounded in flight (T7)").
+- **Implements:** shared-layer §4.2 (T7, the bound), ADR-0016 (one hardened runner), ADR-0073.
+- **Backlog:** BL-0395.
+- **Capabilities:** CAP-MCP-SERVER (its note gains S0311).
+- **Invariants touched:** INV-10 (bounded memory: the heap's share between agents and the window), INV-23 (nothing an agent sends is logged: unchanged, no new log line).
+- **Kind:** product code (shipped). **Weight: Light** as the orchestrator batched it, with a caveat: S0260 weighed the agent gate's bounds Full ("a security surface"). This slice adds no input, no route and no authentication step; it tightens an existing bound (more `BUSY`, never fewer). Its failure mode that matters is a slot never freed, which would answer `BUSY` to every later agent query: pinned by tests (a call whose client left, a refused query, a crashed run). I seed loosening mutants on the bound (step 4) so the Full evidence exists if the orchestrator re-weighs it.
+- **Risk class / lane:** Medium / light.
+- **The bytes it protects:** none (no ledger or user byte). The outcome it keeps truthful: the window's reads are not refused for memory because agents' queries took the heap; an agent is told `BUSY` (try again), never that its query is too large because of other agents.
+- **Which real setup needs this, and can a policy forbid the rest?** A user who lets several agents (or one agent with parallel tool calls) read the ledger: Claude Desktop issues tool calls in parallel. Nothing to forbid: agents are allowed by design (ADR-0073); the bound is the policy.
+- **Has this mechanism or its family needed two or more fix rounds before?** The agents' bound (S0232: round 1 V-F3, a cancelled request freed its slot early; S0260: the gate's bounds, Full) had fixes in two slices; so the new count reuses the existing slot's lifecycle (taken and freed at the same two points, on the event loop), no second mechanism.
+- **Acceptance tests** (each must fail on the base commit a4909509, the S0310 hand-off):
+  - `backend/tests/api/test_mcp_route.py`: a second agent call of an operation declaring `agents_at_once=1`, while one runs, is `BUSY` with nothing started; another agent tool still runs meanwhile (the four slots are not reduced); the window's call of the same operation is never counted; when the first ends, the next runs (the slot freed); a call whose client left keeps the operation's slot until its run ends; a run that fails (a refusal, a bug) frees it.
+  - `backend/tests/mcp/test_tools.py` or `backend/tests/query/...`: `query.sql` declares `agents_at_once == 1`; the declaration is refused when not positive (`Op`'s own check).
+- **Expected doc impact:** `app.mcp.server` docstring (the bound); shared-layer §4.2 (T7) and its stated limit (BL-0395's line); `app.query.operations` docstring; the capability note; BL-0395 `in-progress` at hand-off. No user docs (agents learn `BUSY` from the existing instructions).
+- **Dependencies added:** none.
+
+### Neighbours (PROCESS.md §3 step 2, IMP-0100)
+- **Every way in:** an agent's `tools/call` of `query_sql` (the only operation declaring the bound); a second call while one is open (`BUSY`); a client that leaves (the run keeps the slot until it ends, as the general slot); the run's refusal (`QUERY_REFUSED`, `MIRROR_UNAVAILABLE`), a bug (`strict` or internal), the freshness check failing first: each frees both slots in the one `_release`. The window's `query.sql` (HTTP edge) never reaches `McpServer`, so it is never counted. `tools/list`, `initialize`, `ping`: not calls, never counted.
+- **What it shares:** the in-flight count and its release, on the event loop only (no lock needed: `handle` and `_release` run on the loop); the edge's worker pool (unchanged: one fewer agent query can hold a thread); `BUSY`'s one answer bytes (`self.busy`).
+- **After an internal error / stale or racing:** a run that raises frees the slot (the done-callback runs for every end, cancellation included). Two calls arriving together: both counted on the loop, one runs.
+- **Keyboard only:** no UI.
+- **What must stay silent:** the general bound of four and its tests; the window's calls; the encoder lock; nothing logged.
+- **Open questions:** none.
+
+## Decisions
+- **D1. A concurrency bound, not a heap share or a rate limit** (agent): the brief's option check; not escalated (no rubric item: a performance trade-off keeping the user-facing absolutes, no capability cut, no new answer).
+- **D2. The operation declares its bound (`Op.agents_at_once`), the MCP server enforces it** (agent): the server names no operation, and the registry refuses a bound below one (it would refuse every agent call) or on an operation not offered to agents. The count lives beside `in_flight` (`McpServer.running`, by operation), taken and freed at the same two points on the event loop, so a call whose client left keeps it until its run ends, as the general slot (S0232 V-F3). Rejected: a set of heavy names in the server (a second place to update); a lock or semaphore around the runner (it would also hold the window's queries, and wait rather than answer `BUSY`).
+- **D3. One, not two** (agent): one 54k self-join of postings needs 64-128 MiB of the 256 MiB heap (`QueryLimits`' comment), so two can fill it. Raising it later is a one-line constant (`AGENT_QUERIES`).
+- **D4. `BUSY` rather than waiting** (agent): the agents' bound already answers `BUSY` with nothing started, and the instructions tell agents to try again; a queue would hold a worker thread or an event-loop wait per agent call and need its own bound.
+
+## Hand-off (PROCESS.md §3 step 4; ADR-0057)
+- **Checks that accept, tag or refuse, each with its must-not-pass test:**
+  - `McpServer.handle`'s operation bound (refuses a second agent call of `query.sql` with `BUSY`): must refuse it, start nothing, and leave the other tools and the window served → `tests/api/test_mcp_route.py::test_s0311_a_second_agent_call_of_a_one_at_a_time_operation_is_busy_and_the_rest_is_served`; must free the slot however the run ends (refused, a bug, a client that left; held until the left run ends) → `::test_s0311_the_operations_slot_is_freed_when_its_run_ends_however_it_ends[refused|bug|left]`.
+  - `query.sql`'s declaration (`AGENT_QUERIES == 1`, the only bounded operation) → `::test_s0311_query_sql_runs_one_agent_call_at_a_time`.
+  - The registry's check of the declaration (refuses 0 and below, and a bound on an operation not offered to agents; accepts 1 and more) → `tests/ops/test_registry.py::test_s0311_*`.
+- **Tests on the base** (a4909509, the new tests with the base's code): 24 failed (every test of `test_mcp_route.py`, whose app now declares an operation with `agents_at_once`, and the three registry refusals), 56 passed (the unchanged registry tests).
+- **Self-mutation** (`scripts/mutants.py`, plan `s0311-plan.toml` in the session scratchpad; the two test files): 6 tried, 6 killed, 0 survived: M1 no operation bound, M2 the slot never freed, M3 off by one, M4 two queries, M5 a zero bound allowed, M6 `query.sql` unbounded.
+- **Population:** the ways an agent's call reaches an operation: `McpServer.handle` only (the window's HTTP edge never reaches it; `tools/list`, `initialize`, `ping` are not calls): 1 path, covered. The operations that run user SQL (`QueryRunner.run_user_sql` callers in `backend/src`, `git grep`): `query.sql` only, bounded.
+- **Stated limits:** the one agent query may still take the whole heap by itself (shared-layer §4.2); the AI Assistant's queries (when it exists, L-Assistant) do not go through `McpServer` and are not counted.
+
+## Verifier
+
+## Retro
