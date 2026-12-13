@@ -13,10 +13,18 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   double's range: `1E+400` or `1E-999999999` is no number Excel stored), at Excel's precision of 15 significant digits
   when the text has a fraction or an exponent (Excel stores a binary float and
   writes up to 17 digits: `0.30000000000000004` is Excel's 0.3), written plainly (no digit groups, no exponent) with
-  the rule's decimal mark and a minus when negative, at the scale its number format shows when that is more than its
-  own (`1234.5` under `#,##0.00` is `1234.50`, the scale as written, INV-06). A cell holding more decimals than its
-  format shows is read unrounded (`1234.567` under `0.00` is `1234.567`): **pending the owner**
-  (`design/inbox/20261212-sheet-cell-more-decimals-than-shown.md`); v0.3 read the shown, rounded figure. A whole number
+  the rule's decimal mark and a minus when negative, **at the scale its number format shows** (`shown_scale`; INV-06,
+  the scale as written is the one the sheet shows): a cell holding fewer decimals is padded (`1234.5` under `#,##0.00`
+  is `1234.50`), and one holding more is rounded half up, away from zero, as Excel shows it (`312.416666666667` under
+  `0.00` is `312.42`, the figure the bank prints and its balance counts; `-0.125` is `-0.13`; owner, 2026-12-12:
+  "What the sheet shows (Recommended)", `design/inbox/answered/20261212-sheet-cell-more-decimals-than-shown.md`,
+  S0320; v0.3 read the same figure). The scale is that of the format's section the value takes (a negative value's
+  own section when the format has one, as Excel picks it by the stored value; a zero the first section's): its fixed
+  zeros after the point, and at most its `0`, `#` and `?` there; a trailing zero a `#` or `?` drops is dropped
+  (`1234.501` under `0.0#` is `1234.5`), and a value that rounds to zero is a zero, never negative. A section that
+  shows no fixed scale (General, whose digits follow the column's width; text; a percent; scientific; a fraction; a
+  section with no digit, which hides the value) keeps the value, as does a format with conditions whose sections
+  show different scales (A-import IR13 n). A whole number
   under a format of zeros only (`000000`) is padded to it (`000101`, a cheque number, as the sheet shows it). A percent
   or scientific format shows another text than the cell holds (`5%` for 0.05, `1.23E+05` for 123456): the cell's value
   is read;
@@ -76,7 +84,7 @@ import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from decimal import ROUND_HALF_EVEN, Context, Decimal
+from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal
 from typing import Final
 
 from app.domain.dates import wall_day
@@ -101,7 +109,6 @@ __all__ = [
     "SheetCell",
     "SheetRow",
     "cell_text",
-    "decimals_shown",
     "extent",
     "is_date_format",
     "number_format",
@@ -109,6 +116,7 @@ __all__ = [
     "parse_range",
     "serial_datetime",
     "shown_by_word",
+    "shown_scale",
     "shown_sign",
     "table",
 ]
@@ -234,28 +242,48 @@ def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule) ->
 def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark) -> str:
     if not value.is_finite():
         return str(value)  # written so the reader lists it
+    scale = fmt.negative_scale if value < 0 else fmt.positive_scale
+    exponent = value.as_tuple().exponent  # an int: the value is finite
+    rounded = False
+    if scale is not None and isinstance(exponent, int) and exponent < -scale[1]:
+        value, rounded = _shown(value, scale[1]), True
     if value.is_zero():
         value = value.copy_abs()  # a zero is never negative
     text = plain(value)  # the kernel's one home of a number's plain text (EP-23)
     sign, text = ("-", text[1:]) if text.startswith("-") else ("", text)
     whole, _, fraction = text.partition(".")
-    if fmt.decimals is not None and len(fraction) < fmt.decimals:
-        fraction += "0" * (fmt.decimals - len(fraction))
+    if rounded:
+        fraction = fraction.rstrip("0")  # a `#` or `?` shows no trailing zero; the fixed zeros are padded below
+    if scale is not None and len(fraction) < scale[0]:
+        fraction += "0" * (scale[0] - len(fraction))
     if not fraction and fmt.zero_pad:
         whole = whole.rjust(fmt.zero_pad, "0")  # a zero-padded whole number (`000000`)
     return sign + whole + (mark + fraction if fraction else "")
 
 
+def _shown(value: Decimal, most: int) -> Decimal:
+    """`value` rounded half up (away from zero) to `most` decimals, as Excel shows it; exact, in a context wide enough
+    for the value's own digits and a carry, so no quantize ever runs out of digits."""
+    context = Context(prec=len(value.as_tuple().digits) + 1, rounding=ROUND_HALF_UP)
+    return value.quantize(Decimal(1).scaleb(-most), context=context)
+
+
+type Scale = tuple[int, int]
+"""The decimals a format's section shows: its fixed zeros after the point, and the most it shows (with `#` and `?`)."""
+
+
 @dataclass(frozen=True, slots=True)
 class NumberFormat:
     """A number format's facts, worked out once per cell format (`number_format`; S0296 R2-1): whether it shows a
-    date, the decimals it always shows, the width it pads a whole number to with zeros (0 for none), and the sign its
-    section for a positive and for a negative value shows (`shown_sign`), and whether that sign is shown only by a
-    debit or credit word (`shown_by_word`)."""
+    date, the scale its section for a positive (or zero) and for a negative value shows (`shown_scale`; S0320), the
+    width it pads a whole number to with zeros (0 for none), and the sign its section for a positive and for a
+    negative value shows (`shown_sign`), and whether that sign is shown only by a debit or credit word
+    (`shown_by_word`)."""
 
     code: str
     is_date: bool
-    decimals: int | None
+    positive_scale: Scale | None
+    negative_scale: Scale | None
     zero_pad: int
     positive_sign: int | None
     negative_sign: int | None
@@ -269,10 +297,12 @@ def number_format(code: str) -> NumberFormat:
         raise UnreadableFile(_FORMAT_TOO_LONG)
     section = _stripped(_sections(code)[0])
     positive, negative = _section_mark(code, positive=True), _section_mark(code, positive=False)
+    positive_scale, negative_scale = _section_scales(code)
     return NumberFormat(
         code=code,
         is_date=is_date_format(code),
-        decimals=decimals_shown(code),
+        positive_scale=positive_scale,
+        negative_scale=negative_scale,
         zero_pad=len(section) if section and set(section) == {"0"} else 0,
         positive_sign=positive[0] if positive else None,
         negative_sign=negative[0] if negative else None,
@@ -281,20 +311,40 @@ def number_format(code: str) -> NumberFormat:
     )
 
 
-def decimals_shown(number_format: str) -> int | None:
-    """The decimals a number format always shows (its fixed zeros after the point, in its first section), or None
-    when it shows no fixed decimals of the cell's value (General, text, percent, scientific, a fraction)."""
-    section = _stripped(_sections(number_format)[0])
-    if not section or section.casefold() == "general" or any(c in section for c in "%/@Ee"):
+def shown_scale(shown: NumberFormat | str, value: Decimal) -> Scale | None:
+    """The scale the format's section for `value` shows (a negative value's own section when the format has one; a
+    zero's is the first section's), or None when it states none (module docstring; S0320)."""
+    fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+    return fmt.negative_scale if value.is_finite() and value < 0 else fmt.positive_scale
+
+
+def _section_scales(code: str) -> tuple[Scale | None, Scale | None]:
+    """The scale of the section a positive (or zero) value takes and of the one a negative value takes. A format with
+    conditions picks its section by them, so its scale is the one every section that shows one agrees on, else none."""
+    sections = _sections(code)
+    if any(_CONDITION.search(s) for s in sections):
+        scales = {scale for s in sections if (scale := _scale(s)) is not None}
+        agreed = scales.pop() if len(scales) == 1 else None
+        return agreed, agreed
+    first = _scale(sections[0])
+    return first, (_scale(sections[1]) if len(sections) > 1 else first)
+
+
+def _scale(section: str) -> Scale | None:
+    """The decimals a section shows: the fixed zeros after the point and all its `0`, `#` and `?` there; None when it
+    shows no fixed decimals of the value (General, text, percent, scientific, a fraction, no digit at all)."""
+    shown = _stripped(section)
+    if not shown or shown.casefold() == "general" or any(c in shown for c in "%/@Ee"):
         return None
-    if "." not in section:
-        return 0 if any(c in section for c in "0#?") else None
-    shown = 0
-    for c in section.partition(".")[2]:
+    if "." not in shown:
+        return (0, 0) if any(c in shown for c in "0#?") else None
+    fixed = most = 0
+    for c in shown.partition(".")[2]:
         if c not in "0#?,":
             break
-        shown += c == "0"
-    return shown
+        fixed += c == "0"
+        most += c != ","
+    return fixed, most
 
 
 def shown_sign(shown: NumberFormat | str, value: Decimal) -> int | None:

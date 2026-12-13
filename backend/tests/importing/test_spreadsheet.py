@@ -1189,8 +1189,8 @@ def test_the_accounting_built_in_formats_show_their_scale(number: int) -> None:
     """RT N11: 43 is Excel's Comma style; Excel never writes a built-in into numFmts."""
     data = with_styles(sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>1234.5</v></c>'), calc=False), [], [number])
     got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED))]
-    # 41 and 42 show no decimals, so the cell's own value is read, never rounded to the format (pending the owner, V3)
-    assert got == (["1234.50"] if number in (43, 44) else ["1234.5"])
+    # 41 and 42 show no decimals: read as shown, `1,235`, half up (owner's answer, S0320; v0.3 read the same)
+    assert got == (["1234.50"] if number in (43, 44) else ["1235"])
 
 
 def test_a_relationship_id_named_like_a_part_kind_is_only_an_id() -> None:
@@ -2135,3 +2135,29 @@ def test_an_external_office_document_relationship_is_not_a_second_workbook(where
         'TargetMode="External" Id="rId90" />'
     )
     assert [a for _, _, a, _, _ in lines(_with_rels("_rels/.rels", extra, where), rule(DATED))] == [D("-5")]
+
+
+# --- S0320: a number cell at the scale its format shows ---------------------------------------------------------------
+
+
+def test_an_unrounded_amount_and_balance_read_as_the_sheet_shows_them() -> None:
+    """Owner, 2026-12-12: "What the sheet shows (Recommended)" (S0320): a formula's interest stored as
+    312.416666666667 under `0.00` is the 312.42 the bank prints, and its running balance the figure it shows, so the
+    statement check sees the bank's own numbers; nothing is listed."""
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3})
+    data = xlsx(
+        Sheet(
+            "S",
+            [
+                ["02-03-2026", Fmt(312.416666666667, "0.00"), Fmt(10312.416666666667, "#,##0.00")],
+                ["03-03-2026", Fmt(-0.125, "#,##0.00;(#,##0.00)"), Fmt(10312.291666666667, "#,##0.00")],
+            ],
+        )
+    )
+    out = outcomes(data, r)
+    assert all(isinstance(o, Line) for o in out), out
+    assert [(o.amount, o.balance) for o in out if isinstance(o, Line)] == [
+        (D("312.42"), D("10312.42")),
+        (D("-0.13"), D("10312.29")),
+    ]
+    assert [str(o.amount) for o in out if isinstance(o, Line)] == ["312.42", "-0.13"]  # the shown scale (INV-06)
