@@ -56,10 +56,10 @@ never a word (its Dr labels an overdraft). **A Dr or Cr word alone names its sid
 "(b) for F1"; S0321 fix round 1): in an amount, debit or credit column, `table` writes the word after the number's
 size (`500.00 Dr` for a stored +500 shown so, `1000.00 Cr` for a stored -1000 shown `1,000.00 Cr`), as a CSV writes
 it, and the tabular reader reads it as it reads the text: Dr money out, Cr money in, under any rule `sign`; so a
-number and the same text never read apart, and a bank's CSV and XLSX read alike under one rule. A word is alone when
-every other word the section shows is a currency mark the amount parser takes (`Rs.`, `INR`); a debit or credit word
-among other words (`"Debit Card "`) is judged as a sign, against the value before any flip, so a mismatch is listed
-(RT3-2: loud, never a wrong amount). The section is read as Excel
+number and the same text never read apart, and a bank's CSV and XLSX read alike with the same rule. A word is alone
+when every other word the section shows is a currency mark the amount parser takes (`Rs.`, `INR`); a debit or credit
+word among other words (`"Debit Card "`) is judged as a sign, against the value before any flip, so a mismatch is
+listed (RT3-2: loud, never a wrong amount). The section is read as Excel
 reads it: its literal characters, quoted text and escaped characters are all shown (escaped parentheses or minus,
 quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`) and a fill (`*-`) show no character of their own, and a
 scientific exponent's sign (`0.00E-00`) is no value sign. On a positive value, parentheses, a minus or a debit word

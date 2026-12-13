@@ -55,7 +55,7 @@ Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; hea
 
 | ID | Sev | Disposition |
 |---|---|---|
-| F1 | Medium | Fixed by the owner's (b) (Decisions, fix round 1): `test_a_card_csv_with_plain_purchases_and_cr_payments_reads_under_flip` (CSV) and `test_a_cards_csv_and_xlsx_exports_read_alike_under_one_rule` (the CSV and the XLSX of one bank, one rule) |
+| F1 | Medium | Fixed by the owner's (b) (Decisions, fix round 1): `test_a_card_csv_with_plain_purchases_and_cr_payments_reads_under_flip` (CSV) and `test_a_cards_csv_and_xlsx_exports_read_alike_under_one_rule` (the CSV and the XLSX of one bank, the same rule) |
 | V3 / F2 | Medium | Fixed by (b): the `@regression-guard` pinning the old split/`dr_cr` reading is replaced by `test_under_a_flip_a_split_layouts_dr_or_cr_word_names_its_side`, `test_under_a_flip_an_indicator_names_its_rows_side`, `test_under_a_flip_a_number_takes_its_side_from_the_rows_indicator` (P9) and the guards `test_under_a_flip_a_split_layouts_plain_amount_is_still_flipped`, `test_a_balance_cells_dr_is_its_label_under_a_flip` |
 | F5 | Low (d) | Moot under (b) (Decisions); no message changed |
 | V4 | Low | See S0320's journal (moot: a zero line, as its text) |
