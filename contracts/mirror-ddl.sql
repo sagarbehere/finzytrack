@@ -52,6 +52,14 @@ CREATE TABLE m_account_parents (
   name TEXT,
   account_kind TEXT
 );
+CREATE TABLE m_running_balances (
+  account TEXT,
+  commodity TEXT,
+  date TEXT,
+  posting_id INTEGER,
+  units TEXT,
+  cleared_units TEXT
+);
 CREATE TABLE m_commodities (
   code TEXT,
   declaration_date TEXT,
@@ -174,8 +182,10 @@ CREATE TABLE m_meta (
   key TEXT,
   value TEXT
 );
+CREATE INDEX i_running_balances_1 ON m_running_balances (account, commodity, posting_id);
 CREATE VIEW r_postings AS SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee, transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency, cost_amount, cost_currency, cost_date, price_amount, price_currency, source_account, source_account_type, transaction_metadata_json, posting_metadata_json, document_count, year, month, quarter, year_month, account_kind, cost_label, transaction_ordinal, transaction_unbalanced_json, source_posting_index, price_written, price_written_number, cost_written, cost_written_numbers, amount_auto FROM m_postings;
 CREATE VIEW r_accounts AS SELECT name, open_date, close_date, currencies_json, booking, metadata_json, account_kind FROM m_accounts;
+CREATE VIEW r_running_balances AS SELECT account, commodity, date, posting_id, units, cleared_units FROM m_running_balances;
 CREATE VIEW r_commodities AS SELECT code, declaration_date, name, asset_class, is_currency, metadata_json FROM m_commodities;
 CREATE VIEW r_balance_assertions AS SELECT id, date, account, amount_number, amount_currency, tolerance, passed, diff_number, diff_currency, metadata_json, pad_date, pad_source_account FROM m_balance_assertions;
 CREATE VIEW r_pad_directives AS SELECT id, date, account, source_account, metadata_json FROM m_pad_directives;

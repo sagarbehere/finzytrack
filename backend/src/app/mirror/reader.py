@@ -41,7 +41,7 @@ from app.mirror.files import (
     open_mirror,
     require_table,
 )
-from app.mirror.listing import AccountRow, Assertion, PostingAmount, Sort, Step, TxnFilter, TxnPage
+from app.mirror.listing import AccountRow, Assertion, Holding, PostingAmount, Sort, Step, TxnFilter, TxnPage
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -97,16 +97,28 @@ class Reader:
         return self._read(lambda mirror: _errors(mirror.con, limit))
 
     def list_transactions(
-        self, f: TxnFilter, sort: Sort, descending: bool, step: Step | None, limit: int
-    ) -> tuple[TxnPage, int] | MirrorUnavailable:
-        """A page of the transactions `f` selects (`listing.transactions_page`) and how many it selects, read on one
-        connection to this one file."""
-        return self._read(
-            lambda m: (
-                listing.transactions_page(m.con, f, sort, descending, step, limit),
-                listing.transaction_count(m.con, f),
-            )
-        )
+        self,
+        f: TxnFilter,
+        sort: Sort,
+        descending: bool,
+        step: Step | None,
+        limit: int,
+        *,
+        balances_of: tuple[str, bool] | None = None,
+    ) -> tuple[TxnPage, int, dict[int, tuple[Holding, ...]]] | MirrorUnavailable:
+        """A page of the transactions `f` selects (`listing.transactions_page`), how many it selects and, when
+        `balances_of` names an account (and whether its sub-accounts count), its balance after each of the page's
+        postings in it (`listing.balances_after`, S0319), read on one connection to this one file."""
+
+        def read(m: OpenMirror) -> tuple[TxnPage, int, dict[int, tuple[Holding, ...]]]:
+            page = listing.transactions_page(m.con, f, sort, descending, step, limit)
+            count = listing.transaction_count(m.con, f)
+            if balances_of is None:
+                return page, count, {}
+            postings = [p for row in page.rows for p in row.postings]
+            return page, count, listing.balances_after(m.con, balances_of[0], balances_of[1], postings)
+
+        return self._read(read)
 
     def posting_amounts(
         self, f: TxnFilter, account: str | None, subtree: bool

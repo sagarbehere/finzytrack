@@ -664,6 +664,54 @@ def account_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
     ]
 
 
+PENDING_FLAG: Final = "!"
+"""Beancount's warning flag (`flags.FLAG_WARNING`), which a ledger uses for a line not yet cleared: "pending"."""
+
+
+def pending(txn: port.Transaction, posting: port.Posting) -> bool:
+    """README "Running balances": a pending line is one whose transaction, or the posting itself, is flagged `!`."""
+    return txn.flag == PENDING_FLAG or posting.flag == PENDING_FLAG
+
+
+def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
+    """README "Running balances" (S0319, A-transactions TS32): for each posting with units, in the load's order, one
+    row per account at or above its account (`grammar.account_parents`, the root included), for the posting's
+    commodity: the date, the posting's `posting_id` (the same count as `posting_rows`: every posting of `txns`, with
+    units or not), the account's balance with all its sub-accounts in that commodity after the posting (`units`), and
+    the same over the lines that are not pending (`cleared_units`). Units only, never cost (Beancount's balance check
+    counts units). Every sum in the exact context; one that would round raises `InexactError`."""
+    sums: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
+    chains: dict[str, tuple[str, ...]] = {}
+    out: list[Row] = []
+    posting_id = 0
+    for txn in txns:
+        day = txn.date.isoformat()
+        for posting in txn.postings:
+            posting_id += 1
+            units = posting.units
+            if units is None or not isinstance(units.number, Decimal):  # booking left it without a number (MISSING)
+                continue
+            chain = chains.get(posting.account)
+            if chain is None:
+                chain = chains[posting.account] = (posting.account, *grammar.account_parents(posting.account))
+            cleared = not pending(txn, posting)
+            for account in chain:
+                key = (account, units.currency)
+                total, total_cleared = sums.get(key, (Decimal(0), Decimal(0)))
+                try:
+                    total = EXACT.add(total, units.number)
+                    if cleared:
+                        total_cleared = EXACT.add(total_cleared, units.number)
+                except decimal.Inexact as e:
+                    raise InexactError("running_balances", "units") from e
+                sums[key] = (total, total_cleared)
+                text = number(total)
+                same = total_cleared == total and total_cleared.as_tuple().exponent == total.as_tuple().exponent
+                # One text object for both figures while nothing is pending (most rows): the build holds every row.
+                out.append((account, units.currency, day, posting_id, text, text if same else number(total_cleared)))
+    return out
+
+
 def product(units: Decimal | None, cost: Decimal | None) -> Decimal | None:
     """`units x cost` in the exact context (typed optional: a plugin may hand over a lot without a number)."""
     return None if units is None or cost is None else EXACT.multiply(units, cost)
@@ -796,6 +844,7 @@ def table_rows(
         "commodity_usage": usage_rows(txns),
         "ledger_errors": error_rows(errors),
         "training_data": training_rows(txns, kind_of),
+        "running_balances": running_balance_rows(txns),  # after the other aggregates: their refusals name themselves
         "meta": meta_rows(stamp, today),
     }
     # TODO(BL-0121): the price sidecar's prices after the ledger's (ADR-0030), when the sidecar is built.

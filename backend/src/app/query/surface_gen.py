@@ -358,6 +358,66 @@ TABLES: tuple[SurfaceTable, ...] = (
         ),
     ),
     SurfaceTable(
+        "r_running_balances",
+        (
+            "One posting and one account at or above the posting's account (the account itself, each "
+            "parent, the root), for the posting's commodity: the account's balance with all its "
+            "sub-accounts after that posting. A posting without units (a booking error) has no row."
+        ),
+        (
+            SurfaceColumn(
+                "account",
+                "TEXT",
+                "account",
+                ("The account the balance is of: the posting's account or one of its parents, up to the root."),
+                None,
+            ),
+            SurfaceColumn(
+                "commodity",
+                "TEXT",
+                "currency",
+                "The commodity of the posting's units; the balance is in this commodity only.",
+                None,
+            ),
+            SurfaceColumn("date", "TEXT", "date", "The posting's transaction date.", None),
+            SurfaceColumn(
+                "posting_id",
+                "INTEGER",
+                "ordinal",
+                (
+                    "The posting (`postings.posting_id`): the balance is the one after it. Rows of one account "
+                    "in `posting_id` order are the account's balance as the ledger runs."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "units",
+                "TEXT",
+                "decimal",
+                (
+                    "The account's balance with all its sub-accounts in this commodity after the posting, in "
+                    "units (a lot held at cost counts its units, never its cost): `Assets:Bank` after a salary "
+                    "of 3200.00 EUR into `Assets:Bank:Checking`, which held 5000.00 EUR, while "
+                    "`Assets:Bank:Savings` held 100.00 EUR, is 8300.00."
+                ),
+                (
+                    "As Beancount stores it: positive for money held, negative for money owed (a card), "
+                    "whatever the account's kind."
+                ),
+            ),
+            SurfaceColumn(
+                "cleared_units",
+                "TEXT",
+                "decimal",
+                (
+                    "The same balance leaving out pending lines: postings whose transaction or own flag is `!`."
+                    " A pending gym payment of -45.00 EUR lowers `units` and leaves `cleared_units` as it was."
+                ),
+                "As `units`.",
+            ),
+        ),
+    ),
+    SurfaceTable(
         "r_commodities",
         (
             "One commodity: every one declared with a `commodity` directive, and every one a posting "

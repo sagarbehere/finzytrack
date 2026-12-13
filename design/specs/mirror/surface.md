@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 19 tables, 137 columns: 121 from v0.2.2, 1 from v0.3.0, 15 from v0.4; 22 changed, 15 new, 100 same; 131 decided, 6 draft.
+Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 from v0.4; 22 changed, 21 new, 100 same; 137 decided, 6 draft.
 
 ## Tables
 
@@ -13,6 +13,7 @@ Surface version 1. 19 tables, 137 columns: 121 from v0.2.2, 1 from v0.3.0, 15 fr
 | `postings` | `m_postings` | `r_postings` | yes | entry | decided |
 | `accounts` | `m_accounts` | `r_accounts` | yes | entry | decided |
 | `account_parents` | `m_account_parents` | — (internal) | no | entry | decided |
+| `running_balances` | `m_running_balances` | `r_running_balances` | no | entry | decided |
 | `commodities` | `m_commodities` | `r_commodities` | yes | entry | decided |
 | `balance_assertions` | `m_balance_assertions` | `r_balance_assertions` | yes | entry | decided |
 | `pad_directives` | `m_pad_directives` | `r_pad_directives` | yes | entry | decided |
@@ -105,6 +106,22 @@ Surface version 1. 19 tables, 137 columns: 121 from v0.2.2, 1 from v0.3.0, 15 fr
 |---|---|---|---|---|---|---|---|---|
 | `name` | TEXT / account | The parent's full name. | A prefix of a declared account's name, up to a `:`, that no `open` names. | n/a | v0.4 | new | no | decided |
 | `account_kind` | TEXT / text | The parent's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`). | As `accounts.account_kind`, from the parent's root. | n/a | v0.4 | new | no | decided |
+
+## `running_balances`
+
+- **One row is:** One posting and one account at or above the posting's account (the account itself, each parent, the root), for the posting's commodity: the account's balance with all its sub-accounts after that posting. A posting without units (a booking error) has no row.
+- **As of:** entry
+- **Origin:** v0.4; **status:** decided; **cites:** CAP-RECON-THROUGH, ADR-0024
+- **Note:** Built from the booked transactions in the load's order, every transaction counted (padding, plugin-made and future-dated ones included), as Beancount's `balance` check counts an account with its sub-accounts. Indexed on `(account, commodity, posting_id)` (S0319; README "Running balances").
+
+| Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
+|---|---|---|---|---|---|---|---|---|
+| `account` | TEXT / account | The account the balance is of: the posting's account or one of its parents, up to the root. | The posting's account and its parents (the account grammar). | n/a | v0.4 | new | yes | decided |
+| `commodity` | TEXT / currency | The commodity of the posting's units; the balance is in this commodity only. | The posting's units currency. | n/a | v0.4 | new | yes | decided |
+| `date` | TEXT / date | The posting's transaction date. | The transaction's date. | n/a | v0.4 | new | yes | decided |
+| `posting_id` | INTEGER / ordinal | The posting (`postings.posting_id`): the balance is the one after it. Rows of one account in `posting_id` order are the account's balance as the ledger runs. | The postings table's counter. | n/a | v0.4 | new | yes | decided |
+| `units` | TEXT / decimal | The account's balance with all its sub-accounts in this commodity after the posting, in units (a lot held at cost counts its units, never its cost): `Assets:Bank` after a salary of 3200.00 EUR into `Assets:Bank:Checking`, which held 5000.00 EUR, while `Assets:Bank:Savings` held 100.00 EUR, is 8300.00. | The running sum of every posting's units in the account or below it in this commodity, in the load's order, exact (README "Exact numbers"). | As Beancount stores it: positive for money held, negative for money owed (a card), whatever the account's kind. | v0.4 | new | yes | decided |
+| `cleared_units` | TEXT / decimal | The same balance leaving out pending lines: postings whose transaction or own flag is `!`. A pending gym payment of -45.00 EUR lowers `units` and leaves `cleared_units` as it was. | The running sum over the postings that are not pending. | As `units`. | v0.4 | new | yes | decided |
 
 ## `commodities`
 

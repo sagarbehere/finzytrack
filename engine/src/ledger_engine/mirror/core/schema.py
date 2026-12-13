@@ -8,8 +8,8 @@ is a plain reference to a base column, so it keeps the column's declared type an
 
 This list is checked against `surface.toml` by `engine/tests/mirror/test_surface.py`, on the built file (BL-0057);
 `engine/scripts/gen_mirror_ddl.py` writes the DDL snapshot `contracts/mirror-ddl.sql` from it (S0234). Base tables carry
-no keys, constraints or indexes: the spec asks for none, a uniqueness constraint lost lots in v0.2.2 and would refuse
-legitimately shared TransactionIds (BL-0059); indexes come with the reads that need them (BL-0122).
+no keys or constraints: a uniqueness constraint lost lots in v0.2.2 and would refuse legitimately shared TransactionIds
+(BL-0059). Indexes come with the reads that need them (BL-0122); the first is `running_balances`' (S0319).
 """
 
 from __future__ import annotations
@@ -35,11 +35,13 @@ class Column:
 @dataclass(frozen=True, slots=True)
 class Table:
     """`name` is the public name (the `r_` view's suffix and the compatibility view); `legacy` the v0.2.2 columns, or
-    None for a table v0.2.2 did not have (no compatibility view; S0243)."""
+    None for a table v0.2.2 did not have (no compatibility view; S0243); `indexes` the base table's indexes, each
+    a tuple of its columns, added only with the read that needs one (BL-0122)."""
 
     name: str
     columns: tuple[Column, ...]
     legacy: tuple[str, ...] | None
+    indexes: tuple[tuple[str, ...], ...] = ()
 
     @property
     def base(self) -> str:
@@ -146,6 +148,19 @@ TABLES: Final[tuple[Table, ...]] = (
             Column("account_kind", TEXT, public=False),
         ),
         legacy=None,
+    ),
+    Table(
+        "running_balances",
+        (
+            Column("account", TEXT),
+            Column("commodity", TEXT),
+            Column("date", TEXT),
+            Column("posting_id", INTEGER),
+            Column("units", TEXT),
+            Column("cleared_units", TEXT),
+        ),
+        legacy=None,
+        indexes=(("account", "commodity", "posting_id"),),  # `transactions.list`'s balance after a posting (S0319)
     ),
     Table(
         "commodities",
@@ -364,9 +379,22 @@ def _names(columns: tuple[Column, ...] | tuple[str, ...]) -> str:
     return ", ".join(c if isinstance(c, str) else c.name for c in columns)
 
 
-def statements() -> list[str]:
-    """The DDL, one statement each: the base tables, then the public views, then the compatibility views."""
+def index_statements() -> list[str]:
+    """Each base table's indexes, named `i_<table>_<n>` counting from 1 in the table's order. The build runs them after
+    the rows are in (an index built once is cheaper than one kept up row by row)."""
+    return [
+        f"CREATE INDEX i_{t.name}_{n} ON {t.base} ({', '.join(columns)})"
+        for t in TABLES
+        for n, columns in enumerate(t.indexes, start=1)
+    ]
+
+
+def statements(*, indexes: bool = True) -> list[str]:
+    """The DDL, one statement each: the base tables, their indexes (unless `indexes` is False), then the public views,
+    then the compatibility views."""
     out = [f"CREATE TABLE {t.base} (\n" + ",\n".join(f"  {c.name} {c.type}" for c in t.columns) + "\n)" for t in TABLES]
+    if indexes:
+        out += index_statements()
     # S608: every name is a constant of TABLES above, none comes from a ledger or a user.
     out += [f"CREATE VIEW {t.view} AS SELECT {_names(t.public)} FROM {t.base}" for t in TABLES if t.public]  # noqa: S608
     out += [

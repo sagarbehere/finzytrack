@@ -13,6 +13,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -112,6 +113,30 @@ def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
     return out
 
 
+def running_of(txns: list[T]) -> list[tuple[Any, ...]]:
+    """The running balances the engine's build writes for `txns` (`rows.running_balance_rows`, S0319): per posting with
+    units and per account at or above its account, the balance with sub-accounts in its commodity after it, and the
+    same leaving out `!` transactions; `posting_id` counted as `rows_of` counts it."""
+    sums: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
+    out: list[tuple[Any, ...]] = []
+    posting_id = 0
+    for t in txns:
+        for p in t.postings:
+            posting_id += 1
+            if p.amount is None or p.commodity is None:
+                continue
+            parts = p.account.split(":")
+            for end in range(len(parts), 0, -1):
+                name = ":".join(parts[:end])
+                total, cleared = sums.get((name, p.commodity), (Decimal(0), Decimal(0)))
+                total += Decimal(p.amount)
+                if t.flag != "!":
+                    cleared += Decimal(p.amount)
+                sums[(name, p.commodity)] = (total, cleared)
+                out.append((name, p.commodity, t.date, posting_id, format(total, "f"), format(cleared, "f")))
+    return out
+
+
 COLUMNS = (
     "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee,"
     " transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency,"
@@ -141,6 +166,7 @@ def write_mirror(
             "INSERT INTO m_accounts (name, account_kind, open_date, close_date) VALUES (?, ?, ?, ?)", accounts or []
         )
         con.executemany("INSERT INTO m_account_parents (name, account_kind) VALUES (?, ?)", parents or [])
+        con.executemany("INSERT INTO m_running_balances VALUES (?, ?, ?, ?, ?, ?)", running_of(txns))
         con.commit()
     finally:
         con.close()

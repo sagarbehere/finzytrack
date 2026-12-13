@@ -1281,6 +1281,26 @@
         "title": "ApplyInput",
         "type": "object"
       },
+      "BalanceAfter": {
+        "description": "One commodity of an account's balance after a posting, in units (S0319).",
+        "properties": {
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "units": {
+            "title": "Units",
+            "type": "string",
+            "x-ft-type": "Money"
+          }
+        },
+        "required": [
+          "commodity",
+          "units"
+        ],
+        "title": "BalanceAfter",
+        "type": "object"
+      },
       "BlockedFile": {
         "description": "A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,\n`reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.",
         "properties": {
@@ -7212,6 +7232,20 @@
             ],
             "title": "Auto"
           },
+          "balance_after": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/BalanceAfter"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance After"
+          },
           "commodity": {
             "anyOf": [
               {
@@ -7352,7 +7386,8 @@
           "source_index",
           "price_written",
           "cost_written",
-          "auto"
+          "auto",
+          "balance_after"
         ],
         "title": "PostingItem",
         "type": "object"

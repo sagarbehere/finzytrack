@@ -4160,6 +4160,26 @@
       },
       "output": {
         "$defs": {
+          "BalanceAfter": {
+            "description": "One commodity of an account's balance after a posting, in units (S0319).",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "units": {
+                "title": "Units",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "units"
+            ],
+            "title": "BalanceAfter",
+            "type": "object"
+          },
           "CostWritten": {
             "description": "A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.\nExample: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.",
             "properties": {
@@ -4407,6 +4427,20 @@
                   }
                 ],
                 "title": "Auto"
+              },
+              "balance_after": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/BalanceAfter"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Balance After"
               }
             },
             "required": [
@@ -4424,7 +4458,8 @@
               "source_index",
               "price_written",
               "cost_written",
-              "auto"
+              "auto",
+              "balance_after"
             ],
             "title": "PostingItem",
             "type": "object"

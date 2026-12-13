@@ -60,6 +60,7 @@ __all__ = [
     "AccountRow",
     "Assertion",
     "Docs",
+    "Holding",
     "Off",
     "PostingAmount",
     "PostingRow",
@@ -72,6 +73,7 @@ __all__ = [
     "WrittenCost",
     "account_kinds",
     "accounts_page",
+    "balances_after",
     "in_subtree",
     "passed_assertions",
     "posting_amounts",
@@ -150,6 +152,16 @@ class PostingRow:
     metadata_json: UntrustedText | None
     written: Written | None = None
     """The posting as written (the mirror's as-written columns, S0318); None where no written posting stands."""
+    posting_id: int = 0
+    """The mirror's `posting_id`: the key of its running balances (S0319)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Holding:
+    """One commodity of an account's balance (with its sub-accounts), in units, as the mirror's decimal text."""
+
+    commodity: str
+    units: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -535,6 +547,7 @@ def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> Transaction
                 price_commodity=_opt_text(r[19]),
                 metadata_json=_opt_untrusted(r[20]),
                 written=_written(r[24:30]),
+                posting_id=_int(r[0]),
             )
             for r in rows
         ),
@@ -639,6 +652,55 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
     )
     rows = _run(con, sql, (json.dumps(wanted, ensure_ascii=False),))
     return {_text(n): _text(k) for n, k in rows}
+
+
+_NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
+_UNITS_AFTER: Final = (
+    "SELECT units FROM m_running_balances WHERE account = ? AND commodity = ? AND posting_id <= ?"
+    " ORDER BY posting_id DESC LIMIT 1"
+)
+
+
+def balances_after(
+    con: sqlite3.Connection, account: str, subtree: bool, postings: Sequence[PostingRow]
+) -> dict[int, tuple[Holding, ...]]:
+    """S0319 (A-transactions TS32, B.2.2 `balance_after`): for each of `postings` in `account` (or below it, when
+    `subtree`), by its `posting_id`, `account`'s balance with all its sub-accounts after that posting, from the
+    mirror's running balances (README "Running balances"): the posting's own commodity first, always, then every other
+    commodity the account holds then (not zero), by code. Every posting of the account counts, also those the list's
+    other filters leave out (R2-D2). Each lookup is one step of the table's index, so a page costs its postings times
+    the account's commodities, never the account's history."""
+    require_table(con, "m_running_balances")
+    names = [p.account.text for p in postings]
+    inside = in_subtree(con, account, names) if subtree else frozenset(n for n in names if n == account)
+    wanted = [p for p in postings if p.account.text in inside]
+    if not wanted:
+        return {}
+    commodities: list[str] = []
+    after = ""
+    while True:  # each distinct commodity of the account by one index step (no scan of its rows)
+        found = _run(con, _NEXT_COMMODITY, [account, after])[0][0]
+        if found is None:
+            break
+        after = _text(found)
+        commodities.append(after)
+    out: dict[int, tuple[Holding, ...]] = {}
+    for p in wanted:
+        own = p.commodity
+        held: list[Holding] = []
+        for commodity in sorted(commodities, key=lambda c: (c != own, c)):
+            got = _run(con, _UNITS_AFTER, [account, commodity, p.posting_id])
+            if not got:
+                continue
+            units = _text(got[0][0])
+            try:
+                zero = Decimal(units) == 0
+            except ArithmeticError as e:
+                raise _bad(units) from e
+            if commodity == own or not zero:
+                held.append(Holding(commodity, units))
+        out[p.posting_id] = tuple(held)
+    return out
 
 
 def in_subtree(con: sqlite3.Connection, account: str, names: Sequence[str]) -> frozenset[str]:

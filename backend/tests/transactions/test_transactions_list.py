@@ -775,3 +775,86 @@ def test_as_written_columns_not_of_their_shapes_are_a_mirror_the_list_cannot_rea
     bad = T("2026-01-01", "A", "bad", (P("Expenses:Food", "1", written=written),))
     status, code, _ = refusal(Rig(tmp_path / "bad", [bad]).request("transactions.list"))
     assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+BOOK = [
+    T("2026-11-01", "Statement", "opening", (P("Assets:Bank:Checking", "5000.00"), P("Equity:Opening", "-5000.00"))),
+    T("2026-11-02", "Employer", "salary", (P("Assets:Bank:Checking", "3200.00"), P("Income:Salary", "-3200.00"))),
+    T("2026-11-03", "Bank", "pocket", (P("Assets:Bank:Checking:Pocket", "100.00"), P("Income:Salary", "-100.00"))),
+    T("2026-11-04", "Broker", "shares", (P("Assets:Bank:Checking", "3", "VTI"), P("Equity:Opening", "-3", "VTI"))),
+    T("2026-11-08", "Corner Bakery", "bread", (P("Expenses:Food", "38.00"), P("Assets:Bank:Checking", "-38.00"))),
+    T("2026-11-09", "Broker", "sold", (P("Assets:Bank:Checking", "-3", "VTI"), P("Equity:Opening", "3", "VTI"))),
+    T("2026-11-10", "Me", "move", (P("Assets:Bank:Checking", "-50.00"), P("Assets:Bank:Checking:Pocket", "50.00"))),
+]
+
+
+def after(rig: Rig, **params: Any) -> list[tuple[str, str, Any]]:
+    items = rig.get("transactions.list", sort="date", direction="asc", **params)["data"]["items"]
+    return [(b["narration"], p["account"], p["balance_after"]) for b in items for p in b["postings"]]
+
+
+def held(*pairs: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"commodity": c, "units": u} for c, u in pairs]
+
+
+def test_one_account_answers_its_balance_with_sub_accounts_after_each_of_its_postings(tmp_path: Path) -> None:
+    """S0319 (A-transactions TS32, B.2.2, R2-T9, R2-T10): with one exact account and the date sort, each of its own
+    postings answers the balance of the account **with its sub-accounts** after it (the pocket's 100.00 counts), its
+    own commodity first, then every other one held then (not zero); every other posting answers null."""
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking")
+    assert got == [
+        ("opening", "Assets:Bank:Checking", held(("EUR", "5000.00"))),
+        ("opening", "Equity:Opening", None),
+        ("salary", "Assets:Bank:Checking", held(("EUR", "8200.00"))),
+        ("salary", "Income:Salary", None),
+        ("shares", "Assets:Bank:Checking", held(("VTI", "3"), ("EUR", "8300.00"))),
+        ("shares", "Equity:Opening", None),
+        ("bread", "Expenses:Food", None),
+        ("bread", "Assets:Bank:Checking", held(("EUR", "8262.00"), ("VTI", "3"))),
+        ("sold", "Assets:Bank:Checking", held(("VTI", "0"), ("EUR", "8262.00"))),  # its own commodity, even at zero
+        ("sold", "Equity:Opening", None),
+        ("move", "Assets:Bank:Checking", held(("EUR", "8212.00"))),  # VTI is no longer held
+        ("move", "Assets:Bank:Checking:Pocket", None),  # the near miss: a sub-account's own posting, exact filter
+    ]
+
+
+def test_with_sub_accounts_the_sub_accounts_postings_answer_too(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking", account_match="subtree")
+    assert ("pocket", "Assets:Bank:Checking:Pocket", held(("EUR", "8300.00"))) in got
+    assert ("pocket", "Income:Salary", None) in got
+    assert ("move", "Assets:Bank:Checking:Pocket", held(("EUR", "8262.00"))) in got
+
+
+def test_the_balance_counts_the_postings_other_filters_hide(tmp_path: Path) -> None:
+    """R2-D2: a text filter hides the salary; the bakery's balance still counts it."""
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking", text="Bakery")
+    assert got == [
+        ("bread", "Expenses:Food", None),
+        ("bread", "Assets:Bank:Checking", held(("EUR", "8262.00"), ("VTI", "3"))),
+    ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({"sort": "amount"}, id="another sort"),
+        pytest.param({"sort": "payee"}, id="the payee sort"),
+    ],
+)
+def test_no_balance_under_another_sort(tmp_path: Path, params: dict[str, Any]) -> None:
+    rig = Rig(tmp_path, BOOK)
+    items = rig.get("transactions.list", account="Assets:Bank:Checking", **params)["data"]["items"]
+    assert items
+    assert all(p["balance_after"] is None for b in items for p in b["postings"])
+
+
+def test_no_balance_without_an_account_filter_and_the_date_sort_descending_answers_it(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, BOOK)
+    items = rig.get("transactions.list", sort="date")["data"]["items"]
+    assert all(p["balance_after"] is None for b in items for p in b["postings"])
+    newest = rig.get("transactions.list", sort="date", direction="desc", account="Assets:Bank:Checking")
+    first = newest["data"]["items"][0]["postings"][0]
+    assert first["balance_after"] == held(("EUR", "8212.00"))  # the near miss: newest first, the same figure

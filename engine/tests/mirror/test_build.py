@@ -83,7 +83,11 @@ def test_a_write_that_fails_leaves_no_file(tmp_path: Path, monkeypatch: pytest.M
     # Fault injection at the shell's seam: the DDL ends in a statement SQLite refuses, after every table exists.
     loaded = load_root(write_ledger(tmp_path / "ledger", "2020-01-01 open Assets:Bank\n"))
     good = schema.statements()
-    monkeypatch.setattr(schema, "statements", lambda: [*good, "CREATE TABLE broken ("])
+
+    def broken(*, indexes: bool = True) -> list[str]:
+        return [*good, "CREATE TABLE broken ("]
+
+    monkeypatch.setattr(schema, "statements", broken)
     out = tmp_path / "mirror.db"
     with pytest.raises(sqlite3.OperationalError):
         build(loaded, str(out), TODAY, STAMP)
@@ -265,7 +269,7 @@ def test_an_outside_reader_reads_every_view(tmp_path: Path) -> None:
     ).close()
     con = sqlite3.connect(f"file:{tmp_path / 'mirror.db'}?mode=ro", uri=True)
     views = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type = 'view' ORDER BY name")]
-    assert len(views) == 35  # 17 public views (meta has none) and 18 compatibility views
+    assert len(views) == 36  # 18 public views (meta has none) and 18 compatibility views
     for view in views:
         con.execute(f'SELECT * FROM "{view}"').fetchall()  # noqa: S608 (names read from the file itself)
     # Money is TEXT, so a v0.2.2 query compares text: '0.00' > 0 is true (README "Traps"), as in v0.2.2.

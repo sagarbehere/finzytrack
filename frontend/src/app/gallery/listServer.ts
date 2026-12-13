@@ -161,6 +161,7 @@ function transaction(i: number) {
     price_written: null,
     cost_written: null,
     auto: false,
+    balance_after: null,
   })
   const postings = [posting(ACCOUNTS[i % ACCOUNTS.length] ?? CHECKING, amount, 0), posting(CHECKING, `-${amount}`, 1)]
   if (i % 7 === 3) postings.splice(1, 0, posting(RECEIVABLE, '0.00', 2))

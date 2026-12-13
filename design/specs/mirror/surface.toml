@@ -699,6 +699,101 @@ why = "Custom root names work end to end."
 user_sql = false
 status = "decided"
 
+# ─────────────────────────────────────────────────────────────────────────────────────────────── running_balances
+[[table]]
+name = "running_balances"
+base = "m_running_balances"
+row = "One posting and one account at or above the posting's account (the account itself, each parent, the root), for the posting's commodity: the account's balance with all its sub-accounts after that posting. A posting without units (a booking error) has no row."
+as_of = "entry"
+origin = "v0.4"
+status = "decided"
+cites = ["CAP-RECON-THROUGH", "ADR-0024"]
+note = "Built from the booked transactions in the load's order, every transaction counted (padding, plugin-made and future-dated ones included), as Beancount's `balance` check counts an account with its sub-accounts. Indexed on `(account, commodity, posting_id)` (S0319; README \"Running balances\")."
+
+[[table.column]]
+name = "account"
+type = "TEXT"
+format = "account"
+meaning = "The account the balance is of: the posting's account or one of its parents, up to the root."
+source = "The posting's account and its parents (the account grammar)."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "commodity"
+type = "TEXT"
+format = "currency"
+meaning = "The commodity of the posting's units; the balance is in this commodity only."
+source = "The posting's units currency."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "date"
+type = "TEXT"
+format = "date"
+meaning = "The posting's transaction date."
+source = "The transaction's date."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "posting_id"
+type = "INTEGER"
+format = "ordinal"
+meaning = "The posting (`postings.posting_id`): the balance is the one after it. Rows of one account in `posting_id` order are the account's balance as the ledger runs."
+source = "The postings table's counter."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "units"
+type = "TEXT"
+format = "decimal"
+meaning = "The account's balance with all its sub-accounts in this commodity after the posting, in units (a lot held at cost counts its units, never its cost): `Assets:Bank` after a salary of 3200.00 EUR into `Assets:Bank:Checking`, which held 5000.00 EUR, while `Assets:Bank:Savings` held 100.00 EUR, is 8300.00."
+source = "The running sum of every posting's units in the account or below it in this commodity, in the load's order, exact (README \"Exact numbers\")."
+sign = "As Beancount stores it: positive for money held, negative for money owed (a card), whatever the account's kind."
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "cleared_units"
+type = "TEXT"
+format = "decimal"
+meaning = "The same balance leaving out pending lines: postings whose transaction or own flag is `!`. A pending gym payment of -45.00 EUR lowers `units` and leaves `cleared_units` as it was."
+source = "The running sum over the postings that are not pending."
+sign = "As `units`."
+origin = "v0.4"
+change = "new"
+cites = ["CAP-RECON-THROUGH"]
+why = "A one-account list shows the balance after each posting, and the Accounts page and Reconcile read balances at a date from the same rows (A-transactions TS32, JB-5)."
+user_sql = true
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── commodities
 [[table]]
 name = "commodities"

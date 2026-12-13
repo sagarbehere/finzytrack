@@ -927,6 +927,18 @@ export interface components {
             preview_hash: string;
         };
         /**
+         * BalanceAfter
+         * @description One commodity of an account's balance after a posting, in units (S0319).
+         */
+        BalanceAfter: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
          * BlockedFile
          * @description A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
          *     `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.
@@ -3145,6 +3157,8 @@ export interface components {
             }) | null;
             /** Auto */
             auto: boolean | null;
+            /** Balance After */
+            balance_after: components["schemas"]["BalanceAfter"][] | null;
             /** Commodity */
             commodity: string | null;
             /** Cost Amount */
