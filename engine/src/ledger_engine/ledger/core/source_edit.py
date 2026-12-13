@@ -105,6 +105,12 @@ class Reason(StrEnum):
     TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
     CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
     ORDER_UNKNOWN = "order_unknown"  # data.undo: a put-back is tied: where it goes among later text cannot be told
+    TARGET_CHANGED = "target_changed"  # account.edit: no entry of its kind has the key digest asked (S0326)
+    TARGET_AMBIGUOUS = "target_ambiguous"  # account.edit: two entries of its kind have it (one text written twice)
+    META_CONFLICT = "meta_conflict"  # account.edit: a key set without `overwrite` already holds another value
+    IDENTITY_KEY = "identity_key"  # account.edit: an identity key (INV-21 (a)) asked to be set or removed
+    NOT_EDITABLE = "target_not_editable"  # account.edit: the entry's text has a shape the producer does not splice
+    NOTHING_TO_CHANGE = "nothing_to_change"  # account.edit: the entry already is as asked
 
 
 @dataclass(frozen=True, slots=True)

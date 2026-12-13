@@ -267,7 +267,7 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
     )
 
 
-def _quoted(text: str) -> str:
+def quoted(text: str) -> str:
     """A Beancount string: a backslash and a double quote escaped (the lexer reads `\\\\` and `\\"` back)."""
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
@@ -277,8 +277,8 @@ def text_of(r: Request) -> str:
     posting on its own line, indented two spaces, the amount two spaces after the account, as written."""
     head = [r.date.isoformat(), r.flag]
     if r.payee is not None:
-        head.append(_quoted(r.payee))
-    head.append(_quoted(r.narration))
+        head.append(quoted(r.payee))
+    head.append(quoted(r.narration))
     head += [f"#{t}" for t in r.tags] + [f"^{link}" for link in r.links]
     lines = [" ".join(head)]
     for leg in r.legs:

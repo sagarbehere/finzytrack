@@ -22,8 +22,8 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
    first (the order `route_insert` breaks ties of Fava's `insert-entry` options in);
 3. **the plan**: the producer registered for `mutator` (`PRODUCERS`; ADR-0009: every mutator is an edit producer)
    turns `request` into an edit plan and its intended change; an unknown mutator, a producer's refusal or a fault
-   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; the contract's tests register
-   a test-only one);
+   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; S0262: `data.undo`; S0326:
+   `account.edit`; the contract's tests register a test-only one);
 4. **prepare** (`contract.prepare`, with the desktop `LoadPolicy`, the generation's balances, which `net_effect`
    subtracts: protocol v3, S0235, and, for a plan that removes or replaces, the booked transactions of those entries'
    key digests, read from the same generation by its name (`mirror.publish.read_booked`; protocol v6, S0268: their
@@ -48,7 +48,7 @@ from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import effect, entry_keys, txn_add, undo
+from ledger_engine.ledger.core import account_edit, effect, entry_keys, txn_add, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
@@ -66,9 +66,13 @@ type Producer = Callable[[se.Snapshot, Mapping[str, object], str], sd.Produced |
 """An edit producer (ADR-0009): `(snapshot, request, root) -> EditPlan + IntendedChange`, or the primitives' refusal;
 `root` is the ledger's root file (the stamp's), the default file of an insert (S0235 round 1, DS-F3)."""
 
-PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce, undo.MUTATOR: undo.produce}
+PRODUCERS: Final[dict[str, Producer]] = {
+    txn_add.MUTATOR: txn_add.produce,
+    undo.MUTATOR: undo.produce,
+    account_edit.MUTATOR: account_edit.produce,
+}
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
-slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`)."""
+slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`; S0326: `account.edit`)."""
 
 
 class Job(Protocol):
