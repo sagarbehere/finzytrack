@@ -276,6 +276,12 @@ test.describe('[INV-33] the account field, keyboard only', () => {
     await expect(listbox(page).getByRole('option').first()).toBeVisible()
     await page.keyboard.press('Home')
     await expect(highlighted(page)).toHaveAttribute('data-index', '0')
+    // BL-0534: the page draws first, while Home's hold is in force. Reka's own highlight as the popup opens lands a
+    // frame later (its virtualizer's `requestAnimationFrame` after a synthetic PageUp); on a slow page that frame ran
+    // after the wheel below had ended the hold, and highlighted the first option then drawn (index 753: drawn, so
+    // INV-18 held, but the box named it and this test's premise, "nothing highlighted is drawn", was gone).
+    await settled(page)
+    await expect(highlighted(page)).toHaveAttribute('data-index', '0')
     const first = await highlighted(page).getAttribute('id')
     expect(first).toBeTruthy()
     await expect(searchBox(page)).toHaveAttribute('aria-activedescendant', first ?? '')
