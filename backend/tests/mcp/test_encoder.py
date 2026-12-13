@@ -424,6 +424,8 @@ def test_BL0384_a_page_of_model_rows_encodes_as_one_call() -> None:
                 currencies=None,
                 last_line=None,
                 bank_ids=[],
+                parent="Assets",
+                segment=f"A{i}",
             )
             for i in range(1001)
         ],

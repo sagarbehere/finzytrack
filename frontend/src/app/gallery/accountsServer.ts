@@ -185,13 +185,13 @@ interface Flat {
 
 function flatten(specs: readonly Spec[]): Flat[] {
   const out: Flat[] = []
-  const walk = (s: Spec, parent: string | null, kind: string) => {
+  const visit = (s: Spec, parent: string | null, kind: string) => {
     const name = parent === null ? s.leaf : `${parent}:${s.leaf}`
     out.push({ name, parent, spec: s, kind })
-    for (const c of s.children ?? []) walk(c, name, kind)
+    for (const c of s.children ?? []) visit(c, name, kind)
   }
   specs.forEach((s, i) => {
-    walk(s, null, KINDS[i] ?? s.leaf)
+    visit(s, null, KINDS[i] ?? s.leaf)
   })
   // `accounts.list`'s order: by name
   return out.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
