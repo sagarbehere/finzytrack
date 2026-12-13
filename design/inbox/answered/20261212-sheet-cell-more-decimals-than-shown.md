@@ -21,3 +21,4 @@ Most bank exports store amounts already rounded to two decimals, so this only bi
 Option 1: the amount a bank statement means is the one it shows and prints, and its own balances are computed from it, so reading 312.42 keeps the statement check whole and matches v0.3. Option 2 is safer only where the shown and stored figures can mean different money, which for a two-decimal currency format is not the case. Review history: the cell reader is new in S0296 (round 1 found this, V3; no fix round on it yet).
 
 ## Answer (owner, verbatim, with date)
+"What the sheet shows (Recommended)" (owner, 2026-12-12, in session): read at the scale the format shows, rounding half up as Excel shows it.

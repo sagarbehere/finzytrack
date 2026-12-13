@@ -23,3 +23,4 @@ What S0296 does meanwhile: XLSX files are read. An old `.xls` file is refused wi
 Option 1: it keeps v0.3's old-.xls import working now, matches how you decided TatSu-LTS ("functionality not compromised during development because of legal questions"), and leaves the legal answer to the review already planned before v0.4.0. If the review says no, option 3 is the fallback (a day), not option 4. Review history: the xlrd reader is new (written in S0296, no review rounds yet); the tabular reader it feeds had S0282 rounds 1-9 and S0290 rounds 1-3 on its row rules, which this does not touch.
 
 ## Answer (owner, verbatim, with date)
+"Bundle xlrd, ask lawyer (Recommended)" (owner, 2026-12-12, in session). To build: restore the set-aside xlrd reader (BL-0512), add xlrd to the reviewed list with its exact licence text, the Giffin acknowledgment in THIRD_PARTY_NOTICES, and the question to BL-0085's bundle review; fallback python-calamine if the lawyer says no.

@@ -28,3 +28,4 @@ It is unlikely: it needs a bank that writes Dr/Cr words in a single amount colum
 Mechanism history: the sheet's sign check (`sheet_rows._sign_fault`) was built in S0296 fix rounds 2-4 (verifier rounds 2-6; no High on this check: rounds 2 and 3 had four, on format length, number range, an unknown encoding and a number's exponent). The CSV side (`parse.WrittenSign`, the Dr/Cr contradiction checks) landed in S0282. Option 4 adds one branch to the CSV reader's single-column path. Until you answer, the behaviour stays as option 1, stated in IR13 (c).
 
 ## Answer (owner, verbatim, with date)
+"Dr = money out (Recommended)" (owner, 2026-12-12, in session): option 4, one meaning for Dr everywhere; a row whose result contradicts its word is listed, in both readers (the CSV reader's single-column path under flip).

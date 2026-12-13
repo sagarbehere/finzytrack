@@ -22,3 +22,4 @@ What I do not know: whether your banks' "Excel" downloads (Axis, ICICI) are real
 Option 1 now, Option 3 when a bank you use sends such files. Refusing costs one "Save as XLSX" per file and reads nothing wrong, while v0.3's reading of these files already dropped day-first rows silently, so nothing that worked well is lost. If your Axis or ICICI downloads are web pages, Option 3 becomes worth its 1.5-2 days, since you would hit it every month. Review history: the spreadsheet reader is new in S0296 (no rounds yet); the tabular reader it feeds had S0282 rounds 1-9 and S0290 rounds 1-3 on its row rules, which an HTML reader would not touch.
 
 ## Answer (owner, verbatim, with date)
+"Refuse now, reader later (Recommended)" (owner, 2026-12-12, in session). The built refusal stays; the HTML-table reader is built only when a bank the owner uses sends such files.
