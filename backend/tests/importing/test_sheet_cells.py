@@ -672,3 +672,42 @@ def test_a_number_past_a_doubles_exact_range_is_no_number(text: str) -> None:
 @pytest.mark.parametrize("text", ["1.7976931348623157E+308", "5E-324", "4.9406564584124654E-324", "0E+5", "-0E-5"])
 def test_a_number_inside_a_doubles_range_is_read(text: str) -> None:
     assert number_value(text) is not None
+
+
+# --- S0320 fix: never fewer decimals than the currency ------------------------------------------------------------
+
+INR = rule(date_format="%d-%m-%Y", default_currency="INR")
+KWD = rule(date_format="%d-%m-%Y", default_currency="KWD")
+JPY = rule(date_format="%d-%m-%Y", default_currency="JPY")
+
+FLOORED = [
+    # (rule, the cell's text, number format, the money text): at the scale the sheet shows, but never fewer decimals
+    # than the rule's currency has (owner, 2026-12-13: "Never fewer than the currency (Recommended)")
+    (INR, "1234.5", "#,##0", "1234.50"),  # the sheet shows 1,235; the bank's paise are kept
+    (INR, "1234.567", "#,##0", "1234.57"),  # rounded to the currency's two decimals
+    (INR, "1234", "0", "1234.00"),
+    (INR, "312.416666666667", "0.00", "312.42"),  # the format shows the currency's scale: as before
+    (INR, "1234.501", "0.0#", "1234.50"),  # the `#` drops a zero the currency keeps
+    (INR, "1234.5678", "0.000", "1234.568"),  # more than the currency: the sheet's scale
+    (INR, "-1234.5", "#,##0;(#,##0)", "-1234.50"),
+    (KWD, "1.5", "0.00", "1.500"),  # three decimals
+    (KWD, "1.23456", "0.00", "1.235"),
+    (JPY, "1234.5", "#,##0", "1235"),  # no decimals: as shown
+    (rule(date_format="%d-%m-%Y"), "1234.5", "#,##0", "1235"),  # a rule without a currency: as shown
+    (rule(date_format="%d-%m-%Y", default_currency="XAU"), "1234.5", "#,##0", "1235"),  # no minor unit
+    (INR, "312.416666666667", "General", "312.416666666667"),  # no stated scale: the stored value, as before
+    (INR, "0.05125", "0.00%", "0.05125"),
+]
+
+
+@pytest.mark.parametrize(("r", "value", "fmt", "money"), FLOORED)
+def test_a_money_cell_is_never_read_with_fewer_decimals_than_the_currency_has(
+    r: TabularRule, value: str, fmt: str, money: str
+) -> None:
+    assert cell_text(num(value), fmt, r, money=True) == money
+
+
+def test_a_cell_outside_the_money_columns_keeps_the_sheets_scale() -> None:
+    """A reference or a count read as text is what the sheet shows: the currency's decimals are money's (S0320 fix)."""
+    assert cell_text(num("1234.5"), "#,##0", INR) == "1235"
+    assert cell_text(num("101"), "000000", INR) == "000101"

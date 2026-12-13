@@ -1188,9 +1188,11 @@ def test_an_element_the_reader_does_not_expect_in_its_own_parts_is_refused(part:
 def test_the_accounting_built_in_formats_show_their_scale(number: int) -> None:
     """RT N11: 43 is Excel's Comma style; Excel never writes a built-in into numFmts."""
     data = with_styles(sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>1234.5</v></c>'), calc=False), [], [number])
+    got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED, default_currency="INR"))]
+    # 41 and 42 show no decimals (`1,235`, as v0.3 read it); an INR amount keeps its paise (owner, 2026-12-13, S0320)
+    assert got == ["1234.50"]
     got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED))]
-    # 41 and 42 show no decimals: read as shown, `1,235`, half up (owner's answer, S0320; v0.3 read the same)
-    assert got == (["1234.50"] if number in (43, 44) else ["1235"])
+    assert got == (["1234.50"] if number in (43, 44) else ["1235"])  # a rule without a currency: as shown
 
 
 def test_a_relationship_id_named_like_a_part_kind_is_only_an_id() -> None:
@@ -2176,3 +2178,21 @@ def test_under_sign_flip_a_number_shown_dr_reads_and_the_same_text_is_listed_nev
         "-500.00",
         "amount_word_contradicts_sign_flip",
     ]
+
+
+def test_a_whole_number_format_keeps_the_currencys_decimals_in_the_money_columns_only() -> None:
+    """Owner, 2026-12-13: "Never fewer than the currency (Recommended)" (S0320 fix): 1,234.50 shown `1,235` under
+    `#,##0` reads 1234.50 in an INR rule's amount and Balance columns, so no paise are lost; a number in the memo column
+    reads as the sheet shows it."""
+    r = rule(
+        {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3, "memo": 4}, "column_count": 4},
+        default_currency="INR",
+    )
+    data = xlsx(
+        Sheet(
+            "S",
+            [["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(10234.5, "#,##0"), Fmt(101.5, "0")]],
+        )
+    )
+    (line,) = [o for o in outcomes(data, r) if isinstance(o, Line)]
+    assert (str(line.amount), str(line.balance), line.memo.text) == ("1234.50", "10234.50", "102")

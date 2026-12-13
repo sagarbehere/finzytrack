@@ -86,6 +86,7 @@ from array import array
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import IO, BinaryIO, Final
 from urllib.parse import unquote
 from xml.etree.ElementTree import Element, ParseError
@@ -654,7 +655,8 @@ class _Sheet:
             raise UnreadableFile(_NOT_VALID)
         if not text and fault is None:
             return None
-        return SheetCell(column, text, fault, shown, value_sign, word)
+        money = cell_text(held, fmt, rule, money=True) if isinstance(held, Decimal) else text
+        return SheetCell(column, text, fault, shown, value_sign, word, money if money != text else None)
 
     def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):

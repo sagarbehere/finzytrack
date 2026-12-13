@@ -21,11 +21,15 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   S0320; v0.3 read the same figure). The scale is that of the format's section the value takes (a negative value's
   own section when the format has one, as Excel picks it by the stored value; a zero the first section's): its fixed
   zeros after the point, and at most its `0`, `#` and `?` there; a trailing zero a `#` or `?` drops is dropped
-  (`1234.501` under `0.0#` is `1234.5`), and a value that rounds to zero is a zero, never negative. A section that
-  shows no fixed scale (General, whose digits follow the column's width; text; a percent; scientific; a fraction; a
-  section with no digit, which hides the value) keeps the value, as does a format with conditions whose sections
-  show different scales (A-import IR13 n). A whole number
-  under a format of zeros only (`000000`) is padded to it (`000101`, a cheque number, as the sheet shows it). A percent
+  (`1234.501` under `0.0#` is `1234.5`), and a value that rounds to zero is a zero, never negative. In a column the
+  rule reads as money (amount, debit, credit, Balance) the scale is never fewer decimals than the rule's currency has
+  (ISO 4217's minor unit, `app.domain.minor_units`): `1234.5` shown `1,235` under `#,##0` is `1234.50` in an INR
+  rule, so no money is lost (owner, 2026-12-13: "Never fewer than the currency (Recommended)"; S0320 fix); the
+  adapter writes that text beside the cell's own (`SheetCell.money_text`) and `table` takes it in a money column. A
+  section that shows no fixed scale (General, whose digits follow the column's width; text; a percent; scientific; a
+  fraction; a section with no digit, which hides the value) keeps the value, as does a format with conditions whose
+  sections show different scales (A-import IR13 n). A whole number under a format of zeros only (`000000`) is padded to
+  it (`000101`, a cheque number, as the sheet shows it). A percent
   or scientific format shows another text than the cell holds (`5%` for 0.05, `1.23E+05` for 123456): the cell's value
   is read;
 - **a date** (a number under a date format, or a `t="d"` cell) as its day, written in the rule's own `date_format` so
@@ -88,6 +92,7 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal
 from typing import Final
 
 from app.domain.dates import wall_day
+from app.domain.minor_units import minor_unit
 from app.domain.money import plain
 from app.domain.parse import DecimalMark, Unreadable, write_date
 from app.importing.core.buckets import UnreadableFile
@@ -179,6 +184,7 @@ class SheetCell:
     shown_sign: int | None = None
     value_sign: int = 0
     shown_word: bool = False
+    money_text: str | None = None  # the text in a money column when it differs (the currency's decimals; S0320 fix)
 
 
 type SheetRow = tuple[int, Sequence[SheetCell]]
@@ -222,8 +228,9 @@ def _within_a_double(number: Decimal) -> bool:
     return Decimal("4.9406564584124654E-324") <= size <= Decimal("1.7976931348623157E+308")
 
 
-def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule) -> str:
-    """The text the reader reads for a cell holding `value` shown through a number format (module docstring)."""
+def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule, *, money: bool = False) -> str:
+    """The text the reader reads for a cell holding `value` shown through a number format (module docstring); in a
+    money column (`money`), a number is never written with fewer decimals than the rule's currency has."""
     match value:
         case None:
             return ""
@@ -232,17 +239,25 @@ def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule) ->
         case str():
             return value
         case Decimal():
-            return _number(value, shown if isinstance(shown, NumberFormat) else number_format(shown), rule.decimal_mark)
+            fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+            return _number(value, fmt, rule.decimal_mark, _currency_decimals(rule) if money else None)
         case date():
             day = wall_day(value)
             clock = (value.hour, value.minute, value.second) if isinstance(value, datetime) else (0, 0, 0)
             return write_date(day, rule.date_format, clock) or day.isoformat()
 
 
-def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark) -> str:
+def _currency_decimals(rule: TabularRule) -> int | None:
+    """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, or one with no minor unit."""
+    return minor_unit(rule.default_currency) if rule.default_currency is not None else None
+
+
+def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark, floor: int | None = None) -> str:
     if not value.is_finite():
         return str(value)  # written so the reader lists it
     scale = fmt.negative_scale if value < 0 else fmt.positive_scale
+    if scale is not None and floor is not None:
+        scale = (max(scale[0], floor), max(scale[1], floor))  # never fewer than the currency's (S0320 fix)
     exponent = value.as_tuple().exponent  # an int: the value is finite
     rounded = False
     if scale is not None and isinstance(exponent, int) and exponent < -scale[1]:
@@ -539,6 +554,7 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
     faults of the cells in the columns the rule reads as a date or money (module docstring); `where` is the `extent` of
     the same rows."""
     watched = _money_and_date_columns(rule)
+    money = _money_columns(rule)
     count = rule.column_count or 0
     blank = GridRow(("",) * count)
     expected = where.first_row if where is not None else 0
@@ -557,7 +573,9 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
         row = [""] * max(width, count)
         faults: list[tuple[int, Unreadable]] = []
         for cell in held:
-            row[cell.column - where.first_column] = cell.text
+            column = cell.column - where.first_column + 1
+            text = cell.money_text if cell.money_text is not None and column in money else cell.text
+            row[column - 1] = text
         for cell in held:
             column = cell.column - where.first_column + 1
             fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell, row)
@@ -607,8 +625,14 @@ def _sign_fault(rule: TabularRule, column: int, cell: SheetCell, row: Sequence[s
 
 def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:
     cols = rule.columns
+    return _money_columns(rule) | frozenset(c for c in (cols.date, cols.dr_cr) if c is not None)
+
+
+def _money_columns(rule: TabularRule) -> frozenset[int]:
+    """The columns the rule reads as money: its amount, debit, credit and Balance columns."""
+    cols = rule.columns
     amounts = (cols.amount.debit, cols.amount.credit) if isinstance(cols.amount, DebitCredit) else (cols.amount,)
-    return frozenset(c for c in (cols.date, *amounts, cols.balance, cols.dr_cr) if c is not None)
+    return frozenset(c for c in (*amounts, cols.balance) if c is not None)
 
 
 def _holds(cell: SheetCell) -> bool:
