@@ -89,7 +89,7 @@ def test_sign_and_negate_amounts_are_one_switch(changes: dict[str, Any], sign: S
 
 
 SPLIT_COLUMNS: dict[str, int] = {"date": 1, "amount_debit": 2, "amount_credit": 3}
-INDICATOR: dict[str, Any] = {
+INDICATOR_LAYOUT: dict[str, Any] = {
     "columns": {"date": 1, "amount": 2, "dr_cr": 3},
     "dr_cr_values": {"debit": "D", "credit": "C"},
 }
@@ -101,8 +101,8 @@ INDICATOR: dict[str, Any] = {
         ({"columns": SPLIT_COLUMNS}, {"sign": "flip"}, "sign"),
         ({"columns": SPLIT_COLUMNS}, {"negate_amounts": True}, "negate_amounts"),
         ({"columns": SPLIT_COLUMNS}, {"sign": "flip", "negate_amounts": True}, "sign"),
-        (INDICATOR, {"sign": "flip"}, "sign"),
-        (INDICATOR, {"negate_amounts": True}, "negate_amounts"),
+        (INDICATOR_LAYOUT, {"sign": "flip"}, "sign"),
+        (INDICATOR_LAYOUT, {"negate_amounts": True}, "negate_amounts"),
     ],
     ids=["split-sign", "split-negate", "split-both", "indicator-sign", "indicator-negate"],
 )
@@ -130,7 +130,7 @@ def test_a_migrated_v03_split_rule_with_negate_amounts_is_refused() -> None:
     [
         ({"columns": SPLIT_COLUMNS}, {"sign": "as_written"}),
         ({"columns": SPLIT_COLUMNS}, {"negate_amounts": False}),
-        (INDICATOR, {"sign": "as_written", "negate_amounts": False}),
+        (INDICATOR_LAYOUT, {"sign": "as_written", "negate_amounts": False}),
         ({"columns": {"date": 1, "amount": 2}}, {"sign": "flip"}),
         ({"columns": {"date": 1, "amount": 2}}, {"negate_amounts": True}),
     ],
