@@ -29,3 +29,12 @@ Mechanism history: the sheet's sign check (`sheet_rows._sign_fault`) was built i
 
 ## Answer (owner, verbatim, with date)
 "Dr = money out (Recommended)" (owner, 2026-12-12, in session): option 4, one meaning for Dr everywhere; a row whose result contradicts its word is listed, in both readers (the CSV reader's single-column path under flip).
+
+## Superseded in part (owner, 2026-12-13)
+Option 4's "list, never read" rested on "blocks nothing real". The finance red team of S0320/S0321 (F1) found a real shape it blocks: Indian card CSVs (HDFC/SBI style) print purchases plain and payments and refunds with `Cr` in one amount column (`500.00`, `1,000.00 Cr`). Under `flip` every payment was listed; under `as_written` every purchase read as money in. No rule setting read the file, while the same bank's XLSX read correctly under `flip`.
+
+Asked in session: "Should Dr/Cr be read as written in every layout, with the flip applied only to amounts that carry no Dr/Cr word (option b)?" Option (b) as put: a Dr or Cr word names its side as written (Dr = money out, Cr = money in) and the rule's `sign: flip` applies only to amounts that carry no Dr/Cr word; in both readers (CSV/tabular and spreadsheet, the sheet's `_sign_fault` included) and in every layout (single amount column, split debit/credit columns, `dr_cr` indicator).
+
+Answer (owner, 2026-12-13, in session, verbatim): "(b) for F1"
+
+What stays: "Dr = money out" everywhere, in both readers. What changes: such a row is read as its word says, never listed for the flip (`amount_word_contradicts_sign_flip` is removed). As built in S0321 fix round 1: a `dr_cr` column's indicator counts as the row's word; a spreadsheet's number shown with a Dr or Cr word alone is read as the same text; in a split layout an amount with no word is still flipped (BL-0538 asks whether to refuse `flip` there).

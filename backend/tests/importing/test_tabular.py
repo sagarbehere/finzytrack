@@ -45,7 +45,6 @@ from app.importing.core.tabular import (
     SIGN_CONTRADICTS_COLUMN,
     SIGN_CONTRADICTS_DR_CR,
     SKIPPED_READS_AS_LINE,
-    WORD_CONTRADICTS_FLIP,
     ColumnsNotConfirmed,
     read_rows,
 )
@@ -1452,12 +1451,13 @@ def test_rows_whose_indicator_is_unknown_do_not_vote_on_the_debits_signs() -> No
     assert {r.why for r in rejected(out).values()} == {DR_CR_UNKNOWN.why}
 
 
-def test_an_indicator_rule_flips_and_keeps_balance_only_rows() -> None:
-    """The indicator gives the file's own sign; the rule's `sign: flip` then flips it as for any amount, and a dated
-    row with no amount and a balance (an opening balance line) stays a balance-only row, its indicator unread."""
+def test_an_indicator_rule_under_a_flip_keeps_balance_only_rows() -> None:
+    """The indicator names the row's side, money out for a debit, under `sign: flip` too (owner, 2026-12-13: "(b) for
+    F1"; in the file's own sign a flipped file counts it the other way), and a dated row with no amount and a balance
+    (an opening balance line) stays a balance-only row, its indicator unread."""
     text = "01/02/2026,OPENING,,,1000.00\n02/02/2026,SHOP,40.00,D,960.00\n"
     out = read_csv(text, type_rule("D", "C", sign="flip"))
-    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("40.00"), Decimal("-40.00"))]
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("-40.00"), Decimal("40.00"))]
     assert out[0] == NotTransaction(1, NO_AMOUNT, Decimal("1000.00"))
 
 
@@ -2487,56 +2487,122 @@ def test_a_skipped_row_of_the_data_rows_shape_with_a_faulty_cell_is_listed_with_
 
 
 # --- S0321: Dr means money out, under a sign flip too -----------------------------------------------------------------
+# Owner, 2026-12-13: "(b) for F1": a Dr or Cr word names its side as written (Dr is money out, Cr money in), in every
+# layout and under any `sign`; the flip applies only to amounts that carry no Dr or Cr word.
 
 FLIP_ONE: dict[str, Any] = {"name": "card", "sign": "flip", "columns": {"date": 1, "amount": 2, "payee": 3}}
+SPELLINGS = [
+    "500.00 Dr",
+    "Dr 500.00",
+    "500.00 DR.",
+    "500.00 dr",
+    "500.00 Cr",
+    "Cr 500.00",
+    "INR 500.00 Dr",
+    "500.00 Cr INR",
+]
 
 
+@pytest.mark.parametrize("amount", SPELLINGS)
 @pytest.mark.parametrize(
-    "amount",
-    ["500.00 Dr", "Dr 500.00", "500.00 DR.", "500.00 dr", "500.00 Cr", "Cr 500.00", "INR 500.00 Dr", "500.00 Cr INR"],
+    "sign", [{"sign": "flip"}, {"negate_amounts": True}, {"sign": "as_written"}], ids=["flip", "negate", "as-written"]
 )
-@pytest.mark.parametrize("flip", [{"sign": "flip"}, {"negate_amounts": True}], ids=["sign-flip", "negate-amounts"])
-def test_under_a_sign_flip_an_amount_whose_text_says_dr_or_cr_is_listed(amount: str, flip: dict[str, Any]) -> None:
-    """Owner, 2026-12-12: "Dr = money out (Recommended)" (S0321): Dr is money out and Cr money in, everywhere. The
-    text's Dr is the number's minus in the file (-500), so a flip makes it +500, money in, against its Dr (and a Cr
-    the other way): the row is listed at its amount, never read with the side its word denies."""
-    data = {"name": "card", "columns": {"date": 1, "amount": 2, "payee": 3}, **flip}
-    out = read_csv(f"2026-03-02,{amount},SHOP\n", data)
-    assert not lines(out)
-    (bad,) = rejected(out).values()
-    assert (bad.column, bad.why, bad.message) == (2, WORD_CONTRADICTS_FLIP.why, WORD_CONTRADICTS_FLIP.message)
+def test_a_dr_or_cr_word_names_its_side_under_any_sign(amount: str, sign: dict[str, Any]) -> None:
+    """Owner, 2026-12-13: "(b) for F1" (S0321 fix round 1): `500.00 Dr` is money out and `500.00 Cr` money in, whether
+    the rule flips or not; in the file's own sign (what the statement check adds) a flipped file counts it the other
+    way. The as-written cases passed before (Dr was the number's minus)."""
+    data = {"name": "card", "columns": {"date": 1, "amount": 2, "payee": 3}, **sign}
+    (line,) = lines(read_csv(f"2026-03-02,{amount},SHOP\n", data))
+    side = Decimal("-500.00") if "dr" in amount.lower() else Decimal("500.00")
+    flipped = "flip" in sign.values() or sign.get("negate_amounts") is True
+    assert (line.amount, line.statement_amount) == (side, -side if flipped else side)
+
+
+def test_a_card_csv_with_plain_purchases_and_cr_payments_reads_under_flip() -> None:
+    """Red team F1 (HDFC/SBI-style card statements): purchases are written plain and payments and refunds with `Cr`
+    in one amount column. Under `flip` the plain purchase is money out and each `Cr` money in, and the file's own
+    signs (the statement check's) count purchases up and payments down, as the card's balance does."""
+    text = "2026-03-02,500.00,SHOP\n2026-03-03,1000.00 Cr,PAYMENT THANK YOU\n2026-03-04,25.00 Cr,REFUND\n"
+    out = read_csv(text, FLIP_ONE)
+    assert not rejected(out)
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [
+        (Decimal("-500.00"), Decimal("500.00")),
+        (Decimal("1000.00"), Decimal("-1000.00")),
+        (Decimal("25.00"), Decimal("-25.00")),
+    ]
 
 
 @pytest.mark.parametrize(
     ("data", "amount", "expected"),
     [
-        ({**FLIP_ONE, "sign": "as_written"}, "500.00 Dr", "-500.00"),  # Dr is money out as written
-        ({**FLIP_ONE, "sign": "as_written"}, "500.00 Cr", "500.00"),
         (FLIP_ONE, "500.00", "-500.00"),  # a number's own sign, flipped as before
         (FLIP_ONE, "-500.00", "500.00"),
         (FLIP_ONE, "(500.00)", "500.00"),
         (FLIP_ONE, "+500.00", "-500.00"),
         (FLIP_ONE, "0.00 Dr", "0.00"),  # a zero has no side: a zero line
+        (FLIP_ONE, "0.00 Cr", "0.00"),
     ],
 )
-def test_a_sign_or_a_word_the_flip_does_not_contradict_reads_as_before(
-    data: dict[str, Any], amount: str, expected: str
-) -> None:
-    """@regression-guard: under `as_written` a Dr or Cr reads as its side; under `flip` a number's own sign is turned,
-    and a zero is a zero line (S0321 changes neither)."""
+def test_a_sign_with_no_word_is_flipped_as_before(data: dict[str, Any], amount: str, expected: str) -> None:
+    """@regression-guard: under `flip` a minus, parentheses, a plus or no sign is the number's own and is turned; a
+    zero is a zero line, never negative (S0321 changes neither)."""
     (line,) = lines(read_csv(f"2026-03-02,{amount},SHOP\n", data))
     assert str(line.amount) == expected
+    if line.amount == 0:
+        assert not line.amount.is_signed()
 
 
-def test_under_a_sign_flip_a_split_or_indicator_layout_reads_its_words_as_before() -> None:
-    """@regression-guard: in split columns and with a `dr_cr` column the column or the indicator names the side in
-    the file's own sign, before the flip, as the spreadsheet reader judges it (S0321 scope: the single amount column
-    only); a Balance cell's Dr is the balance's label, never judged."""
-    split = {"name": "s", "sign": "flip", "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3}}
-    (line,) = lines(read_csv("2026-03-02,500.00 Dr,\n", split))
-    assert line.amount == Decimal("500.00")
-    out = read_csv("02/02/2026,SHOP,40.00 Dr,D,960.00\n", type_rule("D", "C", sign="flip"))
-    assert [ln.amount for ln in lines(out)] == [Decimal("40.00")]
+SPLIT_FLIP: dict[str, Any] = {
+    "name": "s",
+    "sign": "flip",
+    "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3},
+}
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ("2026-03-02,500.00 Dr,", ("-500.00", "500.00")),  # the word names the side: money out, not flipped
+        ("2026-03-02,,1000.00 Cr", ("1000.00", "-1000.00")),
+        ("2026-03-02,Dr 500.00,0.00", ("-500.00", "500.00")),
+    ],
+)
+def test_under_a_flip_a_split_layouts_dr_or_cr_word_names_its_side(row: str, expected: tuple[str, str]) -> None:
+    """Owner, 2026-12-13: "(b) for F1" (red team F2, verifier V3): `500.00 Dr` in the debit column is money out under
+    `flip` too, never +500."""
+    (line,) = lines(read_csv(row + "\n", SPLIT_FLIP))
+    assert (str(line.amount), str(line.statement_amount)) == expected
+
+
+def test_under_a_flip_a_split_layouts_plain_amount_is_still_flipped() -> None:
+    """@regression-guard: an amount that carries no Dr or Cr word is flipped, in a split layout too (the owner's (b):
+    the flip applies to amounts with no word); a debit column mixing `Dr` and plain amounts lists the fewer kind."""
+    (line,) = lines(read_csv("2026-03-02,500.00,\n", SPLIT_FLIP))
+    assert (line.amount, line.statement_amount) == (Decimal("500.00"), Decimal("-500.00"))
+    out = read_csv("2026-03-02,500.00,\n2026-03-03,300.00,\n2026-03-04,40.00 Dr,\n", SPLIT_FLIP)
+    assert [ln.amount for ln in lines(out)] == [Decimal("500.00"), Decimal("300.00")]
+    assert [r.why for r in rejected(out).values()] == [DEBIT_SIGN_MIXED.why]
+
+
+@pytest.mark.parametrize(
+    ("row", "expected"),
+    [
+        ("02/02/2026,SHOP,40.00 Dr,D,960.00", ("-40.00", "40.00")),  # the word and the indicator agree: money out
+        ("02/02/2026,SHOP,40.00,D,960.00", ("-40.00", "40.00")),  # the indicator names the side: money out
+        ("02/02/2026,REFUND,40.00,C,1000.00", ("40.00", "-40.00")),
+        ("02/02/2026,REFUND,40.00 Cr,C,1000.00", ("40.00", "-40.00")),
+    ],
+)
+def test_under_a_flip_an_indicator_names_its_rows_side(row: str, expected: tuple[str, str]) -> None:
+    """Owner, 2026-12-13: "(b) for F1" (verifier V3): a `dr_cr` column's debit is money out and its credit money in
+    under `flip` too: the indicator is the row's Dr or Cr word, in a column of its own."""
+    (line,) = lines(read_csv(row + "\n", type_rule("D", "C", sign="flip")))
+    assert (str(line.amount), str(line.statement_amount)) == expected
+
+
+def test_a_balance_cells_dr_is_its_label_under_a_flip() -> None:
+    """@regression-guard: a Balance cell's Dr labels the balance (an overdraft), never a transaction's side; only
+    `balance_sign` turns it."""
     balance = {**FLIP_ONE, "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}}
     (line,) = lines(read_csv("2026-03-02,10.00,SHOP,75.00 Dr\n", balance))
     assert (line.amount, line.balance) == (Decimal("-10.00"), Decimal("-75.00"))

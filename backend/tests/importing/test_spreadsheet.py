@@ -54,6 +54,7 @@ from app.importing.core.buckets import (
     UnreadableFile,
     tally,
 )
+from app.importing.core.csv_rows import open_csv
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
 from app.importing.rules.model import RuleRead, TabularRule, read_rule
 from tests.importing import sheets
@@ -481,24 +482,25 @@ def test_a_formula_in_a_column_the_rule_reads_as_text_is_not_listed() -> None:
     assert isinstance(out[0], Line)
 
 
-@pytest.mark.parametrize(
-    ("fmt", "negative"),
-    [("(#,##0.00);#,##0.00", "line"), ('#,##0.00" Dr";#,##0.00" Cr"', "listed"), ("-#,##0.00;#,##0.00", "line")],
-    ids=["parens", "dr", "minus"],
-)
-def test_a_positive_amount_its_format_shows_as_negative_is_listed(fmt: str, negative: str) -> None:
+@pytest.mark.parametrize("fmt", ["(#,##0.00);#,##0.00", "-#,##0.00;#,##0.00"], ids=["parens", "minus"])
+def test_a_positive_amount_its_format_shows_as_negative_is_listed(fmt: str) -> None:
     """RT-5: v0.3 and the user saw a debit; the cell holds +500. Neither reading is taken: the row is listed. A
-    negative value under these formats shows no sign (read with its own) or, under Dr/Cr, a Cr (listed)."""
+    negative value under these formats shows no sign and is read with its own."""
     data = xlsx(Sheet("S", [["02-03-2026", Fmt(500, fmt)], ["03-03-2026", Fmt(-20, fmt)]]))
     out = outcomes(data, rule(DATED))
     assert isinstance(out[0], Rejected)
     assert (out[0].column, out[0].why) == (2, "format_sign_differs")
-    if negative == "line":
-        assert isinstance(out[1], Line)
-        assert out[1].amount == D("-20.00")
-    else:
-        assert isinstance(out[1], Rejected)
-        assert out[1].why == "format_sign_differs"
+    assert isinstance(out[1], Line)
+    assert out[1].amount == D("-20.00")
+
+
+def test_a_side_word_a_format_shows_is_read_as_the_side_it_names() -> None:
+    """RT-5, owner 2026-12-13 "(b) for F1" (S0321 fix round 1): the user and v0.3 saw `500.00 Dr` and `20.00 Cr`; a
+    Dr or Cr word names its side as written, whatever the stored sign, so +500 is money out and -20 money in."""
+    fmt = '#,##0.00" Dr";#,##0.00" Cr"'
+    data = xlsx(Sheet("S", [["02-03-2026", Fmt(500, fmt)], ["03-03-2026", Fmt(-20, fmt)]]))
+    out = outcomes(data, rule(DATED))
+    assert [o.amount for o in out if isinstance(o, Line)] == [D("-500.00"), D("20.00")]
 
 
 def test_a_rejected_rows_text_is_its_cells_as_read_for_the_window_only() -> None:
@@ -1097,20 +1099,41 @@ def test_a_text_formula_whose_saved_result_is_empty_is_an_empty_text() -> None:
         "\\(#,##0.00\\);#,##0.00",  # Excel's stored form of literal parentheses
         '"("#,##0.00")";#,##0.00',
         "\\-#,##0.00;#,##0.00",
-        '#,##0.00 "Debit";#,##0.00 "Credit"',
-        '#,##0.00" DR";#,##0.00" CR"',
-        '[Blue]#,##0.00 "Dr";[Red]#,##0.00 "Cr"',
         "_(* \\(#,##0.00\\);_(* #,##0.00_)",
+        '"Debit Card "#,##0.00',  # RT3-2: a side word among other words is no side: judged as a sign, listed
+        '#,##0.00" Dr Card"',
     ],
 )
 def test_a_sign_a_format_shows_in_excels_stored_forms_is_listed(code: str) -> None:
-    """RT N4: escaped and quoted parentheses, an escaped minus and the word Debit on +500 read as +500."""
+    """RT N4: escaped and quoted parentheses and an escaped minus on +500 read as +500 (listed). RT3-2 (S0321 fix
+    round 1): quoted text holding a debit word among other words is no side the word names; it is judged as a sign,
+    so it is listed (loud, never a wrong amount), under `flip` too."""
     data = with_styles(
         sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), [(164, code)], [164]
     )
-    out = outcomes(data, rule(DATED))
-    assert isinstance(out[0], Rejected)
-    assert out[0].why == "format_sign_differs"
+    for sign in ("as_written", "flip"):
+        out = outcomes(data, rule(DATED, sign=sign))
+        assert isinstance(out[0], Rejected), (sign, out[0])
+        assert out[0].why == "format_sign_differs"
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        '#,##0.00 "Debit";#,##0.00 "Credit"',
+        '#,##0.00" DR";#,##0.00" CR"',
+        '[Blue]#,##0.00 "Dr";[Red]#,##0.00 "Cr"',
+        '"Rs. "#,##0.00" Dr";"Rs. "#,##0.00" Cr"',  # a currency mark beside the word keeps it a side
+        '"INR "#,##0.00" Dr";"INR "#,##0.00" Cr"',
+    ],
+)
+def test_a_side_word_in_excels_stored_forms_names_its_side(code: str) -> None:
+    """RT N4, owner 2026-12-13 "(b) for F1": the word Debit (Dr, DR) on +500 is money out under any rule `sign`."""
+    data = with_styles(
+        sheets.with_sheet_xml(dated(1, '<c r="B1" s="1"><v>500</v></c>'), calc=False), [(164, code)], [164]
+    )
+    for sign in ("as_written", "flip"):
+        assert [o.amount for o in outcomes(data, rule(DATED, sign=sign)) if isinstance(o, Line)] == [D("-500.00")]
 
 
 def test_a_scientific_formats_exponent_sign_is_no_sign() -> None:
@@ -1192,7 +1215,8 @@ def test_the_accounting_built_in_formats_show_their_scale(number: int) -> None:
     # 41 and 42 show no decimals (`1,235`, as v0.3 read it); an INR amount keeps its paise (owner, 2026-12-13, S0320)
     assert got == ["1234.50"]
     got = [str(amount) for _, _, amount, _, _ in lines(data, rule(DATED))]
-    assert got == (["1234.50"] if number in (43, 44) else ["1235"])  # a rule without a currency: as shown
+    # a rule without a currency: the stored value, never rounded (S0320 fix round 1, V2/F3)
+    assert got == (["1234.50"] if number in (43, 44) else ["1234.5"])
 
 
 def test_a_relationship_id_named_like_a_part_kind_is_only_an_id() -> None:
@@ -1545,11 +1569,16 @@ def test_a_split_layouts_columns_may_show_their_own_side(debit: str, credit: str
         assert [getattr(o, "why", None) for o in out] == ["format_sign_differs", "format_sign_differs"]
 
 
-def test_a_credit_mark_on_a_negative_credit_is_the_columns_own_sign_check() -> None:
-    """V3-6: in a credit column a credit mark agrees with the side, so a negative value under it is not a format fault;
-    the reader then lists it as a credit written negative (its own check)."""
+def test_a_credit_mark_on_a_negative_credit_reads_as_the_credit_it_shows() -> None:
+    """V3-6, owner 2026-12-13 "(b) for F1" (S0321 fix round 1): in a credit column a credit mark agrees with the side,
+    so it is no format fault; the format shows the stored -700 as `700.00 Cr` (no minus), and the word names the side
+    as written, so it reads +700.00, as the bank's CSV export `700.00 Cr` does. A format showing a minus with the word
+    (`-700.00 Cr`) shows two signs, so the format names no side; its stored minus contradicts the credit column, which
+    the reader lists (its own check)."""
     rows = dated(1, '<c r="C1" s="1"><v>-700</v></c>')
     data = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, '#,##0.00" Cr";#,##0.00" Cr"')], [164])
+    assert [o.amount for o in outcomes(data, rule(DC)) if isinstance(o, Line)] == [D("700.00")]
+    data = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, '#,##0.00" Cr";-#,##0.00" Cr"')], [164])
     out = outcomes(data, rule(DC))
     assert isinstance(out[0], Rejected)
     assert out[0].why == "amount_sign_contradicts_column"
@@ -1725,7 +1754,7 @@ def test_a_dr_cr_layouts_amount_label_is_judged_against_its_rows_indicator(
             dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200")),
             ["-500.00", "200.00"],
         ),
-        ('#,##0.00" Cr";#,##0.00" Dr"', dated(1, num_cell("B1", 1, "500")), ["format_sign_differs"]),
+        ('#,##0.00" Cr";#,##0.00" Dr"', dated(1, num_cell("B1", 1, "500")), ["500.00"]),
         (
             ACCOUNTING,
             dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200")),
@@ -1740,7 +1769,7 @@ def test_a_dr_cr_layouts_amount_label_is_judged_against_its_rows_indicator(
     ],
     ids=[
         "card-labels-agree",
-        "card-labels-contradict",
+        "cr-word-names-money-in",
         "parentheses-are-the-numbers-sign",
         "parentheses-on-positive",
         "plus-and-minus",
@@ -1748,8 +1777,9 @@ def test_a_dr_cr_layouts_amount_label_is_judged_against_its_rows_indicator(
 )
 def test_under_sign_flip_a_shown_side_is_judged_after_the_flip(code: str, rows: str, expected: list[str]) -> None:
     """R4-2: a card statement's charges are positive in the file and shown Dr; under `sign: flip` they are money out,
-    which agrees with Dr. Parentheses or a minus are the number's own sign in the file, before any flip: a payment of
-    -200 shown `(200.00)` agrees with its value, a +500 shown `(500.00)` does not."""
+    as Dr says. A Dr or Cr word names its side as written, whatever the stored sign (owner, 2026-12-13: "(b) for F1"):
+    a +500 shown `500.00 Cr` is money in. Parentheses or a minus are the number's own sign in the file, before any
+    flip: a payment of -200 shown `(200.00)` agrees with its value, a +500 shown `(500.00)` does not."""
     out = outcomes(styled(rows, [code]), rule(DATED, sign="flip"))
     assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
 
@@ -1801,14 +1831,15 @@ def test_a_balance_is_judged_by_its_sign_never_by_a_side_word(code: str, value: 
 @pytest.mark.parametrize(
     ("code", "expected"),
     [
-        ('#,##0.00" Dr";#,##0.00" Cr"', ["format_sign_differs", "format_sign_differs"]),  # +500 Dr, -200 Cr
+        ('#,##0.00" Dr";#,##0.00" Cr"', ["-500.00", "200.00"]),  # +500 Dr, -200 Cr: the words name the sides
         ('#,##0.00" Cr";#,##0.00" Dr"', ["500.00", "-200.00"]),
         (ACCOUNTING, ["500.00", "-200.00"]),
     ],
     ids=["dr-on-positive", "cr-on-positive", "accounting"],
 )
 def test_as_written_a_shown_side_is_judged_against_the_value(code: str, expected: list[str]) -> None:
-    """R4-2: without `flip` a positive amount is money in, so `500.00 Dr` over +500 contradicts it."""
+    """R4-2, owner 2026-12-13 "(b) for F1": without `flip` too, a Dr or Cr word names its side as written: +500 shown
+    `500.00 Dr` is money out and -200 shown `200.00 Cr` money in, as the user sees them (they were listed before)."""
     rows = dated(1, num_cell("B1", 1, "500")) + dated(2, num_cell("B2", 1, "-200"))
     out = outcomes(styled(rows, [code]), rule(DATED))
     assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
@@ -1952,12 +1983,12 @@ def test_excels_alternate_content_in_the_workbook_is_read_past() -> None:
 
 @pytest.mark.parametrize(
     ("code", "expected"),
-    [('#,##0.00" Dr"', ["500.00"]), ('#,##0.00" Cr"', ["format_sign_differs"])],
+    [('#,##0.00" Dr"', ["-500.00"]), ('#,##0.00" Cr"', ["format_sign_differs"])],
     ids=["label-agrees", "label-contradicts"],
 )
 def test_a_dr_cr_layout_under_sign_flip_judges_the_label_against_the_indicator(code: str, expected: list[str]) -> None:
-    """Verifier round 5's note: in a `dr_cr` layout the indicator states the side in the file's terms, so the label is
-    judged against it before the flip (Dr is -500 in the file, +500 after `flip`), as the CSV reader does."""
+    """Verifier round 5's note, owner 2026-12-13 "(b) for F1": in a `dr_cr` layout the indicator names the row's side
+    as written, under `flip` too (Dr is money out), and a label is judged against it, as the CSV reader does."""
     rows = dated(1, num_cell("B1", 1, "500"), text_cell("C1", "Dr"))
     out = outcomes(styled(rows, [code]), rule({**DR_CR, "sign": "flip"}))
     assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == expected
@@ -2145,8 +2176,9 @@ def test_an_external_office_document_relationship_is_not_a_second_workbook(where
 def test_an_unrounded_amount_and_balance_read_as_the_sheet_shows_them() -> None:
     """Owner, 2026-12-12: "What the sheet shows (Recommended)" (S0320): a formula's interest stored as
     312.416666666667 under `0.00` is the 312.42 the bank prints, and its running balance the figure it shows, so the
-    statement check sees the bank's own numbers; nothing is listed."""
-    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3})
+    statement check sees the bank's own numbers; nothing is listed. The rule names its currency (fix round 1: without
+    one, a money cell keeps its stored value)."""
+    r = rule({**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3}, default_currency="INR")
     data = xlsx(
         Sheet(
             "S",
@@ -2168,16 +2200,60 @@ def test_an_unrounded_amount_and_balance_read_as_the_sheet_shows_them() -> None:
 # --- S0321: Dr means money out in both readers ------------------------------------------------------------------------
 
 
-def test_under_sign_flip_a_number_shown_dr_reads_and_the_same_text_is_listed_never_the_opposite_sign() -> None:
-    """Owner, 2026-12-12: "Dr = money out (Recommended)" (S0321; the inbox note's repro): one card rule with `flip`
-    reads a number 500 shown `500.00 Dr` as -500.00, money out, as its Dr says; a text cell `500.00 Dr` in the same
-    column would read +500.00 after the flip, against its Dr, so it is listed, never read with the opposite sign."""
+@pytest.mark.parametrize("sign", ["flip", "as_written"])
+def test_a_number_shown_dr_and_the_same_text_read_alike_under_any_sign(sign: str) -> None:
+    """Owner, 2026-12-13: "(b) for F1" (S0321 fix round 1; the inbox note's repro): a number 500 shown `500.00 Dr` and
+    a text cell `500.00 Dr` in the same column both read -500.00, money out, whatever the rule's `sign`."""
     rows = dated(1, num_cell("B1", 1, "500")) + dated(2, text_cell("B2", "500.00 Dr"))
-    out = outcomes(styled(rows, ['#,##0.00" Dr";#,##0.00" Cr"']), rule(DATED, sign="flip"))
-    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == [
-        "-500.00",
-        "amount_word_contradicts_sign_flip",
-    ]
+    out = outcomes(styled(rows, ['#,##0.00" Dr";#,##0.00" Cr"']), rule(DATED, sign=sign))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == ["-500.00", "-500.00"]
+
+
+CARD_CSV = '02-03-2026,500.00,SHOP\n03-03-2026,"1,000.00 Cr",PAYMENT\n04-03-2026,25.00 Cr,REFUND\n'
+
+
+def test_a_cards_csv_and_xlsx_exports_read_alike_under_one_rule() -> None:
+    """Red team F1, owner 2026-12-13 "(b) for F1": a card bank prints purchases plain and payments and refunds with
+    `Cr`; its XLSX stores the credits negative under `#,##0.00;#,##0.00" Cr"`. One rule with `flip` reads both: the
+    purchase money out, the payment and the refund money in, nothing listed."""
+    card = {**DATED, "columns": {"date": 1, "amount": 2, "payee": 3}, "column_count": 3, "sign": "flip"}
+    r = rule(card)
+    read = read_rows(open_csv(lambda: [CARD_CSV.encode()], r), r)
+    assert not isinstance(read, ColumnsNotConfirmed), read
+    csv_out = list(read)
+    code = '#,##0.00;#,##0.00" Cr"'
+    data = xlsx(
+        Sheet(
+            "S",
+            [
+                ["02-03-2026", Fmt(500, code), "SHOP"],
+                ["03-03-2026", Fmt(-1000, code), "PAYMENT"],
+                ["04-03-2026", Fmt(-25, code), "REFUND"],
+            ],
+        )
+    )
+    sheet_out = outcomes(data, r)
+    expected = [(D("-500.00"), D("500.00")), (D("1000.00"), D("-1000.00")), (D("25.00"), D("-25.00"))]
+    for out in (csv_out, sheet_out):
+        assert not [o for o in out if isinstance(o, Rejected)], out
+        assert [(o.amount, o.statement_amount) for o in out if isinstance(o, Line)] == expected
+
+
+def test_under_a_flip_a_number_takes_its_side_from_the_rows_indicator() -> None:
+    """Verifier V3 (probe P9), owner 2026-12-13 "(b) for F1": a formula's 312.416666666667 under `0.00` with the
+    indicator `Dr` reads -312.42 under `flip`: the indicator names the side, money out."""
+    rows = dated(1, num_cell("B1", 1, "312.416666666667"), text_cell("C1", "Dr"))
+    rows += dated(2, num_cell("B2", 1, "40"), text_cell("C2", "Cr"))
+    out = outcomes(styled(rows, ["0.00"]), rule({**DR_CR, "sign": "flip"}, default_currency="INR"))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == ["-312.42", "40.00"]
+
+
+def test_a_number_shown_as_a_zero_with_a_word_is_a_zero_line_as_its_text_is() -> None:
+    """Verifier V4: -0.004 under `#,##0.00" Dr";#,##0.00" Cr"` shows `0.00 Cr`; as the CSV text `0.00 Cr` it is a zero
+    line, never listed (a zero has no side)."""
+    rows = dated(1, num_cell("B1", 1, "-0.004")) + dated(2, text_cell("B2", "0.00 Cr"))
+    out = outcomes(styled(rows, ['#,##0.00" Dr";#,##0.00" Cr"']), rule(DATED, default_currency="INR"))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == ["0.00", "0.00"]
 
 
 def test_a_whole_number_format_keeps_the_currencys_decimals_in_the_money_columns_only() -> None:
@@ -2196,3 +2272,41 @@ def test_a_whole_number_format_keeps_the_currencys_decimals_in_the_money_columns
     )
     (line,) = [o for o in outcomes(data, r) if isinstance(o, Line)]
     assert (str(line.amount), str(line.balance), line.memo.text) == ("1234.50", "10234.50", "102")
+
+
+@pytest.mark.parametrize("offset", [(0, 1), (3, 2)], ids=["from-column-B", "from-row-4-column-C"])
+def test_the_money_columns_are_the_tables_own_when_it_starts_past_column_a(offset: tuple[int, int]) -> None:
+    """@regression-guard (verifier V1, red team F6): a table that starts past column A finds its money columns by the
+    table's own column numbers, so the amount and the Balance keep the currency's decimals and the memo number reads
+    as the sheet shows it (a mutant reading the sheet's absolute column survived every test before)."""
+    r = rule(
+        {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3, "memo": 4}, "column_count": 4},
+        default_currency="INR",
+    )
+    row = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(10234.5, "#,##0"), Fmt(101.5, "0")]
+    (line,) = [o for o in outcomes(xlsx(Sheet("S", [row], offset)), r) if isinstance(o, Line)]
+    assert (str(line.amount), str(line.balance), line.memo.text) == ("1234.50", "10234.50", "102")
+
+
+def test_a_side_word_is_read_in_the_tables_own_amount_column_and_never_in_its_balance() -> None:
+    """S0321 fix round 1 (mutants `sheet-word-absolute-column`, `sheet-word-in-balance-too`): in a table that starts
+    at column B, the amount shown `500.00 Dr` is money out; its Balance shown `75.00 Dr` keeps its stored value (a
+    Balance's word labels it, never turns it), under either rule `sign`."""
+    code = '#,##0.00" Dr";#,##0.00" Cr"'
+    row = ["02-03-2026", Fmt(500, code), Fmt(75, code)]
+    base = {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3}
+    for sign in ("as_written", "flip"):
+        (line,) = [o for o in outcomes(xlsx(Sheet("S", [row], (0, 1))), rule(base, sign=sign)) if isinstance(o, Line)]
+        assert (line.amount, line.balance) == (D("-500.00"), D("75.00"))
+
+
+def test_a_rule_without_a_known_currency_keeps_a_money_cells_stored_value() -> None:
+    """Verifier V2, red team F3 (S0320 fix round 1): with no currency to take the decimals from (none named, one with
+    no minor unit, or a code ISO 4217 does not list, such as `inr`), a money cell is never rounded, so no paise are
+    lost; it is still padded to the decimals the sheet shows. A memo number reads as the sheet shows it."""
+    row = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(312.416666666667, "0.00"), Fmt(101.5, "0")]
+    base = {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3, "memo": 4}, "column_count": 4}
+    for currency in (None, "XAU", "inr"):
+        r = rule(base) if currency is None else rule(base, default_currency=currency)
+        (line,) = [o for o in outcomes(xlsx(Sheet("S", [row])), r) if isinstance(o, Line)]
+        assert (str(line.amount), str(line.balance), line.memo.text) == ("1234.5", "312.416666666667", "102")

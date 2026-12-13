@@ -24,7 +24,11 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   (`1234.501` under `0.0#` is `1234.5`), and a value that rounds to zero is a zero, never negative. In a column the
   rule reads as money (amount, debit, credit, Balance) the scale is never fewer decimals than the rule's currency has
   (ISO 4217's minor unit, `app.domain.minor_units`): `1234.5` shown `1,235` under `#,##0` is `1234.50` in an INR
-  rule, so no money is lost (owner, 2026-12-13: "Never fewer than the currency (Recommended)"; S0320 fix); the
+  rule, so no money is lost (owner, 2026-12-13: "Never fewer than the currency (Recommended)"; S0320 fix); a money
+  cell is never rounded when the rule's currency gives no decimals to keep (no currency named, one with no minor
+  unit such as `XAU`, or a code ISO 4217 does not list such as `inr`): it keeps its stored value, padded to the
+  sheet's fixed zeros (`1234.5` under `#,##0` is `1234.5`; fix round 1, verifier V2: no decimals are lost when the
+  currency is not known; the floor from the import account's currency is BL-0535); the
   adapter writes that text beside the cell's own (`SheetCell.money_text`) and `table` takes it in a money column. A
   section that shows no fixed scale (General, whose digits follow the column's width; text; a percent; scientific; a
   fraction; a section with no digit, which hides the value) keeps the value, as does a format with conditions whose
@@ -47,9 +51,15 @@ a number whose format section for it shows a debit or a credit that contradicts 
 so its row is listed when the cell is in a column the rule reads as money (the user and v0.3 saw the other side): in a
 split layout, a credit mark on its debit column or a debit mark on its credit column (a column labelled with its own
 side, `" Dr"` on debits, reads); in a `dr_cr` layout, a mark contradicting its row's indicator; in a single amount
-column, parentheses, a minus or a plus that the value's own sign does not have, or a Dr or Cr word alone that
-contradicts the side the value means after the rule's `sign` (under `flip` a card statement's positive charges shown
-Dr agree); in a Balance column only a sign, never a word (its Dr labels an overdraft). The section is read as Excel
+column, parentheses, a minus or a plus that the value's own sign does not have; in a Balance column only a sign,
+never a word (its Dr labels an overdraft). **A Dr or Cr word alone names its side as written** (owner, 2026-12-13:
+"(b) for F1"; S0321 fix round 1): in an amount, debit or credit column, `table` writes the word after the number's
+size (`500.00 Dr` for a stored +500 shown so, `1000.00 Cr` for a stored -1000 shown `1,000.00 Cr`), as a CSV writes
+it, and the tabular reader reads it as it reads the text: Dr money out, Cr money in, under any rule `sign`; so a
+number and the same text never read apart, and a bank's CSV and XLSX read alike under one rule. A word is alone when
+every other word the section shows is a currency mark the amount parser takes (`Rs.`, `INR`); a debit or credit word
+among other words (`"Debit Card "`) is judged as a sign, against the value before any flip, so a mismatch is listed
+(RT3-2: loud, never a wrong amount). The section is read as Excel
 reads it: its literal characters, quoted text and escaped characters are all shown (escaped parentheses or minus,
 quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`) and a fill (`*-`) show no character of their own, and a
 scientific exponent's sign (`0.00E-00`) is no value sign. On a positive value, parentheses, a minus or a debit word
@@ -94,10 +104,10 @@ from typing import Final
 from app.domain.dates import wall_day
 from app.domain.minor_units import minor_unit
 from app.domain.money import plain
-from app.domain.parse import DecimalMark, Unreadable, write_date
+from app.domain.parse import DecimalMark, Unreadable, is_currency_word, write_date
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
-from app.importing.rules.model import DebitCredit, Sign, TabularRule
+from app.importing.rules.model import DebitCredit, TabularRule
 
 __all__ = [
     "FORMULA_NOT_RECALCULATED",
@@ -166,6 +176,8 @@ _NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")  # a d
 _CONDITION: Final = re.compile(r"\[\s*[<>=]")
 _DEBIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(dr|db|debit)(?![a-z])")
 _CREDIT_WORD: Final = re.compile(r"(?i)(?<![a-z])(cr|credit)(?![a-z])")
+_SIDE_WORD: Final = re.compile(r"(?i)dr|db|debit|cr|credit")
+_LETTERS: Final = re.compile(r"[^\W\d_]+")
 _EXPONENT: Final = re.compile(r"[Ee][+-]")
 _DATE_LETTERS: Final = re.compile(r"[dmhysDMHYS]")
 _ELAPSED: Final = re.compile(r"(?i)\[(h+|m+|s+)\]")
@@ -176,7 +188,7 @@ _RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([
 class SheetCell:
     """A cell the file gives: its 1-based column in the sheet, its text, why the file cannot vouch for it, and for a
     number the sign its format shows (None: none of its own), the sign of its value (-1, 0, 1), and whether the shown
-    sign is a debit or credit word only (`shown_by_word`)."""
+    sign is a debit or credit word alone (`shown_by_word`), which `table` writes into an amount's text."""
 
     column: int
     text: str
@@ -240,7 +252,9 @@ def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule, *,
             return value
         case Decimal():
             fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
-            return _number(value, fmt, rule.decimal_mark, _currency_decimals(rule) if money else None)
+            if not money:
+                return _number(value, fmt, rule.decimal_mark)
+            return _number(value, fmt, rule.decimal_mark, floor=_currency_decimals(rule), money=True)
         case date():
             day = wall_day(value)
             clock = (value.hour, value.minute, value.second) if isinstance(value, datetime) else (0, 0, 0)
@@ -248,11 +262,17 @@ def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule, *,
 
 
 def _currency_decimals(rule: TabularRule) -> int | None:
-    """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, or one with no minor unit."""
+    """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, one with no minor unit, or a
+    code ISO 4217 does not list (`inr`: a currency is written in capitals, by Beancount and by OFX; it is never
+    guessed)."""
     return minor_unit(rule.default_currency) if rule.default_currency is not None else None
 
 
-def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark, floor: int | None = None) -> str:
+def _number(
+    value: Decimal, fmt: NumberFormat, mark: DecimalMark, *, floor: int | None = None, money: bool = False
+) -> str:
+    """A number's text at the scale its section shows; in a money column (`money`) never fewer decimals than `floor`,
+    the currency's, and never rounded when there is no floor (no currency known: the stored value; fix round 1, V2)."""
     if not value.is_finite():
         return str(value)  # written so the reader lists it
     scale = fmt.negative_scale if value < 0 else fmt.positive_scale
@@ -260,7 +280,8 @@ def _number(value: Decimal, fmt: NumberFormat, mark: DecimalMark, floor: int | N
         scale = (max(scale[0], floor), max(scale[1], floor))  # never fewer than the currency's (S0320 fix)
     exponent = value.as_tuple().exponent  # an int: the value is finite
     rounded = False
-    if scale is not None and isinstance(exponent, int) and exponent < -scale[1]:
+    may_round = not money or floor is not None
+    if may_round and scale is not None and isinstance(exponent, int) and exponent < -scale[1]:
         value, rounded = _shown(value, scale[1]), True
     if value.is_zero():
         value = value.copy_abs()  # a zero is never negative
@@ -373,7 +394,8 @@ def shown_sign(shown: NumberFormat | str, value: Decimal) -> int | None:
 
 def shown_by_word(shown: NumberFormat | str, value: Decimal) -> bool:
     """Whether the sign the format's section for `value` shows is shown only by a debit or credit word (Dr, Cr, Debit,
-    Credit), with no minus, plus or parentheses: a side named, not a number's sign (`_sign_fault`; S0296 R4-2)."""
+    Credit) standing alone (no other word but a currency mark), with no minus, plus or parentheses: a side named, not
+    a number's sign (`_sign_fault`, `table`; S0296 R4-2, S0321 fix round 1)."""
     if shown_sign(shown, value) is None:
         return False
     fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
@@ -382,9 +404,9 @@ def shown_by_word(shown: NumberFormat | str, value: Decimal) -> bool:
 
 def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
     """The sign the section a positive (or negative) value takes shows, and whether only a debit or credit word shows
-    it, read as Excel reads a format's text: its literal characters, quoted text and escaped characters are all shown;
-    a spacing pair (`_(`) and a fill (`*-`) show no character of their own; a scientific exponent's sign (`E-00`) is no
-    value sign."""
+    it, alone among the section's words but currency marks (`is_currency_word`), read as Excel reads a format's text:
+    its literal characters, quoted text and escaped characters are all shown; a spacing pair (`_(`) and a fill (`*-`)
+    show no character of their own; a scientific exponent's sign (`E-00`) is no value sign."""
     sections = _sections(code)
     if any(_CONDITION.search(s) for s in sections):
         return None
@@ -402,7 +424,8 @@ def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
     negative, positive_mark = minus or debit, plus or credit
     if negative == positive_mark:
         return None
-    return (-1 if negative else 1), not (minus or plus)
+    alone = all(_SIDE_WORD.fullmatch(w) or is_currency_word(w) for w in _LETTERS.findall(shown))
+    return (-1 if negative else 1), not (minus or plus) and alone
 
 
 def is_date_format(number_format: str) -> bool:
@@ -555,6 +578,7 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
     the same rows."""
     watched = _money_and_date_columns(rule)
     money = _money_columns(rule)
+    amounts = _amount_columns(rule)
     count = rule.column_count or 0
     blank = GridRow(("",) * count)
     expected = where.first_row if where is not None else 0
@@ -575,7 +599,7 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
         for cell in held:
             column = cell.column - where.first_column + 1
             text = cell.money_text if cell.money_text is not None and column in money else cell.text
-            row[column - 1] = text
+            row[column - 1] = _worded(text, cell) if column in amounts else text
         for cell in held:
             column = cell.column - where.first_column + 1
             fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell, row)
@@ -598,9 +622,8 @@ def _sign_fault(rule: TabularRule, column: int, cell: SheetCell, row: Sequence[s
       names lists the row (one agreeing with it reads, as a CSV `500.00 Dr` there does); an indicator the rule does not
       name is the reader's to list (`dr_cr_unknown`);
     - a single amount column: a minus, plus or parentheses contradicting the value's own sign lists the row; a word
-      alone is judged against the side the value means after the rule's `sign` (under `flip` a positive amount is
-      money out, so a card statement's charges shown Dr agree); the tabular reader judges a text's Dr or Cr the
-      same way (`tabular._single`, S0321), so a number and a text never read with opposite signs;
+      alone names the side as written and contradicts nothing: `table` writes it into the text, which the tabular
+      reader reads as a CSV's `500.00 Dr` (owner, 2026-12-13: "(b) for F1"; S0321 fix round 1);
     - a Balance column is judged by its sign only, never by a word: its Dr or Cr labels the balance (an overdraft),
       not a transaction's side."""
     shown = cell.shown_sign
@@ -616,8 +639,8 @@ def _sign_fault(rule: TabularRule, column: int, cell: SheetCell, row: Sequence[s
         side = None
     elif cols.dr_cr is not None and rule.dr_cr_values is not None:
         side = rule.dr_cr_values.side(row[cols.dr_cr - 1] if cols.dr_cr <= len(row) else "")
-    elif cell.shown_word and rule.sign is Sign.FLIP:
-        side = -cell.value_sign
+    elif cell.shown_word:
+        side = None  # the word names the side: `table` writes it into the text, which the reader reads (S0321)
     else:
         side = cell.value_sign
     return SIGN_SHOWN_DIFFERS if side is not None and shown != side else None
@@ -630,9 +653,24 @@ def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:
 
 def _money_columns(rule: TabularRule) -> frozenset[int]:
     """The columns the rule reads as money: its amount, debit, credit and Balance columns."""
-    cols = rule.columns
-    amounts = (cols.amount.debit, cols.amount.credit) if isinstance(cols.amount, DebitCredit) else (cols.amount,)
-    return frozenset(c for c in (*amounts, cols.balance) if c is not None)
+    balance = rule.columns.balance
+    return _amount_columns(rule) | (frozenset() if balance is None else frozenset((balance,)))
+
+
+def _amount_columns(rule: TabularRule) -> frozenset[int]:
+    """The columns the rule reads a transaction's amount from: its amount, or its debit and credit columns."""
+    amount = rule.columns.amount
+    return frozenset((amount.debit, amount.credit) if isinstance(amount, DebitCredit) else (amount,))
+
+
+def _worded(text: str, cell: SheetCell) -> str:
+    """An amount cell's text with the side its format shows by a word alone (`500.00 Dr`, a stored -1000 shown
+    `1,000.00 Cr`) written as that word after the number's size, as a CSV writes it, so the tabular reader reads a
+    number and a text alike: the word names the side as written, under any rule `sign` (owner, 2026-12-13: "(b) for
+    F1"; S0321 fix round 1). A zero shows no side (`shown_sign`)."""
+    if cell.shown_sign is None or not cell.shown_word:
+        return text
+    return text.removeprefix("-") + (" Dr" if cell.shown_sign < 0 else " Cr")
 
 
 def _holds(cell: SheetCell) -> bool:

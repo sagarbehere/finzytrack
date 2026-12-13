@@ -693,8 +693,14 @@ FLOORED = [
     (KWD, "1.5", "0.00", "1.500"),  # three decimals
     (KWD, "1.23456", "0.00", "1.235"),
     (JPY, "1234.5", "#,##0", "1235"),  # no decimals: as shown
-    (rule(date_format="%d-%m-%Y"), "1234.5", "#,##0", "1235"),  # a rule without a currency: as shown
-    (rule(date_format="%d-%m-%Y", default_currency="XAU"), "1234.5", "#,##0", "1235"),  # no minor unit
+    # no currency to take the decimals from: the stored value, never rounded, still padded (fix round 1, V2/F3)
+    (DOT, "1234.5", "#,##0", "1234.5"),  # a rule without a currency
+    (DOT, "312.416666666667", "0.00", "312.416666666667"),
+    (DOT, "-1234.567", "#,##0;(#,##0)", "-1234.567"),
+    (DOT, "1234.5", "#,##0.00", "1234.50"),  # padded to the sheet's fixed zeros, as before
+    (rule(date_format="%d-%m-%Y", default_currency="XAU"), "1234.5", "#,##0", "1234.5"),  # no minor unit
+    (rule(date_format="%d-%m-%Y", default_currency="inr"), "1234.5", "#,##0", "1234.5"),  # no ISO 4217 code
+    (rule(date_format="%d-%m-%Y", default_currency="ABC"), "1234.567", "0.00", "1234.567"),  # not listed
     (INR, "312.416666666667", "General", "312.416666666667"),  # no stated scale: the stored value, as before
     (INR, "0.05125", "0.00%", "0.05125"),
 ]
@@ -708,6 +714,40 @@ def test_a_money_cell_is_never_read_with_fewer_decimals_than_the_currency_has(
 
 
 def test_a_cell_outside_the_money_columns_keeps_the_sheets_scale() -> None:
-    """A reference or a count read as text is what the sheet shows: the currency's decimals are money's (S0320 fix)."""
+    """A reference or a count read as text is what the sheet shows: the currency's decimals are money's (S0320 fix);
+    with or without a currency."""
     assert cell_text(num("1234.5"), "#,##0", INR) == "1235"
+    assert cell_text(num("1234.5"), "#,##0", DOT) == "1235"
     assert cell_text(num("101"), "000000", INR) == "000101"
+
+
+@given(
+    st.decimals(min_value=-(10**12), max_value=10**12, places=6, allow_nan=False, allow_infinity=False),
+    st.sampled_from([("0", 0), ("#,##0", 0), ("0.000", 3), ("#,##0.000;(#,##0.000)", 3), ("0.0", 1)]),
+)
+def test_any_amount_reads_half_up_at_the_scale_its_format_shows(amount: Decimal, shown: tuple[str, int]) -> None:
+    """@regression-guard (red team F6): the half-up rule holds at 0, 1 and 3 decimals too, outside a money column."""
+    fmt, places = shown
+    held = num(repr(float(str(amount))))  # the double Excel stores, at up to 17 digits
+    expected = held.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    read = parse_amount(cell_text(held, fmt, DOT), ".")
+    assert read == (expected if expected != 0 else abs(expected))
+    assert isinstance(read, Decimal)
+    assert read.as_tuple().exponent == -places
+
+
+@given(
+    st.decimals(min_value=-(10**12), max_value=10**12, places=6, allow_nan=False, allow_infinity=False),
+    st.sampled_from([(INR, 2), (KWD, 3), (JPY, 0)]),
+)
+def test_any_money_amount_under_a_whole_number_format_reads_half_up_at_the_currencys_decimals(
+    amount: Decimal, currency: tuple[TabularRule, int]
+) -> None:
+    """@regression-guard (red team F6): in a money column the floor is the currency's minor unit, half up."""
+    r, places = currency
+    held = num(repr(float(str(amount))))
+    expected = held.quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP)
+    read = parse_amount(cell_text(held, "#,##0", r, money=True), ".")
+    assert read == (expected if expected != 0 else abs(expected))
+    assert isinstance(read, Decimal)
+    assert read.as_tuple().exponent == -places

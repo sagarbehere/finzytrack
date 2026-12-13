@@ -68,6 +68,7 @@ __all__ = [
     "WrittenSign",
     "date_format",
     "has_digit",
+    "is_currency_word",
     "parse_amount",
     "parse_date",
     "parse_signed_amount",
@@ -212,6 +213,12 @@ def _peel(text: str) -> tuple[str, WrittenSign] | Unreadable:
 
 def _is_code(word: str) -> bool:
     return word in _ISO_4217 or word.rstrip(".").lower() == "rs"
+
+
+def is_currency_word(word: str) -> bool:
+    """Whether `word` is a currency mark the amount parser takes beside a number: an ISO 4217 code in capitals or
+    `Rs` (any case, an optional dot). The spreadsheet reader asks it of a number format's words (S0321 fix round 1)."""
+    return _is_code(word)
 
 
 def _code(word: str) -> str:

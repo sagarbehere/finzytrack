@@ -41,6 +41,19 @@
 - Population: none claimed.
 - Fix (the currency floor): checks changed: `sheet_rows._number`'s scale with the floor, `table`'s money-column text, `_money_columns`, the adapter's `money_text` → `test_a_money_cell_is_never_read_with_fewer_decimals_than_the_currency_has` (14 cases), `test_a_whole_number_format_keeps_the_currencys_decimals_in_the_money_columns_only` (amount, Balance, a memo number as shown), `test_the_accounting_built_in_formats_show_their_scale` (INR keeps paise; no currency as shown); must-not-pass: `test_a_cell_outside_the_money_columns_keeps_the_sheets_scale`, the General and percent cases. Before the fix 17 of the 19 selected cases failed (the 2 no-scale guards passed). Mutants on the changed lines (`s0320/plan-fix1.toml`): 9 tried, 9 killed (floor ignored, floor on the most or the fixed decimals only, money text never or everywhere, Balance not money, the adapter's text dropped, every currency 2, the floor on formats with no scale).
 
+- **Fix round 1: no floor, no rounding in a money column** (orchestrator, from verifier V2 and red team F3; the owner's "no money is lost" intent): a money cell under a rule whose currency gives no decimals to keep (none named, one with no minor unit such as `XAU`, or a code ISO 4217 does not list) keeps its stored value at 15 significant digits, padded to the sheet's fixed zeros, never rounded; columns that are not money still read at the sheet's scale. Cost, stated in IR13 (n): a formula's `312.416666666667` under `0.00` in such a rule reads unrounded, as under General, until BL-0535 takes the floor from the import account's currency (I4b).
+- **A lowercase code (`inr`) is no currency code, never guessed as `INR`** (agent; the orchestrator offered "the same as upper or refused consistently"): Beancount writes a currency in capitals and the OFX reader refuses a lowercase `CURDEF`, so treating `inr` as INR would infer a fact the rule does not state; refusing the rule needs the ledger check BL-0535 names (I4b), so until then it is handled as any code without a minor unit: the stored value, nothing lost. Test: `FLOORED`'s `inr` and `ABC` cases and the XLSX test with `None`, `XAU`, `inr`.
+- **F4, F7 stated in IR13 (n)** (orchestrator): General and other no-scale formats in a money column write more decimals than the currency; the 15-digit step rounds half to even, so an exact 16-digit tie reads `.12` where Excel shows `.13`.
+
 ## Verifier
+Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; head b277e6fd), S0320's findings:
+
+| ID | Sev | Disposition |
+|---|---|---|
+| V1 / F6 (c) | Medium / Low | Fixed: `test_the_money_columns_are_the_tables_own_when_it_starts_past_column_a` (tables from column B and from row 4 column C; amount, Balance and memo) kills the verifier's mutant (`cell.column in money`: 2 failed); the half-up property at 0, 1 and 3 decimals (`test_any_amount_reads_half_up_at_the_scale_its_format_shows`) and with the currency floor for INR, KWD and JPY (`test_any_money_amount_under_a_whole_number_format_reads_half_up_at_the_currencys_decimals`), both `@regression-guard` (they pass on b277e6fd: coverage the review asked for). F6's rounded-Balance case is covered by `test_an_unrounded_amount_and_balance_read_as_the_sheet_shows_them` (amount and Balance from one sheet) |
+| V2 / F3 | Medium | Fixed as the orchestrator directed (Decisions, fix round 1); BL-0535 |
+| F4, F7 | Low | Stated limits in IR13 (n) |
+| V4 | Low | Dropped as asked, and moot: S0321's fix round 1 writes a word-only side into the text, so -0.004 shown `0.00 Cr` is a zero line, as the CSV text `0.00 Cr` is (`test_a_number_shown_as_a_zero_with_a_word_is_a_zero_line_as_its_text_is`) |
+| time-formatted amount (red team note) | n/a | Predates S0320 (S0296): BL-0536 |
 
 ## Retro
