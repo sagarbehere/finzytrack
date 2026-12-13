@@ -695,7 +695,7 @@ def multiplier(value: object) -> str | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return number(Decimal(value))
+        return number(Decimal(value))  # exact: an int (a bool is refused above)
     if isinstance(value, Decimal) and value.is_finite():
         return number(value)
     return None
