@@ -16,3 +16,4 @@ Claude Desktop changes a card transaction and the card's reconciled balance is n
 Option 2: it keeps the owner's D2 rule exact (a person looks at every change that broke a reconciled balance unless a person undid it), at small cost, before agents can apply. Mechanism history: S0301 (one verifier round, no High; the loosening held under every other attack).
 
 ## Answer (owner, verbatim, with date)
+"Only a person's undo (Recommended)" (owner, 2026-12-12, in session). Recorded as BL-0525, due before U2-11.

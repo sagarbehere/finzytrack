@@ -18,3 +18,4 @@ Import's mock-up had the same problem; the owner approved naming that one path i
 Option 1: it is the same loosening you approved for Import, on one more named path, with no duplicate guard code. The Accounts UI slices start only after the reads and writes (AC1a onward), so the short wait costs nothing. Mechanism history: IMP-0117 (S0277), no finding since.
 
 ## Answer (owner, verbatim, with date)
+"Exempt this one path (Recommended)" (owner, 2026-12-12, in session). Recorded as BL-0527: the path joins `STATEMENT_SNIFF_EXEMPT` after `lane/import` is merged into `next`.
