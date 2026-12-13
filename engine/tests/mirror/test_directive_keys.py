@@ -294,7 +294,7 @@ def parsed_by_place(loaded: overlay.Loaded) -> dict[tuple[type, str, int], list[
     return out
 
 
-type Claim = tuple[type, object, object, object, str]
+type Claim = tuple[type, object, object, object, object]
 """A loaded entry's kind, place (`filename`, `lineno`) and what its reference names besides the digest: its account
 and its date (ISO)."""
 
