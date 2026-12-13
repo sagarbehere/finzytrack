@@ -15,13 +15,15 @@
 //   open account matches. 1 closed account does." with "Show it" (MR3-11).
 // - **Keys** (INV-33; the keyboard map's Accounts rows this slice owns): the tree's keys (UI0b), Enter shows the
 //   row's transactions (the account and its sub-accounts; Assets, Liabilities and Equity up to the as-of day, Income
-//   and Expenses over the period: the figure's own scope), and Back returns focus to the row; `/` goes to the search
-//   field and Enter there back to the tree.
+//   and Expenses over the period: the figure's own scope; "Show Transactions" in the `?` list, board 11), and Back
+//   returns focus to the row; ⌥I on a row opens its "incl." list, and Esc gives focus back to the row (S0329 fix
+//   round 1, INV-33); `/` goes to the search field and Enter there back to the tree. The row's accessible name is its
+//   account, its close date, its balance and its "incl." words.
 // Not here: the reconciliation marker, ⌥J, the ⋯ menu and the "+3 more" breakdown (UI1b); the details panel and ⌥O
 // (UI1c); New account and ⌥N (UI2a).
 import { Info } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { computed, provide, ref, useId, useTemplateRef } from 'vue'
+import { computed, provide, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 
 import { useAccounts } from '../../catalog/accounts'
@@ -30,10 +32,13 @@ import FilterBar from '../../components/app/filters/FilterBar.vue'
 import { useDrillLink } from '../../components/app/filters/useDrillLink'
 import { useFilters } from '../../components/app/filters/useFilters'
 import IconButton from '../../components/app/IconButton.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { pageKey } from '../../components/app/keyGroups'
 import { usePopupLayer } from '../../components/app/popupLayer'
 import QueryState from '../../components/app/QueryState.vue'
 import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import DataTable from '../../components/app/table/DataTable.vue'
+import type { PageKey } from '../../components/app/table/types'
 import { useTreeRows } from '../../components/app/table/useTreeRows'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
 import { useQueryState } from '../../components/app/useQueryState'
@@ -94,21 +99,36 @@ const blocks = computed(() => rows.value.blocks.value)
 const notes = computed(() => {
   const f = figureData.value
   if (f === null) return new Map<string, InclNote>()
-  const segments = new Map(blocks.value.map((b) => [b.id, b.block.segment]))
-  return inclNotes(
-    blocks.value.map((b) => b.id),
-    f.items,
-    tree.value.parentOf,
-    (name) => segments.get(name) ?? name,
-    showClosed.value,
-    f.precision,
-    f.operating,
-  )
+  const segments = new Map((accounts.data.value ?? []).map((a) => [a.name as string, a.segment]))
+  return inclNotes({
+    shown: blocks.value.map((b) => b.id),
+    inTree: tree.value.inTree,
+    figures: f.items,
+    parentOf: tree.value.parentOf,
+    segmentOf: (name) => segments.get(name) ?? name,
+    showClosed: showClosed.value,
+    precision: f.precision,
+    operating: f.operating,
+  })
 })
 function turnOnClosed(): void {
   filters.set({ closed: true })
 }
-provide(ACCOUNTS_VIEW, { notes, showClosed: turnOnClosed })
+/** The account whose "incl." list is open: a press on the words or ⌥I; it closes when its row's words leave. */
+const openNote = ref<string | null>(null)
+watch(notes, (now) => {
+  if (openNote.value !== null && !now.has(openNote.value)) openNote.value = null
+})
+function focusRow(name: string): void {
+  void table.value?.activateBlock(name)
+}
+provide(ACCOUNTS_VIEW, { notes, showClosed: turnOnClosed, openNote, focusRow })
+/** ⌥I: the active row's "incl." list (nothing on a row with no words, which shows none). */
+const keys: readonly PageKey<AccountRow>[] = [
+  pageKey(KEYS.accounts.incl, ({ block }: { block: AccountRow | null }) => {
+    if (block !== null && notes.value.has(block.name)) openNote.value = block.name
+  }),
+]
 
 const state = useQueryState(accounts, { isEmpty: () => tree.value.roots.length === 0 })
 const figuresFailed = computed(() => figures.error.value !== null)
@@ -134,10 +154,12 @@ useReturnFocus({
       : false,
 })
 
-const rowLabel = (r: AccountRow): string => {
+/** The row's accessible name: "Assets:Bank, 16,852.40 EUR, incl. 5.00 EUR on Bank itself, …" (the words are no Tab
+ * stop, so a screen reader hears them with the row). */
+const rowName = (r: AccountRow): string => {
   const note = notes.value.get(r.name)
-  const balance = balanceText(r)
-  return [r.name, balance, note?.words ?? ''].filter((p) => p !== '').join(', ')
+  const closed = r.closeDate === null ? '' : `closed ${r.closeDate}`
+  return [r.name, closed, balanceText(r), note?.words ?? ''].filter((p) => p !== '').join(', ')
 }
 
 // --- Keys and focus --------------------------------------------------------------------------------------------------
@@ -240,7 +262,9 @@ const target = computed(() => layer?.value ?? null)
           table-id="accounts"
           :tree="rows.tree"
           :on-open="onOpen"
-          :row-label="rowLabel"
+          open-words="Show Transactions"
+          :row-name="rowName"
+          :keys="keys"
           :focus-filter="focusFilter"
         >
           <template #toolbar>

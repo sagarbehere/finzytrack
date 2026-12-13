@@ -110,6 +110,42 @@ test('[INV-33] keyboard only: the bar, the tree’s keys, Enter to Transactions,
   await expect(page.locator(':focus')).toContainText('Savings')
 })
 
+test('[INV-33] keyboard only: ⌥I lists what a balance includes, Esc gives focus back to the row; the ? list names both', async ({
+  page,
+}, info) => {
+  // S0329 fix round 1 (V2, V7, V8): the "incl." list by keyboard, focus back on the row, Enter's words as board 11
+  await open(page)
+  await page.getByRole('heading', { name: 'Accounts', level: 1 }).focus()
+  await row(page, 'Assets').locator('[role="gridcell"]').first().click()
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Bank')
+  await page.keyboard.press('Alt+KeyI')
+  const list = page.getByText('Counted in Bank but not on its rows')
+  await expect(list).toBeVisible()
+  await expect(page.getByText('Assets:Bank:OldSavings')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('accounts-incl-by-key.png') })
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  // focus is the row's (its Tab stop), so the tree's keys go on: ↓ goes to the next row
+  await expect(page.locator(':focus')).toHaveAttribute('role', 'gridcell')
+  await expect(page.locator(':focus')).toContainText('Bank')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Brokerage')
+  // the ? list: Enter shows Transactions (board 11) and ⌥I is listed
+  await page.keyboard.press('?')
+  const keys = page.getByRole('dialog')
+  await expect(keys).toContainText('Show Transactions')
+  await expect(keys).toContainText('Show what the balance includes')
+  expect(await keys.innerText()).not.toMatch(/Open the row\s*Enter/)
+})
+
+test('board 1’s collapsed Assets says Bank’s own postings and the closed money (MR4-25)', async ({ page }, info) => {
+  await open(page)
+  await row(page, 'Assets').locator('.ft-tree-toggle').click()
+  await expect(row(page, 'Assets')).toContainText('incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account')
+  await page.screenshot({ path: info.outputPath('accounts-assets-collapsed.png') })
+})
+
 test('the toggle by Space shows the closed account with its date; the note leaves its parent', async ({ page }) => {
   await open(page)
   await page.getByRole('checkbox', { name: 'Show closed accounts (1)' }).focus()

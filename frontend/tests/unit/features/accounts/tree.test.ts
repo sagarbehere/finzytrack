@@ -15,6 +15,7 @@ import {
   commodityOrder,
   inclNotes,
   type AccountRow,
+  type AccountTree,
   type TreeInput,
 } from '../../../../src/features/accounts/tree'
 
@@ -199,6 +200,72 @@ describe('[CAP-ACCT-TREE] closed accounts (MR2-6, MR3-1)', () => {
   })
 })
 
+// S0329 fix round 1, V1: Beancount lets an account stay open under a closed one (a `close` on a parent leaves its
+// children open unless the close_tree plugin runs). Its money must sit on a row: the closed parent stays drawn,
+// marked closed, while something open is under it (A-accounts §1 "Closed accounts are hidden", never open ones).
+const UNDER_CLOSED: Item[] = [
+  group('Assets', null, 'Assets'),
+  item('Assets:OldBank', 'Assets', 'OldBank', { close_date: '2025-06-30' }),
+  item('Assets:OldBank:Savings', 'Assets:OldBank', 'Savings'),
+  item('Assets:OldBank:Gone', 'Assets:OldBank', 'Gone', { close_date: '2025-06-30' }),
+]
+
+describe('[CAP-ACCT-TREE] an open account under a closed one (S0329 fix round 1, V1)', () => {
+  it('is drawn while closed accounts are hidden, under its closed parent marked closed', () => {
+    const t = buildTree(input({ accounts: UNDER_CLOSED, balances: null }))
+    expect(names(t.roots)).toEqual(['Assets', 'Assets:OldBank', 'Assets:OldBank:Savings'])
+    expect(t.roots[0]?.children[0]?.block.closeDate).toBe('2025-06-30')
+    expect(t.closedCount).toBe(2)
+  })
+
+  it('a search that finds it draws it; only a closed match that is not drawn is counted as hidden (MR3-11)', () => {
+    const found = buildTree(
+      input({ accounts: UNDER_CLOSED, balances: null, matches: new Set(['Assets:OldBank:Savings']) }),
+    )
+    expect(names(found.roots)).toEqual(['Assets', 'Assets:OldBank', 'Assets:OldBank:Savings'])
+    expect(found.hiddenClosedMatches).toBe(0)
+    // the closed parent matches and is drawn (an open account is under it): not hidden; its closed child is
+    const parent = buildTree(
+      input({ accounts: UNDER_CLOSED, balances: null, matches: new Set(['Assets:OldBank', 'Assets:OldBank:Gone']) }),
+    )
+    expect(names(parent.roots)).toEqual(['Assets', 'Assets:OldBank', 'Assets:OldBank:Savings'])
+    expect(parent.hiddenClosedMatches).toBe(1)
+  })
+
+  it('must not pass: money on no row: the drawn closed parent says its own part itself, never as hidden money', () => {
+    const gone = {
+      account: 'Assets:OldBank:Gone',
+      close_date: '2025-06-30',
+      units: [{ commodity: 'EUR', units: '2.00' }],
+    }
+    const own = { account: 'Assets:OldBank', close_date: '2025-06-30', units: [{ commodity: 'EUR', units: '3.00' }] }
+    const inAssets = {
+      accounts: 2,
+      units: [{ commodity: 'EUR', units: '5.00' }],
+      items: [own, gone],
+    } as AccountBalance['in_closed']
+    const inBank = {
+      accounts: 1,
+      units: [{ commodity: 'EUR', units: '2.00' }],
+      items: [gone],
+    } as AccountBalance['in_closed']
+    const figs = new Map<string, Fig>(
+      [
+        fig('Assets', [['EUR', '1005.00', '0.00', '0.00']], inAssets),
+        fig('Assets:OldBank', [['EUR', '1005.00', '0.00', '3.00']], inBank),
+        fig('Assets:OldBank:Savings', [['EUR', '1000.00']]),
+        fig('Assets:OldBank:Gone', [['EUR', '2.00']]),
+      ].map((f) => [f.name, f]),
+    )
+    const t = buildTree(input({ accounts: UNDER_CLOSED, balances: figs }))
+    const shown = names(t.roots)
+    const n = notesOf(t, shown, figs, false, UNDER_CLOSED)
+    expect(n.get('Assets:OldBank')?.words).toBe('incl. 3.00 EUR on OldBank itself, 2.00 EUR in 1 closed account')
+    // Assets says nothing: OldBank is a row, Gone is said on it; never "5.00 EUR in 2 closed accounts"
+    expect(n.has('Assets')).toBe(false)
+  })
+})
+
 describe('[CAP-ACCT-FILTERS] the search (matches, their ancestors and what is under them)', () => {
   it('draws the matches with their ancestors and everything under a match', () => {
     const t = buildTree(input({ matches: new Set(['Assets:Bank']) }))
@@ -263,14 +330,53 @@ describe('[CAP-ACCT-TREE] [L3-08] the Balance cell’s words (Finance meaning 1-
     expect(balanceWords(fig('X', [['EUR', '-1212.65']]), PRECISION, []).shown[0]?.text).toBe(`${MINUS}1,212.65 EUR`)
   })
 
+  it('draws a commodity whose display precision is over 20 decimals, never failing the tree (V5)', () => {
+    const f = fig('Assets:Wallet', [['DUST', '1.5']])
+    expect(balanceWords(f, new Map([['DUST', 21]]), []).shown[0]?.text).toBe(`1.5${'0'.repeat(19)} DUST`)
+  })
+
   it('orders codes with no operating currency by code', () => {
     expect(commodityOrder(['VOO', 'EUR', 'USD'], [])).toEqual(['EUR', 'USD', 'VOO'])
   })
 })
 
 const segments = (n: string) => ACCOUNTS.find((a) => a.name === n)?.segment ?? n
-const notesFor = (drawn: string[], figs = FIGS, showClosed = false) =>
-  inclNotes(drawn, figs, buildTree(input({ showClosed: true })).parentOf, segments, showClosed, PRECISION, ['EUR'])
+/** The notes of the rows `shown` (the rows on screen, after a collapse) of the tree `t`. */
+function notesOf(
+  t: AccountTree,
+  shown: readonly string[],
+  figs: ReadonlyMap<string, Fig>,
+  showClosed: boolean,
+  accounts = ACCOUNTS,
+) {
+  return inclNotes({
+    shown,
+    inTree: t.inTree,
+    figures: figs,
+    parentOf: t.parentOf,
+    segmentOf: (n) => accounts.find((a) => a.name === n)?.segment ?? n,
+    showClosed,
+    precision: PRECISION,
+    operating: ['EUR'],
+  })
+}
+const notesFor = (shown: string[], figs = FIGS, showClosed = false) =>
+  notesOf(buildTree(input({ showClosed, balances: figs })), shown, figs, showClosed)
+/** Notes over a parent map the test extends with accounts the list fixture does not hold. */
+function notesWith(shown: string[], figs: ReadonlyMap<string, Fig>, parents: Map<string, string | null>) {
+  // the closed accounts the test adds are hidden: the tree of the list fixture, closed accounts hidden
+  const inTree = buildTree(input({ balances: figs })).inTree
+  return inclNotes({
+    shown,
+    inTree,
+    figures: figs,
+    parentOf: parents,
+    segmentOf: segments,
+    showClosed: false,
+    precision: PRECISION,
+    operating: ['EUR'],
+  })
+}
 
 describe('[CAP-ACCT-TREE] [INV-02] the "incl." words (MR3-1, MR4-6, MR4-25; conventions §3)', () => {
   const EXPANDED = ['Assets', 'Assets:Bank', 'Assets:Bank:Checking', 'Assets:Bank:Savings', 'Assets:Cash']
@@ -288,9 +394,43 @@ describe('[CAP-ACCT-TREE] [INV-02] the "incl." words (MR3-1, MR4-6, MR4-25; conv
     expect(n.has('Assets:Bank:Checking')).toBe(false)
   })
 
-  it('moves the closed money to a collapsed parent above it (MR4-25), the parent’s own part staying its own', () => {
+  it('a collapsed parent says what its hidden rows hold that no row shows: board 1’s collapsed Assets (MR4-25)', () => {
+    // board 1: "Collapse Assets and its row says the same": Bank's own postings and the closed money
     const n = notesFor(['Assets', 'Expenses'])
+    expect(n.get('Assets')?.words).toBe('incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account')
+    expect(n.get('Assets')?.lines).toEqual([
+      { label: 'Posted on Assets:Bank itself', closed: null, amount: '5.00 EUR' },
+      { label: 'Assets:Bank:OldSavings', closed: 'closed 2025-06-30', amount: '12.40 EUR' },
+    ])
+    // with closed accounts shown, the collapse still hides Bank's own part; OldSavings is a row like Checking
+    const shown = notesFor(['Assets', 'Expenses'], FIGS, true)
+    expect(shown.get('Assets')?.words).toBe('incl. 5.00 EUR on Bank itself')
+    expect(shown.get('Assets')?.closed).toBe(false)
+  })
+
+  it('says nothing of the rows a search leaves out: only a collapse hides a row whose own part is said', () => {
+    // the search finds Cash: Bank is not in the tree, so Assets does not say Bank's own 5.00
+    const t = buildTree(input({ matches: new Set(['Assets:Cash']) }))
+    const n = notesOf(t, ['Assets', 'Assets:Cash'], FIGS, false)
     expect(n.get('Assets')?.words).toBe('incl. 12.40 EUR in 1 closed account')
+  })
+
+  it('must not pass: a sum made in the window: hidden rows’ own postings of two accounts are counted, not added', () => {
+    const figs = new Map(FIGS)
+    figs.set('Assets:Cash', fig('Assets:Cash', [['EUR', '50.00', '0.00', '7.00']]))
+    const accounts = [...ACCOUNTS, item('Assets:Cash:Purse', 'Assets:Cash', 'Purse')]
+    figs.set('Assets:Cash:Purse', fig('Assets:Cash:Purse', [['EUR', '43.00']]))
+    const t = buildTree(input({ accounts, balances: figs }))
+    const n = notesOf(t, ['Assets', 'Expenses'], figs, false, accounts)
+    expect(n.get('Assets')?.words).toBe(
+      'incl. money posted directly on 2 parent accounts, 12.40 EUR in 1 closed account',
+    )
+    expect(n.get('Assets')?.lines.map((l) => `${l.label} ${l.amount}`)).toEqual([
+      'Posted on Assets:Bank itself 5.00 EUR',
+      'Posted on Assets:Cash itself 7.00 EUR',
+      'Assets:Bank:OldSavings 12.40 EUR',
+    ])
+    expect(n.get('Assets')?.words).not.toMatch(/12\.00/)
   })
 
   it('says nothing about closed money while closed accounts are shown: they are rows', () => {
@@ -310,7 +450,7 @@ describe('[CAP-ACCT-TREE] [INV-02] the "incl." words (MR3-1, MR4-6, MR4-25; conv
     figs.set('Assets:Bank', fig('Assets:Bank', [['EUR', '16840.00']], zero))
     const parents = new Map(buildTree(input({ showClosed: true })).parentOf)
     parents.set('Assets:Bank:Other', 'Assets:Bank')
-    const n = inclNotes(EXPANDED, figs, parents, segments, false, PRECISION, ['EUR'])
+    const n = notesWith(EXPANDED, figs, parents)
     expect(n.get('Assets:Bank')?.words).toBe('incl. 2 closed accounts still holding money')
     expect(n.get('Assets:Bank')?.lines.map((l) => l.amount)).toEqual(['5.00 EUR', `${MINUS}5.00 EUR`])
     expect(n.get('Assets:Bank')?.words).not.toMatch(/0\.00/)
@@ -331,7 +471,7 @@ describe('[CAP-ACCT-TREE] [INV-02] the "incl." words (MR3-1, MR4-6, MR4-25; conv
     const parents = new Map(buildTree(input({ showClosed: true })).parentOf)
     parents.set('Assets:Old1', 'Assets')
     parents.set('Assets:Old2', 'Assets')
-    const n = inclNotes(EXPANDED, figs, parents, segments, false, PRECISION, ['EUR'])
+    const n = notesWith(EXPANDED, figs, parents)
     expect(n.get('Assets')?.words).toBe('incl. money in 2 closed accounts')
     expect(n.get('Assets')?.lines.map((l) => `${l.label} ${l.amount}`)).toEqual([
       'Assets:Old1 1.00 EUR',
@@ -339,8 +479,8 @@ describe('[CAP-ACCT-TREE] [INV-02] the "incl." words (MR3-1, MR4-6, MR4-25; conv
     ])
     expect(n.get('Assets:Bank')?.words).toBe('incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account')
     // collapsed, Assets' share is every closed account below it: the server's sum
-    const collapsed = inclNotes(['Assets', 'Expenses'], figs, parents, segments, false, PRECISION, ['EUR'])
-    expect(collapsed.get('Assets')?.words).toBe('incl. 15.40 EUR in 3 closed accounts')
+    const collapsed = notesWith(['Assets', 'Expenses'], figs, parents)
+    expect(collapsed.get('Assets')?.words).toBe('incl. 5.00 EUR on Bank itself, 15.40 EUR in 3 closed accounts')
   })
 
   it('lists several commodities of one part joined with "and", operating currencies first', () => {

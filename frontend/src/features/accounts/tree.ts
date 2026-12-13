@@ -6,17 +6,23 @@
 //   generations met) is drawn as a root rather than lost.
 // - **Closed accounts** (a `close` at any date: closed now, as `accounts.balances` counts them) are hidden unless
 //   shown; a parent no `open` names is drawn only while something under it is (MR2-6: "a parent whose children are all
-//   closed hides with them"). A declared account is drawn whatever its children are.
+//   closed hides with them"). An open account is never hidden: Beancount lets an account stay open under a closed one
+//   (a `close` leaves the children open unless the close_tree plugin runs), so a closed account with something open
+//   under it stays drawn, marked closed, and no money sits on no row (S0329 fix round 1, V1). A declared open account
+//   is drawn whatever its children are.
 // - **The search** (the server's `text`, `accounts.list`): a match is drawn with its ancestors and everything under it;
 //   matches hidden as closed are counted, so the page can say "No open account matches. 1 closed account does".
-// - **The "incl." words** (MR3-1, MR4-6, MR4-25; conventions §3): on a drawn row, what its figure holds that its drawn
-//   rows do not show: its own postings ("5.00 EUR on Bank itself": `own_units`) and, while closed accounts are hidden,
-//   the money of each hidden closed account whose nearest drawn ancestor it is (a collapsed parent above them says it,
-//   MR4-25). No figure is added up here (B.5's must-not-pass "a balance summed in the window"): a row's share of closed
-//   money is the server's `in_closed` sum when its share is every closed account below it, the one account's own figure
-//   when it is one account, and otherwise the count alone ("money in 2 closed accounts"), the list naming each with
-//   its amount. A sum of zero is said as accounts still holding money, never "0.00 EUR in 2 closed accounts" (S0324
-//   finance red team F4).
+// - **The "incl." words** (MR3-1, MR4-6, MR4-25; conventions §3): on a row on screen, what its figure holds that the
+//   rows on screen do not show: its own postings ("5.00 EUR on Bank itself": `own_units`); the own postings of each
+//   row a collapse hides whose nearest row on screen it is (board 1: "Collapse Assets and its row says the same", that
+//   is "5.00 EUR on Bank itself, 12.40 EUR in 1 closed account"); and, while closed accounts are hidden, the money of
+//   each hidden closed account whose nearest row on screen it is (MR4-25). No figure is added up here (B.5's
+//   must-not-pass "a balance summed in the window"): a row's share of closed money is the server's `in_closed` sum
+//   when its share is every closed account below it, the one account's own figure when it is one account, and
+//   otherwise the count alone ("money in 2 closed accounts"); hidden rows' own postings are one account's served
+//   `own_units`, or for several the count alone ("money posted directly on 2 parent accounts"); the list names each
+//   with its amount. A sum of zero is said as accounts still holding money, never "0.00 EUR in 2 closed accounts"
+//   (S0324 finance red team F4).
 // - **The Balance cell's words** (Finance meaning 1-5, 14; UX-D29, MR2-3, MR3-23; parity S.7, 2.10): up to two
 //   commodities, the ledger's operating currencies first in its order, then by code; each amount with its code, at the
 //   commodity's display precision (padded, never rounded); its pending part "incl. −45.00 EUR pending"; then "+3 more".
@@ -87,6 +93,8 @@ export interface AccountTree {
   readonly closedCount: number
   /** Matches hidden because they are closed (0 with no search or with closed accounts shown). */
   readonly hiddenClosedMatches: number
+  /** Every name the tree holds, on screen or hidden by a collapse (the closed rule and the search applied). */
+  readonly inTree: ReadonlySet<string>
   /** The parent of each listed name (null: a root, or a parent the list does not hold). */
   readonly parentOf: ReadonlyMap<string, string | null>
 }
@@ -106,14 +114,16 @@ export function buildTree(input: TreeInput): AccountTree {
     children.set(up, list)
   }
   const matches = input.matches
-  // alive: drawn as far as the closed rule goes; a parent no `open` names lives while something under it does
+  // alive: drawn as far as the closed rule goes; a parent no `open` names, or a closed one, lives while something
+  // under it does (an open account under a closed one is drawn, V1)
   const alive = new Map<string, boolean>()
   const isAlive = (a: AccountItem): boolean => {
     const known = alive.get(a.name)
     if (known !== undefined) return known
-    const own = a.declared ? input.showClosed || !isClosed(a) : (children.get(a.name) ?? []).some(isAlive)
-    alive.set(a.name, own)
-    return own
+    const itself = a.declared && (input.showClosed || !isClosed(a))
+    const out = itself || (children.get(a.name) ?? []).some(isAlive)
+    alive.set(a.name, out)
+    return out
   }
   const matchedAbove = (name: string): boolean => {
     for (let up = parentOf.get(name) ?? null; up !== null; up = parentOf.get(up) ?? null)
@@ -130,11 +140,11 @@ export function buildTree(input: TreeInput): AccountTree {
     memo.set(a.name, out)
     return out
   }
-  const node = (a: AccountItem): TreeNode<AccountRow> => ({
-    id: a.name,
-    block: rowOf(a, input),
-    children: (children.get(a.name) ?? []).filter(drawn).map(node),
-  })
+  const inTree = new Set<string>()
+  const node = (a: AccountItem): TreeNode<AccountRow> => {
+    inTree.add(a.name)
+    return { id: a.name, block: rowOf(a, input), children: (children.get(a.name) ?? []).filter(drawn).map(node) }
+  }
   const rank = new Map(input.rootOrder.map((n, i) => [n, i]))
   const roots = (children.get(null) ?? [])
     .filter(drawn)
@@ -144,11 +154,12 @@ export function buildTree(input: TreeInput): AccountTree {
   const hiddenClosedMatches =
     matches === null || input.showClosed
       ? 0
-      : input.accounts.filter((a) => matches.has(a.name) && a.declared && isClosed(a)).length
+      : input.accounts.filter((a) => matches.has(a.name) && a.declared && isClosed(a) && !isAlive(a)).length
   return {
     roots,
     closedCount: input.accounts.filter((a) => a.declared && isClosed(a)).length,
     hiddenClosedMatches,
+    inTree,
     parentOf,
   }
 }
@@ -229,54 +240,73 @@ export interface InclNote {
   readonly closed: boolean
 }
 
-/** The notes of the drawn rows. `drawn`: the drawn rows' names, in order; `figures`: `accounts.balances`' items by
- * name (every listed account); `parentOf`: from `buildTree`. Closed accounts are hidden unless `showClosed`. */
-export function inclNotes(
-  drawn: readonly string[],
-  figures: ReadonlyMap<string, AccountBalance>,
-  parentOf: ReadonlyMap<string, string | null>,
-  segmentOf: (name: string) => string,
-  showClosed: boolean,
-  precision: ReadonlyMap<string, number>,
-  operating: readonly string[],
-): Map<string, InclNote> {
-  const shown = new Set(drawn)
+/** What the notes are made from. */
+export interface NotesInput {
+  /** The rows on screen, in order (a collapse hides the rows under it). */
+  readonly shown: readonly string[]
+  /** Every name the tree holds (`buildTree`'s `inTree`): a name in it but not shown is hidden by a collapse. */
+  readonly inTree: ReadonlySet<string>
+  /** `accounts.balances`' items by name (every listed account). */
+  readonly figures: ReadonlyMap<string, AccountBalance>
+  /** From `buildTree`. */
+  readonly parentOf: ReadonlyMap<string, string | null>
+  readonly segmentOf: (name: string) => string
+  /** Closed accounts are rows (their money is on them), not hidden. */
+  readonly showClosed: boolean
+  readonly precision: ReadonlyMap<string, number>
+  readonly operating: readonly string[]
+}
+
+/** The notes of the rows on screen (see the module's comment). */
+export function inclNotes(input: NotesInput): Map<string, InclNote> {
+  const { figures, parentOf, precision, operating } = input
+  const shown = new Set(input.shown)
+  const host = (name: string) => nearestDrawn(name, shown, parentOf)
+  const add = <T>(into: Map<string, T[]>, at: string | null, value: T) => {
+    if (at !== null) into.set(at, [...(into.get(at) ?? []), value])
+  }
   // every closed account holding money, with its own figure and date: the roots' lists cover every one (a closed
-  // account is never a root: Beancount refuses `open` on a root)
-  const share = new Map<string, ClosedItem[]>()
-  if (!showClosed) {
+  // account is never a root: Beancount refuses `open` on a root). One the tree holds (shown, or a closed parent of an
+  // open account that a collapse hides) is no hidden closed money: its own part is said as a row's own postings.
+  const closedShare = new Map<string, ClosedItem[]>()
+  if (!input.showClosed) {
     const seen = new Set<string>()
     for (const [name, f] of figures) {
       if (parentOf.get(name) !== null) continue
       for (const item of f.in_closed?.items ?? []) {
-        if (seen.has(item.account)) continue
+        if (seen.has(item.account) || input.inTree.has(item.account)) continue
         seen.add(item.account)
-        const host = nearestDrawn(item.account, shown, parentOf)
-        if (host === null) continue
-        share.set(host, [...(share.get(host) ?? []), item])
+        add(closedShare, host(item.account), item)
       }
     }
   }
+  // the own postings of each row a collapse hides, on its nearest row on screen
+  const hiddenOwn = new Map<string, { name: string; own: OwnUnits }[]>()
+  for (const [name, f] of figures) {
+    if (shown.has(name) || !input.inTree.has(name)) continue
+    const own = ownOf(f)
+    if (own.length > 0) add(hiddenOwn, host(name), { name, own })
+  }
   const out = new Map<string, InclNote>()
-  for (const name of drawn) {
+  for (const name of input.shown) {
     const f = figures.get(name)
     if (f === undefined) continue
-    const own = f.commodities.filter((c) => c.own_units !== null && signOf(c.own_units) !== 0)
     const parts: string[] = []
     const lines: InclLine[] = []
+    const own = ownOf(f)
     if (own.length > 0) {
-      const amounts = commodityOrder(
-        own.map((c) => c.commodity),
-        operating,
-      ).map((code) => {
-        const c = own.find((x) => x.commodity === code)
-        return c === undefined || c.own_units === null ? '' : amountText(c.own_units, code, precision)
-      })
-      const amount = amounts.join(' and ')
-      parts.push(`${amount} on ${segmentOf(name)} itself`)
-      lines.push({ label: `Posted on ${segmentOf(name)} itself`, closed: null, amount })
+      const amount = unitsText(own, precision, operating)
+      parts.push(`${amount} on ${input.segmentOf(name)} itself`)
+      lines.push({ label: `Posted on ${input.segmentOf(name)} itself`, closed: null, amount })
     }
-    const items = share.get(name) ?? []
+    const below = hiddenOwn.get(name) ?? []
+    const one = below.length === 1 ? below[0] : undefined
+    if (one !== undefined)
+      parts.push(`${unitsText(one.own, precision, operating)} on ${input.segmentOf(one.name)} itself`)
+    else if (below.length > 1) parts.push(`money posted directly on ${String(below.length)} parent accounts`)
+    for (const b of below)
+      lines.push({ label: `Posted on ${b.name} itself`, closed: null, amount: unitsText(b.own, precision, operating) })
+    const items = closedShare.get(name) ?? []
     if (items.length > 0) {
       parts.push(closedWords(items, f, precision, operating))
       for (const item of items)
@@ -291,6 +321,16 @@ export function inclNotes(
   return out
 }
 
+/** Amounts by commodity: an account's own postings, or a closed account's money. */
+type OwnUnits = readonly { readonly commodity: string; readonly units: Money }[]
+
+/** An account's own postings in each commodity where they are not zero (none on an account with no sub-accounts). */
+function ownOf(f: AccountBalance): OwnUnits {
+  return f.commodities.flatMap((c) =>
+    c.own_units === null || signOf(c.own_units) === 0 ? [] : [{ commodity: c.commodity, units: c.own_units }],
+  )
+}
+
 type ClosedItem = NonNullable<AccountBalance['in_closed']>['items'][number]
 type Units = ClosedItem['units']
 
@@ -303,7 +343,7 @@ function nearestDrawn(
   return null
 }
 
-function unitsText(units: Units, precision: ReadonlyMap<string, number>, operating: readonly string[]): string {
+function unitsText(units: OwnUnits, precision: ReadonlyMap<string, number>, operating: readonly string[]): string {
   return commodityOrder(
     units.map((u) => u.commodity),
     operating,

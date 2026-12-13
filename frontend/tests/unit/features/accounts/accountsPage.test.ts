@@ -6,6 +6,7 @@
 // paperclip), "Show closed accounts (N)", the search and its three empty states, balances that fail alone, the list's
 // error, Enter's drill. Must not pass: a read's error shown as a toast; the tree lost when only the balances fail; a
 // closed account drawn while hidden.
+import { useQueryClient, type QueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { defineComponent, h, nextTick, type App } from 'vue'
@@ -61,6 +62,7 @@ interface Mounted {
   w: VueWrapper
   server: AccountsServer
   router: Router
+  client: () => QueryClient
 }
 
 async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise<Mounted> {
@@ -71,8 +73,10 @@ async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise
       { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
     ],
   })
+  let qc: QueryClient | null = null
   const Root = defineComponent({
     setup() {
+      qc = useQueryClient()
       provideTablePort({ copy: () => Promise.resolve(true), apple: true })
       return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)])])
     },
@@ -98,7 +102,11 @@ async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise
   })
   mounted.push(w)
   await settle()
-  return { w, server, router }
+  const client = () => {
+    if (qc === null) throw new Error('no client')
+    return qc
+  }
+  return { w, server, router, client }
 }
 
 /** Past the filters' pause (`SETTLE_MS`, 150 ms), when the URL follows a change. */
@@ -188,6 +196,44 @@ describe('[CAP-ACCT-TREE] the page and its tree (board 1)', () => {
   })
 })
 
+describe('[INV-33] [INV-18] the "incl." words by keyboard and in the row’s name (S0329 fix round 1, V2, V6)', () => {
+  /** Press a key on the tree's active cell. */
+  const press = async (w: VueWrapper, init: KeyboardEventInit) => {
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', init)
+    await settle()
+  }
+  const ALT_I = { key: 'ˆ', code: 'KeyI', altKey: true }
+
+  it('the row’s accessible name carries its balance and the "incl." words', async () => {
+    const { w } = await page(createAccountsServer())
+    expect(rowNamed(w, 'Bank')?.attributes('aria-label')).toBe(
+      `Assets:Bank, 16,852.40 EUR (incl. ${MINUS}45.00 EUR pending), incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account`,
+    )
+    expect(rowNamed(w, 'Cash')?.attributes('aria-label')).toBe('Assets:Cash, 50.00 EUR')
+  })
+
+  it('⌥I on a row opens its "incl." list; on a row with no words it opens nothing', async () => {
+    const { w } = await page(createAccountsServer())
+    await rowNamed(w, 'Cash')?.find('[role="gridcell"]').trigger('click')
+    await settle()
+    await press(w, ALT_I)
+    expect(document.body.textContent).not.toContain('but not on its rows')
+    await rowNamed(w, 'Bank')?.find('[role="gridcell"]').trigger('click')
+    await settle()
+    await press(w, ALT_I)
+    const body = document.body.textContent.replace(/\s+/g, ' ')
+    expect(body).toContain('Counted in Bank but not on its rows')
+    expect(body).toContain('Assets:Bank:OldSavings · closed 2025-06-30')
+  })
+
+  it('the words show they can be pressed without a hover: underlined at rest, with their key named', async () => {
+    const { w } = await page(createAccountsServer())
+    const words = rowNamed(w, 'Bank')?.find('.ft-incl')
+    expect(words?.classes()).toContain('underline')
+    expect(words?.attributes('aria-keyshortcuts')).toBe('Alt+I')
+  })
+})
+
 describe('[CAP-ACCT-FILTERS] "Show closed accounts" and the search (MR2-6, MR3-1, MR3-11)', () => {
   it('counts the closed accounts and shows them with their date; the note leaves (they are rows now)', async () => {
     const { w, router } = await page(createAccountsServer(), `/w/${WS}/accounts?closed=shown`)
@@ -262,6 +308,20 @@ describe('[CAP-ACCT-TREE] the states (board 11)', () => {
     server.failList(4)
     const { w } = await page(server)
     expect(text(w)).toContain("Finzytrack could not read this workspace's data just now.")
+    expect(toastEntries.value).toEqual([])
+  })
+
+  // @regression-guard (S0329 fix round 1, V3): the shared strip (QueryState, E6a) was built; this pins it on Accounts
+  it('a re-read that fails keeps the rows under the strip with the time read; never a toast (V3)', async () => {
+    const server = createAccountsServer()
+    const { w, client } = await page(server)
+    server.failList(4)
+    // ⌘R's path: the ledger queries on screen read again
+    await client().invalidateQueries({ queryKey: ['ws', WS] })
+    await settle()
+    await settle()
+    expect(text(w)).toMatch(/Could not update the accounts\. Showing what was read at \d{1,2}:\d{2}/)
+    expect(rowNamed(w, 'Bank')?.text()).toContain('16,852.40 EUR')
     expect(toastEntries.value).toEqual([])
   })
 

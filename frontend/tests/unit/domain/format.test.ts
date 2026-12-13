@@ -209,6 +209,12 @@ describe('[L3-08] [L3.M-10] formatAmount with minDecimals (S0329: a computed bal
   it('must not pass: a precision that is no whole number of decimals is refused, never guessed', () => {
     expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: -1 })).toThrow(TypeError)
     expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: 1.5 })).toThrow(TypeError)
-    expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: 99 })).toThrow(TypeError)
+  })
+  it('a precision over 20 pads to 20 decimals and never fails the amount; a longer written fraction is kept (V5)', () => {
+    // accounts.balances serves a commodity's display precision unbounded: one odd commodity must never stop the tree
+    expect(formatAmount(money('1.5'), 'thousands', { minDecimals: 21 })).toBe(`1.5${'0'.repeat(19)}`)
+    expect(formatAmount(money('1.5'), 'thousands', { minDecimals: 99 })).toBe(`1.5${'0'.repeat(19)}`)
+    const written = `0.${'1'.repeat(25)}`
+    expect(formatAmount(money(written), 'thousands', { minDecimals: 30 })).toBe(written)
   })
 })

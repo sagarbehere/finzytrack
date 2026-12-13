@@ -178,6 +178,8 @@ const props = withDefaults(
     gridLines?: 'rows' | 'ledger'
     /** Enter opens the active row. */
     onOpen?: ((block: B) => void) | null
+    /** What Enter does, in the `?` list ("Show Transactions"; S0329 fix round 1, board 11); "Open the row" without it. */
+    openWords?: string
     /** `/` moves focus to the page's filter bar. */
     focusFilter?: (() => void) | null
     /** The read's state (`useQueryState`): skeleton rows, the empty message, the bar. Without it: the data. */
@@ -186,6 +188,10 @@ const props = withDefaults(
     rowMenu?: ((block: B) => readonly RowMenuItem[]) | null
     /** A row's name for its ⋯ and menu ("Market Hall, 2026-11-29"); "this row" without it. */
     rowLabel?: ((block: B) => string) | null
+    /** The row's accessible name (row mode, not cards; S0329 fix round 1): what a screen reader says of the row, for a
+     * fact a cell draws as a control out of the Tab order (Accounts' "incl." words). Without it the row is named by its
+     * cells. */
+    rowName?: ((block: B) => string) | null
     /** The page's keys (B.1.5): run with the active block and the selection; listed under "This table". */
     keys?: readonly PageKey<B>[]
     /** A save that rewrote ids (S0224): the active block's new id, or null for the neighbour rule. */
@@ -219,10 +225,12 @@ const props = withDefaults(
     selectable: false,
     gridLines: 'rows',
     onOpen: null,
+    openWords: 'Open the row',
     focusFilter: null,
     state: null,
     rowMenu: null,
     rowLabel: null,
+    rowName: null,
     keys: () => [],
     remapFocus: null,
     tableId: null,
@@ -1058,7 +1066,7 @@ useKeyGroup(() => {
       ]
   if (sortable.value.length > 0)
     rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: k(T.enter) })
-  if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: k(T.enter) })
+  if (props.onOpen !== null && !cellMode) rows.push({ what: props.openWords, keys: k(T.enter) })
   // S0313: a tree's keys
   if (props.tree !== null)
     rows.push(
@@ -1598,6 +1606,7 @@ defineExpose({ selection, activeCell, activateBlock })
               :focused="focusedId === item.entry.id"
               :ledger="props.gridLines === 'ledger'"
               :actions-label="hasMenu ? labelOf(item.entry.block) : null"
+              :row-name="props.rowName === null ? null : props.rowName(item.entry.block)"
               :actions-shown="activeId === item.entry.id || focusedId === item.entry.id"
               :open-menu="pressMenu"
               :cell-mode="cellMode"

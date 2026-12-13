@@ -134,6 +134,12 @@ export const KEYS = {
     next_not_reviewed: act('activity.next_not_reviewed', 'Next change not reviewed', 'page', 'activity', [alt('j')]),
     undo: act('activity.undo', 'Undo the change', 'page', 'activity', [alt('z')]),
   },
+  /** The Accounts page's keys (`features/accounts/AccountsPage.vue`; A-accounts.md "Keyboard maps"), on its tree. */
+  accounts: {
+    /** S0329 fix round 1 (INV-33): the "incl." words' list by keyboard (MR3-1's "Enter on those words": Enter is the
+     * row's Show Transactions, and the words are no Tab stop in a one-stop table). */
+    incl: act('accounts.incl', 'Show what the balance includes', 'page', 'accounts', [alt('i')]),
+  },
   /** A change's page (`features/activity/ChangeDetailPage.vue`). */
   change: {
     looks_right: act('change.looks_right', 'Looks right: mark the change reviewed', 'page', 'change', [alt('r')]),

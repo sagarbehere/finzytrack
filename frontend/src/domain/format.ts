@@ -15,7 +15,10 @@
 //   `0.00`); `+` for a positive value only when `signed`; no sign at all with `magnitude` (S0263: "off by 100.35 more",
 //   where the words carry the direction).
 // - `minDecimals` (S0329): a computed balance shown at its commodity's display precision: zeros appended up to that
-//   many decimals, a longer written fraction kept as written (conventions §3, JB-13; never rounded).
+//   many decimals, a longer written fraction kept as written (conventions §3, JB-13; never rounded). Stated limit
+//   (S0329 fix round 1, V5): the padding stops at 20 decimals (`MAX_PAD`), so a commodity whose served precision is
+//   larger shows 20 (its written digits always in full) rather than failing the amount; a precision that is no whole
+//   number of decimals (negative, a fraction) is refused.
 // - `formatCount`: a whole count of things (rows, bytes), grouped by thousands.
 // A value that is not Money (only reachable by a cast past the edge's check) is refused with a TypeError, never drawn
 // as some other number.
@@ -39,10 +42,10 @@ export function groupingFor(commodity: string, priceCurrency?: string): Grouping
   return lakh ? 'lakh' : 'thousands'
 }
 
-/** A Money as the app shows it: grouped, its fraction as written, the real minus sign. */
-/** The most decimals `minDecimals` pads to (a display precision is a commodity's, served by the backend). */
+/** The most decimals `minDecimals` pads to (a display precision is a commodity's, served by the backend unbounded). */
 const MAX_PAD = 20
 
+/** A Money as the app shows it: grouped, its fraction as written, the real minus sign. */
 export function formatAmount(
   value: Money,
   grouping: Grouping,
@@ -56,8 +59,8 @@ export function formatAmount(
   // S0329 (conventions §3, JB-13): a computed balance at its commodity's display precision: zeros appended up to it,
   // a longer written fraction kept (never rounded)
   const pad = options.minDecimals ?? 0
-  if (!Number.isInteger(pad) || pad < 0 || pad > MAX_PAD) throw new TypeError('not a number of decimals')
-  const fraction = written.padEnd(pad, '0')
+  if (!Number.isInteger(pad) || pad < 0) throw new TypeError('not a number of decimals')
+  const fraction = written.padEnd(Math.min(pad, MAX_PAD), '0')
   return `${prefix}${grouped}${fraction === '' ? '' : `.${fraction}`}`
 }
 

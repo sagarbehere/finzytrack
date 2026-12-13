@@ -1,16 +1,20 @@
 <script setup lang="ts">
 // The Balance cell (S0329; A-accounts.md Part A §1 Columns "Balance"; board 1): up to two commodities with their pending
-// parts, "+3 more", and the "incl." words of what the figure holds that the drawn rows do not show (MR3-1, MR4-6,
+// parts, "+3 more", and the "incl." words of what the figure holds that the rows on screen do not show (MR3-1, MR4-6,
 // MR4-25), whose press opens their list ("Counted in Bank but not on its rows": the own postings, each closed account
 // with its close date and amount, and "Show closed accounts"). Amounts as stored, no colour (MR14); every amount with
-// its code (MR2-3). The words are a button that is no Tab stop (the table's one stop, INV-33): a click or a tap opens
-// the list; the keyboard reaches the same facts in the row's name, the toggle "Show closed accounts" (the accounts as
-// rows) and the details panel (⌥O, UI1c, MR2-7). Its press is not the row's (it does not open Transactions).
-// Nothing appears on hover (MR2-4).
+// its code (MR2-3). The words are a button that is no Tab stop (the table's one stop, INV-33), dotted-underlined at
+// rest so they read as pressable without a hover (MR2-4): a click or a tap opens the list, and from the keyboard ⌥I
+// on the row does (S0329 fix round 1; the `?` list names it); the row's accessible name carries the words (the
+// table's `rowName`). Esc, or a choice in the list, gives focus back to the row. Its press is not the row's (it does
+// not open Transactions). Nothing appears on hover (MR2-4).
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { computed, inject, ref } from 'vue'
+import { computed, inject, onBeforeUnmount } from 'vue'
 
+import { ariaKeys } from '../../components/app/keyGroups'
+import { KEYS } from '../../components/app/keyActions'
 import { usePopupLayer } from '../../components/app/popupLayer'
+import { useTablePort } from '../../components/app/table/tablePort'
 import { Button } from '../../components/ui/button'
 import { ACCOUNTS_VIEW } from './view'
 import type { AccountRow } from './tree'
@@ -19,14 +23,34 @@ const props = defineProps<{ block: AccountRow; line?: unknown }>()
 /** The words are no Tab stop: the table is one (INV-33). */
 const OUT_OF_TAB_ORDER = { tabindex: -1 }
 const view = inject(ACCOUNTS_VIEW, null)
+const port = useTablePort()
+const keyName = ariaKeys(KEYS.accounts.incl, port.apple)
 const note = computed(() => view?.notes.value.get(props.block.name) ?? null)
-const open = ref(false)
+const open = computed({
+  get: () => view?.openNote.value === props.block.name,
+  set: (v: boolean) => {
+    if (view === null) return
+    if (v) view.openNote.value = props.block.name
+    else if (view.openNote.value === props.block.name) view.openNote.value = null
+  },
+})
 const layer = usePopupLayer()
 const target = computed(() => layer?.value ?? null)
 function showClosed(): void {
   open.value = false
   view?.showClosed()
 }
+/** Closed by Esc or a choice in the list (focus was in it): focus goes back to the row, not to the words, which are
+ * no Tab stop. Closed by a press elsewhere: focus stays where that press put it. */
+function onCloseFocus(e: Event): void {
+  const now = document.activeElement
+  if (now !== null && now !== document.body && !now.closest('.ft-incl-list')) return
+  e.preventDefault()
+  view?.focusRow(props.block.name)
+}
+onBeforeUnmount(() => {
+  open.value = false
+})
 </script>
 
 <template>
@@ -44,7 +68,8 @@ function showClosed(): void {
       <PopoverRoot v-if="note !== null" v-model:open="open">
         <PopoverTrigger
           v-bind="OUT_OF_TAB_ORDER"
-          class="ft-incl text-muted-foreground hover:text-foreground cursor-pointer text-[13px] underline-offset-4 hover:underline focus-visible:underline focus-visible:outline-none"
+          :aria-keyshortcuts="keyName"
+          class="ft-incl text-muted-foreground hover:text-foreground cursor-pointer text-[13px] underline decoration-dotted underline-offset-4 hover:decoration-solid focus-visible:decoration-solid focus-visible:outline-none"
           @click.stop
           >{{ note.words }}</PopoverTrigger
         >
@@ -52,7 +77,8 @@ function showClosed(): void {
           <PopoverContent
             align="end"
             :side-offset="4"
-            class="bg-popover text-popover-foreground z-50 w-80 rounded-xl border p-3 text-sm shadow-md"
+            class="ft-incl-list bg-popover text-popover-foreground z-50 w-80 rounded-xl border p-3 text-sm shadow-md"
+            @close-auto-focus="onCloseFocus"
           >
             <p class="mb-2 font-semibold">Counted in {{ props.block.segment }} but not on its rows</p>
             <ul class="flex flex-col gap-1">
