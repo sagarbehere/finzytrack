@@ -954,7 +954,7 @@ def _denying(monkeypatch: pytest.MonkeyPatch, denied: Callable[[str], bool]) -> 
     alone. On Windows the whole-file read goes through `windows_files.read_shared`, denied the same way."""
     real_open = os.open
 
-    def deny(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+    def deny(path: str | os.PathLike[str], flags: int, *args: Any, **kwargs: Any) -> int:
         if "dir_fd" not in kwargs and os.path.isabs(path) and denied(os.fspath(path)):
             raise PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
         return real_open(path, flags, *args, **kwargs)
@@ -1059,7 +1059,7 @@ def test_a_denied_open_whose_lstat_fails_too_stays_the_opens_error(
     _denying(monkeypatch, lambda p: p == os.fspath(path))
     real_lstat = os.lstat
 
-    def lstat(p: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+    def lstat(p: str | os.PathLike[str], *args: Any, **kwargs: Any) -> os.stat_result:
         if os.fspath(p) == os.fspath(path):
             raise PermissionError(errno.EACCES, "Permission denied", os.fspath(p))
         return real_lstat(p, *args, **kwargs)
