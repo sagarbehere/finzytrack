@@ -15,6 +15,9 @@ The ledger is synthetic (INV-23): the demo copy plus four lines of our own with 
 
 from __future__ import annotations
 
+import functools
+import threading
+import time
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -23,10 +26,13 @@ from typing import Any
 import pytest
 
 from app import main
+from app.platform.adapters.app_folder import AppFolder
 from app.platform.observability import Event
+from app.platform.trail import TrailPolicy
+from app.workspaces.applies import WorkspaceApplies
 from tests.api.support import create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.ops.test_operations_real_engine import call, ledger_bytes, started, stopped
+from tests.ops.test_operations_real_engine import DEADLINE, ENGINE_VENV, call, ledger_bytes, started, stopped
 
 pytestmark = [
     pytest.mark.needs_process_control,
@@ -234,3 +240,101 @@ def test_an_agent_may_undo_the_windows_change_and_that_undo_is_final_and_not_rev
     )
     ours = row_of(rows, window_change)
     assert (ours.applier.kind, ours.undone, ours.undone_by) == ("window", True, undone["change_id"])
+
+
+def test_an_agents_repeat_apply_answers_the_same_change_and_saves_once(rig: Rig) -> None:
+    """S0317 verifier F3 (adopted as written): shared-layer §2.4's repeat rule through MCP: the agent's second
+    `changes_apply` of the same plan answers the same change, `applied`, and the ledger holds the change once
+    (INV-01)."""
+    plan = data_of(rig.tool("transactions_add", **snack("2026-12-02")))
+    first = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    after = ledger_bytes(rig.folder)
+    second = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert (second["change_id"], second["status"]) == (first["change_id"], "applied")
+    assert ledger_bytes(rig.folder) == after
+    assert sum(d.count(PAYEE.encode()) for d in after.values()) == 1
+
+
+def reopened(tmp_path: Path) -> main.UserContainer:
+    """The same app folder and workspace opened again by a new container: a new session (the trim spares only this
+    session's changes)."""
+    args = main.parse_args(
+        [
+            "--app-local-data",
+            str(tmp_path / "local"),
+            "--app-cache",
+            str(tmp_path / "cache"),
+            "--workspace",
+            str(tmp_path / "Demo"),
+            "--engine-venv",
+            str(ENGINE_VENV),
+        ]
+    )
+    user = main.build_user_container(args, AppFolder.of(args.app_local_data), Logged(), "9.9.9-test")
+    user.boot.start(user.jobs.start(hold_window=True))
+    end = time.monotonic() + DEADLINE
+    tick = threading.Event()
+    while user.current_workspace().key is None and time.monotonic() < end:
+        tick.wait(0.05)
+    assert user.current_workspace().key is not None, user.boot.state()
+    return user
+
+
+@pytest.mark.op("changes.list")
+@pytest.mark.op("changes.apply")
+def test_an_agents_change_that_broke_a_reconciled_balance_outlives_the_trails_bound_until_a_person_looks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0317 data-safety red team RT-1 (its `trim.py` shape; the orchestrator's call): with the bound at 3 changes, an
+    agent's change that broke a reconciled balance, then three more agent changes; at the next session's first save
+    the trim runs. The flagged change, not reviewed, stays listed and on the band's read, with every later change;
+    Before S0317 it was deleted (gone from Activity and the band, its undo "not found"), its bytes still in the
+    ledger. Stated: an AI's change that broke nothing may still be trimmed unreviewed (shared-layer §3.2)."""
+    monkeypatch.setattr(
+        main, "WorkspaceApplies", functools.partial(WorkspaceApplies, trail_policy=TrailPolicy(max_changes=3))
+    )
+    user = started(tmp_path, lambda root: root + OURS)
+    try:
+        assert user.agent_switch.turn(on=True)
+        key = user.current_workspace().key
+        assert key is not None
+        agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT)
+        plan = data_of(agent.call("transactions_add", {"workspace": key, **snack("2026-11-20")}))
+        keys = [e["key"] for e in plan["new_errors"]]
+        args = {"workspace": key, **plan_args(plan, acknowledged_error_keys=keys)}
+        flagged = data_of(agent.call("changes_apply", args))["change_id"]
+        later: list[str] = []
+        for _ in range(3):
+            call(user, "workspace.version", key, {})
+            more = data_of(agent.call("transactions_add", {"workspace": key, **snack("2026-12-02")}))
+            later.append(data_of(agent.call("changes_apply", {"workspace": key, **plan_args(more)}))["change_id"])
+    finally:
+        stopped(user)
+    user = reopened(tmp_path)
+    try:
+        key = user.current_workspace().key
+        assert key is not None
+        mine = call(user, "transactions.add", key, snack("2026-12-03")).envelope.data
+        saved = call(user, "changes.apply", key, {"plan_id": mine.plan_id, "preview_hash": mine.preview_hash})
+        assert saved.envelope.data.status == "applied"  # this session's first save: the trim ran
+        listed = [r.change.change_id for r in call(user, "changes.list", key, {}).envelope.data.items if r.change]
+        assert set(listed) >= {flagged, *later}
+        band = call(user, "changes.list", key, {"kind": "agent", "flagged": True, "reviewed": False}).envelope.data
+        assert [r.change.change_id for r in band.items if r.change] == [flagged]
+    finally:
+        stopped(user)
+
+
+@pytest.mark.op("changes.apply")
+@pytest.mark.error_code("PLAN_EXPIRED")
+def test_turning_agents_off_drops_their_plans_so_turned_on_again_an_older_plan_is_never_applied(rig: Rig) -> None:
+    """S0317 security red team RT-4: a user who turns "Allow AI agents" off out of distrust drops what the agents had
+    proposed; turned on again, the old plan's apply is `PLAN_EXPIRED` with nothing written. Before S0317 it applied."""
+    before = ledger_bytes(rig.folder)
+    plan = data_of(rig.tool("transactions_add", **snack("2026-12-02")))
+    assert rig.user.agent_switch.turn(on=False)
+    assert rig.user.agent_switch.turn(on=True)
+    err = error_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert (err["code"], err["data_safe"]) == ("PLAN_EXPIRED", True)
+    assert ledger_bytes(rig.folder) == before
+    assert rig.records() == []

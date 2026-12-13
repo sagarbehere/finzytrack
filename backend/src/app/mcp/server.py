@@ -97,18 +97,18 @@ Use these tools to answer the user's questions about their money from the ledger
 5. Writes are two steps: a propose tool (transactions_add, changes_propose_undo) makes a plan and writes nothing;
    changes_apply saves your own plan by naming it (another caller's is PLAN_NOT_PROPOSED_BY_CALLER). When the user
    asked for the change, apply it at once, then tell them its summary, net effect and link: they review it in
-   Finzytrack's Activity and can undo it there. If the proposal has ack_required (a new ledger error, a broken
-   reconciled balance), tell the user first and pass its keys in acknowledged_error_keys only if they agree. On queued
-   or pending, call changes_get until the status settles; never propose the same change again meanwhile.
+   Finzytrack's Activity and can undo it there, except an undo, which is final. If the proposal has ack_required (a
+   new ledger error, a broken reconciled balance), tell the user first and only if they agree pass its keys in
+   acknowledged_error_keys. On queued or pending, call changes_get until it settles, and never propose the same change
+   again meanwhile. If it settles unknown, it may or may not be saved: tell the user to check Activity, and do not
+   apply it again. A change you were told was queued that is later not found was not saved.
    Use only accounts the ledger has (accounts_list; parents marked declared false are filters, never a posting's
    account). On CHANGE_TOUCHED_LATER, undo the named changes first, newest first. changes_list shows what was changed,
    when, by whom and why; changes_get gives one change (a large change's entries a part at a time, from entries_next).
-   If changes_list answers TRAIL_RECORDS_DAMAGED, tell the user and, with their agreement, call
-   changes_set_aside_damaged: it moves only the damaged change records aside and deletes nothing.
-6. A tool error carries code, message and next_step: tell the user the message and the next step. If the code is
-   AGENT_ACCESS_OFF, the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY means try again soon.
-7. Every read first checks the ledger files for changes saved in other programs, so answers are current. If it
-   answers LEDGER_CHANGING, a file is being saved right now: try again in a moment.
+   On TRAIL_RECORDS_DAMAGED, tell the user and, with their agreement, call changes_set_aside_damaged (it moves only
+   the damaged records aside, deleting nothing).
+6. A tool error carries code, message and next_step: tell the user the message and the next step. AGENT_ACCESS_OFF:
+   the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY or LEDGER_CHANGING: try again soon.
 """
 
 PARSE_ERROR: Final = -32700

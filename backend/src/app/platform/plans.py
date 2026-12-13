@@ -518,6 +518,17 @@ class PlanStore:
             for k in [k for k, p in self._plans.items() if p.workspace != workspace]:
                 self._let_go(k)
 
+    def drop_agent_plans(self) -> None:
+        """ "Allow AI agents" was turned off (S0317, security red team RT-4): every outside agent's plan that no apply
+        has claimed is let go, so turning agents on again never revives a plan made before (its apply answers
+        `PLAN_EXPIRED`). A claimed plan's save is already queued and goes on (a call admitted before the switch-off
+        finishes, S0248). The assistant's plans stay: its switch is its own (ADR-0021)."""
+        with self._lock:
+            for k in [
+                k for k, p in self._plans.items() if p.binding.proposer.kind == "agent" and k not in self._claims
+            ]:
+                self._let_go(k)
+
     def workspace_closing(self) -> None:
         """A switch quiesces the open workspace (S0187): its plans are kept, since Stay keeps it open; the gate refuses
         their confirm meanwhile, and the close drops them."""

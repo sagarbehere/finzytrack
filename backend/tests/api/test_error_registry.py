@@ -300,3 +300,14 @@ def test_a_registry_that_breaks_a_rule_is_refused(registry: tuple[ErrorSpec, ...
 
 def test_a_good_registry_passes() -> None:
     assert registry_problems((GOOD, dataclasses.replace(GOOD, code="OTHER_CODE", details=SomeDetails))) == []
+
+
+def test_s0317_ack_requireds_next_step_names_no_window_control_since_agents_relay_it() -> None:
+    """S0317 verifier V1-F2 (ADR-0076 decision 3: advice "in Finzytrack's own words for it to relay"): agents now meet
+    `ACK_REQUIRED` and relay its next step to the user (the MCP instructions' item 6), so the one text per code must be
+    true for both callers: it names no window button ("Save anyway", "Cancel"), and says how to save it anyway."""
+    spec = spec_for("ACK_REQUIRED")
+    assert spec is not None
+    for button in ("Save anyway", "Cancel", "button", "press"):
+        assert button not in spec.next_step, button
+    assert "accept them and save it again" in spec.next_step

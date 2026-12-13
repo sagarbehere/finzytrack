@@ -64,7 +64,12 @@ change has no record, so a trimmed change of this session would be a false "not 
 whole (a record that cannot be read, an outcome alone, a review marker that cannot be told) is never trimmed: a
 damaged record until the set-aside moves it (S0240); a marker that cannot be told for good (the set-aside never moves
 a marker alone; only another program or a disk fault makes one, ADR-0062: stated). The adapter deletes in the
-order a power loss cannot undo (`TrailStore.trim`).
+order a power loss cannot undo (`TrailStore.trim`). **An AI's change waiting for a look** (S0317, data-safety red team
+RT-1; ADR-0076 decision 4, S-U2 D2): the kept run reaches back past the bound to the oldest change an agent or the
+assistant saved (or may have saved) that broke a reconciled balance and is not reviewed, unless the window's applied
+undo undid it (S0310), so such a change stays in Activity and on the band until a person looks; the run stays whole
+(every kept change keeps every later one beside it, for the undo's chain and the outside rows). Stated: meanwhile the
+trail may pass its bound; an AI's change that broke nothing may be trimmed unreviewed, as any old change.
 
 **The review mark** (S0254, S-U2 U2-3, D1): a third, empty file per change, `<change_id>.reviewed`, made only by
 `changes.mark_reviewed` from the window (`TrailStore.mark_reviewed`), never rewritten; the scan tells it `reviewed`
@@ -469,7 +474,10 @@ class TrailPolicy:
 class TrimFacts:
     """What the trim needs of one scanned change, so a scan holds no record (`trim_facts`): its place and its save's
     record name (None unless `whole`; a newer record's name is not read), its records' bytes, whether every file of it
-    was read, and whether a record of it is newer (S0256: never deleted)."""
+    was read, and whether a record of it is newer (S0256: never deleted). S0317 (data-safety red team RT-1): `look`, an
+    AI's change that broke a reconciled balance, may have been saved and is not reviewed (it waits for a person's look:
+    S-U2 D2); `clears`, the changes this one undoes when it is an undo the window applied and saved (a person's undo
+    clears the flag, S0310)."""
 
     change_id: str
     seq: int | None
@@ -477,6 +485,8 @@ class TrimFacts:
     whole: bool
     tag: str | None
     newer: bool = False
+    look: bool = False
+    clears: tuple[str, ...] = ()
 
 
 def trim_facts(c: ScannedChange) -> TrimFacts:
@@ -489,7 +499,12 @@ def trim_facts(c: ScannedChange) -> TrimFacts:
         and c.reviewed is not None
     )
     if whole and isinstance(c.pending, PendingRecord):
-        return TrimFacts(c.change_id, c.pending.seq, c.size, True, c.pending.journal_tag, is_newer(c))
+        p = c.pending
+        saved = c.outcome is None or (isinstance(c.outcome, OutcomeRecord) and c.outcome.status != "not_applied")
+        look = p.applier.kind != "window" and c.reviewed is False and bool(p.breaks_reconciled) and saved
+        applied = isinstance(c.outcome, OutcomeRecord) and c.outcome.status == "applied"
+        clears = (p.undoes or ()) if p.applier.kind == "window" and applied else ()
+        return TrimFacts(c.change_id, p.seq, c.size, True, p.journal_tag, is_newer(c), look, clears)
     if whole and isinstance(c.pending, Newer):
         return TrimFacts(c.change_id, c.pending.seq, c.size, True, None, True)
     return TrimFacts(c.change_id, None, c.size, False, None, is_newer(c))
@@ -501,9 +516,12 @@ def trimmed(facts: Sequence[TrimFacts], policy: TrailPolicy, session: str) -> tu
     if not all(f.whole and f.seq is not None for f in facts):
         return None
     newest_first = sorted(facts, key=lambda f: (f.seq or 0, f.change_id), reverse=True)
+    cleared = {c for f in facts for c in f.clears}
+    waiting = [i for i, f in enumerate(newest_first) if f.look and f.change_id not in cleared]
+    keep_to = max(waiting, default=-1)  # S0317 (RT-1): the run reaches back to the oldest change waiting for a look
     kept, size = 0, 0
-    for f in newest_first:
-        if kept >= 1 and (kept >= policy.max_changes or size + f.size > policy.max_bytes):
+    for i, f in enumerate(newest_first):
+        if i > keep_to and kept >= 1 and (kept >= policy.max_changes or size + f.size > policy.max_bytes):
             break
         kept += 1
         size += f.size

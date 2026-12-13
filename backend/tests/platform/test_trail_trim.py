@@ -27,6 +27,7 @@ from hypothesis import strategies as st
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name, outcome_name, pending_name
+from app.platform.plans import PlanCaller
 from app.platform.trail import (
     OutcomeRecord,
     ScannedChange,
@@ -153,6 +154,88 @@ def test_equal_places_are_ordered_by_change_id() -> None:
     facts = [fact(2, seq=7), fact(1, seq=7), fact(3, seq=8)]
     assert trimmed(facts, policy(changes=2), SESSION) == (cid(1),)
     assert trimmed(list(reversed(facts)), policy(changes=2), SESSION) == (cid(1),)
+
+
+# -- S0317 (data-safety red team RT-1): an AI's change waiting for a look -------------------------------------------
+
+
+def look(n: int, **over: object) -> TrimFacts:
+    return TrimFacts(cid(n), n, 10, True, "s0-job", look=True, **over)  # type: ignore[arg-type]
+
+
+def test_s0317_an_ai_change_waiting_for_a_look_is_kept_past_the_bound_with_every_later_change() -> None:
+    """ADR-0076 decision 4 and S-U2 D2: an agent's change that broke a reconciled balance and is not reviewed stays in
+    Activity and on the band until a person looks; the kept run reaches back to it, so every later change stays beside
+    it (the undo's chain and the outside rows read the run whole); older changes still go. Before S0317 the bound
+    deleted it (cid(2) here) with the rest."""
+    facts = [fact(1), look(2), fact(3), fact(4), fact(5)]
+    assert trimmed(facts, policy(changes=2), SESSION) == (cid(1),)
+    assert trimmed(facts, policy(size=15), SESSION) == (cid(1),)
+    assert trimmed([look(1), look(2), fact(3), fact(4)], policy(changes=1), SESSION) == ()
+
+
+def test_s0317_a_change_a_person_undid_no_longer_holds_the_run() -> None:
+    """S0310 (BL-0525): the window's applied undo clears the flag, so that change no longer waits; an AI's undo does
+    not (`clears` is set only for the window's applied undo: `trim_facts`)."""
+    undo = TrimFacts(cid(5), 5, 10, True, "s0-job", clears=(cid(2),))
+    assert trimmed([fact(1), look(2), fact(3), fact(4), undo], policy(changes=2), SESSION) == (cid(1), cid(2), cid(3))
+
+
+AGENT = PlanCaller("agent", "Claude Desktop")
+NOT_SAVED = OutcomeRecord(cid(1), AT, "not_applied", "LEDGER_EXTERNALLY_CHANGED")
+
+
+@pytest.mark.parametrize(
+    ("change", "waits"),
+    [
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=AGENT), None, False), True, id="agent, outcome not yet"
+        ),
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=AGENT), OutcomeRecord(cid(1), AT, "applied", None), False),
+            True,
+            id="agent, applied",
+        ),
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=AGENT), OutcomeRecord(cid(1), AT, "unknown", None), False),
+            True,
+            id="agent, unknown",
+        ),
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=PlanCaller("assistant")), None, False), True, id="assistant"
+        ),
+        pytest.param(ScannedChange(cid(1), pending(seq=4, applier=AGENT), None, True), False, id="reviewed"),
+        pytest.param(ScannedChange(cid(1), pending(seq=4, applier=AGENT), NOT_SAVED, False), False, id="not saved"),
+        pytest.param(ScannedChange(cid(1), pending(seq=4), None, False), False, id="the window saved it"),
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=AGENT, breaks_reconciled=()), None, False),
+            False,
+            id="broke nothing",
+        ),
+        pytest.param(
+            ScannedChange(cid(1), pending(seq=4, applier=AGENT, breaks_reconciled=None), None, False),
+            False,
+            id="plan not checked",
+        ),
+    ],
+)
+def test_s0317_what_waits_for_a_look(change: ScannedChange, waits: bool) -> None:
+    assert trim_facts(change).look is waits
+
+
+@pytest.mark.parametrize(
+    ("applier", "status", "clears"),
+    [
+        (PlanCaller("window"), "applied", (cid(9),)),
+        (PlanCaller("window"), "unknown", ()),
+        (PlanCaller("window"), "not_applied", ()),
+        (AGENT, "applied", ()),
+    ],
+)
+def test_s0317_only_the_windows_applied_undo_clears(applier: PlanCaller, status: str, clears: tuple[str, ...]) -> None:
+    undo = pending(seq=4, applier=applier, undoes=(cid(9),), breaks_reconciled=())
+    outcome = OutcomeRecord(cid(1), AT, status, None)  # type: ignore[arg-type]
+    assert trim_facts(ScannedChange(cid(1), undo, outcome, True)).clears == clears
 
 
 GOOD = pending(change_id=cid(1), seq=4, journal_tag="s0-job")

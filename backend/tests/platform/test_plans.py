@@ -790,3 +790,24 @@ def test_the_store_tells_a_plans_proposer_while_held_claimed_and_after_it_is_tak
     assert s.proposer_of("ws-1", "p1") == agent
     assert s.proposer_of("ws-1", "p2") is None
     assert s.proposer_of("ws-1", "p-never") is None
+
+
+# -- S0317 (security red team RT-4): "Allow AI agents" turned off drops the agents' plans ------------------------------
+
+
+def test_s0317_turning_agents_off_lets_go_every_agents_plan_no_apply_has_claimed() -> None:
+    """Turned on again, a plan made before is never applied (its fate is `gone`: `PLAN_EXPIRED`); a claimed plan's save
+    is already queued and goes on; the window's and the assistant's plans stay (the assistant's switch is its own,
+    ADR-0021). Must not pass: an agent's unclaimed plan still held after the switch-off."""
+    s = store()
+    s.add(bound(1))  # an agent's
+    s.add(bound(2))  # an agent's, claimed below
+    s.add(plan(3))  # the window's
+    s.add(bound(4, proposer=PlanCaller("assistant", None, "c9")))
+    assert s.claim("ws-1", "p2", "c-2") == "c-2"
+    s.drop_agent_plans()
+    assert s.find("ws-1", "p1") is None
+    assert s.fate("ws-1", "p1") == "gone"
+    assert s.find("ws-1", "p2") is not None
+    assert s.find("ws-1", "p3") is not None
+    assert s.find("ws-1", "p4") is not None

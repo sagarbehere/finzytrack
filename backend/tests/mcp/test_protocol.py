@@ -75,7 +75,7 @@ def test_s0317_the_instructions_say_to_apply_what_the_user_asked_and_report_it_a
     flat = " ".join(instructions.split())
     assert "AGENT_APPLY_NOT_YET" not in flat
     assert "may not apply" not in flat
-    assert "not saved" not in flat
+    assert "say that it was not saved" not in flat
     for needed in (
         "When the user asked for the change",
         "your own plan",
@@ -208,3 +208,25 @@ def test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_log
 def test_a_surrogate_pair_is_text_and_passes() -> None:
     answer = answer_to(b'{"jsonrpc": "2.0", "id": "\\ud83d\\ude00", "method": "ping"}')
     assert answer == {"jsonrpc": "2.0", "id": "\U0001f600", "result": {}}
+
+
+def test_the_instructions_never_promise_undo_for_an_undo_the_agent_applied() -> None:
+    """S0317 verifier F1 (adopted): ADR-0076's note of 2026-12-13 and shared-layer §3.3: an AI's undo is final, so the
+    line that tells the agent to say the user "can undo it there" must except an undo (the outcome relayed is exact,
+    INV-22)."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    promises_undo = "can undo it there" in flat
+    qualifies_undo = any(w in flat for w in ("an undo cannot be undone", "undo is final", "except an undo"))
+    assert not promises_undo or qualifies_undo, "item 5 promises Undo for every applied plan, an undo included"
+
+
+def test_the_instructions_say_what_unknown_and_a_queued_change_not_found_mean() -> None:
+    """S0317 data-safety red team RT-2: the two other ends of an agent's poll. `unknown` may or may not be saved (no
+    second apply; the user checks Activity); a change told `queued` that is later not found (after a restart) was not
+    saved."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "If it settles unknown, it may or may not be saved" in flat
+    assert "do not apply it again" in flat
+    assert "told was queued that is later not found was not saved" in flat

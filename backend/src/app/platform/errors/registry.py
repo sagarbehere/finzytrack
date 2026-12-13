@@ -668,7 +668,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # the user decides: Save anyway or Cancel (ADR-0067)
             message="This change adds new errors to your ledger, so Finzytrack did not save it yet.",
             data_safe=True,  # nothing of this change was written
-            next_step="Check the errors listed, then choose Save anyway or Cancel.",
+            # S0317 (verifier V1-F2): one text true for the window (its review's save) and an agent (its acknowledged
+            # keys), never a window button's name: an agent relays it
+            next_step="Check the new errors listed. To save the change anyway, accept them and save it again.",
             details=AckRequiredDetails,
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused

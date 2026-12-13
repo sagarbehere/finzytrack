@@ -500,7 +500,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         switch=switch,
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
-        agent_switch=AgentSwitch.load(folder),
+        agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 
