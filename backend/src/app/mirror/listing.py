@@ -694,7 +694,7 @@ def balances_after(
                 continue
             units = _text(got[0][0])
             try:
-                zero = Decimal(units) == 0
+                zero = Decimal(units) == 0  # exact: the mirror's decimal text (`_text`)
             except ArithmeticError as e:
                 raise _bad(units) from e
             if commodity == own or not zero:

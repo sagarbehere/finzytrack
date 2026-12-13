@@ -848,4 +848,4 @@ def table_rows(
         "meta": meta_rows(stamp, today),
     }
     # TODO(BL-0121): the price sidecar's prices after the ledger's (ADR-0030), when the sidecar is built.
-    return tables
+    return {t.name: tables[t.name] for t in schema.TABLES}  # the schema's order (computed in the order above)

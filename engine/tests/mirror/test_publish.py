@@ -227,7 +227,11 @@ def test_a_build_that_fails_removes_its_file_and_journal_and_raises(
     fs: FileSystem, cache: Path, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = published(publish_job(fs, cache, root)).gen
-    monkeypatch.setattr(schema, "statements", lambda: ["CREATE TABLE x (", "nonsense"])
+
+    def broken(*, indexes: bool = True) -> list[str]:
+        return ["CREATE TABLE x (", "nonsense"]
+
+    monkeypatch.setattr(schema, "statements", broken)
     with pytest.raises(sqlite3.Error):
         publish_job(fs, cache, root)
     assert sorted(p.name for p in mirror_of(cache).iterdir()) == sorted([first.name, CUR])
