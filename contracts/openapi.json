@@ -3089,6 +3089,88 @@
         "title": "ContractStepDetails",
         "type": "object"
       },
+      "CostWritten": {
+        "description": "A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.\nExample: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.",
+        "properties": {
+          "commodity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commodity"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "form": {
+            "enum": [
+              "{}",
+              "{{}}"
+            ],
+            "title": "Form",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "per": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "form",
+          "per",
+          "total",
+          "commodity",
+          "date",
+          "label"
+        ],
+        "title": "CostWritten",
+        "type": "object"
+      },
       "CurrentData": {
         "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
         "properties": {
@@ -7089,7 +7171,7 @@
         "type": "object"
       },
       "PostingItem": {
-        "description": "One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.",
+        "description": "One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it\nwas written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an\nedit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;\n`auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written\nposting stands at (one a plugin added, a padding transaction's).",
         "properties": {
           "account": {
             "title": "Account",
@@ -7118,6 +7200,17 @@
               }
             ],
             "title": "Amount"
+          },
+          "auto": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto"
           },
           "commodity": {
             "anyOf": [
@@ -7177,6 +7270,16 @@
             ],
             "title": "Cost Label"
           },
+          "cost_written": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostWritten"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "memo": {
             "anyOf": [
               {
@@ -7211,6 +7314,27 @@
               }
             ],
             "title": "Price Commodity"
+          },
+          "price_written": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceWritten"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
           }
         },
         "required": [
@@ -7224,7 +7348,11 @@
           "cost_label",
           "price_amount",
           "price_commodity",
-          "memo"
+          "memo",
+          "source_index",
+          "price_written",
+          "cost_written",
+          "auto"
         ],
         "title": "PostingItem",
         "type": "object"
@@ -7297,6 +7425,37 @@
           "correlation_id"
         ],
         "title": "PreviewStaleError",
+        "type": "object"
+      },
+      "PriceWritten": {
+        "description": "A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written\n(the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked\n`price_amount` is `10.05`.",
+        "properties": {
+          "amount": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount"
+          },
+          "form": {
+            "enum": [
+              "@",
+              "@@"
+            ],
+            "title": "Form",
+            "type": "string"
+          }
+        },
+        "required": [
+          "form",
+          "amount"
+        ],
+        "title": "PriceWritten",
         "type": "object"
       },
       "Proposal": {

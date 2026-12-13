@@ -33,6 +33,7 @@ from beancount.parser import parser
 
 from ledger_engine.fs.port import DirHandle, FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import effect, entry_keys
 from ledger_engine.ledger.core.ledger_set import decode, digest, encode
 from ledger_engine.ledger.fingerprint import observe
@@ -1083,9 +1084,12 @@ def test_on_windows_the_cleanup_removes_a_read_only_folder_with_a_read_only_file
 
 def lunch_keys(root: Path) -> ParseKeys:
     """The parse keys the open would give the build (`entry_keys.parse_keys` of each file's parse)."""
-    out: dict[rows.Place, str | None] = {}
+    out: dict[rows.Place, rows.Parsed | None] = {}
     for path in (root, root.parent / "inc.bean"):
-        out.update(entry_keys.parse_keys(parser.parse_file(str(path))[0]))
+        forms: dict[port.WrittenPlace, port.WrittenPosting] = {}
+        with port.recording_written(forms):
+            entries = parser.parse_file(str(path))[0]
+        out.update(entry_keys.parse_keys(entries, forms))
     return out
 
 
@@ -1095,8 +1099,9 @@ def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation
     keys = lunch_keys(root)
     out = published(publish_job(fs, cache, root, keys=keys))
     inc = str(root.parent / "inc.bean")
-    [lunch] = [k for (f, line), k in keys.items() if (f, line) == (inc, 2)]
-    assert lunch is not None
+    [parsed] = [k for (f, line), k in keys.items() if (f, line) == (inc, 2)]
+    assert parsed is not None
+    lunch = parsed.digest
     before = tree(mirror_of(cache))
     got = pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), [lunch, "0" * 64])
     assert tree(mirror_of(cache)) == before  # read-only: no journal, no other file, the same bytes
@@ -1125,7 +1130,7 @@ def test_read_booked_is_none_for_a_generation_it_cannot_read(
         (mirror_of(cache) / f"{out.gen.name}-journal").write_bytes(b"hot")
     else:
         os.rename(mirror_of(cache), cache / "away")
-    digests = [k for k in keys.values() if k is not None]
+    digests = [k.digest for k in keys.values() if k is not None]
     assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), digests) is None
 
 

@@ -22,7 +22,7 @@ import decimal
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -136,9 +136,75 @@ def kinds(options: port.OptionsMap) -> dict[str, str]:
 type Place = tuple[object, object]
 """Where an entry stands, as its metadata says: its `filename` and `lineno` values as Beancount (or a user's own
 metadata line) set them."""
-type ParseKeys = Mapping[Place, str | None]
-"""Each place a parsed transaction stands at -> the digest of its key as parsed (`entry_keys.parse_keys`); None when
-two parsed transactions claim the place."""
+
+
+@dataclass(frozen=True, slots=True)
+class Written:
+    """One posting of a parsed transaction as written, in the form the mirror's as-written columns hold it (README
+    "As-written columns"; S0318): its `place` (the file and line the parser gave it), `price` (`@`, `@@` or None) with
+    `price_number` (the number as written, the total for `@@`), `cost` (`{}`, `{{}}` or None) with `cost_numbers`
+    (JSON: `per`, `total`, `currency`, `date`, `label` as written), and `auto` (1 when the number was left out)."""
+
+    place: Place
+    price: str | None
+    price_number: str | None
+    cost: str | None
+    cost_numbers: str | None
+    auto: int
+
+
+@dataclass(frozen=True, slots=True)
+class Parsed:
+    """What the mirror keeps of one parsed transaction, by its place: `digest`, the digest of its key as parsed
+    (`entry_keys.parse_keys`), and `postings`, its postings as written, in written order; None when the parse's record
+    of them is incomplete (a posting the record missed), so no posting of it is named."""
+
+    digest: str
+    postings: tuple[Written, ...] | None
+
+
+type ParseKeys = Mapping[Place, Parsed | None]
+"""Each place a parsed transaction stands at -> what the mirror keeps of it (`Parsed`; `entry_keys.parse_keys`); None
+when two parsed transactions claim the place."""
+
+
+def cost_numbers(form: port.WrittenPosting) -> str | None:
+    """README "As-written columns": the cost's numbers, currency, date and label as written, as one JSON object."""
+    if form.cost is None:
+        return None
+    return json.dumps(
+        {
+            "per": number(form.cost_per),
+            "total": number(form.cost_total),
+            "currency": form.cost_currency,
+            "date": iso(form.cost_date),
+            "label": form.cost_label,
+        }
+    )
+
+
+def written(
+    txn: port.Transaction, forms: Mapping[port.WrittenPlace, port.WrittenPosting]
+) -> tuple[Written, ...] | None:
+    """The parsed `txn`'s postings as written, from the parser's record `forms` (`port.recording_written`); None when
+    a posting has no place or no record."""
+    out: list[Written] = []
+    for posting in txn.postings:
+        at = place(posting.meta)
+        form = None if at is None else forms.get(cast("port.WrittenPlace", at))
+        if at is None or form is None:
+            return None
+        out.append(
+            Written(
+                at,
+                form.price,
+                number(form.price_number),
+                form.cost,
+                cost_numbers(form),
+                int(form.auto),
+            )
+        )
+    return tuple(out)
 
 
 def place(meta: Mapping[str, Any] | None) -> Place | None:
@@ -230,11 +296,39 @@ def source_account(txn: port.Transaction, posting: port.Posting) -> str | None:
 # ---- tables -------------------------------------------------------------------------------------------------------
 
 
-def key_digest(txn: port.Transaction, keys: ParseKeys) -> str | None:
-    """README "Transaction columns": the digest of the key of the parsed transaction at this transaction's place;
-    None when no parsed transaction, or more than one, stands there (a `pad`'s padding transaction, a plugin's)."""
+def parsed_at(txn: port.Transaction, keys: ParseKeys) -> Parsed | None:
+    """The parsed transaction at this transaction's place (its `digest` is the key digest of README "Transaction
+    columns"); None when none, or more than one, stands there (a `pad`'s padding transaction, one a plugin made at
+    another directive's place)."""
     at = place(txn.meta)
     return None if at is None else keys.get(at)
+
+
+NOT_WRITTEN: Final[tuple[Value, ...]] = (None,) * 6
+"""The as-written columns of a posting no written posting stands at."""
+
+
+def written_columns(parsed: Parsed | None) -> Callable[[port.Posting], tuple[Value, ...]]:
+    """README "As-written columns": for each booked posting of a transaction, the six columns of the written posting
+    at its place (`source_posting_index` from 0, then the price, the cost and `amount_auto`), found by the place
+    Beancount keeps on the posting through booking (a posting booking splits keeps it on each part) and through a
+    plugin that keeps the posting's metadata; NOT_WRITTEN for a posting at no written place (one a plugin made, with
+    no metadata or the transaction's own) and for every posting of a transaction with no parsed transaction (or an
+    incomplete record) at its place."""
+    index: dict[Place, int | None] = {}
+    for i, w in enumerate(() if parsed is None or parsed.postings is None else parsed.postings):
+        index[w.place] = None if w.place in index else i  # one line holds one posting; two claiming it name neither
+    postings = () if parsed is None or parsed.postings is None else parsed.postings
+
+    def columns(posting: port.Posting) -> tuple[Value, ...]:
+        at = place(posting.meta)
+        i = None if at is None else index.get(at)
+        if i is None:
+            return NOT_WRITTEN
+        w = postings[i]
+        return (i, w.price, w.price_number, w.cost, w.cost_numbers, w.auto)
+
+    return columns
 
 
 def unbalanced_marks(
@@ -271,7 +365,9 @@ def posting_rows(
     ids = transaction_ids(txns, hashes)
     out: list[Row] = []
     for ordinal, (txn, tid, digest, mark) in enumerate(zip(txns, ids, hashes, marks, strict=True), start=1):
-        key = key_digest(txn, keys)
+        parsed = parsed_at(txn, keys)
+        key = None if parsed is None else parsed.digest
+        as_written = written_columns(parsed)
         meta = txn.meta or {}
         shared = (
             tid,
@@ -317,6 +413,7 @@ def posting_rows(
                     ordinal,
                     key,
                     mark,
+                    *as_written(posting),
                 )
             )
     return out

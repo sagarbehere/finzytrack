@@ -52,7 +52,7 @@ from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, Module, ModuleKey, Unreadable, decode
 from ledger_engine.ledger.overlay import documents_roots
 from ledger_engine.mirror import publish as pb
-from ledger_engine.mirror.core.rows import Place
+from ledger_engine.mirror.core.rows import Parsed, Place
 from ledger_engine.mirror.store import SqliteStore
 from ledger_engine.tla import tla_action
 
@@ -72,13 +72,16 @@ def _observe(ledger_set: LedgerSet) -> Fingerprint:
     return _fingerprint.observe(ledger_set)
 
 
-def _real_load(root: str, parsed: list[str], keys: dict[Place, str | None]) -> port.ParseResult:
+def _real_load(root: str, parsed: list[str], keys: dict[Place, Parsed | None]) -> port.ParseResult:
     """Beancount's own loader, the garbage collector paused while it runs (ADR-0008 amendment); `keys` receives the
-    key digest of each transaction of its parse, before booking (`entry_keys.parse_keys`; S0234)."""
+    key digest and the postings as written of each transaction of its parse, before booking (`entry_keys.parse_keys`;
+    S0234, S0318)."""
     collecting = gc.isenabled()
     gc.disable()
     try:
-        return port.real_load(root, parsed, on_parse=lambda entries: keys.update(entry_keys.parse_keys(entries)))
+        return port.real_load(
+            root, parsed, on_parse=lambda entries, forms: keys.update(entry_keys.parse_keys(entries, forms))
+        )
     finally:
         if collecting:
             gc.enable()
@@ -89,7 +92,7 @@ class Ports:
     """The rebuild's effects: Beancount's real load of a root, the observation of a ledger set, and the publish's:
     the file-system port, the mirror's store and the name's random tag."""
 
-    load: Callable[[str, list[str], dict[Place, str | None]], port.ParseResult] = _real_load
+    load: Callable[[str, list[str], dict[Place, Parsed | None]], port.ParseResult] = _real_load
     warnings: Callable[[list[port.Directive], port.OptionsMap, Sequence[str]], list[precision.RoundingWarning]] = (
         precision.of_disk
     )
@@ -251,7 +254,7 @@ def run(ports: Ports, hint: Fingerprint, job: Job, target: Target) -> Answer:
         _refuse_special(before)  # Beancount's own load would block on it (S0102 round 1, red team F5)
         job.progress(PHASE)
         parsed: list[str] = []
-        keys: dict[Place, str | None] = {}
+        keys: dict[Place, Parsed | None] = {}
         modules: dict[ModuleKey, Module | None] = {}
         try:
             with imports.recording(modules):  # what its imports read (S0099, BL-0124)

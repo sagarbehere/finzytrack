@@ -1644,6 +1644,36 @@ export interface components {
             step: components["schemas"]["ContractStep"];
         };
         /**
+         * CostWritten
+         * @description A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
+         *     Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.
+         */
+        CostWritten: {
+            /** Commodity */
+            commodity: string | null;
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "{}" | "{{}}";
+            /** Label */
+            label: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Per */
+            per: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Total */
+            total: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+        };
+        /**
          * CurrentData
          * @description The open workspace: its key (`null`: none is open), and whether a switch is under way.
          */
@@ -3095,7 +3125,11 @@ export interface components {
         };
         /**
          * PostingItem
-         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.
+         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it
+         *     was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
+         *     edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
+         *     `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
+         *     posting stands at (one a plugin added, a padding transaction's).
          */
         PostingItem: {
             /** Account */
@@ -3108,6 +3142,8 @@ export interface components {
             amount: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            /** Auto */
+            auto: boolean | null;
             /** Commodity */
             commodity: string | null;
             /** Cost Amount */
@@ -3124,6 +3160,7 @@ export interface components {
             cost_label: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            cost_written: components["schemas"]["CostWritten"] | null;
             /** Memo */
             memo: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3134,6 +3171,9 @@ export interface components {
             }) | null;
             /** Price Commodity */
             price_commodity: string | null;
+            price_written: components["schemas"]["PriceWritten"] | null;
+            /** Source Index */
+            source_index: number | null;
         };
         /** PreviewStaleError */
         PreviewStaleError: {
@@ -3163,6 +3203,23 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * PriceWritten
+         * @description A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written
+         *     (the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked
+         *     `price_amount` is `10.05`.
+         */
+        PriceWritten: {
+            /** Amount */
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "@" | "@@";
         };
         /**
          * Proposal

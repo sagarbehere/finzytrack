@@ -31,7 +31,7 @@ from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.domain.money import plain
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import Off, PostingRow, Step, TransactionRow, TxnFilter
+from app.mirror.listing import Off, PostingRow, Step, TransactionRow, TxnFilter, Written
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AbsoluteAmount, CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
@@ -45,8 +45,10 @@ __all__ = [
     "OPERATIONS",
     "TOTALS",
     "CommodityTotal",
+    "CostWritten",
     "ListTransactions",
     "PostingItem",
+    "PriceWritten",
     "RootTotal",
     "TransactionBlock",
     "TransactionFilters",
@@ -144,8 +146,33 @@ class ListTransactions(TransactionFilters, PageInput, frozen=True, extra="forbid
     direction: Literal["asc", "desc"] = "desc"
 
 
+class PriceWritten(BaseModel, frozen=True):
+    """A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written
+    (the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked
+    `price_amount` is `10.05`."""
+
+    form: Literal["@", "@@"]
+    amount: Money | None
+
+
+class CostWritten(BaseModel, frozen=True):
+    """A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
+    Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`."""
+
+    form: Literal["{}", "{{}}"]
+    per: Money | None
+    total: Money | None
+    commodity: str | None
+    date: CivilDate | None
+    label: Untrusted | None
+
+
 class PostingItem(BaseModel, frozen=True):
-    """One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`."""
+    """One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it
+    was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
+    edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
+    `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
+    posting stands at (one a plugin added, a padding transaction's)."""
 
     account: Untrusted
     account_kind: str | None
@@ -158,6 +185,10 @@ class PostingItem(BaseModel, frozen=True):
     price_amount: Money | None
     price_commodity: str | None
     memo: Untrusted | None
+    source_index: int | None
+    price_written: PriceWritten | None
+    cost_written: CostWritten | None
+    auto: bool | None
 
 
 class Unbalanced(BaseModel, frozen=True):
@@ -236,7 +267,26 @@ def _texts(list_json: str) -> list[str]:
     return [str(v) for v in items]
 
 
+def _price_written(w: Written) -> PriceWritten | None:
+    return None if w.price is None else PriceWritten(form=w.price, amount=w.price_number)
+
+
+def _cost_written(w: Written) -> CostWritten | None:
+    if w.cost is None or w.cost_parts is None:
+        return None
+    c = w.cost_parts
+    return CostWritten(
+        form=w.cost,
+        per=c.per,
+        total=c.total,
+        commodity=c.currency,
+        date=c.date,
+        label=None if c.label is None else c.label.text,
+    )
+
+
 def _posting(p: PostingRow) -> PostingItem:
+    w = p.written
     return PostingItem(
         account=p.account.text,
         account_kind=p.account_kind,
@@ -249,6 +299,10 @@ def _posting(p: PostingRow) -> PostingItem:
         price_amount=p.price_amount,
         price_commodity=p.price_commodity,
         memo=_memo(None if p.metadata_json is None else p.metadata_json.text),
+        source_index=None if w is None else w.source_index,
+        price_written=None if w is None else _price_written(w),
+        cost_written=None if w is None else _cost_written(w),
+        auto=None if w is None else w.auto,
     )
 
 

@@ -40,6 +40,8 @@ class P:
     cost: tuple[str, str] | None = None
     price: tuple[str, str] | None = None
     kind: str | None = "same"  # the mirror's canonical kind: "same" = the written root (a default ledger)
+    written: tuple[Any, ...] = (None,) * 6  # the as-written columns (S0318): index, price form and number, cost form
+    # and numbers (JSON text), amount_auto
 
 
 @dataclass(frozen=True)
@@ -104,6 +106,7 @@ def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
                     line,
                     key_digest(t, line),
                     unbalanced,
+                    *p.written,
                 )
             )
     return out
@@ -114,7 +117,8 @@ COLUMNS = (
     " transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency,"
     " cost_amount, cost_currency, cost_date, price_amount, price_currency, transaction_metadata_json,"
     " posting_metadata_json, document_count, account_kind, transaction_ordinal, transaction_key_digest,"
-    " transaction_unbalanced_json"
+    " transaction_unbalanced_json, source_posting_index, price_written, price_written_number, cost_written,"
+    " cost_written_numbers, amount_auto"
 )
 
 

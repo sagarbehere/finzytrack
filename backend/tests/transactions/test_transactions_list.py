@@ -708,3 +708,48 @@ def test_the_filter_model_takes_true_and_the_query_strings_true_only() -> None:
             continue
         with pytest.raises(ValueError, match="unbalanced"):
             ListTransactions.model_validate({"unbalanced": bad})
+
+
+def test_each_posting_answers_how_it_was_written(tmp_path: Path) -> None:
+    """S0318 (A-transactions TS1, R2-T2): each posting answers the mirror's as-written columns beside the booked ones:
+    `source_index` (its place among the written postings), `price_written` (`@` or `@@` with the number as written:
+    the total for `@@`), `cost_written` (`{}` or `{{}}` with its numbers, currency, date and label as written) and
+    `auto` (the number left out). A posting with no written posting (a plugin's, a padding transaction's) answers null
+    for each; the booked amounts are unchanged."""
+    lot = json.dumps({"per": None, "total": "1000", "currency": "USD", "date": "2026-01-01", "label": "lot-a"})
+    ledger = [
+        T(
+            "2026-03-01",
+            "Broker",
+            "buy",
+            (
+                P(
+                    "Assets:Broker",
+                    "10",
+                    "HOOL",
+                    cost=("100", "USD"),
+                    price=("110", "USD"),
+                    written=(0, "@@", "1100", "{{}}", lot, 0),
+                ),
+                P("Assets:Bank", "-1000", "USD", written=(1, None, None, None, None, 1)),
+                P("Expenses:Fees", "0", "USD"),
+            ),
+        ),
+    ]
+    rig = Rig(tmp_path, ledger)
+    (block,) = rig.get("transactions.list")["data"]["items"]
+    first, bank, added = block["postings"]
+    assert (first["price_amount"], first["cost_amount"]) == ("110", "100")  # booked: per unit
+    assert first["source_index"] == 0
+    assert first["price_written"] == {"form": "@@", "amount": "1100"}
+    assert first["cost_written"] == {
+        "form": "{{}}",
+        "per": None,
+        "total": "1000",
+        "commodity": "USD",
+        "date": "2026-01-01",
+        "label": "lot-a",
+    }
+    assert first["auto"] is False
+    assert (bank["source_index"], bank["price_written"], bank["cost_written"], bank["auto"]) == (1, None, None, True)
+    assert (added["source_index"], added["price_written"], added["cost_written"], added["auto"]) == (None,) * 4

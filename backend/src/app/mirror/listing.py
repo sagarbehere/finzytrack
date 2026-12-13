@@ -68,6 +68,8 @@ __all__ = [
     "TransactionRow",
     "TxnFilter",
     "TxnPage",
+    "Written",
+    "WrittenCost",
     "account_kinds",
     "accounts_page",
     "in_subtree",
@@ -146,6 +148,33 @@ class PostingRow:
     price_amount: str | None
     price_commodity: str | None
     metadata_json: UntrustedText | None
+    written: Written | None = None
+    """The posting as written (the mirror's as-written columns, S0318); None where no written posting stands."""
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenCost:
+    """A cost as written (`cost_written_numbers`): each part None when left out; numbers as decimal text."""
+
+    per: str | None
+    total: str | None
+    currency: str | None
+    date: str | None
+    label: UntrustedText | None
+
+
+@dataclass(frozen=True, slots=True)
+class Written:
+    """A posting as written (`design/specs/mirror/README.md` "As-written columns"): its place among the written
+    postings from 0, its price form (`@`, `@@`) and number as written, its cost form (`{}`, `{{}}`) and parts, and
+    whether its number was left out."""
+
+    source_index: int
+    price: Literal["@", "@@"] | None
+    price_number: str | None
+    cost: Literal["{}", "{{}}"] | None
+    cost_parts: WrittenCost | None
+    auto: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,7 +480,8 @@ POSTING_COLUMNS: Final = (
     "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag,"
     " transaction_payee, transaction_narration, transaction_tags, transaction_links, document_count, account,"
     " account_kind, amount, currency, cost_amount, cost_currency, cost_date, cost_label, price_amount,"
-    " price_currency, posting_metadata_json, transaction_ordinal, transaction_key_digest, transaction_unbalanced_json"
+    " price_currency, posting_metadata_json, transaction_ordinal, transaction_key_digest, transaction_unbalanced_json,"
+    " source_posting_index, price_written, price_written_number, cost_written, cost_written_numbers, amount_auto"
 )
 
 
@@ -504,6 +534,7 @@ def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> Transaction
                 price_amount=_opt_text(r[18]),
                 price_commodity=_opt_text(r[19]),
                 metadata_json=_opt_untrusted(r[20]),
+                written=_written(r[24:30]),
             )
             for r in rows
         ),
@@ -703,6 +734,49 @@ def _mark(value: object) -> tuple[Off, ...] | None:
         fields = cast("dict[str, object]", item)
         out.append(Off(_text(fields.get("commodity")), _text(fields.get("residual")), _text(fields.get("tolerance"))))
     return tuple(out)
+
+
+def _price_form(value: object) -> Literal["@", "@@"] | None:
+    if value is None or value == "@" or value == "@@":
+        return value
+    raise _bad(value)
+
+
+def _cost_form(value: object) -> Literal["{}", "{{}}"] | None:
+    if value is None or value == "{}" or value == "{{}}":
+        return value
+    raise _bad(value)
+
+
+def _written(columns: Sequence[object]) -> Written | None:
+    """The as-written columns of one posting (the engine's `rows.written_columns`): all NULL where no written posting
+    stands; anything else not of their shapes is a mirror this reader cannot read."""
+    index, price, price_number, cost, numbers, auto = columns
+    if index is None:
+        if any(c is not None for c in columns):
+            raise _bad(columns)
+        return None
+    if auto not in (0, 1) or isinstance(auto, bool):
+        raise _bad(auto)
+    parts: WrittenCost | None = None
+    if numbers is not None:
+        try:
+            item: object = json.loads(_text(numbers), parse_float=Decimal)
+        except ValueError as e:
+            raise _bad(numbers) from e
+        if not isinstance(item, dict):
+            raise _bad(item)
+        fields = cast("dict[str, object]", item)
+        parts = WrittenCost(
+            _opt_text(fields.get("per")),
+            _opt_text(fields.get("total")),
+            _opt_text(fields.get("currency")),
+            _opt_text(fields.get("date")),
+            _opt_untrusted(fields.get("label")),
+        )
+    if (cost is None) != (parts is None):
+        raise _bad(columns)
+    return Written(_int(index), _price_form(price), _opt_text(price_number), _cost_form(cost), parts, auto == 1)
 
 
 def _key(value: object, sort: Sort) -> Key:

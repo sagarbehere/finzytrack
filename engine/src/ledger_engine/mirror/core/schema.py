@@ -90,6 +90,12 @@ TABLES: Final[tuple[Table, ...]] = (
             Column("transaction_ordinal", INTEGER),
             Column("transaction_key_digest", TEXT, public=False),
             Column("transaction_unbalanced_json", TEXT),
+            Column("source_posting_index", INTEGER),
+            Column("price_written", TEXT),
+            Column("price_written_number", TEXT),
+            Column("cost_written", TEXT),
+            Column("cost_written_numbers", TEXT),
+            Column("amount_auto", INTEGER),
         ),
         legacy=(
             "posting_id",

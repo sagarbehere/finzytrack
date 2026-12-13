@@ -233,6 +233,77 @@ TABLES: tuple[SurfaceTable, ...] = (
                 ),
                 None,
             ),
+            SurfaceColumn(
+                "source_posting_index",
+                "INTEGER",
+                "ordinal",
+                (
+                    "The posting's place among its transaction's postings as written in the file, counting from"
+                    " 0 (the first posting under the transaction line is 0). A written posting that booking "
+                    "splits gives several rows with one index (a sale from two lots; a left-out amount filled "
+                    "in two currencies). NULL for a posting no written posting stands at: a padding "
+                    "transaction's, one a plugin adds, and every posting of a transaction whose place two "
+                    "parsed transactions claim."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "price_written",
+                "TEXT",
+                "text",
+                (
+                    "How the price was written: `@` (per unit) or `@@` (for the whole amount). NULL without a "
+                    "price, and where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "price_written_number",
+                "TEXT",
+                "decimal",
+                (
+                    "The price's number as written: the per-unit price for `@`, the total for `@@` (`10 HOOL @@"
+                    " 100.50 USD` gives `100.50`, while `price_amount` holds `10.05`). An expression gives its "
+                    "value. NULL when the number was left out (`@ USD`), without a price, and where "
+                    "`source_posting_index` is NULL."
+                ),
+                "Positive as written; a negative price is a parser error.",
+            ),
+            SurfaceColumn(
+                "cost_written",
+                "TEXT",
+                "text",
+                (
+                    "How the cost was written: `{}` (per unit, or `{per # total}`) or `{{}}` (the total cost of"
+                    " the lot), whatever is inside them. NULL without a cost, and where `source_posting_index` "
+                    "is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "cost_written_numbers",
+                "TEXT",
+                "json-value",
+                (
+                    'The cost as written, as one JSON object `{"per", "total", "currency", "date", "label"}`, '
+                    'each null when left out, the numbers as decimal text: `{{1000 USD}}` gives `{"per": null, '
+                    '"total": "1000", "currency": "USD", "date": null, "label": null}`, `{5 # 950 USD, '
+                    '2021-01-01, "lot-a"}` gives per `5` and total `950`, and `{}` all nulls. NULL without a '
+                    "cost, and where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "amount_auto",
+                "INTEGER",
+                "bool",
+                (
+                    "1 when the posting's number was left out for Beancount to fill in (`Assets:Bank` alone, or"
+                    " `Assets:Bank  USD`), 0 when written. A cost or price number Beancount fills in does not "
+                    "count. NULL where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(

@@ -60,19 +60,22 @@ def entry_key(entry: port.Directive) -> str:
     return repr(cast("Any", entry)._replace(**fields))
 
 
-def parse_keys(entries: Iterable[port.Directive]) -> dict[rows.Place, str | None]:
-    """Each place (`rows.place`) a transaction of the parse `entries` stands at -> the digest of its key: what the
-    mirror stores as `transaction_key_digest` for the loaded transaction at that place (S0234, BL-0388; protocol v3's
-    `entries` carry the same digest). A place two parsed transactions claim (a user's own `lineno:` metadata) maps to
-    None: neither can be named by it."""
-    out: dict[rows.Place, str | None] = {}
+def parse_keys(
+    entries: Iterable[port.Directive], forms: Mapping[port.WrittenPlace, port.WrittenPosting]
+) -> dict[rows.Place, rows.Parsed | None]:
+    """Each place (`rows.place`) a transaction of the parse `entries` stands at -> what the mirror keeps of it: the
+    digest of its key, stored as `transaction_key_digest` for the loaded transaction at that place (S0234, BL-0388;
+    protocol v3's `entries` carry the same digest), and its postings as written (`rows.written`, from the parser's
+    record `forms`, `port.recording_written`; S0318). A place two parsed transactions claim (a user's own `lineno:`
+    metadata) maps to None: neither can be named by it."""
+    out: dict[rows.Place, rows.Parsed | None] = {}
     for entry in entries:
         if not isinstance(entry, port.Transaction):
             continue
         at = rows.place(entry.meta)
         if at is None:
             continue
-        out[at] = None if at in out else digest(entry_key(entry))
+        out[at] = None if at in out else rows.Parsed(digest(entry_key(entry)), rows.written(entry, forms))
     return out
 
 

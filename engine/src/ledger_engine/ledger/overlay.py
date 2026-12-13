@@ -71,7 +71,7 @@ from ledger_engine.ledger import imports, load_failure, precision
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core.ledger_set import Absent, FileState, Fingerprint, Module, ModuleKey
 from ledger_engine.ledger.policy import LoadPolicy
-from ledger_engine.mirror.core.rows import ParseKeys, Place
+from ledger_engine.mirror.core.rows import Parsed, ParseKeys, Place
 
 type RefusalReason = Literal[
     "encrypted",
@@ -100,9 +100,10 @@ class Loaded:
     options: port.OptionsMap
     fingerprint: Fingerprint
     warnings: list[port.BeancountError] = field(default_factory=list[port.BeancountError])
-    keys: ParseKeys = field(default_factory=dict[Place, str | None])
-    """The key digest of each transaction of the parse, by its place (`entry_keys.parse_keys`), computed before
-    booking: what the mirror's `transaction_key_digest` reads (S0234, BL-0388)."""
+    keys: ParseKeys = field(default_factory=dict[Place, Parsed | None])
+    """The key digest and the postings as written of each transaction of the parse, by its place
+    (`entry_keys.parse_keys`), computed before booking: what the mirror's `transaction_key_digest` (S0234, BL-0388)
+    and as-written columns (S0318) read."""
 
     @property
     def reported(self) -> list[port.BeancountError]:
@@ -153,11 +154,14 @@ def _load(root: str, overlay: Mapping[str, bytes], policy: LoadPolicy, seen: _Se
         if name.lower().endswith(ENCRYPTED_SUFFIXES):
             return LoadRefused("encrypted", name)
 
-    parsed = _parse_recursive(path.normpath(root), candidates, policy, seen)
+    forms: dict[port.WrittenPlace, port.WrittenPosting] = {}
+    with port.recording_written(forms):  # the postings as written, which the parse forgets (S0318)
+        parsed = _parse_recursive(path.normpath(root), candidates, policy, seen)
     if isinstance(parsed, LoadRefused):
         return parsed
     entries, parse_errors, options = parsed
-    keys = entry_keys.parse_keys(entries)  # the parse's, before booking changes any entry
+    keys = entry_keys.parse_keys(entries, forms)  # the parse's, before booking changes any entry
+    del forms
     unreached = sorted(set(candidates) - set(options["include"]))
     if unreached:
         return LoadRefused("not-reached", unreached[0])
