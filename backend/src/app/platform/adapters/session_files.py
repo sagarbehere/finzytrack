@@ -43,7 +43,7 @@ import stat
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Final
+from typing import BinaryIO, Final
 
 from app.platform.adapters.app_folder import full_sync, sync_folder
 
@@ -58,13 +58,16 @@ __all__ = [
     "kind",
     "lines",
     "listed",
+    "opened",
     "publish_folder",
     "read",
     "read_at",
+    "read_block",
     "remove",
     "replace",
     "retire_folder",
     "size",
+    "size_of",
     "sweep",
     "write_new",
 ]
@@ -172,6 +175,34 @@ def read_at(path: Path, offset: int, most: int) -> bytes:
     with os.fdopen(fd, "rb") as f:
         f.seek(offset)
         return f.read(most)
+
+
+@contextlib.contextmanager
+def opened(path: Path) -> Iterator[BinaryIO | None]:
+    """The file opened once for reading, or None when nothing is at its name: every read through it (`read_block`,
+    `size_of`) reads one file, even when the name is replaced meanwhile (S0307 fix round 3, V2-1/RT2-1: a fold rewrites
+    the edits while a read of their tail is under way). On Windows the open file keeps a replace of its name from
+    happening; the fold's rewrite then fails, which it allows."""
+    if kind(path) == "other":
+        raise NotRegular(path.name)
+    try:
+        fd = _open_read(path)
+    except FileNotFoundError:
+        yield None
+        return
+    with os.fdopen(fd, "rb") as f:
+        yield f
+
+
+def size_of(f: BinaryIO) -> int:
+    """The size of the file `opened` holds."""
+    return os.fstat(f.fileno()).st_size
+
+
+def read_block(f: BinaryIO, offset: int, most: int) -> bytes:
+    """At most `most` bytes from `offset` of the file `opened` holds."""
+    f.seek(offset)
+    return f.read(most)
 
 
 def lines(path: Path) -> Iterator[bytes]:

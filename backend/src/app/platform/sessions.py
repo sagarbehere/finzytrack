@@ -77,7 +77,6 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
-import os
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
@@ -85,7 +84,7 @@ from datetime import datetime
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, BinaryIO, Final
 
 from app.platform.adapters import session_files as files
 from app.platform.plans import PlanCaller
@@ -98,6 +97,7 @@ __all__ = [
     "Full",
     "NewSource",
     "NotNow",
+    "Reused",
     "SessionStore",
     "Source",
     "Stale",
@@ -212,13 +212,16 @@ _KEEP: Final = "\x00keep"
 @dataclass(frozen=True, slots=True)
 class Step:
     """One call's change: its statechart event, its edits (`[target, ops]`), a source to add, the plan it now holds
-    (`_KEEP` keeps the one it has), and its answer, made from the session after it (stored for a repeat)."""
+    (`_KEEP` keeps the one it has), its answer, made from the session after it (stored for a repeat), and `body`, a
+    digest of the call's request (`app.ops.fields.request_digest`): a repeat of its request id with another body is
+    `Reused` (S0307 fix round 3, RT2-3)."""
 
     event: str
     answer: Callable[[View], Any]
     edits: tuple[tuple[str, Any], ...] = ()
     source: NewSource | None = None
     plan_id: str | None = _KEEP
+    body: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +234,11 @@ class Answered:
 @dataclass(frozen=True, slots=True)
 class Unknown:
     """No such session for this caller (never there, another caller's, or ended)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Reused:
+    """The request id was applied before for another request (another body): refused, nothing changed (RT2-3)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,14 +274,27 @@ class StoppedWrite:
     """The caller's stop came while the source was written: nothing was applied."""
 
 
-type Outcome = Answered | Unknown | Stale | NotNow | Full | StoppedWrite
+type Outcome = Answered | Reused | Unknown | Stale | NotNow | Full | StoppedWrite
 
 
 @dataclass(frozen=True, slots=True)
 class _Earlier:
-    """The first answer of a request id (an answer may itself be JSON null, so None means "none")."""
+    """The first answer of a request id and the digest of its request's body (an answer may itself be JSON null, so
+    None means "none")."""
 
     answer: Any
+    body: str
+
+    def outcome(self, step: Step, view: View | None) -> Answered | Reused:
+        """The repeat's answer: the first one for the same request, `Reused` for another body (RT2-3)."""
+        return Answered(self.answer, view, repeated=True) if self.body == step.body else Reused()
+
+
+def _earlier_of(raw: Mapping[str, Any]) -> _Earlier:
+    """The answer a line, an answer file or an ending record keeps: `a` the answer, `h` its request's digest."""
+    if "a" not in raw or not isinstance(raw.get("h", ""), str):
+        raise Unreadable
+    return _Earlier(raw["a"], raw.get("h", ""))
 
 
 def _owner_json(owner: PlanCaller) -> list[str | None]:
@@ -531,7 +552,7 @@ class SessionStore:
             if v.owner == owner:  # the very caller: another thread's request ids are its own (F10(c))
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
-                    return Answered(earlier.answer, v, repeated=True)
+                    return earlier.outcome(step, v)
         bound = bound_for(self._family.name, owner)
         if bound is not None and len([v for v in open_ if count_key(v.owner) == count_key(owner)]) >= bound:
             return Full(bound)
@@ -603,13 +624,13 @@ class SessionStore:
         try:
             loaded = self._load(session_id)
             if loaded is None or loaded.ended:
-                return self._after_end(owner, session_id, request_id, loaded)
+                return self._after_end(owner, session_id, request_id, step, loaded)
             v = loaded.view
             if v.owner != owner and not anyones:
                 return Unknown()
             earlier = self._repeat(session_id, request_id, loaded)
             if earlier is not None:
-                return Answered(earlier.answer, v, repeated=True)
+                return earlier.outcome(step, v)
             self._repair(folder, loaded)
         except Unreadable:
             if owner.kind == "window":
@@ -630,7 +651,7 @@ class SessionStore:
         # fold are best effort; a fold waits for a call whose answer file and snapshot are both in place (`clean`), so
         # it never drops the line a missing answer file is read from
         if to in self._family.chart.ends:
-            self._end(session_id, owner, request_id, done.answer)
+            self._end(session_id, owner, request_id, _Earlier(done.answer, step.body))
         elif clean and done.view is not None:
             self._maybe_fold(folder, done.view)
         return done
@@ -684,6 +705,7 @@ class SessionStore:
             line["u"] = draft_bytes
         answer = step.answer(after)
         line["a"] = answer  # in the line, so a crash before its answer file is repaired with this very answer
+        line["h"] = step.body  # and its request's digest, so a reused request id is told apart (RT2-3)
         committed = False
         try:
             files.append(folder / EDITS, _dumps(line) + b"\n")  # the commit point
@@ -695,7 +717,8 @@ class SessionStore:
                 for name in (_drafts_name(added.source_id, added.gen), _idx_name(added.source_id, added.gen)):
                     files.remove(folder, name)
         clean = True
-        for write in (partial(self._write_answer, folder, request_id, answer), partial(self._snapshot, folder, after)):
+        earlier = _Earlier(answer, step.body)
+        for write in (partial(self._write_answer, folder, request_id, earlier), partial(self._snapshot, folder, after)):
             try:
                 write()
             except files.NotDurable:
@@ -706,9 +729,9 @@ class SessionStore:
                 clean = False  # best effort after the commit point: the line carries both (F2/RT-4)
         return Answered(answer, after), clean
 
-    def _write_answer(self, folder: Path, request_id: str, answer: Any) -> None:
+    def _write_answer(self, folder: Path, request_id: str, earlier: _Earlier) -> None:
         (folder / ANSWERS).mkdir(mode=files.FOLDER_MODE, exist_ok=True)
-        files.write_new(folder / ANSWERS, f"{request_id}.json", (_dumps(answer),))
+        files.write_new(folder / ANSWERS, f"{request_id}.json", (_dumps({"a": earlier.answer, "h": earlier.body}),))
 
     def _snapshot(self, folder: Path, v: View) -> None:
         files.replace(folder, SESSION, _dumps(_snapshot_json(v)))
@@ -719,15 +742,20 @@ class SessionStore:
             data = files.read(self._root / session_id / ANSWERS / f"{request_id}.json")
         except files.NotRegular as e:
             raise Unreadable from e
-        return None if data is None else _Earlier(_loads(data))
+        if data is None:
+            return None
+        raw = _loads(data)
+        if not isinstance(raw, dict):
+            raise Unreadable
+        return _earlier_of(raw)  # pyright: ignore[reportUnknownArgumentType]
 
     def _repeat(self, session_id: str, request_id: str, loaded: _Loaded) -> _Earlier | None:
         """The first answer of `request_id` in the session: its answer file, or the last line when that line's own
         file is missing (the only line that can lack it)."""
         earlier = self._answer(session_id, request_id)
         last = loaded.last
-        if earlier is None and last is not None and last.q == request_id and "a" in last.raw:
-            return _Earlier(last.raw["a"])
+        if earlier is None and last is not None and last.q == request_id:
+            return _earlier_of(last.raw)
         return earlier
 
     def _repair(self, folder: Path, loaded: _Loaded) -> None:
@@ -739,7 +767,7 @@ class SessionStore:
         last = loaded.last
         if last is not None and not loaded.answered:
             with contextlib.suppress(files.NotDurable):  # in place
-                self._write_answer(folder, last.q, last.raw["a"])
+                self._write_answer(folder, last.q, _earlier_of(last.raw))
         if loaded.behind:
             with contextlib.suppress(OSError):
                 self._snapshot(folder, loaded.view)
@@ -779,7 +807,10 @@ class SessionStore:
                     if "a" not in last.raw:
                         raise Unreadable  # every line the store writes carries its answer
                 else:
-                    _loads(answer)
+                    raw = _loads(answer)
+                    if not isinstance(raw, dict):
+                        raise Unreadable
+                    _earlier_of(raw)  # pyright: ignore[reportUnknownArgumentType]
         except files.NotRegular as e:
             raise Unreadable from e
         return _Loaded(v, last, whole, answered=answered, behind=bool(ahead), ended=False)
@@ -802,52 +833,56 @@ class SessionStore:
 
     # -- an end -------------------------------------------------------------------------------------------------------
 
-    def _end(self, session_id: str, owner: PlanCaller, request_id: str, answer: Any) -> None:
+    def _end(self, session_id: str, owner: PlanCaller, request_id: str, earlier: _Earlier) -> None:
         """An ended session: its ending answer kept for a repeat, then its folder removed (best effort, after the
         commit point). The folder goes only once the answer is kept; a removal that fails is finished by a create."""
-        if self._keep_ending(session_id, owner, request_id, answer):
+        if self._keep_ending(session_id, owner, request_id, earlier):
             with contextlib.suppress(OSError):
                 files.retire_folder(self._root, session_id)
 
     def _finish_end(self, loaded: _Loaded) -> None:
         last = loaded.last
         if last is not None and "a" in last.raw:
-            self._end(loaded.view.session_id, _ender(loaded.view, last), last.q, last.raw["a"])
+            self._end(loaded.view.session_id, _ender(loaded.view, last), last.q, _earlier_of(last.raw))
 
-    def _keep_ending(self, session_id: str, owner: PlanCaller, request_id: str, answer: Any) -> bool:
-        """The ending call's answer written to `.ended/<session_id>.json`, then the oldest past `ENDED_KEPT` removed;
-        False when it could not be written."""
+    def _keep_ending(self, session_id: str, owner: PlanCaller, request_id: str, earlier: _Earlier) -> bool:
+        """The ending call's answer written to `.ended/<session_id>.json` with its place in the order the records were
+        written (`n`), then the earliest past `ENDED_KEPT` removed (by that order, never by the files' times: a clock
+        set back would make the newest look oldest, RT2-2); False when it could not be written."""
         ended = self._root / ENDED
-        record = _dumps({"owner": _owner_json(owner), "q": request_id, "a": answer})
         try:
             ended.mkdir(mode=files.FOLDER_MODE, exist_ok=True)
-            files.write_new(ended, f"{session_id}.json", (record,))
+            order = _ending_order(ended)
+            n = max(order.values(), default=0) + 1
+            record = {"owner": _owner_json(owner), "q": request_id, "a": earlier.answer, "h": earlier.body, "n": n}
+            files.write_new(ended, f"{session_id}.json", (_dumps(record),))
         except (FileExistsError, files.NotDurable):
             pass  # in place (a create's sweep and the ending call may both finish one end)
         except OSError:
             return False
         with contextlib.suppress(OSError):
-            names = [n for n in files.entries(ended) if n.endswith(".json")]
-            if len(names) > ENDED_KEPT:
-                dated = sorted((os.lstat(ended / n).st_mtime_ns, n) for n in names)
-                for _, name in dated[: len(names) - ENDED_KEPT]:
+            order = _ending_order(ended)
+            if len(order) > ENDED_KEPT:
+                for name in sorted(order, key=lambda k: (order[k], k))[: len(order) - ENDED_KEPT]:
                     files.remove(ended, name)
         return True
 
-    def _after_end(self, owner: PlanCaller, session_id: str, request_id: str, loaded: _Loaded | None) -> Outcome:
+    def _after_end(
+        self, owner: PlanCaller, session_id: str, request_id: str, step: Step, loaded: _Loaded | None
+    ) -> Outcome:
         """A call on a session that has ended (or never was): the ending call's own repeat is answered (F5, F13), every
         other call is `Unknown`."""
         if loaded is not None:  # ended, its folder still here
             last = loaded.last
             self._finish_end(loaded)
             if last is not None and _ender(loaded.view, last) == owner and last.q == request_id and "a" in last.raw:
-                return Answered(last.raw["a"], None, repeated=True)
+                return _earlier_of(last.raw).outcome(step, None)
             return Unknown()
         try:
             data = files.read(self._root / ENDED / f"{session_id}.json")
             raw = _loads(data) if data is not None else None
             if isinstance(raw, dict) and _owner(raw.get("owner")) == owner and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
-                return Answered(raw.get("a"), None, repeated=True)  # pyright: ignore[reportUnknownMemberType]
+                return _earlier_of(raw).outcome(step, None)  # pyright: ignore[reportUnknownArgumentType]
         except (OSError, Unreadable):
             pass  # a kept answer that does not read answers nothing
         return Unknown()
@@ -925,6 +960,21 @@ def _sweep_drafts(folder: Path, v: View) -> None:
     for name in files.entries(folder):
         if name.startswith("drafts-") and name not in named:
             files.remove(folder, name)
+
+
+def _ending_order(ended: Path) -> dict[str, int]:
+    """Each ending record's name and its place in the order they were written (`n`; 0 when it does not read)."""
+    order: dict[str, int] = {}
+    for name in files.entries(ended):
+        if not name.endswith(".json"):
+            continue
+        try:
+            raw = _loads(files.read(ended / name) or b"")
+        except (OSError, Unreadable):
+            raw = None
+        n = raw.get("n") if isinstance(raw, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        order[name] = n if isinstance(n, int) and not isinstance(n, bool) else 0
+    return order
 
 
 def _ender(v: View, last: _Line) -> PlanCaller:
@@ -1057,14 +1107,22 @@ def _applied(v: View, line: _Line) -> View:
 
 def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | None]:
     """The whole lines past `revision` (read back from the end: O(lines past it)), the last whole line, and the length
-    to cut the file to when its last line is torn (None when it is not)."""
-    total = files.size(path)
+    to cut the file to when its last line is torn (None when it is not). Read through one open file, so a fold that
+    rewrites the edits meanwhile is never read half old, half new (S0307 fix round 3, V2-1/RT2-1)."""
+    with files.opened(path) as f:
+        if f is None:
+            return [], None, None
+        return _tail_of(f, revision)
+
+
+def _tail_of(f: BinaryIO, revision: int) -> tuple[list[_Line], _Line | None, int | None]:
+    total = files.size_of(f)
     if total == 0:
         return [], None, None
     pos, buf = total, b""
     while pos > 0 and b"\n" not in buf:
         start = max(0, pos - TAIL_BLOCK)
-        buf = files.read_at(path, start, pos - start) + buf
+        buf = files.read_block(f, start, pos - start) + buf
         pos = start
     nl = buf.rfind(b"\n")
     if nl < 0:
@@ -1074,7 +1132,7 @@ def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | N
     last: _Line | None = None
     later: int | None = None
     past = False
-    for text in _backwards(path, end):
+    for text in _backwards(f, end):
         line = _line(text)
         if later is not None and line.r >= later:
             raise Unreadable  # revisions rise strictly: a repeated or swapped line (RT-12)
@@ -1091,12 +1149,12 @@ def _tail(path: Path, revision: int) -> tuple[list[_Line], _Line | None, int | N
     return ahead, last, (end if end < total else None)
 
 
-def _backwards(path: Path, end: int) -> Iterator[bytes]:
+def _backwards(f: BinaryIO, end: int) -> Iterator[bytes]:
     """The file's lines before `end` (which follows a line break), last first."""
     pos, carry = end, b""
     while pos > 0:
         start = max(0, pos - TAIL_BLOCK)
-        block = files.read_at(path, start, pos - start) + carry
+        block = files.read_block(f, start, pos - start) + carry
         pos = start
         parts = block.split(b"\n")
         yield from reversed(parts[1:-1] if pos > 0 else parts[:-1])

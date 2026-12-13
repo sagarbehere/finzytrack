@@ -4270,6 +4270,7 @@
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
+                "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
@@ -4472,6 +4473,9 @@
               },
               {
                 "$ref": "#/components/schemas/SessionHeldError"
+              },
+              {
+                "$ref": "#/components/schemas/RequestIdReusedError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnreadableError"
@@ -5642,7 +5646,7 @@
             "title": "Kind"
           },
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -8446,6 +8450,76 @@
         ],
         "type": "string"
       },
+      "RequestIdReusedError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "REQUEST_ID_REUSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RequestIdReusedError",
+        "type": "object"
+      },
       "RequestTooLargeError": {
         "properties": {
           "class": {
@@ -8728,7 +8802,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -9068,7 +9142,7 @@
         "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
         "properties": {
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"

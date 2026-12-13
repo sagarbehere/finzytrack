@@ -3,10 +3,10 @@ shared-layer §2.8; S0307), over the HTTP edge and through MCP, with a real sess
 
 Spec: list and get answer the caller's own sessions, and to the window also the agents' (read-only) and the damaged
 ones; an agent never sees the window's; discard removes the caller's own session and its repeat answers alike; an id
-the caller holds no session under (another's, one taken over, one never made) is `SESSION_UNKNOWN` (owner,
+the caller holds no session under (another's, one the window discarded, one never made) is `SESSION_UNKNOWN` (owner,
 2026-12-12, F5: "Unknown (Recommended)"); a held session is `SESSION_HELD`; a damaged one is removed by the window's
-discard, or `SESSION_UNREADABLE` when it cannot be; the window takes an agent's session over unless it has one or the
-session is held; take-over is never offered to an agent.
+discard, or `SESSION_UNREADABLE` when it cannot be; the window discards any AI's session, even while it works, and the
+AI's next call is `SESSION_UNKNOWN`; there is no take-over (owner, 2026-12-12).
 """
 
 from __future__ import annotations

@@ -107,6 +107,7 @@ class ErrorCode(StrEnum):
     SESSION_UNKNOWN = "SESSION_UNKNOWN"
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
+    REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -1106,6 +1107,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This import cannot be discarded while its save has no known outcome.",
             data_safe=True,  # nothing was changed
             next_step="Wait until Finzytrack knows whether the save happened, then try again.",
+            details=None,
+        ),
+        # S0307 fix round 3 (RT2-3; owner, 2026-12-13): a stage's request id sent again with another request; the first
+        # call's answer is that request's only, so the caller is told, never answered as if this one had applied
+        ErrorSpec(
+            ErrorCode.REQUEST_ID_REUSED,
+            ErrorClass.INVALID,
+            retryable=False,  # the same id never works for this request
+            message="This request id was already used for another request, so Finzytrack did not run this one.",
+            data_safe=True,  # nothing was changed
+            next_step="Send this request again with a new request id.",
             details=None,
         ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read

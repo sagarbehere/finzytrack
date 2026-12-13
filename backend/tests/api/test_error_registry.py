@@ -178,6 +178,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "UNDO_ORDER_UNKNOWN": ErrorClass.CONFLICT,
         "SESSION_UNKNOWN": ErrorClass.NOT_FOUND,  # S0307: another caller's session is not told
         "SESSION_HELD": ErrorClass.CONFLICT,  # S0307: its save has no known outcome yet
+        "REQUEST_ID_REUSED": ErrorClass.INVALID,  # S0307 fix round 3 (RT2-3): the caller's id, sent for another call
         "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,

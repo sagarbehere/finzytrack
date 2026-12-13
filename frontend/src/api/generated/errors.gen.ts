@@ -49,6 +49,7 @@ export const serverErrorClasses = {
   PREVIEW_STALE: 'conflict',
   QUERY_REFUSED: 'invalid',
   RECOVERY_BLOCKED: 'conflict',
+  REQUEST_ID_REUSED: 'invalid',
   REQUEST_TOO_LARGE: 'invalid',
   ROUTE_NOT_FOUND: 'not_found',
   SESSION_HELD: 'conflict',

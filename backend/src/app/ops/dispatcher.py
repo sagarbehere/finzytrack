@@ -63,6 +63,7 @@ from app.domain.errors import DomainError, Issue
 from app.ops.context import OpContext, ReadUnavailable
 from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
+from app.ops.fields import request_digest
 from app.ops.gate import served
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
@@ -71,6 +72,7 @@ from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Current, WorkspaceAccess
+from app.workspaces.answers import ReusedKey
 from app.workspaces.containers import WorkspaceContainer, same_open
 
 __all__ = [
@@ -225,7 +227,12 @@ class Dispatcher:
             return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
         caller = ctx.caller
         key = (caller.kind, caller.client or "", caller.conversation or "", op.name, request)
-        first = await admitted.once(key, partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid)))
+        work = partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid))
+        try:
+            body = await self.offload(partial(request_digest, inp))  # a sha256 of the input: a worker thread's
+            first = await admitted.once(key, body, work)
+        except ReusedKey:
+            raise error(ErrorCode.REQUEST_ID_REUSED) from None
         return Answered(first, await self.offload(partial(encode, first)))
 
     async def _in_turn(self, admitted: WorkspaceContainer, ctx: OpContext, run: Callable[[], Answered]) -> Answered:

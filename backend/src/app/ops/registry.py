@@ -19,7 +19,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
 - a joined operation with input fields, of the app scope, or a second joined operation (one join per open);
 - a `stage` whose input has no required `request_id` of the kernel's form (`app.ops.fields.RequestId`: a string
   with its lower-case UUID pattern; shared-layer §2.8, B-J13, BL-0498 part 1; S0307), every stage alike (fix round 1,
-  F9: owner, 2026-12-12, "Add request_id (Recommended)"); and `queues` or `own_answers` on any kind but a stage;
+  F9: owner, 2026-12-12, "Add request_id (Recommended)"), and one that does not declare `REQUEST_ID_REUSED` (fix
+  round 3, RT2-3: the same request id with another body is refused); and `queues` or `own_answers` on any kind but a
+  stage;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -108,6 +110,8 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a stage runs in a session's queue"
     if op.own_answers and op.kind != "stage":
         yield "only a stage keeps its own answers"
+    if op.kind == "stage" and ErrorCode.REQUEST_ID_REUSED not in op.errors:
+        yield "a stage declares REQUEST_ID_REUSED (a request id sent again with another body; §2.8)"
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"

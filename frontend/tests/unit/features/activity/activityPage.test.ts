@@ -554,6 +554,26 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥N', ()
     expect(bodyText()).toContain('Marked as reviewed.')
   })
 
+  it('two presses send two different request ids (one per press; S0307 fix round 3, Q2)', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    const open = w
+      .findAll('tbody[id*="-b-"]')
+      .filter((b) => b.text().includes('Not reviewed'))
+      .map((b) => b.attributes('id')?.replace(/^.*-b-/, '') ?? '')
+    expect(open.length).toBeGreaterThanOrEqual(2)
+    for (const id of open.slice(0, 2)) {
+      await focusRow(w, id)
+      await press(w, 'KeyR', '®')
+      await settle()
+    }
+    const ids = marks(server).map((r) => (r.body as Readonly<Record<string, unknown>>)['request_id'])
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toMatch(UUID)
+    expect(ids[1]).toMatch(UUID)
+    expect(ids[0]).not.toEqual(ids[1])
+  })
+
   it('a mark that could not be made says so, and the pill stays', async () => {
     const server = createActivityServer({ count: 12 })
     server.refuseMarks(['c0'])

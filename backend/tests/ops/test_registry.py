@@ -159,7 +159,7 @@ class Staged(BaseModel):
 
 def test_a_stage_is_served_as_a_post_that_writes_no_ledger() -> None:
     """S0240 round 3: its first operation, `changes.set_aside_damaged` (shared-layer §2.1: machine-local state)."""
-    declared = Op("area.verb", 1, "stage", "ledger", "s", Staged, Out, (), run)
+    declared = Op("area.verb", 1, "stage", "ledger", "s", Staged, Out, (ErrorCode.REQUEST_ID_REUSED,), run)
     assert registry_problems((declared,)) == []
     assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", True)
 
@@ -375,7 +375,14 @@ def test_a_stage_without_a_required_request_id_of_the_kernels_form_is_refused(mo
 
 def test_a_stage_with_the_kernels_request_id_passes() -> None:
     declared = stage(
-        name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
+        name="area.verb",
+        version=1,
+        scope="ledger",
+        summary="s",
+        input=Staged,
+        output=Out,
+        errors=(ErrorCode.REQUEST_ID_REUSED,),
+        run=run,
     )
     assert registry_problems((declared,)) == []
 
@@ -401,3 +408,14 @@ def test_a_stage_whose_repeats_its_own_state_answers_is_declared_so() -> None:
 def test_queue_keys_are_for_a_stage_only() -> None:
     declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
     assert "only a stage runs in a session's queue" in problems(declared)
+
+
+def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
+    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every stage alike."""
+    declared = stage(
+        name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
+    )
+    assert "a stage declares REQUEST_ID_REUSED" in problems(declared)
+    for op in REGISTRY.ops:
+        if op.kind == "stage":
+            assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name

@@ -94,3 +94,17 @@ def test_an_agent_may_set_aside_and_the_tool_says_it_moves_records_out_of_the_li
     rig.applies.set_aside_answer = error(ErrorCode.TRAIL_SET_ASIDE_FAILED)
     args = {"workspace": K, "request_id": str(uuid.uuid4())}
     assert error_of(agent.call("changes_set_aside_damaged", args))["code"] == "TRAIL_SET_ASIDE_FAILED"
+
+
+def test_the_kernels_answer_book_keeps_each_callers_answers_apart(rig: ListRig) -> None:
+    """V2-3: a request id is a caller's own: another caller sending the same id gets its own call run and its own
+    answer, never the first caller's (shared-layer §2.8: "already applied by that caller")."""
+    rid = str(uuid.uuid4())
+    rig.applies.set_aside_answer = 2
+    assert body(post(rig, {"request_id": rid}))["data"] == {"moved": 2}
+    rig.applies.set_aside_answer = 0
+    agent = agent_of(rig)
+    assert data_of(agent.call("changes_set_aside_damaged", {"workspace": K, "request_id": rid})) == {"moved": 0}
+    assert rig.applies.set_aside_asked == [K, K]
+    assert body(post(rig, {"request_id": rid}))["data"] == {"moved": 2}  # the window's repeat: its first answer
+    assert rig.applies.set_aside_asked == [K, K]

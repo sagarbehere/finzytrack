@@ -12,8 +12,9 @@ pass its bound. Keys are taken in sorted order, so two calls never wait on each 
 with the same `request_id` gets its answer.
 
 **Bound and eviction** (INV-10; `app.platform.state_registry`): one entry per key with a call queued or running, and
-one task per such call: an entry is removed when its last call ends (the next call makes it again), and every entry
-goes with the container when its workspace closes. So the map is bounded by the calls in flight, not by the sessions.
+one task per such call: an entry is removed when its last call ends (the next call makes it again). The map is the
+app's, given to every open's container and keyed by workspace (S0307 fix round 1, RT-2), so it outlives an open; it
+is bounded by the calls in flight, not by the sessions or the opens.
 """
 
 from __future__ import annotations

@@ -357,3 +357,17 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
     (app.path / "local" / K / "activity" / marker_name(cid(2))).mkdir()  # another program's folder at the name
     assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 1, "not_marked": 1, "left_flagged": 0}
     assert reviewed() == {cid(2): None, cid(1): True}
+
+
+@pytest.mark.error_code("REQUEST_ID_REUSED")
+def test_a_request_id_sent_again_with_another_body_is_refused_and_marks_nothing(rig: ListRig) -> None:
+    """RT2-3 (owner, 2026-12-13: "I agree with your recommended fix for RT2-3"): the book answers a repeat of the same
+    request only; the same id with other changes named is refused, never answered with the first call's count."""
+    rid = str(uuid.uuid4())
+    assert answer(rig, {"request_id": rid, "change_ids": [cid(2)]})["marked"] == 1
+    r = post(rig, {"request_id": rid, "change_ids": [cid(4)]})
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (422, "REQUEST_ID_REUSED", True, False)
+    assert rig.applies.marks_asked == [(cid(2),)]
+    assert answer(rig, {"request_id": rid, "change_ids": [cid(2)]})["marked"] == 1  # the same body: its first answer
+    assert rig.applies.marks_asked == [(cid(2),)]

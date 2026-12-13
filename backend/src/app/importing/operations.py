@@ -32,7 +32,7 @@ from pydantic import BaseModel
 
 from app.importing.core.session import FAMILY, SOURCE_NAME
 from app.ops.context import OpContext
-from app.ops.fields import RequestId, SessionId, Untrusted
+from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import Caller, NoInput, Op
 from app.platform.errors import ErrorCode, error
 from app.platform.sessions import (
@@ -40,6 +40,7 @@ from app.platform.sessions import (
     Damaged,
     Full,
     NotNow,
+    Reused,
     SessionStore,
     Stale,
     Step,
@@ -149,7 +150,8 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     store = _store(ctx)
     owner = ctx.caller.as_plan()
     try:
-        out = store.discard(owner, inp.session_id, inp.request_id, Step(event="discarded", answer=_discarded))
+        step = Step(event="discarded", answer=_discarded, body=request_digest(inp))
+        out = store.discard(owner, inp.session_id, inp.request_id, step)
     except Unreadable:
         # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
         if store.remove_damaged(owner, inp.session_id):
@@ -158,6 +160,8 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     match out:
         case Answered():
             return Discarded()
+        case Reused():
+            raise error(ErrorCode.REQUEST_ID_REUSED)
         case Unknown():
             raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
@@ -208,7 +212,12 @@ DISCARD: Final[Op[Any, Any]] = Op(
     ),
     input=SessionCall,
     output=Discarded,
-    errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_HELD, ErrorCode.SESSION_UNREADABLE),
+    errors=(
+        ErrorCode.SESSION_UNKNOWN,
+        ErrorCode.SESSION_HELD,
+        ErrorCode.SESSION_UNREADABLE,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
     run=_discard,
     queues=_session_queue,
     own_answers=True,

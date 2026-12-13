@@ -97,7 +97,8 @@
   (the flagged changes not yet reviewed that were left; a change not saved is never flagged, S0288). One-way (Q3 (a)).
 
 Both stages take a required `request_id` (S0307 fix round 1, F9; owner, 2026-12-12: "Add request_id (Recommended)"):
-a repeat answers the first result from the kernel's answer book (`app.workspaces.answers`), never running again;
+a repeat answers the first result from the kernel's answer book (`app.workspaces.answers`), never running again, and
+the same id with another request is `REQUEST_ID_REUSED` (fix round 3, RT2-3);
 the book is memory only, so a repeat after a restart runs again and finds nothing more to move or mark.
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
@@ -965,7 +966,7 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     ),
     input=SetAsideCall,
     output=SetAside,
-    errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED),
+    errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED, ErrorCode.REQUEST_ID_REUSED),
     run=_set_aside,
 )
 
@@ -981,7 +982,12 @@ MARK_REVIEWED: Final[Op[Any, Any]] = Op(
     ),
     input=MarkReviewed,
     output=MarkedReviewed,
-    errors=(ErrorCode.CHANGE_NOT_FOUND, ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_RECORDS_DAMAGED),
+    errors=(
+        ErrorCode.CHANGE_NOT_FOUND,
+        ErrorCode.TRAIL_UNREADABLE,
+        ErrorCode.TRAIL_RECORDS_DAMAGED,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
     run=_mark,
     agents=False,
 )

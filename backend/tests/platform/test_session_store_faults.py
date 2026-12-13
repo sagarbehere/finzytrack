@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import CHART
+from app.importing.core.session import CHART, FAMILY
 from app.platform import sessions
 from app.platform.adapters import session_files
 from app.platform.sessions import (
@@ -31,6 +31,7 @@ from app.platform.sessions import (
     Damaged,
     Family,
     NewSource,
+    Reused,
     SessionStore,
     Stale,
     Step,
@@ -431,7 +432,7 @@ def test_a_list_that_meets_a_fold_and_a_call_meanwhile_reads_again_and_never_say
         for _ in range(3):  # r=2; r=3 folds (the edits emptied); r=4
             assert isinstance(bump(store, session_id), Answered)
 
-    state = _between(monkeypatch, "size", lambda p: p.name == EDITS, meanwhile)
+    state = _between(monkeypatch, "opened", lambda p: p.name == EDITS, meanwhile)
     listed = store.views(WINDOW)
     assert not state["armed"]
     assert [(type(v).__name__, getattr(v, "revision", None)) for v in listed] == [("View", 4)]
@@ -444,7 +445,7 @@ def test_a_get_that_meets_a_fold_reads_again(store: SessionStore, monkeypatch: p
         for _ in range(3):
             assert isinstance(bump(store, session_id, owner=AGENT), Answered)
 
-    _between(monkeypatch, "size", lambda p: p.name == EDITS, meanwhile)
+    _between(monkeypatch, "opened", lambda p: p.name == EDITS, meanwhile)
     assert revision(store, session_id, AGENT) == 4
 
 
@@ -715,3 +716,170 @@ def test_a_refused_call_still_repairs_the_snapshot_a_crash_left_behind(store: Se
     (folder / SESSION).write_bytes(before)
     assert store.stage(WINDOW, session_id, uid(), Step("edited", echo), expected_revision=1) == Stale(2)
     assert snapshot_of(tmp_path, session_id)["revision"] == 2
+
+
+# -- fix round 3 (verifier r2 V2-1, V2-2; red team r2 RT2-1, RT2-2, RT2-3) --------------------------------------------
+
+
+@pytest.mark.parametrize("owner", [WINDOW, AGENT], ids=["window", "agent"])
+def test_a_read_that_meets_the_folds_rewrite_of_the_edits_reads_one_file_and_never_says_damaged(
+    tmp_path: Path, clock: Clock, monkeypatch: pytest.MonkeyPatch, owner: Any
+) -> None:
+    """V2-1/RT2-1: the fold rewrites `edits.jsonl` after its commit (its snapshot), so a read's settle stamp does not
+    change; a read of the edits' tail that straddles the rewrite must read one file (the old one or the new), never
+    the new file at the old one's offsets. The list must not call the session damaged; its owner's get must not say
+    unknown."""
+    store = SessionStore(tmp_path / "local" / "k", FAMILY, clock.now)
+    session_id, source_id = uid(), uid()
+    drafts = ({"draft_id": f"d{i}", "payee": f"Payee {i}", "amount": "1.00"} for i in range(1800))  # ~100 KB
+    out = store.create(owner, session_id, uid(), Step("source_added", echo, source=NewSource(source_id, {}, drafts)))
+    assert isinstance(out, Answered)
+    real_replace = session_files.replace
+    held: list[tuple[Path, str, bytes]] = []
+
+    def hold_the_edits_rewrite(folder: Path, name: str, data: bytes) -> None:
+        if name == EDITS:
+            held.append((folder, name, data))  # the writer is between the fold's commit and its edits rewrite
+            return
+        real_replace(folder, name, data)
+
+    monkeypatch.setattr(session_files, "replace", hold_the_edits_rewrite)
+    for i in range(400):
+        step = Step("edited", echo, edits=((draft_target(f"d{i}"), {"set": {"payee": "P" * 300}}),))
+        assert isinstance(store.stage(owner, session_id, uid(), step), Answered)
+        if held:
+            break
+    assert held, "no fold"
+    monkeypatch.setattr(session_files, "replace", real_replace)
+    assert (root(tmp_path) / session_id / EDITS).stat().st_size > sessions.TAIL_BLOCK
+    blocks = {"n": 0}
+
+    def rewrite_between_two_blocks() -> None:
+        blocks["n"] += 1
+        if blocks["n"] == 2:
+            real_replace(*held[0])  # the fold's rewrite lands while the tail is being read
+
+    real_read_at = session_files.read_at
+
+    def read_at(path: Path, offset: int, most: int) -> bytes:  # the tail's block reads by path (before round 3)
+        if path.name == EDITS:
+            rewrite_between_two_blocks()
+        return real_read_at(path, offset, most)
+
+    monkeypatch.setattr(session_files, "read_at", read_at)
+    real_block = getattr(session_files, "read_block", None)
+    if real_block is not None:  # the tail's block reads through one descriptor (round 3)
+
+        def read_block(f: Any, offset: int, most: int) -> bytes:
+            rewrite_between_two_blocks()
+            return real_block(f, offset, most)
+
+        monkeypatch.setattr(session_files, "read_block", read_block)
+    listed = store.views(WINDOW)
+    mine = store.view(owner, session_id)
+    monkeypatch.undo()
+    assert blocks["n"] >= 2
+    assert [type(x).__name__ for x in listed] == ["View"]
+    assert isinstance(mine, View)
+
+
+def test_an_ending_record_that_cannot_be_written_keeps_the_folder_so_the_repeat_answers(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V2-2: the folder goes only once the ending answer is kept elsewhere; a retried discard answers its first answer
+    from the folder, never `Unknown`."""
+    session_id, _ = created(store, n=2)
+    real = session_files.write_new
+
+    def no_space(folder: Path, name: str, chunks: Any, stop: Callable[[], bool] = lambda: False) -> None:
+        if folder.name == ".ended":
+            raise OSError(errno.ENOSPC, "full")
+        real(folder, name, chunks, stop)
+
+    monkeypatch.setattr(session_files, "write_new", no_space)
+    rid = uid()
+    first = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    assert (root(tmp_path) / session_id).exists()
+    again = store.discard(WINDOW, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+
+
+def test_the_newest_ending_record_is_kept_whatever_the_files_times_say(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT2-2: the oldest goes by the order the records were written, not by their files' times (a clock set back, or
+    a file system's coarse times, would make the newest look oldest)."""
+    monkeypatch.setattr(sessions, "ENDED_KEPT", 2)
+    ended: list[tuple[str, str]] = []
+    for _ in range(2):
+        session_id, _ = created(store, owner=OTHER, n=1)
+        rid = uid()
+        assert isinstance(store.stage(OTHER, session_id, rid, Step("discarded", echo)), Answered)
+        ended.append((session_id, rid))
+    future = 4_000_000_000  # the records written while the clock ran ahead
+    for record in (root(tmp_path) / ".ended").iterdir():
+        os.utime(record, (future, future))
+    session_id, _ = created(store, owner=OTHER, n=1)
+    rid = uid()
+    assert isinstance(store.stage(OTHER, session_id, rid, Step("discarded", echo)), Answered)
+    ended.append((session_id, rid))
+    answers = [store.stage(OTHER, s, r, Step("discarded", echo)) for s, r in ended]
+    assert [isinstance(a, Answered) for a in answers] == [False, True, True]
+
+
+def test_a_request_id_used_again_for_another_body_is_refused_and_changes_nothing(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    """RT2-3 (owner, 2026-12-13: "I agree with your recommended fix for RT2-3"): the first answer is the answer of the
+    same request only; a request id sent again with another body is `Reused`, never told "applied"."""
+    session_id, source_id = created(store, n=1)
+    rid = uid()
+    first = store.stage(WINDOW, session_id, rid, Step("edited", echo, edits=((draft_target("d0"), "x"),), body="b1"))
+    assert isinstance(first, Answered)
+    before = (root(tmp_path) / session_id / EDITS).read_bytes()
+    other = Step("edited", echo, edits=((draft_target("d0"), "y"),), body="b2")
+    assert store.stage(WINDOW, session_id, rid, other) == Reused()
+    same = store.stage(WINDOW, session_id, rid, Step("edited", echo, edits=((draft_target("d0"), "x"),), body="b1"))
+    assert isinstance(same, Answered)
+    assert same.repeated
+    assert (root(tmp_path) / session_id / EDITS).read_bytes() == before
+    assert count(store, session_id, source_id) == 1
+
+
+def test_a_reused_request_id_is_told_apart_from_the_last_lines_answer_too(
+    store: SessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT2-3: a repeat answered from the last line (its answer file not written) checks the body as well."""
+    session_id, _ = created(store, n=1)
+    real = session_files.write_new
+
+    def no_space(folder: Path, name: str, chunks: Any, stop: Callable[[], bool] = lambda: False) -> None:
+        if folder.name == "answers":
+            raise OSError(errno.ENOSPC, "full")
+        real(folder, name, chunks, stop)
+
+    monkeypatch.setattr(session_files, "write_new", no_space)
+    rid = uid()
+    assert isinstance(store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b1")), Answered)
+    assert store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b2")) == Reused()
+    same = store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b1"))  # from the line: its digest kept
+    assert isinstance(same, Answered)
+    assert same.repeated
+
+
+def test_a_create_whose_request_id_was_used_for_another_body_is_refused(store: SessionStore) -> None:
+    rid = uid()
+    step = Step("source_added", echo, source=NewSource(uid(), {}, iter([])), body="b1")
+    assert isinstance(store.create(AGENT, uid(), rid, step), Answered)
+    other = Step("source_added", echo, source=NewSource(uid(), {}, iter([])), body="b2")
+    assert store.create(AGENT, uid(), rid, other) == Reused()
+    assert len(store.views(AGENT)) == 1
+
+
+def test_the_ending_calls_repeat_with_another_body_is_refused(store: SessionStore) -> None:
+    session_id, _ = created(store, owner=AGENT, n=1)
+    rid = uid()
+    assert isinstance(store.discard(WINDOW, session_id, rid, Step("discarded", echo, body="b1")), Answered)
+    assert store.discard(WINDOW, session_id, rid, Step("discarded", echo, body="b2")) == Reused()

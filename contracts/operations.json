@@ -1984,7 +1984,7 @@
             "title": "Flagged"
           },
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2086,6 +2086,7 @@
         "CHANGE_NOT_FOUND",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_RECORDS_DAMAGED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
@@ -2765,7 +2766,7 @@
         "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
         "properties": {
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2795,6 +2796,7 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_SET_ASIDE_FAILED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
@@ -2821,7 +2823,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A UUID the caller makes, lower case.",
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2848,6 +2850,7 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "SESSION_HELD",
         "SESSION_UNKNOWN",
         "SESSION_UNREADABLE",

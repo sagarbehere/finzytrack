@@ -278,9 +278,10 @@ class WorkspaceContainer:
         """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""
         return await self.queues.run([f"{self.key}/{k}" for k in keys], work)
 
-    async def once[T](self, key: tuple[str, ...], work: Callable[[], Awaitable[T]]) -> T:
-        """`work`'s result for a stage call's `key` in this workspace, run once (`app.workspaces.answers`)."""
-        return await self.answers.once((self.key, *key), work)
+    async def once[T](self, key: tuple[str, ...], body: str, work: Callable[[], Awaitable[T]]) -> T:
+        """`work`'s result for a stage call's `key` and request `body` in this workspace, run once
+        (`app.workspaces.answers`)."""
+        return await self.answers.once((self.key, *key), body, work)
 
     def local_dir(self) -> Path | None:
         """The workspace's machine-local folder, `<app_local_data>/local/<key>/` (ADR-0017): its staged sessions live

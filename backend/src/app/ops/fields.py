@@ -12,16 +12,19 @@ brands; INV-06, INV-07, INV-09; S0231).
   `MAX_AMOUNT_DIGITS` digits (the engine's exact context: a longer one could not be summed exactly) and never a negative
   zero (Beancount books `-0.00` as `0.00`, so the written amount would not be the booked one). The engine's
   `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
-- `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs.
+- `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs;
+  `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3).
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
+import json
 from typing import Annotated, Final
 
-from pydantic import AfterValidator, Field
+from pydantic import AfterValidator, BaseModel, Field
 
 from app.domain.money import PLAIN_NOTATION
 from app.ops.envelope import ft_type
@@ -37,6 +40,7 @@ __all__ = [
     "RequestId",
     "SessionId",
     "Untrusted",
+    "request_digest",
 ]
 
 DATE_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
@@ -64,11 +68,30 @@ Money = Annotated[str, ft_type("Money")]
 CivilDateInput = Annotated[str, Field(pattern=DATE_PATTERN), AfterValidator(_real_date)]
 AbsoluteAmount = Annotated[str, Field(pattern=r"^[0-9]{1,30}(\.[0-9]{1,30})?$")]
 REQUEST_ID_PATTERN: Final = r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-RequestId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN, description="A UUID the caller makes, lower case.")]
+RequestId = Annotated[
+    str,
+    Field(
+        pattern=REQUEST_ID_PATTERN,
+        description=(
+            "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost "
+            "answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED)."
+        ),
+    ),
+]
 """A stage call's `request_id` (shared-layer §2.8, B-J13; S0307): a repeat answers the first result. Lower case, so
 it names one answer file whatever the caller's spelling would have been."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
+
+
+def request_digest(inp: BaseModel) -> str:
+    """A digest of a stage call's validated input, its `request_id` included: kept with the call's answer, so a repeat
+    of the request id with another body is told apart and refused (`REQUEST_ID_REUSED`; S0307 fix round 3, RT2-3;
+    owner, 2026-12-13). Canonical JSON (keys sorted), so equal inputs give equal digests."""
+    text = json.dumps(inp.model_dump(mode="json"), sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return hashlib.sha256(text.encode("ascii")).hexdigest()[:32]
+
+
 AmountInput = Annotated[
     str, Field(pattern=PLAIN_NOTATION, max_length=2 * MAX_AMOUNT_DIGITS), AfterValidator(_exact_amount)
 ]

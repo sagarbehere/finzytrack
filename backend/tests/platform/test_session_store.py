@@ -3,10 +3,10 @@ B.3 "Session store"; B.4 "Session store"; shared-layer §2.8; S0307).
 
 Spec: a session lives on disk and is read per call; a repeated `request_id` answers the first answer and changes
 nothing; the revision rises by one per applied call and an older `expected_revision` is refused; only the owner stages
-into it, another caller's id is unknown; the window reads an AI caller's sessions and may take one over, unless it is
-held or the window has one; the count bound refuses, never evicts; a torn last line is dropped whole; a crash after the
-commit point is repaired by the next call; the fold keeps every edit; a stop writes nothing; a damaged session is
-refused whole; nothing is deleted by age.
+into it, another caller's id is unknown; the window reads an AI caller's sessions and may discard any of them, unless
+it is held, never edit one (no take-over: owner, 2026-12-12); the count bound refuses, never evicts; a torn last line
+is dropped whole; a crash after the commit point is repaired by the next call; the fold keeps every edit; a stop
+writes nothing; a damaged session is refused whole; nothing is deleted by age.
 """
 
 from __future__ import annotations
