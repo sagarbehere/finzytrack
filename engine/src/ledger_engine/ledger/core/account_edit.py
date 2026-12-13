@@ -14,13 +14,17 @@ Example, a savings account's maturity moved and a bank id remembered: `{"account
 `entry_keys.entry_key`, the mirror's `open_key_digest`) is `open`, found by Beancount's parse of every file of the
 snapshot, never a plugin's entry; `close` the same for its `close`, given exactly when `close_date` is. None:
 `target_changed` (the entry was edited since its digest was read, or never was the account's); more than one (one
-text written twice): `target_ambiguous`. A file that cannot be parsed refuses (it could hide a second one).
+text written twice): `target_ambiguous`. A file that cannot be parsed refuses (it could hide a second one). The entry
+edited is the one found, at Beancount's own line number: an entry whose line a user's `lineno:` key overrides or claims
+is refused `target_not_editable` (`find`).
 
 **The rules**, each refused before anything is planned:
 - **keys kept under the spelling found** (A-accounts T18; ADR-0026: only the consented cleanup renames keys): a set
   item names its key and every spelling of it (`spellings`, the key among them; default the key alone); the value
   changes under the spelling the entry already carries, a key it lacks is written under `key`, and an item that would
-  leave two of its spellings is refused (`bad_request`) unless the request removes all but one;
+  leave two of its spellings is refused (`bad_request`) unless the request removes all but one ("Keep one"); removing
+  the one spelling the entry carries and setting the key under another is a rename, refused (`bad_request`; INV-21
+  (c): only the consented cleanup renames, BL-0232);
 - **no overwrite unless `overwrite`** (A-accounts T34): a set key the entry carries with another value is refused
   (`meta_conflict`); the same value (as Beancount reads it, its type included; `4.5` and `4.50` are two values) is no
   change and its bytes stay;
@@ -34,24 +38,28 @@ text written twice): `target_ambiguous`. A file that cannot be parsed refuses (i
   than text, and an entry whose line endings are mixed are refused `target_not_editable` (refuse first);
 - **values are typed** (ADR-0026): `text` (a Beancount string, the invisible-character rule of `txn_add.safe_text`,
   at most `txn_add.MAX_TEXT` characters), `date`, `number` (`txn_add.plain_number`, written as given; `-0`, which
-  Beancount reads as `0`, fails the read-back below), `bool` (`TRUE` or `FALSE`), `account` and `commodity` (bare,
-  `txn_add.name_safe`; a bare `TRUE`, `NULL` or date is not read as text, and fails the read-back);
+  Beancount reads as `0`, fails the read-back below), `bool` (`TRUE` or `FALSE`), `account` (bare, an account under
+  the ledger's own root names, `grammar.parse_account` with the root file's options) and `commodity` (bare, a currency,
+  `grammar.parse_currency`); both `txn_add.name_safe`;
 - **Beancount reads the new text back as exactly the request** (INV-02): one entry of the same kind and account, no
   parser error, the date, currencies (`[]`: any), booking method and every metadata value, by type, as asked, and
   every other key as before. A text Beancount reads otherwise (an unknown booking method, a currency its grammar
   refuses) is refused `bad_request`;
-- an edit that changes nothing is refused `nothing_to_change`.
+- an edit that changes nothing is refused `nothing_to_change` (the open and close dates are compared as Beancount
+  reads them, so `2019/01/01` asked as 2019-01-01 is no change and keeps its bytes).
 
 **The splice** (ADR-0009 amendment: never re-printed): the entry's own text is read token by token with Beancount's
 lexer, each token placed in the text (only whitespace and comments between tokens; else `target_not_editable`); a
 changed value replaces only its value's characters, a removed key its whole lines (a value that spans lines with it),
 a new key is one line after the entry's last key, indented as its first key (else two spaces), in the file's line
 ending; the open's own line changes only the date, the currency list (written `A,B`, or `A, B` when the list was
-written so) or the booking string. Every other character of the entry stays, comments and spacing included. The new
-text is a whole-entry `Replace` of the entry's span (`source_edit.locate`), so the contract's steps 2 and 2b hold every
-other entry and byte. Which of the entry's own bytes may change is this producer's rule, pinned by its tests
-(`engine/tests/ledger/test_account_edit.py`); the contract's step 2b does not re-derive it (S0326, ADR-0009's
-amendment's open point).
+written so) or the booking string. Every other character of the entry stays, comments and spacing included. The
+read-back parses the spliced `\\n` text and compares with that text's own reading of the old entry (in a CRLF file a
+string over two lines holds `\\r\\n` as the file reads it); the intended change's new key is of the text in the file's
+line ends, as `Replace` writes it. The new text is a whole-entry `Replace` of the entry's span (`source_edit.locate`),
+so the contract's steps 2 and 2b hold every other entry and byte. Which of the entry's own bytes may change is this
+producer's rule, pinned by its tests (`engine/tests/ledger/test_account_edit.py`); the contract's step 2b does not
+re-derive it (S0326, ADR-0009's amendment's open point).
 
 **Stated limits:** the entry is read alone with Beancount's default root names, so an `open` under a renamed root is
 refused (`span_not_whole_entry`, BL-0402); a value of a kind not listed above (an amount) is not written, though such
@@ -71,6 +79,7 @@ from decimal import Decimal
 from typing import Final, cast
 
 from ledger_engine.ledger import beancount_port as port
+from ledger_engine.ledger import grammar
 from ledger_engine.ledger.core import entry_keys, txn_add
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
@@ -121,6 +130,7 @@ class SetMeta:
     index: int
     key: str
     spellings: tuple[str, ...]
+    kind: str
     value: Value
 
 
@@ -178,7 +188,9 @@ def _value(kind: object, value: object) -> Value | se.Refusal:
         return Value(value, value == "TRUE")
     if not _name_ok(value):
         return _bad(txn_add.NAME_RULE.format(what=f"an {kind} value must be one name"))
-    return Value(value, value)
+    if kind == "commodity" and isinstance(grammar.parse_currency(value), grammar.Invalid):
+        return _bad("a commodity value is a currency as Beancount reads one")  # EP-23: the currency grammar
+    return Value(value, value)  # an account: `_accounts` checks it under the ledger's roots
 
 
 def _strings(value: object, what: str, pattern: re.Pattern[str]) -> tuple[str, ...] | se.Refusal:
@@ -223,7 +235,7 @@ def _set(index: int, value: object) -> SetMeta | se.Refusal:
     v = _value(o["kind"], o["value"])
     if isinstance(v, se.Refusal):
         return v
-    return SetMeta(index, key, spellings, v)
+    return SetMeta(index, key, spellings, cast("str", o["kind"]), v)
 
 
 def _sets(value: object) -> tuple[SetMeta, ...] | se.Refusal:
@@ -313,12 +325,18 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
 # ---- the target ----------------------------------------------------------------------------------------------------
 
 
-def find(snapshot: se.Snapshot, account: str, digest: str, keyword: se.Keyword) -> se.Target | se.Refusal:
-    """The one `open` (or `close`) of `account` whose key digest is `digest`, in the snapshot's files as Beancount
-    parses each (the module's "The target"). A file whose bytes do not hold the account's name cannot hold it."""
+def find(
+    snapshot: se.Snapshot, account: str, digest: str, keyword: se.Keyword
+) -> tuple[se.Target, port.Directive] | se.Refusal:
+    """The one `open` (or `close`) of `account` whose key digest is `digest`, and its target, in the snapshot's files
+    as Beancount parses each (the module's "The target"). A file whose bytes do not hold the account's name cannot
+    hold it. The target's line is Beancount's own `lineno` (an `int`), and the entry the file's parse keeps at that
+    line is this one; a `lineno:` key the user wrote overrides Beancount's (a `Decimal`), and such an entry, or one
+    whose line another entry's `lineno:` key claims, is refused `target_not_editable`: its edit would land on
+    another entry (S0326 verifier r1 V3, red team M1)."""
     cls = port.Open if keyword == "open" else port.Close
     name = account.encode()
-    found: list[se.Target] = []
+    found: list[tuple[str, port.Directive, bool]] = []
     for path, data in snapshot.files.items():
         if name not in data:
             continue
@@ -327,12 +345,17 @@ def find(snapshot: se.Snapshot, account: str, digest: str, keyword: se.Keyword) 
             return parsed
         for e in parsed.order:
             if isinstance(e, cls) and e.account == account and entry_keys.digest(entry_keys.entry_key(e)) == digest:
-                found.append(se.Target(path, int(e.meta["lineno"]), e.date, keyword))
+                lineno = e.meta.get("lineno")
+                placed = type(lineno) is int and parsed.entries.get(lineno) is e
+                found.append((path, e, placed))
     if not found:
         return se.Refusal(se.Reason.TARGET_CHANGED, None, f"no {keyword} of the account has that key")
     if len(found) > 1:
         return se.Refusal(se.Reason.TARGET_AMBIGUOUS, None, f"{len(found)} {keyword} entries of the account have it")
-    return found[0]
+    path, entry, placed = found[0]
+    if not placed:
+        return se.Refusal(se.Reason.NOT_EDITABLE, path, f"the {keyword}'s line is not its own: a lineno key claims it")
+    return se.Target(path, cast("int", entry.meta["lineno"]), entry.date, keyword), entry
 
 
 # ---- the entry's text, token by token ------------------------------------------------------------------------------
@@ -382,7 +405,8 @@ BANK_TEXT: Final = "the bank-id key's value is not text"
 OVERLAP: Final = "overlapping changes"
 LINE_ENDS: Final = "mixed line endings"
 UNREAD: Final = "a file the target was found in no longer reads"
-SHAPES: Final = (UNPLACED, TRAILING, FIRST_LINE, LINE, VALUE, TWICE, BANK_TEXT, OVERLAP, LINE_ENDS, UNREAD)
+ALONE: Final = "the entry's text does not read alone"
+SHAPES: Final = (UNPLACED, TRAILING, FIRST_LINE, LINE, VALUE, TWICE, BANK_TEXT, OVERLAP, LINE_ENDS, UNREAD, ALONE)
 
 
 def tokens(text: str) -> list[Tok]:
@@ -493,6 +517,9 @@ def _metadata(r: Request, entry: Entry, old: Mapping[str, object], plan: _Plan) 
         present = [s for s in m.spellings if s not in r.removes and _only(entry, s) is not None]
         if len(present) > 1:
             return _bad(f"set_meta item {m.index}: the entry has two spellings of the key; remove all but one")
+        if not present and any(s in r.removes for s in m.spellings):
+            # INV-21 (c): only the consented cleanup renames a key (BL-0232); "Keep one" leaves a spelling present
+            return _bad(f"set_meta item {m.index}: removing the key's one spelling and setting another would rename it")
         if not present:
             plan.added.append(f"{m.key}: {m.value.text}")
             plan.meta[m.key] = m.value.read
@@ -539,13 +566,14 @@ def _bank_ids(r: Request, entry: Entry, old: Mapping[str, object], plan: _Plan) 
     return None
 
 
-def _open_head(r: Request, entry: Entry, text: str, plan: _Plan) -> None:
-    """The open's own line: its date, currency list and booking string, each changed only when asked."""
+def _open_head(r: Request, entry: Entry, opened: datetime.date, text: str, plan: _Plan) -> None:
+    """The open's own line: its date (`opened` as Beancount read it, so `2019/01/01` asked as 2019-01-01 stays as
+    written), currency list and booking string, each changed only when asked."""
     head = entry.head
     date, account = head[0], head[2]
     currencies = [t for t in head[3:] if t.kind == "CURRENCY"]
     booking = next((t for t in head[3:] if t.kind == "STRING"), None)
-    if r.open_date is not None and r.open_date.isoformat() != text[date.start : date.end]:
+    if r.open_date is not None and r.open_date != opened:
         plan.pieces.append(Piece(date.start, date.end, r.open_date.isoformat()))
     old_codes = [cast("str", t.value) for t in currencies]
     last = currencies[-1].end if currencies else account.end
@@ -630,15 +658,24 @@ def _span_text(snapshot: se.Snapshot, span: se.Span) -> _Text:
     return _Text(span.target.path, norm if norm.endswith("\n") else norm + "\n", whole.newline)
 
 
+def _meta_of(t: _Text) -> dict[str, object]:
+    """The entry's metadata as Beancount reads the `\\n` text the edit splices and reads back (a string over two
+    lines of a CRLF file holds `\\r\\n` in the file's reading, `\\n` in this one; S0326 red team L1)."""
+    entries, errors, _ = port.parse_string(t.old.encode(), t.path)
+    if errors or len(entries) != 1:  # never: `locate` parsed the span alone
+        raise NotEditable(ALONE)
+    return _without_location(entries[0].meta)
+
+
 def _open_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: port.Directive) -> str | se.Refusal:
     t = _span_text(snapshot, span)
     entry = read_entry(t.old, _OPEN_HEAD)
-    old_meta = _without_location(entry_old.meta)
+    old_meta = _meta_of(t)
     plan = _Plan([], [], dict(old_meta))
     refused = _metadata(r, entry, old_meta, plan) or _bank_ids(r, entry, old_meta, plan)
     if refused is not None:
         return refused
-    _open_head(r, entry, t.old, plan)
+    _open_head(r, entry, entry_old.date, t.old, plan)
     if plan.added:
         at = entry.items[-1].line_end if entry.items else entry.head_end
         indent = entry.indent or "  "
@@ -663,16 +700,25 @@ def _close_edit(snapshot: se.Snapshot, r: Request, span: se.Span, entry_old: por
     date = entry.head[0]
     new = _spliced(t.old, [Piece(date.start, date.end, r.close_date.isoformat())])
     expected = entry_old._replace(date=r.close_date)
-    if not _reads_back(new, t.path, expected, None, _without_location(entry_old.meta)):
+    if not _reads_back(new, t.path, expected, None, _meta_of(t)):
         return _bad("Beancount does not read the text as the requested edit")
     return new
 
 
-def _entry_at(snapshot: se.Snapshot, target: se.Target) -> port.Directive:
-    parsed = snapshot.parsed(target.path)
-    if isinstance(parsed, se.Refusal):  # never: `find` parsed it
-        raise NotEditable(UNREAD)
-    return parsed.entries[target.lineno]
+def _accounts(snapshot: se.Snapshot, r: Request, root: str) -> se.Refusal | None:
+    """Each `account` value is an account under the ledger's own root names (`grammar.parse_account`, EP-23; the root
+    file's options), so `EUR` or a root this ledger renamed is refused (S0326 verifier r1 V2)."""
+    names = [m for m in r.sets if m.kind == "account"]
+    if not names:
+        return None
+    parsed = snapshot.parsed(root)
+    if isinstance(parsed, se.Refusal):
+        return parsed
+    roots = grammar.account_roots(parsed.options)
+    for m in names:
+        if isinstance(grammar.parse_account(m.value.text, roots), grammar.Invalid):
+            return _bad(f"set_meta item {m.index}: an account value is an account name under the ledger's roots")
+    return None
 
 
 def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> sd.Produced | se.Refusal:
@@ -680,29 +726,32 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
     r = request_of(request)
     if isinstance(r, se.Refusal):
         return r
+    if (refused := _accounts(snapshot, r, root)) is not None:
+        return refused
     wanted: list[tuple[se.Keyword, str]] = [("open", r.open)]
     if r.close is not None:
         wanted.append(("close", r.close))
     edits: list[se.Replace] = []
     replaces: list[sd.Replacement] = []
     for keyword, digest in wanted:
-        target = find(snapshot, r.account, digest, keyword)
-        if isinstance(target, se.Refusal):
-            return target
+        found = find(snapshot, r.account, digest, keyword)
+        if isinstance(found, se.Refusal):
+            return found
+        target, old_entry = found
         span = se.locate(snapshot, target)
         if isinstance(span, se.Refusal):
             return span
         try:
-            old_entry = _entry_at(snapshot, target)
             made = (_open_edit if keyword == "open" else _close_edit)(snapshot, r, span, old_entry)
-            unchanged = _span_text(snapshot, span).old
+            unchanged = _span_text(snapshot, span)
         except NotEditable as e:
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the {keyword}'s text: {e}")
         if isinstance(made, se.Refusal):
             return made
-        if made == unchanged:
+        if made == unchanged.old:
             continue
-        new_key = entry_keys.key_of_text(made, target.path)
+        # the key of the text as `Replace` writes it, in the file's line ends (a string over two lines holds them)
+        new_key = entry_keys.key_of_text(made.replace("\n", unchanged.newline), target.path)
         if new_key is None:  # never: `_reads_back` parsed it as one entry
             return _bad("the new text does not parse as one entry")
         edits.append(se.Replace(span, made))

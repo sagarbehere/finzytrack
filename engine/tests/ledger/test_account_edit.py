@@ -256,6 +256,17 @@ def test_a_new_key_takes_the_indent_of_the_entrys_first_key(tmp_path: Path) -> N
     assert '    interest-account: "Income:Interest"\n    account-type: "savings"\n' in out
 
 
+def test_a_new_key_takes_the_first_keys_indent_when_the_keys_differ(tmp_path: Path) -> None:
+    """The first key's indent, not the last's (S0326 verifier r1 V7)."""
+    main = MAIN.replace("  description:", "    description:").replace("  maturity_date", "   maturity_date")
+    root, current = write(tmp_path, main=main)
+    out = edited_main(root, current, req(current, set_meta=[setting("account-type", "text", "savings")]))
+    assert out == main.replace(
+        '  interest-account: "Income:Interest"\n',
+        '  interest-account: "Income:Interest"\n    account-type: "savings"\n',
+    )
+
+
 def test_an_open_without_metadata_gets_its_first_key_on_the_next_line(tmp_path: Path) -> None:
     root, current = write(tmp_path)
     asked = {
@@ -270,6 +281,19 @@ def test_an_open_without_metadata_gets_its_first_key_on_the_next_line(tmp_path: 
 
 def test_crlf_line_endings_are_kept_and_the_new_line_takes_them(tmp_path: Path) -> None:
     main = MAIN.replace("\n", "\r\n")
+    root, current = write(tmp_path, main=main)
+    out = edited_main(root, current, req(current, add_bank_ids=["AB12"]))
+    assert out == main.replace(
+        '  interest-account: "Income:Interest"\r\n',
+        '  interest-account: "Income:Interest"\r\n  ofx-bank-id: "AB12"\r\n',
+    )
+
+
+def test_a_crlf_file_with_a_value_over_two_lines_is_edited(tmp_path: Path) -> None:
+    """Beancount reads the string's line end as written (`\\r\\n` in the file); the read-back of the `\\n` text compares
+    with its own reading of that text (S0326 red team L1)."""
+    two_lines = MAIN.replace('  description:  "Daily account"\n', '  description:  "Daily\n    account"\n')
+    main = two_lines.replace("\n", "\r\n")
     root, current = write(tmp_path, main=main)
     out = edited_main(root, current, req(current, add_bank_ids=["AB12"]))
     assert out == main.replace(
@@ -382,6 +406,20 @@ def test_a_spelling_set_and_removed_in_one_request_is_refused(tmp_path: Path) ->
     refusal(produce(root, current, asked), se.Reason.BAD_REQUEST)
 
 
+def test_a_key_is_never_renamed_from_one_spelling_to_another(tmp_path: Path) -> None:
+    """INV-21 (c): only the consented cleanup renames a key (BL-0232). Removing the one spelling the entry carries and
+    setting the key under another is a rename, refused; "Keep one" (both carried) stays allowed (S0326 verifier r1
+    V4, tightened)."""
+    root, current = write(tmp_path)
+    renamed = req(
+        current, set_meta=[setting("maturity-date", "date", "2025-06-30", MATURITY)], remove_meta=["maturity_date"]
+    )
+    made = refusal(produce(root, current, renamed), se.Reason.BAD_REQUEST)
+    assert "rename" in made.detail
+    renamed["overwrite"] = True
+    refusal(produce(root, current, renamed), se.Reason.BAD_REQUEST)
+
+
 @pytest.mark.parametrize(
     "spellings",
     [["maturity_date"], ["maturity-date", "maturity-date"], ["maturity-date", "Maturity"], []],
@@ -454,6 +492,9 @@ BAD_VALUES: list[tuple[str, str]] = [
     ("commodity", "NULL"),  # and nothing
     ("account", "2020-01-01"),  # and a date
     ("commodity", "#tag"),  # and the text after the hash
+    ("account", "EUR"),  # a currency, not an account (S0326 verifier r1 V2)
+    ("commodity", "Assets:Bank:Checking"),  # an account, not a currency
+    ("account", "Assets"),  # a root alone is no account
 ]
 
 
@@ -477,6 +518,20 @@ def test_the_same_number_written_at_another_scale_or_another_type_is_another_val
         refusal(produce(root, current, req(current, set_meta=[item])), se.Reason.META_CONFLICT)
     out = edited_main(root, current, req(current, set_meta=[setting("rate", "number", "4.50")], overwrite=True))
     assert "  rate: 4.50\n" in out
+
+
+def test_an_account_value_is_an_account_under_the_ledgers_own_roots(tmp_path: Path) -> None:
+    """The ledger renames its assets root: `Assets:Bank` names no account root of this ledger (S0326 verifier r1 V2)."""
+    main = 'option "name_assets" "Aktiva"\n' + MAIN
+    main = main.replace("2019-01-01 open Assets:Bank:Checking", "2019-01-01 open Aktiva:Bank:Checking")
+    main = main.replace("  Assets:Bank:Checking  -10.50 EUR", "  Aktiva:Bank:Checking  -10.50 EUR")
+    root, current = write(tmp_path, main=main)
+    asked = {
+        "account": "Income:Interest",
+        "open": digest(current, "Income:Interest"),
+        "set_meta": [setting("paid-to", "account", "Assets:Bank:Checking")],
+    }
+    refusal(produce(root, current, asked), se.Reason.BAD_REQUEST)
 
 
 def test_an_account_under_a_root_beancount_does_not_know_is_refused_by_the_read_back(tmp_path: Path) -> None:
@@ -714,13 +769,48 @@ def test_nothing_to_change_is_refused_with_its_own_reason(tmp_path: Path) -> Non
     refusal(produce(root, current, req(current, open_date="2019-01-01")), se.Reason.NOTHING_TO_CHANGE)
 
 
+def test_the_same_open_date_written_another_way_is_no_change(tmp_path: Path) -> None:
+    """The date is compared as Beancount reads it, so `2019/01/01` stays as written (S0326 verifier r1 V1)."""
+    main = MAIN.replace("2019-01-01 open Assets:Bank:Checking", "2019/01/01 open Assets:Bank:Checking")
+    root, current = write(tmp_path, main=main)
+    refusal(produce(root, current, req(current, open_date="2019-01-01")), se.Reason.NOTHING_TO_CHANGE)
+    out = edited_main(root, current, req(current, open_date="2019-01-01", add_bank_ids=["AB12"]))
+    assert out == main.replace(
+        '  interest-account: "Income:Interest"\n', '  interest-account: "Income:Interest"\n  ofx-bank-id: "AB12"\n'
+    )
+    out = edited_main(root, current, req(current, open_date="2018-12-31"))
+    assert out == main.replace("2019/01/01 open Assets:Bank:Checking", "2018-12-31 open Assets:Bank:Checking")
+
+
 def test_an_open_under_a_renamed_root_is_refused_before_any_effect(tmp_path: Path) -> None:
     """A stated limit (BL-0402): the entry's text is read alone with Beancount's default root names."""
     main = 'option "name_assets" "Aktiva"\n2019-01-01 open Aktiva:Bank EUR\n'
     root, current = write(tmp_path, main=main)
     asked = {"account": "Aktiva:Bank", "open": digest(current, "Aktiva:Bank"), "add_bank_ids": ["AB12"]}
-    made = produce(root, current, asked)
-    assert isinstance(made, se.Refusal), made
+    refusal(produce(root, current, asked), se.Reason.NOT_WHOLE)
+
+
+LINENO_SHAPES = [
+    # the target carries a `lineno:` key naming another account's open (S0326 verifier r1 V3)
+    "2019-01-01 open Assets:Bank:Checking EUR\n  lineno: 4\n\n"
+    '2019-01-01 open Assets:Bank:Savings EUR\n  description: "savings"\n',
+    # the other open carries a `lineno:` key naming the target's own line (S0326 red team M1)
+    "2019-01-01 open Assets:Bank:Checking EUR\n\n2019-01-01 open Assets:Bank:Savings EUR\n  lineno: 1\n",
+    # both carry one, each naming the other's line, under one account (red team M1, `attacks4.py`)
+    "2019-01-01 open Assets:Bank:Checking USD\n  lineno: 3\n2019-01-01 open Assets:Bank:Checking EUR\n  lineno: 1\n",
+]
+
+
+@pytest.mark.parametrize("main", LINENO_SHAPES, ids=["on the target", "on another open", "swapped"])
+def test_a_lineno_key_the_user_wrote_never_moves_the_edit_to_another_entry(main: str, tmp_path: Path) -> None:
+    """T32: the edit is the entry its digest found, or nothing: a user's `lineno:` key overrides Beancount's own line
+    number, so such an entry is not edited (`target_not_editable`)."""
+    root, current = write(tmp_path, main=main)
+    for e in parser.parse_string(main, root)[0]:
+        if not (isinstance(e, data.Open) and e.account == CHECKING):
+            continue
+        asked = {"account": CHECKING, "open": entry_keys.digest(entry_keys.entry_key(e)), "add_bank_ids": ["AB12"]}
+        refusal(produce(root, current, asked), se.Reason.NOT_EDITABLE)
 
 
 def test_a_file_that_is_not_utf8_refuses_rather_than_hiding_a_second_open(tmp_path: Path) -> None:
@@ -812,8 +902,14 @@ def corpus_case(case: str, tmp_path: Path) -> int:
     # Outside the open's lines, the file is byte for byte the same.
     old_text = current[path].decode()
     lineno = int(opened.meta["lineno"])
-    head = "".join(old_text.splitlines(keepends=True)[: lineno - 1])
+    lines = old_text.splitlines(keepends=True)
+    stop = lineno  # Fava's span: the open's line and the indented, non-blank lines after it
+    while stop < len(lines) and lines[stop].strip() and lines[stop][0].isspace():
+        stop += 1
+    head, tail = "".join(lines[: lineno - 1]), "".join(lines[stop:])
     assert files[path].startswith(head), case
+    assert files[path].endswith(tail), case
+    assert len(files[path]) > len(head) + len(tail), case
     # Beancount's loader reads the written copy with the same open.
     copy = tmp_path / "written"
     shutil.copytree(case_dir, copy)
