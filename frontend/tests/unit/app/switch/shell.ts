@@ -138,7 +138,8 @@ export async function mountShell(server: ReturnType<typeof fakeServer>) {
     },
   })
   mounted.push(wrapper)
-  await wrapper.vm.$router.push('/accounts')
+  // a page that reads nothing yet (S0329: Accounts, the page these tests opened, now reads the ledger)
+  await wrapper.vm.$router.push('/assistant')
   await settle()
   return wrapper
 }

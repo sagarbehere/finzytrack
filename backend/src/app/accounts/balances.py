@@ -16,7 +16,9 @@ sub-accounts** after a posting, with and without the pending `!` transactions) a
   (5.00 of interest posted to `Assets:Bank` itself), given only for an account with sub-accounts holding postings;
 - **in closed accounts** (MR3-1, conventions §3): what the closed accounts strictly below it hold themselves (each
   one's own figure, so money is never counted twice), and how many of them hold a non-zero amount; listed per
-  commodity where one of those does ("incl. 12.40 EUR in 1 closed account").
+  commodity where one of those does ("incl. 12.40 EUR in 1 closed account"); and (S0329, BL-0561) each of those
+  accounts by name with its own figure in the commodities it holds money in, the terms of that sum, so the window
+  lists them ("OldSavings, closed 2025-06-30, 12.40 EUR") without adding anything up.
 
 Every subtraction is in the context that never rounds (`app.domain.money.exact_context`); a zero is never `-0`.
 """
@@ -32,7 +34,7 @@ from app.domain.accounts import PERIOD_KINDS
 from app.domain.money import exact_context
 from app.mirror.listing import HeldAt
 
-__all__ = ["Basis", "Closed", "Figure", "Figures", "basis_of", "figures_of"]
+__all__ = ["Basis", "Closed", "ClosedAccount", "Figure", "Figures", "basis_of", "figures_of"]
 
 type Basis = Literal["balance", "period"]
 
@@ -50,12 +52,21 @@ class Figure:
 
 
 @dataclass(frozen=True, slots=True)
+class ClosedAccount:
+    """One closed account below: its name and what it holds itself, in each commodity it holds a non-zero amount in."""
+
+    account: str
+    units: tuple[tuple[str, Decimal], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Closed:
-    """What the closed accounts below an account hold themselves: how many hold a non-zero amount, and their sum per
-    commodity where one of them does."""
+    """What the closed accounts below an account hold themselves: how many hold a non-zero amount, their sum per
+    commodity where one of them does, and each of them (by name: the terms of the sum)."""
 
     accounts: int
     units: tuple[tuple[str, Decimal], ...]
+    items: tuple[ClosedAccount, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,22 +168,25 @@ def _in_closed(
     basis: Basis,
 ) -> Closed | None:
     exact = exact_context()
-    holding: list[dict[str, Decimal]] = []
+    holding: list[tuple[str, dict[str, Decimal]]] = []
     for name in accounts:
         mine = _scoped(held.get(name, ()), basis)
         own = _own(name, mine, children, held, basis) if children.get(name) else {c: u for c, (u, _) in mine.items()}
         if any(v != Decimal(0) for v in own.values()):
-            holding.append(own)
+            holding.append((name, own))
     if not holding:
         return None
-    shown = sorted({c for own in holding for c, v in own.items() if v != Decimal(0)})
+    shown = sorted({c for _, own in holding for c, v in own.items() if v != Decimal(0)})
     totals: list[tuple[str, Decimal]] = []
     for commodity in shown:
         total = Decimal(0)
-        for own in holding:
+        for _, own in holding:
             total = exact.add(total, own.get(commodity, Decimal(0)))
         totals.append((commodity, _unsigned(total)))
-    return Closed(len(holding), tuple(totals))
+    items = tuple(
+        ClosedAccount(name, tuple((c, v) for c, v in sorted(own.items()) if v != Decimal(0))) for name, own in holding
+    )
+    return Closed(len(holding), tuple(totals), items)
 
 
 def _unsigned(value: Decimal) -> Decimal:

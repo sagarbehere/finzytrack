@@ -243,6 +243,16 @@ export function createListServer(options: ListServerOptions) {
     })),
   ].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
+  /** The sidecar's `parent` and `segment` (S0329): the longest other answered name this one sits under, the rest
+   * after it; a root is its whole name. The invented sidecar stands in for the server's reading here. */
+  function placeOf(name: string): { parent: string | null; segment: string } {
+    let parent: string | null = null
+    for (const a of accounts)
+      if (a.name !== name && name.startsWith(`${a.name}:`) && (parent === null || a.name.length > parent.length))
+        parent = a.name
+    return { parent, segment: parent === null ? name : name.slice(parent.length + 1) }
+  }
+
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: workspace,
@@ -332,6 +342,8 @@ export function createListServer(options: ListServerOptions) {
       currencies: null,
       last_line: null,
       bank_ids: [],
+      // S0329: where it sits, as the sidecar finds it among the names it answers
+      ...placeOf(a.name),
     }))
     return json(200, {
       data: {

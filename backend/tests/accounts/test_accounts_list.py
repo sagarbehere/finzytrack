@@ -46,6 +46,13 @@ def names(data: dict[str, Any]) -> list[str]:
 NO_EXTRAS: dict[str, Any] = {"currencies": None, "last_line": None, "bank_ids": []}
 
 
+def place(name: str) -> dict[str, Any]:
+    """The test's own reading of where `name` sits (S0329): its parent and its last part, by the test ledger's `:`
+    (written out here, never taken from the code under test)."""
+    up, _, last = name.rpartition(":")
+    return {"parent": up or None, "segment": last}
+
+
 def declared(name: str, kind: str, opened: str, closed: str | None) -> dict[str, Any]:
     return {
         "name": name,
@@ -54,11 +61,20 @@ def declared(name: str, kind: str, opened: str, closed: str | None) -> dict[str,
         "open_date": opened,
         "close_date": closed,
         **NO_EXTRAS,
+        **place(name),
     }
 
 
 def parent(name: str, kind: str) -> dict[str, Any]:
-    return {"name": name, "account_kind": kind, "declared": False, "open_date": None, "close_date": None, **NO_EXTRAS}
+    return {
+        "name": name,
+        "account_kind": kind,
+        "declared": False,
+        "open_date": None,
+        "close_date": None,
+        **NO_EXTRAS,
+        **place(name),
+    }
 
 
 def test_every_declared_account_and_parent_by_name_with_its_kind(tmp_path: Path) -> None:
@@ -363,3 +379,59 @@ def test_a_filtered_page_says_more_only_when_a_match_lies_beyond(tmp_path: Path)
     back_from_end = rig.get("accounts.list", text="bank", limit=2, cursor=pages[2]["prev_cursor"])["data"]
     assert names(back_from_end) == ["Assets:Bank", "Assets:Bank:Checking"]
     assert back_from_end["prev_cursor"] is None
+
+
+# -- S0329 (A-accounts UI1a): where each account sits, for the tree -------------------------------------------------
+
+
+def test_each_row_names_its_parent_and_the_part_of_its_name_the_tree_shows(tmp_path: Path) -> None:
+    """The window may not take a name apart (EP-23, ADR-0024; B.5's must-not-pass "a parent built by the window"):
+    each row says its parent (null for a root) and its last part, found among the listed names as `accounts.balances`
+    finds them (the mirror reads' one reading of the separator)."""
+    rows = by_name(banks(tmp_path).get("accounts.list")["data"])
+    assert (rows["Assets"]["parent"], rows["Assets"]["segment"]) == (None, "Assets")
+    assert (rows["Assets:Bank"]["parent"], rows["Assets:Bank"]["segment"]) == ("Assets", "Bank")
+    assert (rows["Assets:Bank:Checking"]["parent"], rows["Assets:Bank:Checking"]["segment"]) == (
+        "Assets:Bank",
+        "Checking",
+    )
+    assert (rows["Assets:Cash"]["parent"], rows["Assets:Cash"]["segment"]) == ("Assets", "Cash")
+
+
+def test_a_parent_is_never_a_name_that_only_starts_alike_and_non_ascii_names_keep_their_parts(tmp_path: Path) -> None:
+    accounts = [
+        ("Assets:Ba", "Assets", "2020-01-01", None),
+        ("Assets:Bank", "Assets", "2020-01-01", None),
+        ("Assets:Bank-X", "Assets", "2020-01-01", None),
+        ("Assets:Bank:Y", "Assets", "2020-01-01", None),
+        ("Assets:Bänk:Girö€:Ünter", "Assets", "2020-01-01", "2026-01-01"),
+    ]
+    parents = [("Assets", "Assets"), ("Assets:Bänk", "Assets"), ("Assets:Bänk:Girö€", "Assets")]
+    rows = by_name(Rig(tmp_path, [], accounts=accounts, parents=parents).get("accounts.list")["data"])
+    assert {n: (r["parent"], r["segment"]) for n, r in rows.items()} == {
+        "Assets": (None, "Assets"),
+        "Assets:Ba": ("Assets", "Ba"),
+        "Assets:Bank": ("Assets", "Bank"),
+        "Assets:Bank-X": ("Assets", "Bank-X"),
+        "Assets:Bank:Y": ("Assets:Bank", "Y"),
+        "Assets:Bänk": ("Assets", "Bänk"),
+        "Assets:Bänk:Girö€": ("Assets:Bänk", "Girö€"),
+        "Assets:Bänk:Girö€:Ünter": ("Assets:Bänk:Girö€", "Ünter"),
+    }
+
+
+def test_a_filtered_page_names_parents_it_does_not_list(tmp_path: Path) -> None:
+    """A search lists the matches only; each still names its parent among every listed name, so the window can draw
+    the match under its ancestors."""
+    rows = by_name(banks(tmp_path).get("accounts.list", text="CD34")["data"])
+    assert list(rows) == ["Assets:Bank:Checking"]
+    assert (rows["Assets:Bank:Checking"]["parent"], rows["Assets:Bank:Checking"]["segment"]) == (
+        "Assets:Bank",
+        "Checking",
+    )
+
+
+def test_a_custom_root_is_a_root_whatever_its_kind(tmp_path: Path) -> None:
+    rows = by_name(Rig(tmp_path, [], accounts=ACCOUNTS, parents=PARENTS).get("accounts.list")["data"])
+    assert (rows["Vermoegen"]["parent"], rows["Vermoegen"]["segment"]) == (None, "Vermoegen")
+    assert (rows["Vermoegen:Depot"]["parent"], rows["Vermoegen:Depot"]["segment"]) == ("Vermoegen", "Depot")

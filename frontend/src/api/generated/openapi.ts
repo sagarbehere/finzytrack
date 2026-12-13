@@ -162,7 +162,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision. */
+        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such account with its close date, the roots' totals, each commodity's display precision and the ledger's operating currencies. */
         get: operations["accounts_balances"];
         put?: never;
         post?: never;
@@ -196,7 +196,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line and their bank ids; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account. */
+        /** List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account. */
         get: operations["accounts_list"];
         put?: never;
         post?: never;
@@ -507,13 +507,19 @@ export interface components {
         /**
          * AccountBalances
          * @description A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
-         *     roots' figures (on every page) and the precision of each commodity the page shows.
+         *     roots' figures (on every page), the precision of each commodity the page shows and the ledger's operating
+         *     currencies.
          */
         AccountBalances: {
             /** Items */
             items: components["schemas"]["AccountBalance"][];
             /** Next Cursor */
             next_cursor: string | null;
+            /**
+             * Operating Currencies
+             * @description The ledger's operating currencies (option operating_currency), in its order (S0329).
+             */
+            operating_currencies: string[];
             /** Precision */
             precision: components["schemas"]["CommodityPrecision"][];
             /** Prev Cursor */
@@ -588,7 +594,8 @@ export interface components {
          * AccountItem
          * @description One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only
          *     in filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).
-         *     `last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none).
+         *     `last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none). `parent` and
+         *     `segment`: where it sits in the tree (S0329).
          */
         AccountItem: {
             /** Account Kind */
@@ -615,6 +622,20 @@ export interface components {
             open_date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
+            /**
+             * Parent
+             * @description The account directly above it (null: a root), one of the names this list answers (S0329).
+             */
+            parent: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Segment
+             * @description The part of the name after its parent (a root: its whole name).
+             */
+            segment: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** @enum {string} */
         AccountKind: "Assets" | "Liabilities" | "Equity" | "Income" | "Expenses";
@@ -1869,6 +1890,23 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
         };
+        /**
+         * ClosedAccount
+         * @description One closed account below, with the date of its `close` and what it holds itself, in each commodity it holds a
+         *     non-zero amount in (S0329, BL-0561): one term of `InClosedAccounts.units`.
+         */
+        ClosedAccount: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Close Date */
+            close_date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Units */
+            units: components["schemas"]["ClosedUnits"][];
+        };
         /** ClosedUnits */
         ClosedUnits: {
             /** Commodity */
@@ -2558,13 +2596,16 @@ export interface components {
         };
         /**
          * InClosedAccounts
-         * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
-         *     Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
-         *     may count money that was then in an open account.
+         * @description What closed accounts below the account hold themselves: how many hold money, the sums per commodity, and each
+         *     of those accounts by name (`items`, by name). Closed means closed now: an account with a `close` at any date, also
+         *     one after `as_of` (its `close_date` then says so), so at a past `as_of` this may count money that was then in an
+         *     open account.
          */
         InClosedAccounts: {
             /** Accounts */
             accounts: number;
+            /** Items */
+            items: components["schemas"]["ClosedAccount"][];
             /** Units */
             units: components["schemas"]["ClosedUnits"][];
         };

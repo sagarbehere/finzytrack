@@ -191,3 +191,24 @@ describe('[L3-08] formatAmount with magnitude (S0263: the words carry the direct
     expect(formatAmount(money(wire), 'thousands', { magnitude: true, signed: true })).toBe(text)
   })
 })
+
+describe('[L3-08] [L3.M-10] formatAmount with minDecimals (S0329: a computed balance at its display precision)', () => {
+  // conventions §3 (JB-13): a computed balance shows the commodity's display precision, or the largest written scale
+  // of its inputs when larger; never rounded below a written amount
+  it('pads the fraction with zeros up to the precision, never cuts a longer one', () => {
+    const at = (wire: string, digits: number, grouping: Grouping = 'thousands') =>
+      formatAmount(money(wire), grouping, { minDecimals: digits })
+    expect(at('1234.5', 2)).toBe('1,234.50')
+    expect(at('0', 2)).toBe('0.00')
+    expect(at('-45', 2)).toBe(`${MINUS}45.00`)
+    expect(at('2293687.3', 2, 'lakh')).toBe('22,93,687.30')
+    expect(at('10', 0)).toBe('10')
+    expect(at('12.345', 2)).toBe('12.345') // a longer written scale is kept: never rounded
+    expect(at('1.5', 3)).toBe('1.500')
+  })
+  it('must not pass: a precision that is no whole number of decimals is refused, never guessed', () => {
+    expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: -1 })).toThrow(TypeError)
+    expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: 1.5 })).toThrow(TypeError)
+    expect(() => formatAmount(money('1.5'), 'thousands', { minDecimals: 99 })).toThrow(TypeError)
+  })
+})

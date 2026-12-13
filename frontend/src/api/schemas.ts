@@ -26,6 +26,8 @@ export type LedgerErrorItem = Schemas['LedgerErrorItem']
 /** One declared account as `accounts.list` gives it (S0231, SQ1): its name (ledger text), canonical kind or null, open
  * and close dates (S0241: the accounts catalog, `catalog/accounts.ts`). */
 export type AccountItem = Schemas['AccountItem']
+/** One account's figure of `accounts.balances` (S0324), its closed accounts' list included (S0329). */
+export type AccountBalance = Schemas['AccountBalance']
 /** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
 export type AgentsData = Schemas['AgentsData']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */

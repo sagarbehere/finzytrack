@@ -1,0 +1,272 @@
+<script setup lang="ts">
+// The Accounts page (S0329, A-accounts UI1a; CAP-ACCT-TREE, CAP-ACCT-FILTERS, CAP-ACCT-PERIOD-BAL, CAP-ACCT-DRILL;
+// A-accounts.md Part A §1 "The Accounts page", boards 1 and 11): every account as a tree with its balance.
+// - **Layout** (MR1-MR4): the header; the filter bar (the shared period control, which opens on Year to date; the text
+//   field "Find an account (name, account number…)", live after its pause; "Show closed accounts (N)"); the header line
+//   in words with its help (Finance meaning 1, 15; Q22: why the roots do not add to zero), whose text opens on a click
+//   or Enter, never on hover (MR2-4); "Expand all · Collapse all"; the tree (DataTable tree rows, UI0a/UI0b), the
+//   roots expanded one level until the user changes it (kept per workspace). No totals across accounts (MR1).
+// - **Reads** (`reads.ts`): the accounts catalog (shared with the pickers), the figures for the period, and the
+//   search's names while it has text. The tree is the list's (`tree.ts`); a figure is never summed here (B.5).
+// - **States** (board 11): the list's first read failing is the page's error (ErrorState with Try again); a failed
+//   re-read keeps the rows under the strip "Could not update the accounts. Showing what was read at 14:32."; figures
+//   that fail alone keep the tree and say "Could not read the balances." with Try again; an empty ledger "No accounts
+//   yet."; a search with no match "No accounts match." with Clear; a search matching only hidden closed accounts "No
+//   open account matches. 1 closed account does." with "Show it" (MR3-11).
+// - **Keys** (INV-33; the keyboard map's Accounts rows this slice owns): the tree's keys (UI0b), Enter shows the
+//   row's transactions (the account and its sub-accounts; Assets, Liabilities and Equity up to the as-of day, Income
+//   and Expenses over the period: the figure's own scope), and Back returns focus to the row; `/` goes to the search
+//   field and Enter there back to the tree.
+// Not here: the reconciliation marker, ⌥J, the ⋯ menu and the "+3 more" breakdown (UI1b); the details panel and ⌥O
+// (UI1c); New account and ⌥N (UI2a).
+import { Info } from '@lucide/vue'
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
+import { computed, provide, ref, useId, useTemplateRef } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+
+import { useAccounts } from '../../catalog/accounts'
+import EmptyState from '../../components/app/EmptyState.vue'
+import FilterBar from '../../components/app/filters/FilterBar.vue'
+import { useDrillLink } from '../../components/app/filters/useDrillLink'
+import { useFilters } from '../../components/app/filters/useFilters'
+import IconButton from '../../components/app/IconButton.vue'
+import { usePopupLayer } from '../../components/app/popupLayer'
+import QueryState from '../../components/app/QueryState.vue'
+import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
+import DataTable from '../../components/app/table/DataTable.vue'
+import { useTreeRows } from '../../components/app/table/useTreeRows'
+import UpdatingNote from '../../components/app/UpdatingNote.vue'
+import { useQueryState } from '../../components/app/useQueryState'
+import { Button } from '../../components/ui/button'
+import { Checkbox } from '../../components/ui/checkbox'
+import { ACCOUNTS_FILTERS, balancesInput } from './accountsFilters'
+import { ACCOUNT_COLUMNS, balanceText } from './columns'
+import { useFigures, useSearch } from './reads'
+import { buildTree, inclNotes, type AccountRow, type InclNote } from './tree'
+import { ACCOUNTS_VIEW } from './view'
+import { drillOf, headerLine, HELP_TEXT, noOpenMatch } from './words'
+
+const route = useRoute()
+const router = useRouter()
+const ws = String(route.params['ws'] ?? '')
+
+const filters = useFilters(ACCOUNTS_FILTERS)
+const applied = computed(() => filters.applied.value)
+const input = computed(() => balancesInput(applied.value.period, filters.today()))
+const showClosed = computed(() => applied.value.closed === true)
+const text = computed(() => applied.value.search)
+
+const accounts = useAccounts(ws)
+const figures = useFigures(ws, input)
+const search = useSearch(ws, text)
+
+const figureData = computed(() => figures.data.value ?? null)
+const tree = computed(() => {
+  const f = figureData.value
+  const searching = text.value !== undefined && text.value !== ''
+  return buildTree({
+    accounts: accounts.data.value ?? [],
+    balances: f?.items ?? null,
+    rootOrder: f?.rootOrder ?? [],
+    precision: f?.precision ?? new Map(),
+    operating: f?.operating ?? [],
+    showClosed: showClosed.value,
+    matches: searching ? (search.data.value ?? null) : null,
+  })
+})
+const searching = computed(() => text.value !== undefined && text.value !== '' && search.data.value !== undefined)
+
+// the browsing tree keeps its expansion per workspace (UI0a); a search opens every branch it draws, stored nowhere,
+// so a search never rewrites the user's expansion
+const browse = useTreeRows(() => (searching.value ? [] : tree.value.roots), {
+  tableId: 'accounts',
+  depth: 1,
+  name: (r: AccountRow) => r.segment,
+})
+const found = useTreeRows(() => (searching.value ? tree.value.roots : []), {
+  tableId: null,
+  depth: Number.MAX_SAFE_INTEGER,
+  name: (r: AccountRow) => r.segment,
+})
+const rows = computed(() => (searching.value ? found : browse))
+const blocks = computed(() => rows.value.blocks.value)
+
+const notes = computed(() => {
+  const f = figureData.value
+  if (f === null) return new Map<string, InclNote>()
+  const segments = new Map(blocks.value.map((b) => [b.id, b.block.segment]))
+  return inclNotes(
+    blocks.value.map((b) => b.id),
+    f.items,
+    tree.value.parentOf,
+    (name) => segments.get(name) ?? name,
+    showClosed.value,
+    f.precision,
+    f.operating,
+  )
+})
+function turnOnClosed(): void {
+  filters.set({ closed: true })
+}
+provide(ACCOUNTS_VIEW, { notes, showClosed: turnOnClosed })
+
+const state = useQueryState(accounts, { isEmpty: () => tree.value.roots.length === 0 })
+const figuresFailed = computed(() => figures.error.value !== null)
+const searchFailed = computed(() => search.error.value !== null)
+
+const header = computed(() => headerLine(input.value))
+
+// --- Show Transactions (Enter; CAP-ACCT-DRILL) -----------------------------------------------------------------------
+const drill = useDrillLink()
+const recordReturn = useRecordReturnFocus()
+const RETURN_PREFIX = 'accounts-row:'
+function onOpen(r: AccountRow): void {
+  const link = drillOf(r, input.value)
+  recordReturn(`${RETURN_PREFIX}${r.name}`)
+  void router.push(drill.to(link.filters, link.from))
+}
+useReturnFocus({
+  ready: () => state.kind.value === 'data',
+  heading: () => heading.value,
+  focus: async (id) =>
+    id.startsWith(RETURN_PREFIX)
+      ? ((await table.value?.activateBlock(id.slice(RETURN_PREFIX.length))) ?? false)
+      : false,
+})
+
+const rowLabel = (r: AccountRow): string => {
+  const note = notes.value.get(r.name)
+  const balance = balanceText(r)
+  return [r.name, balance, note?.words ?? ''].filter((p) => p !== '').join(', ')
+}
+
+// --- Keys and focus --------------------------------------------------------------------------------------------------
+const bar = useTemplateRef<{ focusText(): void }>('bar')
+const table = useTemplateRef<{ activeCell(): HTMLElement | null; activateBlock(id: string): Promise<boolean> }>('table')
+const heading = useTemplateRef<HTMLElement>('heading')
+function focusFilter(): void {
+  bar.value?.focusText()
+}
+function toTable(): void {
+  table.value?.activeCell()?.focus()
+}
+function clearSearch(): void {
+  filters.set({ search: undefined })
+  focusFilter()
+}
+function onToggle(v: boolean | 'indeterminate'): void {
+  filters.set({ closed: v === true ? true : undefined })
+}
+
+const closedId = useId()
+const closedLabel = computed(() => `Show closed accounts (${String(tree.value.closedCount)})`)
+const helpOpen = ref(false)
+const layer = usePopupLayer()
+const target = computed(() => layer?.value ?? null)
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-1 flex-col gap-3">
+    <div>
+      <div class="flex items-baseline gap-3">
+        <h1 ref="heading" tabindex="-1" class="text-page-title tracking-title font-bold focus-visible:outline-2">
+          Accounts
+        </h1>
+        <UpdatingNote :updating="state.updating.value" />
+      </div>
+      <p class="text-muted-foreground mt-0.5">Your accounts and their balances.</p>
+    </div>
+    <FilterBar
+      ref="bar"
+      :filters="filters"
+      label="Find accounts"
+      search-label="Find an account by its name or account number"
+      search-placeholder="Find an account (name, account number…)"
+      :add-filter="false"
+      @submit="toTable"
+    >
+      <template #fields>
+        <label :for="closedId" class="inline-flex items-center gap-2 text-sm">
+          <!-- the count changes after the first read: the name is the attribute, so it is never read stale -->
+          <Checkbox :id="closedId" :aria-label="closedLabel" :model-value="showClosed" @update:model-value="onToggle" />
+          <span aria-hidden="true">{{ closedLabel }}</span>
+        </label>
+      </template>
+    </FilterBar>
+    <div class="text-muted-foreground flex flex-wrap items-center gap-1.5 text-sm">
+      <p>{{ header }}</p>
+      <PopoverRoot v-model:open="helpOpen">
+        <PopoverTrigger as-child>
+          <IconButton label="About these balances" size="icon-sm"><Info aria-hidden="true" /></IconButton>
+        </PopoverTrigger>
+        <PopoverPortal v-bind="target === null ? { disabled: true } : { to: target }">
+          <PopoverContent
+            align="start"
+            :side-offset="4"
+            class="bg-popover text-popover-foreground z-50 w-96 rounded-xl border p-3 text-sm shadow-md"
+          >
+            <p v-for="(line, i) in HELP_TEXT(input)" :key="i" class="mt-1 first:mt-0">{{ line }}</p>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
+    </div>
+    <p
+      v-if="figuresFailed"
+      role="status"
+      class="bg-card shadow-card flex items-center gap-3 rounded-lg px-3.5 py-2 text-sm"
+    >
+      Could not read the balances.
+      <Button variant="outline" size="sm" @click="() => void figures.refetch()">Try again</Button>
+    </p>
+    <p
+      v-if="searchFailed"
+      role="status"
+      class="bg-card shadow-card flex items-center gap-3 rounded-lg px-3.5 py-2 text-sm"
+    >
+      Could not search the accounts.
+      <Button variant="outline" size="sm" @click="() => void search.refetch()">Try again</Button>
+    </p>
+    <QueryState :state="state" noun="accounts" :columns="2" table class="min-h-72 flex-1">
+      <template #table>
+        <DataTable
+          ref="table"
+          class="min-h-72 flex-1"
+          label="Accounts"
+          :columns="ACCOUNT_COLUMNS"
+          :blocks="blocks"
+          :noun="{ one: 'account', other: 'accounts' }"
+          :read-key="JSON.stringify({ input, search: text ?? null, closed: showClosed })"
+          :state="state"
+          table-id="accounts"
+          :tree="rows.tree"
+          :on-open="onOpen"
+          :row-label="rowLabel"
+          :focus-filter="focusFilter"
+        >
+          <template #toolbar>
+            <Button variant="link" size="sm" class="px-0" @click="rows.tree.expandAll()">Expand all</Button>
+            <span aria-hidden="true" class="text-muted-foreground">·</span>
+            <Button variant="link" size="sm" class="px-0" @click="rows.tree.collapseAll()">Collapse all</Button>
+          </template>
+          <template #empty>
+            <EmptyState
+              v-if="text !== undefined && tree.hiddenClosedMatches > 0"
+              title="No open account matches."
+              :body="noOpenMatch(tree.hiddenClosedMatches)"
+              :action="tree.hiddenClosedMatches === 1 ? 'Show it' : 'Show them'"
+              @action="turnOnClosed"
+            />
+            <EmptyState
+              v-else-if="text !== undefined"
+              title="No accounts match."
+              body="Clear the search to see every account."
+              action="Clear"
+              @action="clearSearch"
+            />
+            <EmptyState v-else title="No accounts yet." body="Accounts appear here once your ledger opens one." />
+          </template>
+        </DataTable>
+      </template>
+    </QueryState>
+  </div>
+</template>

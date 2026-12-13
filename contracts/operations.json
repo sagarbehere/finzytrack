@@ -128,6 +128,35 @@
             "title": "AccountBalance",
             "type": "object"
           },
+          "ClosedAccount": {
+            "description": "One closed account below, with the date of its `close` and what it holds itself, in each commodity it holds a\nnon-zero amount in (S0329, BL-0561): one term of `InClosedAccounts.units`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "close_date": {
+                "title": "Close Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "units": {
+                "items": {
+                  "$ref": "#/$defs/ClosedUnits"
+                },
+                "title": "Units",
+                "type": "array"
+              }
+            },
+            "required": [
+              "account",
+              "close_date",
+              "units"
+            ],
+            "title": "ClosedAccount",
+            "type": "object"
+          },
           "ClosedUnits": {
             "properties": {
               "commodity": {
@@ -212,7 +241,7 @@
             "type": "object"
           },
           "InClosedAccounts": {
-            "description": "What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.\nClosed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this\nmay count money that was then in an open account.",
+            "description": "What closed accounts below the account hold themselves: how many hold money, the sums per commodity, and each\nof those accounts by name (`items`, by name). Closed means closed now: an account with a `close` at any date, also\none after `as_of` (its `close_date` then says so), so at a past `as_of` this may count money that was then in an\nopen account.",
             "properties": {
               "accounts": {
                 "title": "Accounts",
@@ -224,17 +253,25 @@
                 },
                 "title": "Units",
                 "type": "array"
+              },
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/ClosedAccount"
+                },
+                "title": "Items",
+                "type": "array"
               }
             },
             "required": [
               "accounts",
-              "units"
+              "units",
+              "items"
             ],
             "title": "InClosedAccounts",
             "type": "object"
           }
         },
-        "description": "A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the\nroots' figures (on every page) and the precision of each commodity the page shows.",
+        "description": "A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the\nroots' figures (on every page), the precision of each commodity the page shows and the ledger's operating\ncurrencies.",
         "properties": {
           "items": {
             "items": {
@@ -289,6 +326,14 @@
             },
             "title": "Precision",
             "type": "array"
+          },
+          "operating_currencies": {
+            "description": "The ledger's operating currencies (option operating_currency), in its order (S0329).",
+            "items": {
+              "type": "string"
+            },
+            "title": "Operating Currencies",
+            "type": "array"
           }
         },
         "required": [
@@ -297,7 +342,8 @@
           "prev_cursor",
           "total",
           "roots",
-          "precision"
+          "precision",
+          "operating_currencies"
         ],
         "title": "AccountBalances",
         "type": "object"
@@ -311,7 +357,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision."
+      "description": "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such account with its close date, the roots' totals, each commodity's display precision and the ledger's operating currencies."
     },
     {
       "name": "accounts.get",
@@ -1147,7 +1193,7 @@
       "output": {
         "$defs": {
           "AccountItem": {
-            "description": "One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only\nin filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).\n`last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none).",
+            "description": "One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only\nin filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).\n`last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none). `parent` and\n`segment`: where it sits in the tree (S0329).",
             "properties": {
               "name": {
                 "title": "Name",
@@ -1225,6 +1271,25 @@
                 },
                 "title": "Bank Ids",
                 "type": "array"
+              },
+              "parent": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The account directly above it (null: a root), one of the names this list answers (S0329).",
+                "title": "Parent"
+              },
+              "segment": {
+                "description": "The part of the name after its parent (a root: its whole name).",
+                "title": "Segment",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               }
             },
             "required": [
@@ -1235,7 +1300,9 @@
               "close_date",
               "currencies",
               "last_line",
-              "bank_ids"
+              "bank_ids",
+              "parent",
+              "segment"
             ],
             "title": "AccountItem",
             "type": "object"
@@ -1322,7 +1389,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line and their bank ids; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account."
+      "description": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account."
     },
     {
       "name": "changes.apply",

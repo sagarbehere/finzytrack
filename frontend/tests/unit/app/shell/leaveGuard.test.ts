@@ -69,7 +69,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     expect(question()?.textContent).toContain('Discard unsaved changes?')
     expect(document.activeElement?.textContent.trim()).toBe('Cancel')
     await answer('Cancel')
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
     link('Budgets')?.click()
     await settle()
     await answer('Discard')
@@ -83,7 +83,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     await settle()
     expect(question()).not.toBeNull()
     await answer('Cancel')
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
   })
 
   it('Back asks; Cancel keeps the page', async () => {
@@ -109,7 +109,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     await answer('Cancel')
     await new Promise((resolve) => window.setTimeout(resolve, 0))
     await settle()
-    expect(path()).toBe(`/w/${A}/accounts`)
+    expect(path()).toBe(`/w/${A}/assistant`)
     expect(document.activeElement).not.toBe(document.querySelector('main'))
     wrapper.findComponent(PageSearch).vm.$emit('go', 'budgets')
     await settle()
@@ -132,7 +132,7 @@ describe('[L9.M-3] [CAP-UI-UNSAVED-GUARD] [INV-33] leaving the page', () => {
     expect(document.querySelectorAll('[role="alertdialog"]')).toHaveLength(1)
     await answer('Discard')
     expect(question()).toBeNull()
-    expect(path()).toBe(`/w/${A}/accounts`) // the latest navigation: Back from Budgets
+    expect(path()).toBe(`/w/${A}/assistant`) // the latest navigation: Back from Budgets
   })
 
   it('a Back while the question is open: Cancel keeps the page', async () => {

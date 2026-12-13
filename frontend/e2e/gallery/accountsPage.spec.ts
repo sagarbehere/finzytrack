@@ -1,0 +1,160 @@
+// [CAP-ACCT-TREE] [CAP-ACCT-FILTERS] [CAP-ACCT-DRILL] [INV-18] [INV-33] The Accounts page in real Chromium and WebKit
+// (S0329; A-accounts.md Part A §1 "The Accounts page", "Keyboard maps", Flow 1; boards 1 and 11), on the gallery's
+// accounts page (`/dev/gallery/accounts/w/<ws>/accounts`: the real page over the invented server, board 1's
+// household; Transactions draws its heading). Keyboard only: Tab through the bar to the tree, → ← and type-ahead,
+// Enter shows Transactions with the account and the period, Back returns focus to the row; `/` to the search, Enter
+// back to the tree; Space on the toggle. The "incl." words open their list on a press, Esc closes it. axe in both
+// themes (the harness also runs it at the end). Screenshots of board 1's states go to the run's output folder.
+// Invented data only (INV-23).
+import type { Page } from '@playwright/test'
+
+import { checkA11y, expect, test } from '../harness/fixtures'
+import { quietDevClient } from './devClient'
+
+const WS = '0123456789abcdef'
+const NOW = Date.parse('2026-12-11T10:00:00Z')
+
+async function open(page: Page, query = '', theme: 'light' | 'dark' = 'light'): Promise<void> {
+  await page.clock.setSystemTime(NOW)
+  await quietDevClient(page)
+  await page.goto(`/dev/gallery/accounts/w/${WS}/accounts?theme=${theme}${query}`)
+  await expect(page.getByRole('treegrid', { name: 'Accounts' })).toBeVisible()
+  await expect(row(page, 'Bank')).toContainText('16,852.40 EUR')
+}
+const names = (page: Page) => page.locator('tr.ft-line .ft-account > span:first-child').allTextContents()
+const row = (page: Page, name: string) =>
+  page
+    .locator('tr.ft-line')
+    .filter({ has: page.locator('.ft-account > span:first-child', { hasText: new RegExp(`^${name}$`) }) })
+const url = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
+
+test.use({ viewport: { width: 1280, height: 1400 } })
+
+test('board 1: the header line, the roots in the kinds’ order, and the cells’ words', async ({ page }, info) => {
+  await open(page)
+  await expect(
+    page.getByText('Balances at the end of 2026-12-11 · Income and expenses from 2026-01-01 to 2026-12-11'),
+  ).toBeVisible()
+  expect(await names(page)).toEqual([
+    'Assets',
+    'Bank',
+    'Brokerage',
+    'Cash',
+    'India',
+    'Liabilities',
+    'Card',
+    'Equity',
+    'Adjustments',
+    'Opening-Balances',
+    'Income',
+    'Interest',
+    'Salary',
+    'Expenses',
+    'Bank-Fees',
+    'Food',
+    'Health',
+    'Housing',
+    'Shopping',
+  ])
+  await expect(row(page, 'Bank')).toContainText('incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account')
+  await expect(row(page, 'Brokerage')).toContainText('+2 more')
+  await expect(row(page, 'India')).toContainText('22,93,687.30 INR')
+  await expect(page.getByText('Show closed accounts (1)')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('accounts-board1.png'), fullPage: true })
+  await checkA11y(page)
+})
+
+test('[INV-33] keyboard only: the bar, the tree’s keys, Enter to Transactions, Back to the row', async ({ page }) => {
+  await open(page)
+  await page.getByRole('heading', { name: 'Accounts', level: 1 }).focus()
+  // Tab through the bar: the period, the search field, the toggle, the help; then the tree's link-buttons and Columns
+  const stops: string[] = []
+  for (let i = 0; i < 16; i += 1) {
+    await page.keyboard.press('Tab')
+    const name = await page.evaluate(() => {
+      const el = document.activeElement
+      return el === null ? '' : (el.getAttribute('aria-label') ?? el.textContent).trim().slice(0, 40)
+    })
+    stops.push(name)
+    if (await page.locator('tr.ft-line :focus, tr.ft-line:focus').count()) break
+  }
+  expect(stops.slice(0, 4)).toEqual(['All time', 'Year to date', 'This month', 'More periods'])
+  expect(stops).toContain('Find an account by its name or account n') // the first 40 characters
+  expect(stops).toContain('About these balances')
+  expect(stops).toContain('Expand all')
+  // in the tree: Assets is the first row; ↓ to Bank, → opens it, → goes to Checking
+  await expect(page.locator(':focus')).toContainText('Assets')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Bank')
+  await page.keyboard.press('ArrowRight')
+  await expect(row(page, 'Bank')).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('ArrowRight')
+  await expect(page.locator(':focus')).toContainText('Checking')
+  await expect(row(page, 'Checking')).toContainText('6,835.00 EUR · incl. −45.00 EUR pending')
+  // Enter: Transactions with the account and its sub-accounts up to the as-of day
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
+  expect(url(page)).toEqual({ account: 'Assets:Bank:Checking', dateTo: '2026-12-11', from: 'Accounts' })
+  await page.goBack()
+  await expect(page.locator(':focus')).toContainText('Checking')
+  // type-ahead: S goes to Savings
+  await page.keyboard.press('s')
+  await expect(page.locator(':focus')).toContainText('Savings')
+  // `/` to the search, a bank id, Enter back to the tree
+  await page.keyboard.press('/')
+  await page.keyboard.type('de99')
+  await expect.poll(() => names(page)).toEqual(['Assets', 'Bank', 'Savings'])
+  expect(url(page)['search']).toBe('de99')
+  // Enter in the field: back to the tree, on the row that was active (still drawn: the search found it)
+  await page.keyboard.press('Enter')
+  await expect(page.locator(':focus')).toContainText('Savings')
+})
+
+test('the toggle by Space shows the closed account with its date; the note leaves its parent', async ({ page }) => {
+  await open(page)
+  await page.getByRole('checkbox', { name: 'Show closed accounts (1)' }).focus()
+  await page.keyboard.press('Space')
+  await expect.poll(() => url(page)['closed']).toBe('shown')
+  await row(page, 'Bank').locator('.ft-tree-toggle').click()
+  await expect(row(page, 'OldSavings')).toContainText('Closed 2025-06-30')
+  await expect(row(page, 'Bank')).not.toContainText('closed account')
+  await checkA11y(page)
+})
+
+test('the "incl." words open their list on a press; Esc closes it; Show closed accounts from it', async ({
+  page,
+}, info) => {
+  await open(page)
+  await row(page, 'Bank').locator('.ft-incl').click()
+  const list = page.getByText('Counted in Bank but not on its rows')
+  await expect(list).toBeVisible()
+  await expect(page.getByText('Assets:Bank:OldSavings')).toBeVisible()
+  await expect(page.getByText('closed 2025-06-30')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('accounts-incl-list.png') })
+  await checkA11y(page)
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  await row(page, 'Bank').locator('.ft-incl').click()
+  await page.getByRole('button', { name: 'Show closed accounts' }).click()
+  await expect.poll(() => url(page)['closed']).toBe('shown')
+})
+
+test('the help opens on a press, not on hover; the search’s closed-only state (board 11)', async ({ page }, info) => {
+  await open(page)
+  const help = page.getByRole('button', { name: 'About these balances' })
+  await help.click()
+  await expect(page.getByText('The totals do not add to zero', { exact: false })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('searchbox', { name: 'Find an account by its name or account number' }).fill('oldsav')
+  await expect(page.getByText('No open account matches.')).toBeVisible()
+  await expect(page.getByText('1 closed account does.')).toBeVisible()
+  await page.screenshot({ path: info.outputPath('accounts-closed-only-match.png') })
+  await page.getByRole('button', { name: 'Show it' }).click()
+  await expect.poll(() => names(page)).toEqual(['Assets', 'Bank', 'OldSavings'])
+})
+
+test('axe in the dark theme', async ({ page }, info) => {
+  await open(page, '', 'dark')
+  await page.screenshot({ path: info.outputPath('accounts-board1-dark.png'), fullPage: true })
+  await checkA11y(page)
+})

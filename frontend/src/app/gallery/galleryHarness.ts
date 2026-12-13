@@ -27,6 +27,11 @@
 // `?delay=ms`. A test drives the server through `window.__proposalServer` (dev only).
 // S0312: the `tree` mode (`/dev/gallery/tree`) is the table mode opened on Accounts, which draws the tree page
 // (`TreePage.vue`: invented accounts in the DataTable's tree rows).
+// S0329: the `accounts` mode (`/dev/gallery/accounts/w/<ws>/accounts?…`) has a web history under that base and draws
+// the real Accounts page (`features/accounts`) over the invented accounts server (`accountsServer.ts`) as the API
+// layer's fetch; Transactions draws its heading, so a drill lands there with its URL: `?case=board|zero|empty`,
+// `?delay=ms` (the harness's own parameters; the page reads only its filter names). A test drives the server through
+// `window.__accountsServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -37,7 +42,9 @@ import { installReturnFocus } from '../returnFocus'
 import { ALL_PAGES } from '../shell/pages'
 import { installPlatform } from '../shell/platform'
 import GalleryShell from './GalleryShell.vue'
+import { AccountsPage } from '../../features/accounts'
 import { ActivityPage, CHANGE_ROUTE, ChangeDetailPage } from '../../features/activity'
+import { createAccountsServer } from './accountsServer'
 import { createActivityServer } from './activityServer'
 import CardsPage from './CardsPage.vue'
 import { createListServer, PAGED_SERVER } from './listServer'
@@ -57,15 +64,17 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity' | 'proposal' | 'tree'
+export type HarnessMode =
+  'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity' | 'proposal' | 'tree' | 'accounts'
 export const RETURN_BASE = '/dev/gallery/return/'
 export const FILTERS_BASE = '/dev/gallery/filters/'
 export const ACTIVITY_BASE = '/dev/gallery/activity/'
 export const PROPOSAL_BASE = '/dev/gallery/proposal/'
+export const ACCOUNTS_BASE = '/dev/gallery/accounts/'
 
 export function harnessRouter(mode: HarnessMode = 'table'): Router {
   const activity = mode === 'activity' || mode === 'proposal'
-  const web = mode === 'return' || mode === 'filters' || activity
+  const web = mode === 'return' || mode === 'filters' || activity || mode === 'accounts'
   const own = (id: string) => id === 'transactions' || (web && !activity && id === 'dashboards')
   const paged = mode === 'paged' || mode === 'filters'
   const base =
@@ -75,7 +84,9 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
         ? ACTIVITY_BASE
         : mode === 'proposal'
           ? PROPOSAL_BASE
-          : FILTERS_BASE
+          : mode === 'accounts'
+            ? ACCOUNTS_BASE
+            : FILTERS_BASE
   const router = createRouter({
     history: web ? createWebHistory(base) : createMemoryHistory(),
     routes: [
@@ -86,21 +97,25 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
         component:
           p.id === 'activity'
             ? ActivityPage
-            : mode === 'tree' && p.id === 'accounts'
-              ? TreePage
-              : p.id === 'transactions'
-                ? mode === 'proposal'
-                  ? ProposalPage
-                  : mode === 'cards'
-                    ? CardsPage
-                    : paged
-                      ? PagedPage
-                      : TablePage
-                : own(p.id)
-                  ? ReturnSource
-                  : Heading,
+            : mode === 'accounts' && p.id === 'accounts'
+              ? AccountsPage
+              : mode === 'tree' && p.id === 'accounts'
+                ? TreePage
+                : p.id === 'transactions'
+                  ? mode === 'proposal'
+                    ? ProposalPage
+                    : mode === 'cards'
+                      ? CardsPage
+                      : paged
+                        ? PagedPage
+                        : TablePage
+                  : own(p.id)
+                    ? ReturnSource
+                    : Heading,
         props:
-          own(p.id) || p.id === 'activity' || (mode === 'tree' && p.id === 'accounts') ? false : { title: p.label },
+          own(p.id) || p.id === 'activity' || ((mode === 'tree' || mode === 'accounts') && p.id === 'accounts')
+            ? false
+            : { title: p.label },
       })),
       // S0263: a change's page, in the activity mode (S0264: and the proposal mode)
       ...(activity
@@ -188,6 +203,17 @@ export async function mountHarness(
       defaultCase: cases.find((c) => c === kase) ?? 'plain',
     })
     ;(window as unknown as { __proposalServer?: unknown }).__proposalServer = server
+    const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
+    versions.setOpen(HARNESS_WORKSPACE)
+    errors.setOpenWorkspace(HARNESS_WORKSPACE)
+  } else if (mode === 'accounts') {
+    const q = new URLSearchParams(window.location.search)
+    const kase = q.get('case')
+    const server = createAccountsServer({
+      delay: Math.max(0, Math.min(10_000, Number.parseInt(q.get('delay') ?? '40', 10) || 0)),
+      case: kase === 'zero' || kase === 'empty' ? kase : 'board',
+    })
+    ;(window as unknown as { __accountsServer?: unknown }).__accountsServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })
     versions.setOpen(HARNESS_WORKSPACE)
     errors.setOpenWorkspace(HARNESS_WORKSPACE)

@@ -101,7 +101,8 @@ class BankId(BaseModel, frozen=True):
 class AccountItem(BaseModel, frozen=True):
     """One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only
     in filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).
-    `last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none)."""
+    `last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none). `parent` and
+    `segment`: where it sits in the tree (S0329)."""
 
     name: Untrusted
     account_kind: str | None
@@ -111,6 +112,10 @@ class AccountItem(BaseModel, frozen=True):
     currencies: list[str] | None
     last_line: CivilDate | None
     bank_ids: list[BankId]
+    parent: Untrusted | None = Field(
+        description="The account directly above it (null: a root), one of the names this list answers (S0329)."
+    )
+    segment: Untrusted = Field(description="The part of the name after its parent (a root: its whole name).")
 
 
 def _cursor(row: AccountRow, *, digest: str, generation: str, forward: bool, op: str = NAME) -> str:
@@ -147,6 +152,8 @@ def list_page(ctx: OpContext, inp: ListAccounts) -> Page[AccountItem]:
                 currencies=_codes(extras[r.name.text].currencies),
                 last_line=extras[r.name.text].last_line,
                 bank_ids=[_bank_id(b) for b in extras[r.name.text].bank_ids],
+                parent=extras[r.name.text].parent,
+                segment=extras[r.name.text].segment,
             )
             for r in rows
         ],
@@ -175,9 +182,9 @@ LIST = Op(
     scope="ledger",
     summary=(
         "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed"
-        " currencies, the date of their latest line and their bank ids; text finds an account by its name or a bank"
-        " id. Parents no open names are listed too, marked declared false, for filters only: never use one as a"
-        " posting's account."
+        " currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an"
+        " account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters"
+        " only: never use one as a posting's account."
     ),
     input=ListAccounts,
     output=Page[AccountItem],
@@ -229,13 +236,24 @@ class ClosedUnits(BaseModel, frozen=True):
     units: Money
 
 
+class ClosedAccount(BaseModel, frozen=True):
+    """One closed account below, with the date of its `close` and what it holds itself, in each commodity it holds a
+    non-zero amount in (S0329, BL-0561): one term of `InClosedAccounts.units`."""
+
+    account: Untrusted
+    close_date: CivilDate
+    units: list[ClosedUnits]
+
+
 class InClosedAccounts(BaseModel, frozen=True):
-    """What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
-    Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
-    may count money that was then in an open account."""
+    """What closed accounts below the account hold themselves: how many hold money, the sums per commodity, and each
+    of those accounts by name (`items`, by name). Closed means closed now: an account with a `close` at any date, also
+    one after `as_of` (its `close_date` then says so), so at a past `as_of` this may count money that was then in an
+    open account."""
 
     accounts: int
     units: list[ClosedUnits]
+    items: list[ClosedAccount]
 
 
 class AccountBalance(BaseModel, frozen=True):
@@ -258,7 +276,8 @@ class CommodityPrecision(BaseModel, frozen=True):
 
 class AccountBalances(BaseModel, frozen=True):
     """A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
-    roots' figures (on every page) and the precision of each commodity the page shows."""
+    roots' figures (on every page), the precision of each commodity the page shows and the ledger's operating
+    currencies."""
 
     items: list[AccountBalance]
     next_cursor: str | None
@@ -266,6 +285,9 @@ class AccountBalances(BaseModel, frozen=True):
     total: int | None
     roots: list[AccountBalance]
     precision: list[CommodityPrecision]
+    operating_currencies: list[str] = Field(
+        description="The ledger's operating currencies (option operating_currency), in its order (S0329)."
+    )
 
 
 def _balance(name: str, kind: str | None, read: BalancePage) -> AccountBalance:
@@ -289,6 +311,14 @@ def _balance(name: str, kind: str | None, read: BalancePage) -> AccountBalance:
         else InClosedAccounts(
             accounts=f.in_closed.accounts,
             units=[ClosedUnits(commodity=c, units=plain(u)) for c, u in f.in_closed.units],
+            items=[
+                ClosedAccount(
+                    account=i.account,
+                    close_date=read.close_dates[i.account],
+                    units=[ClosedUnits(commodity=c, units=plain(u)) for c, u in i.units],
+                )
+                for i in f.in_closed.items
+            ],
         ),
         document_count=read.documents.get(name, 0),
     )
@@ -330,6 +360,7 @@ def balances_page(ctx: OpContext, inp: BalancesInput) -> AccountBalances:
             CommodityPrecision(commodity=c, digits=FALLBACK_DIGITS if d is None else d)
             for c, d in sorted(read.precision.items())
         ],
+        operating_currencies=list(read.operating_currencies),
     )
 
 
@@ -342,8 +373,9 @@ BALANCES = Op(
         "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity"
         " at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never"
         " converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds"
-        " itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots'"
-        " totals and each commodity's display precision."
+        " itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such"
+        " account with its close date, the roots' totals, each commodity's display precision and the ledger's"
+        " operating currencies."
     ),
     input=BalancesInput,
     output=AccountBalances,

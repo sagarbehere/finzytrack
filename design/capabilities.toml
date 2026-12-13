@@ -690,7 +690,7 @@ id = "CAP-ACCT-TREE"
 area = "Accounts"
 capability = "Accounts view: hierarchy with implicit (virtual) parents, rolled-up per-currency balances (top 2 plus \"+N more\"), type, status and currency badges, Expand/Collapse all, `?expanded=1`, tree expansion kept for the session"
 v04 = "change"
-v04_note = "D10 split into an account catalog and a period-balances endpoint; DataTable with tree rows (review:10 D10; review:L8 §1.6 #1). S0231 built the catalog's read, `accounts.list` (declared accounts, kind, open and close dates); S0243 added the implicit parents to it (`declared: false`, no dates; BL-0421); the tree, balances and badges are lane A's. **Accounts design (v2, after the owner's mock-up review of 2026-12-12):** a reconciliation marker on Assets and Liabilities rows (Check fails, Reconciling, reconciled, not reconciled yet; a collapsed parent shows a failing check or an open reconciliation under it), no Reconciled column; v0.3's indentation; Type in the column menu (no pinned root row, MR2-9); the ⋯ on the selected row, nothing on hover (MR2-4); closed accounts hidden unless shown, with no exception (MR2-6); a parent's total includes its own postings and its details panel says so (MR2-7); the marker on every Assets account with a check, a brokerage's units included (MR2-1); the details panel's balance checks; expansion kept per workspace; closed accounts' money still counted in every parent and said on the nearest one (MR3-1); ✓ only when every commodity held has an agreeing check, else ○ naming the rest (MR3-4) (the Accounts and Reconciliation design, `design/specs/verticals/A-accounts.md`, 2026-12-11). **S0312 (UI0a, the shared half):** the DataTable's tree rows (`useTreeRows`, `tree.ts`; a treegrid, the indentation and chevron of MR9, the expansion kept per table and per workspace, which replaces v0.3's \"kept for the session\" by B.10 UI0a); the page is UI1a. **S0324 (AC1b, the read half):** `accounts.balances` answers each account of `accounts.list`'s pages with its rolled-up figure per commodity (with every sub-account, closed ones included), its cleared and pending parts, a parent's own part and the money in closed accounts below it, its document count, the roots on every page and each commodity's display precision; the tree is UI1a. **S0325 (AC1c, T20):** `accounts.list` rows also answer `currencies`, `last_line` and `bank_ids`, and `text` finds an account by its name or a bank id."
+v04_note = "D10 split into an account catalog and a period-balances endpoint; DataTable with tree rows (review:10 D10; review:L8 §1.6 #1). S0231 built the catalog's read, `accounts.list` (declared accounts, kind, open and close dates); S0243 added the implicit parents to it (`declared: false`, no dates; BL-0421); the tree, balances and badges are lane A's. **Accounts design (v2, after the owner's mock-up review of 2026-12-12):** a reconciliation marker on Assets and Liabilities rows (Check fails, Reconciling, reconciled, not reconciled yet; a collapsed parent shows a failing check or an open reconciliation under it), no Reconciled column; v0.3's indentation; Type in the column menu (no pinned root row, MR2-9); the ⋯ on the selected row, nothing on hover (MR2-4); closed accounts hidden unless shown, with no exception (MR2-6); a parent's total includes its own postings and its details panel says so (MR2-7); the marker on every Assets account with a check, a brokerage's units included (MR2-1); the details panel's balance checks; expansion kept per workspace; closed accounts' money still counted in every parent and said on the nearest one (MR3-1); ✓ only when every commodity held has an agreeing check, else ○ naming the rest (MR3-4) (the Accounts and Reconciliation design, `design/specs/verticals/A-accounts.md`, 2026-12-11). **S0312 (UI0a, the shared half):** the DataTable's tree rows (`useTreeRows`, `tree.ts`; a treegrid, the indentation and chevron of MR9, the expansion kept per table and per workspace, which replaces v0.3's \"kept for the session\" by B.10 UI0a); the page is UI1a. **S0324 (AC1b, the read half):** `accounts.balances` answers each account of `accounts.list`'s pages with its rolled-up figure per commodity (with every sub-account, closed ones included), its cleared and pending parts, a parent's own part and the money in closed accounts below it, its document count, the roots on every page and each commodity's display precision; the tree is UI1a. **S0325 (AC1c, T20):** `accounts.list` rows also answer `currencies`, `last_line` and `bank_ids`, and `text` finds an account by its name or a bank id. **S0329 (UI1a):** the Accounts page draws the tree (`features/accounts/`): each account under the `parent` and with the `segment` `accounts.list` now names (B.2 \"As built (S0329)\"), roots in the kinds' order, closed accounts hidden unless \"Show closed accounts\", a parent no `open` names hidden with them; the Balance column with two commodities (operating currencies first) and \"+N more\", the pending part, and the \"incl.\" words of a parent's own postings and hidden closed money with their list (each closed account with its close date, `in_closed.items`, BL-0561); Type, Allowed currencies, Opened, Last transaction and Documents in the column menu. The marker, ⌥J, the ⋯ menu and the breakdown are UI1b."
 status = "partial"
 milestone = "L-Accounts"
 release_blocking = "yes"
@@ -700,16 +700,16 @@ legacy_entry = "`views/AccountsView.vue`, `components/accounts/AccountsTable.vue
 demo = "yes: household"
 backlog = ["L8-27", "L2-03"]
 adrs = []
-code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts"]
-tests = ["frontend/tests/unit/components/table/tree.test.ts", "frontend/tests/unit/components/table/treeRows.test.ts", "frontend/e2e/gallery/tree.spec.ts"]
+code = ["frontend/src/components/app/table/tree.ts", "frontend/src/components/app/table/useTreeRows.ts", "frontend/src/features/accounts/AccountsPage.vue", "frontend/src/features/accounts/tree.ts", "frontend/src/features/accounts/columns.ts", "frontend/src/features/accounts/BalanceCell.vue", "frontend/src/features/accounts/reads.ts", "frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/words.ts", "backend/src/app/accounts/operations.py", "backend/src/app/accounts/balances.py", "backend/src/app/mirror/listing.py"]
+tests = ["frontend/tests/unit/components/table/tree.test.ts", "frontend/tests/unit/components/table/treeRows.test.ts", "frontend/e2e/gallery/tree.spec.ts", "frontend/tests/unit/features/accounts/tree.test.ts", "frontend/tests/unit/features/accounts/accountsPage.test.ts", "frontend/e2e/gallery/accountsPage.spec.ts", "frontend/e2e/accounts.spec.ts", "backend/tests/accounts/test_accounts_list.py", "backend/tests/accounts/test_account_balances.py", "backend/tests/accounts/test_balances_oracle.py"]
 
 [[capability]]
 id = "CAP-ACCT-PERIOD-BAL"
 area = "Accounts"
 capability = "Period balances: Assets/Liabilities/Equity cumulative to the end date, Income/Expenses within the range (header tooltip)"
 v04 = "change"
-v04_note = "exact sums; Equity not treated as a flow; future-dated entries excluded unless \"include scheduled\" (review:11 Q6, Q8; L3-06) **Accounts design:** no computed earnings line; the help says why the root totals do not add to zero (owner, Q22: \"Leave it out\"); \"include scheduled\" is a custom period ending after today (L3 Q8, parity 3.4) (the Accounts and Reconciliation design, `design/specs/verticals/A-accounts.md`, 2026-12-11). **S0324 (AC1b):** `accounts.balances {as_of, period_from?}`: Assets, Liabilities, Equity (and an unmapped kind) the balance at the end of `as_of`, Income and Expenses the total from `period_from` to `as_of` (both included), exact, checked against bean-query on every account of the corpus `corpora/vectors/balances/`; the period control and header are UI0c and UI1a."
-status = "partial"
+v04_note = "exact sums; Equity not treated as a flow; future-dated entries excluded unless \"include scheduled\" (review:11 Q6, Q8; L3-06) **Accounts design:** no computed earnings line; the help says why the root totals do not add to zero (owner, Q22: \"Leave it out\"); \"include scheduled\" is a custom period ending after today (L3 Q8, parity 3.4) (the Accounts and Reconciliation design, `design/specs/verticals/A-accounts.md`, 2026-12-11). **S0324 (AC1b):** `accounts.balances {as_of, period_from?}`: Assets, Liabilities, Equity (and an unmapped kind) the balance at the end of `as_of`, Income and Expenses the total from `period_from` to `as_of` (both included), exact, checked against bean-query on every account of the corpus `corpora/vectors/balances/`; the period control and header are UI0c and UI1a. **S0329 (UI1a):** built: the page reads `accounts.balances` at the period's end (an open end: today) and its first day, and says so in words (\"Balances at the end of 2026-12-11 · Income and expenses from 2026-01-01 to 2026-12-11\") with a help that says why the roots do not add to zero (Q22), opened by a press, never on hover."
+status = "built"
 milestone = "L-Accounts"
 release_blocking = "yes"
 writes = "none"
@@ -718,16 +718,16 @@ legacy_entry = "`accounts.list_accounts` (period query in `services/sqlite_reade
 demo = "yes: household"
 backlog = ["L3-06", "L3-08"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/accounts/words.ts", "frontend/src/features/accounts/reads.ts", "backend/src/app/accounts/operations.py"]
+tests = ["frontend/tests/unit/features/accounts/accountsFilters.test.ts", "backend/tests/accounts/test_account_balances.py", "backend/tests/accounts/test_balances_oracle.py"]
 
 [[capability]]
 id = "CAP-ACCT-FILTERS"
 area = "Accounts"
 capability = "Filters: date preset or range, search (300 ms debounce), type, status; URL-synced (`search, type, status, startDate, endDate, preset`); back/forward refetches on date change"
 v04 = "change"
-v04_note = "the preset is the source of truth (dates recomputed); \"All Time\" keeps null dates (review:L8 §1.6 #23–30) **Accounts design v2:** no Type or Status selects and no \"+ Filter\": the roots are the kinds, \"Show closed accounts\" toggles; the shared period control with From and To date boxes (owner, 2026-12-12) (the Accounts and Reconciliation design v2, `design/specs/verticals/A-accounts.md`, 2026-12-12) **S0314 (UI0c):** the shared period control with its date boxes is built; the page's search and \"Show closed accounts\" are UI1a's."
-status = "planned"
+v04_note = "the preset is the source of truth (dates recomputed); \"All Time\" keeps null dates (review:L8 §1.6 #23–30) **Accounts design v2:** no Type or Status selects and no \"+ Filter\": the roots are the kinds, \"Show closed accounts\" toggles; the shared period control with From and To date boxes (owner, 2026-12-12) (the Accounts and Reconciliation design v2, `design/specs/verticals/A-accounts.md`, 2026-12-12) **S0314 (UI0c):** the shared period control with its date boxes is built; the page's search and \"Show closed accounts\" are UI1a's. **S0329 (UI1a):** built: the shared period control (opens on Year to date), the search (the server's `text`: a name or a bank id, live after 150 ms; matches drawn with their ancestors), \"Show closed accounts (N)\"; the URL `period`/`dateFrom`/`dateTo`, `search`, `closed=shown` (`features/accounts/accountsFilters.ts`); v0.3's names are not read; ⌘F is BL-0610."
+status = "built"
 milestone = "L-Accounts"
 release_blocking = "yes"
 writes = "none"
@@ -736,8 +736,8 @@ legacy_entry = "`components/accounts/AccountsFilterPanel.vue`; `AccountsView.vue
 demo = "no"
 backlog = ["L8-27"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/accounts/accountsFilters.ts", "frontend/src/features/accounts/AccountsPage.vue"]
+tests = ["frontend/tests/unit/features/accounts/accountsFilters.test.ts", "frontend/tests/unit/features/accounts/accountsPage.test.ts", "frontend/e2e/gallery/accountsPage.spec.ts"]
 
 [[capability]]
 id = "CAP-ACCT-CARDS"
@@ -942,8 +942,8 @@ id = "CAP-ACCT-DRILL"
 area = "Accounts"
 capability = "\"View transactions\" drill-through (Income/Expenses add `dateFrom`; balance sheet is cumulative) and clickable balance cells"
 v04 = "change"
-v04_note = "exact-account or subtree filter, not a substring match (`Assets:Bank` no longer matches `Assets:Bank2`) (review:L8v §2.5 #16)"
-status = "planned"
+v04_note = "exact-account or subtree filter, not a substring match (`Assets:Bank` no longer matches `Assets:Bank2`) (review:L8v §2.5 #16) **S0329 (UI1a):** Enter on a row shows Transactions with the account and its sub-accounts (`accountMatch` subtree, L8.M-6): a balance's rows up to the as-of day, a period total's rows over the period; Back returns focus to the row. A click on a balance cell is not a link (the cell's \"incl.\" words open their list)."
+status = "partial"
 milestone = "L-Accounts"
 release_blocking = "yes"
 writes = "none"
@@ -952,15 +952,15 @@ legacy_entry = "`AccountsView.vue:474-493`"
 demo = "no"
 backlog = ["L8.M-6"]
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/accounts/words.ts", "frontend/src/features/accounts/AccountsPage.vue"]
+tests = ["frontend/tests/unit/features/accounts/accountsFilters.test.ts", "frontend/e2e/accounts.spec.ts", "frontend/e2e/gallery/accountsPage.spec.ts"]
 
 [[capability]]
 id = "CAP-ACCT-DOC-COUNT"
 area = "Accounts"
 capability = "Paperclip badge with the document count per account"
 v04 = "change"
-v04_note = "a catalog field instead of raw SQL from the view (review:L8 §1.6 #32). **S0324 (AC1b):** `accounts.balances` answers `document_count` per account (its own `document` entries, any date, folder documents included); the paperclip is UI1a/UI1c."
+v04_note = "a catalog field instead of raw SQL from the view (review:L8 §1.6 #32). **S0324 (AC1b):** `accounts.balances` answers `document_count` per account (its own `document` entries, any date, folder documents included); the paperclip is UI1a/UI1c. **S0329 (UI1a):** the paperclip with the count on the row (\"2 documents\" to a screen reader) and a Documents column in the column menu; the list is UI1c."
 status = "partial"
 milestone = "L-Accounts"
 release_blocking = "yes"
@@ -970,15 +970,15 @@ legacy_entry = "`AccountsView.vue:357-375`"
 demo = "yes: documents"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/features/accounts/columns.ts"]
+tests = ["frontend/tests/unit/features/accounts/accountsPage.test.ts"]
 
 [[capability]]
 id = "CAP-ACCT-CUSTOM-ROOTS"
 area = "Accounts"
 capability = "Ledgers with custom root names (`option \"name_assets\"` etc.) work end to end; unknown roots are not mapped to Assets"
 v04 = "new"
-v04_note = "(review:11 Q7; L3-04) **S0324 (AC1b):** `accounts.balances` takes each account's basis from the mirror's canonical kind, so custom root names total correctly; a root the mirror cannot map is a balance, never Income or Expenses (bean-query oracle on a custom-roots ledger)."
+v04_note = "(review:11 Q7; L3-04) **S0324 (AC1b):** `accounts.balances` takes each account's basis from the mirror's canonical kind, so custom root names total correctly; a root the mirror cannot map is a balance, never Income or Expenses (bean-query oracle on a custom-roots ledger). **S0329 (UI1a):** a root whose name is not its kind shows the kind muted after it (\"Vermoegen · Assets\", MR4); roots in the server's order."
 status = "partial"
 milestone = "L-Accounts"
 release_blocking = "yes"
@@ -988,7 +988,7 @@ legacy_entry = "—"
 demo = "no"
 backlog = ["L3-04", "L5-19"]
 adrs = []
-code = []
+code = ["frontend/src/features/accounts/columns.ts"]
 tests = []
 
 [[capability]]

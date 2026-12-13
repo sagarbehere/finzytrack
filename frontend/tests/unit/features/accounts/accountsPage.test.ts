@@ -1,0 +1,297 @@
+// [CAP-ACCT-TREE] [CAP-ACCT-FILTERS] [CAP-ACCT-PERIOD-BAL] [CAP-ACCT-DRILL] [INV-02] The Accounts page against the
+// invented server (S0329; A-accounts.md Part A §1 "The Accounts page", "States", Flow 1; boards 1 and 11): the real API
+// layer, QueryClient and version tracker run; only the sidecar is invented (`app/gallery/accountsServer.ts`, board 1's
+// household). Each state shows its own words: the header line and its help, the tree and its cells (Bank's
+// "incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account", Checking's pending part, Brokerage's "+2 more", the
+// paperclip), "Show closed accounts (N)", the search and its three empty states, balances that fail alone, the list's
+// error, Enter's drill. Must not pass: a read's error shown as a toast; the tree lost when only the balances fail; a
+// closed account drawn while hidden.
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { defineComponent, h, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+
+import { createAccountsServer, type AccountsServer } from '../../../../src/app/gallery/accountsServer'
+import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
+import { installFoundations } from '../../../../src/app/install'
+import { installPlatform } from '../../../../src/app/shell/platform'
+import { provideTablePort } from '../../../../src/components/app/table/tablePort'
+import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
+import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import { AccountsPage } from '../../../../src/features/accounts'
+
+const WS = HARNESS_WORKSPACE
+const MINUS = '−'
+
+// happy-dom lays nothing out: the table's region is 600 px high and 1000 px wide, each block 44 px per row
+const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
+const saved = sizes.map((p) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, p))
+beforeAll(() => {
+  const region = (el: HTMLElement) => el.getAttribute('role') === 'region'
+  const def = (p: (typeof sizes)[number], get: (el: HTMLElement) => number) => {
+    Object.defineProperty(HTMLElement.prototype, p, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return get(this)
+      },
+    })
+  }
+  def('clientHeight', (el) => (region(el) ? 2000 : 0))
+  def('clientWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetWidth', (el) => (region(el) ? 1000 : 0))
+  def('offsetHeight', (el) =>
+    el.tagName === 'TBODY' ? el.querySelectorAll('tr').length * 44 : el.tagName === 'THEAD' ? 40 : 0,
+  )
+})
+afterAll(() => {
+  sizes.forEach((p, i) => {
+    const d = saved[i]
+    if (d) Object.defineProperty(HTMLElement.prototype, p, d)
+  })
+})
+
+const mounted: VueWrapper[] = []
+afterEach(() => {
+  for (const w of mounted.splice(0)) w.unmount()
+  dismissAllToasts()
+  localStorage.clear()
+})
+
+interface Mounted {
+  w: VueWrapper
+  server: AccountsServer
+  router: Router
+}
+
+async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise<Mounted> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/w/:ws/accounts', name: 'accounts', component: AccountsPage },
+      { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
+    ],
+  })
+  const Root = defineComponent({
+    setup() {
+      provideTablePort({ copy: () => Promise.resolve(true), apple: true })
+      return () => h(TooltipProvider, null, () => [h('main', [h(RouterView)])])
+    },
+  })
+  await router.push(path)
+  const w = mount(Root, {
+    attachTo: document.body,
+    global: {
+      plugins: [
+        {
+          install(app: App) {
+            const f = installFoundations(app, {
+              api: { baseUrl: 'http://127.0.0.1:9', token: null, fetch: server.respond },
+            })
+            f.versions.setOpen(WS)
+            f.errors.setOpenWorkspace(WS)
+            installPlatform(app, { apple: true })
+          },
+        },
+        router,
+      ],
+    },
+  })
+  mounted.push(w)
+  await settle()
+  return { w, server, router }
+}
+
+/** Past the filters' pause (`SETTLE_MS`, 150 ms), when the URL follows a change. */
+const settleUrl = async () => {
+  await new Promise((r) => setTimeout(r, 200))
+  await settle()
+}
+const settle = async () => {
+  for (let i = 0; i < 8; i += 1) {
+    await flushPromises()
+    await new Promise((r) => setTimeout(r, 0))
+  }
+  await nextTick()
+}
+const text = (w: VueWrapper) => w.text().replace(/\s+/g, ' ')
+/** The drawn rows' names, as the Account cell shows them. */
+const rowsOf = (w: VueWrapper) => w.findAll('tbody tr[aria-level]').map((r) => r.find('.ft-account span').text())
+const rowNamed = (w: VueWrapper, segment: string) =>
+  w.findAll('tbody tr[aria-level]').find((r) => r.find('.ft-account span').text() === segment)
+
+describe('[CAP-ACCT-TREE] the page and its tree (board 1)', () => {
+  it('draws the header line, the roots in the kinds’ order expanded one level, and each cell’s words', async () => {
+    const { w, server } = await page(createAccountsServer())
+    expect(text(w)).toContain('Your accounts and their balances.')
+    expect(server.lastBalances()).toMatchObject({ as_of: expect.stringMatching(/^\d{4}-12-\d{2}$/) as unknown })
+    expect(text(w)).toMatch(/Balances at the end of \d{4}-\d{2}-\d{2} · Income and expenses from \d{4}-01-01 to/)
+    const levels = w.findAll('tbody tr[aria-level]').map((r) => r.attributes('aria-level'))
+    expect(new Set(levels)).toEqual(new Set(['1', '2']))
+    const first = rowsOf(w)
+    expect(first.filter((s) => ['Assets', 'Liabilities', 'Equity', 'Income', 'Expenses'].includes(s))).toEqual([
+      'Assets',
+      'Liabilities',
+      'Equity',
+      'Income',
+      'Expenses',
+    ])
+    const bank = rowNamed(w, 'Bank')
+    expect(bank?.text()).toContain('16,852.40 EUR')
+    expect(bank?.text()).toContain('incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account')
+    const brokerage = rowNamed(w, 'Brokerage')
+    expect(brokerage?.text()).toContain('40.00 USD')
+    expect(brokerage?.text()).toContain('25 VOO')
+    expect(brokerage?.text()).toContain('+2 more')
+    const india = rowNamed(w, 'India')
+    expect(india?.text()).toContain('22,93,687.30 INR')
+    expect(text(w)).not.toContain('OldSavings')
+  })
+
+  it('shows Checking’s pending part and paperclip once its branch is open', async () => {
+    const { w } = await page(createAccountsServer())
+    await w.find('tbody tr[aria-level] .ft-tree-toggle').trigger('click') // Assets: closed by its chevron…
+    await settle()
+    // …and opened again; then Bank opened by → on its row
+    await w.find('tbody tr[aria-level] .ft-tree-toggle').trigger('click')
+    await settle()
+    const bank = rowNamed(w, 'Bank')
+    await bank?.find('.ft-tree-toggle').trigger('click')
+    await settle()
+    const checking = rowNamed(w, 'Checking')
+    expect(checking?.text()).toContain(`6,835.00 EUR · incl. ${MINUS}45.00 EUR pending`)
+    expect(checking?.text()).toContain('2 documents')
+  })
+
+  it('opens the help on a press: why the totals do not add to zero (Q22), never on hover', async () => {
+    const { w } = await page(createAccountsServer())
+    const help = w.find('button[aria-label="About these balances"]')
+    await help.trigger('mouseenter')
+    await settle()
+    expect(document.body.textContent).not.toContain('The totals do not add to zero')
+    await help.trigger('click')
+    await settle()
+    expect(document.body.textContent).toContain('The totals do not add to zero')
+  })
+
+  it('opens the "incl." list on a press: the own postings, the closed account with its date, Show closed', async () => {
+    const { w, router } = await page(createAccountsServer())
+    await rowNamed(w, 'Bank')?.find('.ft-incl').trigger('click')
+    await settle()
+    const body = document.body.textContent.replace(/\s+/g, ' ')
+    expect(body).toContain('Counted in Bank but not on its rows')
+    expect(body).toContain('Posted on Bank itself')
+    expect(body).toContain('Assets:Bank:OldSavings · closed 2025-06-30')
+    const show = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Show closed accounts')
+    show?.click()
+    await settleUrl()
+    expect(router.currentRoute.value.query['closed']).toBe('shown')
+  })
+})
+
+describe('[CAP-ACCT-FILTERS] "Show closed accounts" and the search (MR2-6, MR3-1, MR3-11)', () => {
+  it('counts the closed accounts and shows them with their date; the note leaves (they are rows now)', async () => {
+    const { w, router } = await page(createAccountsServer(), `/w/${WS}/accounts?closed=shown`)
+    expect(text(w)).toContain('Show closed accounts (1)')
+    await rowNamed(w, 'Bank')?.find('.ft-tree-toggle').trigger('click')
+    await settle()
+    expect(rowNamed(w, 'OldSavings')?.text()).toContain('Closed 2025-06-30')
+    expect(rowNamed(w, 'Bank')?.text()).toContain('incl. 5.00 EUR on Bank itself')
+    expect(rowNamed(w, 'Bank')?.text()).not.toContain('closed account')
+    expect(router.currentRoute.value.query['closed']).toBe('shown')
+  })
+
+  it('a search draws the matches with their ancestors, found by a bank id too', async () => {
+    const { w } = await page(createAccountsServer(), `/w/${WS}/accounts?search=de12`)
+    expect(rowsOf(w)).toEqual(['Assets', 'Bank', 'Checking'])
+  })
+
+  it('a search that finds only a hidden closed account says so, and "Show it" shows it', async () => {
+    const { w, router } = await page(createAccountsServer(), `/w/${WS}/accounts?search=oldsav`)
+    expect(text(w)).toContain('No open account matches.')
+    expect(text(w)).toContain('1 closed account does.')
+    const show = w.findAll('button').find((b) => b.text() === 'Show it')
+    await show?.trigger('click')
+    await settleUrl()
+    expect(router.currentRoute.value.query['closed']).toBe('shown')
+    expect(rowsOf(w)).toEqual(['Assets', 'Bank', 'OldSavings'])
+  })
+
+  it('a search that finds nothing says so with Clear, which empties it', async () => {
+    const { w, router } = await page(createAccountsServer(), `/w/${WS}/accounts?search=zzz`)
+    expect(text(w)).toContain('No accounts match.')
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Clear')
+      ?.trigger('click')
+    await settleUrl()
+    expect(router.currentRoute.value.query['search']).toBeUndefined()
+    expect(rowsOf(w).length).toBeGreaterThan(5)
+  })
+
+  it('says a closed sum of zero as accounts still holding money (S0324 RT F4)', async () => {
+    const { w } = await page(createAccountsServer({ case: 'zero' }))
+    // Card's own part is its figure (its two closed accounts cancel out): both are said
+    expect(rowNamed(w, 'Card')?.text()).toContain(
+      `incl. ${MINUS}1,212.65 EUR on Card itself, 2 closed accounts still holding money`,
+    )
+    expect(rowNamed(w, 'Card')?.text()).not.toContain('0.00 EUR in')
+  })
+})
+
+describe('[CAP-ACCT-TREE] the states (board 11)', () => {
+  it('balances that fail alone keep the tree and say so with Try again; no toast', async () => {
+    const server = createAccountsServer()
+    server.failBalances(4)
+    const { w } = await page(server)
+    expect(text(w)).toContain('Could not read the balances.')
+    expect(rowNamed(w, 'Bank')).toBeDefined()
+    expect(rowNamed(w, 'Bank')?.text()).not.toContain('EUR')
+    expect(toastEntries.value).toEqual([])
+    server.failBalances(0)
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')
+      ?.trigger('click')
+    await settle()
+    expect(text(w)).not.toContain('Could not read the balances.')
+    expect(rowNamed(w, 'Bank')?.text()).toContain('16,852.40 EUR')
+  })
+
+  it('the list failing is the page’s error with Try again, never a toast', async () => {
+    const server = createAccountsServer()
+    server.failList(4)
+    const { w } = await page(server)
+    expect(text(w)).toContain("Finzytrack could not read this workspace's data just now.")
+    expect(toastEntries.value).toEqual([])
+  })
+
+  it('an empty ledger says so', async () => {
+    const { w } = await page(createAccountsServer({ case: 'empty' }))
+    expect(text(w)).toContain('No accounts yet.')
+  })
+})
+
+describe('[CAP-ACCT-DRILL] Enter shows the row’s transactions (Flow 1)', () => {
+  it('a balance: the account and its sub-accounts up to the as-of day', async () => {
+    const { w, router } = await page(createAccountsServer())
+    const liabilities = rowNamed(w, 'Liabilities')
+    await liabilities?.find('[role="gridcell"]').trigger('click')
+    await settle()
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'Enter' })
+    await settle()
+    const q = router.currentRoute.value
+    expect(q.name).toBe('transactions')
+    expect(q.query['account']).toBe('Liabilities')
+    expect(q.query['dateFrom']).toBeUndefined()
+    expect(q.query['dateTo']).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(q.query['from']).toBe('Accounts')
+  })
+  it('a total over the period: the period’s transactions', async () => {
+    const { w, router } = await page(createAccountsServer())
+    await rowNamed(w, 'Expenses')?.find('[role="gridcell"]').trigger('click')
+    await settle()
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'Enter' })
+    await settle()
+    expect(router.currentRoute.value.query['dateFrom']).toMatch(/^\d{4}-01-01$/)
+  })
+})

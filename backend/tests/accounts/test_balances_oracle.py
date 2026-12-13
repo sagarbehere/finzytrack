@@ -136,3 +136,44 @@ def test_the_vectors_cover_each_meaning() -> None:
     assert any(len(a["commodities"]) > 1 for _, a in every)
     assert any(c["ledger"] == "custom-roots" for c in VECTORS.values())
     assert any(a["document_count"] > 0 for _, a in every)
+
+
+def test_each_closed_account_listed_is_a_term_of_the_checked_sum(opened: tuple[str, main.UserContainer]) -> None:
+    """BL-0561 (S0329): `in_closed.items` are the terms of `in_closed`'s sum, which the test above checks against
+    bean-query. Each item's figure is the account's own figure in the same answer (its `own_units` when it has
+    sub-accounts, else its figure), each commodity it holds money in; its close date is `accounts.list`'s; and the
+    items add up to `in_closed`'s units, counted as `in_closed.accounts`. The ledger's `option "operating_currency"`
+    comes back as Beancount loaded it."""
+    ledger, user = opened
+    listed = call(user, "accounts.list", {"limit": 1000}).data.items
+    close_dates = {a.name: a.close_date for a in listed}
+    seen = 0
+    for name, vector in VECTORS.items():
+        if vector["ledger"] != ledger:
+            continue
+        data = call(user, "accounts.balances", {**vector["input"], "limit": 1000}).data
+        own = {
+            item.name: {
+                c.commodity: Decimal(c.units if c.own_units is None else c.own_units)
+                for c in item.commodities
+                if Decimal(c.units if c.own_units is None else c.own_units) != 0
+            }
+            for item in data.items
+        }
+        for item in data.items:
+            if item.in_closed is None:
+                continue
+            terms = item.in_closed.items
+            assert len(terms) == item.in_closed.accounts, (name, item.name)
+            totals: dict[str, Decimal] = {}
+            for t in terms:
+                figure = {u.commodity: Decimal(u.units) for u in t.units}
+                assert figure == own[t.account], (name, item.name, t.account)
+                assert t.close_date == close_dates[t.account] is not None, (name, t.account)
+                for c, u in figure.items():
+                    totals[c] = totals.get(c, Decimal(0)) + u
+                seen += 1
+            assert totals == {u.commodity: Decimal(u.units) for u in item.in_closed.units}, (name, item.name)
+        options = {"household": ["EUR"], "tree": ["EUR"], "custom-roots": []}
+        assert data.operating_currencies == options[ledger], name
+    assert seen > 0 or ledger == "custom-roots"

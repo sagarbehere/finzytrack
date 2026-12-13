@@ -298,12 +298,27 @@ _IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordina
 """The start of "a posting of the same transaction has metadata that…" (the module's docstring: the ordinal)."""
 
 
+_SEPARATOR: Final = ":"
+"""Beancount's separator between the parts of an account name, as the mirror reads read it: only in `_under` and in
+`segment_of` (EP-23: the build's account grammar names the parts; these two only find a name's place among names the
+build wrote)."""
+
+
 def _under(column: str, account: str = "?") -> str:
     """The one test of "an account or below it" (`account_match: subtree`; EP-23): `column` is the account, or starts
     with it and then `:`. It takes the account three times: bound (`?`, the default), or another column's name
     (`_parents`). `substr` compares the characters as they are, so `%` and `_` are literal and no case is folded; a
     name that only starts alike (`Expenses:FoodX`) is not below it."""
-    return f"({column} = {account} OR substr({column}, 1, length({account}) + 1) = {account} || ':')"
+    sep = len(_SEPARATOR)
+    return f"({column} = {account} OR substr({column}, 1, length({account}) + {sep}) = {account} || '{_SEPARATOR}')"
+
+
+def segment_of(name: str, parent: str | None) -> str:
+    """The part of `name` after its `parent` (S0329: the tree's row shows it), `parent` being one `_parents` found,
+    so `_under` holds: `name` starts with it and the separator. A root is its whole name."""
+    if parent is None:
+        return name
+    return name[len(parent) + len(_SEPARATOR) :]
 
 
 def _selection(f: TxnFilter, params: list[object]) -> str:
@@ -830,7 +845,10 @@ class BalancePage:
       sub-accounts holding running balances, each closed account below them and its direct sub-accounts);
     - `documents`: the `document` entries of each row's account and each root (its own, any date);
     - `precision`: `commodities.display_precision` of each commodity held by a row's account or a root (None: the
-      mirror has no number for it, or no row)."""
+      mirror has no number for it, or no row);
+    - `close_dates`: the date of each closed account's `close` (S0329, BL-0561);
+    - `operating_currencies`: the ledger's `option "operating_currency"` as Beancount loaded it (S0329: the tree
+      shows these first); none when the mirror has no such row."""
 
     rows: tuple[AccountRow, ...]
     before: bool
@@ -841,6 +859,8 @@ class BalancePage:
     held: dict[str, tuple[HeldAt, ...]]
     documents: dict[str, int]
     precision: dict[str, int | None]
+    close_dates: dict[str, str]
+    operating_currencies: tuple[str, ...]
 
 
 _CUTS: Final = (
@@ -849,6 +869,7 @@ _CUTS: Final = (
     " FROM m_running_balances"
 )
 _NEXT_ACCOUNT: Final = "SELECT MIN(account) FROM m_running_balances WHERE account > ?"
+_CLOSED: Final = "SELECT name, close_date FROM m_accounts WHERE close_date IS NOT NULL"
 
 
 def balance_page(con: sqlite3.Connection, step: Step | None, limit: int, end: str, start: str | None) -> BalancePage:
@@ -880,14 +901,48 @@ def balance_page(con: sqlite3.Connection, step: Step | None, limit: int, end: st
     listed = [_text(n) for (n,) in _run(con, f"SELECT name FROM {_NAMES}", ())]  # noqa: S608 (fixed fragments)
     parent = _parents(con, sorted(set(listed) | holding))
     kinds = account_kinds(con, listed)
-    closed = frozenset(_text(n) for (n,) in _run(con, "SELECT name FROM m_accounts WHERE close_date IS NOT NULL", ()))
+    close_dates = {_text(n): _text(d) for n, d in _run(con, _CLOSED, ())}
+    closed = frozenset(close_dates)
     subjects = list(dict.fromkeys([r.name.text for r in rows] + [n for n, up in parent.items() if up is None]))
     needed = _needed(subjects, parent, closed, holding)
     held = {name: _held(con, name, end_cut, None if start is None else start_cut) for name in sorted(needed)}
     shown = sorted({h.commodity for name in subjects for h in held.get(name, ())})
     return BalancePage(
-        rows, before, after, parent, kinds, closed, held, _document_counts(con, subjects), _precisions(con, shown)
+        rows,
+        before,
+        after,
+        parent,
+        kinds,
+        closed,
+        held,
+        _document_counts(con, subjects),
+        _precisions(con, shown),
+        close_dates,
+        _operating_currencies(con),
     )
+
+
+_OPERATING: Final = "SELECT value_json FROM m_ledger_options WHERE key = 'operating_currency'"
+
+
+def _operating_currencies(con: sqlite3.Connection) -> tuple[str, ...]:
+    """The ledger's `option "operating_currency"` (a list option: the build writes its JSON list, `["EUR", "USD"]`).
+    No row names none (the order of a figure's commodities is the display's, never a figure); two rows, or a value that
+    is not a list of texts, is no mirror of the build's."""
+    require_table(con, "m_ledger_options")
+    rows = _run(con, _OPERATING, ())
+    if not rows:
+        return ()
+    value: object = None
+    if len(rows) == 1 and isinstance(rows[0][0], str):
+        try:
+            value = json.loads(rows[0][0], parse_float=Decimal)
+        except ValueError:  # not JSON (TODO(BL-0590): JSON nested too deeply raises RecursionError)
+            value = None
+    if not isinstance(value, list) or not all(isinstance(c, str) for c in cast("list[object]", value)):
+        msg = f"ledger_options' operating_currency is not a list of commodities ({len(rows)} rows)"
+        raise NotAMirrorError(msg)
+    return tuple(cast("list[str]", value))
 
 
 def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
@@ -900,7 +955,7 @@ def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
     return frozenset(found)
 
 
-def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | None]:
+def _parents(con: sqlite3.Connection, names: Sequence[str], of: Sequence[str] | None = None) -> dict[str, str | None]:
     """Each of `names` mapped to its parent: the longest other of `names` it sits under, by `_under`, the mirror reads'
     one reading of Beancount's separator (EP-23: the build's account grammar names the parts; this only finds a name's
     place among names the build wrote). Each strictly shorter start of a name (`cut`) is looked up among the names
@@ -908,15 +963,18 @@ def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | N
     0.04 s, where comparing every pair takes 0.9 s); of a name's starts it sits under, the longest is the greatest (a
     start sorts before every longer text). NULL for a name under no other: a root. The parent is the direct one when
     `names` holds every name above each of its names, as `balance_page` passes it (the running balances hold every
-    account above a posting's, `m_account_parents` every name above an `open`)."""
+    account above a posting's, `m_account_parents` every name above an `open`). With `of` (S0329: one page of
+    `accounts.list`), only those names are answered, each still placed among all of `names`."""
+    asked = names if of is None else of
     sql = (
         "WITH RECURSIVE s(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"  # noqa: S608 (fixed fragments)
-        " cut(name, k) AS (SELECT name, 1 FROM s WHERE 1 < length(name)"
+        " q(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"
+        " cut(name, k) AS (SELECT name, 1 FROM q WHERE 1 < length(name)"
         " UNION ALL SELECT name, k + 1 FROM cut WHERE k + 1 < length(name))"
-        " SELECT s.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
-        f" WHERE c.name = s.name AND {_under('s.name', 'm.name')}) FROM s"
+        " SELECT q.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
+        f" WHERE c.name = q.name AND {_under('q.name', 'm.name')}) FROM q"
     )
-    rows = _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))
+    rows = _run(con, sql, (json.dumps(list(names), ensure_ascii=False), json.dumps(list(asked), ensure_ascii=False)))
     return {_text(n): _opt_text(up) for n, up in rows}
 
 
@@ -1008,6 +1066,8 @@ class Listed:
     currencies: tuple[str, ...] | None
     last_line: str | None
     bank_ids: tuple[tuple[UntrustedText, UntrustedText], ...]
+    parent: str | None
+    segment: str
 
 
 _LAST_DATE: Final = (
@@ -1019,8 +1079,11 @@ _OPEN_COLUMNS: Final = "SELECT currencies_json, metadata_json FROM m_accounts WH
 def listed(con: sqlite3.Connection, rows: Sequence[AccountRow]) -> dict[str, Listed]:
     """`Listed` for each of `rows` (a page of `accounts_page`), by name. The last line costs one index step per
     commodity the account holds (`_NEXT_COMMODITY`, `_LAST_DATE`); the `open`'s columns one lookup per declared
-    account."""
+    account; the parent (S0329) is found among every name `accounts.list` answers (`_parents`: closed upwards, since
+    `m_account_parents` holds every name above an `open`), whatever the page's filter."""
     require_table(con, "m_running_balances")
+    every = [_text(n) for (n,) in _run(con, f"SELECT name FROM {_NAMES}", ())]  # noqa: S608 (fixed fragments)
+    parents = _parents(con, every, [r.name.text for r in rows]) if rows else {}
     out: dict[str, Listed] = {}
     for row in rows:
         name = row.name.text
@@ -1030,7 +1093,8 @@ def listed(con: sqlite3.Connection, rows: Sequence[AccountRow]) -> dict[str, Lis
         if found:
             currencies = _currencies(found[0][0])
             bank = _bank_ids(_meta_entries(con, found[0][1]))
-        out[name] = Listed(currencies, _last_line(con, name), bank)
+        up = parents.get(name)
+        out[name] = Listed(currencies, _last_line(con, name), bank, up, segment_of(name, up))
     return out
 
 

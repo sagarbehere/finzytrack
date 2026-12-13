@@ -12,6 +12,7 @@ balance's display precision, JB-13). The mirror's running balances are written a
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Mapping
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -132,6 +133,11 @@ def balances(rig: Rig, **params: Any) -> dict[str, Any]:
     return rig.get("accounts.balances", limit=1000, **params)["data"]
 
 
+def summed(in_closed: dict[str, Any] | None) -> dict[str, Any] | None:
+    """`in_closed`'s count and sums, without S0329's `items` (each closed account, its own tests below)."""
+    return None if in_closed is None else {"accounts": in_closed["accounts"], "units": in_closed["units"]}
+
+
 # -- the household example (A-accounts Finance meaning 1-4) --------------------------------------------------------
 
 
@@ -142,8 +148,8 @@ def test_the_household_example_at_the_end_of_november(tmp_path: Path) -> None:
     assert figures(got["Assets:Bank:Checking"]) == {"EUR": held("6735.00", "6780.00", pending="-45.00")}
     # Meaning 3: a parent counts its own postings and every sub-account's, the closed one's too.
     assert figures(got["Assets:Bank"]) == {"EUR": held("16852.40", "16897.40", own="5.00")}
-    assert got["Assets:Bank"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
-    assert got["Assets"]["in_closed"] == got["Assets:Bank"]["in_closed"]
+    assert summed(got["Assets:Bank"]["in_closed"]) == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
+    assert summed(got["Assets"]["in_closed"]) == summed(got["Assets:Bank"]["in_closed"])
     assert got["Assets:Bank:Checking"]["in_closed"] is None
     # Meaning 5: a lot at cost counts its units, never its cost; each commodity its own sum.
     assert figures(got["Assets:Brokerage"]) == {"VTI": held("10")}
@@ -297,11 +303,11 @@ def test_money_in_closed_accounts_counts_each_holding_account_once(tmp_path: Pat
     accounts, parents = chart(names, closed=closed)
     got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
     # Old holds 2.00 of its own and Inner 3.00: two accounts, 5.00, never Old's 5.00 again; Empty holds nothing.
-    assert got["Assets"]["in_closed"] == {
+    assert summed(got["Assets"]["in_closed"]) == {
         "accounts": 3,
         "units": [{"commodity": "EUR", "units": "5.00"}, {"commodity": "USD", "units": "4.00"}],
     }
-    assert got["Assets:Old"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "3.00"}]}
+    assert summed(got["Assets:Old"]["in_closed"]) == {"accounts": 1, "units": [{"commodity": "EUR", "units": "3.00"}]}
     assert got["Assets:Empty"]["in_closed"] is None
     assert got["Equity"]["in_closed"] is None
 
@@ -311,8 +317,8 @@ def test_an_account_closed_after_as_of_counts_as_closed(tmp_path: Path) -> None:
     2026-10-10 OldSav (closed 2026-10-20) was still open, and its 12.40 is "in 1 closed account" (fix round 1,
     verifier F4, finance red team F1/F2)."""
     got = by_name(balances(household(tmp_path), as_of="2026-10-10"))
-    assert got["Assets:Bank"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
-    assert got["Assets"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
+    assert summed(got["Assets:Bank"]["in_closed"]) == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
+    assert summed(got["Assets"]["in_closed"]) == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
 
 
 def test_a_closed_accounts_money_cancelling_out_is_still_two_accounts(tmp_path: Path) -> None:
@@ -320,7 +326,7 @@ def test_a_closed_accounts_money_cancelling_out_is_still_two_accounts(tmp_path: 
     closed = {"Assets:P:One": "2026-02-01", "Assets:P:Two": "2026-02-01"}
     accounts, parents = chart(["Assets:P:One", "Assets:P:Two"], closed=closed)
     got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
-    assert got["Assets:P"]["in_closed"] == {"accounts": 2, "units": [{"commodity": "EUR", "units": "0.00"}]}
+    assert summed(got["Assets:P"]["in_closed"]) == {"accounts": 2, "units": [{"commodity": "EUR", "units": "0.00"}]}
 
 
 def test_a_closed_expense_account_counts_only_within_the_period(tmp_path: Path) -> None:
@@ -328,7 +334,7 @@ def test_a_closed_expense_account_counts_only_within_the_period(tmp_path: Path) 
     accounts, parents = chart(["Expenses:Old", "Liabilities:Card"], closed={"Expenses:Old": "2026-03-01"})
     rig = Rig(tmp_path, txns, accounts=accounts, parents=parents)
     year = by_name(balances(rig, as_of="2026-12-31", period_from="2026-01-01"))
-    assert year["Expenses"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "19.90"}]}
+    assert summed(year["Expenses"]["in_closed"]) == {"accounts": 1, "units": [{"commodity": "EUR", "units": "19.90"}]}
     later = by_name(balances(rig, as_of="2026-12-31", period_from="2026-02-01"))
     assert later["Expenses"]["in_closed"] is None
 
@@ -588,5 +594,114 @@ def test_a_mirror_out_of_date_order_at_the_start_cut_only_is_never_cut_by_date(t
 def test_a_precision_not_a_whole_number_of_decimals_is_never_answered(tmp_path: Path, digits: object) -> None:
     rig = household(tmp_path, commodities=[("EUR", 2)])
     corrupt(rig, "UPDATE m_commodities SET display_precision = ? WHERE code = 'EUR'", digits)
+    status, code, _ = refusal(rig.request("accounts.balances", as_of="2026-11-30"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+# -- S0329 (A-accounts UI1a; BL-0561): each closed account, and the ledger's operating currencies --------------------
+
+
+def closed_item(account: str, close_date: str, **units: str) -> dict[str, Any]:
+    return {
+        "account": account,
+        "close_date": close_date,
+        "units": [{"commodity": c, "units": u} for c, u in units.items()],
+    }
+
+
+def test_each_closed_account_below_is_listed_with_its_close_date_and_own_figure(tmp_path: Path) -> None:
+    """BL-0561 (S0324 finance red team F1 (b), F5; MR3-1, MR2-7): the list the "incl. … in 1 closed account" words
+    open names each closed account with its close date and what it holds itself, the terms `in_closed` sums."""
+    got = by_name(balances(household(tmp_path), as_of="2026-11-30", period_from="2026-11-01"))
+    expected = [closed_item("Assets:Bank:OldSav", "2026-10-20", EUR="12.40")]
+    assert got["Assets:Bank"]["in_closed"]["items"] == expected
+    assert got["Assets"]["in_closed"]["items"] == expected
+
+
+def test_a_closed_account_inside_a_closed_one_is_listed_once_with_its_own_part(tmp_path: Path) -> None:
+    txns = [
+        T("2026-01-02", "A", "a", (P("Assets:Old", "2.00"), P("Assets:Old:Inner", "3.00"), P("Equity:E", "-5.00"))),
+        T("2026-01-03", "A", "b", (P("Assets:Gone", "4.00", "USD"), P("Equity:E", "-4.00", "USD"))),
+        T("2026-01-03", "A", "b2", (P("Assets:Gone", "0.50"), P("Equity:E", "-0.50"))),
+        T("2026-01-04", "A", "c", (P("Assets:Empty", "1.00"), P("Equity:E", "-1.00"))),
+        T("2026-01-05", "A", "d", (P("Assets:Empty", "-1.00"), P("Equity:E", "1.00"))),
+    ]
+    names = ["Assets:Old", "Assets:Old:Inner", "Assets:Gone", "Assets:Empty", "Equity:E"]
+    closed = {"Assets:Old": "2026-02-01", "Assets:Old:Inner": "2026-02-03", "Assets:Gone": "2026-02-02"}
+    closed["Assets:Empty"] = "2026-02-04"
+    accounts, parents = chart(names, closed=closed)
+    got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
+    # by name; Old's own 2.00 (never its 5.00 with Inner); Gone's two commodities; Empty holds nothing: not listed
+    assert got["Assets"]["in_closed"]["items"] == [
+        closed_item("Assets:Gone", "2026-02-02", EUR="0.50", USD="4.00"),
+        closed_item("Assets:Old", "2026-02-01", EUR="2.00"),
+        closed_item("Assets:Old:Inner", "2026-02-03", EUR="3.00"),
+    ]
+    assert got["Assets:Old"]["in_closed"]["items"] == [closed_item("Assets:Old:Inner", "2026-02-03", EUR="3.00")]
+    assert summed(got["Assets"]["in_closed"]) == {
+        "accounts": 3,
+        "units": [{"commodity": "EUR", "units": "5.50"}, {"commodity": "USD", "units": "4.00"}],
+    }
+
+
+def test_a_closed_account_lists_only_the_commodities_it_holds_money_in(tmp_path: Path) -> None:
+    txns = [
+        T("2026-01-02", "A", "a", (P("Assets:Old", "2.00"), P("Equity:E", "-2.00"))),
+        T("2026-01-03", "A", "b", (P("Assets:Old", "3", "VTI"), P("Equity:E", "-3", "VTI"))),
+        T("2026-01-04", "A", "c", (P("Assets:Old", "-3", "VTI"), P("Equity:E", "3", "VTI"))),
+    ]
+    accounts, parents = chart(["Assets:Old", "Equity:E"], closed={"Assets:Old": "2026-02-01"})
+    got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
+    assert got["Assets"]["in_closed"]["items"] == [closed_item("Assets:Old", "2026-02-01", EUR="2.00")]
+
+
+def test_closed_accounts_cancelling_out_are_each_listed(tmp_path: Path) -> None:
+    """S0324 finance red team F4: the sum reads 0.00, so the window words it from the accounts; each one is here."""
+    txns = [T("2026-01-02", "A", "a", (P("Assets:P:One", "5.00"), P("Assets:P:Two", "-5.00")))]
+    closed = {"Assets:P:One": "2026-02-01", "Assets:P:Two": "2026-02-01"}
+    accounts, parents = chart(["Assets:P:One", "Assets:P:Two"], closed=closed)
+    got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
+    assert got["Assets:P"]["in_closed"]["items"] == [
+        closed_item("Assets:P:One", "2026-02-01", EUR="5.00"),
+        closed_item("Assets:P:Two", "2026-02-01", EUR="-5.00"),
+    ]
+
+
+def test_an_account_closed_after_as_of_is_listed_with_its_later_close_date(tmp_path: Path) -> None:
+    """Closed now (S0324 fix round 1): at 2026-10-10 OldSav was still open; its date, 2026-10-20, says so."""
+    got = by_name(balances(household(tmp_path), as_of="2026-10-10"))
+    assert got["Assets:Bank"]["in_closed"]["items"] == [closed_item("Assets:Bank:OldSav", "2026-10-20", EUR="12.40")]
+
+
+def options(value_json: str | None, *more: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
+    rows: list[Mapping[str, Any]] = [{"key": "title", "value_json": '"Books"'}, *more]
+    if value_json is not None:
+        rows.append({"key": "operating_currency", "value_json": value_json})
+    return {"m_ledger_options": rows}
+
+
+def test_the_operating_currencies_come_as_the_ledger_loaded_them(tmp_path: Path) -> None:
+    """S.7, parity 2.10 (S0329): the tree shows operating currencies first, in the ledger's order."""
+    data = balances(household(tmp_path, extra=options('["USD", "EUR"]')), as_of="2026-11-30")
+    assert data["operating_currencies"] == ["USD", "EUR"]
+    none = balances(household(tmp_path / "none", extra=options("[]")), as_of="2026-11-30")
+    assert none["operating_currencies"] == []
+
+
+def test_a_mirror_with_no_operating_currency_row_names_none(tmp_path: Path) -> None:
+    """The build writes every option, set or defaulted; a mirror with no row (a synthetic one) names none: the order
+    of the commodities is only the display's, never a figure."""
+    assert balances(household(tmp_path), as_of="2026-11-30")["operating_currencies"] == []
+
+
+@pytest.mark.parametrize("value_json", ['"USD"', "[1]", '{"USD": 1}', "not json", '[["USD"]]'])
+def test_an_operating_currency_row_not_of_its_form_is_never_answered(tmp_path: Path, value_json: str) -> None:
+    rig = household(tmp_path, extra=options(value_json))
+    status, code, _ = refusal(rig.request("accounts.balances", as_of="2026-11-30"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+def test_two_operating_currency_rows_are_never_answered(tmp_path: Path) -> None:
+    rig = household(tmp_path, extra=options('["USD"]', {"key": "operating_currency", "value_json": '["EUR"]'}))
     status, code, _ = refusal(rig.request("accounts.balances", as_of="2026-11-30"))
     assert (status, code) == (503, "MIRROR_UNAVAILABLE")

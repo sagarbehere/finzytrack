@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 24, deferred 26, partial 25, planned 271; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
+**Totals:** built 13, cut 24, deferred 26, partial 25, planned 269; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
 
 ## Setup and workspaces
 
@@ -71,8 +71,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-ACCT-TREE | Accounts view: hierarchy with implicit (virtual) parents, rolled-up per-currency balances (top 2… | change | partial | L-Accounts | yes | none |
-| CAP-ACCT-PERIOD-BAL | Period balances: Assets/Liabilities/Equity cumulative to the end date, Income/Expenses within the… | change | partial | L-Accounts | yes | none |
-| CAP-ACCT-FILTERS | Filters: date preset or range, search (300 ms debounce), type, status | change | planned | L-Accounts | yes | none |
+| CAP-ACCT-PERIOD-BAL | Period balances: Assets/Liabilities/Equity cumulative to the end date, Income/Expenses within the… | change | built | L-Accounts | yes | none |
+| CAP-ACCT-FILTERS | Filters: date preset or range, search (300 ms debounce), type, status | change | built | L-Accounts | yes | none |
 | CAP-ACCT-CARDS | Phone card list for accounts | cut | cut | M4 | n/a | none |
 | CAP-ACCT-CREATE | Create an account: name, open date, currencies (or any), description, banking details… | change | planned | L-Accounts | yes | ledger |
 | CAP-ACCT-EDIT | Edit an account: metadata as a diff (set/remove), currencies, open date, close date of a closed… | change | planned | L-Accounts | yes | ledger |
@@ -84,7 +84,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-ACCT-STATEMENT | Account statement (register): transactions with a posting on the exact account, per-currency… | change | planned | L-Accounts | yes | none |
 | CAP-ACCT-BREAKDOWN | "+N more" balance breakdown with currency search and sort | keep | planned | L-Accounts | yes | none |
 | CAP-ACCT-DRAWER | Account detail drawer: dates, declared currencies, balance with a range note, current budget per… | change | partial | L-Accounts | yes | none |
-| CAP-ACCT-DRILL | "View transactions" drill-through (Income/Expenses add `dateFrom`; balance sheet is cumulative) and… | change | planned | L-Accounts | yes | none |
+| CAP-ACCT-DRILL | "View transactions" drill-through (Income/Expenses add `dateFrom`; balance sheet is cumulative) and… | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-DOC-COUNT | Paperclip badge with the document count per account | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-CUSTOM-ROOTS | Ledgers with custom root names (`option "name_assets"` etc.) work end to end | new | partial | L-Accounts | yes | none |
 | CAP-ACCT-NEW-FROM-PICKER | "New account…" inside account pickers opens the normal account form blank | cut | cut | L-Accounts | n/a | ledger |

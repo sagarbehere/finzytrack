@@ -1,0 +1,114 @@
+// The Accounts page's reads (S0329; A-accounts.md B.5 row "The tree and its reads"; ADR-0037): besides the accounts
+// catalog (`catalog/accounts.ts`' `useAccounts`: every page of `accounts.list`, one cache entry the pickers share),
+// - **the figures**: every page of `accounts.balances` for the period, under the op's generated ledger-scoped key, so
+//   a newer ledger version reads them again (`app/ledgerVersions.ts`) and a newer period is a new key (Vue Query
+//   aborts the older read). The page's answers are joined into one: the items by name, the roots and the operating
+//   currencies as every page gives them, the precision of every page;
+// - **the search**: every page of `accounts.list` with `text` (the server's matching, S0325: the name or a bank id),
+//   read only while the search field holds text: the names found.
+// A page answered `CURSOR_STALE` (the ledger changed between pages) starts the read again from the first page, at
+// most twice, so the figures are always one generation's (as the catalog). Errors are state (`meta.errors: 'state'`):
+// the page shows them in place, never as a toast. While a newer input reads, the last answer stays (`placeholderData`).
+import { keepPreviousData, useQuery } from '@tanstack/vue-query'
+import { computed, type MaybeRefOrGetter, toValue } from 'vue'
+
+import { useApi, type Api } from '../../api/client'
+import { queryKey } from '../../api/keys'
+import { restartCursorOf } from '../../api/pages'
+import type { AccountBalance, AccountItem } from '../../api/schemas'
+import type { CivilDate } from '../../domain/brands'
+
+const BALANCES = '/api/w/{ws}/ops/accounts.balances' as const
+const LIST = '/api/w/{ws}/ops/accounts.list' as const
+/** The contract's largest page: a ledger of hundreds of accounts is one request. */
+const PAGE = 1000
+const MAX_RESTARTS = 2
+
+/** The figures of one period, every page joined. */
+interface Figures {
+  readonly items: ReadonlyMap<string, AccountBalance>
+  /** The roots' names in the server's order (the kinds' order, ADR-0024). */
+  readonly rootOrder: readonly string[]
+  readonly precision: ReadonlyMap<string, number>
+  readonly operating: readonly string[]
+}
+
+async function restarting<T>(read: () => Promise<T>): Promise<T> {
+  for (let restarts = 0; ; restarts += 1) {
+    try {
+      return await read()
+    } catch (error) {
+      if (restartCursorOf(error) === null || restarts >= MAX_RESTARTS) throw error
+    }
+  }
+}
+
+function figuresQuery(api: Api, ws: string, input: { as_of: CivilDate; period_from?: CivilDate }) {
+  const base = { path: { ws }, query: { ...input, limit: PAGE } }
+  const key = queryKey(BALANCES, base)
+  async function readAll(signal: AbortSignal): Promise<Figures> {
+    const items = new Map<string, AccountBalance>()
+    const precision = new Map<string, number>()
+    let rootOrder: readonly string[] = []
+    let operating: readonly string[] = []
+    let cursor: string | null = null
+    do {
+      const query: typeof base.query & { cursor?: string } = cursor === null ? base.query : { ...base.query, cursor }
+      const answer = await api.get(BALANCES, { path: { ws }, query }, signal, key)
+      const data = answer.data
+      for (const item of data.items) items.set(item.name, item)
+      // a root is a listed name too: its item is its figure (the same as `roots`' entry)
+      for (const root of data.roots) if (!items.has(root.name)) items.set(root.name, root)
+      for (const p of data.precision) precision.set(p.commodity, p.digits)
+      rootOrder = data.roots.map((r) => r.name)
+      operating = data.operating_currencies
+      cursor = data.next_cursor
+    } while (cursor !== null)
+    return { items, rootOrder, precision, operating }
+  }
+  return {
+    queryKey: key,
+    queryFn: ({ signal }: { signal: AbortSignal }) => restarting(() => readAll(signal)),
+    meta: { errors: 'state' as const },
+    placeholderData: keepPreviousData,
+  }
+}
+
+/** The figures of the period `input` gives. */
+export function useFigures(ws: string, input: MaybeRefOrGetter<{ as_of: CivilDate; period_from?: CivilDate }>) {
+  const api = useApi()
+  return useQuery(computed(() => figuresQuery(api, ws, toValue(input))))
+}
+
+function searchQuery(api: Api, ws: string, text: string) {
+  const base = { path: { ws }, query: { limit: PAGE, text } }
+  const key = queryKey(LIST, base)
+  async function readAll(signal: AbortSignal): Promise<ReadonlySet<string>> {
+    const found = new Set<string>()
+    let cursor: string | null = null
+    do {
+      const query: typeof base.query & { cursor?: string } = cursor === null ? base.query : { ...base.query, cursor }
+      const answer = await api.get(LIST, { path: { ws }, query }, signal, key)
+      for (const a of answer.data.items as readonly AccountItem[]) found.add(a.name)
+      cursor = answer.data.next_cursor
+    } while (cursor !== null)
+    return found
+  }
+  return {
+    queryKey: key,
+    queryFn: ({ signal }: { signal: AbortSignal }) => restarting(() => readAll(signal)),
+    meta: { errors: 'state' as const },
+    placeholderData: keepPreviousData,
+  }
+}
+
+/** The names the search `text` finds (no read, and no answer, while it is empty). */
+export function useSearch(ws: string, text: MaybeRefOrGetter<string | undefined>) {
+  const api = useApi()
+  return useQuery(
+    computed(() => ({
+      ...searchQuery(api, ws, toValue(text) ?? ''),
+      enabled: (toValue(text) ?? '') !== '',
+    })),
+  )
+}
