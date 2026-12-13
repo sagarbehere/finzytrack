@@ -256,8 +256,8 @@ REVIEWED: dict[Site, str] = {
     ),
     Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
         "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "
-        "totals (S0231) and the Activity list's net effect (S0251); the kind itself is the mirror's `account_kind`, "
-        "never derived from a root here"
+        "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
+        "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""

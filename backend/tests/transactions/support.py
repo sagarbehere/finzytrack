@@ -154,8 +154,12 @@ def write_mirror(
     version: str = V1,
     accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
     parents: Sequence[tuple[str, str | None]] | None = None,
+    documents: Sequence[tuple[str, str]] = (),
+    commodities: Sequence[tuple[str, int | None]] = (),
 ) -> None:
-    """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243)."""
+    """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243).
+    `documents` are `m_documents` rows (account, date); `commodities` are `m_commodities` rows (code,
+    display_precision) (S0324)."""
     make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
     con = sqlite3.connect(path)
     try:
@@ -167,6 +171,8 @@ def write_mirror(
         )
         con.executemany("INSERT INTO m_account_parents (name, account_kind) VALUES (?, ?)", parents or [])
         con.executemany("INSERT INTO m_running_balances VALUES (?, ?, ?, ?, ?, ?)", running_of(txns))
+        con.executemany("INSERT INTO m_documents (account, date) VALUES (?, ?)", documents)
+        con.executemany("INSERT INTO m_commodities (code, display_precision) VALUES (?, ?)", commodities)
         con.commit()
     finally:
         con.close()
@@ -181,13 +187,23 @@ class Rig:
         txns: list[T],
         accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
         parents: Sequence[tuple[str, str | None]] | None = None,
+        documents: Sequence[tuple[str, str]] = (),
+        commodities: Sequence[tuple[str, int | None]] = (),
     ):
         from app.mirror.files import mirror_dir
 
         self.folder = Path(mirror_dir(tmp / "cache", K))
         self.folder.mkdir(parents=True)
-        write_mirror(self.folder / GEN1, txns, accounts=accounts, parents=parents)
-        write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts, parents=parents)
+        for name, version in ((GEN1, V1), (GEN2, V2)):
+            write_mirror(
+                self.folder / name,
+                txns,
+                version=version,
+                accounts=accounts,
+                parents=parents,
+                documents=documents,
+                commodities=commodities,
+            )
         publish(self.folder, GEN1)
         self.floors = GenerationFloors(Everyone())
         self.container = FakeContainer(FixedAccess(Open(K)))

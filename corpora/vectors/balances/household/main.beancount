@@ -1,0 +1,8 @@
+; Synthetic household ledger for the accounts.balances oracle (S0324; A-accounts Finance meaning 1-5).
+; Split over three files (multi-file), as a real ledger may be.
+option "title" "Household (synthetic)"
+option "operating_currency" "EUR"
+option "display_precision" "USD:0.01"
+
+include "accounts.beancount"
+include "2026.beancount"

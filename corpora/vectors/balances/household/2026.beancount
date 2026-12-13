@@ -1,0 +1,70 @@
+; The transactions (Finance meaning 1: Checking 5,000.00 at the end of 2026-10-31; 6,835.00 at the end of 2026-11-30).
+2026-10-01 * "Opening balances"
+  Assets:Bank:Checking        5000.00 EUR
+  Assets:Bank:Savings        10000.00 EUR
+  Assets:Bank:OldSav            12.40 EUR
+  Equity:Opening-Balances   -15012.40 EUR
+
+2026-10-05 * "Model shop" "an old hobby, before the account was closed"
+  Expenses:Old:Hobby            19.90 EUR
+  Liabilities:Card             -19.90 EUR
+
+2026-11-02 * "Employer" "salary"
+  Assets:Bank:Checking        3200.00 EUR
+  Income:Salary              -3200.00 EUR
+
+2026-11-03 * "Landlord" "rent"
+  Assets:Bank:Checking       -1200.00 EUR
+  Expenses:Rent               1200.00 EUR
+
+2026-11-05 * "Broker" "cash in"
+  Assets:Brokerage:Cash       1000.000 USD
+  Equity:Opening-Balances    -1000.000 USD
+
+2026-11-06 * "Broker" "buy"
+  Assets:Brokerage              10 VTI {58.50 USD}
+  Assets:Brokerage:Cash       -585.000 USD
+
+2026-11-08 * "Corner Bakery" "bread"
+  Assets:Bank:Checking         -38.00 EUR
+  Expenses:Groceries            38.00 EUR
+
+2026-11-10 * "Supermarket" "on the card"
+  Liabilities:Card             -60.00 EUR
+  Expenses:Groceries            60.00 EUR
+
+2026-11-14 * "Market Hall" "vegetables"
+  Assets:Bank:Checking         -30.00 EUR
+  Expenses:Groceries            30.00 EUR
+
+2026-11-14 * "Market Hall" "vegetables"
+  Assets:Bank:Checking         -30.00 EUR
+  Expenses:Groceries            30.00 EUR
+
+2026-11-20 * "Online Shop" "refund"
+  Liabilities:Card              15.5 EUR
+  Expenses:Groceries           -15.5 EUR
+
+2026-11-25 * "Me" "to savings, sent"
+  Assets:Bank:Checking        -100.00 EUR
+  Assets:Transfer              100.00 EUR
+
+2026-11-26 * "Me" "to savings, received"
+  Assets:Transfer             -100.00 EUR
+  Assets:Bank:Savings          100.00 EUR
+
+2026-11-27 * "Coffee" "a flat white, one leg marked for a look"
+  ! Assets:Bank:Checking       -22.00 EUR
+  Expenses:Coffee               22.00 EUR
+
+2026-11-29 ! "City Gym" "membership, not yet taken by the bank"
+  Assets:Bank:Checking         -45.00 EUR
+  Expenses:Gym                  45.00 EUR
+
+2026-11-30 * "Bank" "interest, booked on the bank itself"
+  Assets:Bank                    5.00 EUR
+  Income:Interest               -5.00 EUR
+
+2027-01-05 * "Landlord" "rent, scheduled"
+  Assets:Bank:Checking       -1200.00 EUR
+  Expenses:Rent               1200.00 EUR

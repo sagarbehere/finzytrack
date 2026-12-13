@@ -30,6 +30,9 @@ export const operations = {
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
   },
+  '/api/w/{ws}/ops/accounts.balances': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/accounts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },

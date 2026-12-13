@@ -155,6 +155,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/accounts.balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in closed accounts below, the roots' totals and each commodity's display precision. */
+        get: operations["accounts_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/accounts.list": {
         parameters: {
             query?: never;
@@ -431,6 +448,47 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountBalance
+         * @description One account's figure. `basis` `balance`: at the end of `as_of`; `period`: the total over the period.
+         */
+        AccountBalance: {
+            /** Account Kind */
+            account_kind: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "balance" | "period";
+            /** Commodities */
+            commodities: components["schemas"]["CommodityBalance"][];
+            /** Document Count */
+            document_count: number;
+            in_closed: components["schemas"]["InClosedAccounts"] | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * AccountBalances
+         * @description A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
+         *     roots' figures (on every page) and the precision of each commodity the page shows.
+         */
+        AccountBalances: {
+            /** Items */
+            items: components["schemas"]["AccountBalance"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Precision */
+            precision: components["schemas"]["CommodityPrecision"][];
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Roots */
+            roots: components["schemas"]["AccountBalance"][];
+            /** Total */
+            total: number | null;
+        };
         /**
          * AccountItem
          * @description One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a
@@ -1606,6 +1664,51 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** ClosedUnits */
+        ClosedUnits: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityBalance
+         * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
+         *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
+         *     itself, null when it has no sub-account holding postings.
+         */
+        CommodityBalance: {
+            /** Cleared Units */
+            cleared_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Own Units */
+            own_units: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Pending Units */
+            pending_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityPrecision
+         * @description How many decimals to show a commodity with: the ledger's display precision, else 2.
+         */
+        CommodityPrecision: {
+            /** Commodity */
+            commodity: string;
+            /** Digits */
+            digits: number;
+        };
         /** CommodityTotal */
         CommodityTotal: {
             /** Commodity */
@@ -2027,6 +2130,11 @@ export interface components {
             /** Commodity */
             commodity: string | null;
         };
+        /** Envelope[AccountBalances] */
+        Envelope_AccountBalances_: {
+            data: components["schemas"]["AccountBalances"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ActivityPage] */
         Envelope_ActivityPage_: {
             data: components["schemas"]["ActivityPage"];
@@ -2163,6 +2271,16 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * InClosedAccounts
+         * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
+         */
+        InClosedAccounts: {
+            /** Accounts */
+            accounts: number;
+            /** Units */
+            units: components["schemas"]["ClosedUnits"][];
         };
         /** InternalError */
         InternalError: {
@@ -5018,6 +5136,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SwitchData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    accounts_balances: {
+        parameters: {
+            query: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Balances at the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description Income and expenses are totalled from this day (YYYY-MM-DD, included); none: from the start. */
+                period_from?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountBalances_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

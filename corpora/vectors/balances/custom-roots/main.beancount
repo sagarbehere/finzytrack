@@ -1,0 +1,28 @@
+; Synthetic ledger with custom root names (S0324; CAP-ACCT-CUSTOM-ROOTS): the kinds come from the name_* options.
+option "name_assets" "Vermoegen"
+option "name_liabilities" "Schulden"
+option "name_equity" "Eigenkapital"
+option "name_income" "Einnahmen"
+option "name_expenses" "Ausgaben"
+
+2026-01-01 open Vermoegen:Bank:Giro EUR
+2026-01-01 open Schulden:Karte EUR
+2026-01-01 open Eigenkapital:Eroeffnung EUR
+2026-01-01 open Einnahmen:Gehalt EUR
+2026-01-01 open Ausgaben:Essen EUR
+
+2026-01-01 * "Eroeffnung"
+  Vermoegen:Bank:Giro          1000.00 EUR
+  Eigenkapital:Eroeffnung     -1000.00 EUR
+
+2026-03-01 * "Arbeitgeber" "Gehalt"
+  Vermoegen:Bank:Giro          2500.00 EUR
+  Einnahmen:Gehalt            -2500.00 EUR
+
+2026-03-02 ! "Laden" "Essen, pending"
+  Schulden:Karte                -42.10 EUR
+  Ausgaben:Essen                 42.10 EUR
+
+2026-04-01 * "Laden" "Essen"
+  Vermoegen:Bank:Giro            -7.30 EUR
+  Ausgaben:Essen                  7.30 EUR

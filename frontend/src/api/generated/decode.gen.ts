@@ -9,6 +9,9 @@ export const dataBrands = {
   '/api/ops/workspaces.current': {
     get: [{ brand: 'WorkspaceKey', path: ['workspace'], nullAt: [0] }],
   },
+  '/api/w/{ws}/ops/accounts.balances': {
+    get: [{ brand: 'Money', path: ['items', '*', 'commodities', '*', 'cleared_units'], nullAt: [] }, { brand: 'Money', path: ['items', '*', 'commodities', '*', 'own_units'], nullAt: [4] }, { brand: 'Money', path: ['items', '*', 'commodities', '*', 'pending_units'], nullAt: [] }, { brand: 'Money', path: ['items', '*', 'commodities', '*', 'units'], nullAt: [] }, { brand: 'Money', path: ['items', '*', 'in_closed', 'units', '*', 'units'], nullAt: [2] }, { brand: 'UntrustedText', path: ['items', '*', 'name'], nullAt: [] }, { brand: 'Money', path: ['roots', '*', 'commodities', '*', 'cleared_units'], nullAt: [] }, { brand: 'Money', path: ['roots', '*', 'commodities', '*', 'own_units'], nullAt: [4] }, { brand: 'Money', path: ['roots', '*', 'commodities', '*', 'pending_units'], nullAt: [] }, { brand: 'Money', path: ['roots', '*', 'commodities', '*', 'units'], nullAt: [] }, { brand: 'Money', path: ['roots', '*', 'in_closed', 'units', '*', 'units'], nullAt: [2] }, { brand: 'UntrustedText', path: ['roots', '*', 'name'], nullAt: [] }],
+  },
   '/api/w/{ws}/ops/accounts.list': {
     get: [{ brand: 'CivilDate', path: ['items', '*', 'close_date'], nullAt: [2] }, { brand: 'UntrustedText', path: ['items', '*', 'name'], nullAt: [] }, { brand: 'CivilDate', path: ['items', '*', 'open_date'], nullAt: [2] }],
   },

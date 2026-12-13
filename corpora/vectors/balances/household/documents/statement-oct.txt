@@ -1,0 +1,1 @@
+A synthetic statement (S0324 oracle corpus).

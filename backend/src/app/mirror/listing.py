@@ -61,13 +61,16 @@ __all__ = [
     "PAYEE_KEY_CHARS",
     "AccountRow",
     "Assertion",
+    "BalancePage",
     "Docs",
+    "HeldAt",
     "Holding",
     "Off",
     "PostingAmount",
     "PostingRow",
     "Sort",
     "Step",
+    "Sums",
     "TransactionRow",
     "TxnFilter",
     "TxnPage",
@@ -75,6 +78,7 @@ __all__ = [
     "WrittenCost",
     "account_kinds",
     "accounts_page",
+    "balance_page",
     "balances_after",
     "in_subtree",
     "passed_assertions",
@@ -747,6 +751,188 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
     )
     found = {Assertion(_text(d), _text(a), _text(n), _text(c)) for d, a, n, c in _run(con, sql, accounts)}
     return wanted & found
+
+
+# -- the tree's balances (accounts.balances, S0324) --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Sums:
+    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
+    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
+    decimal text, checked."""
+
+    posting_id: int
+    units: str
+    cleared: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeldAt:
+    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
+    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
+
+    commodity: str
+    end: Sums
+    start: Sums | None
+
+
+@dataclass(frozen=True, slots=True)
+class BalancePage:
+    """What `accounts.balances` computes a page from, read on one connection to one generation:
+    - `rows`, `before`, `after`: the page of `accounts_page` (the same names, the same order);
+    - `parent`: each name the ledger has (`accounts.list`'s names and every account holding running balances, one no
+      `open` names included) mapped to its parent (None for a root), by the mirror's names (`_PARENT`);
+    - `kinds`: the canonical kind of each of those names `accounts.list` has (ADR-0024); a name only the running
+      balances hold is absent;
+    - `closed`: the accounts with a `close`;
+    - `held`: the commodities of every account the page needs (each row's account, each root, their direct
+      sub-accounts holding running balances, each closed account below them and its direct sub-accounts);
+    - `documents`: the `document` entries of each row's account and each root (its own, any date);
+    - `precision`: `commodities.display_precision` of each commodity held by a row's account or a root (None: the
+      mirror has no number for it, or no row)."""
+
+    rows: tuple[AccountRow, ...]
+    before: bool
+    after: bool
+    parent: dict[str, str | None]
+    kinds: dict[str, str]
+    closed: frozenset[str]
+    held: dict[str, tuple[HeldAt, ...]]
+    documents: dict[str, int]
+    precision: dict[str, int | None]
+
+
+_PARENT: Final = (
+    "NULLIF(substr(rtrim({c}, replace({c}, ':', '')), 1, length(rtrim({c}, replace({c}, ':', ''))) - 1), '')"
+)
+"""The parent of the account named in `{c}`: the name up to its last `:` (`rtrim` strips every trailing character
+that is not a `:`, then the `:` itself goes); NULL for a root. With `_under`, the mirror reads' one reading of
+Beancount's separator (EP-23: the build's account grammar names the parts; these only find a name's place among names
+the build wrote)."""
+_CUTS: Final = (
+    "SELECT MAX(CASE WHEN date <= ? THEN posting_id END), MIN(CASE WHEN date > ? THEN posting_id END),"
+    " MAX(CASE WHEN date < ? THEN posting_id END), MIN(CASE WHEN date >= ? THEN posting_id END)"
+    " FROM m_running_balances"
+)
+_NEXT_ACCOUNT: Final = "SELECT MIN(account) FROM m_running_balances WHERE account > ?"
+_SUMS_AT: Final = (
+    "SELECT posting_id, units, cleared_units FROM m_running_balances WHERE account = ? AND commodity = ?"
+    " AND posting_id <= ? ORDER BY posting_id DESC LIMIT 1"
+)
+
+
+def balance_page(con: sqlite3.Connection, step: Step | None, limit: int, end: str, start: str | None) -> BalancePage:
+    """S0324 (A-accounts AC1b): a page of `accounts_page` and every figure `accounts.balances` computes it from: each
+    needed account's running sums (TS32's `m_running_balances`, README "Running balances") at the **end cut**, after
+    the last posting dated on or before `end`, and, when `start` is given, at the **start cut**, after the last
+    posting dated before `start`.
+
+    The cuts rely on the load's order being Beancount's entry order, date first (`posting_id` grows with the date;
+    Beancount's loader sorts the entries after every plugin): both are found in one scan of the table, which also
+    checks that no posting dated after a cut comes before it, so a mirror out of that order is `NotAMirrorError`, never
+    a figure cut at the wrong posting. Every other read of the table is one step of its index `(account, commodity,
+    posting_id)`: the accounts holding running balances (`_NEXT_ACCOUNT`), and per needed account its commodities
+    (`_NEXT_COMMODITY`) and two sums per commodity."""
+    require_table(con, "m_running_balances")
+    require_table(con, "m_documents")
+    require_table(con, "m_commodities")
+    rows, before, after = accounts_page(con, step, limit)
+    first = end if start is None else start  # with no start cut, the scan's second pair is not read
+    end_at, past_end, start_at, past_start = _run(con, _CUTS, (end, end, first, first))[0]
+    end_cut = 0 if end_at is None else _int(end_at)
+    start_cut = 0 if start_at is None else _int(start_at)
+    if (past_end is not None and _int(past_end) <= end_cut) or (
+        start is not None and past_start is not None and _int(past_start) <= start_cut
+    ):
+        msg = "the running balances are not in date order: no day cut can be read"
+        raise NotAMirrorError(msg)
+    holding = _holding_accounts(con)
+    listed = [_text(n) for (n,) in _run(con, f"SELECT name FROM {_NAMES}", ())]  # noqa: S608 (fixed fragments)
+    parent = _parents(con, sorted(set(listed) | holding))
+    kinds = account_kinds(con, listed)
+    closed = frozenset(_text(n) for (n,) in _run(con, "SELECT name FROM m_accounts WHERE close_date IS NOT NULL", ()))
+    subjects = list(dict.fromkeys([r.name.text for r in rows] + [n for n, up in parent.items() if up is None]))
+    needed = _needed(subjects, parent, closed, holding)
+    held = {name: _held(con, name, end_cut, None if start is None else start_cut) for name in sorted(needed)}
+    shown = sorted({h.commodity for name in subjects for h in held.get(name, ())})
+    return BalancePage(
+        rows, before, after, parent, kinds, closed, held, _document_counts(con, subjects), _precisions(con, shown)
+    )
+
+
+def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
+    """Every account holding running balances, each by one step of the index (no scan of the rows)."""
+    found: set[str] = set()
+    after = ""
+    while (name := _run(con, _NEXT_ACCOUNT, (after,))[0][0]) is not None:
+        after = _text(name)
+        found.add(after)
+    return frozenset(found)
+
+
+def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | None]:
+    sql = f"SELECT n.value, {_PARENT.format(c='n.value')} FROM json_each(?) n"  # noqa: S608 (fixed fragments)
+    return {_text(n): _opt_text(up) for n, up in _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))}
+
+
+def _needed(
+    subjects: Sequence[str], parent: dict[str, str | None], closed: frozenset[str], holding: frozenset[str]
+) -> set[str]:
+    """The accounts whose sums a page needs: each subject, each closed account below one, and the direct sub-accounts
+    of both; only those holding running balances (any other holds nothing)."""
+    wanted = set(subjects)
+    owners = wanted | {name for name in closed if _below_one_of(name, wanted, parent)}
+    return (owners | {name for name, up in parent.items() if up in owners}) & holding
+
+
+def _below_one_of(name: str, accounts: set[str], parent: dict[str, str | None]) -> bool:
+    up = parent.get(name)
+    while up is not None:
+        if up in accounts:
+            return True
+        up = parent.get(up)
+    return False
+
+
+def _held(con: sqlite3.Connection, account: str, end_cut: int, start_cut: int | None) -> tuple[HeldAt, ...]:
+    out: list[HeldAt] = []
+    after = ""
+    while (found := _run(con, _NEXT_COMMODITY, (account, after))[0][0]) is not None:
+        after = _text(found)
+        end = _sums_at(con, account, after, end_cut)
+        if end is not None:
+            out.append(HeldAt(after, end, None if start_cut is None else _sums_at(con, account, after, start_cut)))
+    return tuple(out)
+
+
+def _sums_at(con: sqlite3.Connection, account: str, commodity: str, cut: int) -> Sums | None:
+    got = _run(con, _SUMS_AT, (account, commodity, cut))
+    if not got:
+        return None
+    posting_id, units, cleared = got[0]
+    for text in (units, cleared):  # the mirror's notation: never NaN, an exponent or padding (S0319)
+        if _AMOUNT.fullmatch(_text(text)) is None:
+            raise _bad(text)
+    return Sums(_int(posting_id), _text(units), _text(cleared))
+
+
+def _document_counts(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, int]:
+    sql = "SELECT n.value, (SELECT COUNT(*) FROM m_documents d WHERE d.account = n.value) FROM json_each(?) n"
+    return {_text(n): _int(c) for n, c in _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))}
+
+
+def _precisions(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, int | None]:
+    sql = (
+        "SELECT n.value, (SELECT MAX(c.display_precision) FROM m_commodities c WHERE c.code = n.value)"
+        " FROM json_each(?) n"
+    )
+    out: dict[str, int | None] = {}
+    for code, digits in _run(con, sql, (json.dumps(list(codes), ensure_ascii=False),)):
+        if digits is not None and _int(digits) < 0:
+            raise _bad(digits)
+        out[_text(code)] = None if digits is None else _int(digits)
+    return out
 
 
 def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:

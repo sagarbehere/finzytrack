@@ -142,6 +142,13 @@ class Reader:
         S0243)."""
         return self._read(lambda m: listing.accounts_page(m.con, step, limit))
 
+    def balance_page(
+        self, step: Step | None, limit: int, end: str, start: str | None
+    ) -> listing.BalancePage | MirrorUnavailable:
+        """A page of `accounts.list`'s names with the running sums `accounts.balances` computes it from, at the end of
+        `end` and before `start` (`listing.balance_page`; S0324), read on one connection to this one file."""
+        return self._read(lambda m: listing.balance_page(m.con, step, limit, end, start))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))
