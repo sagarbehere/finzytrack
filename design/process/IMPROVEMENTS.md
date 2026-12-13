@@ -1113,3 +1113,10 @@ Format:
 - Why: docs written once, from the accepted design and the built screens, while both are fresh; builders build what the owner reviewed.
 - Expected effect: every vertical's docs land with its closing slice; every screen slice cites its boards. Metric: verticals closed without docs (target 0); screen slices whose brief cites no board (target 0).
 - Status: new (the owner's own decisions, so allowed under the freeze to 2027-01-14, IMP-0107). Follow-ups: the Accounts mock-up waits for its staged-file guard exemption (inbox 20261212-accounts-mockup-guard-exemption, answered) and the merge of `lane/import` into `next`; Transactions' and the visual language's artifacts are snapshotted into `assets/` by a later records commit.
+
+## IMP-0123: a flaky test's quarantine lasts at most 7 days (owner, 2026-12-13)
+- What changed: process (owner's decision). PROCESS.md §9 "Guardrails": the undefined "N days" of a flaky test's quarantine is 7 days, and the lane's batch slice of IMP-0120 runs before the oldest quarantine's 7 days run out.
+- PROCESS.md section: §9.
+- Why: lanes land several slices a day, so a week keeps each batch slice small and a skipped check blind for at most a week (BL-0521's quarantine, S0320/S0321, used 7 days pending the owner's number).
+- Expected effect: every quarantine is fixed within 7 days. Metric: quarantines past 7 days (target 0). Stated limit: nothing enforces the date in code; the orchestrator checks open quarantines at each lane's landing.
+- Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
