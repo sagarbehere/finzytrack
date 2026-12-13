@@ -19,6 +19,7 @@ from typing import Any, cast
 
 import beanquery  # pyright: ignore[reportMissingTypeStubs]
 import pytest
+import tatsu.color  # pyright: ignore[reportMissingTypeStubs]
 from beancount.core.amount import Amount
 
 from ledger_engine.ledger import beancount_port as port
@@ -227,6 +228,25 @@ def test_a_sum_past_28_significant_digits_is_exact_where_beancounts_own_balance_
 
 
 # ---- the oracle: Beancount's own running balance on every corpus root ---------------------------------------------
+
+
+@pytest.fixture(autouse=True)
+def _no_colour(monkeypatch: pytest.MonkeyPatch) -> None:
+    """beanquery's parser (TatSu) calls `tatsu.color.init` on every parse, which calls `colorama.init()` where colorama
+    is installed (Windows): each call wraps stdout again, until colorama's `isatty` recurses past Python's limit
+    (CI engine-windows on 446d231c, on the corpus oracle's thousands of queries). The oracle needs no colour."""
+    monkeypatch.setattr(tatsu.color, "init", lambda: None)
+
+
+def test_the_colour_patch_is_where_beanquerys_parser_calls_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The near miss of `_no_colour`: the parse does call `tatsu.color.init`, so patching that name takes effect (a
+    TatSu that moved the call would make the patch a silent no-op and bring the recursion back on Windows)."""
+    calls: list[None] = []
+    monkeypatch.setattr(tatsu.color, "init", lambda: calls.append(None))
+    beanquery.connect("beancount:", entries=[], errors=[], options=port.default_options()).execute(  # pyright: ignore[reportUnknownMemberType]
+        "SELECT account"
+    )
+    assert calls
 
 
 def _oracle(entries: Any, errors: Any, options: Any, account: str, *, cleared: bool) -> list[tuple[str, str]]:
