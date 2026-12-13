@@ -65,3 +65,27 @@
 - (verifier F5) `cleared_units`' surface text says it reads `0` with no decimals before any cleared posting.
 - (agent) The notation check compiles the wire's one shape, `app.domain.money.PLAIN_NOTATION`, at module level, and `scripts/concept_counters.py` gains its reviewed site (EP-23 number-parsing; the same entry `app.platform.trail` has for its `AMOUNT`): it reads no ledger text.
 - Fix-round mutants (on the lines the fix changed): 4 seeded (pending never; the posting's flag counted again; the notation check accepting anything; accepting an exponent), 4 killed.
+- (verifier round 2, V1) The notation test gains `"5\n"` (PLAIN_NOTATION's `$` matches before a final newline, so `fullmatch` must stay `fullmatch`); test only, no further round (orchestrator).
+
+## Verifier
+- Round 1, head `8645c922`: PASS WITH FINDINGS, no High; with the finance red team (no High). Attacks: 12 (tests on base, engine and backend mutants, the corpus probe, the booking-error probe, malformed rows, checksums, generated files, cost at 54k, read cost, order and links, every expected value recomputed). Reports: private archive, `session-1211/reviews/S0319-verifier-r1.md`, `S0319-redteam-fin.md`.
+- Round 2, head `6d69fa7c` (fix range `8645c922..6d69fa7c`): PASS WITH FINDINGS, one Low (c). Report: `session-1211/reviews/S0319-verifier-r2.md`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| Fin F1 | Medium | b | A posting's own `!` counted as pending, a meaning nothing else in the product has. Fixed (orchestrator: option A): the transaction's flag only; `test_a_posting_flagged_on_its_own_in_a_cleared_transaction_stays_cleared`; BL-0533 for a per-line meaning. |
+| Fin F2 | Low | b | The half per-posting rule; settled with F1. |
+| Fin F3 | Low | d | The docs claimed equality with Beancount past 28 significant digits. Stated in the README and brief; pinned by `test_a_sum_past_28_significant_digits_is_exact_where_beancounts_own_balance_rounds`. |
+| Fin F4 | Low | d | The stored scale never resets. TS34 hand-off note (display scale, not MR14's "as stored"), with the "with sub-accounts" label note. |
+| V1-F1 | Medium | c | The corpus's cleared comparison was vacuous (no `!` line). `test_cleared_units_equal_bean_querys_running_balance_without_pending_transactions`. |
+| V1-F2 | Low | c | The booking-error test never reached its guard. Replaced by `test_posting_id_stays_aligned_past_a_posting_without_units`. |
+| V1-F3 | Low | c | "Others by code" untested with two or more. `test_the_other_commodities_follow_by_code`. |
+| V1-F4 | Low | c | NaN, Infinity, an exponent or padding passed the reader. Checked against the wire's plain notation; `test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable`. |
+| V1-F5 | Low | d | `cleared_units`' text did not say it reads `0` before any cleared posting. Said in the surface text and README. |
+| V2-V1 | Low | c | No trailing-newline case. `"5\n"` added to the notation test. |
+
+## Follow-ups (no code here)
+- The verifier's round 2 observation: `app.platform.trail.AMOUNT` and `app.mirror.listing._AMOUNT` each compile `app.domain.money.PLAIN_NOTATION` with their own reviewed EP-23 site; one compiled pattern (or an `is_plain(text)`) exported from `app.domain.money` would need one reviewed site for both, the cleaner home when a third reader appears.
+
+## Retro
+- Build about 4 h, fix about 1.5 h (much of both waiting on the load rule), 2 verifier rounds and one finance red team, findings 0H/2M/8L. Cheaper gate: a finance meaning the brief decides on its own ("pending includes a posting's `!`") should be checked against every other place the product shows the same word before coding (the brief's Neighbours "Shared" list named the screens but not this meaning). Process checks: mutants 2 catches (my scale survivor, the fix round's 4 all killed) / 0 false positive; the concept counter 1 catch (a second number regex) / 0 false positive.

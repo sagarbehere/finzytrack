@@ -875,7 +875,7 @@ def test_the_other_commodities_follow_by_code(tmp_path: Path) -> None:
     assert got[-2] == ("usd", "Assets:Broker", held(("USD", "1.00"), ("AAPL", "2"), ("EUR", "10.00"), ("VTI", "3")))
 
 
-@pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "1E+3", " 5 ", "+5", "5.", ""])
+@pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "1E+3", " 5 ", "+5", "5.", "", "5\n"])
 def test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: Path, bad: str) -> None:
     """Verifier F4 (the brief: "a malformed row makes the list MIRROR_UNAVAILABLE, never a guessed balance"): the
     reader takes only the mirror's plain notation (`-?digits[.digits]`); the near miss, the same row as built, reads."""
