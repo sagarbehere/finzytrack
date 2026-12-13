@@ -2283,7 +2283,7 @@ def test_the_money_columns_are_the_tables_own_when_it_starts_past_column_a(offse
         {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3, "memo": 4}, "column_count": 4},
         default_currency="INR",
     )
-    row = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(10234.5, "#,##0"), Fmt(101.5, "0")]
+    row: list[sheets.Cell] = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(10234.5, "#,##0"), Fmt(101.5, "0")]
     (line,) = [o for o in outcomes(xlsx(Sheet("S", [row], offset)), r) if isinstance(o, Line)]
     assert (str(line.amount), str(line.balance), line.memo.text) == ("1234.50", "10234.50", "102")
 
@@ -2293,7 +2293,7 @@ def test_a_side_word_is_read_in_the_tables_own_amount_column_and_never_in_its_ba
     at column B, the amount shown `500.00 Dr` is money out; its Balance shown `75.00 Dr` keeps its stored value (a
     Balance's word labels it, never turns it), under either rule `sign`."""
     code = '#,##0.00" Dr";#,##0.00" Cr"'
-    row = ["02-03-2026", Fmt(500, code), Fmt(75, code)]
+    row: list[sheets.Cell] = ["02-03-2026", Fmt(500, code), Fmt(75, code)]
     base = {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3}, "column_count": 3}
     for sign in ("as_written", "flip"):
         (line,) = [o for o in outcomes(xlsx(Sheet("S", [row], (0, 1))), rule(base, sign=sign)) if isinstance(o, Line)]
@@ -2304,7 +2304,7 @@ def test_a_rule_without_a_known_currency_keeps_a_money_cells_stored_value() -> N
     """Verifier V2, red team F3 (S0320 fix round 1): with no currency to take the decimals from (none named, one with
     no minor unit, or a code ISO 4217 does not list, such as `inr`), a money cell is never rounded, so no paise are
     lost; it is still padded to the decimals the sheet shows. A memo number reads as the sheet shows it."""
-    row = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(312.416666666667, "0.00"), Fmt(101.5, "0")]
+    row: list[sheets.Cell] = ["02-03-2026", Fmt(1234.5, "#,##0"), Fmt(312.416666666667, "0.00"), Fmt(101.5, "0")]
     base = {**DATED, "columns": {"date": 1, "amount": 2, "balance": 3, "memo": 4}, "column_count": 4}
     for currency in (None, "XAU", "inr"):
         r = rule(base) if currency is None else rule(base, default_currency=currency)
