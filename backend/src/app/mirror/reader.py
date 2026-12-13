@@ -27,6 +27,7 @@ import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
 from app.domain import booking
@@ -262,7 +263,7 @@ def _booking_method(con: sqlite3.Connection) -> str:
     rows = con.execute(BOOKING_OPTION_SQL).fetchall()
     try:
         ((text,),) = rows
-        value = json.loads(text) if _text(text) else None
+        value = json.loads(text, parse_float=Decimal) if _text(text) else None  # a number is refused below
     except ValueError:  # not one row, or not JSON
         value = None
     name = value.removeprefix(BOOKING_ENUM) if isinstance(value, str) and value.startswith(BOOKING_ENUM) else ""
