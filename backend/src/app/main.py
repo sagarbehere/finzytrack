@@ -136,6 +136,7 @@ from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
+from app.platform.agent_keys import AgentKeys
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.quit import Quit
@@ -216,6 +217,7 @@ class UserContainer:
     quit: Quit  # the quit's actions over the scheduler (S0189)
     listing: WorkspaceLister  # the switcher's list (S0196)
     agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
+    agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
@@ -516,6 +518,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
         agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
+        agent_keys=AgentKeys.load(folder, clock),  # S0323: the only store of this app folder's keys
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 

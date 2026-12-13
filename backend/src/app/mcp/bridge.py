@@ -571,13 +571,20 @@ class BridgeCommand:
     python: str
     app_local_data: str
 
-    def desktop_config(self) -> str:
-        return desktop_config(self.python, self.app_local_data)
+    def desktop_config(self, key: str | None = None) -> str:
+        return desktop_config(self.python, self.app_local_data, key)
 
 
-def desktop_config(python: str, app_local_data: str) -> str:
-    """Claude Desktop's config with the bridge as its `finzytrack` server, as JSON text (paths escaped)."""
-    server = {"command": python, "args": ["-I", "-m", "app.mcp.bridge", "--app-local-data", app_local_data]}
+def desktop_config(python: str, app_local_data: str, key: str | None = None) -> str:
+    """Claude Desktop's config with the bridge as its `finzytrack` server, as JSON text (paths escaped); with an AI
+    app's key (S0323, BL-0518), the key in the server's `env` as `FINZYTRACK_KEY`, never in `args` (which other users
+    can list; `design/specs/verticals/S-K-ai-app-keys.md` §4.1). Shown once, when the key is made."""
+    server: dict[str, object] = {
+        "command": python,
+        "args": ["-I", "-m", "app.mcp.bridge", "--app-local-data", app_local_data],
+    }
+    if key is not None:
+        server["env"] = {"FINZYTRACK_KEY": key}
     return json.dumps({"mcpServers": {"finzytrack": server}}, indent=2)
 
 

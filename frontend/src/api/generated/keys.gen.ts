@@ -5,6 +5,19 @@ export const operations = {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/app/agents/keys': {
+    get: { scope: 'app', writes: 'none' },
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/remove': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/revoke': {
+    post: { scope: 'app', writes: 'config' },
+  },
   '/api/app/quiesce': {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'none' },

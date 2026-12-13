@@ -192,6 +192,12 @@ class FakeContainer:
     agents: bool = False  # the user's "Allow AI agents" (S0232): off, as the product's default
     switch_fails: bool = False  # S0248: the switch's write fails (agents then off, as `AgentSwitch.turn`)
     bridge: BridgeCommand = field(default_factory=lambda: BridgeCommand("/opt/ft/bin/python3", "/opt/ft/app data"))
+    keys: Any = None  # S0323: an `app.platform.agent_keys.AgentKeys` a key route's test made, else none
+
+    @property
+    def agent_keys(self) -> Any:
+        """The AI app keys (S0323, `app.api.agent_keys`): the store a test put in `keys`."""
+        return self.keys
 
     def agents_allowed(self) -> bool:
         """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""

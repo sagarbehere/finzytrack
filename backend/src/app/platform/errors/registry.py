@@ -104,6 +104,14 @@ class ErrorCode(StrEnum):
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
+    AGENT_KEYS_UNAVAILABLE = "AGENT_KEYS_UNAVAILABLE"
+    AGENT_KEYS_FULL = "AGENT_KEYS_FULL"
+    AGENT_KEY_NAME_TAKEN = "AGENT_KEY_NAME_TAKEN"
+    AGENT_KEY_UNKNOWN = "AGENT_KEY_UNKNOWN"
+    AGENT_KEY_REVOKED = "AGENT_KEY_REVOKED"
+    AGENT_KEY_NOT_REVOKED = "AGENT_KEY_NOT_REVOKED"
+    AGENT_KEYS_NOT_SAVED = "AGENT_KEYS_NOT_SAVED"
+    AGENT_KEY_BLOCKED = "AGENT_KEY_BLOCKED"
     SESSION_UNKNOWN = "SESSION_UNKNOWN"
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
@@ -121,6 +129,18 @@ class WorkspaceNotOpenDetails:
 
     open_workspace: str | None
     switching: bool
+
+
+type AgentKeysUnavailableWhy = Literal["damaged", "newer", "unreadable"]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentKeysUnavailableDetails:
+    """Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),
+    `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next
+    start). Every key is refused meanwhile (INV-22)."""
+
+    why: AgentKeysUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -1199,6 +1219,82 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=True,
             message="Finzytrack could not save the Allow AI agents setting. AI agents are off for now.",
             data_safe=True,  # no ledger byte is touched; only the app's own setting file
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key routes
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file is damaged, newer or unreadable until the user acts or the app restarts
+            message="Finzytrack cannot use its list of AI app keys, so no AI app key works now.",
+            data_safe=True,  # the list is never rewritten in this state; no ledger byte is touched
+            next_step="Open Settings, AI apps, to see why.",
+            details=AgentKeysUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack keeps at most 50 AI app keys, revoked ones included.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a revoked key first.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_NAME_TAKEN,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Another AI app key already has this name.",
+            data_safe=True,  # refused before anything was written
+            next_step="Choose another name.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack has no AI app key with this id.",
+            data_safe=True,  # refused before anything was written
+            next_step="Read the list of AI apps again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_REVOKED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This AI app key is revoked, so it cannot be changed.",
+            data_safe=True,  # refused before anything was written
+            next_step="To connect the app again, give it a new key.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_NOT_REVOKED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Only a revoked AI app key can be removed.",
+            data_safe=True,  # refused before anything was written
+            next_step="Revoke the key first.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write of the list that failed just now may pass
+            message="Finzytrack could not save its list of AI app keys. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_BLOCKED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write of the list that failed just now may pass
+            message=(
+                "Finzytrack could not save the change to this AI app's key. The app is blocked until Finzytrack "
+                "restarts. It may then connect again."
+            ),
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
             details=None,
         ),

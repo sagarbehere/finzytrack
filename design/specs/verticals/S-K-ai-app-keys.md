@@ -284,7 +284,7 @@ Copy key; Done never disabled.
 
 | Slice | Contents | Depends on | Review |
 |---|---|---|---|
-| K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team |
+| K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
 | K1b | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as" | K1a | Full + security red team |
 | K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended | K1b | Full + data-safety red team |
 | K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |

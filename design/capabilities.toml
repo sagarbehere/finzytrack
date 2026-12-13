@@ -4776,18 +4776,18 @@ id = "CAP-MCP-KEYS"
 area = "AI assistant"
 capability = "Each AI app connects with its own named key (Settings → AI apps): \"Read only\" or \"Read and change\", a changes-per-hour limit, rename, revoke and remove; Activity names the app by its key, not by the name it claims"
 v04 = "new"
-v04_note = "BL-0518; owner, 2026-12-12: \"Named tokens + scope + cap (Recommended)\"; design `design/specs/verticals/S-K-ai-app-keys.md`, owner, 2026-12-13: \"As recommended for Q1 to Q5\" (two levels, 60 an hour by default, CLI only while stopped, the bridge over SSH for a server). Slices K1a (S0323: the key store and the window's routes) to K4."
-status = "planned"
+v04_note = "BL-0518; owner, 2026-12-12: \"Named tokens + scope + cap (Recommended)\"; design `design/specs/verticals/S-K-ai-app-keys.md`, owner, 2026-12-13: \"As recommended for Q1 to Q5\" (two levels, 60 an hour by default, CLI only while stopped, the bridge over SSH for a server). Slices K1a (S0323: the key store and the window's routes) to K4. **S0323 (K1a) built the store and the window's half:** `agent_keys.json` (fingerprints only, 0600, at most 50 keys and 64 KiB; damaged, newer and unreadable lists admit no key and are never rewritten), `AgentKeys` (create, rename and change, revoke, remove a revoked key; a change held in memory first, a failed write blocking the key until a restart; the key check, wired into the gate by K1b), the window's routes `/api/app/agents/keys…` (the key told once, `no-store`, with Claude Desktop's config holding it in `env`) and a minimal \"Connect an AI app\" dialog on the placeholder Settings page. No agent call checks a key yet (K1b)."
+status = "partial"
 milestone = "S"
 release_blocking = "yes"
 writes = "config"
 doc = "—"
 legacy_entry = "—"
 demo = "no"
-backlog = ["BL-0518"]
+backlog = ["BL-0518", "BL-0550"]
 adrs = ["ADR-0040", "ADR-0076"]
-code = []
-tests = []
+code = ["backend/src/app/platform/agent_keys.py", "backend/src/app/api/agent_keys.py", "frontend/src/app/settings/ConnectAppDialog.vue", "frontend/src/app/settings/keys.ts"]
+tests = ["backend/tests/platform/test_agent_keys.py", "backend/tests/api/test_agent_keys_route.py", "frontend/tests/unit/app/settings/keys.test.ts", "frontend/e2e/settings.spec.ts"]
 
 [[capability]]
 id = "CAP-MCP-UNDO-RECENT"
