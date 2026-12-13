@@ -14,7 +14,11 @@ const params = new URLSearchParams(window.location.search)
 const EXTRA = Math.max(0, Math.min(20_000, Number.parseInt(params.get('rows') ?? '0', 10) || 0))
 
 const roots = makeAccountTree(EXTRA)
-const { blocks, tree } = useTreeRows(() => roots, { tableId: 'gallery-accounts', depth: 1 })
+const { blocks, tree } = useTreeRows(() => roots, {
+  tableId: 'gallery-accounts',
+  depth: 1,
+  name: (a) => a.leaf,
+})
 const opened = ref('none')
 </script>
 

@@ -127,6 +127,28 @@ export function shownAncestor(
   return null
 }
 
+/** The rows with the same parent as row `id`, in the tree's order (S0313: `*`); none for an id not in the tree. */
+export function siblingsOf(id: string, facts: ReadonlyMap<string, TreeRowFacts>): string[] {
+  const own = facts.get(id)
+  if (own === undefined) return []
+  const out: string[] = []
+  for (const [other, f] of facts) if (f.parentId === own.parentId) out.push(other)
+  return out
+}
+
+/** Type-ahead (S0313): the index of the next name after `from` (wrapping round, `from` itself last) that starts with
+ * `text`, case-insensitive; null when none does. `from` null searches from the first. */
+export function nextMatch(names: readonly string[], from: number | null, text: string): number | null {
+  const want = text.toLocaleLowerCase()
+  const n = names.length
+  const start = from === null ? 0 : from + 1
+  for (let k = 0; k < n; k++) {
+    const i = (start + k) % n
+    if ((names[i] ?? '').toLocaleLowerCase().startsWith(want)) return i
+  }
+  return null
+}
+
 /** The stored form (version 1). */
 export interface StoredChoices {
   v: 1

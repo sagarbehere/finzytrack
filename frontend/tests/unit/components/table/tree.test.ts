@@ -9,10 +9,12 @@ import {
   expandAll,
   flattenTree,
   MAX_CHOICES,
+  nextMatch,
   NO_CHOICES,
   parseChoices,
   setExpanded,
   shownAncestor,
+  siblingsOf,
   storedChoices,
   type TreeChoices,
   type TreeNode,
@@ -179,5 +181,25 @@ describe('[CAP-ACCT-TREE] the nearest shown ancestor', () => {
     expect(shownAncestor('Assets:Bank:Checking', facts, new Set(['Assets', 'Assets:Bank']))).toBe('Assets:Bank')
     expect(shownAncestor('Income', facts, shownIds)).toBeNull()
     expect(shownAncestor('Not:There', facts, shownIds)).toBeNull()
+  })
+})
+
+describe('[CAP-ACCT-KEYBOARD] type-ahead and siblings (S0313)', () => {
+  const names = ['Assets', 'Bank', 'Cash', 'Liabilities', 'Card', 'Expenses', 'Food']
+  it('finds the next shown row after the active one whose name starts with the text, case-insensitive', () => {
+    expect(nextMatch(names, 0, 'c')).toBe(2)
+    expect(nextMatch(names, 2, 'c')).toBe(4)
+    expect(nextMatch(names, 1, 'C')).toBe(2)
+  })
+  it('wraps round, includes the active row last, and finds nothing for no match', () => {
+    expect(nextMatch(names, 4, 'c')).toBe(2)
+    expect(nextMatch(names, 5, 'e')).toBe(5)
+    expect(nextMatch(names, 3, 'z')).toBeNull()
+    expect(nextMatch(names, null, 'a')).toBe(0)
+  })
+  it('the siblings of a row are the rows with its parent (the roots for a root)', () => {
+    const { facts } = flattenTree(TREE, NO_CHOICES, 1)
+    expect(siblingsOf('Assets:Bank', facts)).toEqual(['Assets:Bank', 'Assets:Cash'])
+    expect(siblingsOf('Income', facts)).toEqual(['Assets', 'Expenses', 'Income'])
   })
 })

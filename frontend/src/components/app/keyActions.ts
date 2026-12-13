@@ -71,8 +71,20 @@ export const KEYS = {
   table: {
     up: act('table.up', 'Previous row or line', 'table', 'table', [plain('ArrowUp')]),
     down: act('table.down', 'Next row or line', 'table', 'table', [plain('ArrowDown')]),
-    left: act('table.left', 'Previous column or header', 'table', 'table', [plain('ArrowLeft')]),
-    right: act('table.right', 'Next column or header', 'table', 'table', [plain('ArrowRight')]),
+    left: act(
+      'table.left',
+      'Previous column or header; on a tree, close the row or go to its parent',
+      'table',
+      'table',
+      [plain('ArrowLeft')],
+    ),
+    right: act(
+      'table.right',
+      'Next column or header; on a tree, open the row or go to its first child',
+      'table',
+      'table',
+      [plain('ArrowRight')],
+    ),
     home: act('table.home', 'First row, column or header', 'table', 'table', [plain('Home')]),
     end: act('table.end', 'Last row, column or header', 'table', 'table', [plain('End')]),
     first_row: act('table.first_row', 'First row', 'table', 'table', [mod('ArrowUp')]),
@@ -89,6 +101,10 @@ export const KEYS = {
     filter: act('table.filter', 'Go to the filter bar', 'table', 'table', [plain('/')]),
     menu: act('table.menu', 'Open the row’s menu', 'table', 'table', [plain('.'), shift('F10')]),
     clear: act('table.clear', 'Clear the selection', 'table', 'table', [plain('Escape')]),
+    /** S0313: a tree's `*` (WAI-ARIA tree; A-accounts.md keyboard map, conventions §5 JA-37). */
+    expand_siblings: act('table.expand_siblings', 'Open every row beside it', 'table', 'table', [plain('*')]),
+    /** S0313: a tree's ⇧← (A-accounts.md keyboard map: "collapse all"). */
+    collapse_all: act('table.collapse_all', 'Close every row', 'table', 'table', [shift('ArrowLeft')]),
   },
   /** A table's open cell (`table/CellEditor.vue`, `editorKey`). */
   editor: {

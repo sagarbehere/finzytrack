@@ -1032,7 +1032,7 @@ id = "CAP-ACCT-KEYBOARD"
 area = "Accounts"
 capability = "The tree as a WAI-ARIA treegrid: → ← expand and collapse, type-ahead, Enter shows Transactions, ⌥O details, ⌥B reconcile, ⌥L add balance check, ⌥J next needing attention, ⌥H Show Activity, ⌥N new account, ⌘⌫ delete; on Reconcile, Enter opens a line's menu, ⌘⌫ delete or leave out, ⌥K keep, ⌥Y use the statement's (or tick, in Manual), ⌥M mark cleared, ⌥G back to the statement, ⌥X discard"
 v04 = "new"
-v04_note = "INV-33; the Reconcile choice menus with letters and ⌥P cut by the owner's mock-up review (2026-12-12); ⌥M, ⌥G and ⌥X from MR3-13 and MR4-18 (conventions §5) (the Accounts and Reconciliation design v2, `design/specs/verticals/A-accounts.md`, 2026-12-12)"
+v04_note = "INV-33; the Reconcile choice menus with letters and ⌥P cut by the owner's mock-up review (2026-12-12); ⌥M, ⌥G and ⌥X from MR3-13 and MR4-18 (conventions §5) (the Accounts and Reconciliation design v2, `design/specs/verticals/A-accounts.md`, 2026-12-12) **S0313 (UI0b, the shared half):** the tree's keys on the DataTable (→ ← `*` ⇧← and one-letter type-ahead; `gridKeys.ts`, `tree.ts`); the page's ⌥ keys are UI1a-UI1c's."
 status = "planned"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1042,8 +1042,8 @@ legacy_entry = "—"
 demo = "no"
 backlog = []
 adrs = []
-code = []
-tests = []
+code = ["frontend/src/components/app/table/gridKeys.ts", "frontend/src/components/app/table/tree.ts"]
+tests = ["frontend/tests/unit/components/table/gridKeys.test.ts", "frontend/tests/unit/components/table/treeRows.test.ts", "frontend/e2e/gallery/tree.spec.ts"]
 
 [[capability]]
 id = "CAP-ACCT-NOTES"

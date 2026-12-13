@@ -17,17 +17,20 @@ import {
   openByDefault,
   parseChoices,
   setExpanded,
+  siblingsOf,
   storedChoices,
   type TreeChoices,
   type TreeNode,
 } from './tree'
 import type { TableBlock, TableTree } from './types'
 
-export interface TreeRowsOptions {
+export interface TreeRowsOptions<B> {
   /** The table's id (the DataTable's `tableId`): its expansion is kept under it; null keeps it for the visit. */
   readonly tableId: string | null
   /** Rows of this level or above are expanded until the user closes them (1: the roots open; 0: all closed). */
   readonly depth: number
+  /** A row's name for type-ahead (S0313; Accounts: the account's last segment); without it, the row's id. */
+  readonly name?: (block: B) => string
 }
 
 export interface TreeRows<B> {
@@ -37,8 +40,9 @@ export interface TreeRows<B> {
   readonly tree: TableTree
 }
 
-export function useTreeRows<B>(roots: () => readonly TreeNode<B>[], options: TreeRowsOptions): TreeRows<B> {
+export function useTreeRows<B>(roots: () => readonly TreeNode<B>[], options: TreeRowsOptions<B>): TreeRows<B> {
   const { tableId, depth } = options
+  const nameOf = options.name ?? null
   const port = useTablePort()
   const store = tableId === null ? null : (port.settings?.() ?? null)
   const name = `${tableId ?? ''}.tree`
@@ -53,6 +57,8 @@ export function useTreeRows<B>(roots: () => readonly TreeNode<B>[], options: Tre
     return block
   }
   const flat = computed(() => flattenTree(roots(), choices.value, depth, blockOf))
+  /** The shown rows' names by id (type-ahead searches the shown rows). */
+  const names = computed(() => new Map(flat.value.blocks.map((b) => [b.id, nameOf === null ? b.id : nameOf(b.block)])))
 
   function set(next: TreeChoices): void {
     if (next === choices.value) return
@@ -79,6 +85,15 @@ export function useTreeRows<B>(roots: () => readonly TreeNode<B>[], options: Tre
     collapseAll: () => {
       set(collapseAll(choices.value, flat.value.facts, depth))
     },
+    expandSiblings(id) {
+      let next = choices.value
+      for (const s of siblingsOf(id, flat.value.facts)) {
+        const f = flat.value.facts.get(s)
+        if (f?.expanded === false) next = setExpanded(next, s, true, openByDefault(f.level, depth))
+      }
+      set(next)
+    },
+    name: (id) => names.value.get(id) ?? id,
   }
   return { blocks: computed(() => flat.value.blocks), tree }
 }

@@ -14,6 +14,7 @@ import { provideTablePort, type TableSettingsStore } from '../../../../src/compo
 import type { TreeNode } from '../../../../src/components/app/table/tree'
 import type { CellProps, TableColumn, TableTree } from '../../../../src/components/app/table/types'
 import { useTreeRows } from '../../../../src/components/app/table/useTreeRows'
+import { createKeyRegistry, provideKeyGroups, type KeyRegistry } from '../../../../src/components/app/keyGroups'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 
@@ -82,13 +83,14 @@ function mountTree(
   props: Record<string, unknown> = {},
   depth = 1,
   errors: unknown[] | null = null,
+  registry: KeyRegistry | null = null,
 ): Mounted {
   const roots = shallowRef(TREE())
   const renders: string[] = []
   let exposed: TableTree | null = null
   const Page = defineComponent({
     setup() {
-      const rows = useTreeRows(() => roots.value, { tableId: 'accounts', depth })
+      const rows = useTreeRows(() => roots.value, { tableId: 'accounts', depth, name: (a) => a.leaf })
       exposed = rows.tree
       return () =>
         h(DataTable as never, {
@@ -106,6 +108,7 @@ function mountTree(
   })
   const Host = {
     setup() {
+      if (registry !== null) provideKeyGroups(registry)
       provideTablePort({ copy: () => Promise.resolve(true), apple: true, settings: () => store })
       return () => h(TooltipProvider, null, () => h(Page))
     },
@@ -423,5 +426,118 @@ describe('[CAP-ACCT-TREE] refused combinations and P3', () => {
     expect(renders).toContain('Assets:Bank')
     expect(renders).toContain('Assets:Bank:Checking')
     expect(renders).not.toContain('Assets')
+  })
+})
+
+// S0313 (A-accounts.md "Keyboard maps", B.10 UI0b): the tree's keys, mounted
+describe('[CAP-ACCT-KEYBOARD] [INV-33] the tree keys, mounted', () => {
+  const focusRow = async (w: VueWrapper, leaf: string) => {
+    const cell = rowNamed(w, leaf).find('td').element as HTMLElement
+    cell.focus()
+    await settle()
+    return cell
+  }
+  const focusedName = () => document.activeElement?.closest('tr')?.querySelector('.acct')?.textContent ?? null
+  const press = async (init: KeyboardEventInit) => {
+    const target = document.activeElement
+    if (target === null) throw new Error('no focus')
+    const e = key(target, init)
+    await settle()
+    return e
+  }
+
+  it('→ opens a closed row, then goes to its first child; ← goes back to the parent, then closes it', async () => {
+    const { wrapper } = mountTree()
+    await settle()
+    await focusRow(wrapper, 'Bank')
+    expect((await press({ key: 'ArrowRight' })).defaultPrevented).toBe(true)
+    expect(rowNamed(wrapper, 'Bank').attributes('aria-expanded')).toBe('true')
+    expect(focusedName()).toBe('Bank')
+    await press({ key: 'ArrowRight' })
+    expect(focusedName()).toBe('Checking')
+    // a leaf: → does nothing and is left to others
+    expect((await press({ key: 'ArrowRight' })).defaultPrevented).toBe(false)
+    expect(focusedName()).toBe('Checking')
+    await press({ key: 'ArrowLeft' })
+    expect(focusedName()).toBe('Bank')
+    await press({ key: 'ArrowLeft' })
+    expect(rowNamed(wrapper, 'Bank').attributes('aria-expanded')).toBe('false')
+    expect(names(wrapper)).not.toContain('Checking')
+    await press({ key: 'ArrowLeft' })
+    expect(focusedName()).toBe('Assets')
+    await press({ key: 'ArrowLeft' })
+    expect(names(wrapper)).toEqual(['Assets', 'Liabilities', 'Card', 'Expenses', 'Food', 'Rent'])
+    // a closed root: ← does nothing
+    expect((await press({ key: 'ArrowLeft' })).defaultPrevented).toBe(false)
+  })
+
+  it('`*` opens every sibling of the focused row', async () => {
+    const { wrapper } = mountTree()
+    await settle()
+    await focusRow(wrapper, 'Cash')
+    await press({ key: '*', shiftKey: true, code: 'Digit8' })
+    // Bank is Cash's sibling: it opens; Food is not (another parent)
+    expect(rowNamed(wrapper, 'Bank').attributes('aria-expanded')).toBe('true')
+    expect(rowNamed(wrapper, 'Food').attributes('aria-expanded')).toBe('false')
+    expect(focusedName()).toBe('Cash')
+  })
+
+  it('⇧← closes every row; focus deep in a branch goes to its root', async () => {
+    const { wrapper, tree } = mountTree()
+    await settle()
+    tree().setExpanded('Assets:Bank', true)
+    await settle()
+    await focusRow(wrapper, 'Savings')
+    await press({ key: 'ArrowLeft', shiftKey: true })
+    expect(names(wrapper)).toEqual(['Assets', 'Liabilities', 'Expenses'])
+    expect(focusedName()).toBe('Assets')
+  })
+
+  it('a typed letter goes to the next shown row starting with it, wrapping; no match moves nothing', async () => {
+    const { wrapper } = mountTree()
+    await settle()
+    await focusRow(wrapper, 'Assets')
+    await press({ key: 'c' })
+    expect(focusedName()).toBe('Cash')
+    await press({ key: 'c' })
+    expect(focusedName()).toBe('Card')
+    await press({ key: 'C', shiftKey: true })
+    expect(focusedName()).toBe('Cash')
+    const e = await press({ key: 'z' })
+    expect(e.defaultPrevented).toBe(true)
+    expect(focusedName()).toBe('Cash')
+  })
+
+  it('Enter, `.` and the row keys keep their meaning on a tree row', async () => {
+    const opened: string[] = []
+    const { wrapper } = mountTree(memoryStore(), { onOpen: (a: Acct) => opened.push(a.name) })
+    await settle()
+    await focusRow(wrapper, 'Bank')
+    await press({ key: 'Enter' })
+    expect(opened).toEqual(['Assets:Bank'])
+    await press({ key: 'ArrowDown' })
+    expect(focusedName()).toBe('Cash')
+  })
+
+  it('the `?` list names the tree keys while a tree is mounted, and not for a table without one', async () => {
+    const registry = createKeyRegistry([], [])
+    mountTree(memoryStore(), {}, 1, null, registry)
+    await settle()
+    const rows = (registry.groups.value.find((g) => g.name === 'This table')?.rows ?? []).map((r) => r.what)
+    expect(rows).toEqual(
+      expect.arrayContaining([
+        'Open the row, or go to its first row inside',
+        'Close the row, or go to the row it is in',
+        'Open every row beside it',
+        'Close every row',
+        'Go to the next row starting with a letter',
+      ]),
+    )
+    document.body.innerHTML = ''
+    const plain = createKeyRegistry([], [])
+    mountTree(memoryStore(), { tree: null }, 1, null, plain)
+    await settle()
+    const none = (plain.groups.value.find((g) => g.name === 'This table')?.rows ?? []).map((r) => r.what)
+    expect(none).not.toContain('Close every row')
   })
 })

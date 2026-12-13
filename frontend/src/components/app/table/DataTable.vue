@@ -106,7 +106,7 @@ import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
-import { shownAncestor } from './tree'
+import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
 import {
   gridEffect,
@@ -116,6 +116,7 @@ import {
   type EditorExit,
   type RowEffect,
   type RowState,
+  type TreeKeyState,
 } from './gridKeys'
 import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
@@ -1053,6 +1054,15 @@ useKeyGroup(() => {
   if (sortable.value.length > 0)
     rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: k(T.enter) })
   if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: k(T.enter) })
+  // S0313: a tree's keys
+  if (props.tree !== null)
+    rows.push(
+      { what: 'Open the row, or go to its first row inside', keys: k(T.right) },
+      { what: 'Close the row, or go to the row it is in', keys: k(T.left) },
+      { what: T.expand_siblings.words, keys: k(T.expand_siblings) },
+      { what: T.collapse_all.words, keys: k(T.collapse_all) },
+      { what: 'Go to the next row starting with a letter', keys: 'a letter' },
+    )
   if (props.selectable)
     rows.push(
       { what: T.select.words, keys: k(T.select) },
@@ -1131,6 +1141,28 @@ function run(effect: RowEffect): void {
     case 'selectAll':
       setSelection(selectLoaded(selection.value, order.value))
       return
+    // S0313: a tree's keys
+    case 'expand':
+    case 'collapse':
+      if (activeEntry !== undefined) props.tree?.setExpanded(activeEntry.id, effect.kind === 'expand')
+      return
+    case 'expandSiblings':
+      if (activeEntry !== undefined) props.tree?.expandSiblings(activeEntry.id)
+      return
+    case 'collapseAll':
+      props.tree?.collapseAll()
+      return
+    case 'find': {
+      const tree = props.tree
+      if (tree === null) return
+      const to = nextMatch(
+        props.blocks.map((b) => tree.name(b.id)),
+        active,
+        effect.text,
+      )
+      if (to !== null) void activate(to)
+      return
+    }
   }
 }
 /** Asks the page for the next sort by column `id`'s key (the server sorts). */
@@ -1167,7 +1199,17 @@ function keyState(e: KeyboardEvent | null): RowState {
     sorted: sortedPlace.value,
     header: place < 0 ? null : place,
     cell,
+    tree: treeKeyState(index),
   }
+}
+/** S0313: the active tree row's state for the key map; null without a tree (or in cell mode, which a tree refuses). */
+function treeKeyState(index: number | null): TreeKeyState | null {
+  const tree = props.tree
+  if (tree === null || cellMode) return null
+  const id = index === null ? null : (props.blocks[index]?.id ?? null)
+  const f = id === null ? undefined : tree.facts(id)
+  const parent = f?.parentId ?? null
+  return { expanded: f?.expanded ?? null, parent: parent === null ? null : (indexById.value.get(parent) ?? null) }
 }
 /** A page key for this press, if one matches (never while typing or composing). */
 function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {

@@ -144,6 +144,10 @@ export interface TableTree {
   toggle(id: string): void
   expandAll(): void
   collapseAll(): void
+  /** S0313: opens every row with the parent of row `id` (`*`). */
+  expandSiblings(id: string): void
+  /** S0313: the shown row `id`'s name for type-ahead (Accounts: the last segment). Reactive. */
+  name(id: string): string
 }
 
 /** One item of the DataTable's ⋯ menu (`RowMenu.vue`, S0233). */
