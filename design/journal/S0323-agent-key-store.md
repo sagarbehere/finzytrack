@@ -100,3 +100,6 @@ Self-mutation on the changed lines (`scripts/mutants.py`, plans `s0323-r2-plan.t
 ## Golden changes
 
 ## Retro
+
+## Open questions (parked 2026-12-13)
+- `design/inbox/20261213-app-folder-walk.md` (verifier round 3: V3-1 High (a) the folder-content refusal lasts one start; V3-2 Medium (a) a vanished entry gives a false refusal). Landing parked until the owner answers.
