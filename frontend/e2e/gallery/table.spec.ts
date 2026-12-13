@@ -994,6 +994,70 @@ test.describe('[INV-33] S0237: cell mode', () => {
     await expect(page.locator('table[role="grid"] input')).toHaveCount(0)
   })
 
+  // S0315 (BL-0510; conventions §5 "On Windows and Linux"; A-transactions R2-D1): in an open cell the ⌘ keys that
+  // edit or move text are the field's, and the ones that act on a closed cell (⌘D, ⌘E) or are the shell's but ⌘K, ⌘R
+  // (⌘1) are silent. gallery-chromium runs it in the Windows form (Ctrl), gallery-webkit in a Mac's (⌘). The app's part
+  // is checked on every host: the press is not prevented, the editor keeps focus, no row, toast or page changes. The
+  // text's part (Ctrl+Backspace deletes a word, Ctrl+Z undoes it, Ctrl+A then Ctrl+X cuts all) only in the Windows form
+  // on a Linux or Windows host: on a Mac host the browser edits text with the Mac's keys whatever form the page is in.
+  test('@regression-guard keyboard only: in an open cell the text keys are the field’s, in the Windows form too', async ({
+    page,
+  }) => {
+    await openTable(page, 50, 'light', 'cell')
+    const keys = await shortcutKeys(page)
+    const textToo = keys.mod === 'Control' && process.platform !== 'darwin'
+    // a listener after every one of the page's: it sees whether the page took the press
+    await page.evaluate(() => {
+      const w = window as unknown as { __ftLast?: { key: string; taken: boolean } }
+      window.addEventListener('keydown', (e) => {
+        w.__ftLast = { key: e.key, taken: e.defaultPrevented }
+      })
+    })
+    const last = () => page.evaluate(() => (window as unknown as { __ftLast?: unknown }).__ftLast ?? null)
+    await page.getByRole('button', { name: 'Columns', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.type(' and Co')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 0, col: 4, editor: 'Market Hall and Co' })
+    const shellBefore = await page.locator('#shell').textContent()
+
+    const leftToField = async (chord: string, key: string, text?: string) => {
+      await page.keyboard.press(`${keys.mod}+${chord}`)
+      expect(await last(), chord).toEqual({ key, taken: false })
+      const at = await focusAt(page)
+      expect(at && 'editor' in at, `${chord}: the editor keeps focus`).toBe(true)
+      if (textToo && text !== undefined) expect(at, chord).toEqual({ n: '1', line: 0, col: 4, editor: text })
+      await expect(page.locator('#selected')).toHaveText('0')
+      await expect(page.locator('#shell')).toHaveText(shellBefore ?? '')
+      await expect(page.getByText(/^Copied/)).toHaveCount(0)
+    }
+    await leftToField('Backspace', 'Backspace', 'Market Hall and ') // Ctrl+Backspace: delete the word
+    await leftToField('z', 'z', 'Market Hall and Co')
+    await leftToField('a', 'a')
+    await leftToField('c', 'c')
+    await leftToField('x', 'x', '')
+    await leftToField('z', 'z', 'Market Hall and Co')
+    await leftToField('ArrowUp', 'ArrowUp')
+    await leftToField('ArrowDown', 'ArrowDown')
+    await leftToField('d', 'd')
+    await leftToField('e', 'e')
+    await leftToField('1', '1')
+    await leftToField('v', 'v')
+    // Esc cancels: nothing was kept
+    await page.keyboard.press('Escape')
+    await expect.poll(() => focusAt(page)).toEqual({ n: '1', line: 0, col: 4, ringed: true })
+    await expect(page.locator('#change')).not.toContainText('Market Hall and')
+
+    // on a closed cell the same chords are the table's and the shell's: taken, and acting
+    await page.keyboard.press(`${keys.mod}+a`)
+    expect(await last()).toEqual({ key: 'a', taken: true })
+    await expect(page.locator('#selected')).toHaveText('50')
+    await page.keyboard.press(`${keys.mod}+1`)
+    await expect(page.locator('#shell')).toHaveText('page dashboards')
+  })
+
   for (const theme of ['light', 'dark'] as const)
     test(`axe passes with an editor open (${theme}; INV-18)`, async ({ page }) => {
       await openTable(page, 50, theme, 'cell')

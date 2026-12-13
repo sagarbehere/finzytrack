@@ -298,7 +298,8 @@ function undoFields(
 
 /** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
  * was saved or cannot be told; a change not saved broke nothing; an undone one breaks none now (S0301, BL-0505: its
- * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. */
+ * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. The server unflags only
+ * for a person's undo (S0310, BL-0525); every undo here is the window's (a person's), so `undone` alone tells it. */
 function flaggedOf(c: { status: string; breaks_reconciled: number | null; undone: boolean | null }): boolean {
   return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && c.undone !== true
 }
@@ -486,6 +487,8 @@ export function createActivityServer(options: ActivityServerOptions) {
         next_cursor: end < all.length ? `${String(generation)}.${String(end)}` : null,
         prev_cursor: null,
         total: all.length,
+        // S0310 (BL-0445): the changes among the rows (a newer record is one, an outside row is not)
+        total_changes: all.filter((r) => r.outside === null).length,
         set_aside: setAside,
         clients: first ? (options.agents ?? AGENTS.slice(0, options.count > 10 ? 3 : 1)) : null,
         clients_more: first ? 0 : null,

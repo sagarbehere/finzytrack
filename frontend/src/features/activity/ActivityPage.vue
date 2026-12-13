@@ -9,8 +9,8 @@
 // - **The table** (DataTable, row mode, selectable for ⌘C; two-line cards under 640 px of its width, D7): Status, When,
 //   Who, What, Net effect, Reviewed. Enter on an outside row shows its files and the changes on either side; on a
 //   change (S0263, U2-6) it opens the change's page, and Back returns focus to that row. A record by a newer Finzytrack
-//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y" counts rows, outside rows included
-//   (S0252, Decisions); ⌘C's toast counts changes and outside changes apart (S0255).
+//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y changes" counts changes, never outside rows
+//   (S0310, BL-0445: the loaded change rows against the list's `total_changes`); ⌘C's toast counts changes and outside changes apart (S0255).
 // - **The set-aside line** (board 8) from the list's `set_aside`.
 // - **States** (QueryState's table mode): loading, empty ("No changes yet."), filtered empty with Clear filters, stale,
 //   `TRAIL_UNREADABLE` (Try again, Copy diagnostics), `TRAIL_RECORDS_DAMAGED` with "Set aside damaged records…", which
@@ -418,6 +418,13 @@ function onOpen(v: RowView): void {
 const CHANGE = { one: 'change', other: 'changes' }
 const OUTSIDE = { one: 'outside change', other: 'outside changes' }
 const nounOf = (v: RowView) => (v.outside !== null ? OUTSIDE : CHANGE)
+/** "Showing 100 of 2,413 changes" (S0310, BL-0445): the change rows loaded, against the list's count of changes,
+ * read from the page its `total` comes from. */
+const counted = computed(() => ({
+  counts: (v: RowView) => v.outside === null,
+  total: pages.countPage.value?.total_changes ?? null,
+  noun: CHANGE,
+}))
 const rowLabel = (v: RowView) =>
   v.row.change !== null
     ? `${v.row.change.summary}, ${v.when}`
@@ -535,6 +542,7 @@ function clearFilters(): void {
           :total="pages.total.value"
           :noun="CHANGE"
           :noun-of="nounOf"
+          :counted="counted"
           :read-key="readKey"
           :state="state"
           :paging="pages.paging.value"

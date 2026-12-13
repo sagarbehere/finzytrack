@@ -148,6 +148,26 @@ describe('blocks', () => {
     expect(wrapper.find('table').attributes('aria-rowcount')).toBe('-1')
     expect(wrapper.text()).toContain('Showing 20 of 20')
   })
+
+  // S0310 (BL-0445): a page whose blocks are of two kinds counts one of them in "Showing X of Y <noun>" (the Activity
+  // list counts changes, never its outside rows). Must not pass: every block counted, or the rows' total shown.
+  it('"Showing X of Y" counts only the blocks the page counts, against its own total, with its noun', async () => {
+    const counted = {
+      counts: (b: { n: number }) => b.n % 4 !== 0,
+      total: 300,
+      noun: { one: 'change', other: 'changes' },
+    }
+    const { wrapper } = mountTable({ total: 400, counted })
+    await settle()
+    expect(wrapper.text()).toContain('Showing 15 of 300 changes')
+    expect(wrapper.text()).not.toContain('Showing 20')
+    const one = mountTable({ blocks: makeBlocks(1), total: 1, counted: { ...counted, total: 1 } })
+    await settle()
+    expect(one.wrapper.text()).toContain('Showing 1 of 1 change')
+    const unknown = mountTable({ total: null, counted: { ...counted, total: null } })
+    await settle()
+    expect(unknown.wrapper.text()).toContain('Showing 15 changes')
+  })
 })
 
 describe('one Tab stop, kept by id', () => {

@@ -160,6 +160,10 @@ const props = withDefaults(
     blocks: readonly TableBlock<B, L>[]
     /** How many blocks the read matches ("Showing X of Y"); null when unknown. */
     total?: number | null
+    /** "Showing X of Y <noun>" counts only the blocks `counts` takes, against `total` (null: unknown), when the blocks
+     * are of two kinds (S0310: the Activity list counts its changes, never its outside rows); without it every block
+     * is counted against the table's `total`. */
+    counted?: { counts: (block: B) => boolean; total: number | null; noun: Noun } | null
     /** What a block is, for the copy toast: { one: 'transaction', other: 'transactions' }. */
     noun: Noun
     /** A block's own noun for the copy toast, when the blocks are of two kinds (S0255: the Activity list's changes and
@@ -210,6 +214,7 @@ const props = withDefaults(
   }>(),
   {
     total: null,
+    counted: null,
     nounOf: null,
     selectable: false,
     gridLines: 'rows',
@@ -1365,8 +1370,15 @@ function sortHeaderOf(target: EventTarget | null): string | null {
 }
 
 const showing = computed(() => {
-  const x = formatCount(props.blocks.length)
-  return props.total === null ? `Showing ${x}` : `Showing ${x} of ${formatCount(props.total)}`
+  const c = props.counted
+  if (c === null) {
+    const x = formatCount(props.blocks.length)
+    return props.total === null ? `Showing ${x}` : `Showing ${x} of ${formatCount(props.total)}`
+  }
+  const shown = props.blocks.filter((b) => c.counts(b.block)).length
+  const noun = (c.total ?? shown) === 1 ? c.noun.one : c.noun.other
+  const x = formatCount(shown)
+  return c.total === null ? `Showing ${x} ${noun}` : `Showing ${x} of ${formatCount(c.total)} ${noun}`
 })
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
 const SKELETON_ROWS = 5

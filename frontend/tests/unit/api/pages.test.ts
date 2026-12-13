@@ -105,6 +105,7 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     await settle(s)
     expect(ids(s)).toEqual(range(0, 10))
     expect(s.pages.total.value).toBe(100)
+    expect(s.pages.countPage.value?.total).toBe(100) // S0310: the page the counts are read from
     expect(s.pages.ledgerVersion.value).toBe(`1/sha256:${'a'.repeat(64)}`)
     expect(s.pages.paging.value).toMatchObject({ hasNext: true, hasPrevious: false, next: 'idle', previous: 'idle' })
     expect(s.server.reads.map((r) => r.cursor)).toEqual([null])
@@ -196,6 +197,11 @@ describe('[BL-0396] the paging adapter reads a list a page at a time', () => {
     expect(s.server.reads.length).toBe(before)
     // two generations are still never reported as one
     expect(s.pages.ledgerVersion.value).toBeNull()
+    // S0310 (BL-0445): a page's own counts come from the page `total` comes from, the newest generation's (here the
+    // third, read after the ledger changed), never from an older page. Must not pass: the first page's answer.
+    const answers = s.pages.answers.value ?? []
+    expect(answers).toHaveLength(3)
+    expect(s.pages.countPage.value).toBe(answers[2])
   })
 
   it('must not pass: a failed next page is an error state, the stale strip or a toast', async () => {
