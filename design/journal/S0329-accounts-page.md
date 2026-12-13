@@ -78,3 +78,20 @@ The orchestrator's dispositions, each built or recorded; every test below fails 
 - **V8 (d):** `formatAmount`'s doc comment is back on it. Esc focus: built as the brief says: Esc, or a choice in the list, gives focus back to the row (`activateBlock`), so the tree's keys go on (e2e: Esc, then ↓ to the next row); a press elsewhere leaves focus where it put it.
 - **Self-mutation on the changed lines** (by hand in the checkout, each file restored byte for byte; plan in the session scratchpad `mut.py`): a closed parent hiding its open child; a drawn closed match counted hidden; a row's own part also said as hidden closed money; several hidden own parts said as the first; own parts of rows outside the tree said; the padding uncapped; a negative precision accepted: 7 killed (the fifth survived first and got "says nothing of the rows a search leaves out").
 - Backlog: none added.
+
+## Verifier
+- Round 1, head `3e328f6a`: PASS WITH FINDINGS, two Medium (V1 (a), V2 (c)), six Lows. Report: private archive, `session-1213/reviews/S0329-verifier-r1.md`. Dispositions in "Fix round 1" above.
+- Round 2, head **`318f1a33`** (fix range `3e328f6a..318f1a33`): PASS WITH FINDINGS, two Lows. Report: `session-1213/reviews/S0329-verifier-r2.md` (probes `reviews/s0329-v2/`). Fixed in the landing round with tests and docs only, not reviewed again (PROCESS.md §3 step 7):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | e | The built behaviour stays (option 1, Cheapest and Cleanest, recommended): a closed account with an open account under it stays drawn, marked "Closed <date>", while closed accounts are hidden. MR2-6 ("no exception") never met this case; the owner confirms through the non-blocking `design/inbox/20261214-closed-parent-with-open-child.md` (blocks nothing). The CAP-ACCT-TREE note and A-accounts §1 "Closed accounts" and its capability list now state the exception and point to the note. |
+| V2-2 | Low | c | `accountsPage.test.ts` "a closed row's accessible name says it is closed, with its date" (kills M1) and "an open list closes when its row's words leave, and does not come back with them" (kills M2: the ledger changes under an open ⌥I list, a re-read where Bank holds nothing beyond its rows, then one where it does again). A first try at M2 that toggled Assets' chevron did not kill it: the click moves focus out of the list, so the popover's own dismissal closes it and the watch is never reached; only a data change with focus still in the list reaches it. |
+
+- **Mutants (landing round, by hand on `AccountsPage.vue`, restored byte for byte, `vitest run tests/unit/features/accounts`):** M1 (`closed <date>` dropped from `rowName`) and M2 (the `watch(notes)` emptied): 2 tried, 2 killed.
+- **The verifier's Q2** ("Show closed accounts (N)" counts closed accounts already drawn): a stated choice, A-accounts B.2 "As built (S0329)" (N is the number of closed accounts). Q1 (a screen reader's reading of the row's name from a focused cell) is not checked with a real screen reader; ⌥I and the `?` list give the facts by keyboard.
+- **Landing statuses:** BL-0561, L3-06, L3-08, L3.M-10 and L8.M-6 done. L8-27 stays open (its 54k measure of the version tracker's re-reads is not done here). Capability rows as set at hand-off (CAP-ACCT-TREE, CAP-ACCT-DRILL, CAP-ACCT-DOC-COUNT, CAP-ACCT-CUSTOM-ROOTS partial; CAP-ACCT-FILTERS and CAP-ACCT-PERIOD-BAL built).
+
+## Retro
+- Build about 45 min, fix about 1 h 10 min over one fix round plus the landing round, 2 verifier rounds, findings 0H/2M/8L. Cheaper gate: a test that claims to pin a state reset (a watch, an `onBeforeUnmount`) must drive the state's own trigger, not a user action that a library's dismissal also handles; the first M2 test passed with and without the code under test. Process checks: mutants 2 catches (the verifier's M1, M2; both killed by the landing tests) / 0 false positives.
+- For the owner's batch: one non-blocking question, a closed account with an open account under it stays drawn while closed accounts are hidden (`design/inbox/20261214-closed-parent-with-open-child.md`).

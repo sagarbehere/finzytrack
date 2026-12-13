@@ -212,6 +212,51 @@ describe('[INV-33] [INV-18] the "incl." words by keyboard and in the row’s nam
     expect(rowNamed(w, 'Cash')?.attributes('aria-label')).toBe('Assets:Cash, 50.00 EUR')
   })
 
+  it('a closed row’s accessible name says it is closed, with its date (S0329 r2, V2-2 M1)', async () => {
+    const { w } = await page(createAccountsServer(), `/w/${WS}/accounts?closed=shown`)
+    await rowNamed(w, 'Bank')?.find('.ft-tree-toggle').trigger('click')
+    await settle()
+    expect(rowNamed(w, 'OldSavings')?.attributes('aria-label')).toBe(
+      'Assets:Bank:OldSavings, closed 2025-06-30, 12.40 EUR',
+    )
+  })
+
+  it('an open list closes when its row’s words leave, and does not come back with them (S0329 r2, V2-2 M2)', async () => {
+    // the ledger changes under an open list (another window saves): a re-read where Bank holds nothing beyond its rows
+    const inner = createAccountsServer()
+    let plain = false
+    const respond = async (req: Request): Promise<Response> => {
+      const res = await (inner.respond as unknown as (r: Request) => Promise<Response>)(req)
+      if (!plain || !req.url.includes('accounts.balances')) return res
+      const body = (await res.json()) as { data: { items: Record<string, unknown>[] } }
+      body.data.items = body.data.items.map((i) => ({
+        ...i,
+        in_closed: null,
+        commodities: (i['commodities'] as Record<string, unknown>[]).map((c) => ({ ...c, own_units: null })),
+      }))
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }
+    const { w, client } = await page({ ...inner, respond: respond as unknown as typeof globalThis.fetch })
+    const reread = async () => {
+      await client().invalidateQueries({ queryKey: ['ws', WS] })
+      await settle()
+      await settle()
+    }
+    const listOpen = () => document.body.textContent.includes('Counted in Bank but not on its rows')
+    await rowNamed(w, 'Bank')?.find('[role="gridcell"]').trigger('click')
+    await settle()
+    await press(w, ALT_I)
+    expect(listOpen()).toBe(true)
+    plain = true
+    await reread() // the words leave, and the list with them
+    expect(rowNamed(w, 'Bank')?.find('.ft-incl').exists()).toBe(false)
+    expect(listOpen()).toBe(false)
+    plain = false
+    await reread() // the words come back; the list stays shut
+    expect(rowNamed(w, 'Bank')?.find('.ft-incl').exists()).toBe(true)
+    expect(listOpen()).toBe(false)
+  })
+
   it('⌥I on a row opens its "incl." list; on a row with no words it opens nothing', async () => {
     const { w } = await page(createAccountsServer())
     await rowNamed(w, 'Cash')?.find('[role="gridcell"]').trigger('click')
