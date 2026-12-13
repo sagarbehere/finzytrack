@@ -118,6 +118,7 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.mcp.server:McpServer.handle", "partial"): MEMORY,
     ("app.mcp.server:McpServer.handle", "asyncio.ensure_future"): "schedules the run's coroutine as a task (no wait)",
     ("app.mcp.server:McpServer.handle", "work.add_done_callback"): MEMORY,
+    ("app.mcp.server:McpServer.handle", "self.running.get"): "S0311: an operation's agent count, a dict in memory",
     ("app.mcp.server:McpServer._release", "work.cancelled"): "a finished task's state, in memory",
     ("app.mcp.server:McpServer._release", "work.exception"): "a finished task's outcome, in memory (never waits)",
     ("app.mcp.server:McpServer._run", "partial"): MEMORY,
