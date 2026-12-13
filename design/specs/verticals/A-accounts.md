@@ -881,13 +881,13 @@ The days are the rows' build estimates, which carry each slice's fixed cost (jou
 | I11 (+L1-08) | AC6a | built |
 | L3-04 (+L3.M-2) | AC2a, UI2a | built |
 | L3-05 (+L3.M-7, L3.M-8) | AC2a, AC4, RC4a | built |
-| L3-06 | AC1b | built (Q6 superseded by Q22) |
+| L3-06 | AC1b, UI1a | built (Q6 superseded by Q22; UI1a shows the one "as of", S0324) |
 | L3-08 (+L9-19) | AC1a, AC1b, UI1a | built |
 | L3-10 | UI2a | built |
 | L3-14 | — | not closed here any more (**[MR1]**: the uncategorised count left with the attention line); stays with CAP-SET-ACCOUNTS (Settings) |
 | L3-16 | — | closed, nothing to build here |
 | L3.M-9 | — | closed, nothing to build here (nothing rounds) |
-| L3.M-10 | AC1b | built |
+| L3.M-10 | AC1b, UI1a | built (AC1b serves plain notation only; UI1a formats the figures, S0324) |
 | L8-24 | AC4, UI2b | built |
 | L8-25 | UI2c | built |
 | L8-27 | UI0a, UI1a | built |

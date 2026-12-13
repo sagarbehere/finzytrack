@@ -887,3 +887,20 @@ def test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: P
     con.close()
     status, code, _ = refusal(rig.request("transactions.list", sort="date", account="Assets:Broker"))
     assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+@pytest.mark.parametrize("bad", ["abc", "NaN", "1E+3", " 5 ", ""])
+def test_a_cleared_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: Path, bad: str) -> None:
+    """S0324 fix round 1 (verifier r2 F1): `balance_after` reads through `_sums_at`, so a malformed `cleared_units`
+    refuses the list too (fail closed, S0319 brief), although the answer shows no cleared figure. The near miss, the
+    same row as built, reads."""
+    rig = Rig(tmp_path, THREE)
+    assert after(rig, account="Assets:Broker")[0][2] == held(("EUR", "10.00"))
+    con = sqlite3.connect(rig.folder / GEN1)
+    con.execute(
+        "UPDATE m_running_balances SET cleared_units = ? WHERE account = 'Assets:Broker' AND posting_id = 1", (bad,)
+    )
+    con.commit()
+    con.close()
+    status, code, _ = refusal(rig.request("transactions.list", sort="date", account="Assets:Broker"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")

@@ -373,6 +373,30 @@ def test_custom_root_names_take_the_mirrors_kind(tmp_path: Path) -> None:
     ]
 
 
+def test_a_one_letter_root_is_a_parent(tmp_path: Path) -> None:
+    """CAP-ACCT-CUSTOM-ROOTS (verifier r2 F2): `option "name_assets" "A"` is a valid ledger, so a name's first start
+    is one character long: `A:B` sits under `A`, and `A` counts it (Finance meaning 3)."""
+    kinds: dict[str, str | None] = {"A": "Assets", "E": "Equity"}
+    txns = [
+        T(
+            "2026-01-02",
+            "A",
+            "a",
+            (
+                P("A:B", "2.00", kind="Assets"),
+                P("A:B:C", "4.00", kind="Assets"),
+                P("E:O", "-6.00", kind="Equity"),
+            ),
+        )
+    ]
+    accounts, parents = chart(["A:B", "A:B:C", "E:O"], kinds=kinds)
+    data = balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31")
+    got = by_name(data)
+    assert figures(got["A:B"]) == {"EUR": held("6.00", own="2.00")}  # the near miss: a two-letter start
+    assert figures(got["A"]) == {"EUR": held("6.00", own="0.00")}
+    assert [r["name"] for r in data["roots"]] == ["A", "E"]
+
+
 def test_the_roots_come_with_every_page(tmp_path: Path) -> None:
     rig = household(tmp_path)
     whole = balances(rig, as_of="2026-11-30", period_from="2026-11-01")
