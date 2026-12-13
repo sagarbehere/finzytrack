@@ -49,5 +49,16 @@
 - **Stated limits:** a change an agent undid shows "Undone" (no "Breaks balance") while listed under "Breaks a reconciled balance" (D2); with two applied undos of one change (never written by this build), the newest decides (D3).
 
 ## Verifier
+- Batched with S0311 by the orchestrator's choice (IMP-0120), one verifier round over 9838a248..46140511; the orchestrator weighed both Full ("hardening an existing path") for this round: verifier only, no data-safety red team (no class (a) finding).
+- Round 1, head 46140511: PASS WITH FINDINGS, no High, no (a)/(b). Attacks: 15 (who counts as a person, the filter and Mark all as one rule, the band and toast, counts across pages and generations, footer nouns, the pages.ts incident, tests on the base, 9 mutants of which one equivalent).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3 | Low | d | ADR-0076 still pointed at the open inbox question. Now points at the answer and S0310 (BL-0525). |
+| V4 | Low | c | No frontend test counted a newer Finzytrack's record in the footer. Added `activityPage.test.ts` "counts a record by a newer Finzytrack" ("Showing 13 of 13 changes"); the `row.change !== null` mutant now fails. |
+| V5 | Low | d | The `changes_list` summary said a flagged change "breaks" a balance, untrue after an agent's undo. Now "broke a reconciled balance when it was made and no person has looked yet". |
+
+- Fix round: tests and docs only (IMP-0075), so no further round.
 
 ## Retro
+- Build about 150 min (most of it waiting on the load rule), fix 20 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: the brief's Neighbours list should have named every tool summary that states the rule (`changes_list`'s words) and a newer record's row in the window's count, not only the server's. Process checks: pyright on every platform 1 catch / 0 false positive (the encoder test's `ActivityPage`); verifier 3 catch / 0 false positive.
