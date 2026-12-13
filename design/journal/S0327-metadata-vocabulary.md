@@ -49,3 +49,17 @@
 - **Self-mutation** (Light row: optional; run because `recognised` and the default tell the forms what applies; plan `mutants-s0327.toml` in the session scratchpad, the copy's own `src` asserted to be the one imported): 9 mutants (the option's prefix unchecked, any name accepted, the first of two rows taken, the cash scope not cash-only, the income keys needing all currencies, scope on any kind, account kinds and values on every field, AVERAGE available): 8 killed; `income-needs-all-currencies` survived and is killed by `test_the_income_keys_apply_to_an_income_account_that_holds_a_security` (plan `mutants-s0327-survivors.toml`: 1 tried, 1 killed).
 - **Population:** the registry's six records (`KEYS`, counted in `test_the_registry_is_coherent`); the booking methods are Beancount's `Booking`, 7 in, 0 out (`test_the_methods_are_beancounts_own_in_its_order`).
 
+
+## Verifier
+- Round 1, head 3f280bc7 (range d30c611a..3f280bc7): PASS WITH FINDINGS, four Lows, no High or Medium; Light row, so no fix round: tests and docs only, product changes become backlog rows (PROCESS.md §3 step 7). Attacks: Beancount's `Booking` and each method's line against its code, the ledger default at its edges on the real engine (AVERAGE, a lower-case name, two option lines), the strict option-row read, EP-23 "no second copy", the registry against v0.3's FIELDS and §2, the `ledger_options` and no-`version` departures, MCP and the catalogue, the import contracts, reasoned mutants (one survivor, a BLOB row, only in a tampered mirror).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | e | An option row nested too deeply for `json.loads` raises `RecursionError` and answers INTERNAL; `mirror.listing`'s JSON columns share the pattern. BL-0590 (one helper for every mirror reader); TODO in `reader._booking_method`; stated limit in B.2's As built. |
+| V2 | Low | d | STRICT's line overstates Beancount (an unnamed sale of every matching lot books). The words are the spec's own user-facing text: BL-0591 changes §2 and `booking.py` together, due with UI2a; TODO in `booking.py`; stated in As built. |
+| V3 | Low | c | `option "booking_method" "AVERAGE"` answers `default_booking: AVERAGE` while the list marks it unavailable. Pinned by `test_vocabulary_engine.py::test_an_unavailable_default_is_answered_as_the_ledger_set_it`; As built, the operation's docstring and UI2a's row say the window must not offer that default as usable. |
+| V4 | Low | d | `list` is not an `account.edit` kind either. As built and AC3's row: AC3 maps both `percent` and `list` to `text`. |
+
+## Retro
+- Build about 1 h, one verifier round (Light), findings 0H/0M/4L, landed with tests and docs. Cheaper gate: running each booking line against Beancount on the real engine (as the verifier did) would have caught V2 before hand-off; the spec's own wording was taken as checked.
+- Owner batch: STRICT's plain-language line in the Accounts design is slightly wrong (a sale of all matching lots needs no lot named); BL-0591 corrects it with UI2a.

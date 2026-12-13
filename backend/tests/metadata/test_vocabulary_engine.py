@@ -82,3 +82,15 @@ def test_each_listed_method_loads_on_an_open(fifo: main.UserContainer) -> None:
         for i in range(len(booking.METHODS))
     ]
     assert got == [m.method for m in booking.METHODS]
+
+
+def test_an_unavailable_default_is_answered_as_the_ledger_set_it(tmp_path: Path) -> None:
+    # S0327 verifier r1 V3: Beancount loads `option "booking_method" "AVERAGE"` without an error (every sale under it
+    # fails later), so the answer names AVERAGE as the default while the list marks it unavailable. The answer stays
+    # honest; the window must not offer the default as usable then (UI2a's row in A-accounts B.10).
+    for c in start(tmp_path, ledger('option "booking_method" "AVERAGE"')):
+        got = call(c, "metadata.vocabulary", {}).data
+        assert call(c, "ledger.errors", {}).data.total == 0
+        assert got.default_booking == "AVERAGE"
+        average = next(m for m in got.booking if m.method == "AVERAGE")
+        assert (average.available, average.why_not) == (False, "Beancount does not support AVERAGE yet.")

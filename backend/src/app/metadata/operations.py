@@ -7,7 +7,9 @@
   known values with their labels, the condition it needs, the accounts it belongs to (G5) and an account field's
   allowed kinds (G4). `booking` lists each of Beancount's booking methods with its line, AVERAGE unavailable
   (`app.domain.booking`, G3, ADR-0031); `default_booking` is the ledger's `option "booking_method"` as Beancount
-  loaded it, read from the pinned generation (one row; the answer carries its `ledger_version`). Recognition, never
+  loaded it, read from the pinned generation (one row; the answer carries its `ledger_version`), and may be a method
+  the list marks unavailable (Beancount loads `option "booking_method" "AVERAGE"`; every sale under it fails; S0327
+  verifier V3, the window's half is UI2a's). Recognition, never
   validation: the checks a write runs on values are AC3's.
 """
 

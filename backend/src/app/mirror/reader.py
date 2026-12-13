@@ -264,7 +264,7 @@ def _booking_method(con: sqlite3.Connection) -> str:
     try:
         ((text,),) = rows
         value = json.loads(text, parse_float=Decimal) if _text(text) else None  # a number is refused below
-    except ValueError:  # not one row, or not JSON
+    except ValueError:  # not one row, or not JSON (TODO(BL-0590): JSON nested too deeply raises RecursionError)
         value = None
     name = value.removeprefix(BOOKING_ENUM) if isinstance(value, str) and value.startswith(BOOKING_ENUM) else ""
     if booking.method_named(name) is None:

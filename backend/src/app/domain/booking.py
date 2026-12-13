@@ -26,6 +26,7 @@ class BookingMethod:
 
 
 METHODS: Final[tuple[BookingMethod, ...]] = (
+    # TODO(BL-0591): Beancount books an unnamed sale of every matching lot; this line and the spec change together.
     BookingMethod("STRICT", "A sale must name its lot when more than one could match."),
     BookingMethod("STRICT_WITH_SIZE", "Like STRICT, but a lot of exactly the sold size is taken."),
     BookingMethod("NONE", "No lot matching: a sale may leave mixed lots, and gains are not tracked."),
