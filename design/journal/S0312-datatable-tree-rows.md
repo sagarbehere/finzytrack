@@ -51,3 +51,6 @@
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | V3 | Low | e | The 1,000 cap applies to the live overrides (Expand all past 1,000 closed parents): a stated limit in `tree.ts` and Decisions (orchestrator's call). |
+
+## Retro
+- Build about 75 min, fix 0 min (V3 a stated limit), 1 verifier round (batch LB1), findings 0H/0M/1L. Cheaper gate: a property test of Expand all over a tree wider than the cap would have shown the live cap (V3) at once. Process checks: none fired on a committed tree.
