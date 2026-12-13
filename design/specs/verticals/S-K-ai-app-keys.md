@@ -80,19 +80,32 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
     file is kept aside, never deleted; at most 3 set-aside files kept;
   - **a newer format** (INV-17): never rewritten; "This list was made by a newer Finzytrack. Open it there."; no
     "Start a new list…";
-  - **a read error that may pass** (permission, I/O): "Try again"; no "Start a new list…".
+  - **a read error that may pass** (permission, I/O): "Try again"; no "Start a new list…";
+  - **a file another user account may change** (S0323 round 1, red team RT-1; POSIX: not owned by the user running
+    Finzytrack, or its group or others may write it; what others may read is not judged, as the file holds
+    fingerprints only): "Another user account on this computer may change the list of AI app keys. Make the file
+    yours and writable only by you, then restart Finzytrack."; no "Start a new list…". The start refuses an app folder
+    another account may change (`msg:start.app_folder_shared`), so this meets only a loose file in the user's own
+    folder. **Limit (Windows):** neither is checked there (no mode bits; the app folder inherits the user profile's
+    ACL).
 - **Check:** find the entry by `id` (a dict); hash the secret; `hmac.compare_digest` with the stored hash; an unknown id
   is compared against a fixed dummy digest (kept; no claim that it makes timing uniform: the id is not secret).
 - **When it is checked:** on the bridge path, after `Callers.call` has used up the challenge, read the body and found
   its signature good; only then does the key go into the request's scope and its "last used" change. On an HTTP path
   (§4.3, the fallback, if built) from the headers before the body, since there it is the only credential (S0260's rule).
-- **Name:** 1 to 40 printable characters, unique ignoring case, chosen by you; display only: every check uses the id
+- **Name:** 1 to 40 printable characters, unique in NFKC, case-folded form (`Café` typed two ways, a fullwidth letter
+  and another case are one name; S0323 round 1, RT-5; look-alikes of another script, a Cyrillic `Т` for a Latin `T`,
+  stay different names: names are typed only by you, in the window), chosen by you; display only: every check uses the id
   (§10). **Rename** changes the list; Activity keeps the name recorded with each change; "Undo recent changes" finds
   changes by id, so also those made under an old name.
 - **Revoke, level and limit changes** work like the "Allow AI apps" switch (`AgentSwitch.turn`): they hold in memory at
   once (the next call is checked against them; a call already admitted finishes), then the file is written. A failed
-  write: "Not saved: Tallyfox is blocked until Finzytrack restarts. It may then connect again. Try again." (a test with a
-  failing replace). A revoked key stays listed, dimmed, so its recent changes can still be undone; **Remove…** forgets it.
+  write: the change's words (`AGENT_KEY_BLOCKED`): "Not saved: Finzytrack could not save the change to this AI app's
+  key. The app is blocked until Finzytrack restarts. It may then connect again, as before the change. Try again."; a
+  revoke's own words (`AGENT_KEY_REVOKE_NOT_SAVED`, S0323 round 1, RT-4): "Not revoked: Finzytrack could not save the
+  revoke. The app is blocked until Finzytrack restarts, but then its key works again. Revoke the key again now." The
+  registry's texts are fixed; the window shows the app's name with them (S0323 D11). Tests with a failing replace.
+  A change that changes nothing writes nothing. A revoked key stays listed, dimmed, so its recent changes can still be undone; **Remove…** forgets it.
 - **Last used and "last seen as"** (the bridge's `clientInfo.name`, at most 100 printable ASCII characters, untrusted,
   always shown marked as the app's claim): kept in memory on each admitted call; written to the file only when the day
   changes, on a worker thread; a failed write never fails the call. Stated: after a crash they may lag a day.
@@ -285,7 +298,7 @@ Copy key; Done never disabled.
 | Slice | Contents | Depends on | Review |
 |---|---|---|---|
 | K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
-| K1b | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as" | K1a | Full + security red team |
+| K1b | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file) | K1a | Full + security red team |
 | K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended | K1b | Full + data-safety red team |
 | K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
@@ -311,6 +324,11 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
 11. An app's undo of another change stays final; "Undo recent changes" skips the app's undos and says so.
 12. "Undo recent changes" covers the open workspace only.
 13. A revoke or level change whose file write failed holds until the next restart only (said in Settings).
+14. A create whose answer never reached the window (it closed, or the request was cut after the server saved) leaves a
+    key nobody holds: it counts toward the 50 and can only be revoked (S0323, RT-8). The window's dialog cannot be
+    closed while its create is in flight.
+15. Another user account that can change the app folder or the key file: refused, not defended (POSIX); on Windows not
+    checked (S0323, RT-1).
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

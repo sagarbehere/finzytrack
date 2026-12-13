@@ -166,7 +166,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TRAIL_SET_ASIDE_FAILED": ErrorClass.UNAVAILABLE,  # S0240 round 3: the set-aside could not move every record
         "AGENT_SWITCH_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0248: the switch's file could not be written just now
         # S0323 (BL-0518, K1a): the AI app keys' routes
-        "AGENT_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # the list is damaged, newer or unreadable (INV-22)
+        "AGENT_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # the list is damaged, newer, unreadable or shared (INV-22)
         "AGENT_KEYS_FULL": ErrorClass.CONFLICT,
         "AGENT_KEY_NAME_TAKEN": ErrorClass.CONFLICT,
         "AGENT_KEY_UNKNOWN": ErrorClass.NOT_FOUND,
@@ -174,6 +174,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "AGENT_KEY_NOT_REVOKED": ErrorClass.CONFLICT,
         "AGENT_KEYS_NOT_SAVED": ErrorClass.UNAVAILABLE,  # the write failed before its rename: nothing changed
         "AGENT_KEY_BLOCKED": ErrorClass.UNAVAILABLE,  # the same, for a change of a key: blocked until a restart
+        "AGENT_KEY_REVOKE_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0323 round 1 (RT-4): the same, in a revoke's words
         # S0267 (W2c, `changes.propose_undo`): the trail's or the file's state refuses an undo (`Conflict`)
         "CHANGE_NOT_APPLIED": ErrorClass.CONFLICT,
         "CHANGE_NOT_SETTLED": ErrorClass.CONFLICT,
@@ -240,6 +241,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "AGENT_SWITCH_NOT_SAVED",  # S0248: a write of the switch that failed just now may pass
         "AGENT_KEYS_NOT_SAVED",  # S0323: a write of the keys' list that failed just now may pass
         "AGENT_KEY_BLOCKED",  # S0323: the same; the key stays blocked until the restart either way
+        "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
         "SESSION_HELD",  # S0307: once the save's outcome is known
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }

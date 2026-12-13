@@ -231,6 +231,36 @@ test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () 
     await page.keyboard.press('Escape')
   })
 
+  test('Done closes the shown key by the keyboard and drops it; the form opens empty again', async ({ page }, info) => {
+    // S0323 round 1 (verifier V-1, red team RT-2): Done, not only Esc, takes the dialog's one close path.
+    const name = `Donefox ${String(info.workerIndex)}-${String(info.repeatEachIndex)}-${info.project.name}`
+    await openSettings(page)
+    const connect = page.getByRole('button', { name: 'Connect an AI app…' })
+    await connect.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Connect an AI app' })
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.type(name)
+    await page.keyboard.press('Enter')
+    const shown = page.getByRole('dialog', { name: `Key for ${name}` })
+    await expect(shown.getByRole('button', { name: 'Copy key' })).toBeFocused()
+    const key = ((await shown.getByRole('region', { name: 'The key', exact: true }).textContent()) ?? '').trim()
+    expect(key).toMatch(/^ftk_/)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const done = shown.getByRole('button', { name: 'Done' })
+    await expect(done).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(shown).toHaveCount(0)
+    await expect(connect).toBeFocused()
+    await expect(page.getByText(key)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Connect an AI app' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+    await expect(page.getByText(key)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  })
+
   test("a name already taken shows the server's words and keeps the form", async ({
     page,
     request,

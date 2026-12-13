@@ -916,6 +916,76 @@
         "title": "AgentKeyNotRevokedError",
         "type": "object"
       },
+      "AgentKeyRevokeNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_REVOKE_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyRevokeNotSavedError",
+        "type": "object"
+      },
       "AgentKeyRevokedError": {
         "properties": {
           "class": {
@@ -1292,7 +1362,7 @@
         "type": "object"
       },
       "AgentKeysUnavailableDetails": {
-        "description": "Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),\n`newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next\nstart). Every key is refused meanwhile (INV-22).",
+        "description": "Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),\n`newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next\nstart), `shared` (another user account may change the file: not the user's own, or its group or others may write\nit; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22).",
         "properties": {
           "why": {
             "$ref": "#/components/schemas/AgentKeysUnavailableWhy"
@@ -1377,7 +1447,8 @@
         "enum": [
           "damaged",
           "newer",
-          "unreadable"
+          "unreadable",
+          "shared"
         ],
         "type": "string"
       },
@@ -5055,6 +5126,7 @@
                 "AGENT_KEY_NAME_TAKEN": "#/components/schemas/AgentKeyNameTakenError",
                 "AGENT_KEY_NOT_REVOKED": "#/components/schemas/AgentKeyNotRevokedError",
                 "AGENT_KEY_REVOKED": "#/components/schemas/AgentKeyRevokedError",
+                "AGENT_KEY_REVOKE_NOT_SAVED": "#/components/schemas/AgentKeyRevokeNotSavedError",
                 "AGENT_KEY_UNKNOWN": "#/components/schemas/AgentKeyUnknownError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
@@ -5353,6 +5425,9 @@
               },
               {
                 "$ref": "#/components/schemas/AgentKeyBlockedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyRevokeNotSavedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -6214,7 +6289,8 @@
           "ok",
           "damaged",
           "newer",
-          "unreadable"
+          "unreadable",
+          "shared"
         ],
         "type": "string"
       },

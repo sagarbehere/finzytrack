@@ -954,6 +954,13 @@ START: tuple[Row, ...] = (
         lambda: app_folder.refusal_text("<folder>/<app folder>", "<system's answer>"),
     ),
     (
+        "msg:start.app_folder_shared",
+        "the app folder is there, but another user account may change it: not owned by the user running Finzytrack, "
+        "or its group or others may write in it (S0323 round 1, red team RT-1); it exits before its handshake, having "
+        "changed nothing",
+        lambda: app_folder.shared_text("<folder>/<app folder>"),
+    ),
+    (
         "msg:start.already_running",
         "another process holds the app-instance lock of the same app folder (S0176, BL-0100; ADR-0062 decision 3); "
         "the sidecar exits before its log and its handshake, having written nothing",

@@ -1,19 +1,22 @@
 """The AI app keys' routes, the window's only (S0323, BL-0518 K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3, §8;
 ADR-0040 note of 2026-12-13). Routes, not registry operations (the design's §8: a key is an app file with no plan).
 
-- `GET /api/app/agents/keys`: the list (`state` "ok", or why there is none: "damaged", "newer", "unreadable"), each key
-  with its name, level, limit and dates, **never its fingerprint**.
+- `GET /api/app/agents/keys`: the list (`state` "ok", or why there is none: "damaged", "newer", "unreadable",
+  "shared"), each key with its name, level, limit and dates, **never its fingerprint**.
 - `POST /api/app/agents/keys` with `{name, may, per_hour}`: a new key. The answer carries the key **once**
   (`Cache-Control: no-store`) and Claude Desktop's config for this install with the key in `env` (`FINZYTRACK_KEY`,
   §4.1); nothing keeps it.
-- `POST /api/app/agents/keys/{id}` with any of `{name, may, per_hour}`: rename, change the level or the limit.
+- `POST /api/app/agents/keys/{id}` with any of `{name, may, per_hour}`: rename, change the level or the limit (a body
+  that changes nothing, `{}` included, writes nothing and answers the key as it is).
 - `POST /api/app/agents/keys/{id}/revoke`; `POST /api/app/agents/keys/{id}/remove` (a revoked key only).
 
 The store (`app.platform.agent_keys.AgentKeys`) does the work on a worker thread (its writes block); its refusals and
 failed writes are the registry's codes: `AGENT_KEYS_UNAVAILABLE {why}`, `AGENT_KEYS_FULL`, `AGENT_KEY_NAME_TAKEN`,
 `AGENT_KEY_UNKNOWN`, `AGENT_KEY_REVOKED`, `AGENT_KEY_NOT_REVOKED`, `AGENT_KEYS_NOT_SAVED` (a create or remove that
-changed nothing), `AGENT_KEY_BLOCKED` (a change whose write failed: the key is refused until the app restarts). A
-name or a limit out of bounds is `VALIDATION_FAILED` before the store is asked.
+changed nothing), `AGENT_KEY_BLOCKED` (a change whose write failed: the key is refused until the app restarts),
+`AGENT_KEY_REVOKE_NOT_SAVED` (the same for a revoke, in a revoke's words: the key works again after a restart unless
+the revoke is tried again; S0323 round 1, RT-4). A name or a limit out of bounds is `VALIDATION_FAILED` before the
+store is asked.
 
 Only the window reaches them: the caller gate admits the agent token on `POST /mcp` only (`app.api.callers`), so an AI
 app can never make or change a key. Nothing here is logged, and the key is never in a URL (INV-23).
@@ -39,6 +42,7 @@ from app.platform.agent_keys import (
     KeyEntry,
     KeysDamaged,
     KeysNewer,
+    KeysShared,
     KeysState,
     KeysUnreadable,
     Made,
@@ -54,7 +58,7 @@ URL = "/api/app/agents/keys"
 ID = r"^[A-Za-z0-9_-]{11}$"
 
 type May = Literal["read", "change"]
-type ListState = Literal["ok", "damaged", "newer", "unreadable"]
+type ListState = Literal["ok", "damaged", "newer", "unreadable", "shared"]
 
 
 def _name(name: str) -> str:
@@ -144,6 +148,8 @@ def _list_state(state: KeysState) -> ListState:
             return "newer"
         case KeysUnreadable():
             return "unreadable"
+        case KeysShared():
+            return "shared"
 
 
 def _data(container: ApiContainer) -> AgentKeysData:
@@ -154,7 +160,7 @@ def _data(container: ApiContainer) -> AgentKeysData:
 
 def _refusal(why: str) -> Exception:
     match why:
-        case "damaged" | "newer" | "unreadable":
+        case "damaged" | "newer" | "unreadable" | "shared":
             return error(ErrorCode.AGENT_KEYS_UNAVAILABLE, AgentKeysUnavailableDetails(why))
         case "full":
             return error(ErrorCode.AGENT_KEYS_FULL)
@@ -170,7 +176,9 @@ def _refusal(why: str) -> Exception:
             return error(ErrorCode.VALIDATION_FAILED)
 
 
-def _changed(container: ApiContainer, outcome: Outcome) -> ChangedAgentKey:
+def _changed(
+    container: ApiContainer, outcome: Outcome, blocked: ErrorCode = ErrorCode.AGENT_KEY_BLOCKED
+) -> ChangedAgentKey:
     match outcome:
         case Made(entry=entry):
             return ChangedAgentKey(entry=None if entry is None else _view(container, entry))
@@ -179,7 +187,7 @@ def _changed(container: ApiContainer, outcome: Outcome) -> ChangedAgentKey:
         case NotSaved():
             raise error(ErrorCode.AGENT_KEYS_NOT_SAVED)
         case Blocked():
-            raise error(ErrorCode.AGENT_KEY_BLOCKED)
+            raise error(blocked)
         case Created():  # a change never creates
             raise error(ErrorCode.INTERNAL)
 
@@ -203,7 +211,7 @@ def _change(container: ApiContainer, key_id: str, change: AgentKeyChange) -> Cha
 
 
 def _revoke(container: ApiContainer, key_id: str) -> ChangedAgentKey:
-    return _changed(container, container.agent_keys.revoke(key_id))
+    return _changed(container, container.agent_keys.revoke(key_id), ErrorCode.AGENT_KEY_REVOKE_NOT_SAVED)
 
 
 def _remove(container: ApiContainer, key_id: str) -> ChangedAgentKey:

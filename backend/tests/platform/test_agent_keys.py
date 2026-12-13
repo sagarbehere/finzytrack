@@ -35,6 +35,7 @@ from app.platform.agent_keys import (
     KeyEntry,
     KeysDamaged,
     KeysNewer,
+    KeysShared,
     KeysUnreadable,
     Made,
     NotSaved,
@@ -565,3 +566,181 @@ def test_two_creates_at_once_both_land(folder: Path) -> None:
     state = read_keys(AppFolder.of(folder))
     assert isinstance(state, tuple)
     assert len(state) == 8
+
+
+# --- S0323 round 1 (verifier V-3..V-7, red team RT-1, RT-3, RT-5, RT-6) ---
+
+
+def test_a_list_of_ours_padded_past_64_kib_is_damaged(folder: Path) -> None:
+    """V-3 (INV-10, design §3 "64 KiB"): format 1 in every other way, so only the size bound refuses it (the read
+    keeps 64 KiB + 1 bytes, whose start still parses)."""
+    data = file_of(row()) + b" " * MAX_BYTES
+    (folder / KEYS_FILE).write_bytes(data)
+    keys = store(folder)
+    assert keys.state() == KeysDamaged("too large")
+    assert keys.check("ftk_AAAAAAAAAAA_" + "B" * 43) is None
+    assert (folder / KEYS_FILE).read_bytes() == data
+
+
+def test_a_newer_list_over_64_kib_is_newer_not_damaged(folder: Path) -> None:
+    """V-7 (INV-17): a newer build's list over our bound is told as newer, so it is never offered "Start a new list…"
+    (BL-0550); a format-1 or unlabelled big file stays damaged (must not pass as newer)."""
+    newer = json.dumps({"format": 2, "keys": []}).encode() + b" " * MAX_BYTES
+    assert decode_keys(newer) == KeysNewer(2)
+    assert decode_keys(file_of(row()) + b" " * MAX_BYTES) == KeysDamaged("too large")
+    assert decode_keys(b'{"keys": [], "format": 2}' + b" " * MAX_BYTES) == KeysDamaged("too large")
+    (folder / KEYS_FILE).write_bytes(newer)
+    keys = store(folder)
+    assert keys.state() == KeysNewer(2)
+    assert keys.create("New", "read") == Refused("newer")
+    assert (folder / KEYS_FILE).read_bytes() == newer
+
+
+def test_a_member_named_twice_is_damaged() -> None:
+    """RT-6: JSON keeps the last of two members with one name; format 1 is exact, so the file is not ours."""
+    entry = json.dumps(row())
+    assert decode_keys(f'{{"format": 1, "keys": [{entry}], "keys": []}}'.encode()) == KeysDamaged("not JSON")
+    doubled_field = entry[:-1] + ', "may": "read"}'
+    assert decode_keys(f'{{"format": 1, "keys": [{doubled_field}]}}'.encode()) == KeysDamaged("not JSON")
+    assert isinstance(decode_keys(f'{{"format": 1, "keys": [{entry}]}}'.encode()), tuple)
+
+
+def test_a_revoke_whose_write_failed_can_be_tried_again_and_holds_after_a_restart(folder: Path) -> None:
+    """V-4 (design §3 "… Try again."): the file still holds the active key, so a second revoke is written."""
+    fail = {"on": False}
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if fail["on"]:
+            raise ReplaceFailedError(errno.EIO, replaced=False)
+        replace_app_file(app, name, data)
+
+    keys = store(folder, replace)
+    made = created(keys.create("Tallyfox", "change"))
+    fail["on"] = True
+    assert isinstance(keys.revoke(made.entry.id), Blocked)
+    fail["on"] = False
+    again = keys.revoke(made.entry.id)
+    assert isinstance(again, Made), again
+    assert store(folder).check(made.key) is None  # revoked after a restart too
+
+
+def test_a_change_that_changes_nothing_writes_nothing(folder: Path) -> None:
+    """V-5: an empty change (or the values the key has) answers the key as it is; a failing write is never tried, so
+    it can never block the key."""
+    made = created(store(folder).create("Tallyfox", "change"))
+    calls: list[bytes] = []
+    keys = store(folder, replace_fails(replaced=False, calls=calls))
+    assert keys.change(made.entry.id) == Made(made.entry)
+    assert keys.change(made.entry.id, name="Tallyfox", may="change", per_hour=60) == Made(made.entry)
+    assert calls == []
+    assert not keys.blocked(made.entry.id)
+    assert isinstance(keys.change(made.entry.id, per_hour=59), Blocked)  # must not pass: a real change is written
+    assert len(calls) == 1
+
+
+def test_a_removed_key_leaves_the_blocked_set(folder: Path) -> None:
+    """V-6 (INV-10, the state registry: the blocked set holds at most the list's ids)."""
+    fail = {"on": False}
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if fail["on"]:
+            raise ReplaceFailedError(errno.EIO, replaced=False)
+        replace_app_file(app, name, data)
+
+    keys = store(folder, replace)
+    made = created(keys.create("Tallyfox", "change"))
+    fail["on"] = True
+    assert isinstance(keys.revoke(made.entry.id), Blocked)
+    fail["on"] = False
+    assert isinstance(keys.revoke(made.entry.id), Made)
+    assert keys.blocked(made.entry.id)  # blocked until the restart, revoked now too
+    assert keys.remove(made.entry.id) == Made(None)
+    assert not keys.blocked(made.entry.id)
+    assert keys.state() == ()
+
+
+def test_the_key_and_its_fingerprint_are_kept_out_of_every_repr(folder: Path) -> None:
+    """RT-3: a repr, an f-string or an assertion's diff never shows the key."""
+    made = created(store(folder).create("Tallyfox", "read"))
+    parsed = parse_key(made.key)
+    assert parsed is not None
+    for text in (repr(made), f"{made}", repr(made.entry), str(Made(made.entry))):
+        assert made.key not in text
+        assert parsed[1] not in text
+        assert HASH not in text
+        assert made.entry.hash is not None
+        assert made.entry.hash not in text
+    assert "Tallyfox" in repr(made)  # must not pass: the rest is still shown
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "taken"),
+    [
+        pytest.param("Café", "Cafe\u0301", True, id="NFC and NFD"),
+        pytest.param("Tallyfox", "\uff34allyfox", True, id="a fullwidth letter"),
+        pytest.param("Tallyfox", "TALLYFOX", True, id="case"),
+        pytest.param("Straße", "STRASSE", True, id="case folded"),
+        pytest.param("Tallyfox", "\u0422allyfox", False, id="a Cyrillic look-alike (a stated limit)"),
+        pytest.param("Tallyfox", "Tallyfox 2", False, id="another name"),
+    ],
+)
+def test_names_are_compared_in_nfkc_case_folded_form(folder: Path, first: str, second: str, taken: bool) -> None:
+    """RT-5: two spellings of one name are one name; look-alikes of another script stay a stated limit."""
+    keys = store(folder)
+    created(keys.create(first, "read"))
+    outcome = keys.create(second, "read")
+    assert (outcome == Refused("name_taken")) is taken
+    if not taken:
+        created(outcome)
+
+
+def test_a_list_holding_one_name_twice_in_nfkc_form_is_damaged() -> None:
+    data = file_of(row(name="Café"), row(id="BBBBBBBBBBB", name="Cafe\u0301"))
+    assert decode_keys(data) == KeysDamaged("a doubled name")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits (Windows: a stated limit)")
+@pytest.mark.parametrize("mode", [0o620, 0o602, 0o660, 0o666])
+def test_a_key_file_others_may_write_admits_no_key_and_is_never_rewritten(folder: Path, mode: int) -> None:
+    """RT-1: a fingerprint another user account could have planted admits nothing; the user fixes the mode."""
+    path = folder / KEYS_FILE
+    path.write_bytes(file_of(row(hash=key_hash("AAAAAAAAAAA", "S" * 43))))
+    path.chmod(mode)
+    keys = store(folder)
+    assert keys.state() == KeysShared()
+    assert keys.check("ftk_AAAAAAAAAAA_" + "S" * 43) is None
+    assert keys.create("New", "read") == Refused("shared")
+    assert keys.revoke("AAAAAAAAAAA") == Refused("shared")
+    assert path.read_bytes() == file_of(row(hash=key_hash("AAAAAAAAAAA", "S" * 43)))
+    assert path.stat().st_mode & 0o777 == mode
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX owners")
+def test_a_key_file_of_another_user_account_admits_no_key(folder: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """RT-1: a test cannot `chown`, so the file is ours and Finzytrack is told it runs as another account."""
+    if sys.platform == "win32":
+        pytest.skip("POSIX owners")
+    path = folder / KEYS_FILE
+    path.write_bytes(file_of(row(hash=key_hash("AAAAAAAAAAA", "S" * 43))))
+    path.chmod(0o600)
+    me = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: me + 1)
+    keys = store(folder)
+    assert keys.state() == KeysShared()
+    assert keys.check("ftk_AAAAAAAAAAA_" + "S" * 43) is None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
+@pytest.mark.parametrize("mode", [0o600, 0o640, 0o644, 0o400])
+def test_a_key_file_of_the_user_that_only_the_user_may_write_is_read(folder: Path, mode: int) -> None:
+    """Must pass beside RT-1's refusals: what others may read is not judged (the file holds fingerprints only, and
+    the app folder is the user's)."""
+    path = folder / KEYS_FILE
+    path.write_bytes(file_of(row(hash=key_hash("AAAAAAAAAAA", "S" * 43))))
+    path.chmod(mode)
+    keys = store(folder)
+    assert isinstance(keys.state(), tuple)
+    entry = keys.check("ftk_AAAAAAAAAAA_" + "S" * 43)
+    assert entry is not None
+    assert entry.id == "AAAAAAAAAAA"
+    path.chmod(0o600)

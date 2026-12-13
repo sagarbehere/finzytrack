@@ -120,7 +120,7 @@ describe('[S0046] the generated API types', () => {
       | 'CALLER_NOT_ALLOWED'
       | 'AGENT_ACCESS_OFF' // S0232: the agents' caller policy (shared-layer §4.2)
       | 'AGENT_SWITCH_NOT_SAVED' // S0248: the "Allow AI agents" switch could not be saved; agents are off
-      | 'AGENT_KEYS_UNAVAILABLE' // S0323: the AI app keys' list is damaged, newer or unreadable
+      | 'AGENT_KEYS_UNAVAILABLE' // S0323: the AI app keys' list is damaged, newer, unreadable or shared
       | 'AGENT_KEYS_FULL'
       | 'AGENT_KEY_NAME_TAKEN'
       | 'AGENT_KEY_UNKNOWN'
@@ -128,6 +128,7 @@ describe('[S0046] the generated API types', () => {
       | 'AGENT_KEY_NOT_REVOKED'
       | 'AGENT_KEYS_NOT_SAVED'
       | 'AGENT_KEY_BLOCKED' // S0323: a key's change could not be saved; the key is blocked until a restart
+      | 'AGENT_KEY_REVOKE_NOT_SAVED' // S0323 round 1: the same for a revoke, in a revoke's words
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'

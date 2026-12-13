@@ -2225,6 +2225,122 @@ def test_S0100_a_file_at_the_app_folders_path_is_refused(tmp_path: Path) -> None
     assert refusal.errno == errno.ENOTDIR
 
 
+@pytest.mark.parametrize("mode", [0o770, 0o720, 0o757, 0o702, 0o777])
+def test_S0323_an_app_folder_another_account_may_write_in_is_refused_and_left_as_it_is(
+    tmp_path: Path, mode: int
+) -> None:
+    """S0323 round 1, red team RT-1 (refuse first, IMP-0075): another user account that may write in the app folder
+    could plant a file Finzytrack trusts (an AI app key's fingerprint, the run file the bridge reads), so the start
+    refuses it, says what to fix, and changes nothing."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(mode)
+    refusal = app_folder.prepare(data)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, shared=True)
+    assert refusal.text == (
+        f"Finzytrack cannot start: another user account on this computer may change its data folder {data}. Make "
+        f'sure the folder belongs to your user account and only you may write in it (in Terminal: chmod 700 "{data}"'
+        "), then open Finzytrack again."
+    )
+    assert data.stat().st_mode & 0o777 == mode
+    assert list(data.iterdir()) == []
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755, 0o711, 0o500])
+def test_S0323_an_app_folder_only_the_user_may_write_in_is_taken(tmp_path: Path, mode: int) -> None:
+    """Must pass beside the refusal: who may read or search the folder is not judged (each file of ours is 0600)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(mode)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+    finally:
+        data.chmod(0o700)
+
+
+def test_S0323_a_folder_finzytrack_made_is_taken_at_every_start_whatever_the_umask(tmp_path: Path) -> None:
+    """The start never refuses a folder it made itself (0700, the user's own): a umask can only take bits away."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    old = os.umask(0)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        assert isinstance(app_folder.prepare(data), AppFolder)
+    finally:
+        os.umask(old)
+    assert data.stat().st_mode & 0o777 == 0o700
+
+
+def test_S0323_an_app_folder_of_another_user_account_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test cannot `chown`: the folder is ours, and Finzytrack is told it runs as another account."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    me = os.geteuid()
+    monkeypatch.setattr(os, "geteuid", lambda: me + 1)
+    refusal = app_folder.prepare(data)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert refusal.shared
+
+
+@pytest.mark.parametrize(
+    ("owner", "mode", "folder"),
+    [(o, m, f) for o in (501, 502) for m in (0o700, 0o755, 0o720, 0o702, 0o600, 0o644, 0o622) for f in (True, False)],
+)
+def test_S0323_the_app_folders_rule_is_the_bridges_folder_rule(owner: int, mode: int, folder: bool) -> None:
+    """One rule (`app_folder.others_may_change`) for the app folder at start and the key file; the bridge, which may
+    import nothing of the app's platform, keeps its own copy for the run file's folder (`kept_privately`): the two
+    agree on folders, and on files the bridge's is only stricter (a file of the token must not be readable)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.mcp.bridge import kept_privately
+    from app.platform.adapters import app_folder
+
+    me = os.geteuid()
+    who = me if owner == 501 else me + 1
+    ours = not app_folder.others_may_change(who, mode)
+    bridges = kept_privately(mode, who, me, folder=folder)
+    if folder:
+        assert ours is bridges
+    else:
+        assert not (bridges and not ours)
+
+
+def test_S0323_an_app_folder_another_account_may_write_in_refuses_the_start_before_the_handshake(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(0o777)
+    try:
+        r = _start(data, dirs[1])
+    finally:
+        data.chmod(0o700)
+    assert r.returncode == 2, r.stderr
+    assert "FT_READY" not in r.stdout
+    assert "another user account on this computer may change its data folder" in r.stderr
+    assert list(data.iterdir()) == [], "nothing written before the refusal"
+
+
 def test_S0100_a_parent_that_cannot_be_read_refuses_the_start_with_the_text_before_the_handshake(
     tmp_path: Path, dirs: tuple[Path, Path]
 ) -> None:

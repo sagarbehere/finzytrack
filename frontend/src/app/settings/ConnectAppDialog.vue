@@ -1,12 +1,16 @@
 <script setup lang="ts">
 // "Connect an AI app", minimal (S0323, BL-0518 K1a; `design/specs/verticals/S-K-ai-app-keys.md` §9 boards 4 and 5):
 // the form (the app's name, its level, its changes per hour), then the new key shown once with Claude Desktop's config
-// holding it. The key lives only in this dialog's memory: Done, Esc or leaving the page drops it (design §3), and no
-// read keeps it (the answer is `no-store`). Settings → AI apps (K3a) replaces this with the list and every state.
-// Keyboard (INV-33): focus starts on the name; Tab moves through the fields and the levels (arrow keys between the two
-// levels); Enter in a field or on "Create key" creates; then focus is on "Copy key"; Done is never disabled and
-// returns focus to the opener (DialogShell).
-import { computed, nextTick, reactive, ref, useTemplateRef } from 'vue'
+// holding it. The key lives only in this dialog's memory: every close drops it (Done, Esc, Cancel: `open` turning false
+// resets the dialog, whoever closed it), and so does leaving the page (design §3); no read keeps it (the answer is
+// `no-store`). Every close takes DialogShell's one path (ADR-0035; the footer's `close`): while the create is in flight
+// it is ignored (Cancel is disabled too), so a key the server made is always shown; a filled form asks "Discard unsaved
+// changes?" first (S0323 round 1, verifier V-1, V-2). Settings → AI apps (K3a) replaces this with the list and every
+// state. Keyboard (INV-33): focus starts on the name; Tab moves through the fields, the level's box, then Cancel and
+// "Create key"; Enter in a field (the form's submit; `create` refuses a second one while busy) or on "Create key"
+// creates; then focus is on "Copy key"; Done returns focus to the
+// opener (DialogShell).
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue'
 
 import type { CreatedAgentKey } from '../../api/schemas'
 import { useApi } from '../../api/client'
@@ -55,6 +59,12 @@ function reset(): void {
 
 defineExpose({ reset })
 
+// Every close drops the key and the form, whichever path closed the dialog (V-1: Done set `open` here, so a listener
+// on the shell's `update:open` never ran).
+watch(open, (now) => {
+  if (!now) reset()
+})
+
 async function create(): Promise<void> {
   if (busy.value) return
   const attempt = form.submit()
@@ -81,14 +91,6 @@ async function create(): Promise<void> {
 async function copy(text: string): Promise<void> {
   note.value = copyNote(await copyText(text))
 }
-
-function done(): void {
-  open.value = false
-}
-
-function closed(now: boolean): void {
-  if (!now) reset()
-}
 </script>
 
 <template>
@@ -98,7 +100,6 @@ function closed(now: boolean): void {
     :description="shown === null ? 'Each AI app gets its own key.' : 'Finzytrack shows this key only now.'"
     :dirty="dirty"
     :busy="busy"
-    @update:open="closed"
   >
     <form v-if="shown === null" novalidate class="flex flex-col gap-4" @submit.prevent="create" @keydown="form.onEnter">
       <FormField
@@ -146,10 +147,6 @@ function closed(now: boolean): void {
           />
         </template>
       </FormField>
-      <div class="flex justify-end gap-2">
-        <Button type="button" variant="outline" @click="open = false">Cancel</Button>
-        <Button type="submit" :disabled="busy">Create key</Button>
-      </div>
     </form>
     <div v-else class="flex flex-col gap-3">
       <p class="text-sm">Copy it now. If you lose it, revoke it and connect the app again.</p>
@@ -177,8 +174,12 @@ function closed(now: boolean): void {
         <p role="status" class="text-muted-foreground text-sm">{{ note ?? '' }}</p>
       </div>
     </div>
-    <template v-if="shown !== null" #footer>
-      <Button type="button" @click="done">Done</Button>
+    <template #footer="{ close }">
+      <template v-if="shown === null">
+        <Button type="button" variant="outline" :disabled="busy" @click="close">Cancel</Button>
+        <Button type="button" :disabled="busy" @click="create">Create key</Button>
+      </template>
+      <Button v-else type="button" @click="close">Done</Button>
     </template>
   </DialogShell>
 </template>

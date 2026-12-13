@@ -15,12 +15,19 @@ whole by `replace_app_file` (0600, synced, a rename), only under the store's loc
 (the composition root makes it; a second would share the temporary's name).
 
 **Fails closed** (INV-22): what is not exactly format 1 is no list, and every key is refused:
-- `KeysDamaged`: not UTF-8 JSON, a byte order mark, not the shape above (any other field included: a newer build that
-  adds one writes format 2), a doubled id or name, a value out of bounds, a link or anything but a regular file at the
-  name, larger than `MAX_BYTES`;
-- `KeysNewer`: an integer `format` above 1 (INV-17: never rewritten, never read as ours);
-- `KeysUnreadable`: the system refused the read (a permission, an I/O error): it may pass at the next start.
-In each, every change is refused (`Refused("damaged" | "newer" | "unreadable")`) and the file is never replaced.
+- `KeysDamaged`: not UTF-8 JSON, a byte order mark, a member named twice in one object, not the shape above (any other
+  field included: a newer build that adds one writes format 2), a doubled id or name, a value out of bounds, a link or
+  anything but a regular file at the name, larger than `MAX_BYTES`;
+- `KeysNewer`: an integer `format` above 1 (INV-17: never rewritten, never read as ours), a file larger than
+  `MAX_BYTES` included when it starts `{"format": N` with N above 1 (every format keeps `format` as its first member,
+  as `encode_keys` writes it, so a newer list over our bound is told as newer, not damaged; S0323 round 1, V-7);
+- `KeysUnreadable`: the system refused the read (a permission, an I/O error): it may pass at the next start;
+- `KeysShared` (POSIX; S0323 round 1, red team RT-1): the file is not owned by the user running Finzytrack, or its group
+  or others may write it (`app_folder.others_may_change`, judged on the open file), so another user account could have
+  planted a fingerprint for a key it knows. The start already refuses an app folder another account may change; this
+  covers a loose file in the user's own folder. Fixed by the user (`chmod 600`), then a restart.
+In each, every change is refused (`Refused("damaged" | "newer" | "unreadable" | "shared")`) and the file is never
+replaced.
 "Start a new list…" for a damaged file is K3a's (BL-0550).
 
 **Changes** (`create`, `change`, `revoke`, `remove`), each under the store's one lock: the new list is computed from
@@ -41,8 +48,11 @@ fixed dummy digest (kept; the id is not secret, so this claims nothing about tim
 published value without the lock and do no I/O (they run on the event loop from K1b on).
 
 **Names:** 1 to `NAME_MOST` characters, printable (`str.isprintable`: no control or line-break character, no lone
-surrogate), no space at either end, unique ignoring case among every listed key, revoked ones included; display only:
-every check and change names a key by its id.
+surrogate), no space at either end, unique among every listed key, revoked ones included, compared in `name_fold`'s
+form (NFKC, then case folded: `Café` typed in two ways is one name, and so are `Tallyfox` with a fullwidth `T` and
+`TALLYFOX`; S0323 round 1, red team RT-5); display only: every check and change names a key by its id. Stated limit:
+look-alikes from other scripts (a Cyrillic letter Te for a Latin `T`) are different names; names are typed only in
+the window, by the user.
 
 Stated limits: a hand edit of the file while the app runs is not seen until the next start, and the next change
 replaces it (as every app-level file). "Last used" and "last seen as" are K1b's (written null here).
@@ -57,12 +67,19 @@ import json
 import re
 import secrets
 import threading
+import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
-from app.platform.adapters.app_files import NotAFileError, ReplaceFailedError, read_app_file, replace_app_file
+from app.platform.adapters.app_files import (
+    NotAFileError,
+    ReplaceFailedError,
+    SharedFileError,
+    read_app_file,
+    replace_app_file,
+)
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.clock import Clock
 
@@ -82,6 +99,7 @@ __all__ = [
     "KeyEntry",
     "KeysDamaged",
     "KeysNewer",
+    "KeysShared",
     "KeysState",
     "KeysUnreadable",
     "Made",
@@ -92,6 +110,7 @@ __all__ = [
     "decode_keys",
     "encode_keys",
     "key_hash",
+    "name_fold",
     "parse_key",
     "read_keys",
     "valid_name",
@@ -115,6 +134,8 @@ KEY_PATTERN: Final = re.compile(r"ftk_([A-Za-z0-9_-]{11})_([A-Za-z0-9_-]{43})")
 """A key, read only with `fullmatch` (the design's `^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$`)."""
 ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{11}")
 HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
+FORMAT_FIRST: Final = re.compile(rb'\A\s*\{\s*"format"\s*:\s*([0-9]{1,9})\s*[,}]')
+"""The start of a list in any format (its first member is `format`): read only for a file over `MAX_BYTES`."""
 FIELDS: Final = frozenset(
     {"id", "name", "may", "per_hour", "created_at", "last_used_on", "last_seen_as", "revoked_at", "hash"}
 )
@@ -137,7 +158,7 @@ class KeyEntry:
     last_used_on: str | None
     last_seen_as: str | None
     revoked_at: str | None
-    hash: str | None
+    hash: str | None = field(repr=False)  # not a secret, but kept out of every text (S0323 round 1, RT-3)
 
     @property
     def revoked(self) -> bool:
@@ -165,9 +186,14 @@ class KeysUnreadable:
     errno: int | None
 
 
-type KeysState = tuple[KeyEntry, ...] | KeysDamaged | KeysNewer | KeysUnreadable
+@dataclass(frozen=True, slots=True)
+class KeysShared:
+    """POSIX: another user account may change the file (not the user's own, or its group or others may write it)."""
+
+
+type KeysState = tuple[KeyEntry, ...] | KeysDamaged | KeysNewer | KeysUnreadable | KeysShared
 type RefusedWhy = Literal[
-    "damaged", "newer", "unreadable", "full", "name_invalid", "name_taken", "per_hour", "unknown", "revoked",
+    "damaged", "newer", "unreadable", "shared", "full", "name_invalid", "name_taken", "per_hour", "unknown", "revoked",
     "not_revoked",
 ]  # fmt: skip
 
@@ -177,7 +203,7 @@ class Created:
     """A new key: `key` is told this once and kept nowhere."""
 
     entry: KeyEntry
-    key: str
+    key: str = field(repr=False)  # never in a text: a repr, an f-string, an assertion's diff (S0323 round 1, RT-3)
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,6 +248,11 @@ def parse_key(text: str) -> tuple[str, str] | None:
     """`(id, secret)` of a key, by the pattern only; None for anything else."""
     m = KEY_PATTERN.fullmatch(text)
     return None if m is None else (m.group(1), m.group(2))
+
+
+def name_fold(name: str) -> str:
+    """The form in which two names are the same name (the module's docstring): NFKC, then case folded."""
+    return unicodedata.normalize("NFKC", name).casefold()
 
 
 def valid_name(name: str) -> bool:
@@ -282,13 +313,28 @@ def _entry(raw: object) -> KeyEntry | str:
     )
 
 
+class _DoubledMemberError(ValueError):
+    pass
+
+
+def _members(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """One JSON object: a member named twice is not ours (Python would keep the last; S0323 round 1, red team RT-6)."""
+    out = dict(pairs)
+    if len(out) != len(pairs):
+        raise _DoubledMemberError
+    return out
+
+
 def decode_keys(data: bytes) -> tuple[KeyEntry, ...] | KeysDamaged | KeysNewer:
     """What the file's bytes hold (the module's docstring): read only."""
     if len(data) > MAX_BYTES:
+        first = FORMAT_FIRST.match(data)
+        if first is not None and int(first.group(1)) > FORMAT:
+            return KeysNewer(int(first.group(1)))
         return KeysDamaged("too large")
     try:
-        parsed: object = json.loads(data.decode("utf-8"), parse_float=Decimal)
-    except (UnicodeDecodeError, ValueError, RecursionError):
+        parsed: object = json.loads(data.decode("utf-8"), parse_float=Decimal, object_pairs_hook=_members)
+    except (UnicodeDecodeError, ValueError, RecursionError):  # `_DoubledMemberError` is a `ValueError`
         return KeysDamaged("not JSON")
     if not isinstance(parsed, dict):
         return KeysDamaged("not an object")
@@ -312,7 +358,7 @@ def decode_keys(data: bytes) -> tuple[KeyEntry, ...] | KeysDamaged | KeysNewer:
         entries.append(entry)
     if len({e.id for e in entries}) != len(entries):
         return KeysDamaged("a doubled id")
-    if len({e.name.casefold() for e in entries}) != len(entries):
+    if len({name_fold(e.name) for e in entries}) != len(entries):
         return KeysDamaged("a doubled name")
     return tuple(entries)
 
@@ -339,9 +385,11 @@ def encode_keys(entries: tuple[KeyEntry, ...]) -> bytes:
 def read_keys(app: AppFolder) -> KeysState:
     """What `agent_keys.json` holds now: read only, never written. No file is the empty list."""
     try:
-        data = read_app_file(app, KEYS_FILE, MAX_BYTES + 1)
+        data = read_app_file(app, KEYS_FILE, MAX_BYTES + 1, private=True)
     except NotAFileError:
         return KeysDamaged("not a file")
+    except SharedFileError:
+        return KeysShared()
     except OSError as e:
         return KeysUnreadable(e.errno)
     return () if data is None else decode_keys(data)
@@ -460,6 +508,8 @@ class AgentKeys:
             refused = self._refusal(entries, key_id, new.name, new.per_hour)
             if refused is not None:
                 return refused
+            if new == old:  # nothing to change (an empty body included): nothing written (S0323 round 1, V-5)
+                return Made(old)
             return self._write(entries, old, new)
 
     def revoke(self, key_id: str) -> Outcome:
@@ -493,6 +543,7 @@ class AgentKeys:
                 if not e.replaced:
                     return NotSaved(e.errno)
             self._publish(kept)
+            self._blocked = self._blocked - {key_id}  # the blocked set holds only listed ids (S0323 round 1, V-6)
             return Made(None)
 
     # --- inside the lock ---
@@ -507,12 +558,15 @@ class AgentKeys:
                 return Refused("newer")
             case KeysUnreadable():
                 return Refused("unreadable")
+            case KeysShared():
+                return Refused("shared")
 
     @staticmethod
     def _refusal(entries: tuple[KeyEntry, ...], own: str | None, name: str, per_hour: int) -> Refused | None:
         if not valid_name(name):
             return Refused("name_invalid")
-        if any(e.name.casefold() == name.casefold() and e.id != own for e in entries):
+        folded = name_fold(name)
+        if any(name_fold(e.name) == folded and e.id != own for e in entries):
             return Refused("name_taken")
         if type(per_hour) is not int or not 1 <= per_hour <= PER_HOUR_MOST:
             return Refused("per_hour")

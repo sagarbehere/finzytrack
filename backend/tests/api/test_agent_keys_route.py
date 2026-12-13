@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import errno
 import json
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -182,19 +183,45 @@ def test_a_create_whose_write_failed_changed_nothing(folder: Path) -> None:
     assert body(c.get(URL))["data"]["keys"] == []
 
 
-@pytest.mark.error_code("AGENT_KEY_BLOCKED")
-def test_a_revoke_whose_write_failed_blocks_the_key_and_says_so(folder: Path) -> None:
+@pytest.mark.error_code("AGENT_KEY_REVOKE_NOT_SAVED")
+def test_a_revoke_whose_write_failed_blocks_the_key_and_says_the_revoke_was_not_saved(folder: Path) -> None:
+    """S0323 round 1, red team RT-4: the words say the revoke did not happen and the key works again after a restart
+    unless the revoke is tried again (the outcome exactly, class (a))."""
     _, ok = rig(folder)
     key_id = body(create(ok))["data"]["entry"]["id"]
     container, c = rig(folder, fails=True)
     r = c.request("POST", f"{URL}/{key_id}/revoke")
     assert r.status_code == 503
     error = body(r)["error"]
-    assert error["code"] == "AGENT_KEY_BLOCKED"
-    assert "blocked until Finzytrack restarts" in error["message"]
+    assert error["code"] == "AGENT_KEY_REVOKE_NOT_SAVED"
+    assert error["message"] == (
+        "Not revoked: Finzytrack could not save the revoke. The app is blocked until Finzytrack restarts, but then "
+        "its key works again."
+    )
+    assert error["next_step"] == (
+        "Revoke the key again now. If it keeps failing, check that Finzytrack's app data folder can be written."
+    )
     entry = body(c.get(URL))["data"]["keys"][0]
     assert entry["blocked"] is True
     assert entry["revoked_at"] is None  # the file still holds the key as it was
+    assert container.keys.blocked(key_id)
+
+
+@pytest.mark.error_code("AGENT_KEY_BLOCKED")
+def test_a_change_whose_write_failed_blocks_the_key_and_says_so(folder: Path) -> None:
+    """Design §3: "Not saved: … is blocked until Finzytrack restarts. It may then connect again." (the window puts
+    the app's name with it, D11)."""
+    _, ok = rig(folder)
+    key_id = body(create(ok))["data"]["entry"]["id"]
+    container, c = rig(folder, fails=True)
+    r = c.request("POST", f"{URL}/{key_id}", json={"may": "read"})
+    assert r.status_code == 503
+    error = body(r)["error"]
+    assert error["code"] == "AGENT_KEY_BLOCKED"
+    assert error["message"] == (
+        "Not saved: Finzytrack could not save the change to this AI app's key. The app is blocked until Finzytrack "
+        "restarts. It may then connect again, as before the change."
+    )
     assert container.keys.blocked(key_id)
 
 
@@ -221,6 +248,58 @@ def test_a_bad_create_is_refused_before_the_store_and_writes_nothing(folder: Pat
     assert r.status_code == 422
     assert code(r) == "VALIDATION_FAILED"
     assert not (folder / KEYS_FILE).exists()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param({"name": "X", "revoked": True}, id="an extra field"),
+        pytest.param({"name": ""}, id="an empty name"),
+        pytest.param({"name": "Tallyfox "}, id="a space after"),
+        pytest.param({"name": "x" * 41}, id="a long name"),
+        pytest.param({"may": "propose"}, id="a third level"),
+        pytest.param({"per_hour": 0}, id="a limit of 0"),
+        pytest.param({"per_hour": 1001}, id="a limit over 1000"),
+        pytest.param({"per_hour": "60"}, id="a text limit"),
+        pytest.param({"name": None, "may": None, "per_hour": True}, id="a boolean limit"),
+    ],
+)
+def test_a_bad_change_is_refused_before_the_store_and_writes_nothing(folder: Path, payload: dict[str, Any]) -> None:
+    """S0323 round 1, verifier V-5 (EP-29): the change route's body is checked as the create's is."""
+    _, c = rig(folder)
+    key_id = body(create(c))["data"]["entry"]["id"]
+    before = (folder / KEYS_FILE).read_bytes()
+    r = c.request("POST", f"{URL}/{key_id}", json=payload)
+    assert r.status_code == 422, r.text
+    assert code(r) == "VALIDATION_FAILED"
+    assert (folder / KEYS_FILE).read_bytes() == before
+
+
+def test_an_empty_change_answers_the_key_and_writes_nothing(folder: Path) -> None:
+    """V-5: `{}` changes nothing, so nothing is written, and a failing write can never block the key."""
+    _, ok = rig(folder)
+    made = body(create(ok))["data"]["entry"]
+    container, c = rig(folder, fails=True)
+    r = c.request("POST", f"{URL}/{made['id']}", json={})
+    assert r.status_code == 200, r.text
+    assert body(r)["data"]["entry"] == made
+    assert not container.keys.blocked(made["id"])
+
+
+@pytest.mark.error_code("AGENT_KEYS_UNAVAILABLE")
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX mode bits")
+def test_a_key_file_others_may_write_is_said_and_refuses_every_change(folder: Path) -> None:
+    """S0323 round 1, red team RT-1: `shared`, never read, never rewritten."""
+    path = folder / KEYS_FILE
+    path.write_bytes(json.dumps({"format": 1, "keys": []}).encode())
+    path.chmod(0o666)
+    _, c = rig(folder)
+    assert body(c.get(URL))["data"] == {"state": "shared", "keys": []}
+    r = create(c)
+    assert r.status_code == 503
+    assert code(r) == "AGENT_KEYS_UNAVAILABLE"
+    assert body(r)["error"]["details"] == {"why": "shared"}
+    assert path.read_bytes() == json.dumps({"format": 1, "keys": []}).encode()
 
 
 def test_a_path_id_not_of_the_keys_form_is_refused(folder: Path) -> None:

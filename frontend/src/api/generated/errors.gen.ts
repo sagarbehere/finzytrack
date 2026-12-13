@@ -13,6 +13,7 @@ export const serverErrorClasses = {
   AGENT_KEY_NAME_TAKEN: 'conflict',
   AGENT_KEY_NOT_REVOKED: 'conflict',
   AGENT_KEY_REVOKED: 'conflict',
+  AGENT_KEY_REVOKE_NOT_SAVED: 'unavailable',
   AGENT_KEY_UNKNOWN: 'not_found',
   AGENT_SWITCH_NOT_SAVED: 'unavailable',
   APP_CONFIG_INVALID: 'conflict',

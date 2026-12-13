@@ -155,14 +155,39 @@ class AppFolder:
 
 @dataclass(frozen=True, slots=True)
 class AppFolderRefusal:
-    """The folder could not be made or made durable. `errno`: the system's answer, when it gave one."""
+    """The folder could not be made or made durable. `errno`: the system's answer, when it gave one. `shared`: the
+    folder is there but another user account may change it (`others_may_change`; S0323 round 1, red team RT-1)."""
 
     folder: str
     errno: int | None
+    shared: bool = False
 
     @property
     def text(self) -> str:
+        if self.shared:
+            return shared_text(self.folder)
         return refusal_text(self.folder, None if self.errno is None else os.strerror(self.errno))
+
+
+def others_may_change(owner: int, mode: int) -> bool:
+    """POSIX: whether a folder or an app file with this owner and mode may be changed by another user account: it is
+    not owned by the user running Finzytrack (`geteuid`), or its group or others may write it (S0323 round 1, red team
+    RT-1: one rule for the app folder at start and for the files Finzytrack trusts in it). Reading is not judged here:
+    the app folder is made 0700 and every app file 0600, and what may be read by others is each file's own rule (the
+    run file's token, `app.mcp.bridge.kept_privately`, which applies this rule to folders). Windows: not checked (no
+    mode bits; the app folder inherits the user profile's ACL), a stated limit."""
+    if sys.platform == "win32":
+        return False
+    return owner != os.geteuid() or bool(mode & 0o022)
+
+
+def shared_text(folder: str) -> str:
+    """`msg:start.app_folder_shared`: the app folder is there, but another user account may change it."""
+    return (
+        f"Finzytrack cannot start: another user account on this computer may change its data folder {folder}. Make "
+        f'sure the folder belongs to your user account and only you may write in it (in Terminal: chmod 700 "{folder}"'
+        f"), then open Finzytrack again."
+    )
 
 
 def refusal_text(folder: str, answer: str | None) -> str:
@@ -217,14 +242,20 @@ def _sync_folder(path: Path) -> None:
 
 def prepare(path: Path) -> AppFolder | AppFolderRefusal:
     """Make `path` if it is missing (its parent must exist) and sync its parent; the folder with its identity when both
-    hold (recorded before the sync, so the folder whose entry the sync made durable is the one identified)."""
+    hold (recorded before the sync, so the folder whose entry the sync made durable is the one identified). A folder
+    already there (a link followed) that another user account may change (`others_may_change`) is refused, never
+    changed (S0323 round 1, RT-1: another account could plant a file Finzytrack trusts, such as a key fingerprint or
+    the run file); one made now is 0700 and the user's own (the user's umask can only take bits away)."""
     folder = str(path)
     try:
         try:
             os.mkdir(path, FOLDER_MODE)
         except FileExistsError:
-            if not stat.S_ISDIR(os.stat(path).st_mode):
+            held = os.stat(path)
+            if not stat.S_ISDIR(held.st_mode):
                 return AppFolderRefusal(folder, errno.ENOTDIR)
+            if others_may_change(held.st_uid, held.st_mode):
+                return AppFolderRefusal(folder, None, shared=True)  # S0323 round 1, RT-1: refused, never changed
         made = AppFolder.of(path)
         for parent in dict.fromkeys((path.parent, path.resolve(strict=True).parent)):  # a link: its folder's too
             _sync_folder(parent)

@@ -112,6 +112,7 @@ class ErrorCode(StrEnum):
     AGENT_KEY_NOT_REVOKED = "AGENT_KEY_NOT_REVOKED"
     AGENT_KEYS_NOT_SAVED = "AGENT_KEYS_NOT_SAVED"
     AGENT_KEY_BLOCKED = "AGENT_KEY_BLOCKED"
+    AGENT_KEY_REVOKE_NOT_SAVED = "AGENT_KEY_REVOKE_NOT_SAVED"
     SESSION_UNKNOWN = "SESSION_UNKNOWN"
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
@@ -131,14 +132,15 @@ class WorkspaceNotOpenDetails:
     switching: bool
 
 
-type AgentKeysUnavailableWhy = Literal["damaged", "newer", "unreadable"]
+type AgentKeysUnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
 
 
 @dataclass(frozen=True, slots=True)
 class AgentKeysUnavailableDetails:
     """Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),
     `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next
-    start). Every key is refused meanwhile (INV-22)."""
+    start), `shared` (another user account may change the file: not the user's own, or its group or others may write
+    it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
 
@@ -1226,7 +1228,7 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.AGENT_KEYS_UNAVAILABLE,
             ErrorClass.UNAVAILABLE,
-            retryable=False,  # the file is damaged, newer or unreadable until the user acts or the app restarts
+            retryable=False,  # the file is damaged, newer, unreadable or shared until the user acts and restarts
             message="Finzytrack cannot use its list of AI app keys, so no AI app key works now.",
             data_safe=True,  # the list is never rewritten in this state; no ledger byte is touched
             next_step="Open Settings, AI apps, to see why.",
@@ -1291,11 +1293,26 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.UNAVAILABLE,
             retryable=True,  # a write of the list that failed just now may pass
             message=(
-                "Finzytrack could not save the change to this AI app's key. The app is blocked until Finzytrack "
-                "restarts. It may then connect again."
+                "Not saved: Finzytrack could not save the change to this AI app's key. The app is blocked until "
+                "Finzytrack restarts. It may then connect again, as before the change."
             ),
             data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            # S0323 round 1 (red team RT-4): a revoke's own words, so nobody reads a failed revoke as done
+            ErrorCode.AGENT_KEY_REVOKE_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write of the list that failed just now may pass
+            message=(
+                "Not revoked: Finzytrack could not save the revoke. The app is blocked until Finzytrack restarts, "
+                "but then its key works again."
+            ),
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
+            next_step=(
+                "Revoke the key again now. If it keeps failing, check that Finzytrack's app data folder can be written."
+            ),
             details=None,
         ),
         ErrorSpec(
