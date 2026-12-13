@@ -71,3 +71,6 @@ Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0320's findings:
 | V2-1 | Medium (b) | Fixed as the orchestrator directed (Decisions, fix round 2): rounded at 2 shown decimals or more; BL-0535's wording, IR13 (n) |
 
 ## Retro
+
+## Open questions (parked 2026-12-13)
+- `design/inbox/20261213-conditional-format-side-word.md` (verifier round 3, V3-1 High (b)): a number format with conditions showing Dr/Cr reads by its stored sign. Landing parked until the owner answers.
