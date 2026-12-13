@@ -2855,6 +2855,1619 @@
    "precision": {
     "EUR": 2
    }
+  },
+  "tree-march-cut-days-pending-and-plugins": {
+   "ledger": "tree",
+   "input": {
+    "as_of": "2026-03-31",
+    "period_from": "2026-03-01"
+   },
+   "accounts": {
+    "Assets": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "5502.445",
+       "5509.445",
+       "0"
+      ],
+      [
+       "USD",
+       "936.75",
+       "936.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "1",
+       "1",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 3,
+      "units": [
+       [
+        "EUR",
+        "37.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Broker": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "938.75",
+       "938.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "1",
+       "1",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Cash": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "938.75",
+       "938.75",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Stock": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "VTI",
+       "1",
+       "1",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Closing": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 2,
+      "units": [
+       [
+        "EUR",
+        "30.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "10.00"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 1,
+      "units": [
+       [
+        "EUR",
+        "20.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent:Child": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "20.00",
+       "20.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B:Leaf": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:Other": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "50.00",
+       "50.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Later": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "7.00",
+       "7.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Overdraft": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "-250.00",
+       "-250.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Padded": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "300.00",
+       "300.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Wallet": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "5265.445",
+       "5272.445",
+       null
+      ],
+      [
+       "USD",
+       "-2.00",
+       "-2.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Zero": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "0.00",
+       "0.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "413.00",
+       "413.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:EUR": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:USD": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:Opening-Balances": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "-487.00",
+       "-487.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "EUR",
+       "50.555",
+       "43.555",
+       "0"
+      ],
+      [
+       "USD",
+       "2.00",
+       "2.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Fees": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "USD",
+       "2.00",
+       "2.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Food": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "EUR",
+       "50.555",
+       "43.555",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Old": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Old:Sub": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income": {
+     "kind": "Income",
+     "commodities": [
+      [
+       "EUR",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-40.00",
+       "-40.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Gains": {
+     "kind": "Income",
+     "commodities": [
+      [
+       "USD",
+       "-40.00",
+       "-40.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Salary": {
+     "kind": "Income",
+     "commodities": [
+      [
+       "EUR",
+       "-1000.00",
+       "-1000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities:Loan": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    }
+   },
+   "roots": [
+    [
+     "Assets",
+     "Assets",
+     [
+      [
+       "EUR",
+       "5502.445",
+       "5509.445"
+      ],
+      [
+       "USD",
+       "936.75",
+       "936.75"
+      ],
+      [
+       "VTI",
+       "1",
+       "1"
+      ]
+     ]
+    ],
+    [
+     "Equity",
+     "Equity",
+     [
+      [
+       "EUR",
+       "413.00",
+       "413.00"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00"
+      ]
+     ]
+    ],
+    [
+     "Expenses",
+     "Expenses",
+     [
+      [
+       "EUR",
+       "50.555",
+       "43.555"
+      ],
+      [
+       "USD",
+       "2.00",
+       "2.00"
+      ]
+     ]
+    ],
+    [
+     "Income",
+     "Income",
+     [
+      [
+       "EUR",
+       "-1000.00",
+       "-1000.00"
+      ],
+      [
+       "USD",
+       "-40.00",
+       "-40.00"
+      ]
+     ]
+    ],
+    [
+     "Liabilities",
+     "Liabilities",
+     [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00"
+      ]
+     ]
+    ]
+   ],
+   "precision": {
+    "EUR": 2,
+    "USD": 2,
+    "VTI": 0
+   }
+  },
+  "tree-before-the-closes-closed-means-closed-now": {
+   "ledger": "tree",
+   "input": {
+    "as_of": "2026-02-15",
+    "period_from": "2026-01-01"
+   },
+   "accounts": {
+    "Assets": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "4553.00",
+       "4553.00",
+       "0"
+      ],
+      [
+       "USD",
+       "698.75",
+       "698.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "3",
+       "3",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 3,
+      "units": [
+       [
+        "EUR",
+        "37.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Broker": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "698.75",
+       "698.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "3",
+       "3",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Cash": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "698.75",
+       "698.75",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Stock": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "VTI",
+       "3",
+       "3",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Closing": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 2,
+      "units": [
+       [
+        "EUR",
+        "30.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "10.00"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 1,
+      "units": [
+       [
+        "EUR",
+        "20.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent:Child": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "20.00",
+       "20.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B:Leaf": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:Other": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "50.00",
+       "50.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Later": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "7.00",
+       "7.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Overdraft": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "-250.00",
+       "-250.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Padded": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "300.00",
+       "300.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Wallet": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "4316.00",
+       "4316.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Zero": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "0.00",
+       "0.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "413.00",
+       "413.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:EUR": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:USD": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:Opening-Balances": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "-487.00",
+       "-487.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "EUR",
+       "34.00",
+       "34.00",
+       "0"
+      ],
+      [
+       "USD",
+       "1.25",
+       "1.25",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 2,
+      "units": [
+       [
+        "EUR",
+        "34.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Expenses:Fees": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "USD",
+       "1.25",
+       "1.25",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Food": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Old": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "EUR",
+       "34.00",
+       "34.00",
+       "4.00"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 1,
+      "units": [
+       [
+        "EUR",
+        "30.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Expenses:Old:Sub": {
+     "kind": "Expenses",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Gains": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Salary": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities:Loan": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    }
+   },
+   "roots": [
+    [
+     "Assets",
+     "Assets",
+     [
+      [
+       "EUR",
+       "4553.00",
+       "4553.00"
+      ],
+      [
+       "USD",
+       "698.75",
+       "698.75"
+      ],
+      [
+       "VTI",
+       "3",
+       "3"
+      ]
+     ]
+    ],
+    [
+     "Equity",
+     "Equity",
+     [
+      [
+       "EUR",
+       "413.00",
+       "413.00"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00"
+      ]
+     ]
+    ],
+    [
+     "Expenses",
+     "Expenses",
+     [
+      [
+       "EUR",
+       "34.00",
+       "34.00"
+      ],
+      [
+       "USD",
+       "1.25",
+       "1.25"
+      ]
+     ]
+    ],
+    [
+     "Income",
+     "Income",
+     []
+    ],
+    [
+     "Liabilities",
+     "Liabilities",
+     [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00"
+      ]
+     ]
+    ]
+   ],
+   "precision": {
+    "EUR": 2,
+    "USD": 2,
+    "VTI": 0
+   }
+  },
+  "tree-an-empty-period": {
+   "ledger": "tree",
+   "input": {
+    "as_of": "2026-12-31",
+    "period_from": "2026-04-02"
+   },
+   "accounts": {
+    "Assets": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "4502.445",
+       "4509.445",
+       "0"
+      ],
+      [
+       "USD",
+       "936.75",
+       "936.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "1",
+       "1",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 3,
+      "units": [
+       [
+        "EUR",
+        "37.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Broker": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "938.75",
+       "938.75",
+       "0"
+      ],
+      [
+       "VTI",
+       "1",
+       "1",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Cash": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "USD",
+       "938.75",
+       "938.75",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Broker:Stock": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "VTI",
+       "1",
+       "1",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Closing": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "0"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 2,
+      "units": [
+       [
+        "EUR",
+        "30.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "30.00",
+       "30.00",
+       "10.00"
+      ]
+     ],
+     "in_closed": {
+      "accounts": 1,
+      "units": [
+       [
+        "EUR",
+        "20.00"
+       ]
+      ]
+     },
+     "document_count": 0
+    },
+    "Assets:Closing:Parent:Child": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "20.00",
+       "20.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "150.00",
+       "150.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:B:Leaf": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "100.00",
+       "100.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Deep:A:Other": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "50.00",
+       "50.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Later": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "7.00",
+       "7.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Overdraft": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "-250.00",
+       "-250.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Padded": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "300.00",
+       "300.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Wallet": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "4265.445",
+       "4272.445",
+       null
+      ],
+      [
+       "USD",
+       "-2.00",
+       "-2.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Assets:Zero": {
+     "kind": "Assets",
+     "commodities": [
+      [
+       "EUR",
+       "0.00",
+       "0.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "413.00",
+       "413.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       "0"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:EUR": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "900.00",
+       "900.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:CurrencyAccounts:USD": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Equity:Opening-Balances": {
+     "kind": "Equity",
+     "commodities": [
+      [
+       "EUR",
+       "-487.00",
+       "-487.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Fees": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Food": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Old": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Expenses:Old:Sub": {
+     "kind": "Expenses",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Gains": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Income:Salary": {
+     "kind": "Income",
+     "commodities": [],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       "0"
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    },
+    "Liabilities:Loan": {
+     "kind": "Liabilities",
+     "commodities": [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00",
+       null
+      ]
+     ],
+     "in_closed": null,
+     "document_count": 0
+    }
+   },
+   "roots": [
+    [
+     "Assets",
+     "Assets",
+     [
+      [
+       "EUR",
+       "4502.445",
+       "4509.445"
+      ],
+      [
+       "USD",
+       "936.75",
+       "936.75"
+      ],
+      [
+       "VTI",
+       "1",
+       "1"
+      ]
+     ]
+    ],
+    [
+     "Equity",
+     "Equity",
+     [
+      [
+       "EUR",
+       "413.00",
+       "413.00"
+      ],
+      [
+       "USD",
+       "-1000.00",
+       "-1000.00"
+      ]
+     ]
+    ],
+    [
+     "Expenses",
+     "Expenses",
+     []
+    ],
+    [
+     "Income",
+     "Income",
+     []
+    ],
+    [
+     "Liabilities",
+     "Liabilities",
+     [
+      [
+       "EUR",
+       "-5000.00",
+       "-5000.00"
+      ]
+     ]
+    ]
+   ],
+   "precision": {
+    "EUR": 2,
+    "USD": 2,
+    "VTI": 0
+   }
   }
  }
 }

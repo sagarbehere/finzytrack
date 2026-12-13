@@ -536,7 +536,7 @@ All of it is server-side SQL (L2-12, L8 B11). **A transaction is told apart** by
 - **Filters and sort keys** use explicit `CAST(amount AS REAL)` in internal SQL.
   - Stated limit: values beyond about 15 significant digits may compare inexactly at a filter's bound. The values shown are never affected.
 - **Sums and balances never use SQL `SUM` over TEXT.** Rows are read as text and summed in Python `Decimal`, per commodity.
-- **`accounts.balances` and `reconcile.status` move to lane A's first reconcile slice** at full rigour, with the v0.3 oracle.
+- **`accounts.balances` and `reconcile.status` move to lane A's first reconcile slice** at full rigour; the balances' oracle is bean-query (Beancount's own sums; S0324, A-accounts B.5), not v0.3.
 - On the wire: `Money` strings with their `commodity` (plain notation, branded `x-ft-type: Money` and checked at the frontend's edge since S0222, BL-0391), `CivilDate` for dates (branded since S0231), and `UntrustedText` for ledger text.
 
 **How screens and agents read:**
@@ -718,7 +718,7 @@ W2b may run before W2a (it touches only the engine); one writer at a time. Agent
 
 **Lane A, first three slices** (order per ADR-0073: operations, then MCP, which is automatic, then UI; one design pass, a mock-up, before A's UI slices):
 - **A1 `import.parse_file`**: CSV and XLS with the existing rule files, and OFX, plus `import.drafts` and the buckets (INV-14). Stage and query. Full on the amount-parsing core with the v0.3 oracle; Light elsewhere. About 4–6 d. The owner can then hand a statement to the agent and see it parsed.
-- **A2 `accounts.balances`, `reconcile.status`, `reconcile.find_gaps`**: Full, money in `Decimal`, with the v0.3 oracle for balances (T3). About 4–6 d. The owner gets "why doesn't my balance match", answered through the agent (pain point 1).
+- **A2 `accounts.balances`, `reconcile.status`, `reconcile.find_gaps`**: Full, money in `Decimal`, with bean-query as the oracle for balances (T3; S0324). About 4–6 d. The owner gets "why doesn't my balance match", answered through the agent (pain point 1).
 - **A3 `import.propose_commit`**: mutator `import.commit`, with dedupe at commit (L4-02). Full. About 4–6 d. The owner can import through the agent, apply, review and undo.
 
 Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile and Transactions screens. The Transactions page is the drill-down target (D6): it shows the "From:" chip and the totals footer, and carries "Show Activity" on its rows (D3).
@@ -779,7 +779,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 |---|---|
 | **T1** (High, a) | Apply answers `{change_id, status}` from the trail; a retry never gets a blind "succeeded"; agents poll `changes.get` (§2.4). |
 | **T2** | No agent apply on a real ledger until S-W2 and S-U2 have landed (`AGENT_APPLY_NOT_YET`, removed in S-U2). `txn.add` and `data.undo` are promoted together in S-W2 (§8). |
-| **T3** | Money in `Decimal`, no SQL `SUM` over TEXT, explicit casts for filters and sorts. `accounts.balances` and `reconcile.status` move to lane A2 at full rigour with the v0.3 oracle (§5, §8). |
+| **T3** | Money in `Decimal`, no SQL `SUM` over TEXT, explicit casts for filters and sorts. `accounts.balances` and `reconcile.status` move to lane A2 at full rigour, balances against bean-query (§5, §8; S0324). |
 | **T4** | The guard counts only assertions that passed in the baseline. The pad case is a stated limit (§3.4). |
 | **T5** | Spans are mapped through the splice chain, with a fallback to unique text (nearest copy; dropped by the owner in S0262, §3.3 item 3: an outside edit refuses). The refusal says "this file changed since". The `data.undo` row is amended in S-W2 (§3.3). |
 | **T6** | The agent token is admitted only on `POST /mcp` and refused while access is off. The bridge sends `clientInfo` in `X-FT-Client`, marked "as claimed" (§4.1, §4.2). |

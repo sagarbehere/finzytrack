@@ -237,6 +237,48 @@ def test_own_is_the_parent_less_its_sub_accounts_also_one_no_open_names(tmp_path
     assert figures(got["Income:X"]) == {"EUR": held("-13.00")}
 
 
+def test_own_is_absent_when_the_sub_accounts_hold_no_posting(tmp_path: Path) -> None:
+    """B.2 "As built": `own_units` only on an account with a sub-account holding postings; one opened and never used
+    is no reason to show it (S0324 fix round 1, verifier F2)."""
+    txns = [T("2026-01-02", "A", "a", (P("Assets:Bank", "5.00"), P("Equity:E", "-5.00")))]
+    accounts, parents = chart(["Assets:Bank", "Assets:Bank:Unused", "Equity:E"])
+    got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
+    assert figures(got["Assets:Bank"]) == {"EUR": held("5.00")}
+    assert figures(got["Assets"]) == {"EUR": held("5.00", own="0.00")}  # the near miss: Bank holds postings
+
+
+def test_a_parent_is_the_longest_name_it_sits_under_never_one_that_only_starts_alike(tmp_path: Path) -> None:
+    """Finance meaning 3 on names that start alike (`Assets:Ba`, `Assets:Bank-X` sort between `Assets:Bank` and its
+    sub-accounts) and on non-ASCII names: own = the account less its direct sub-accounts (fix round 1, verifier F5:
+    the parent is found among the names by `_under`)."""
+    txns = [
+        T(
+            "2026-01-02",
+            "A",
+            "a",
+            (
+                P("Assets:Ba", "1.00"),
+                P("Assets:Bank", "2.00"),
+                P("Assets:Bank-X", "4.00"),
+                P("Assets:Bank:Y", "8.00"),
+                P("Assets:Bänk", "16.00"),
+                P("Assets:Bänk:Girö€", "32.00"),
+                P("Assets:Bänk:Girö€:Ünter", "64.00"),
+                P("Equity:E", "-127.00"),
+            ),
+        )
+    ]
+    names = ["Assets:Ba", "Assets:Bank", "Assets:Bank-X", "Assets:Bank:Y", "Assets:Bänk:Girö€:Ünter", "Equity:E"]
+    accounts, parents = chart([*names, "Assets:Bänk", "Assets:Bänk:Girö€"])
+    got = by_name(balances(Rig(tmp_path, txns, accounts=accounts, parents=parents), as_of="2026-12-31"))
+    assert figures(got["Assets:Ba"]) == {"EUR": held("1.00")}
+    assert figures(got["Assets:Bank"]) == {"EUR": held("10.00", own="2.00")}
+    assert figures(got["Assets:Bank-X"]) == {"EUR": held("4.00")}
+    assert figures(got["Assets:Bänk"]) == {"EUR": held("112.00", own="16.00")}
+    assert figures(got["Assets:Bänk:Girö€"]) == {"EUR": held("96.00", own="32.00")}
+    assert figures(got["Assets"]) == {"EUR": held("127.00", own="0.00")}
+
+
 def test_money_in_closed_accounts_counts_each_holding_account_once(tmp_path: Path) -> None:
     txns = [
         T("2026-01-02", "A", "a", (P("Assets:Old", "2.00"), P("Assets:Old:Inner", "3.00"), P("Equity:E", "-5.00"))),
@@ -262,6 +304,15 @@ def test_money_in_closed_accounts_counts_each_holding_account_once(tmp_path: Pat
     assert got["Assets:Old"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "3.00"}]}
     assert got["Assets:Empty"]["in_closed"] is None
     assert got["Equity"]["in_closed"] is None
+
+
+def test_an_account_closed_after_as_of_counts_as_closed(tmp_path: Path) -> None:
+    """Decision: closed means closed now (a `close` at any date), as the page hides it; the contract says so. At
+    2026-10-10 OldSav (closed 2026-10-20) was still open, and its 12.40 is "in 1 closed account" (fix round 1,
+    verifier F4, finance red team F1/F2)."""
+    got = by_name(balances(household(tmp_path), as_of="2026-10-10"))
+    assert got["Assets:Bank"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
+    assert got["Assets"]["in_closed"] == {"accounts": 1, "units": [{"commodity": "EUR", "units": "12.40"}]}
 
 
 def test_a_closed_accounts_money_cancelling_out_is_still_two_accounts(tmp_path: Path) -> None:
@@ -346,6 +397,22 @@ def test_precision_is_the_ledgers_display_precision_else_two(tmp_path: Path) -> 
     assert {p["digits"] for p in later["precision"]} == {2}
 
 
+def test_the_precision_covers_the_roots_commodities_on_a_small_page(tmp_path: Path) -> None:
+    """B.2 "As built": `precision` for every commodity the page shows, the roots' included (fix round 1, verifier F3):
+    the first page of one account shows the roots' USD and VTI too."""
+    rig = household(tmp_path, commodities=[("EUR", 2), ("USD", 3), ("VTI", 0)])
+    first = rig.get("accounts.balances", as_of="2026-11-30", limit=1)["data"]
+    assert [i["name"] for i in first["items"]] == ["Assets"]
+    shown = {c["commodity"] for r in first["roots"] + first["items"] for c in r["commodities"]}
+    assert shown == {"EUR", "USD", "VTI"}
+    assert first["precision"] == [
+        {"commodity": "EUR", "digits": 2},
+        {"commodity": "USD", "digits": 3},
+        {"commodity": "VTI", "digits": 0},
+    ]
+
+
+@pytest.mark.cap("CAP-ACCT-DOC-COUNT")
 def test_the_document_count_is_the_accounts_own(tmp_path: Path) -> None:
     rig = household(
         tmp_path,
@@ -481,6 +548,16 @@ def test_a_mirror_whose_postings_are_not_in_date_order_is_never_cut_by_date(tmp_
     status, code, _ = refusal(rig.request("accounts.balances", as_of="2026-11-15"))
     assert (status, code) == (503, "MIRROR_UNAVAILABLE")
     assert balances(household(tmp_path / "fine"), as_of="2026-11-15")["items"]  # the near miss
+
+
+def test_a_mirror_out_of_date_order_at_the_start_cut_only_is_never_cut_by_date(tmp_path: Path) -> None:
+    """The start cut checks the order too (fix round 1, verifier F1): the end cut (2027-12-31, after every posting) is
+    sound, only the start cut (2026-11-15) falls inside the broken order."""
+    rig = household(tmp_path)
+    corrupt(rig, "UPDATE m_running_balances SET date = '2026-11-01' WHERE date = '2026-11-30'")
+    status, code, _ = refusal(rig.request("accounts.balances", as_of="2027-12-31", period_from="2026-11-15"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+    assert balances(rig, as_of="2027-12-31")["items"]  # the near miss: the same mirror with no start cut
 
 
 @pytest.mark.parametrize("digits", ["two", -1, 2.5])

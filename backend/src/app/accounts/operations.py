@@ -18,7 +18,8 @@ bounded however long a name is.
   order and pages, each with its figure per commodity (`app.accounts.balances`): Assets, Liabilities and Equity (and
   an account of no known kind) the balance at the end of `as_of`; Income and Expenses the total from `period_from`
   (from the first posting without one) to `as_of`, both days included; with the cleared and pending parts, the
-  account's own part when it has sub-accounts, the money in closed accounts below it, and its `document` entries.
+  account's own part when it has sub-accounts, the money in closed accounts below it (closed now: a `close` at any
+  date, also after `as_of`), and its `document` entries.
   Every page also carries the roots' figures and the display precision of each commodity it shows: the ledger's
   (`commodities.display_precision`, AC1a), else 2. Exact decimal text in plain notation, never a float.
 """
@@ -173,7 +174,9 @@ class ClosedUnits(BaseModel, frozen=True):
 
 
 class InClosedAccounts(BaseModel, frozen=True):
-    """What closed accounts below the account hold themselves: how many hold money, and the sums per commodity."""
+    """What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
+    Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
+    may count money that was then in an open account."""
 
     accounts: int
     units: list[ClosedUnits]
@@ -283,7 +286,8 @@ BALANCES = Op(
         "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity"
         " at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never"
         " converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds"
-        " itself; also money in closed accounts below, the roots' totals and each commodity's display precision."
+        " itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots'"
+        " totals and each commodity's display precision."
     ),
     input=BalancesInput,
     output=AccountBalances,

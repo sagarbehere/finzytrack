@@ -49,3 +49,18 @@ input = { as_of = "2026-12-31", period_from = "2026-03-01" }
 id = "custom-roots-before-the-pending-line"
 ledger = "custom-roots"
 input = { as_of = "2026-03-01" }
+
+[[case]]
+id = "tree-march-cut-days-pending-and-plugins"
+ledger = "tree"
+input = { as_of = "2026-03-31", period_from = "2026-03-01" }
+
+[[case]]
+id = "tree-before-the-closes-closed-means-closed-now"
+ledger = "tree"
+input = { as_of = "2026-02-15", period_from = "2026-01-01" }
+
+[[case]]
+id = "tree-an-empty-period"
+ledger = "tree"
+input = { as_of = "2026-12-31", period_from = "2026-04-02" }

@@ -4,7 +4,8 @@
 The corpus is `corpora/vectors/balances/`: synthetic ledgers, each a folder with `main.beancount` and what it includes
 (a multi-file household with a pad and its check, a pending transaction and a posting's own `!` in a cleared one,
 own postings on a parent, a closed account holding money, a lot at cost, a scheduled line after today, documents,
-`option "display_precision"`; a ledger with custom root names), and `cases.toml`, each case an input.
+`option "display_precision"`; a ledger with custom root names; the finance red team's `tree`: unopened parents, plugin
+opens and closes, a lot sold with `{}`, accounts closed after an earlier `as_of`), and `cases.toml`, each case an input.
 `scripts/oracle/gen_balances_vectors.py` ran bean-query for **every account** `accounts.list` answers
 (`balances.json`, checked by `scripts/check_generated.py`). Here the product's own engine opens each ledger as a
 workspace and publishes its mirror, and every case is asked through the dispatcher; each figure is compared as a

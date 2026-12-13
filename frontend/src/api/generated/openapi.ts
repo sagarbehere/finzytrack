@@ -162,7 +162,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in closed accounts below, the roots' totals and each commodity's display precision. */
+        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision. */
         get: operations["accounts_balances"];
         put?: never;
         post?: never;
@@ -2275,6 +2275,8 @@ export interface components {
         /**
          * InClosedAccounts
          * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
+         *     Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
+         *     may count money that was then in an open account.
          */
         InClosedAccounts: {
             /** Accounts */

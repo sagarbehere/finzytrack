@@ -283,11 +283,12 @@ _IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordina
 """The start of "a posting of the same transaction has metadata that…" (the module's docstring: the ordinal)."""
 
 
-def _under(column: str) -> str:
+def _under(column: str, account: str = "?") -> str:
     """The one test of "an account or below it" (`account_match: subtree`; EP-23): `column` is the account, or starts
-    with it and then `:`. It takes the account three times, bound. `substr` compares the characters as they are, so
-    `%` and `_` are literal and no case is folded; a name that only starts alike (`Expenses:FoodX`) is not below it."""
-    return f"({column} = ? OR substr({column}, 1, length(?) + 1) = ? || ':')"
+    with it and then `:`. It takes the account three times: bound (`?`, the default), or another column's name
+    (`_PARENTS`). `substr` compares the characters as they are, so `%` and `_` are literal and no case is folded; a
+    name that only starts alike (`Expenses:FoodX`) is not below it."""
+    return f"({column} = {account} OR substr({column}, 1, length({account}) + 1) = {account} || ':')"
 
 
 def _selection(f: TxnFilter, params: list[object]) -> str:
@@ -663,10 +664,12 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
 _AMOUNT: Final = re.compile(PLAIN_NOTATION)
 """A running balance as the mirror writes it (`rows.number`): the wire's one plain-notation shape."""
 _NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
-_UNITS_AFTER: Final = (
-    "SELECT units FROM m_running_balances WHERE account = ? AND commodity = ? AND posting_id <= ?"
-    " ORDER BY posting_id DESC LIMIT 1"
+_SUMS_AT: Final = (
+    "SELECT posting_id, units, cleared_units FROM m_running_balances WHERE account = ? AND commodity = ?"
+    " AND posting_id <= ? ORDER BY posting_id DESC LIMIT 1"
 )
+"""An account's running sums in one commodity after a posting: one step of the table's index (`balance_after`,
+`accounts.balances`)."""
 
 
 def balances_after(
@@ -697,15 +700,12 @@ def balances_after(
         own = p.commodity
         held: list[Holding] = []
         for commodity in sorted(commodities, key=lambda c: (c != own, c)):
-            got = _run(con, _UNITS_AFTER, [account, commodity, p.posting_id])
-            if not got:
+            sums = _sums_at(con, account, commodity, p.posting_id)
+            if sums is None:
                 continue
-            units = _text(got[0][0])
-            if _AMOUNT.fullmatch(units) is None:  # the mirror's notation: never NaN, an exponent or padding (S0319)
-                raise _bad(units)
-            zero = Decimal(units) == 0  # exact: the mirror's plain decimal text, checked above
+            zero = Decimal(sums.units) == 0  # exact: the mirror's plain decimal text, checked by `_sums_at`
             if commodity == own or not zero:
-                held.append(Holding(commodity, units))
+                held.append(Holding(commodity, sums.units))
         out[p.posting_id] = tuple(held)
     return out
 
@@ -782,7 +782,7 @@ class BalancePage:
     """What `accounts.balances` computes a page from, read on one connection to one generation:
     - `rows`, `before`, `after`: the page of `accounts_page` (the same names, the same order);
     - `parent`: each name the ledger has (`accounts.list`'s names and every account holding running balances, one no
-      `open` names included) mapped to its parent (None for a root), by the mirror's names (`_PARENT`);
+      `open` names included) mapped to its parent (None for a root), among those names (`_PARENTS`);
     - `kinds`: the canonical kind of each of those names `accounts.list` has (ADR-0024); a name only the running
       balances hold is absent;
     - `closed`: the accounts with a `close`;
@@ -803,23 +803,27 @@ class BalancePage:
     precision: dict[str, int | None]
 
 
-_PARENT: Final = (
-    "NULLIF(substr(rtrim({c}, replace({c}, ':', '')), 1, length(rtrim({c}, replace({c}, ':', ''))) - 1), '')"
+_PARENTS: Final = (
+    "WITH RECURSIVE s(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"  # noqa: S608 (fixed fragments)
+    " cut(name, k) AS (SELECT name, 1 FROM s WHERE 1 < length(name)"
+    " UNION ALL SELECT name, k + 1 FROM cut WHERE k + 1 < length(name))"
+    " SELECT s.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
+    f" WHERE c.name = s.name AND {_under('s.name', 'm.name')}) FROM s"
 )
-"""The parent of the account named in `{c}`: the name up to its last `:` (`rtrim` strips every trailing character
-that is not a `:`, then the `:` itself goes); NULL for a root. With `_under`, the mirror reads' one reading of
-Beancount's separator (EP-23: the build's account grammar names the parts; these only find a name's place among names
-the build wrote)."""
+"""Each of the names in the JSON array mapped to its parent: the longest other name of the array it sits under, by
+`_under`, the mirror reads' one reading of Beancount's separator (EP-23: the build's account grammar names the parts;
+this only finds a name's place among names the build wrote). Each strictly shorter start of a name (`cut`) is looked
+up among the names (SQLite's automatic index), so the cost grows with the names' length, never with their number
+squared (2,000 names: 0.04 s, where comparing every pair takes 0.9 s); of a name's starts it sits under, the longest
+is the greatest (a start sorts before every longer text). NULL for a name under no other: a root. The parent is the
+direct one when the array holds every name above each of its names, as `balance_page` passes it (the running
+balances hold every account above a posting's, `m_account_parents` every name above an `open`)."""
 _CUTS: Final = (
     "SELECT MAX(CASE WHEN date <= ? THEN posting_id END), MIN(CASE WHEN date > ? THEN posting_id END),"
     " MAX(CASE WHEN date < ? THEN posting_id END), MIN(CASE WHEN date >= ? THEN posting_id END)"
     " FROM m_running_balances"
 )
 _NEXT_ACCOUNT: Final = "SELECT MIN(account) FROM m_running_balances WHERE account > ?"
-_SUMS_AT: Final = (
-    "SELECT posting_id, units, cleared_units FROM m_running_balances WHERE account = ? AND commodity = ?"
-    " AND posting_id <= ? ORDER BY posting_id DESC LIMIT 1"
-)
 
 
 def balance_page(con: sqlite3.Connection, step: Step | None, limit: int, end: str, start: str | None) -> BalancePage:
@@ -872,8 +876,8 @@ def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
 
 
 def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | None]:
-    sql = f"SELECT n.value, {_PARENT.format(c='n.value')} FROM json_each(?) n"  # noqa: S608 (fixed fragments)
-    return {_text(n): _opt_text(up) for n, up in _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))}
+    rows = _run(con, _PARENTS, (json.dumps(list(names), ensure_ascii=False),))
+    return {_text(n): _opt_text(up) for n, up in rows}
 
 
 def _needed(
