@@ -520,9 +520,12 @@ class PlanStore:
 
     def drop_agent_plans(self) -> None:
         """ "Allow AI agents" was turned off (S0317, security red team RT-4): every outside agent's plan that no apply
-        has claimed is let go, so turning agents on again never revives a plan made before (its apply answers
-        `PLAN_EXPIRED`). A claimed plan's save is already queued and goes on (a call admitted before the switch-off
-        finishes, S0248). The assistant's plans stay: its switch is its own (ADR-0021)."""
+        has claimed is let go, so its apply, turned on again, answers `PLAN_EXPIRED`. A claimed plan's save is already
+        queued and goes on; an apply admitted before the switch-off that had not claimed its plan answers
+        `PLAN_EXPIRED`, nothing written. The assistant's plans stay: its switch is its own (ADR-0021). Stated limit
+        (S0317 verifier V2-F1, BL-0529): the drop is not a barrier: a propose admitted while agents were on adds its
+        plan after the drop, and a plan claimed at the drop whose job is then refused at submit or never starts is
+        held again; turned on again within the plan's life, either applies."""
         with self._lock:
             for k in [
                 k for k, p in self._plans.items() if p.binding.proposer.kind == "agent" and k not in self._claims

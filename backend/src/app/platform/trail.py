@@ -69,7 +69,9 @@ RT-1; ADR-0076 decision 4, S-U2 D2): the kept run reaches back past the bound to
 assistant saved (or may have saved) that broke a reconciled balance and is not reviewed, unless the window's applied
 undo undid it (S0310), so such a change stays in Activity and on the band until a person looks; the run stays whole
 (every kept change keeps every later one beside it, for the undo's chain and the outside rows). Stated: meanwhile the
-trail may pass its bound; an AI's change that broke nothing may be trimmed unreviewed, as any old change.
+trail may pass its bound; an AI's change that broke nothing may be trimmed unreviewed, as any old change; and a
+change whose window undo is followed by a newer Finzytrack's record is trimmed though the band, which cannot tell
+whether it is undone, still flags it (S0317 verifier V2-F2, BL-0530; a downgrade only).
 
 **The review mark** (S0254, S-U2 U2-3, D1): a third, empty file per change, `<change_id>.reviewed`, made only by
 `changes.mark_reviewed` from the window (`TrailStore.mark_reviewed`), never rewritten; the scan tells it `reviewed`

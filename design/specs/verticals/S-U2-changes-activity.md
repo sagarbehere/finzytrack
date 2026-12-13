@@ -240,7 +240,7 @@ There is no faithful/re-imagined pair: v0.3 has no such screens (the owner's wor
 | Piece | State on the lane (d4b27eb9) and `next` | S-U2 needs |
 |---|---|---|
 | `changes.apply` (window), `changes.get`, `changes.list`, `changes.set_aside_damaged` | built (S0238, S0240); `changes.get` gives the window every entry; the list fails closed | as built, plus B.2's additions |
-| Trail bound and trim | built on `next` (S0244: 1000 changes, 256 MB, `TrailPolicy`, trimmed at a session's first save) | the not-found text reads the settings |
+| Trail bound and trim | built on `next` (S0244: 1000 changes, 256 MB, `TrailPolicy`, trimmed at a session's first save); since S0317 an AI's change that broke a reconciled balance and is not reviewed is kept, with every later change, past the bound until a person looks (shared-layer §3.2) | the not-found text reads the settings |
 | Settling a crashed change | BL-0423, right before S-W2 (built in S0259: from the save's journal entry at the next open) | "Cannot tell" stays for what the journal entry does not prove |
 | `changes.propose_undo`, `data.undo`, the "undone" rule, promotion | S-W2, not built | B.2 item 7 (what S-W2 must answer) |
 | Trail record format 2 (versioned read) | built in S0256 (shared-layer §3.1 "As built (S0256)"; `ActivityRow.newer`, `changes.get`'s new fields; the frontend's newer row is BL-0446) | U2-1, on the backend track right before S-W2 (T1) |

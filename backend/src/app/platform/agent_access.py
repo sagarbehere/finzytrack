@@ -9,9 +9,10 @@ switch in memory for every agent call (`app.ops.dispatcher`'s caller policy).
 whole file with `replace_app_file` (0600, synced) under the switch's own lock, and only once it is written is the
 switch on in memory. A failed write leaves agents **off** in both directions (INV-22): turning on keeps it off; turning
 off turns it off anyway (the file may still say on: the next start reads it). A call admitted before a switch-off
-finishes; every later call is refused (the dispatcher asks at each call). Turning agents off also tells the
-composition root, which drops every agent plan no apply has claimed (S0317, security red team RT-4: turned on again,
-no older plan is applied).
+runs on; every later call is refused (the dispatcher asks at each call). Turning agents off also tells the
+composition root, which drops every agent plan no apply has claimed (S0317, security red team RT-4), so an apply
+admitted before the switch-off that had not claimed its plan answers `PLAN_EXPIRED`. Stated (BL-0529): not a barrier
+for a propose in flight at the switch-off, nor for a claimed plan whose job then never starts (`PlanStore`).
 
 **Off unless it says on** (INV-22, a safety check fails closed): no file, a file that cannot be read (a link, a folder,
 no permission, the app folder gone), more than `MAX_BYTES`, not UTF-8 JSON, a byte order mark, no object, a `format`
