@@ -596,6 +596,68 @@ def test_recognised_keys_with_the_spelling_found_and_whether_they_apply(tmp_path
     ]
 
 
+def test_each_conditional_key_applies_only_under_its_own_values_and_only_on_its_kind(tmp_path: Path) -> None:
+    # Each condition in its failing case and beside it the passing one (v0.3 7.14's `FIELDS`): the interest rate is
+    # for checking, savings, a CD or a bond; the interest account for savings, a CD or a bond (not checking); the
+    # dividend's security for a dividend income. A Liabilities account is outside the account keys' scope, though it
+    # carries them and holds only money.
+    def acct(name: str, kind: str, line: int, **keys_: str) -> dict[str, Any]:
+        return account(name, kind, "2020-01-01", metadata_json=meta(line, **keys_))
+
+    rig = Rig(
+        tmp_path,
+        [],
+        parents=[*PARENTS, ("Liabilities", "Liabilities")],
+        extra={
+            "m_accounts": [
+                acct(
+                    "Assets:Bank:Current",
+                    "Assets",
+                    1,
+                    **{"account-type": "checking", "interest-rate": "1%", "interest-account": "Income:Interest"},
+                ),
+                acct(
+                    "Assets:Bank:Wallet",
+                    "Assets",
+                    2,
+                    **{"account-type": "cash", "interest_rate": "1%", "interest_account": "Income:Interest"},
+                ),
+                acct(
+                    "Assets:Bank:Deposit",
+                    "Assets",
+                    3,
+                    **{"account-type": "Bond", "interest-rate": "3%", "interest-account": "Income:Interest"},
+                ),
+                acct("Income:Interest", "Income", 4, **{"income-type": "interest", "dividend-of": "VTI"}),
+                acct("Liabilities:Card", "Liabilities", 5, **{"account-type": "checking", "interest-rate": "20%"}),
+            ]
+        },
+    )
+    assert keys(get(rig, "Assets:Bank:Current")) == [
+        ("account-type", "account-type", True),
+        ("interest-rate", "interest-rate", True),
+        ("interest-account", "interest-account", False),
+    ]
+    assert keys(get(rig, "Assets:Bank:Wallet")) == [
+        ("account-type", "account-type", True),
+        ("interest-rate", "interest_rate", False),
+        ("interest-account", "interest_account", False),
+    ]
+    assert keys(get(rig, "Assets:Bank:Deposit")) == [
+        ("account-type", "account-type", True),
+        ("interest-rate", "interest-rate", True),
+        ("interest-account", "interest-account", True),
+    ]
+    assert keys(get(rig, "Income:Interest")) == [
+        ("income-type", "income-type", True),
+        ("dividend-of", "dividend-of", False),
+    ]
+    assert keys(get(rig, "Liabilities:Card")) == [
+        ("account-type", "account-type", False),
+        ("interest-rate", "interest-rate", False),
+    ]
+
+
 @pytest.mark.parametrize("which", ["checks", "notes", "documents"])
 @pytest.mark.parametrize("limit", [1, 2, 3])
 def test_each_list_pages_on_its_own_both_ways(tmp_path: Path, which: str, limit: int) -> None:
