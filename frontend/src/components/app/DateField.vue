@@ -4,13 +4,17 @@
 // button beside it opens a calendar with Today. The field only asks: it reports a typed date when the user leaves the
 // box or presses Enter (`commit`, null for an empty box), or the text when it is not a date (`invalid`); the page keeps
 // the value and the message (PeriodControl's From and To; a form's FormField later). While the box is being edited
-// its text is the user's; a new value from the page shows once they leave it.
+// its text is the user's. Otherwise it shows `value`, and shows it again whenever `value` or `revision` changes: a
+// page bumps `revision` when it applies or chooses anything, so an entry it refused (left in the box, marked, so the
+// user can correct it) never outlives the next change and the box always ends up showing what is in force
+// (S0314 fix round 1, verifier V1).
 // The calendar is Reka UI's Calendar parts styled here (ADR-0035: our own primitive over Reka; not the vendored
 // shadcn-vue `calendar`, whose default reads the system clock and which brings a second copy, `native-select`). It
 // opens on the value's month, else today's, with focus on that day (Reka's grid keys: arrows, PageUp/PageDown a
 // month, Home/End the week, Enter picks); a pick or Today fills the box and returns focus to it; Esc closes with focus
 // on the button. "Today" is the page's (`today`, from the app's clock and zone, INV-07); Reka's own today mark in the
-// grid reads the system clock (a stated limit: only that highlight).
+// grid reads the system clock only for its `data-today` mark, which this field does not style: nothing seen or heard
+// comes from it.
 import { parseDate, type DateValue } from '@internationalized/date'
 import { CalendarDays, ChevronLeft, ChevronRight } from '@lucide/vue'
 import {
@@ -50,8 +54,10 @@ const props = withDefaults(
     invalid?: boolean
     /** The id of the element that says why (the page's message), for `aria-describedby`. */
     describedBy?: string | null
+    /** Bumped by the page whenever it applies or chooses something: the box shows `value` again (unless edited). */
+    revision?: number
   }>(),
-  { invalid: false, describedBy: null },
+  { invalid: false, describedBy: null, revision: 0 },
 )
 const emit = defineEmits<{ commit: [value: CivilDate | null]; invalid: [text: string] }>()
 
@@ -60,12 +66,9 @@ const input = useTemplateRef<HTMLInputElement>('input')
 const text = ref(props.value ?? '')
 /** The user changed the text since it last showed the value (a new value from the page waits until they leave). */
 const editing = ref(false)
-watch(
-  () => props.value,
-  (v) => {
-    if (!editing.value) text.value = v ?? ''
-  },
-)
+watch([() => props.value, () => props.revision], ([v]) => {
+  if (!editing.value) text.value = v ?? ''
+})
 
 /** Reads the box: an empty box is null, an ISO date is that date; anything else is said to the page. Once per entry:
  * Enter and the `change` that a browser may send after it (Chromium does) report it once. */

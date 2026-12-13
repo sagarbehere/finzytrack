@@ -5,7 +5,7 @@
 // both empty is All time; a date that is not one, or a From after the To, is refused in place and changes nothing.
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import { h, nextTick } from 'vue'
+import { h, nextTick, ref } from 'vue'
 
 import PeriodControl from '../../../../src/components/app/filters/PeriodControl.vue'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
@@ -159,5 +159,78 @@ describe('[CAP-UI-DATE-PRESETS] the From and To boxes', () => {
     await type(w, 'From', '2026-02-01')
     expect(w.find('[role="alert"]').exists()).toBe(false)
     expect(changes).toEqual([{ range: { from: '2026-02-01', to: '2026-12-11' } }])
+  })
+})
+
+// S0314 fix round 1 (verifier V1, V4): the boxes against the period in force, with the page applying each change
+describe('[CAP-UI-DATE-PRESETS] the boxes always show the period in force', () => {
+  function mountLive(initial: Period) {
+    const period = ref<Period>(initial)
+    const w = mount(
+      {
+        setup: () => () =>
+          h(TooltipProvider, null, () =>
+            h(PeriodControl, {
+              period: period.value,
+              today: TODAY,
+              onChange: (p: Period) => {
+                period.value = p
+              },
+            }),
+          ),
+      },
+      { attachTo: document.body },
+    )
+    return { w, period }
+  }
+  const shown = (w: VueWrapper) => [
+    (box(w, 'From').element as HTMLInputElement).value,
+    (box(w, 'To').element as HTMLInputElement).value,
+  ]
+
+  it('a refused From stays marked in its box until the next change is applied; then both boxes show what is in force', async () => {
+    const { w, period } = mountLive({ range: { from: civil('2026-01-01'), to: civil('2026-03-31') } })
+    await type(w, 'From', '2026-05-01') // refused: after the To in force
+    expect(shown(w)).toEqual(['2026-05-01', '2026-03-31'])
+    expect(box(w, 'From').attributes('aria-invalid')).toBe('true')
+    await type(w, 'To', '2026-06-30') // applied
+    expect(period.value).toEqual({ range: { from: '2026-01-01', to: '2026-06-30' } })
+    expect(shown(w)).toEqual(['2026-01-01', '2026-06-30'])
+    expect(box(w, 'From').attributes('aria-invalid')).toBeUndefined()
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('text that is not a date, then a segment with the same From: the box shows the From in force', async () => {
+    const { w, period } = mountLive({ range: { from: civil('2026-01-01'), to: civil('2026-03-31') } })
+    await type(w, 'From', '2026-02-30')
+    await w
+      .findAll('[role="group"][aria-label="Period"] > button')
+      .find((b) => b.text() === 'Year to date')
+      ?.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(period.value).toEqual({ preset: 'ytd' })
+    expect(shown(w)).toEqual(['2026-01-01', '2026-12-11'])
+    expect(w.find('[role="alert"]').exists()).toBe(false)
+  })
+
+  it('pressing the segment already in force also puts a refused box back', async () => {
+    const { w } = mountLive({ preset: 'ytd' })
+    await type(w, 'To', 'nope')
+    await w
+      .findAll('[role="group"][aria-label="Period"] > button')
+      .find((b) => b.text() === 'Year to date')
+      ?.trigger('click')
+    await nextTick()
+    await nextTick()
+    expect(shown(w)).toEqual(['2026-01-01', '2026-12-11'])
+  })
+
+  it('moving a range forward by From then To works when typed in that order', async () => {
+    const { w, period } = mountLive({ range: { from: civil('2026-01-01'), to: civil('2026-03-31') } })
+    await type(w, 'To', '2026-06-30')
+    await type(w, 'From', '2026-05-01')
+    expect(period.value).toEqual({ range: { from: '2026-05-01', to: '2026-06-30' } })
+    expect(shown(w)).toEqual(['2026-05-01', '2026-06-30'])
   })
 })

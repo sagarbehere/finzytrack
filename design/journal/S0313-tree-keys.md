@@ -35,3 +35,7 @@
 - **Checks that accept, tag or refuse, each with its must-not-pass test:** the key map's refusal of tree keys while typing, composing or with ⌘/Ctrl/⌥ → `gridKeys.test.ts` "must not pass: no tree key fires while typing, composing, or with ⌘, Ctrl or ⌥"; without a tree, → ← `*` ⇧← and letters are not the table's → "must not pass: without a tree, …".
 - **Self-mutation:** not required (no ledger, finance, privacy or security guard). One by hand: `treeEffect`'s `cell === null` guard dropped would let a typed character in cell mode be type-ahead; cell mode with a tree is refused (S0312), so the guard is belt and braces and the mutant is equivalent at the product level (stated, not tested).
 - **Population:** none claimed.
+
+## Verifier
+- Round 1 over the batch S0312-S0314, head `b7e143fd`: S0313 passes (S0314 failed, see its journal). Attacks on this slice: every tree key, modifiers and typing, `/` `.` Space `?` precedence, ⇧← focus. Report: private archive, `session-1211/reviews/S0312-S0314-verifier-r1.md`.
+- No finding on this slice.

@@ -9,7 +9,9 @@
 // they closed that the default opens. An override that equals the default is dropped, so a row put back as it was
 // leaves nothing stored. Overrides are kept by id, also for ids not in the tree now (a filter must not forget them),
 // at most `MAX_CHOICES` per side, the oldest dropped first (INV-10). The stored form is `{v: 1, open, closed}`; any
-// other value reads as no overrides (EP-06).
+// other value reads as no overrides (EP-06). Stated limit (S0312 verifier V3): the cap holds for the live overrides
+// too, so Expand all on a tree with more than 1,000 parents its default keeps closed leaves the oldest of them closed
+// (in a personal ledger's account tree, not expected).
 import type { TableBlock } from './types'
 
 export interface TreeNode<B> {

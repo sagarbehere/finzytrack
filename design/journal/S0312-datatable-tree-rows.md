@@ -33,6 +33,7 @@
 - (agent) **Collapsing the branch that holds focus moves focus to the closed row**, one step in the existing restore order (the page's `remapFocus`, then the nearest shown ancestor, then the neighbour rule). A row removed from the tree (not hidden) still takes the neighbour rule: the design's "after Delete…'s save, the neighbour row".
 - (agent) **Refused, not built:** a tree with cell mode, groups, cards or paging (no page needs one; the Accounts tree is read-only, ungrouped and loaded whole). The card layout's absence for the Accounts tree at phone width is a stated limit for the phone work (ADR-0036), not this slice's.
 - (agent) **P3 on a toggle:** the rows above the toggled one keep every prop and are not redrawn; the drawn rows below it move down one index (`index`, `aria-rowindex`) and redraw, as rows do after any insertion. Only the rows near the view are drawn, so this is bounded.
+- (agent, verifier V3, stated limit) **The 1,000-per-side cap holds for the live overrides, not only the stored ones:** Expand all on a tree with more than 1,000 parents that its default depth keeps closed leaves the oldest of them closed in the same visit. Not expected in a personal ledger's account tree; stated in `tree.ts`, not fixed (the orchestrator's call, 2026-12-13).
 - (agent) **Docs over the old line:** visual-language §7 said "22 px per level … carries its type badge"; the design's MR9 (24 px, 16 compact) and MR4 (no kind badge) win and the line is rewritten.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
@@ -43,3 +44,10 @@
   - `parseChoices` (a stored value read back) → `tree.test.ts` "reads a missing, foreign or damaged value as no overrides, and drops what is not an id"; mounted: "a damaged stored value reads as the default depth, silently".
 - **Self-mutation:** not required (no check here guards ledger data, finance results, real-data privacy or product security). Two loosening mutants by hand: the ancestor step removed (`if (false)`) → killed by "closing a branch that holds focus gives focus to the closed row"; the paging refusal removed → killed by "must not pass: a tree with paging is refused".
 - **Population:** none claimed.
+
+## Verifier
+- Round 1 over the batch S0312-S0314, head `b7e143fd`: S0312 passes (S0314 failed, see its journal). Attacks on this slice: tree flattening, the stored cap, workspace isolation, the chevron, the refusals, treegrid semantics. Report: private archive, `session-1211/reviews/S0312-S0314-verifier-r1.md`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3 | Low | e | The 1,000 cap applies to the live overrides (Expand all past 1,000 closed parents): a stated limit in `tree.ts` and Decisions (orchestrator's call). |

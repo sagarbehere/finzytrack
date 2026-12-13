@@ -8,8 +8,10 @@
 // name (v0.3's `DatePresetSelector`). Then the From and To date boxes (`DateField`, BL-0360): they show the period's
 // dates (empty on an open side: All time shows both empty); a date typed or picked in either makes a range with no
 // segment pressed, an emptied box leaves that side open, and both empty is All time. A date that is not one, or a
-// From after the To, is said in place under the boxes and changes nothing. It only asks: the bar's `useFilters` holds
-// the value.
+// From after the To, is said in place under the boxes and changes nothing; the refused entry stays in its box, marked,
+// until the user corrects it or the next change is applied or chosen (any segment, More, the other box, a link), when
+// both boxes show the period in force again and the message goes (S0314 fix round 1, verifier V1). It only asks: the
+// bar's `useFilters` holds the value.
 import { ChevronDown } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
 import { computed, ref, useId, watch } from 'vue'
@@ -57,6 +59,7 @@ const daysId = useId()
 
 function choose(preset: Preset): void {
   open.value = false
+  settle()
   emit('change', { preset })
 }
 function goDays(): void {
@@ -89,13 +92,15 @@ type Side = 'from' | 'to'
 /** The message under the boxes, and the box it is about; empty when the boxes hold what is in force. */
 const dateError = ref<{ side: Side; text: string } | null>(null)
 const dateErrorId = useId()
-// a period chosen another way (a segment, More, a link) clears a message about the boxes
-watch(
-  () => props.period,
-  () => {
-    dateError.value = null
-  },
-)
+/** Bumped on every change applied or chosen: each box shows the period in force again (DateField's `revision`). */
+const revision = ref(0)
+/** A change is applied or chosen: a refused entry and its message go, and the boxes show what is in force. */
+function settle(): void {
+  dateError.value = null
+  revision.value += 1
+}
+// a period that changes by any way (a segment, More, a box, a link, Back) settles the boxes
+watch(() => props.period, settle)
 function onDate(side: Side, value: CivilDate | null): void {
   const now = range.value
   const next = { from: side === 'from' ? value : now.from, to: side === 'to' ? value : now.to }
@@ -106,7 +111,7 @@ function onDate(side: Side, value: CivilDate | null): void {
     }
     return
   }
-  dateError.value = null
+  settle()
   // the box shows what is in force already (Tab through it, or the same date again): nothing changes
   if (next.from === now.from && next.to === now.to) return
   emit('change', next.from === null && next.to === null ? { preset: 'all' } : { range: next })
@@ -191,6 +196,7 @@ function onInvalid(side: Side): void {
       :today="props.today"
       :invalid="dateError?.side === 'from'"
       :described-by="dateError?.side === 'from' ? dateErrorId : null"
+      :revision="revision"
       @commit="(v) => onDate('from', v)"
       @invalid="onInvalid('from')"
     />
@@ -200,6 +206,7 @@ function onInvalid(side: Side): void {
       :today="props.today"
       :invalid="dateError?.side === 'to'"
       :described-by="dateError?.side === 'to' ? dateErrorId : null"
+      :revision="revision"
       @commit="(v) => onDate('to', v)"
       @invalid="onInvalid('to')"
     />
