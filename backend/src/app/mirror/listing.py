@@ -46,7 +46,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
@@ -57,15 +57,28 @@ from app.mirror.files import NotAMirrorError, require_table
 
 __all__ = [
     "AMOUNT_KEY_CHARS",
+    "BANK_ID_KEYS",
     "NAME_KEY_CHARS",
     "PAYEE_KEY_CHARS",
+    "AccountDetail",
     "AccountRow",
     "Assertion",
     "BalancePage",
+    "CheckRow",
+    "CloseFacts",
+    "Counts",
+    "DirectiveList",
     "Docs",
+    "DocumentRow",
     "HeldAt",
     "Holding",
+    "Listed",
+    "Listing",
+    "MetaEntry",
+    "NoteRow",
     "Off",
+    "OpenFacts",
+    "Padding",
     "PostingAmount",
     "PostingRow",
     "Sort",
@@ -76,11 +89,13 @@ __all__ = [
     "TxnPage",
     "Written",
     "WrittenCost",
+    "account_detail",
     "account_kinds",
     "accounts_page",
     "balance_page",
     "balances_after",
     "in_subtree",
+    "listed",
     "passed_assertions",
     "posting_amounts",
     "transaction_count",
@@ -597,21 +612,32 @@ _NAMES: Final = (
 derives them with the engine's account grammar, S0243), each with a row unique across both."""
 
 
-def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tuple[tuple[AccountRow, ...], bool, bool]:
+BANK_ID_KEYS: Final = ("account_number", "ofx-bank-id")
+"""The `open` metadata keys that name a bank account (ADR-0026: the released `account_number`, and `ofx-bank-id`, a
+set of OFX account ids separated by spaces since its amendment of 2026-12-11): `accounts.list`'s `bank_ids` and what
+its `text` searches besides the name (S0325, A-accounts T20)."""
+_ID_SET_KEY: Final = "ofx-bank-id"
+
+
+def accounts_page(
+    con: sqlite3.Connection, step: Step | None, limit: int, text: str | None = None
+) -> tuple[tuple[AccountRow, ...], bool, bool]:
     """Up to `limit` names of `_NAMES` (declared accounts and their undeclared parents) by name (its first
-    `NAME_KEY_CHARS` characters, then the row), after or before `step`; and whether names come before the first and
-    after the last."""
+    `NAME_KEY_CHARS` characters, then the row), after or before `step`, only those `text` matches when it is given
+    (`_TEXT_MATCH`; S0325); and whether such names come before the first and after the last."""
     require_table(con, "m_accounts")
     require_table(con, "m_account_parents")
     forward = step is None or step.forward
     op, order = (">", "ASC") if forward else ("<", "DESC")
-    key = f"substr(name, 1, {NAME_KEY_CHARS})"
-    sql = f"SELECT row, {key}, name, account_kind, declared, open_date, close_date FROM {_NAMES}"  # noqa: S608 (fixed fragments, every value bound)
-    params: list[object] = []
+    key = f"substr(n.name, 1, {NAME_KEY_CHARS})"
+    sql = f"SELECT n.row, {key}, n.name, n.account_kind, n.declared, n.open_date, n.close_date FROM {_NAMES} n"  # noqa: S608 (fixed fragments, every value bound)
+    where, params = _name_filter(text)
     if step is not None:
-        sql += f" WHERE ({key}, row) {op} (?, ?)"
+        where.append(f"({key}, n.row) {op} (?, ?)")
         params.extend((step.key, step.row_id))
-    rows = _run(con, f"{sql} ORDER BY {key} {order}, row {order} LIMIT ?", [*params, limit + 1])
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    rows = _run(con, f"{sql} ORDER BY {key} {order}, n.row {order} LIMIT ?", [*params, limit + 1])
     more = len(rows) > limit
     found = [
         AccountRow(
@@ -624,8 +650,22 @@ def accounts_page(con: sqlite3.Connection, step: Step | None, limit: int) -> tup
     if step is None:
         return tuple(found), False, more
     edge = (found[0] if forward else found[-1]) if found else None
-    other = edge is not None and _account_beyond(con, edge, ahead=not forward)
+    other = edge is not None and _account_beyond(con, edge, text, ahead=not forward)
     return (tuple(found), other, more) if forward else (tuple(found), more, other)
+
+
+def _name_filter(text: str | None) -> tuple[list[str], list[object]]:
+    """`accounts.list`'s `text` (S0325): the name, or a bank id's value as the ledger writes it (`_WRITTEN`), contains
+    the text (the module's docstring: ASCII case ignored, `%` and `_` literal)."""
+    if text is None:
+        return [], []
+    pattern = _like(text)
+    keys = ", ".join(f"'{k}'" for k in BANK_ID_KEYS)
+    match = (
+        "(n.name LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM m_accounts a, json_each(a.metadata_json) j"  # noqa: S608 (fixed fragments, every value bound)
+        f" WHERE n.declared = 1 AND a.name = n.name AND j.key IN ({keys}) AND {_WRITTEN} LIKE ? ESCAPE '\\'))"
+    )
+    return [match], [pattern, pattern]
 
 
 def known_accounts(con: sqlite3.Connection, names: Sequence[str]) -> frozenset[str]:
@@ -939,10 +979,426 @@ def _precisions(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, int 
     return out
 
 
-def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:
-    key = f"substr(name, 1, {NAME_KEY_CHARS})"
-    sql = f"SELECT 1 FROM {_NAMES} WHERE ({key}, row) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
-    return bool(_run(con, sql, (row.key, row.row)))
+def _account_beyond(con: sqlite3.Connection, row: AccountRow, text: str | None, *, ahead: bool) -> bool:
+    key = f"substr(n.name, 1, {NAME_KEY_CHARS})"
+    where, params = _name_filter(text)
+    where.append(f"({key}, n.row) {'>' if ahead else '<'} (?, ?)")
+    sql = f"SELECT 1 FROM {_NAMES} n WHERE {' AND '.join(where)} LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
+    return bool(_run(con, sql, [*params, row.key, row.row]))
+
+
+# -- the tree's columns (accounts.list) and one account (accounts.get), S0325 ------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class MetaEntry:
+    """One metadata key the user wrote and its value as the ledger writes it (`_WRITTEN`; None: the key has no
+    value), in written order; Beancount's location keys and its `__…` keys are not the user's (`_NOT_LOCATION`)."""
+
+    key: UntrustedText
+    value: UntrustedText | None
+
+
+@dataclass(frozen=True, slots=True)
+class Listed:
+    """What `accounts.list` answers beside a row (A-accounts T20): the `open`'s currencies (None: any; a parent has
+    no `open`), the date of the latest posting in the account or below it (any date, scheduled ones too; None: none),
+    and its bank ids as found (`BANK_ID_KEYS`, in written order; an `ofx-bank-id` set gives one entry per id)."""
+
+    currencies: tuple[str, ...] | None
+    last_line: str | None
+    bank_ids: tuple[tuple[UntrustedText, UntrustedText], ...]
+
+
+_LAST_DATE: Final = (
+    "SELECT date FROM m_running_balances WHERE account = ? AND commodity = ? ORDER BY posting_id DESC LIMIT 1"
+)
+_OPEN_COLUMNS: Final = "SELECT currencies_json, metadata_json FROM m_accounts WHERE name = ?"
+
+
+def listed(con: sqlite3.Connection, rows: Sequence[AccountRow]) -> dict[str, Listed]:
+    """`Listed` for each of `rows` (a page of `accounts_page`), by name. The last line costs one index step per
+    commodity the account holds (`_NEXT_COMMODITY`, `_LAST_DATE`); the `open`'s columns one lookup per declared
+    account."""
+    require_table(con, "m_running_balances")
+    out: dict[str, Listed] = {}
+    for row in rows:
+        name = row.name.text
+        currencies: tuple[str, ...] | None = None
+        bank: tuple[tuple[UntrustedText, UntrustedText], ...] = ()
+        found = _run(con, _OPEN_COLUMNS, (name,)) if row.declared else []
+        if found:
+            currencies = _currencies(found[0][0])
+            bank = _bank_ids(_meta_entries(con, found[0][1]))
+        out[name] = Listed(currencies, _last_line(con, name), bank)
+    return out
+
+
+def _last_line(con: sqlite3.Connection, account: str) -> str | None:
+    last: str | None = None
+    after = ""
+    while (found := _run(con, _NEXT_COMMODITY, (account, after))[0][0]) is not None:
+        after = _text(found)
+        for (date,) in _run(con, _LAST_DATE, (account, after)):
+            day = _text(date)
+            last = day if last is None or day > last else last  # ISO dates compare as text
+    return last
+
+
+def _bank_ids(meta: Sequence[MetaEntry]) -> tuple[tuple[UntrustedText, UntrustedText], ...]:
+    """Each bank id with its key, in written order; a key with no value names none."""
+    out: list[tuple[UntrustedText, UntrustedText]] = []
+    for e in meta:
+        if e.key.text not in BANK_ID_KEYS or e.value is None:
+            continue
+        if e.key.text == _ID_SET_KEY:  # a set of ids, separated by spaces (ADR-0026, 2026-12-11)
+            out.extend((e.key, UntrustedText(part)) for part in e.value.text.split())
+        else:
+            out.append((e.key, e.value))
+    return tuple(out)
+
+
+def _currencies(value: object) -> tuple[str, ...] | None:
+    """The `open`'s currencies (`currencies_json`, a JSON array of codes; `[]`: any currency, None here)."""
+    try:
+        items: object = json.loads(_text(value), parse_float=Decimal)
+    except ValueError as e:
+        raise _bad(value) from e
+    if not isinstance(items, list):
+        raise _bad(items)
+    codes = tuple(_text(c) for c in cast("list[object]", items))
+    return codes or None
+
+
+def _meta_entries(con: sqlite3.Connection, value: object) -> tuple[MetaEntry, ...]:
+    """The `MetaEntry`s of a metadata JSON object as the mirror writes it (README "Metadata JSON"; NULL: none).
+    Anything but a JSON object is no mirror's (malformed JSON makes SQLite raise, which the reader answers the same)."""
+    if value is None:
+        return ()
+    text = _text(value)
+    if _run(con, "SELECT json_type(?)", (text,))[0][0] != "object":
+        raise _bad(value)
+    sql = f"SELECT j.key, {_WRITTEN} FROM json_each(?) j WHERE {_NOT_LOCATION} ORDER BY j.id"  # noqa: S608 (fixed fragments, every value bound)
+    return tuple(MetaEntry(UntrustedText(_text(k)), _opt_untrusted(v)) for k, v in _run(con, sql, (text,)))
+
+
+@dataclass(frozen=True, slots=True)
+class OpenFacts:
+    """The account's kept `open` (the earliest): its date, currencies (None: any), booking method (None: the
+    ledger's default), metadata as written and key digest (None: no file holds it)."""
+
+    date: str
+    currencies: tuple[str, ...] | None
+    booking: str | None
+    meta: tuple[MetaEntry, ...]
+    key_digest: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CloseFacts:
+    """The account's latest `close`: its date, its `reason` as written (INV-21; None: none) and its key digest."""
+
+    date: str
+    reason: UntrustedText | None
+    key_digest: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Counts:
+    """All-time postings (`lines`) and transactions (told apart by their ordinal, as `transactions.list` tells them)
+    in the account or below it (`_under`), with the first and last date (None: none)."""
+
+    lines: int
+    transactions: int
+    first: str | None
+    last: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Padding:
+    """The padding Beancount made for a check (`_PADDING`): the `pad`'s date and source, and the amount of the padding
+    posting at the check's place (None: the mirror holds no single such posting; never guessed)."""
+
+    date: str
+    source: UntrustedText
+    units: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CheckRow:
+    """A `balance` on the account: its row, date (it checks the end of the day before), key digest, amount and
+    commodity as written, Beancount's verdict and, when it fails, Beancount's difference (ledger minus check), and the
+    padding that fed it."""
+
+    row: int
+    date: str
+    key_digest: str | None
+    amount: str
+    commodity: str
+    passed: bool
+    off_by: str | None
+    padding: Padding | None
+
+
+@dataclass(frozen=True, slots=True)
+class NoteRow:
+    row: int
+    date: str
+    key_digest: str | None
+    comment: UntrustedText
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentRow:
+    """A `document` on the account: its path as Beancount has it (absolute) and where it came from (README "Document
+    source": a `document` line, a documents folder, or None: a plugin's)."""
+
+    row: int
+    date: str
+    key_digest: str | None
+    path: UntrustedText
+    source: Literal["ledger", "folder"] | None
+
+
+@dataclass(frozen=True, slots=True)
+class Listing[R]:
+    """A page of one of the account's directive lists, newest first, and whether rows come before its first (newer)
+    and after its last (older)."""
+
+    rows: tuple[R, ...]
+    before: bool
+    after: bool
+
+
+type DirectiveList = Literal["checks", "notes", "documents"]
+
+
+@dataclass(frozen=True, slots=True)
+class AccountDetail:
+    """Everything `accounts.get` answers about one account, read on one connection to one generation (S0325):
+    - `row`: the account as `accounts.list` lists it (declared or a parent);
+    - `open`, `close`: its kept `open` and latest `close` (None: none);
+    - `counts`: all-time, with its sub-accounts;
+    - `checks`, `notes`, `documents`: a page of each, newest first;
+    - `commodities`: every commodity its `open` names or its own postings hold, and `is_currency` the mirror's mark
+      for each of them the mirror has a row for (the recognised keys' scope, `app.domain.account_keys`);
+    - `last_pad`: its newest `pad`'s date and source (MR17; None: none)."""
+
+    row: AccountRow
+    open: OpenFacts | None
+    close: CloseFacts | None
+    counts: Counts
+    checks: Listing[CheckRow]
+    notes: Listing[NoteRow]
+    documents: Listing[DocumentRow]
+    commodities: tuple[str, ...]
+    is_currency: dict[str, bool]
+    last_pad: tuple[str, UntrustedText] | None
+
+
+_ACCOUNT: Final = (
+    "SELECT open_date, currencies_json, booking, metadata_json, open_key_digest, close_date, close_key_digest,"
+    " close_metadata_json FROM m_accounts WHERE name = ?"
+)
+_POSTED: Final = "SELECT DISTINCT currency FROM m_postings WHERE account = ? AND currency IS NOT NULL ORDER BY currency"
+_CURRENCY_MARKS: Final = "SELECT code, is_currency FROM m_commodities WHERE code IN (SELECT value FROM json_each(?))"
+_LAST_PAD: Final = (
+    "SELECT date, source_account FROM m_pad_directives WHERE account = ? ORDER BY date DESC, id DESC LIMIT 1"
+)
+_LIST_TABLES: Final[tuple[tuple[DirectiveList, str, str], ...]] = (
+    (
+        "checks",
+        "m_balance_assertions",
+        "amount_number, amount_currency, passed, diff_number, pad_date, pad_source_account",
+    ),
+    ("notes", "m_notes", "comment"),
+    ("documents", "m_documents", "filename, source"),
+)
+"""Each list's table and its columns after `id, date, key_digest`."""
+_PADDING: Final = (
+    "SELECT b.id, p.amount FROM m_balance_assertions b JOIN m_postings p ON p.transaction_flag = 'P'"
+    " AND p.account = b.account AND p.currency = b.amount_currency AND p.transaction_date = b.pad_date"
+    " AND json_extract(p.posting_metadata_json, '$.filename') = json_extract(b.metadata_json, '$.filename')"
+    " AND json_extract(p.posting_metadata_json, '$.lineno') = json_extract(b.metadata_json, '$.lineno')"
+    " WHERE b.id IN (SELECT value FROM json_each(?))"
+)
+"""The padding posting of each check: Beancount's pad plugin puts the check's location on the posting it makes in the
+padded account (`beancount.ops.pad`), so the posting at the check's place, on its account and in its commodity,
+flagged `P` and dated the `pad`'s day, is its padding (the build pairs a check with its `pad` the same way,
+`rows.pad_pairing`). A check without a location is never paired (`=`, never `IS`)."""
+
+type Raw = tuple[int, str, str | None, tuple[object, ...]]
+
+
+def account_detail(
+    con: sqlite3.Connection, name: str, steps: Mapping[DirectiveList, Step | None], limit: int
+) -> AccountDetail | None:
+    """`AccountDetail` of `name` (compared exactly, as `known_accounts`), each list's page after or before its step in
+    `steps` (absent: its first page), `limit` rows a page; None when the ledger has no such name, declared or a
+    parent. Its cost: one scan of the postings for the counts and one for the account's own commodities, one for the
+    padding of a page's padded checks, and index-free lookups on the directive tables (a page reads its rows and one
+    more)."""
+    for table in ("m_accounts", "m_account_parents", "m_postings", "m_balance_assertions", "m_notes", "m_documents"):
+        require_table(con, table)
+    require_table(con, "m_pad_directives")
+    require_table(con, "m_commodities")
+    sql = (
+        f"SELECT row, substr(name, 1, {NAME_KEY_CHARS}), name, account_kind, declared, open_date, close_date"  # noqa: S608 (fixed fragments, every value bound)
+        f" FROM {_NAMES} WHERE name = ?"
+    )
+    found = _run(con, sql, (name,))
+    if not found:
+        return None
+    r, k, n, kind, d, o, c = found[0]
+    row = AccountRow(
+        _int(r), _text(k), UntrustedText(_text(n)), _opt_text(kind), _int(d) == 1, _opt_text(o), _opt_text(c)
+    )
+    opened, closed = _open_close(con, name)
+    pages = {
+        which: _directive_page(con, table, columns, name, steps.get(which), limit)
+        for which, table, columns in _LIST_TABLES
+    }
+    declared = () if opened is None or opened.currencies is None else opened.currencies
+    codes = tuple(dict.fromkeys([*declared, *(_text(x) for (x,) in _run(con, _POSTED, (name,)))]))
+    pad = _run(con, _LAST_PAD, (name,))
+    return AccountDetail(
+        row,
+        opened,
+        closed,
+        _counts(con, name),
+        _checks(con, pages["checks"]),
+        _notes(pages["notes"]),
+        _documents(pages["documents"]),
+        codes,
+        _is_currency(con, codes),
+        None if not pad else (_text(pad[0][0]), UntrustedText(_text(pad[0][1]))),
+    )
+
+
+def _open_close(con: sqlite3.Connection, name: str) -> tuple[OpenFacts | None, CloseFacts | None]:
+    found = _run(con, _ACCOUNT, (name,))
+    if not found:
+        return None, None
+    open_date, currencies, booking, meta, open_digest, close_date, close_digest, close_meta = found[0]
+    opened = OpenFacts(
+        _text(open_date),
+        _currencies(currencies),
+        _opt_text(booking),
+        _meta_entries(con, meta),
+        _opt_text(open_digest),
+    )
+    if close_date is None:
+        return opened, None
+    reason = next((e.value for e in _meta_entries(con, close_meta) if e.key.text == "reason"), None)
+    return opened, CloseFacts(_text(close_date), reason, _opt_text(close_digest))
+
+
+def _counts(con: sqlite3.Connection, account: str) -> Counts:
+    sql = (
+        "SELECT COUNT(*), COUNT(DISTINCT p.transaction_ordinal), MIN(p.transaction_date), MAX(p.transaction_date)"  # noqa: S608 (fixed fragments, every value bound)
+        f" FROM m_postings p WHERE {_under('p.account')}"
+    )
+    lines, transactions, first, last = _run(con, sql, (account, account, account))[0]
+    return Counts(_int(lines), _int(transactions), _opt_text(first), _opt_text(last))
+
+
+def _is_currency(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:
+    out: dict[str, bool] = {}
+    for code, mark in _run(con, _CURRENCY_MARKS, (json.dumps(list(codes), ensure_ascii=False),)):
+        if _int(mark) not in (0, 1):
+            raise _bad(mark)
+        out[_text(code)] = mark == 1
+    return out
+
+
+def _directive_page(
+    con: sqlite3.Connection, table: str, columns: str, account: str, step: Step | None, limit: int
+) -> Listing[Raw]:
+    """A page of `table`'s rows on `account`, newest first (`date`, then `id`, both descending), after (older) or
+    before (newer) `step`: each row's id, date, key digest and `columns`."""
+    forward = step is None or step.forward
+    op, order = ("<", "DESC") if forward else (">", "ASC")
+    sql = f"SELECT id, date, key_digest, {columns} FROM {table} WHERE account = ?"  # noqa: S608 (fixed fragments, every value bound)
+    params: list[object] = [account]
+    if step is not None:
+        sql += f" AND (date, id) {op} (?, ?)"
+        params.extend((step.key, step.row_id))
+    got = _run(con, f"{sql} ORDER BY date {order}, id {order} LIMIT ?", [*params, limit + 1])
+    more = len(got) > limit
+    rows: list[Raw] = [(_int(i), _text(dt), _opt_text(kd), tuple(rest)) for i, dt, kd, *rest in got[:limit]]
+    if not forward:
+        rows.reverse()
+    if step is None:
+        return Listing(tuple(rows), False, more)
+    edge = (rows[0] if forward else rows[-1]) if rows else None
+    other = edge is not None and _directive_beyond(con, table, account, edge, newer=forward)
+    return Listing(tuple(rows), other, more) if forward else Listing(tuple(rows), more, other)
+
+
+def _directive_beyond(con: sqlite3.Connection, table: str, account: str, edge: Raw, *, newer: bool) -> bool:
+    sql = f"SELECT 1 FROM {table} WHERE account = ? AND (date, id) {'>' if newer else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
+    return bool(_run(con, sql, (account, edge[1], edge[0])))
+
+
+def _checks(con: sqlite3.Connection, page: Listing[Raw]) -> Listing[CheckRow]:
+    padded = [i for i, _, _, rest in page.rows if rest[4] is not None]
+    units: dict[int, list[str]] = {}
+    if padded:
+        for check, amount in _run(con, _PADDING, (json.dumps(padded),)):
+            units.setdefault(_int(check), []).append(_amount(amount))
+    out: list[CheckRow] = []
+    for i, date, digest, (amount, commodity, passed, diff, pad_date, pad_source) in page.rows:
+        if _int(passed) not in (0, 1) or (passed == 1) != (diff is None):  # Beancount sets the difference iff it fails
+            raise _bad(passed)
+        padding = None
+        if pad_date is not None:
+            found = units.get(i, [])
+            padding = Padding(_text(pad_date), UntrustedText(_text(pad_source)), found[0] if len(found) == 1 else None)
+        out.append(
+            CheckRow(
+                i,
+                date,
+                digest,
+                _amount(amount),
+                _text(commodity),
+                passed == 1,
+                None if diff is None else _amount(diff),
+                padding,
+            )
+        )
+    return Listing(tuple(out), page.before, page.after)
+
+
+def _notes(page: Listing[Raw]) -> Listing[NoteRow]:
+    rows = tuple(NoteRow(i, date, digest, UntrustedText(_text(rest[0]))) for i, date, digest, rest in page.rows)
+    return Listing(rows, page.before, page.after)
+
+
+def _documents(page: Listing[Raw]) -> Listing[DocumentRow]:
+    rows = tuple(
+        DocumentRow(i, date, digest, UntrustedText(_text(rest[0])), _source(rest[1]))
+        for i, date, digest, rest in page.rows
+    )
+    return Listing(rows, page.before, page.after)
+
+
+def _source(value: object) -> Literal["ledger", "folder"] | None:
+    match value:
+        case None:
+            return None
+        case "ledger":
+            return "ledger"
+        case "folder":
+            return "folder"
+        case _:
+            raise _bad(value)
+
+
+def _amount(value: object) -> str:
+    """An amount as the mirror writes it (`rows.number`): the wire's one plain notation, never NaN or an exponent."""
+    if _AMOUNT.fullmatch(_text(value)) is None:
+        raise _bad(value)
+    return _text(value)
 
 
 # -- the kinds of a row's values ---------------------------------------------------------------------------------------

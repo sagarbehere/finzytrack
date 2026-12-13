@@ -131,8 +131,53 @@
         "title": "AccountBalances",
         "type": "object"
       },
-      "AccountItem": {
-        "description": "One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a\nposting's account.",
+      "AccountCounts": {
+        "description": "All time, in the account and its sub-accounts: postings (`lines`), transactions, and the first and last date.",
+        "properties": {
+          "first": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "last": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last"
+          },
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "lines",
+          "transactions",
+          "first",
+          "last"
+        ],
+        "title": "AccountCounts",
+        "type": "object"
+      },
+      "AccountDetails": {
+        "description": "One account: its kind, `declared` (false: a parent no `open` names, with no `open`), its `open` and latest\n`close`, all-time counts with its sub-accounts, a page of its balance checks, notes and documents (newest first),\nits recognised metadata keys, and its newest `pad`.",
         "properties": {
           "account_kind": {
             "anyOf": [
@@ -144,6 +189,150 @@
               }
             ],
             "title": "Account Kind"
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Page_BalanceCheck_"
+          },
+          "close": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CloseLine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/AccountCounts"
+          },
+          "declared": {
+            "title": "Declared",
+            "type": "boolean"
+          },
+          "documents": {
+            "$ref": "#/components/schemas/Page_AccountDocument_"
+          },
+          "last_pad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LastPad"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "notes": {
+            "$ref": "#/components/schemas/Page_AccountNote_"
+          },
+          "open": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenLine"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recognised": {
+            "items": {
+              "$ref": "#/components/schemas/RecognisedKey"
+            },
+            "title": "Recognised",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "account_kind",
+          "declared",
+          "open",
+          "close",
+          "counts",
+          "checks",
+          "notes",
+          "documents",
+          "recognised",
+          "last_pad"
+        ],
+        "title": "AccountDetails",
+        "type": "object"
+      },
+      "AccountDocument": {
+        "description": "A document of the account: `path` as Beancount has it; `source` `ledger` (a `document` line), `folder` (found\nin the ledger's documents folder: remove the file there to detach it) or null (made by a plugin).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ledger",
+                  "folder"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "path",
+          "source"
+        ],
+        "title": "AccountDocument",
+        "type": "object"
+      },
+      "AccountItem": {
+        "description": "One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only\nin filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).\n`last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none).",
+        "properties": {
+          "account_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Kind"
+          },
+          "bank_ids": {
+            "items": {
+              "$ref": "#/components/schemas/BankId"
+            },
+            "title": "Bank Ids",
+            "type": "array"
           },
           "close_date": {
             "anyOf": [
@@ -157,9 +346,35 @@
             ],
             "title": "Close Date"
           },
+          "currencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currencies"
+          },
           "declared": {
             "title": "Declared",
             "type": "boolean"
+          },
+          "last_line": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Line"
           },
           "name": {
             "title": "Name",
@@ -184,7 +399,10 @@
           "account_kind",
           "declared",
           "open_date",
-          "close_date"
+          "close_date",
+          "currencies",
+          "last_line",
+          "bank_ids"
         ],
         "title": "AccountItem",
         "type": "object"
@@ -199,8 +417,39 @@
         ],
         "type": "string"
       },
+      "AccountNote": {
+        "properties": {
+          "comment": {
+            "title": "Comment",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "date",
+          "comment"
+        ],
+        "title": "AccountNote",
+        "type": "object"
+      },
       "AccountUnknownDetails": {
-        "description": "The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in\nthe order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing.",
+        "description": "The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in\nthe order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have\n(S0325). Compared exactly as written: no case folding, no Unicode normalizing.",
         "properties": {
           "accounts": {
             "items": {
@@ -1428,6 +1677,93 @@
           "units"
         ],
         "title": "BalanceAfter",
+        "type": "object"
+      },
+      "BalanceCheck": {
+        "description": "A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as\nwritten, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus\nthe check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it. `target` null: no\nfile holds it (a plugin's), so nothing can edit it.",
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "day_end": {
+            "title": "Day End",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "off_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off By"
+          },
+          "pad": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PadFill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "passes": {
+            "title": "Passes",
+            "type": "boolean"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DirectiveRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "target",
+          "day_end",
+          "commodity",
+          "amount",
+          "passes",
+          "off_by",
+          "pad"
+        ],
+        "title": "BalanceCheck",
+        "type": "object"
+      },
+      "BankId": {
+        "description": "A bank id on the account's `open`, its key as found (`account_number`, `ofx-bank-id`); an `ofx-bank-id` that\nholds several ids, separated by spaces, gives one item per id.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "BankId",
         "type": "object"
       },
       "BlockedFile": {
@@ -3111,6 +3447,46 @@
         "title": "ChangedFile",
         "type": "object"
       },
+      "CloseLine": {
+        "description": "The account's latest `close`, with its `reason` as written (null: none).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "date",
+          "reason",
+          "key_digest"
+        ],
+        "title": "CloseLine",
+        "type": "object"
+      },
       "ClosedUnits": {
         "properties": {
           "commodity": {
@@ -3581,6 +3957,42 @@
           "correlation_id"
         ],
         "title": "CursorStaleError",
+        "type": "object"
+      },
+      "DirectiveRef": {
+        "description": "A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "title": "Key Digest",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "balance",
+              "note",
+              "document"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "account",
+          "date",
+          "key_digest"
+        ],
+        "title": "DirectiveRef",
         "type": "object"
       },
       "DriveNotice": {
@@ -4243,6 +4655,22 @@
           "meta"
         ],
         "title": "Envelope[AccountBalances]",
+        "type": "object"
+      },
+      "Envelope_AccountDetails_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AccountDetails"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AccountDetails]",
         "type": "object"
       },
       "Envelope_ActivityPage_": {
@@ -5232,6 +5660,27 @@
         "title": "KeptCopy",
         "type": "object"
       },
+      "LastPad": {
+        "description": "The account's newest `pad`: its date and the account it padded from.",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "date",
+          "source"
+        ],
+        "title": "LastPad",
+        "type": "object"
+      },
       "LedgerChangingError": {
         "properties": {
           "class": {
@@ -6157,6 +6606,34 @@
         "title": "Meta",
         "type": "object"
       },
+      "MetaItem": {
+        "description": "A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a\nnumber as its text; null: the key has no value).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "MetaItem",
+        "type": "object"
+      },
       "MirrorNotUpdatedDetails": {
         "description": "The focus check found the ledger changed and could not update the app's copy of it (S0205, BL-0215; engine-jobs\n§7, §11): Beancount's own load raised (`number_failed` with the transaction's `line`, `beancount_failed`; S0098),\nthe cache folder is on a network share (S0134), a ledger file is only in the cloud (S0149), or the build could not\nbe put in place (`not_prepared`: one generic cause, IMP-0078). `path`: the file or folder concerned, when one is.\nThe previous generation stays the one every read is served from.",
         "properties": {
@@ -6752,6 +7229,68 @@
         ],
         "type": "string"
       },
+      "OpenLine": {
+        "description": "The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;\n`key_digest` null: no file holds it (a plugin's), so nothing can edit it.",
+        "properties": {
+          "booking": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Booking"
+          },
+          "currencies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currencies"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "meta": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "title": "Meta",
+            "type": "array"
+          }
+        },
+        "required": [
+          "date",
+          "currencies",
+          "booking",
+          "meta",
+          "key_digest"
+        ],
+        "title": "OpenLine",
+        "type": "object"
+      },
       "OpenRequest": {
         "description": "`retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry\nwith that action first (the module's docstring). No path and no hash: the action is the server's own report's.",
         "properties": {
@@ -6960,6 +7499,92 @@
         "title": "OutsideFile",
         "type": "object"
       },
+      "PadFill": {
+        "description": "The padding Beancount made for a check: the `pad`'s date and source account, and the amount it padded into\nthis account (null when it cannot be told).",
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "units": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units"
+          }
+        },
+        "required": [
+          "date",
+          "source",
+          "units"
+        ],
+        "title": "PadFill",
+        "type": "object"
+      },
+      "Page_AccountDocument_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountDocument"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountDocument]",
+        "type": "object"
+      },
       "Page_AccountItem_": {
         "properties": {
           "items": {
@@ -7010,6 +7635,110 @@
           "total"
         ],
         "title": "Page[AccountItem]",
+        "type": "object"
+      },
+      "Page_AccountNote_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AccountNote"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountNote]",
+        "type": "object"
+      },
+      "Page_BalanceCheck_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BalanceCheck"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[BalanceCheck]",
         "type": "object"
       },
       "Page_TransactionBlock_": {
@@ -8202,6 +8931,31 @@
           "making"
         ],
         "title": "QuitData",
+        "type": "object"
+      },
+      "RecognisedKey": {
+        "description": "One of the account's own metadata keys that Finzytrack recognises (`key` in kebab case), the spelling the ledger\nwrote, and whether it applies to this account (false: kept, but not used for an account like this one).",
+        "properties": {
+          "applies": {
+            "title": "Applies",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "spelling_found": {
+            "title": "Spelling Found",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "spelling_found",
+          "applies"
+        ],
+        "title": "RecognisedKey",
         "type": "object"
       },
       "RecordedBreak": {
@@ -11944,6 +12698,125 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/accounts.get": {
+      "get": {
+        "operationId": "accounts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account's full name.",
+            "in": "query",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's full name.",
+              "maxLength": 1000,
+              "minLength": 1,
+              "title": "Account",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "checks_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Checks Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "notes_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Notes Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "documents_cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Documents Cursor"
+            }
+          },
+          {
+            "description": "The size of each list's page.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "description": "The size of each list's page.",
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AccountDetails_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/accounts.list": {
       "get": {
         "operationId": "accounts_list",
@@ -11985,6 +12858,26 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "description": "Only accounts whose name or bank id (account_number, an ofx-bank-id) contains this text, ASCII case ignored.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 500,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only accounts whose name or bank id (account_number, an ofx-bank-id) contains this text, ASCII case ignored.",
+              "title": "Text"
+            }
           }
         ],
         "responses": {
@@ -12009,7 +12902,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.",
+        "summary": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line and their bank ids; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

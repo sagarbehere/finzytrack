@@ -328,6 +328,10 @@ export function createListServer(options: ListServerOptions) {
       declared: a.declared,
       open_date: a.open,
       close_date: a.close,
+      // S0325 (A-accounts T20): the tree's columns; the invented ledger holds no currency list, line or bank id
+      currencies: null,
+      last_line: null,
+      bank_ids: [],
     }))
     return json(200, {
       data: {

@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -156,23 +156,32 @@ def write_mirror(
     parents: Sequence[tuple[str, str | None]] | None = None,
     documents: Sequence[tuple[str, str]] = (),
     commodities: Sequence[tuple[str, int | None]] = (),
+    extra: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
 ) -> None:
     """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243).
     `documents` are `m_documents` rows (account, date); `commodities` are `m_commodities` rows (code,
-    display_precision) (S0324)."""
+    display_precision) (S0324). `extra` holds more rows by table, each a mapping of its columns (S0325: the rows
+    `accounts.get` reads, as the build writes them)."""
     make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
     con = sqlite3.connect(path)
     try:
         con.execute("DELETE FROM m_postings")
         marks = ", ".join("?" for _ in COLUMNS.split(","))
         con.executemany(f"INSERT INTO m_postings ({COLUMNS}) VALUES ({marks})", rows_of(txns))  # noqa: S608 (test)
-        con.executemany(
-            "INSERT INTO m_accounts (name, account_kind, open_date, close_date) VALUES (?, ?, ?, ?)", accounts or []
+        con.executemany(  # an `open` with no currency list: the build writes `[]` (S0325 reads it)
+            "INSERT INTO m_accounts (name, account_kind, open_date, close_date, currencies_json)"
+            " VALUES (?, ?, ?, ?, '[]')",
+            accounts or [],
         )
         con.executemany("INSERT INTO m_account_parents (name, account_kind) VALUES (?, ?)", parents or [])
         con.executemany("INSERT INTO m_running_balances VALUES (?, ?, ?, ?, ?, ?)", running_of(txns))
         con.executemany("INSERT INTO m_documents (account, date) VALUES (?, ?)", documents)
         con.executemany("INSERT INTO m_commodities (code, display_precision) VALUES (?, ?)", commodities)
+        for table, rows in (extra or {}).items():
+            for row in rows:
+                columns = ", ".join(row)
+                marks = ", ".join("?" for _ in row)
+                con.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", list(row.values()))  # noqa: S608 (test)
         con.commit()
     finally:
         con.close()
@@ -189,6 +198,7 @@ class Rig:
         parents: Sequence[tuple[str, str | None]] | None = None,
         documents: Sequence[tuple[str, str]] = (),
         commodities: Sequence[tuple[str, int | None]] = (),
+        extra: Mapping[str, Sequence[Mapping[str, Any]]] | None = None,
     ):
         from app.mirror.files import mirror_dir
 
@@ -203,6 +213,7 @@ class Rig:
                 parents=parents,
                 documents=documents,
                 commodities=commodities,
+                extra=extra,
             )
         publish(self.folder, GEN1)
         self.floors = GenerationFloors(Everyone())

@@ -105,6 +105,7 @@ def op_path(op: Op[Any, Any]) -> str:
 
 OPERATIONS = [
     "accounts.balances",
+    "accounts.get",
     "accounts.list",
     "changes.apply",
     "changes.get",
@@ -140,6 +141,7 @@ def test_the_lists_are_the_registrys() -> None:
     "name",
     [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
         "changes.apply",
         "changes.get",
@@ -181,6 +183,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
     "name",
     [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
         "changes.apply",
         "changes.get",

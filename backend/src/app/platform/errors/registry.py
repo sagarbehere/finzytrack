@@ -308,7 +308,8 @@ class AckRequiredDetails:
 @dataclass(frozen=True, slots=True)
 class AccountUnknownDetails:
     """The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
-    the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing."""
+    the order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have
+    (S0325). Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
 
@@ -673,12 +674,13 @@ def specs() -> tuple[ErrorSpec, ...]:
             details=AckRequiredDetails,
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
-        # before anything is planned; Finzytrack never creates an account the user has not approved
+        # before anything is planned; Finzytrack never creates an account the user has not approved. S0325: a read of
+        # one account (`accounts.get`) that the ledger does not have answers it too, so the words fit both
         ErrorSpec(
             ErrorCode.ACCOUNT_UNKNOWN,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,  # the same accounts are unknown the next time
-            message="This change names an account your ledger does not have, so Finzytrack did not prepare it.",
+            message="Your ledger does not have this account. Nothing was changed.",
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Use one of your ledger's accounts, or open the new account first.",
             details=AccountUnknownDetails,

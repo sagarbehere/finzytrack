@@ -67,6 +67,7 @@ LIVE: dict[str, dict[str, Any]] = {
 LIVE_TXNS: dict[str, dict[str, Any]] = {
     "accounts_list": {"workspace": K},
     "accounts_balances": {"workspace": K, "as_of": "2026-12-31"},
+    "accounts_get": {"workspace": K, "account": "Expenses:Food"},
     "transactions_list": {"workspace": K},
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
 }
@@ -112,7 +113,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "changes_set_aside_damaged",
         "changes_propose_undo",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 15 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 16 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -408,7 +409,16 @@ def test_BL0384_a_page_of_model_rows_encodes_as_one_call() -> None:
 
     accounts = Page[AccountItem](
         items=[
-            AccountItem(name=f"Assets:A{i}", account_kind=None, declared=True, open_date="2026-01-01", close_date=None)
+            AccountItem(
+                name=f"Assets:A{i}",
+                account_kind=None,
+                declared=True,
+                open_date="2026-01-01",
+                close_date=None,
+                currencies=None,
+                last_line=None,
+                bank_ids=[],
+            )
             for i in range(1001)
         ],
         next_cursor="c",
@@ -549,8 +559,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0"))
     listed = m.ListToolsResult.model_validate_json(McpServer(REGISTRY).listed)
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
-    # S0324: accounts_balances
-    assert len(listed.tools) == 15
+    # S0324: accounts_balances; S0325: accounts_get
+    assert len(listed.tools) == 16
 
 
 def test_tool_results_are_mcp_models() -> None:

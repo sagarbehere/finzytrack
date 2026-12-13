@@ -33,6 +33,9 @@ export const operations = {
   '/api/w/{ws}/ops/accounts.balances': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/accounts.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/accounts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },

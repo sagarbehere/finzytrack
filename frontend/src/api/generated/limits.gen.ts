@@ -7,9 +7,17 @@ export const queryLimits = {
     limit: {"minimum":1,"maximum":1000},
     period_from: {"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
   },
+  '/api/w/{ws}/ops/accounts.get': {
+    account: {"maxLength":1000,"minLength":1},
+    checks_cursor: {"maxLength":4096},
+    documents_cursor: {"maxLength":4096},
+    limit: {"minimum":1,"maximum":1000},
+    notes_cursor: {"maxLength":4096},
+  },
   '/api/w/{ws}/ops/accounts.list': {
     cursor: {"maxLength":4096},
     limit: {"minimum":1,"maximum":1000},
+    text: {"maxLength":500,"minLength":1},
   },
   '/api/w/{ws}/ops/changes.get': {
     change_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"},

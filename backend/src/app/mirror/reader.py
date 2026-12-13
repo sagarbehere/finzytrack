@@ -24,7 +24,7 @@ rebuild uses it since S0087, the open since S0088 (BL-0152), and the focus check
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, LiteralString, TypeGuard
 
@@ -41,7 +41,19 @@ from app.mirror.files import (
     open_mirror,
     require_table,
 )
-from app.mirror.listing import AccountRow, Assertion, Holding, PostingAmount, Sort, Step, TxnFilter, TxnPage
+from app.mirror.listing import (
+    AccountDetail,
+    AccountRow,
+    Assertion,
+    DirectiveList,
+    Holding,
+    Listed,
+    PostingAmount,
+    Sort,
+    Step,
+    TxnFilter,
+    TxnPage,
+)
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -136,11 +148,24 @@ class Reader:
         )
 
     def list_accounts(
-        self, step: Step | None, limit: int
-    ) -> tuple[tuple[AccountRow, ...], bool, bool] | MirrorUnavailable:
-        """A page of the declared accounts and their undeclared parents, in one name order (`listing.accounts_page`;
-        S0243)."""
-        return self._read(lambda m: listing.accounts_page(m.con, step, limit))
+        self, step: Step | None, limit: int, text: str | None = None
+    ) -> tuple[tuple[AccountRow, ...], bool, bool, dict[str, Listed]] | MirrorUnavailable:
+        """A page of the declared accounts and their undeclared parents, in one name order, only those `text` finds
+        when it is given (`listing.accounts_page`; S0243, S0325), with each row's currencies, last line and bank ids
+        (`listing.listed`), read on one connection to this one file."""
+
+        def read(m: OpenMirror) -> tuple[tuple[AccountRow, ...], bool, bool, dict[str, Listed]]:
+            rows, before, after = listing.accounts_page(m.con, step, limit, text)
+            return rows, before, after, listing.listed(m.con, rows)
+
+        return self._read(read)
+
+    def account_detail(
+        self, name: str, steps: Mapping[DirectiveList, Step | None], limit: int
+    ) -> AccountDetail | MirrorUnavailable | None:
+        """Everything `accounts.get` answers about the account `name` (`listing.account_detail`; S0325), read on one
+        connection to this one file; None when the ledger has no such name."""
+        return self._read(lambda m: listing.account_detail(m.con, name, steps, limit))
 
     def balance_page(
         self, step: Step | None, limit: int, end: str, start: str | None
