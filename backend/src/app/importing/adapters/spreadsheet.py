@@ -116,6 +116,7 @@ from app.importing.core.sheet_rows import (
     serial_datetime,
     shown_by_word,
     shown_sign,
+    shows_two_signs,
     table,
 )
 from app.importing.rules.model import TabularRule
@@ -610,7 +611,7 @@ class _Sheet:
         fmt = self._general
         shown: int | None = None
         value_sign = 0
-        word = False
+        word = two_signs = False
         match kind:
             case "s":
                 if value:
@@ -647,6 +648,7 @@ class _Sheet:
                         held = number
                         shown = shown_sign(fmt, number)  # judged against the column's side by the table
                         word = shown_by_word(fmt, number)
+                        two_signs = shows_two_signs(fmt, number)
                         value_sign = 0 if number.is_zero() else (1 if number > 0 else -1)
             case _:
                 raise UnreadableFile(_DAMAGED)
@@ -656,7 +658,7 @@ class _Sheet:
         if not text and fault is None:
             return None
         money = cell_text(held, fmt, rule, money=True) if isinstance(held, Decimal) else text
-        return SheetCell(column, text, fault, shown, value_sign, word, money if money != text else None)
+        return SheetCell(column, text, fault, shown, value_sign, word, money if money != text else None, two_signs)
 
     def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):

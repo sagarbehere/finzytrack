@@ -50,6 +50,16 @@
 - Self-mutation (`scripts/mutants.py`, plan `s0321r1/plan.toml` in the session scratchpad; command: the tabular, spreadsheet and sheet-cell tests with the copy's `src` first): 23 tried, 21 killed. Survivors `sheet-word-absolute-column` (the word looked up by the sheet's column) and `sheet-word-in-balance-too` (the word written into a Balance) → `test_a_side_word_is_read_in_the_tables_own_amount_column_and_never_in_its_balance`; both killed on re-run. Not seeded: `_worded`'s `shown_sign is None` check, equivalent (a word flag is set only with a shown sign).
 - Population: none claimed.
 
+- **Fix round 2: a flip goes with one amount column only** (owner, 2026-12-13, in session, verbatim: "Rules should refuse split on flip ie Option B"; `design/inbox/answered/20261213-flip-on-split-or-indicator.md`; BL-0538, verifier V2-3): `read_rule` refuses `sign: flip` or `negate_amounts: true` with `amount_debit`/`amount_credit` or a `dr_cr` column (`RuleInvalid`, naming `sign`, or `negate_amounts` when only it asks; one plain cause text). A migrated v0.3 split rule with `negate_amounts: true` is refused the same way (A-import "Rules", rule migration). The reader's flip code in those layouts is gone (`_side_as_written` only in `_single`); the tests of flipped split amounts and of an indicator under `flip` are removed or turned to `as_written`; the property test flips only one amount column.
+- **Fix round 2: two signs in a sheet are listed** (orchestrator, verifier V2-2; BL-0537): a format section that shows a Dr/Cr/Debit/Credit word with a minus, a plus or parentheses, or a one-section format's negative (Excel's own minus before the word), lists the cell in an amount, debit or credit column with the CSV's own reason `amount_two_signs` (`sheet_rows._two_signs`, `shows_two_signs`, `SheetCell.two_signs`). A Balance keeps its stored value (judged by its sign only; the CSV gives that Balance as unreadable to the statement check): stated in IR13 (c), no row (I4b reads the Balance). A credit column's -700 shown `-700.00 Cr` now gives `amount_two_signs` where it gave `amount_sign_contradicts_column` (listed before and after; the CSV text gives the same reason). A zero follows the first section, so `+0.00 Cr` is two signs too, as its CSV text is (agent: one rule for both readers, no zero exception).
+- **Fix round 2: V2-4, the docs follow the code** (agent; orchestrator's choice offered both): the sheet reads a format's `Db`, `Debit`, `Credit` as Dr and Cr, the amount parser takes only Dr and Cr, so the CSV text `500.00 Debit` is listed as not a number (loud, never opposite signs). Making both agree would widen the kernel amount parser every source uses (new accepted input in a finance parser, its own Full-weight slice), and narrowing the sheet would leave a format showing `Debit` unjudged, read by its stored sign silently, so the docs change: `sheet_rows` docstring, A-import B.2 and IR13 (c); `test_a_side_word_other_than_dr_or_cr_in_a_csv_amount_is_listed` (`@regression-guard`) pins the CSV side.
+
+## Hand-off, fix round 2 (PROCESS.md §3 step 4; ADR-0057; S0320's and S0321's changed lines together)
+- Checks changed that accept, tag or refuse: `rules.model._read` refuses a flip with debit/credit columns or an indicator → `test_a_flip_is_refused_with_debit_and_credit_columns_or_an_indicator` (5 cases, the key named), `test_a_migrated_v03_split_rule_with_negate_amounts_is_refused`; must-not-pass `test_a_flip_on_one_amount_column_and_no_flip_on_the_others_read` (`@regression-guard`, 5 cases). `sheet_rows.table` lists two signs in an amount column → `test_a_number_shown_with_a_minus_and_a_side_word_is_listed_as_its_text_is` (6 formats x 2 signs, the sheet and its CSV text alike), `test_two_signs_in_a_debit_or_credit_column_are_listed`; must-not-pass `test_one_sign_shown_is_read_as_before` and `test_a_balance_shown_with_a_minus_and_a_side_word_keeps_its_stored_value` (both `@regression-guard`). `sheet_rows._number` rounds a no-currency money cell at 2 shown decimals or more: S0320's journal.
+- Fails on the base 7af3c274 (new and changed tests kept, base code): 31 failed (5+1 refusal cases, 12 two-sign cases and the 2 split-column cases, the 5 no-currency `FLOORED` rows and the XLSX test, the v0.3 characterisation's `edge`, and 4 CSV `Debit` cases that failed there only because the test first counted a blank row: fixed to count rejected rows, then guards); the `@regression-guard`s pass there.
+- Self-mutation: S0320's journal (one plan for both slices).
+- Population: none claimed.
+
 ## Verifier
 Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; head b277e6fd), S0321's findings:
 
@@ -59,5 +69,13 @@ Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; hea
 | V3 / F2 | Medium | Fixed by (b): the `@regression-guard` pinning the old split/`dr_cr` reading is replaced by `test_under_a_flip_a_split_layouts_dr_or_cr_word_names_its_side`, `test_under_a_flip_an_indicator_names_its_rows_side`, `test_under_a_flip_a_number_takes_its_side_from_the_rows_indicator` (P9) and the guards `test_under_a_flip_a_split_layouts_plain_amount_is_still_flipped`, `test_a_balance_cells_dr_is_its_label_under_a_flip` |
 | F5 | Low (d) | Moot under (b) (Decisions); no message changed |
 | V4 | Low | See S0320's journal (moot: a zero line, as its text) |
+
+Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0321's findings:
+
+| ID | Sev | Disposition |
+|---|---|---|
+| V2-2 | Low (b) | Fixed: two signs listed in an amount, debit or credit column, as the CSV lists the text (Decisions, fix round 2; BL-0537 in-progress, closed when the slice lands) |
+| V2-3 | Low (d) | Fixed by the owner's Option B: an indicator rule never flips (BL-0538 in-progress, closed when the slice lands) |
+| V2-4 | Low (e) | Docs fixed to the code (Decisions, fix round 2); `@regression-guard` on the CSV side |
 
 ## Retro

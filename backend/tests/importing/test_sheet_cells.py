@@ -693,14 +693,21 @@ FLOORED = [
     (KWD, "1.5", "0.00", "1.500"),  # three decimals
     (KWD, "1.23456", "0.00", "1.235"),
     (JPY, "1234.5", "#,##0", "1235"),  # no decimals: as shown
-    # no currency to take the decimals from: the stored value, never rounded, still padded (fix round 1, V2/F3)
+    # no currency to take the decimals from: the sheet's scale when the format shows 2 decimals or more (owner,
+    # 2026-12-12: "What the sheet shows"); below 2 the stored value, never rounded, still padded, so no paise are
+    # lost (fix round 1, V2/F3; fix round 2, V2-1)
     (DOT, "1234.5", "#,##0", "1234.5"),  # a rule without a currency
-    (DOT, "312.416666666667", "0.00", "312.416666666667"),
+    (DOT, "312.416666666667", "0.00", "312.42"),
+    (DOT, "1234.567", "0.0#", "1234.57"),  # at most 2 shown: rounded to 2
+    (DOT, "1234.5678", "0.000", "1234.568"),
+    (DOT, "1234.567", "0.0", "1234.567"),  # 1 shown: the stored value
     (DOT, "-1234.567", "#,##0;(#,##0)", "-1234.567"),
+    (DOT, "-1234.567", "#,##0;(#,##0.00)", "-1234.57"),  # the negative's own section shows 2
+    (DOT, "-1234.567", "#,##0.00;(#,##0)", "-1234.567"),  # the negative's own section shows none
     (DOT, "1234.5", "#,##0.00", "1234.50"),  # padded to the sheet's fixed zeros, as before
     (rule(date_format="%d-%m-%Y", default_currency="XAU"), "1234.5", "#,##0", "1234.5"),  # no minor unit
     (rule(date_format="%d-%m-%Y", default_currency="inr"), "1234.5", "#,##0", "1234.5"),  # no ISO 4217 code
-    (rule(date_format="%d-%m-%Y", default_currency="ABC"), "1234.567", "0.00", "1234.567"),  # not listed
+    (rule(date_format="%d-%m-%Y", default_currency="ABC"), "1234.567", "0.00", "1234.57"),  # not listed: as shown
     (INR, "312.416666666667", "General", "312.416666666667"),  # no stated scale: the stored value, as before
     (INR, "0.05125", "0.00%", "0.05125"),
 ]

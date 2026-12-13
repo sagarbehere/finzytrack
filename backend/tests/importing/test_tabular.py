@@ -447,7 +447,7 @@ def test_property_every_row_lands_in_exactly_one_bucket(
         "name": "p",
         "skip_lines_start": skip_start,
         "skip_lines_end": skip_end,
-        "sign": "flip" if flip else "as_written",
+        "sign": "flip" if flip and not split else "as_written",  # a flip goes with one amount column (Option B)
         "columns": columns,
     }
     read = read_rows(lambda start, end: grid_rows(rows, start, end), rule(data))
@@ -458,7 +458,7 @@ def test_property_every_row_lands_in_exactly_one_bucket(
     assert buckets.rows == len(rows) == buckets.lines + len(buckets.not_transactions) + len(buckets.rejected)
     for o in out:
         if isinstance(o, Line):
-            assert o.amount == (-o.statement_amount if flip else o.statement_amount)
+            assert o.amount == (-o.statement_amount if flip and not split else o.statement_amount)
 
 
 def test_tally_refuses_a_stream_that_drops_or_repeats_a_row() -> None:
@@ -1451,13 +1451,14 @@ def test_rows_whose_indicator_is_unknown_do_not_vote_on_the_debits_signs() -> No
     assert {r.why for r in rejected(out).values()} == {DR_CR_UNKNOWN.why}
 
 
-def test_an_indicator_rule_under_a_flip_keeps_balance_only_rows() -> None:
-    """The indicator names the row's side, money out for a debit, under `sign: flip` too (owner, 2026-12-13: "(b) for
-    F1"; in the file's own sign a flipped file counts it the other way), and a dated row with no amount and a balance
-    (an opening balance line) stays a balance-only row, its indicator unread."""
+def test_an_indicator_rule_keeps_balance_only_rows() -> None:
+    """The indicator names the row's side, money out for a debit, in the ledger and in the file's own sign alike (a
+    rule with an indicator never flips: owner, 2026-12-13, Option B; verifier V2-3: under the flip the statement's
+    sign contradicted the row's own Balance), and a dated row with no amount and a balance (an opening balance line)
+    stays a balance-only row, its indicator unread."""
     text = "01/02/2026,OPENING,,,1000.00\n02/02/2026,SHOP,40.00,D,960.00\n"
-    out = read_csv(text, type_rule("D", "C", sign="flip"))
-    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("-40.00"), Decimal("40.00"))]
+    out = read_csv(text, type_rule("D", "C"))
+    assert [(ln.amount, ln.statement_amount) for ln in lines(out)] == [(Decimal("-40.00"), Decimal("-40.00"))]
     assert out[0] == NotTransaction(1, NO_AMOUNT, Decimal("1000.00"))
 
 
@@ -2487,8 +2488,9 @@ def test_a_skipped_row_of_the_data_rows_shape_with_a_faulty_cell_is_listed_with_
 
 
 # --- S0321: Dr means money out, under a sign flip too -----------------------------------------------------------------
-# Owner, 2026-12-13: "(b) for F1": a Dr or Cr word names its side as written (Dr is money out, Cr money in), in every
-# layout and under any `sign`; the flip applies only to amounts that carry no Dr or Cr word.
+# Owner, 2026-12-13: "(b) for F1": a Dr or Cr word names its side as written (Dr is money out, Cr money in), under any
+# `sign`; the flip applies only to amounts that carry no Dr or Cr word. A flip goes with one amount column only: with
+# debit and credit columns or an indicator the rule is refused (owner, 2026-12-13, Option B; `test_rule_model`).
 
 FLIP_ONE: dict[str, Any] = {"name": "card", "sign": "flip", "columns": {"date": 1, "amount": 2, "payee": 3}}
 SPELLINGS = [
@@ -2552,57 +2554,18 @@ def test_a_sign_with_no_word_is_flipped_as_before(data: dict[str, Any], amount: 
         assert not line.amount.is_signed()
 
 
-SPLIT_FLIP: dict[str, Any] = {
-    "name": "s",
-    "sign": "flip",
-    "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3},
-}
-
-
-@pytest.mark.parametrize(
-    ("row", "expected"),
-    [
-        ("2026-03-02,500.00 Dr,", ("-500.00", "500.00")),  # the word names the side: money out, not flipped
-        ("2026-03-02,,1000.00 Cr", ("1000.00", "-1000.00")),
-        ("2026-03-02,Dr 500.00,0.00", ("-500.00", "500.00")),
-    ],
-)
-def test_under_a_flip_a_split_layouts_dr_or_cr_word_names_its_side(row: str, expected: tuple[str, str]) -> None:
-    """Owner, 2026-12-13: "(b) for F1" (red team F2, verifier V3): `500.00 Dr` in the debit column is money out under
-    `flip` too, never +500."""
-    (line,) = lines(read_csv(row + "\n", SPLIT_FLIP))
-    assert (str(line.amount), str(line.statement_amount)) == expected
-
-
-def test_under_a_flip_a_split_layouts_plain_amount_is_still_flipped() -> None:
-    """@regression-guard: an amount that carries no Dr or Cr word is flipped, in a split layout too (the owner's (b):
-    the flip applies to amounts with no word); a debit column mixing `Dr` and plain amounts lists the fewer kind."""
-    (line,) = lines(read_csv("2026-03-02,500.00,\n", SPLIT_FLIP))
-    assert (line.amount, line.statement_amount) == (Decimal("500.00"), Decimal("-500.00"))
-    out = read_csv("2026-03-02,500.00,\n2026-03-03,300.00,\n2026-03-04,40.00 Dr,\n", SPLIT_FLIP)
-    assert [ln.amount for ln in lines(out)] == [Decimal("500.00"), Decimal("300.00")]
-    assert [r.why for r in rejected(out).values()] == [DEBIT_SIGN_MIXED.why]
-
-
-@pytest.mark.parametrize(
-    ("row", "expected"),
-    [
-        ("02/02/2026,SHOP,40.00 Dr,D,960.00", ("-40.00", "40.00")),  # the word and the indicator agree: money out
-        ("02/02/2026,SHOP,40.00,D,960.00", ("-40.00", "40.00")),  # the indicator names the side: money out
-        ("02/02/2026,REFUND,40.00,C,1000.00", ("40.00", "-40.00")),
-        ("02/02/2026,REFUND,40.00 Cr,C,1000.00", ("40.00", "-40.00")),
-    ],
-)
-def test_under_a_flip_an_indicator_names_its_rows_side(row: str, expected: tuple[str, str]) -> None:
-    """Owner, 2026-12-13: "(b) for F1" (verifier V3): a `dr_cr` column's debit is money out and its credit money in
-    under `flip` too: the indicator is the row's Dr or Cr word, in a column of its own."""
-    (line,) = lines(read_csv(row + "\n", type_rule("D", "C", sign="flip")))
-    assert (str(line.amount), str(line.statement_amount)) == expected
-
-
 def test_a_balance_cells_dr_is_its_label_under_a_flip() -> None:
     """@regression-guard: a Balance cell's Dr labels the balance (an overdraft), never a transaction's side; only
     `balance_sign` turns it."""
     balance = {**FLIP_ONE, "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}}
     (line,) = lines(read_csv("2026-03-02,10.00,SHOP,75.00 Dr\n", balance))
     assert (line.amount, line.balance) == (Decimal("-10.00"), Decimal("-75.00"))
+
+
+@pytest.mark.parametrize("amount", ["500.00 Debit", "500.00 Db", "500.00 Credit", "Debit 500.00"])
+def test_a_side_word_other_than_dr_or_cr_in_a_csv_amount_is_listed(amount: str) -> None:
+    """@regression-guard (verifier V2-4; stated in A-import IR13 c): the amount parser takes Dr and Cr only, so a CSV
+    text `500.00 Debit` is listed as not a number (loud), where a spreadsheet's number format showing the word reads
+    as Dr or Cr would."""
+    out = read_csv(f"2026-03-02,{amount},SHOP\n", FLIP_ONE)
+    assert [r.why for r in rejected(out).values()] == [AMOUNT_NOT_A_NUMBER.why]

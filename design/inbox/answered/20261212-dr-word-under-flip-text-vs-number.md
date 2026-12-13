@@ -38,3 +38,5 @@ Asked in session: "Should Dr/Cr be read as written in every layout, with the fli
 Answer (owner, 2026-12-13, in session, verbatim): "(b) for F1"
 
 What stays: "Dr = money out" everywhere, in both readers. What changes: such a row is read as its word says, never listed for the flip (`amount_word_contradicts_sign_flip` is removed). As built in S0321 fix round 1: a `dr_cr` column's indicator counts as the row's word; a spreadsheet's number shown with a Dr or Cr word alone is read as the same text; in a split layout an amount with no word is still flipped (BL-0538 asks whether to refuse `flip` there).
+
+Later (owner, 2026-12-13, in session: "Rules should refuse split on flip ie Option B"; `20261213-flip-on-split-or-indicator.md`, S0321 fix round 2): a rule with debit and credit columns or a `dr_cr` column is refused a flip, so the word-or-indicator reading under `flip` is now that of a single amount column only.

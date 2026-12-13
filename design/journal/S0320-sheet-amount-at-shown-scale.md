@@ -46,6 +46,13 @@
 - **A lowercase code (`inr`) is no currency code, never guessed as `INR`** (agent; the orchestrator offered "the same as upper or refused consistently"): Beancount writes a currency in capitals and the OFX reader refuses a lowercase `CURDEF`, so treating `inr` as INR would infer a fact the rule does not state; refusing the rule needs the ledger check BL-0535 names (I4b), so until then it is handled as any code without a minor unit: the stored value, nothing lost. Test: `FLOORED`'s `inr` and `ABC` cases and the XLSX test with `None`, `XAU`, `inr`.
 - **F4, F7 stated in IR13 (n)** (orchestrator): General and other no-scale formats in a money column write more decimals than the currency; the 15-digit step rounds half to even, so an exact 16-digit tie reads `.12` where Excel shows `.13`.
 
+- **Fix round 2: no currency, rounded at 2 shown decimals or more** (orchestrator, verifier V2-1; the owner's 2026-12-12 "What the sheet shows" and "never lose decimals" both kept): a money cell under a rule whose currency gives no decimals to keep reads at the shown scale when its section shows 2 decimals or more (its most, `#` and `?` included: `0.0#` rounds to 2), and keeps its stored value, padded to the fixed zeros, under a section showing fewer (`_SHOWN_WITHOUT_CURRENCY`). So `312.416666666667` under `0.00` reads `312.42` and its Balance adds up; `1234.5` under `#,##0` stays `1234.5`. Cost, stated in IR13 (n): a 3-decimal currency (KWD) unnamed in the rule loses its third decimal under `0.00`, as the sheet shows it (BL-0535 takes the floor from the account). The v0.3 characterisation's "MORE DECIMALS" difference is gone again (v0.4 reads `1234.57`, as v0.3 did).
+
+## Hand-off, fix round 2 (S0320's and S0321's changed lines together; S0321's journal has the rest)
+- Checks changed: `sheet_rows._number`'s `may_round` → `FLOORED`'s no-currency rows (8: `0.00`, `0.0#`, `0.000`, `0.0`, the two-section negatives both ways, `ABC`), `test_a_rule_without_a_known_currency_reads_a_money_cell_as_shown_unless_that_hides_paise` (the XLSX: amount `#,##0` kept, formula amount and its Balance rounded, for no currency, `XAU`, `inr`), the v0.3 characterisation's `edge`; must-not-pass: the `#,##0` and `#,##0;(#,##0)` rows and the fixed-zero padding row.
+- Self-mutation (`scripts/mutants.py`, plan `s0321r2/plan.toml` in the session scratchpad; command: the rule-model, tabular, spreadsheet, sheet-cell and v0.3 characterisation tests with the copy's `src` first): 19 tried, 19 killed, no survivor: the flip refusal (off, split only, indicator only, every layout, the key always `sign`), the no-currency rounding (never, always, by the fixed zeros, strictly above 2), two signs (never, no Excel minus, no plus, no parentheses, no word needed, in a Balance too, not listed, dropped by the adapter, Excel's minus on a positive one-section value, the negative section ignored).
+- Population: none claimed.
+
 ## Verifier
 Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; head b277e6fd), S0320's findings:
 
@@ -56,5 +63,11 @@ Round 1 (`reviews/S0320-S0321-verifier-r1.md`, `S0320-S0321-redteam-fin.md`; hea
 | F4, F7 | Low | Stated limits in IR13 (n) |
 | V4 | Low | Dropped as asked, and moot: S0321's fix round 1 writes a word-only side into the text, so -0.004 shown `0.00 Cr` is a zero line, as the CSV text `0.00 Cr` is (`test_a_number_shown_as_a_zero_with_a_word_is_a_zero_line_as_its_text_is`) |
 | time-formatted amount (red team note) | n/a | Predates S0320 (S0296): BL-0536 |
+
+Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0320's findings:
+
+| ID | Sev | Disposition |
+|---|---|---|
+| V2-1 | Medium (b) | Fixed as the orchestrator directed (Decisions, fix round 2): rounded at 2 shown decimals or more; BL-0535's wording, IR13 (n) |
 
 ## Retro

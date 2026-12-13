@@ -24,12 +24,13 @@ v0.3's SheetJS read the shown text, `raw: false`, the characterisation in S0296'
   (`1234.501` under `0.0#` is `1234.5`), and a value that rounds to zero is a zero, never negative. In a column the
   rule reads as money (amount, debit, credit, Balance) the scale is never fewer decimals than the rule's currency has
   (ISO 4217's minor unit, `app.domain.minor_units`): `1234.5` shown `1,235` under `#,##0` is `1234.50` in an INR
-  rule, so no money is lost (owner, 2026-12-13: "Never fewer than the currency (Recommended)"; S0320 fix); a money
-  cell is never rounded when the rule's currency gives no decimals to keep (no currency named, one with no minor
-  unit such as `XAU`, or a code ISO 4217 does not list such as `inr`): it keeps its stored value, padded to the
-  sheet's fixed zeros (`1234.5` under `#,##0` is `1234.5`; fix round 1, verifier V2: no decimals are lost when the
-  currency is not known; the floor from the import account's currency is BL-0535); the
-  adapter writes that text beside the cell's own (`SheetCell.money_text`) and `table` takes it in a money column. A
+  rule, so no money is lost (owner, 2026-12-13: "Never fewer than the currency (Recommended)"; S0320 fix). When the
+  rule's currency gives no decimals to keep (no currency named, one with no minor unit such as `XAU`, or a code ISO
+  4217 does not list such as `inr`), a money cell reads at the scale its section shows when that is 2 decimals or
+  more (`312.416666666667` under `0.00` is `312.42`, as above), and keeps its stored value, padded to the sheet's
+  fixed zeros, under a section showing fewer (`1234.5` under `#,##0` is `1234.5`), so no paise are lost (fix rounds 1
+  and 2, verifier V2 and V2-1; the floor from the import account's currency is BL-0535); the adapter writes that text
+  beside the cell's own (`SheetCell.money_text`) and `table` takes it in a money column. A
   section that shows no fixed scale (General, whose digits follow the column's width; text; a percent; scientific; a
   fraction; a section with no digit, which hides the value) keeps the value, as does a format with conditions whose
   sections show different scales (A-import IR13 n). A whole number under a format of zeros only (`000000`) is padded to
@@ -56,10 +57,16 @@ never a word (its Dr labels an overdraft). **A Dr or Cr word alone names its sid
 "(b) for F1"; S0321 fix round 1): in an amount, debit or credit column, `table` writes the word after the number's
 size (`500.00 Dr` for a stored +500 shown so, `1000.00 Cr` for a stored -1000 shown `1,000.00 Cr`), as a CSV writes
 it, and the tabular reader reads it as it reads the text: Dr money out, Cr money in, under any rule `sign`; so a
-number and the same text never read apart, and a bank's CSV and XLSX read alike with the same rule. A word is alone
+number shown `500.00 Dr` and the text `500.00 Dr` read alike, and a bank's CSV and XLSX read alike with the same
+rule. A format's `Db`, `Debit` and `Credit` are read as Dr and Cr, where the amount parser takes only Dr and Cr and
+lists a CSV text `500.00 Debit` as not a number (loud; A-import IR13 c). A word is alone
 when every other word the section shows is a currency mark the amount parser takes (`Rs.`, `INR`); a debit or credit
 word among other words (`"Debit Card "`) is judged as a sign, against the value before any flip, so a mismatch is
-listed (RT3-2: loud, never a wrong amount). The section is read as Excel
+listed (RT3-2: loud, never a wrong amount). **A section showing two signs**, a debit or credit word with a minus,
+a plus or parentheses (`-500.00 Dr`, `+500.00 Cr`, a one-section format's negative, where Excel writes its own minus
+before the word; `shows_two_signs`), is listed in an amount, debit or credit column (`amount_two_signs`), as the CSV
+text it shows is (verifier V2-2; S0321 fix round 2); in a Balance column it is judged by its sign only, as below,
+and keeps its stored value (A-import IR13 c). The section is read as Excel
 reads it: its literal characters, quoted text and escaped characters are all shown (escaped parentheses or minus,
 quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`) and a fill (`*-`) show no character of their own, and a
 scientific exponent's sign (`0.00E-00`) is no value sign. On a positive value, parentheses, a minus or a debit word
@@ -104,7 +111,7 @@ from typing import Final
 from app.domain.dates import wall_day
 from app.domain.minor_units import minor_unit
 from app.domain.money import plain
-from app.domain.parse import DecimalMark, Unreadable, is_currency_word, write_date
+from app.domain.parse import AMOUNT_TWO_SIGNS, DecimalMark, Unreadable, is_currency_word, write_date
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
 from app.importing.rules.model import DebitCredit, TabularRule
@@ -133,6 +140,7 @@ __all__ = [
     "shown_by_word",
     "shown_scale",
     "shown_sign",
+    "shows_two_signs",
     "table",
 ]
 
@@ -170,6 +178,7 @@ SIGN_SHOWN_DIFFERS: Final = Unreadable(
 )
 
 _PRECISION: Final = 15  # Excel's significant digits
+_SHOWN_WITHOUT_CURRENCY: Final = 2  # with no currency known, a money cell is rounded only to 2 decimals or more
 _LAST_SERIAL: Final = 2958465  # 9999-12-31, Excel's last day
 MAX_FORMAT: Final = 255  # Excel's longest number format
 _NUMBER: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]{1,3})?")  # a double's exponent: 3 digits (RT3-1)
@@ -188,7 +197,8 @@ _RANGE: Final = re.compile(r"\$?([A-Z]{1,3})\$?([0-9]{1,7}):\$?([A-Z]{1,3})\$?([
 class SheetCell:
     """A cell the file gives: its 1-based column in the sheet, its text, why the file cannot vouch for it, and for a
     number the sign its format shows (None: none of its own), the sign of its value (-1, 0, 1), and whether the shown
-    sign is a debit or credit word alone (`shown_by_word`), which `table` writes into an amount's text."""
+    sign is a debit or credit word alone (`shown_by_word`), which `table` writes into an amount's text, and whether its
+    section shows two signs (`shows_two_signs`), which an amount column lists."""
 
     column: int
     text: str
@@ -197,6 +207,7 @@ class SheetCell:
     value_sign: int = 0
     shown_word: bool = False
     money_text: str | None = None  # the text in a money column when it differs (the currency's decimals; S0320 fix)
+    two_signs: bool = False
 
 
 type SheetRow = tuple[int, Sequence[SheetCell]]
@@ -272,7 +283,8 @@ def _number(
     value: Decimal, fmt: NumberFormat, mark: DecimalMark, *, floor: int | None = None, money: bool = False
 ) -> str:
     """A number's text at the scale its section shows; in a money column (`money`) never fewer decimals than `floor`,
-    the currency's, and never rounded when there is no floor (no currency known: the stored value; fix round 1, V2)."""
+    the currency's, and with no floor (no currency known) rounded only to 2 decimals or more, else the stored value
+    (S0320 fix rounds 1 and 2, V2 and V2-1)."""
     if not value.is_finite():
         return str(value)  # written so the reader lists it
     scale = fmt.negative_scale if value < 0 else fmt.positive_scale
@@ -280,7 +292,7 @@ def _number(
         scale = (max(scale[0], floor), max(scale[1], floor))  # never fewer than the currency's (S0320 fix)
     exponent = value.as_tuple().exponent  # an int: the value is finite
     rounded = False
-    may_round = not money or floor is not None
+    may_round = not money or floor is not None or (scale is not None and scale[1] >= _SHOWN_WITHOUT_CURRENCY)
     if may_round and scale is not None and isinstance(exponent, int) and exponent < -scale[1]:
         value, rounded = _shown(value, scale[1]), True
     if value.is_zero():
@@ -325,6 +337,8 @@ class NumberFormat:
     negative_sign: int | None
     positive_word: bool = False
     negative_word: bool = False
+    positive_two_signs: bool = False
+    negative_two_signs: bool = False
 
 
 def number_format(code: str) -> NumberFormat:
@@ -344,6 +358,8 @@ def number_format(code: str) -> NumberFormat:
         negative_sign=negative[0] if negative else None,
         positive_word=positive[1] if positive else False,
         negative_word=negative[1] if negative else False,
+        positive_two_signs=_two_signs(code, positive=True),
+        negative_two_signs=_two_signs(code, positive=False),
     )
 
 
@@ -402,22 +418,27 @@ def shown_by_word(shown: NumberFormat | str, value: Decimal) -> bool:
     return fmt.negative_word if value < 0 else fmt.positive_word
 
 
+def shows_two_signs(shown: NumberFormat | str, value: Decimal) -> bool:
+    """Whether the format's section for `value` shows it with two signs, a minus, plus or parentheses and a debit or
+    credit word (`-500.00 Dr`; `_two_signs`). A zero takes the first section, which shows two signs only when that
+    section itself writes a sign beside a word (`+0.00 Cr`), as the CSV text would."""
+    if not value.is_finite():
+        return False
+    fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+    return fmt.negative_two_signs if value < 0 else fmt.positive_two_signs
+
+
 def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
     """The sign the section a positive (or negative) value takes shows, and whether only a debit or credit word shows
     it, alone among the section's words but currency marks (`is_currency_word`), read as Excel reads a format's text:
     its literal characters, quoted text and escaped characters are all shown; a spacing pair (`_(`) and a fill (`*-`)
     show no character of their own; a scientific exponent's sign (`E-00`) is no value sign."""
-    sections = _sections(code)
-    if any(_CONDITION.search(s) for s in sections):
+    section = _section_shown(code, positive=positive)
+    if section is None:
         return None
-    if not positive:
-        if len(sections) < 2:
-            return (-1, False)  # one section: Excel writes the minus itself, the number's own sign
-        section = sections[1]
-    else:
-        section = sections[0]
-    literal, quoted = _pieces(section)
-    shown = _EXPONENT.sub("", literal) + " " + quoted
+    shown, excels_minus = section
+    if excels_minus:
+        return (-1, False)  # one section: Excel writes the minus itself, the number's own sign
     minus = ("(" in shown and ")" in shown) or "-" in shown
     plus = "+" in shown
     debit, credit = bool(_DEBIT_WORD.search(shown)), bool(_CREDIT_WORD.search(shown))
@@ -426,6 +447,31 @@ def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
         return None
     alone = all(_SIDE_WORD.fullmatch(w) or is_currency_word(w) for w in _LETTERS.findall(shown))
     return (-1 if negative else 1), not (minus or plus) and alone
+
+
+def _section_shown(code: str, *, positive: bool) -> tuple[str, bool] | None:
+    """The characters the section a positive (or negative) value takes shows, read as Excel reads a format's text
+    (`_section_mark`), and whether Excel writes its own minus before them (a negative value under a one-section
+    format); None for a format with conditions, which is not judged."""
+    sections = _sections(code)
+    if any(_CONDITION.search(s) for s in sections):
+        return None
+    one = len(sections) < 2
+    literal, quoted = _pieces(sections[0] if positive or one else sections[1])
+    return _EXPONENT.sub("", literal) + " " + quoted, one and not positive
+
+
+def _two_signs(code: str, *, positive: bool) -> bool:
+    """Whether the section a positive (or negative) value takes shows a debit or credit word and a number's sign
+    together (`-500.00 Dr`, `+500.00 Cr`, `(500.00) Dr`; a one-section format's negative, Excel's own minus before a
+    word): two signs, which the amount parser lists in a CSV text (verifier V2-2, BL-0537)."""
+    section = _section_shown(code, positive=positive)
+    if section is None:
+        return False
+    shown, excels_minus = section
+    word = bool(_DEBIT_WORD.search(shown) or _CREDIT_WORD.search(shown))
+    sign = excels_minus or ("(" in shown and ")" in shown) or "-" in shown or "+" in shown
+    return word and sign
 
 
 def is_date_format(number_format: str) -> bool:
@@ -602,7 +648,12 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
             row[column - 1] = _worded(text, cell) if column in amounts else text
         for cell in held:
             column = cell.column - where.first_column + 1
-            fault = cell.fault if cell.fault is not None else _sign_fault(rule, column, cell, row)
+            if cell.fault is not None:
+                fault = cell.fault
+            elif cell.two_signs and column in amounts:
+                fault = AMOUNT_TWO_SIGNS  # as the CSV text the sheet shows (`-500.00 Dr`) is listed (V2-2)
+            else:
+                fault = _sign_fault(rule, column, cell, row)
             if fault is not None and column in watched:
                 faults.append((column, fault))
         yield GridRow(tuple(row), tuple(faults))

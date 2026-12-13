@@ -81,10 +81,11 @@ row is decided in this order:
    in (+), each taken by its size, and a sign written on the amount that contradicts its debit or credit is listed
    (`amount_sign_contradicts_dr_cr`). Without one, a single amount column is read with its signs as written, as the
    rule says, like its `date_format` and decimal mark (A-import IR12 c). **A Dr or Cr word names its side as
-   written** in every layout and under any rule `sign`: Dr is money out, Cr money in, as the ledger counts it, and a
-   `dr_cr` column's indicator is the row's word; the rule's `flip` turns only amounts that carry no such word
-   (owner, 2026-12-13: "(b) for F1", which replaced 2026-12-12's "list, never read", S0321 fix round 1: a card CSV
-   printing purchases plain and payments `1,000.00 Cr` reads under `flip`). With debit and
+   written** in every layout and under any rule `sign`: Dr is money out, Cr money in, as the ledger counts it; the
+   rule's `flip` turns only amounts that carry no such word (owner, 2026-12-13: "(b) for F1", which replaced
+   2026-12-12's "list, never read", S0321 fix round 1: a card CSV printing purchases plain and payments
+   `1,000.00 Cr` reads under `flip`). A rule flips only a single amount column with no `dr_cr` column: with debit and
+   credit columns or an indicator, `read_rule` refuses a flip (owner, 2026-12-13: Option B). With debit and
    credit columns, a cell that holds text with no digit and is no placeholder (`-`, a dash, NIL, N.A., N/A) is listed
    (`amount_not_a_number`: a shifted payee landed there, S0282 RT4-F1); a debit is money out (-), a credit money in (+),
    each taken by its size; a sign that contradicts its column is listed (`amount_sign_contradicts_column`). With
@@ -526,9 +527,9 @@ def _amount(
     if debit is not None and credit is not None and debit[0] != 0 and credit[0] != 0:
         return DEBIT_AND_CREDIT, debit_column
     if credit is not None and (credit[0] != 0 or debit is None or debit[0] == 0):
-        return _side_as_written(credit[0].copy_abs(), credit[1], rule), credit_column
+        return credit[0].copy_abs(), credit_column
     if debit is not None:
-        return _side_as_written(_negated(debit[0].copy_abs()), debit[1], rule), debit_column
+        return _negated(debit[0].copy_abs()), debit_column
     msg = "no amount cell holds a digit"  # read_fields' no_amount step took that row
     raise AssertionError(msg)
 
@@ -543,11 +544,12 @@ def _single(text: str, rule: TabularRule) -> Decimal | Unreadable:
 
 
 def _side_as_written(amount: Decimal, sign: WrittenSign, rule: TabularRule) -> Decimal:
-    """An amount in the file's sign, given in the ledger's (money out negative) when a Dr or Cr word names its side:
-    the word means the same in every reader, layout and rule (Dr is money out, Cr money in), so the rule's `sign`
-    never turns it; under `flip` the file counts it the other way, which `_read_fields`' flip undoes (owner,
+    """A single amount column's amount in the file's sign, given in the ledger's (money out negative) when a Dr or Cr
+    word names its side: the word means the same in every reader and rule (Dr is money out, Cr money in), so the rule's
+    `sign` never turns it; under `flip` the file counts it the other way, which `_read_fields`' flip undoes (owner,
     2026-12-13: "(b) for F1", which replaced 2026-12-12's "list, never read"; S0321 fix round 1). An amount with no
-    word is the file's own and is returned as it is. A zero has no side."""
+    word is the file's own and is returned as it is. A zero has no side. Only a single column needs this: a rule with
+    debit and credit columns or a `dr_cr` column never flips (`read_rule` refuses it; S0321 fix round 2)."""
     named = sign in (WrittenSign.DR, WrittenSign.CR)
     return _negated(amount) if named and rule.sign is Sign.FLIP else amount
 
@@ -556,8 +558,8 @@ def _indicated(
     cells: Sequence[str], column: int, side: _Side, rule: TabularRule, listed: _Listed
 ) -> tuple[Decimal | Unreadable, int]:
     """A one-column amount whose debit or credit the `dr_cr` column states (BL-0502): by its size, money out for a
-    debit and in for a credit, under any rule `sign` (the indicator is the row's Dr or Cr word in a column of its own,
-    `_side_as_written`); a written sign that contradicts the side is listed, as in a debit or credit column."""
+    debit and in for a credit (a rule with a `dr_cr` column never flips: `read_rule` refuses it); a written sign that
+    contradicts the side is listed, as in a debit or credit column."""
     dr_cr = cast("int", rule.columns.dr_cr)
     if side is _Side.UNKNOWN:
         return DR_CR_UNKNOWN, dr_cr
@@ -568,10 +570,10 @@ def _indicated(
     if value != 0 and (sign.negative if side is _Side.CREDIT else sign in (WrittenSign.PLUS, WrittenSign.CR)):
         return SIGN_CONTRADICTS_DR_CR, column
     if side is _Side.CREDIT:
-        return _side_as_written(value.copy_abs(), WrittenSign.CR, rule), column
+        return value.copy_abs(), column
     if _mixed(read, listed):
         return DEBIT_SIGN_MIXED, column
-    return _side_as_written(_negated(value.copy_abs()), WrittenSign.DR, rule), column
+    return _negated(value.copy_abs()), column
 
 
 def _mixed(debit: tuple[Decimal, WrittenSign], listed: _Listed) -> bool:

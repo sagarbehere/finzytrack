@@ -24,8 +24,12 @@ The keys, as v0.3 read them (defaults in brackets):
 Added (A-import B.2; D2):
 - `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
   it turns only amounts that carry no Dr or Cr word: a word names its side as written (Dr is money out, Cr money in),
-  and so does a `dr_cr` column's indicator, so `flip` reads a card's plain purchases as money out and its
-  `1,000.00 Cr` payments as money in (owner, 2026-12-13: "(b) for F1"; S0321 fix round 1);
+  so `flip` reads a card's plain purchases as money out and its `1,000.00 Cr` payments as money in (owner,
+  2026-12-13: "(b) for F1"; S0321 fix round 1). A flip goes with one `amount` column only: with `amount_debit` and
+  `amount_credit`, or with a `dr_cr` column, the columns already name each amount's side, so the rule is refused,
+  naming `sign` (or `negate_amounts` when only that key asks for the flip). A v0.3 rule with debit and credit columns
+  and `negate_amounts: true` (v0.3 then read every debit as money in) is refused the same way, never read silently
+  (owner, 2026-12-13: "Rules should refuse split on flip ie Option B"; S0321 fix round 2, BL-0538);
 - `columns.balance`: the running balance after each row, read for the statement check only;
 - `balance_sign` [`as_written`]: `flip` for a file whose Balance column counts the other way from its amounts.
 - `column_count` (none): the number of cells in the bank's export, which the user confirms once per bank (owner,
@@ -254,6 +258,12 @@ def _read(data: Mapping[str, object]) -> RuleRead:
         )
     sign = _sign(data)
     columns = _columns(data, warnings)
+    if sign is Sign.FLIP and (isinstance(columns.amount, DebitCredit) or columns.dr_cr is not None):
+        raise _Invalid(
+            "sign" if "sign" in data else "negate_amounts",
+            "A sign flip works only with one amount column: debit and credit columns, or a debit/credit column, "
+            "already say which amounts are money out and which are money in.",
+        )
     balance_sign = Sign(_choice(data, "balance_sign"))
     if "balance_sign" in data and columns.balance is None:
         warnings.append(RuleWarning("balance_sign", "balance_sign has no effect without a balance column."))

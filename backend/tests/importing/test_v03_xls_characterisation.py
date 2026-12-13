@@ -11,9 +11,9 @@ compared by value. Its readings of the same sheets saved as XLSX and as the old 
 v0.4 gives the same date, amount, payee and memo for every row v0.3 read right. Each other row is a listed difference:
 v0.3 read a cell as the sheet showed it (SheetJS `raw: false`), so it dropped a typed date its format showed in
 another order than the rule's (`3/3/26`, `04-Mar-2026` under `%d-%m-%Y`), read 0.05 shown as `5%` as 5, 123456 shown as
-`1.23E+05` as 1.2305, 1234.567 shown as `1234.57` as 1234.57, wrote a 13-digit number in a text column as
-`1.23457E+12`, and dropped a serial number in the date column silently (INV-14). v0.4 reads a typed cell as what it
-is (`app.importing.core.sheet_rows`) and lists what it cannot read.
+`1.23E+05` as 1.2305, wrote a 13-digit number in a text column as `1.23457E+12`, and dropped a serial number in the
+date column silently (INV-14). v0.4 reads a typed cell as what it is (`app.importing.core.sheet_rows`) and lists what
+it cannot read.
 """
 
 from __future__ import annotations
@@ -89,10 +89,6 @@ FILES: dict[str, tuple[list[Sheet], dict[str, object], int]] = {
 DIFFERENCES: dict[tuple[str, str], tuple[tuple[str, str, str] | str, str]] = {
     ("edge", "FORMAT 14"): (("2026-03-03", "1234.50", "format 14 date"), "a typed date is its day (v0.3: dropped)"),
     ("edge", "MON NAME"): (("2026-03-04", "-1234.50", "parens format"), "a typed date is its day (v0.3: dropped)"),
-    ("edge", "MORE DECIMALS"): (
-        ("2026-03-06", "1234.567", "more decimals than shown"),
-        "a money cell under a rule with no currency keeps its stored value (S0320 fix round 1, V2; BL-0535)",
-    ),
     ("edge", "BIG"): (("2026-03-09", "12345678.90", "1234567890123"), "a number cell's every digit"),
     ("edge", "SERIAL IN DATE"): ("date_not_in_format", "listed, never dropped (INV-14)"),
     ("edge", "PCT"): (("2026-03-13", "0.05", "percent"), "the cell holds 0.05 (v0.3: 5, a hundredfold)"),

@@ -88,6 +88,62 @@ def test_sign_and_negate_amounts_are_one_switch(changes: dict[str, Any], sign: S
     assert read(with_(MINIMAL, **changes)).rule.sign is sign
 
 
+SPLIT_COLUMNS: dict[str, int] = {"date": 1, "amount_debit": 2, "amount_credit": 3}
+INDICATOR: dict[str, Any] = {
+    "columns": {"date": 1, "amount": 2, "dr_cr": 3},
+    "dr_cr_values": {"debit": "D", "credit": "C"},
+}
+
+
+@pytest.mark.parametrize(
+    ("layout", "flip", "key"),
+    [
+        ({"columns": SPLIT_COLUMNS}, {"sign": "flip"}, "sign"),
+        ({"columns": SPLIT_COLUMNS}, {"negate_amounts": True}, "negate_amounts"),
+        ({"columns": SPLIT_COLUMNS}, {"sign": "flip", "negate_amounts": True}, "sign"),
+        (INDICATOR, {"sign": "flip"}, "sign"),
+        (INDICATOR, {"negate_amounts": True}, "negate_amounts"),
+    ],
+    ids=["split-sign", "split-negate", "split-both", "indicator-sign", "indicator-negate"],
+)
+def test_a_flip_is_refused_with_debit_and_credit_columns_or_an_indicator(
+    layout: dict[str, Any], flip: dict[str, Any], key: str
+) -> None:
+    """Owner, 2026-12-13: "Rules should refuse split on flip ie Option B" (BL-0538, verifier V2-3): debit and credit
+    columns, or a debit/credit column, already say which side each amount is on, so `sign: flip` (or v0.3's
+    `negate_amounts: true`) with them is refused, naming the key that asks for the flip; never read silently."""
+    bad = refused({"name": "r", **layout, **flip})
+    assert bad.key == key
+    assert "flip" in bad.why
+    assert "debit" in bad.why
+
+
+def test_a_migrated_v03_split_rule_with_negate_amounts_is_refused() -> None:
+    """Owner, 2026-12-13 (Option B): a v0.3 rule with debit and credit columns and `negate_amounts: true` read every
+    debit as money in (v0.3 negated after the split); v0.4 refuses it, loudly, until the user edits it."""
+    bad = refused(with_(statements.AXIS_NRE_RULE, negate_amounts=True))
+    assert bad.key == "negate_amounts"
+
+
+@pytest.mark.parametrize(
+    ("layout", "sign"),
+    [
+        ({"columns": SPLIT_COLUMNS}, {"sign": "as_written"}),
+        ({"columns": SPLIT_COLUMNS}, {"negate_amounts": False}),
+        (INDICATOR, {"sign": "as_written", "negate_amounts": False}),
+        ({"columns": {"date": 1, "amount": 2}}, {"sign": "flip"}),
+        ({"columns": {"date": 1, "amount": 2}}, {"negate_amounts": True}),
+    ],
+    ids=["split-as-written", "split-no-negate", "indicator-as-written", "single-flip", "single-negate"],
+)
+def test_a_flip_on_one_amount_column_and_no_flip_on_the_others_read(
+    layout: dict[str, Any], sign: dict[str, Any]
+) -> None:
+    """@regression-guard: the refusal is only of a flip with debit and credit columns or an indicator."""
+    expected = Sign.FLIP if sign.get("sign") == "flip" or sign.get("negate_amounts") is True else Sign.AS_WRITTEN
+    assert read({"name": "r", **layout, **sign}).rule.sign is expected
+
+
 def test_the_balance_column_and_its_sign_are_read() -> None:
     rule = read(with_(MINIMAL, columns={"date": 1, "amount": 2, "balance": 4}, balance_sign="flip")).rule
     assert rule.columns.balance == 4
