@@ -104,6 +104,7 @@ def op_path(op: Op[Any, Any]) -> str:
 
 
 OPERATIONS = [
+    "accounts.balances",
     "accounts.list",
     "changes.apply",
     "changes.get",
@@ -138,6 +139,7 @@ def test_the_lists_are_the_registrys() -> None:
 @pytest.mark.parametrize(
     "name",
     [
+        "accounts.balances",
         "accounts.list",
         "changes.apply",
         "changes.get",
@@ -178,6 +180,7 @@ def test_every_operation_has_its_http_route(name: str) -> None:
 @pytest.mark.parametrize(
     "name",
     [
+        "accounts.balances",
         "accounts.list",
         "changes.apply",
         "changes.get",

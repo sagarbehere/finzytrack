@@ -26,7 +26,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal
+from typing import Literal
 
 from app.domain.accounts import PERIOD_KINDS
 from app.domain.money import exact_context
@@ -35,7 +35,6 @@ from app.mirror.listing import HeldAt
 __all__ = ["Basis", "Closed", "Figure", "Figures", "basis_of", "figures_of"]
 
 type Basis = Literal["balance", "period"]
-ZERO: Final = Decimal(0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,16 +161,16 @@ def _in_closed(
     for name in accounts:
         mine = _scoped(held.get(name, ()), basis)
         own = _own(name, mine, children, held, basis) if children.get(name) else {c: u for c, (u, _) in mine.items()}
-        if any(v != ZERO for v in own.values()):
+        if any(v != Decimal(0) for v in own.values()):
             holding.append(own)
     if not holding:
         return None
-    shown = sorted({c for own in holding for c, v in own.items() if v != ZERO})
+    shown = sorted({c for own in holding for c, v in own.items() if v != Decimal(0)})
     totals: list[tuple[str, Decimal]] = []
     for commodity in shown:
-        total = ZERO
+        total = Decimal(0)
         for own in holding:
-            total = exact.add(total, own.get(commodity, ZERO))
+            total = exact.add(total, own.get(commodity, Decimal(0)))
         totals.append((commodity, _unsigned(total)))
     return Closed(len(holding), tuple(totals))
 

@@ -66,6 +66,7 @@ LIVE: dict[str, dict[str, Any]] = {
 """The tools answered live on the query tests' mirror (load errors, postings)."""
 LIVE_TXNS: dict[str, dict[str, Any]] = {
     "accounts_list": {"workspace": K},
+    "accounts_balances": {"workspace": K, "as_of": "2026-12-31"},
     "transactions_list": {"workspace": K},
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
 }
@@ -111,7 +112,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "changes_set_aside_damaged",
         "changes_propose_undo",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 14 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 15 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -547,8 +548,9 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
 
     m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0"))
     listed = m.ListToolsResult.model_validate_json(McpServer(REGISTRY).listed)
-    # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo
-    assert len(listed.tools) == 14
+    # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
+    # S0324: accounts_balances
+    assert len(listed.tools) == 15
 
 
 def test_tool_results_are_mcp_models() -> None:
