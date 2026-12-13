@@ -410,8 +410,10 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "TEXT",
                 "decimal",
                 (
-                    "The same balance leaving out pending lines: postings whose transaction or own flag is `!`."
-                    " A pending gym payment of -45.00 EUR lowers `units` and leaves `cleared_units` as it was."
+                    "The same balance leaving out pending lines: the postings of transactions flagged `!` (a "
+                    "posting's own `!` in a `*` transaction is cleared). A pending gym payment of -45.00 EUR "
+                    "lowers `units` and leaves `cleared_units` as it was. Before any cleared posting of the "
+                    "account in this commodity it reads `0`, with no decimals."
                 ),
                 "As `units`.",
             ),

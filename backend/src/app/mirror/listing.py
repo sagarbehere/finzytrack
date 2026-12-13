@@ -44,6 +44,7 @@ significant digits a bound may compare inexactly); a total is summed by the call
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
@@ -654,6 +655,8 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
     return {_text(n): _text(k) for n, k in rows}
 
 
+_PLAIN: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?")
+"""The mirror's notation for a number (`rows.number`; the wire's `PLAIN_NOTATION`)."""
 _NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
 _UNITS_AFTER: Final = (
     "SELECT units FROM m_running_balances WHERE account = ? AND commodity = ? AND posting_id <= ?"
@@ -693,10 +696,9 @@ def balances_after(
             if not got:
                 continue
             units = _text(got[0][0])
-            try:
-                zero = Decimal(units) == 0  # exact: the mirror's decimal text (`_text`)
-            except ArithmeticError as e:
-                raise _bad(units) from e
+            if _PLAIN.fullmatch(units) is None:  # never NaN, Infinity, an exponent or padding (verifier F4)
+                raise _bad(units)
+            zero = Decimal(units) == 0  # exact: the mirror's plain decimal text, checked above
             if commodity == own or not zero:
                 held.append(Holding(commodity, units))
         out[p.posting_id] = tuple(held)

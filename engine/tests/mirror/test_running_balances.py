@@ -4,20 +4,22 @@ every corpus root (INV-02).
 
 One row per posting and per account at or above the posting's account (its ancestors, the root included), for the
 posting's commodity: `units`, the account's balance **with all its sub-accounts** in that commodity after the posting,
-in the load's order (`posting_id`); `cleared_units`, the same leaving out pending lines (the transaction's or the
-posting's own flag `!`). Units, never cost. Ledgers are synthetic (INV-23), built in temp folders (INV-24).
+in the load's order (`posting_id`); `cleared_units`, the same leaving out pending lines (the postings of a
+transaction flagged `!`). Units, never cost. Ledgers are synthetic (INV-23), built in temp folders (INV-24).
 """
 
 from __future__ import annotations
 
 import re
 import sqlite3
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
 
 import beanquery  # pyright: ignore[reportMissingTypeStubs]
 import pytest
+from beancount.core.amount import Amount
 
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay
@@ -128,13 +130,23 @@ def test_each_commodity_has_its_own_sum_and_a_lot_counts_its_units_never_its_cos
     ]
 
 
-def test_a_posting_flagged_pending_on_its_own_leaves_cleared_too(tmp_path: Path) -> None:
+def test_a_posting_flagged_on_its_own_in_a_cleared_transaction_stays_cleared(tmp_path: Path) -> None:
+    """Fix round 1 (finance F1): pending is the transaction's flag only, as "! Pending", the marker's count and
+    Reconcile's clearing read it; a `!` on one leg of a `*` transaction (Beancount's "look at this leg") is no
+    pending line. The near miss: the same amounts in a `!` transaction stay out of the cleared figure."""
     con = build_text(
         tmp_path,
-        OPEN + '2026-11-01 * "split"\n  ! Assets:Bank:Checking  -10.00 EUR\n  Assets:Bank:Savings  10.00 EUR\n',
+        OPEN
+        + '2026-11-01 * "split"\n  ! Assets:Bank:Checking  -10.00 EUR\n  Assets:Bank:Savings  10.00 EUR\n'
+        + '2026-11-02 ! "pending split"\n  Assets:Bank:Checking  -5.00 EUR\n  Assets:Bank:Savings  5.00 EUR\n',
     )
-    assert [r[2:] for r in balances(con, "Assets:Bank")] == [("-10.00", "0"), ("0.00", "10.00")]
-    assert [r[2:] for r in balances(con, "Assets:Bank:Savings")] == [("10.00", "10.00")]  # the near miss: `*`
+    assert [r[2:] for r in balances(con, "Assets:Bank:Checking")] == [("-10.00", "-10.00"), ("-15.00", "-10.00")]
+    assert [r[2:] for r in balances(con, "Assets:Bank")] == [
+        ("-10.00", "-10.00"),
+        ("0.00", "0.00"),
+        ("-5.00", "0.00"),
+        ("0.00", "0.00"),
+    ]
 
 
 def test_padding_and_future_transactions_count_as_beancount_counts_them(tmp_path: Path) -> None:
@@ -150,10 +162,23 @@ def test_padding_and_future_transactions_count_as_beancount_counts_them(tmp_path
     ]
 
 
-def test_a_posting_booking_left_without_units_adds_no_row(tmp_path: Path) -> None:
-    """Two left-out amounts in one transaction: Beancount reports it and leaves the postings without units."""
-    con = build_text(tmp_path, OPEN + '2026-11-01 * "bad"\n  Assets:Bank:Checking\n  Assets:Bank:Savings\n')
-    assert balances(con, "Assets:Bank:Checking") == []
+def test_posting_id_stays_aligned_past_a_posting_without_units() -> None:
+    """Verifier F2: the count matches `posting_rows` (every posting, with units or not). Booking drops a transaction
+    it cannot fill entirely, so only a plugin can hand the build a posting without units; the rows after it must
+    still name their own postings."""
+    day = date(2026, 11, 1)
+    meta = {"filename": "x", "lineno": 1}
+    eur = Amount(Decimal("5.00"), "EUR")
+    plugin = port.Transaction(meta, day, "*", None, "plugin", frozenset(), frozenset(), [posting("Assets:A", None)])
+    ok = port.Transaction(
+        meta, day, "*", None, "ok", frozenset(), frozenset(), [posting("Assets:A", eur), posting("Equity:O", -eur)]
+    )
+    got = row_builders.running_balance_rows([plugin, ok])
+    assert [(r[0], r[3], r[4]) for r in got if r[0] == "Assets:A"] == [("Assets:A", 2, "5.00")]
+
+
+def posting(account: str, units: Any) -> port.Posting:
+    return port.Posting(account, units, None, None, None, None)
 
 
 def test_sums_past_28_digits_are_exact_and_past_64_the_build_fails(tmp_path: Path) -> None:
@@ -181,6 +206,24 @@ def test_sums_past_28_digits_are_exact_and_past_64_the_build_fails(tmp_path: Pat
         row_builders.running_balance_rows(txns)
     assert (refused.value.table, refused.value.column) == ("running_balances", "units")
     row_builders.running_balance_rows(txns[:1])  # the near miss: one posting's sum fits
+
+
+def test_a_sum_past_28_significant_digits_is_exact_where_beancounts_own_balance_rounds(tmp_path: Path) -> None:
+    """Finance F3 (README "Exact numbers", owner 2026-11-10: "Keep exact, no warning"): the mirror's sums keep every
+    digit; Beancount's inventory sums in its 28-digit context, so bean-query's running balance rounds here. The
+    corpus oracle holds only where no sum needs more than 28 significant digits."""
+    pepe = (
+        '2026-01-06 * "pepe 1"\n  Assets:Broker  1234567890.123456789012345678 PEPE\n  Equity:Opening\n'
+        '2026-01-07 * "pepe 2"\n  Assets:Broker  9876543210.123456789012345678 PEPE\n  Equity:Opening\n'
+    )
+    loaded = load_root(write_ledger(tmp_path / "l", OPEN + pepe))
+    con = build_text(tmp_path / "b", OPEN + pepe)
+    assert [r[2] for r in balances(con, "Assets:Broker")] == [
+        "1234567890.123456789012345678",
+        "11111111100.246913578024691356",
+    ]
+    oracle = _oracle(loaded.entries, loaded.errors, loaded.options, "Assets:Broker", cleared=False)
+    assert oracle[-1] == ("PEPE", "11111111100.24691357802469136")  # the near miss: Beancount's 28 digits
 
 
 # ---- the oracle: Beancount's own running balance on every corpus root ---------------------------------------------
@@ -277,3 +320,38 @@ def test_a_pending_line_that_changes_only_the_scale_leaves_cleared_at_its_own_sc
         + '2026-11-02 ! "zero"\n  Assets:Bank:Checking  0.000 EUR\n  Equity:Opening\n',
     )
     assert [r[2:] for r in balances(con, "Assets:Bank:Checking")] == [("5.00", "5.00"), ("5.000", "5.00")]
+
+
+PENDING_LEDGER = (
+    OPEN
+    + '2026-11-01 * "opening"\n  Assets:Bank:Checking  5000.00 EUR\n  Equity:Opening\n'
+    + '2026-11-02 ! "gym, pending"\n  Expenses:Sport  45.00 EUR\n  Assets:Bank:Checking\n'
+    + '2026-11-03 * "split, one leg flagged"\n  ! Assets:Bank:Checking  -10.00 EUR\n  Assets:Bank:Savings  10.00 EUR\n'
+    + '2026-11-04 * "cleared"\n  Assets:Bank:Savings  1.00 EUR\n  Equity:Opening\n'
+)
+
+
+def test_cleared_units_equal_bean_querys_running_balance_without_pending_transactions(tmp_path: Path) -> None:
+    """Verifier F1: the corpus holds no `!` line, so its cleared comparison cannot fail; this ledger has a pending
+    transaction and a flagged leg of a cleared one. On the rows of lines not in a `!` transaction, `cleared_units`
+    equals bean-query's running `units(balance)` with `flag != '!'` (the transaction's flag), on every account."""
+    loaded = load_root(write_ledger(tmp_path / "l", PENDING_LEDGER))
+    out = tmp_path / "m.db"
+    assert isinstance(build(loaded, str(out), checksums.TODAY, checksums.STAMP), Built)
+    con = sqlite3.connect(f"file:{out}?mode=ro", uri=True)
+    try:
+        accounts = [a for (a,) in con.execute("SELECT DISTINCT account FROM m_running_balances ORDER BY 1")]
+        assert len(accounts) == 8
+        differ = 0
+        for account in accounts:
+            got = con.execute(
+                "SELECT r.commodity, r.units, r.cleared_units, p.transaction_flag FROM m_running_balances r"
+                " JOIN m_postings p ON p.posting_id = r.posting_id WHERE r.account = ? ORDER BY r.posting_id",
+                (account,),
+            ).fetchall()
+            want = _oracle(loaded.entries, loaded.errors, loaded.options, account, cleared=True)
+            assert [(c, cu) for c, _, cu, flag in got if flag != "!"] == want, account
+            differ += sum(1 for _, u, cu, _ in got if u != cu)
+        assert differ > 0  # the comparison has something to find
+    finally:
+        con.close()

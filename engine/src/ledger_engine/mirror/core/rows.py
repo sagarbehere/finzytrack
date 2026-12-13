@@ -668,9 +668,11 @@ PENDING_FLAG: Final = "!"
 """Beancount's warning flag (`flags.FLAG_WARNING`), which a ledger uses for a line not yet cleared: "pending"."""
 
 
-def pending(txn: port.Transaction, posting: port.Posting) -> bool:
-    """README "Running balances": a pending line is one whose transaction, or the posting itself, is flagged `!`."""
-    return txn.flag == PENDING_FLAG or posting.flag == PENDING_FLAG
+def pending(txn: port.Transaction) -> bool:
+    """README "Running balances": a pending line is a posting of a transaction flagged `!`, the meaning of "! Pending",
+    the marker's count and Reconcile's clearing. A posting's own flag (Beancount's "look at this leg") does not make
+    it pending (S0319 fix round 1, finance F1; a per-line meaning is BL-0533)."""
+    return txn.flag == PENDING_FLAG
 
 
 def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
@@ -678,8 +680,9 @@ def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
     row per account at or above its account (`grammar.account_parents`, the root included), for the posting's
     commodity: the date, the posting's `posting_id` (the same count as `posting_rows`: every posting of `txns`, with
     units or not), the account's balance with all its sub-accounts in that commodity after the posting (`units`), and
-    the same over the lines that are not pending (`cleared_units`). Units only, never cost (Beancount's balance check
-    counts units). Every sum in the exact context; one that would round raises `InexactError`."""
+    the same over the postings of transactions that are not pending (`cleared_units`). Units only, never cost
+    (Beancount's balance check counts units). Every sum in the exact context; one that would round raises
+    `InexactError`."""
     sums: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
     chains: dict[str, tuple[str, ...]] = {}
     out: list[Row] = []
@@ -694,7 +697,7 @@ def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
             chain = chains.get(posting.account)
             if chain is None:
                 chain = chains[posting.account] = (posting.account, *grammar.account_parents(posting.account))
-            cleared = not pending(txn, posting)
+            cleared = not pending(txn)
             for account in chain:
                 key = (account, units.currency)
                 total, total_cleared = sums.get(key, (Decimal(0), Decimal(0)))

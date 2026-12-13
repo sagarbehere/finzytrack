@@ -14,6 +14,7 @@ beside the case that must pass (EP-29). The mirror is synthetic (`tests/transact
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ import pytest
 from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.errors import ErrorCode
 from app.transactions.operations import ListTransactions
-from tests.transactions.support import GEN2, V1, V2, P, Rig, T, key_digest, refusal
+from tests.transactions.support import GEN1, GEN2, V1, V2, P, Rig, T, key_digest, refusal
 
 pytestmark = [pytest.mark.op("transactions.list"), pytest.mark.cap("CAP-TXN-QUERY")]
 
@@ -858,3 +859,31 @@ def test_no_balance_without_an_account_filter_and_the_date_sort_descending_answe
     newest = rig.get("transactions.list", sort="date", direction="desc", account="Assets:Bank:Checking")
     first = newest["data"]["items"][0]["postings"][0]
     assert first["balance_after"] == held(("EUR", "8212.00"))  # the near miss: newest first, the same figure
+
+
+THREE = [
+    T("2026-11-01", "A", "eur", (P("Assets:Broker", "10.00"), P("Equity:Opening", "-10.00"))),
+    T("2026-11-02", "A", "vti", (P("Assets:Broker", "3", "VTI"), P("Equity:Opening", "-3", "VTI"))),
+    T("2026-11-03", "A", "aapl", (P("Assets:Broker", "2", "AAPL"), P("Equity:Opening", "-2", "AAPL"))),
+    T("2026-11-04", "A", "usd", (P("Assets:Broker", "1.00", "USD"), P("Equity:Opening", "-1.00", "USD"))),
+]
+
+
+def test_the_other_commodities_follow_by_code(tmp_path: Path) -> None:
+    """Verifier F3 (B.2.2, Part A): the posting's own commodity first, then every other one held, by code."""
+    got = after(Rig(tmp_path, THREE), account="Assets:Broker")
+    assert got[-2] == ("usd", "Assets:Broker", held(("USD", "1.00"), ("AAPL", "2"), ("EUR", "10.00"), ("VTI", "3")))
+
+
+@pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "1E+3", " 5 ", "+5", "5.", ""])
+def test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: Path, bad: str) -> None:
+    """Verifier F4 (the brief: "a malformed row makes the list MIRROR_UNAVAILABLE, never a guessed balance"): the
+    reader takes only the mirror's plain notation (`-?digits[.digits]`); the near miss, the same row as built, reads."""
+    rig = Rig(tmp_path, THREE)
+    assert after(rig, account="Assets:Broker")[0][2] == held(("EUR", "10.00"))
+    con = sqlite3.connect(rig.folder / GEN1)
+    con.execute("UPDATE m_running_balances SET units = ? WHERE account = 'Assets:Broker' AND posting_id = 1", (bad,))
+    con.commit()
+    con.close()
+    status, code, _ = refusal(rig.request("transactions.list", sort="date", account="Assets:Broker"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
