@@ -4,7 +4,7 @@
 // The server checks the same rules again; these only say what to fix before a request is sent.
 import type { NewAgentKey } from '../../api/schemas'
 
-export const NAME_MOST = 40
+const NAME_MOST = 40
 export const PER_HOUR_MOST = 1000
 export const PER_HOUR_DEFAULT = 60
 
