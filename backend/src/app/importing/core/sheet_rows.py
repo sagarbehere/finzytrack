@@ -654,7 +654,7 @@ def _money_and_date_columns(rule: TabularRule) -> frozenset[int]:
 def _money_columns(rule: TabularRule) -> frozenset[int]:
     """The columns the rule reads as money: its amount, debit, credit and Balance columns."""
     balance = rule.columns.balance
-    return _amount_columns(rule) | (frozenset() if balance is None else frozenset((balance,)))
+    return _amount_columns(rule) if balance is None else _amount_columns(rule) | {balance}
 
 
 def _amount_columns(rule: TabularRule) -> frozenset[int]:
