@@ -155,11 +155,12 @@ def test_a_plugins_directives_have_no_digest_and_its_document_no_source(tmp_path
 
 
 REUSE = '''"""Test plugin (S0322 fix round 1, V1): entries that keep a written directive's metadata (its place). `mode`:
-copy a note and a close to the other account, duplicate the note as it is, or move the note to the other account
-or to the next day."""
+copy a note and a close to the other account, duplicate the note (or the close) as it is, copy the check to
+another currency, or move the note to the other account or to the next day."""
 import datetime
 
-from beancount.core import data
+from beancount.core import amount, data
+from beancount.core.number import D
 
 __plugins__ = ["reuse"]
 
@@ -167,7 +168,7 @@ __plugins__ = ["reuse"]
 def reuse(entries, options_map, mode):
     out = []
     for e in entries:
-        mine = isinstance(e, (data.Note, data.Close)) and e.account == "Assets:Bank:Sub"
+        mine = isinstance(e, (data.Note, data.Close, data.Balance)) and e.account == "Assets:Bank:Sub"
         if mine and mode == "move" and isinstance(e, data.Note):
             out.append(e._replace(account="Assets:Bank"))
             continue
@@ -179,17 +180,27 @@ def reuse(entries, options_map, mode):
             out.append(e._replace(account="Assets:Bank"))
         elif mine and mode == "twin" and isinstance(e, data.Note):
             out.append(e._replace())
+        elif mine and mode == "close_twin" and isinstance(e, data.Close):
+            out.append(e._replace())
+        elif mine and mode == "other_currency" and isinstance(e, data.Balance):
+            out.append(e._replace(amount=amount.Amount(D("0"), "USD")))
     return out, []
 '''
 SUB = "2020-01-01 open Assets:Bank:Sub EUR\n"
 SUB_NOTE = '2021-01-04 note Assets:Bank:Sub "called the bank"\n'
 SUB_CLOSE = "2021-02-01 close Assets:Bank:Sub\n"
+SUB_CHECK = "2021-01-03 balance Assets:Bank:Sub  0.00 EUR\n"
 
 
-def reused(tmp_path: Path, mode: str) -> tuple[Any, Path]:
+def reused(tmp_path: Path, mode: str, more: str = "") -> tuple[Any, Path]:
     return ledger(
         tmp_path,
-        f'option "insert_pythonpath" "TRUE"\nplugin "s0322_reuse" "{mode}"\n' + OPENS + SUB + SUB_NOTE + SUB_CLOSE,
+        f'option "insert_pythonpath" "TRUE"\nplugin "s0322_reuse" "{mode}"\n'
+        + OPENS
+        + SUB
+        + more
+        + SUB_NOTE
+        + SUB_CLOSE,
         files={"s0322_reuse.py": REUSE},
     )
 
@@ -221,6 +232,26 @@ def test_two_loaded_entries_that_both_match_a_written_line_have_no_digest(tmp_pa
     assert rows(con, "SELECT account, key_digest FROM m_notes") == [("Assets:Bank:Sub", None)] * 2
     got = rows(con, "SELECT close_key_digest FROM m_accounts WHERE name = 'Assets:Bank:Sub'")
     assert got == [(key_of(SUB_CLOSE, folder),)]
+
+
+def test_a_close_twin_leaves_the_account_without_a_close_digest(tmp_path: Path) -> None:
+    """The twin rule on the accounts table (S0322 verifier r2, R2-1): a plugin's exact copy of a `close` cannot be
+    told from the written one, so the account has no close digest. The near miss: the note beside it keeps its own."""
+    con, folder = reused(tmp_path, "close_twin")
+    assert rows(con, "SELECT close_key_digest FROM m_accounts WHERE name = 'Assets:Bank:Sub'") == [(None,)]
+    assert rows(con, "SELECT key_digest FROM m_notes") == [(key_of(SUB_NOTE, folder),)]
+
+
+def test_a_copy_in_another_currency_nulls_the_written_check_too(tmp_path: Path) -> None:
+    """The rule is "the only loaded entry that names the line's account and date", not only exact copies (R2-1): a
+    plugin's check on the same account and date in another currency leaves both checks without a digest, and the note
+    keeps its own. The near miss: without the plugin's copy, the written check keeps its digest."""
+    con, folder = reused(tmp_path, "other_currency", SUB_CHECK)
+    got = rows(con, "SELECT amount_currency, key_digest FROM m_balance_assertions ORDER BY amount_currency")
+    assert got == [("EUR", None), ("USD", None)]
+    assert rows(con, "SELECT key_digest FROM m_notes") == [(key_of(SUB_NOTE, folder),)]
+    alone, alone_folder = reused(tmp_path / "alone", "none", SUB_CHECK)
+    assert rows(alone, "SELECT key_digest FROM m_balance_assertions") == [(key_of(SUB_CHECK, alone_folder),)]
 
 
 def test_two_parsed_directives_of_one_kind_at_one_place_have_no_digest(tmp_path: Path) -> None:
@@ -367,6 +398,9 @@ def check_digests(loaded: overlay.Loaded, case: str, counts: dict[str, int]) -> 
         )
         assert got["open_key_digest"] == want_open, (case, row)
         assert got["close_key_digest"] == want_close, (case, row)
+        for meta, want in ((got["metadata_json"], want_open), (got["close_metadata_json"], want_close)):
+            if meta is not None:  # an account opened or closed by an entry (not only named by a posting)
+                counts["keyed" if want is not None else "generated"] += 1
         counts["rows"] += 1
 
 
@@ -386,11 +420,12 @@ def test_every_digest_on_every_corpus_root_is_the_key_of_the_parsed_directive_at
     assert counts["generated"] >= 1, counts  # the documents cases' folder documents
 
 
-@pytest.mark.parametrize("mode", ["copy", "move", "redate", "twin"])
+@pytest.mark.parametrize("mode", ["copy", "move", "redate", "twin", "close_twin", "other_currency"])
 def test_the_oracle_sees_a_plugins_entry_that_keeps_a_written_directives_place(tmp_path: Path, mode: str) -> None:
     """The oracle's own near miss (V1): no corpus root has a plugin that reuses a written directive's metadata, so
-    the oracle is run on the four shapes of it; it found the plugin's copy "expected" when it looked by place only."""
-    _, folder = reused(tmp_path, mode)
+    the oracle is run on the shapes of it (a note, a close and a check; R2-1); it found the plugin's copy "expected"
+    when it looked by place only."""
+    _, folder = reused(tmp_path, mode, SUB_CHECK)
     counts = {"rows": 0, "keyed": 0, "generated": 0}
     check_digests(load_root(folder / "main.beancount"), mode, counts)
     assert counts["generated"] >= 1, counts

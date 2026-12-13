@@ -68,3 +68,21 @@
 - **Must-not-pass tests** (fail on 8d6a7c07): `test_a_plugins_copy_that_keeps_the_written_meta_on_another_account_has_no_digest` (note and close; the written one keeps its digest), `test_a_plugin_that_moves_a_written_directive_to_another_account_or_date_leaves_it_no_digest`, `test_two_loaded_entries_that_both_match_a_written_line_have_no_digest` (near miss: the untouched close keeps its digest), `test_the_oracle_sees_a_plugins_entry_that_keeps_a_written_directives_place[copy|move|redate|twin]`.
 - **Self-mutation on the changed lines** (plan `mutants-s0322-r1.toml` in the session scratchpad; the copy's own `src` asserted to be the one imported): 7 mutants (no account-and-date check, account only, date only, no claim count, transactions counted too, non-matching entries counted, names not stored), 6 killed at first; `account-only` survived (no test moved a directive's date), so the redate shape was added and the rerun killed it: 7 of 7.
 - **Cost:** about 100 B more per directive and 8 B per transaction in the parse map (README "Cost", estimated from object sizes).
+
+## Verifier
+- Round 1, head `8d6a7c07` (range `446d231c..8d6a7c07`, plus `d42ec7ab`): PASS WITH FINDINGS, one Medium (a), three Lows. Report: `session-1213/reviews/S0322-verifier-r1.md`. Dispositions in "Fix round 1" above.
+- Round 2, head **`8e0a9e1a`** (fix range `d42ec7ab..8e0a9e1a`): PASS WITH FINDINGS, two Lows. Report: `session-1213/reviews/S0322-verifier-r2.md`. Fixed in the landing round with tests and docs only, not reviewed again (PROCESS.md §3 step 7):
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | a | Fixed in round 1 (account and date, then the claim count). |
+| V2 | Low | e | Stated in round 1. |
+| V3 | Low | d | Fixed in round 1. |
+| V4 | Low | e | Stated and pinned in round 1. |
+| R2-1 | Low | c | The "only loaded entry that names the line" rule was tested on notes only: mutants M2 (`account_rows` given the raw keys) and M3 (`balance_rows` given the raw keys) survived. Added `test_a_close_twin_leaves_the_account_without_a_close_digest` (near miss: the note keeps its digest) and `test_a_copy_in_another_currency_nulls_the_written_check_too` (near miss: without the copy the check keeps its digest); the test plugin gained the `close_twin` and `other_currency` modes, and the oracle runs on those shapes too (with a written check in every shape) and counts accounts' `open` and `close` rows as keyed or generated (before, the close-only shape reached no counted NULL). Mutants (plan `mutants-s0322-r2.toml`, scratchpad): M2, M3, and M4 (`directive_rows` given the raw keys), 3 of 3 killed. |
+| R2-2 | Low | d | Mirror README "Document source": a written document beside a plugin's document on the same account and date reads `source` NULL too (neither has a digest), so it cannot be detached; fails closed. |
+
+The verifier's note (not a finding) is in A-accounts "As built (S0322)": AC7b reads a target's text from the file, never from the mirror row, since a plugin may change fields the reference does not name (a note's comment) while the row keeps the line's digest.
+
+## Retro
+- Fix round 1 about 1 h, the landing round about 0.5 h (much of it waiting on the load rule), 2 verifier rounds, findings 0H/1M/5L. Cheaper gate: a rule stated over a set of tables ("every keyed kind") needs one test per table that reads it, or the oracle run on a shape per table; round 1's shapes touched notes only, which let M2 and M3 survive. Process checks: mutants 1 catch (round 1's account-only survivor; M2 and M3 were the verifier's) / 0 false positive.
