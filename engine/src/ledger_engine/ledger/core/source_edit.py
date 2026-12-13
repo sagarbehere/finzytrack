@@ -105,6 +105,14 @@ class Reason(StrEnum):
     TOUCHED_LATER = "touched_later"  # data.undo: a later change not undone wrote where the undone change did (S0262)
     CHANGED_OUTSIDE = "changed_outside"  # data.undo: the file was changed outside Finzytrack since the change
     ORDER_UNKNOWN = "order_unknown"  # data.undo: a put-back is tied: where it goes among later text cannot be told
+    TARGET_CHANGED = "target_changed"  # no entry is the one asked: its id, content hash or key digest moved on (S0330)
+    TARGET_AMBIGUOUS = "target_ambiguous"  # two written entries answer the reference (BL-0059)
+    IDENTITY_KEY = "identity_key"  # an identity key (INV-21 (a)) asked to be set or removed
+    NOT_EDITABLE = (
+        "target_not_editable"  # the entry is not one a producer edits (a plugin's, a shape it does not splice)
+    )
+    NOTHING_TO_CHANGE = "nothing_to_change"  # the entries already are as asked
+    TARGETS_UNREAD = "targets_unread"  # the published generation's rows that locate the targets could not be read
 
 
 @dataclass(frozen=True, slots=True)

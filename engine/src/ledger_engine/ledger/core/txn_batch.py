@@ -1,0 +1,720 @@
+"""The `txn.batch` mutator's edit producer, part 1: edits of existing transactions' own fields (A-transactions B.2.4
+the `txn.batch` row, TS2; intent-table row `txn.batch`; ADR-0009 with its amendment of 2026-11-28 and S0326's
+implementation note; ADR-0026; S0330). Pure over the snapshot and the generation's rows (`targets.Lookup`):
+Beancount's parser and lexer only, nothing read or written.
+
+**The request** (`PreviewParams.request`, JSON the sidecar's `transactions.propose_changes` builds, TS6): `{"edits":
+[edit, ...]}`, applied in order; each edit `{"target": {"id", "content_hash", "base"}, "date"?, "flag"?, "payee"?,
+"narration"?, "tags"?, "links"?, "meta"?}`, a key left out changing nothing:
+- `target`: the transaction's TransactionId and content hash as the mirror shows them, and `base`, the key digest of
+  the transaction the caller read (`transactions.list`'s `key_digest`; R2-T1);
+- `date` `"YYYY-MM-DD"`; `flag` one character Beancount reads as a transaction's flag (`*`, `!`, `&`, `#`, `?`, `%`
+  or a capital letter); `payee` text or null (no payee; `""` is an empty payee, kept apart); `narration` text;
+- `tags`, `links`: `{"add": [name], "remove": [name]}` or `{"set": [name]}` (each a Beancount tag name, once);
+  adding a name the entry has, or removing one it lacks, changes nothing;
+- `meta`: the transaction's own metadata, a list of `{"set": key, "kind", "value"}` or `{"remove": key}`, applied in
+  order; `kind` is `text`, `date`, `number` (a plain number, written as given), `bool` (`TRUE` or `FALSE`), `account`
+  (under the ledger's own root names), `commodity` or `amount` (`"<plain number> <commodity>"`); a set overwrites
+  the value the entry holds (the `base` check makes sure the caller saw it); removing a key the entry lacks changes
+  nothing. Posting fields and posting metadata are TS3's.
+Several edits of one entry (by the place its reference resolves to) compose in order into one `Replace`; their
+`base`s must agree, else `target_changed` (one of them was made on an older reading).
+
+Example: `{"edits": [{"target": {"id": "<id>", "content_hash": "<hash>", "base": "<digest>"}, "narration": "lunch
+with Ana", "tags": {"add": ["work"], "remove": ["food"]}, "meta": [{"set": "memo", "kind": "text", "value": "y"}]}]}`
+turns `2024-01-05 * "Shop" "lunch" #food ; paid cash` and `  memo: "x"` into `2024-01-05 * "Shop" "lunch with Ana"
+#work ; paid cash` and `  memo: "y"`; the postings and every other byte stay.
+
+**The target** (`targets.resolve`, BL-0059): found in the published generation the preview pins, held to `base`,
+located in the snapshot's text (`target_changed`, `target_ambiguous`, `target_not_editable`, `targets_unread`).
+
+**The rules**, each refused before anything is planned:
+- the shape above (`bad_request`); an edit that names no field; a key both set and removed in one edit, a name both
+  added and removed;
+- **identity keys never set or removed** (INV-21 (a); B-J19: only Import's and Reconcile's producers write
+  `import-key`): `IDENTITY_KEYS`, refused `identity_key`; Beancount's location keys (`filename`, `lineno`) are refused
+  `bad_request`;
+- **texts** follow `txn_add`'s invisible-character rule (`safe_text`, at most `txn_add.MAX_TEXT` characters), names
+  its names' rule (`name_safe`);
+- **Beancount reads the new text back as exactly the asked change** (INV-02): the entry's text parsed alone after
+  the splice is the entry parsed alone before it with exactly the asked fields changed (date, flag, payee, narration,
+  tags, links, the metadata by type and scale, every posting unchanged), with no parser error; a value Beancount reads
+  otherwise is refused `bad_request`;
+- an edit that changes nothing in any entry is refused `nothing_to_change` (a date written `2024/01/05` asked as
+  2024-01-05 is no change, nor a flag `txn` asked as `*`).
+
+**The splice** (ADR-0009 amendment and S0326's note: never re-printed; `entry_text`): the entry's own text is read
+token by token with Beancount's lexer; the first line must read `DATE FLAG STRING{0,2} (TAG|LINK)*`, each further line
+is a metadata line, a line of tags and links, a posting (with its own metadata after it) or a comment. Changed: the
+date and the flag tokens; the payee and narration strings (a new payee is written before the narration, a removed
+one goes with the space after it); a removed tag or link with the space before it; new tags then links, sorted, after
+the first line's last token (before its comment); a metadata value in place (its key's spelling and the line's other
+characters kept), a removed key's whole lines (a value over two lines included), a new key as one line after the
+transaction's last metadata line (else after the first line), indented as its first metadata line, else as its first
+posting, else two spaces. Every other character of the entry stays: comments, spacing, the postings with their
+amounts, costs, prices and metadata. The new text is a whole-entry `Replace` of the entry's span (`source_edit.locate`).
+
+**Whole-entry edits only** (R2-T15; BL-0471 (2); ADR-0074: the undo's tie rule relies on every recorded splice being
+its producer's whole edit range): every plan is held, before it is returned, to `whole_entry_only`: each edit a
+`Replace` or `Delete` whose span is exactly its entry's span as `locate` finds it now, or an `Insert`; never a token
+edit, an undo's `Restore`, a narrowed span, or one that joins two entries.
+
+**Refused first** (`target_not_editable`, IMP-0075): a tag or link to remove written on a line of its own, or only
+given by `pushtag`; a metadata key to remove only given by `pushmeta`; a first line of another shape; mixed line endings
+in the entry. (A key written twice on one entry is Beancount's parser error, refused by `locate`.)
+
+**The intended change:** per edited entry, the replacement of its key (as Beancount parses its file: `pushtag` and
+`pushmeta` included) by the key of the same parse with the asked fields changed; the contract's steps 2 and 2b then
+hold every other entry and byte.
+
+**Stated limits:** the entry is read alone with Beancount's default root names, so an entry with a posting under a
+renamed root is refused (`span_not_whole_entry`, BL-0402), and so is an `account` value under a root the ledger
+renamed (`bad_request`, as `account.edit`'s, S0326 R2-2). Accounting is not checked (ADR-0067): a date that breaks a
+`balance` assertion is planned and the contract lists Beancount's error.
+"""
+
+from __future__ import annotations
+
+import datetime
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from decimal import Decimal
+from typing import Final, cast
+
+from ledger_engine.ledger import beancount_port as port
+from ledger_engine.ledger import grammar
+from ledger_engine.ledger.core import entry_keys, targets, txn_add
+from ledger_engine.ledger.core import entry_text as et
+from ledger_engine.ledger.core import semantic_diff as sd
+from ledger_engine.ledger.core import source_edit as se
+
+MUTATOR: Final = "txn.batch"
+FIELDS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "meta"})
+TARGET_KEYS: Final = frozenset({"id", "content_hash", "base"})
+FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+"""What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
+`CAPITAL`); the read-back holds each to Beancount's reading."""
+KINDS: Final = frozenset({"text", "date", "number", "bool", "account", "commodity", "amount"})
+IDENTITY_KEYS: Final = frozenset(
+    {"id", "transaction_id", "import-key", "external_id", "external_id_type", "ofx_id", "source_account"}
+)
+"""INV-21 (a): the keys that carry a transaction's identity or an import's exact match; never set or removed here."""
+_DIGEST: Final = re.compile(r"[0-9a-f]{64}")
+_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")  # Beancount's tag and link names (as `txn_add`'s)
+_KEY: Final = re.compile(r"[a-z][a-zA-Z0-9\-_]{1,199}")  # Beancount's lexer's KEY: two characters or more
+_HEAD: Final = re.compile(r"DATE (?:TXN|FLAG|ASTERISK|HASH|CAPITAL)(?: STRING){0,2}(?: (?:TAG|LINK))*")
+_PROBE: Final = "2000-01-01 open Assets:Probe\n  kk: {}\n"
+
+FIRST_LINE: Final = "the first line"
+META_LINE: Final = "a metadata line"
+NAME_LINE: Final = "a tag or link to remove is written on a line of its own"
+PUSHED: Final = "a tag, link or key to remove is given by pushtag or pushmeta, not written on the entry"
+ALONE: Final = "the entry's text does not read alone"
+
+
+# ---- the request ---------------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Value:
+    text: str  # as written in the file
+    read: object  # as Beancount reads it
+
+
+@dataclass(frozen=True, slots=True)
+class MetaOp:
+    key: str
+    value: Value | None  # None: remove
+    kind: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Names:
+    """A tags or links change: `replace` (the whole set) or `add` and `remove`."""
+
+    replace: frozenset[str] | None
+    add: frozenset[str]
+    remove: frozenset[str]
+
+    def applied(self, held: set[str]) -> set[str]:
+        return set(self.replace) if self.replace is not None else (held | self.add) - self.remove
+
+
+@dataclass(frozen=True, slots=True)
+class Edit:
+    ref: targets.Ref
+    base: str
+    date: datetime.date | None
+    flag: str | None
+    payee_given: bool
+    payee: str | None
+    narration: str | None
+    tags: Names | None
+    links: Names | None
+    meta: tuple[MetaOp, ...]
+
+
+def _bad(detail: str) -> se.Refusal:
+    return se.Refusal(se.Reason.BAD_REQUEST, None, detail)
+
+
+def _text_ok(value: object) -> bool:
+    return isinstance(value, str) and len(value) <= txn_add.MAX_TEXT and txn_add.safe_text(value)
+
+
+def _names(value: object, what: str) -> Names | se.Refusal:
+    if not isinstance(value, dict):
+        return _bad(f"{what} is an object with add and remove, or set")
+    o = cast("dict[str, object]", value)
+    keys = frozenset(o)
+    if not keys or not (keys <= frozenset({"add", "remove"}) or keys == frozenset({"set"})):
+        return _bad(f"{what} is an object with add and remove, or set")
+    lists: dict[str, frozenset[str]] = {}
+    for k, items in o.items():
+        if not isinstance(items, list):
+            return _bad(f"{what}.{k} must be a list")
+        names = cast("list[object]", items)
+        if not all(isinstance(t, str) and _TAG.fullmatch(t) for t in names) or len(set(names)) != len(names):
+            return _bad(f"each of {what}.{k} must be a name of letters, digits and - _ / ., once")
+        lists[k] = frozenset(cast("list[str]", names))
+    if "set" in lists:
+        return Names(lists["set"], frozenset(), frozenset())
+    add, remove = lists.get("add", frozenset()), lists.get("remove", frozenset())
+    if add & remove:
+        return _bad(f"a name is added and removed in one change of {what}")
+    return Names(None, add, remove)
+
+
+def _key_refusal(key: str) -> se.Refusal | None:
+    if key in IDENTITY_KEYS:
+        return se.Refusal(se.Reason.IDENTITY_KEY, None, "an identity key is never set or removed (INV-21)")
+    if key in entry_keys.LOCATION:
+        return _bad("filename and lineno are Beancount's location, never metadata to edit")
+    return None
+
+
+def _read(text: str) -> object:
+    """Beancount's reading of `text` as a metadata value; a parser error or another reading: `_bad`'s None."""
+    entries, errors, _ = port.parse_string(_PROBE.format(text).encode())
+    if errors or len(entries) != 1 or not entries[0].meta or "kk" not in entries[0].meta:
+        return None
+    return entries[0].meta["kk"]
+
+
+def _value(kind: object, value: object) -> Value | se.Refusal:
+    if kind not in KINDS or not isinstance(value, str):
+        return _bad(f"a value's kind is one of {', '.join(sorted(KINDS))}, and its value text")
+    if kind == "text":
+        if not _text_ok(value):
+            return _bad(f"a text value is at most {txn_add.MAX_TEXT} characters, without invisible characters")
+        written = txn_add.quoted(value)
+    elif kind == "date":
+        if not _DATE.fullmatch(value):
+            return _bad("a date value is YYYY-MM-DD")
+        written = value
+    elif kind == "number":
+        if not txn_add.plain_number(value) or sum(c.isdigit() for c in value) > txn_add.MAX_DIGITS:
+            return _bad(txn_add.PLAIN)
+        written = value
+    elif kind == "bool":
+        if value not in ("TRUE", "FALSE"):
+            return _bad("a true/false value is TRUE or FALSE")
+        written = value
+    elif kind == "amount":
+        number, _, commodity = value.partition(" ")
+        if not txn_add.plain_number(number) or sum(c.isdigit() for c in number) > txn_add.MAX_DIGITS:
+            return _bad("an amount value is a plain number, one space and a commodity")
+        if not txn_add.name_safe(commodity) or isinstance(grammar.parse_currency(commodity), grammar.Invalid):
+            return _bad("an amount value is a plain number, one space and a commodity")
+        written = value
+    else:  # account or commodity: one name
+        if not txn_add.name_safe(value) or not value or any(c.isspace() or c in '";\\' for c in value):
+            return _bad(txn_add.NAME_RULE.format(what=f"an {kind} value must be one name"))
+        if kind == "commodity" and isinstance(grammar.parse_currency(value), grammar.Invalid):
+            return _bad("a commodity value is a currency as Beancount reads one")  # EP-23: the currency grammar
+        written = value
+    read = _read(written)
+    if not _reads_as(cast("str", kind), value, read):
+        return _bad(f"Beancount does not read the value as a {kind}")
+    return Value(written, read)
+
+
+def _reads_as(kind: str, given: str, read: object) -> bool:
+    """Beancount's reading of a written value is the asked value of the asked kind (INV-02)."""
+    match kind:
+        case "text" | "account" | "commodity":
+            return isinstance(read, str) and read == given
+        case "date":
+            return type(read) is datetime.date and read.isoformat() == given
+        case "number":
+            return isinstance(read, Decimal) and read.as_tuple() == Decimal(given).as_tuple()  # exact: the written text
+        case "bool":
+            return type(read) is bool and read == (given == "TRUE")
+        case _:  # amount
+            number, _, commodity = given.partition(" ")
+            got = getattr(read, "number", None)
+            return (
+                isinstance(got, Decimal)
+                and got.as_tuple() == Decimal(number).as_tuple()  # exact: the written text
+                and getattr(read, "currency", None) == commodity
+            )
+
+
+def _meta_ops(value: object) -> tuple[MetaOp, ...] | se.Refusal:
+    if not isinstance(value, list):
+        return _bad("meta must be a list")
+    ops: list[MetaOp] = []
+    for i, item in enumerate(cast("list[object]", value)):
+        if not isinstance(item, dict):
+            return _bad(f"meta item {i} must be an object")
+        o = cast("dict[str, object]", item)
+        keys = frozenset(o)
+        if keys not in (frozenset({"set", "kind", "value"}), frozenset({"remove"})):
+            return _bad(f"meta item {i} is {{set, kind, value}} or {{remove}}")
+        key = o.get("set", o.get("remove"))
+        if not isinstance(key, str) or not _KEY.fullmatch(key):
+            return _bad(f"meta item {i}: a key is a Beancount metadata key")
+        if (refused := _key_refusal(key)) is not None:
+            return refused
+        if "remove" in o:
+            ops.append(MetaOp(key, None, None))
+            continue
+        v = _value(o["kind"], o["value"])
+        if isinstance(v, se.Refusal):
+            return v
+        ops.append(MetaOp(key, v, cast("str", o["kind"])))
+    keys_set = {op.key for op in ops if op.value is not None}
+    keys_removed = {op.key for op in ops if op.value is None}
+    if keys_set & keys_removed:
+        return _bad("a key is set and removed in one edit")
+    return tuple(ops)
+
+
+def _target(value: object) -> tuple[targets.Ref, str] | se.Refusal:
+    if not isinstance(value, dict) or frozenset(cast("dict[str, object]", value)) != TARGET_KEYS:
+        return _bad("a target is {id, content_hash, base}")
+    o = cast("dict[str, object]", value)
+    tid, chash, base = o["id"], o["content_hash"], o["base"]
+    if not isinstance(tid, str):
+        return _bad("a target's id is text")
+    if not all(isinstance(x, str) and _DIGEST.fullmatch(x) for x in (chash, base)):
+        return _bad("a target's content_hash and base are 64 lower-case hex digits")
+    return targets.Ref(tid, cast("str", chash)), cast("str", base)
+
+
+def _edit(i: int, value: object) -> Edit | se.Refusal:
+    if not isinstance(value, dict):
+        return _bad(f"edit {i} must be an object")
+    o = cast("dict[str, object]", value)
+    keys = frozenset(o)
+    if "target" not in keys or not keys - {"target"} or not keys - {"target"} <= FIELDS:
+        return _bad(f"edit {i} has a target and at least one of {', '.join(sorted(FIELDS))}")
+    target = _target(o["target"])
+    if isinstance(target, se.Refusal):
+        return target
+    day: datetime.date | None = None
+    if "date" in o:
+        date = o["date"]
+        if not isinstance(date, str) or not _DATE.fullmatch(date):
+            return _bad("date must be YYYY-MM-DD")
+        try:
+            day = datetime.date.fromisoformat(date)
+        except ValueError:
+            return _bad("date must be a real date")
+    flag = o.get("flag")
+    if "flag" in o and flag not in FLAGS:
+        return _bad("flag must be one character Beancount reads as a transaction's flag")
+    payee = o.get("payee")
+    if "payee" in o and not (payee is None or _text_ok(payee)):
+        return _bad(f"payee is null or text of at most {txn_add.MAX_TEXT} characters without invisible characters")
+    narration = o.get("narration")
+    if "narration" in o and not _text_ok(narration):
+        return _bad(f"narration is text of at most {txn_add.MAX_TEXT} characters without invisible characters")
+    tags = _names(o["tags"], "tags") if "tags" in o else None
+    if isinstance(tags, se.Refusal):
+        return tags
+    links = _names(o["links"], "links") if "links" in o else None
+    if isinstance(links, se.Refusal):
+        return links
+    meta = _meta_ops(o["meta"]) if "meta" in o else ()
+    if isinstance(meta, se.Refusal):
+        return meta
+    return Edit(
+        target[0],
+        target[1],
+        day,
+        cast("str | None", flag),
+        "payee" in o,
+        cast("str | None", payee),
+        cast("str | None", narration),
+        tags,
+        links,
+        meta,
+    )
+
+
+def request_of(value: Mapping[str, object]) -> tuple[Edit, ...] | se.Refusal:
+    """The request, checked for its shape (the module's rules up to Beancount's reading of the entry)."""
+    if frozenset(value) != frozenset({"edits"}) or not isinstance(value["edits"], list) or not value["edits"]:
+        return _bad("the request is {edits: [edit, ...]}, at least one edit")
+    edits: list[Edit] = []
+    for i, item in enumerate(cast("list[object]", value["edits"])):
+        made = _edit(i, item)
+        if isinstance(made, se.Refusal):
+            return made
+        edits.append(made)
+    return tuple(edits)
+
+
+# ---- what is wanted of one entry -----------------------------------------------------------------------------------
+
+
+@dataclass
+class Wanted:
+    """The entry as the edits leave it, as Beancount would read its file (`pushtag` and `pushmeta` included)."""
+
+    date: datetime.date
+    flag: str
+    payee: str | None
+    narration: str
+    tags: set[str]
+    links: set[str]
+    meta: dict[str, object]  # without its location; the order Beancount gives (new keys last)
+    kinds: dict[str, str] = field(default_factory=dict[str, str])
+
+    @classmethod
+    def of(cls, e: port.Transaction) -> Wanted:
+        meta = {k: v for k, v in (e.meta or {}).items() if k not in entry_keys.LOCATION}
+        return cls(e.date, str(e.flag), e.payee, str(e.narration), set(e.tags), set(e.links), meta)
+
+    def fold(self, edit: Edit) -> None:
+        """The edit applied after the ones before it."""
+        if edit.date is not None:
+            self.date = edit.date
+        if edit.flag is not None:
+            self.flag = edit.flag
+        if edit.payee_given:
+            self.payee = edit.payee
+        if edit.narration is not None:
+            self.narration = edit.narration
+        if edit.tags is not None:
+            self.tags = edit.tags.applied(self.tags)
+        if edit.links is not None:
+            self.links = edit.links.applied(self.links)
+        for op in edit.meta:
+            if op.value is None:
+                self.meta.pop(op.key, None)
+            elif op.key not in self.meta or not et.same(self.meta[op.key], op.value.read):
+                self.meta[op.key] = op.value.read
+                self.kinds[op.key] = op.value.text
+
+
+def _expected(
+    e: port.Transaction, asked: Mapping[str, object], removed: set[str], added: Mapping[str, object]
+) -> port.Transaction:
+    """`e` with the `asked` fields (those the edits change); its metadata as Beancount's builder orders it (location,
+    pushed, then written keys: a changed key keeps its place, a new key comes last), `removed` keys gone and `added`
+    ones set."""
+    meta = dict(e.meta or {})
+    for k in removed:
+        meta.pop(k, None)
+    for k, v in added.items():
+        meta[k] = v
+    return e._replace(meta=meta, **asked)
+
+
+# ---- the entry's text ----------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Item:
+    """One metadata line of the transaction (before its first posting): its key as written, where its lines start and
+    end, where its colon ends, and where its value's tokens start and end (both the colon's end when it has none)."""
+
+    spelling: str
+    line_start: int
+    colon_end: int
+    value_start: int
+    value_end: int
+    line_end: int
+    indent: str
+
+
+@dataclass(frozen=True, slots=True)
+class Text:
+    head: et.Line
+    items: tuple[Item, ...]  # the transaction's own metadata lines
+    name_lines: tuple[et.Line, ...]  # lines holding only tags and links
+    posting_indent: str | None
+
+
+def read_text(text: str) -> Text:
+    """The entry's lines (the module's "The splice"); a shape this producer does not splice: `NotEditable`."""
+    ls = et.lines(text)
+    head = ls[0]
+    if not _HEAD.fullmatch(" ".join(t.kind for t in head.body)):
+        raise et.NotEditable(FIRST_LINE)
+    items: list[Item] = []
+    names: list[et.Line] = []
+    posting_indent: str | None = None
+    for line in ls[1:]:
+        body = line.body
+        if not body:
+            continue  # a comment, or only whitespace
+        if all(t.kind in ("TAG", "LINK") for t in body):
+            names.append(line)
+            continue
+        if body[0].kind == "KEY":
+            if len(body) < 2 or body[1].kind != "COLON":
+                raise et.NotEditable(META_LINE)
+            if posting_indent is None:
+                values = body[2:]
+                start = values[0].start if values else body[1].end
+                end = values[-1].end if values else body[1].end
+                items.append(
+                    Item(cast("str", body[0].value), line.start, body[1].end, start, end, line.end, line.indent)
+                )
+            continue
+        if posting_indent is None:
+            posting_indent = line.indent
+    return Text(head, tuple(items), tuple(names), posting_indent)
+
+
+def _only(text: Text, key: str) -> Item | None:
+    """The transaction's metadata line of `key` (Beancount refuses a key written twice on one entry: a parser error,
+    so `locate` refuses such an entry before this reads it)."""
+    return next((i for i in text.items if i.spelling == key), None)
+
+
+@dataclass
+class _Plan:
+    pieces: list[et.Piece] = field(default_factory=list[et.Piece])
+    added: list[str] = field(default_factory=list[str])  # new metadata lines, without their indent and line end
+
+
+def _strings(text: Text, old: port.Transaction, w: Wanted, plan: _Plan) -> None:
+    """The payee and narration strings: each kept as written unless asked otherwise (the module's "The splice")."""
+    head = text.head.body
+    strings = [t for t in head if t.kind == "STRING"]
+    payee_tok = strings[0] if len(strings) == 2 else None
+    narration_tok = strings[-1] if strings else None
+    if w.payee == old.payee and w.narration == old.narration:
+        return
+    if narration_tok is None:  # no string written: both go after the flag
+        texts = ([txn_add.quoted(w.payee)] if w.payee is not None else []) + [txn_add.quoted(w.narration)]
+        plan.pieces.append(et.Piece(head[1].end, head[1].end, " " + " ".join(texts)))
+        return
+    if w.payee != old.payee:
+        if payee_tok is not None and w.payee is None:
+            plan.pieces.append(et.Piece(payee_tok.start, narration_tok.start, ""))
+        elif payee_tok is not None:
+            plan.pieces.append(et.Piece(payee_tok.start, payee_tok.end, txn_add.quoted(cast("str", w.payee))))
+        else:
+            quoted = txn_add.quoted(cast("str", w.payee))
+            plan.pieces.append(et.Piece(narration_tok.start, narration_tok.start, quoted + " "))
+    if w.narration != old.narration:
+        plan.pieces.append(et.Piece(narration_tok.start, narration_tok.end, txn_add.quoted(w.narration)))
+
+
+def _names_change(
+    text: Text, kind: str, file_held: set[str], written: set[str], wanted: set[str], plan: _Plan
+) -> tuple[set[str], set[str]]:
+    """The tags (`kind` TAG) or links (LINK) the edit removes from the first line and the ones it adds there; a name
+    to remove that is not written on the first line refuses (`NotEditable`)."""
+    remove = file_held - wanted
+    add = wanted - file_held
+    for name in remove:
+        if name not in written:
+            raise et.NotEditable(PUSHED)
+        if any(t.kind == kind and t.value == name for line in text.name_lines for t in line.body):
+            raise et.NotEditable(NAME_LINE)
+    head = text.head.body
+    for i, t in enumerate(head):
+        if t.kind == kind and t.value in remove:
+            plan.pieces.append(et.Piece(head[i - 1].end, t.end, ""))
+    return remove, add
+
+
+def _value_piece(item: Item, written: str) -> et.Piece:
+    if item.value_start == item.value_end:
+        return et.Piece(item.colon_end, item.colon_end, " " + written)
+    return et.Piece(item.value_start, item.value_end, written)
+
+
+def _metadata(
+    text: Text, file_meta: Mapping[str, object], w: Wanted, plan: _Plan
+) -> tuple[set[str], dict[str, object]]:
+    """The transaction's metadata lines: removed keys' lines go, changed values are spliced, new keys are added (the
+    module's "The splice"); a key to remove that is not written on the entry refuses (`NotEditable`)."""
+    removed = {k for k in file_meta if k not in w.meta}
+    for k in sorted(removed):
+        item = _only(text, k)
+        if item is None:  # the file's parse holds it, the entry's text does not: `pushmeta` gives it
+            raise et.NotEditable(PUSHED)
+        plan.pieces.append(et.Piece(item.line_start, item.line_end, ""))
+    added: dict[str, object] = {}
+    for k, v in w.meta.items():
+        if k in file_meta and et.same(file_meta[k], v):
+            continue
+        item = _only(text, k)
+        if item is not None:
+            plan.pieces.append(_value_piece(item, w.kinds[k]))
+        else:
+            plan.added.append(f"{k}: {w.kinds[k]}")
+        added[k] = v
+    return removed, added
+
+
+@dataclass(frozen=True, slots=True)
+class Spliced:
+    new: str  # the entry's new text, `\n` line ends
+    alone: port.Transaction  # the old text's own reading, as the new text must read with the edit applied
+    expected_alone: port.Transaction
+    expected_file: port.Transaction
+
+
+def _alone(t: et.SpanText) -> port.Transaction:
+    entries, errors, _ = port.parse_string(t.old.encode(), t.path)
+    if errors or len(entries) != 1 or not isinstance(entries[0], port.Transaction):  # never: `locate` read it alone
+        raise et.NotEditable(ALONE)
+    return entries[0]
+
+
+def splice(t: et.SpanText, file_entry: port.Transaction, w: Wanted) -> Spliced:
+    """The entry's text with the wanted fields spliced in (the module's "The splice"), and what Beancount must read."""
+    text = read_text(t.old)
+    alone = _alone(t)
+    plan = _Plan()
+    head = text.head.body
+    if w.date != file_entry.date:
+        plan.pieces.append(et.Piece(head[0].start, head[0].end, w.date.isoformat()))
+    if w.flag != file_entry.flag:
+        plan.pieces.append(et.Piece(head[1].start, head[1].end, w.flag))
+    _strings(text, file_entry, w, plan)
+    tags_out, tags_in = _names_change(text, "TAG", set(file_entry.tags), set(alone.tags), w.tags, plan)
+    links_out, links_in = _names_change(text, "LINK", set(file_entry.links), set(alone.links), w.links, plan)
+    new_names = [f"#{t}" for t in sorted(tags_in)] + [f"^{link}" for link in sorted(links_in)]
+    if new_names:
+        plan.pieces.append(et.Piece(text.head.last, text.head.last, " " + " ".join(new_names)))
+    file_meta = {k: v for k, v in (file_entry.meta or {}).items() if k not in entry_keys.LOCATION}
+    removed, added = _metadata(text, file_meta, w, plan)
+    if plan.added:
+        at = text.items[-1].line_end if text.items else text.head.end
+        indent = text.items[0].indent if text.items else (text.posting_indent or "  ")
+        plan.pieces.append(et.Piece(at, at, "".join(f"{indent}{line}\n" for line in plan.added)))
+    new = et.spliced(t.old, plan.pieces)
+    asked = {
+        name: value
+        for name, value, before in (
+            ("date", w.date, file_entry.date),
+            ("flag", w.flag, file_entry.flag),
+            ("payee", w.payee, file_entry.payee),
+            ("narration", w.narration, file_entry.narration),
+        )
+        if value != before
+    }  # a field not asked keeps its own reading (a string over two lines of a CRLF file holds `\r\n` in the file's)
+    expected_alone = _expected(alone, asked, removed, added)._replace(
+        tags=frozenset((set(alone.tags) - tags_out) | tags_in),
+        links=frozenset((set(alone.links) - links_out) | links_in),
+    )
+    expected_file = _expected(file_entry, asked, removed, added)._replace(
+        tags=frozenset(w.tags), links=frozenset(w.links)
+    )
+    return Spliced(new, alone, expected_alone, expected_file)
+
+
+def _reads_back(new: str, path: str, expected: port.Transaction) -> bool:
+    """Beancount's parse of the new text alone is one transaction, with no error, whose key is `expected`'s."""
+    entries, errors, _ = port.parse_string(new.encode(), path)
+    if errors or len(entries) != 1 or not isinstance(entries[0], port.Transaction):
+        return False
+    return entry_keys.entry_key(entries[0]) == entry_keys.entry_key(expected)
+
+
+# ---- whole-entry edits only ----------------------------------------------------------------------------------------
+
+
+def whole_entry_only(snapshot: se.Snapshot, plan: se.EditPlan) -> se.Refusal | None:
+    """R2-T15, BL-0471 (2): every edit of `plan` is an `Insert`, or a `Replace` or `Delete` whose span is exactly its
+    entry's span as `locate` finds it in `snapshot` (never a token edit, a `Restore`, a narrowed span or one that
+    joins two entries); else refused `span_not_whole_entry`."""
+    for edit in plan.edits:
+        if isinstance(edit, se.Insert):
+            continue
+        if not isinstance(edit, se.Replace | se.Delete):
+            return se.Refusal(se.Reason.NOT_WHOLE, se.edit_path(edit), "txn.batch edits only whole entries")
+        if se.locate(snapshot, edit.span.target) != edit.span:
+            return se.Refusal(se.Reason.NOT_WHOLE, edit.span.target.path, "an edit's span is not its whole entry")
+    return None
+
+
+# ---- the producer --------------------------------------------------------------------------------------------------
+
+
+def _accounts(snapshot: se.Snapshot, edits: Sequence[Edit], root: str) -> se.Refusal | None:
+    """Each `account` value is an account under the ledger's own root names (`grammar.parse_account`, EP-23)."""
+    names = [op.value.text for e in edits for op in e.meta if op.kind == "account" and op.value is not None]
+    if not names:
+        return None
+    parsed = snapshot.parsed(root)
+    if isinstance(parsed, se.Refusal):
+        return parsed
+    roots = grammar.account_roots(parsed.options)
+    for name in names:
+        if isinstance(grammar.parse_account(name, roots), grammar.Invalid):
+            return _bad("an account value is an account name under the ledger's roots")
+    return None
+
+
+def produce(
+    snapshot: se.Snapshot, request: Mapping[str, object], root: str, lookup: targets.Lookup
+) -> sd.Produced | se.Refusal:
+    """The plan and the intended change of the edits (the module's docstring)."""
+    edits = request_of(request)
+    if isinstance(edits, se.Refusal):
+        return edits
+    if (refused := _accounts(snapshot, edits, root)) is not None:
+        return refused
+    rows = lookup({e.ref for e in edits})
+    if rows is None:
+        return se.Refusal(se.Reason.TARGETS_UNREAD, None, "the published mirror's transactions could not be read")
+    located: dict[se.Target, tuple[targets.Located, str, Wanted]] = {}
+    for e in edits:
+        found = targets.resolve(snapshot, e.base, rows.get(e.ref, ()))
+        if isinstance(found, se.Refusal):
+            return found
+        held = located.get(found.target)
+        if held is None:
+            held = located[found.target] = (found, e.base, Wanted.of(found.entry))
+        elif held[1] != e.base:  # never by `resolve`: both are its digest; kept as the rule's own check
+            return se.Refusal(se.Reason.TARGET_CHANGED, found.target.path, "two edits of one entry read it apart")
+        held[2].fold(e)
+    replaces: list[se.Replace] = []
+    intents: list[sd.Replacement] = []
+    for target, (found, _, wanted) in located.items():
+        span = se.locate(snapshot, target)
+        if isinstance(span, se.Refusal):
+            return span
+        try:
+            t = et.span_text(snapshot, span)
+            made = splice(t, found.entry, wanted)
+        except et.NotEditable as e:
+            return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the transaction's text: {e}")
+        if made.new == t.old:
+            continue
+        if not _reads_back(made.new, t.path, made.expected_alone):
+            return _bad("Beancount does not read the text as the requested edit")
+        if entry_keys.key_of_text(made.new.replace("\n", t.newline), target.path) is None:
+            return _bad("Beancount does not read the text in the file's line endings as one entry")
+        replaces.append(se.Replace(span, made.new))
+        intents.append(
+            sd.Replacement(target, entry_keys.entry_key(found.entry), entry_keys.entry_key(made.expected_file))
+        )
+    if not replaces:
+        return se.Refusal(se.Reason.NOTHING_TO_CHANGE, None, "the transactions already are as asked")
+    plan = se.EditPlan.of(snapshot, {r.span.target.path for r in replaces}, replaces)
+    if (refused := whole_entry_only(snapshot, plan)) is not None:
+        return refused
+    return sd.Produced(plan, sd.IntendedChange(replaces=tuple(intents)))

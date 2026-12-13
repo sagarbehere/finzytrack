@@ -22,8 +22,11 @@ fingerprint it returns. `run(ports, root, generation, mutator, request, where, j
    first (the order `route_insert` breaks ties of Fava's `insert-entry` options in);
 3. **the plan**: the producer registered for `mutator` (`PRODUCERS`; ADR-0009: every mutator is an edit producer)
    turns `request` into an edit plan and its intended change; an unknown mutator, a producer's refusal or a fault
-   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; the contract's tests register
-   a test-only one);
+   in it refuses at step `plan`. Each mutator's slice adds its own (S0235: `txn.add`; S0262: `data.undo`; S0330:
+   `txn.batch`; the contract's tests register a test-only one). A producer that names its targets by reference
+   (`Resolving`: `txn.batch`, BL-0059) also gets a `targets.Lookup` that reads, on demand, the transactions those
+   references name from this same generation by its name (`mirror.publish.read_targets`; None when they cannot be
+   read, which the producer refuses);
 4. **prepare** (`contract.prepare`, with the desktop `LoadPolicy`, the generation's balances, which `net_effect`
    subtracts: protocol v3, S0235, and, for a plan that removes or replaces, the booked transactions of those entries'
    key digests, read from the same generation by its name (`mirror.publish.read_booked`; protocol v6, S0268: their
@@ -40,7 +43,7 @@ from __future__ import annotations
 
 import gc
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from typing import Final, Literal, Protocol
 
@@ -48,7 +51,7 @@ from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import effect, entry_keys, txn_add, undo
+from ledger_engine.ledger.core import effect, entry_keys, targets, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
@@ -66,9 +69,22 @@ type Producer = Callable[[se.Snapshot, Mapping[str, object], str], sd.Produced |
 """An edit producer (ADR-0009): `(snapshot, request, root) -> EditPlan + IntendedChange`, or the primitives' refusal;
 `root` is the ledger's root file (the stamp's), the default file of an insert (S0235 round 1, DS-F3)."""
 
-PRODUCERS: Final[dict[str, Producer]] = {txn_add.MUTATOR: txn_add.produce, undo.MUTATOR: undo.produce}
+
+@dataclass(frozen=True, slots=True)
+class Resolving:
+    """An edit producer whose request names its targets by reference (`{id, content_hash}`, BL-0059): `(snapshot,
+    request, root, lookup)`, where `lookup` reads the published generation's rows of those references (S0330)."""
+
+    produce: Callable[[se.Snapshot, Mapping[str, object], str, targets.Lookup], sd.Produced | se.Refusal]
+
+
+PRODUCERS: Final[dict[str, Producer | Resolving]] = {
+    txn_add.MUTATOR: txn_add.produce,
+    undo.MUTATOR: undo.produce,
+    txn_batch.MUTATOR: Resolving(txn_batch.produce),
+}
 """The producer of each mutator, by its intent-table id (`design/specs/write-path/intent-table.toml`): each mutator's
-slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`)."""
+slice adds its own (S0235: `txn.add`, the first; S0262: `data.undo`; S0330: `txn.batch`)."""
 
 
 class Job(Protocol):
@@ -157,10 +173,18 @@ def _snapshot(ports: Ports, stamp: Fingerprint) -> se.Snapshot | None:
 
 
 def _plan(
-    producer: Producer, snapshot: se.Snapshot, request: Mapping[str, object], root: str
+    producer: Producer | Resolving,
+    snapshot: se.Snapshot,
+    request: Mapping[str, object],
+    root: str,
+    lookup: targets.Lookup,
 ) -> sd.Produced | contract.Refused:
     try:
-        made = producer(snapshot, request, root)
+        made = (
+            producer.produce(snapshot, request, root, lookup)
+            if isinstance(producer, Resolving)
+            else producer(snapshot, request, root)
+        )
     except Exception as e:  # noqa: BLE001 (INV-22: a producer that fails refuses the plan; nothing was written)
         return contract.Refused("plan", "fault", None, type(e).__name__)
     if isinstance(made, se.Refusal):
@@ -176,7 +200,7 @@ def run(
     request: Mapping[str, object],
     where: Where,
     job: Job,
-    producers: Mapping[str, Producer] = PRODUCERS,
+    producers: Mapping[str, Producer | Resolving] = PRODUCERS,
 ) -> Answer:
     """The module's docstring: steps 0 to 5. It writes nothing."""
     if publishing.unfinished(ports.fs, where):  # step 0
@@ -198,7 +222,12 @@ def run(
     producer = producers.get(mutator)  # step 3
     if producer is None:
         return Answer("refused", refused=contract.Refused("plan", "unknown_mutator", None, "no producer by that name"))
-    produced = _plan(producer, snapshot, request, stamp.root)
+    gen = base.current.gen.name
+
+    def lookup(refs: Collection[targets.Ref]) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+        return pb.read_targets(ports.fs, where.app_cache, where.workspace_key, gen, ports.store, refs)
+
+    produced = _plan(producer, snapshot, request, stamp.root, lookup)
     if isinstance(produced, contract.Refused):
         return Answer("refused", refused=produced)
     job.progress(PHASE)
