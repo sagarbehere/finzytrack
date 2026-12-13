@@ -7,8 +7,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    agent while the user has not allowed agents is `AGENT_ACCESS_OFF`, before its operation is even looked up, so a
    refused agent learns nothing (shared-layer §4.2; the switch is `app.platform.agent_access`, asked through the
    host); then **the operation** by name (`OPERATION_UNKNOWN`); an operation declared `agents=False` is unknown to every
-   caller but the window; an `apply` asked by any caller but the window is `AGENT_APPLY_NOT_YET` (T2, INV-13: until
-   S-W2 and S-U2 land; S-W1b narrows it to real ledgers); then **the address** (an app operation takes no
+   caller but the window. An AI caller's `apply` is served like any operation offered to it (S0317, S-U2 U2-11;
+   ADR-0076: AI changes apply directly, reviewed afterwards); the operation's own rules decide (`changes.apply`: an AI
+   caller applies only a plan it proposed, S0286; INV-13). Then **the address** (an app operation takes no
    workspace, a workspace operation needs one: else `VALIDATION_FAILED` at `/workspace`) and the **input** validated
    against its model (`VALIDATION_FAILED` with located issues). Nothing of the operation has run, and no gate was
    asked;
@@ -281,14 +282,10 @@ class Dispatcher:
 
 
 def _offered(op: Op[Any, Any], caller: Caller) -> None:
-    """Step 1's rules on the operation (the module's docstring): not offered to this caller, so not there for it (T7);
-    no AI caller reaches an apply (T2)."""
-    if caller.kind == "window":
-        return
-    if not op.agents:
+    """Step 1's rule on the operation (the module's docstring): not offered to this caller, so not there for it (T7).
+    An AI caller's apply is offered since S0317 (ADR-0076)."""
+    if caller.kind != "window" and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
-    if op.kind == "apply":
-        raise error(ErrorCode.AGENT_APPLY_NOT_YET)
 
 
 def _addressed(op: Op[Any, Any], ws: str | None) -> None:

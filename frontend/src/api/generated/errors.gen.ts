@@ -6,7 +6,6 @@ export const serverErrorClasses = {
   ACK_REQUIRED: 'contract_refused',
   ACK_UNEXPECTED: 'contract_refused',
   AGENT_ACCESS_OFF: 'forbidden',
-  AGENT_APPLY_NOT_YET: 'forbidden',
   AGENT_SWITCH_NOT_SAVED: 'unavailable',
   APP_CONFIG_INVALID: 'conflict',
   APP_CONFIG_UNREADABLE: 'conflict',

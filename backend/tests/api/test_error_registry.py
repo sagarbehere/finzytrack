@@ -157,7 +157,6 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
-        "AGENT_APPLY_NOT_YET": ErrorClass.FORBIDDEN,
         "PLAN_NOT_PROPOSED_BY_CALLER": ErrorClass.FORBIDDEN,  # S0286: an AI caller's apply of another's plan
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
@@ -194,7 +193,6 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "CALLER_NOT_ALLOWED",  # S0194: the caller gate runs before the container or the body is touched
         "REQUEST_TOO_LARGE",
         "AGENT_ACCESS_OFF",  # S0232: refused before the operation is looked up
-        "AGENT_APPLY_NOT_YET",  # S0232: refused before the operation runs
         "BUSY",  # S0232: refused before anything starts
     ):
         spec = spec_for(code)

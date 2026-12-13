@@ -9,10 +9,10 @@
   (T1). `link` is the change's address in the window, `<ui origin>/w/<workspace key>/activity/<change id>` (S0253,
   BL-0411; D9, ADR-0018), null when the sidecar was started without `--ui-origin`. An AI caller's apply waits at most
   `MCP_WAIT` (25 s) for its save, then answers the status of that moment (`queued` or `pending`) and the save goes on
-  (`app.workspaces.applies`; reachable once U2-11 lifts the refusal below).
-  An agent or the assistant is refused `AGENT_APPLY_NOT_YET` by the dispatcher before it runs (T2: until U2-11).
-  Behind it already (S0286, BL-0476): an AI caller applies only a plan it proposed itself (the same kind, claimed
-  name and conversation), else `PLAN_NOT_PROPOSED_BY_CALLER` before anything; the window applies any plan.
+  (`app.workspaces.applies`). Agents and the assistant apply since S0317 (S-U2 U2-11; ADR-0076: AI changes apply
+  directly and are reviewed afterwards in Activity, "Not reviewed" with Undo): an AI caller applies only a plan it
+  proposed itself (S0286, BL-0476: the same kind, claimed name and conversation), else `PLAN_NOT_PROPOSED_BY_CALLER`
+  before anything; the window applies any plan. No review reason refuses an AI caller's apply (ADR-0076 decision 1).
   `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), so the window's apply saves on a
   real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` there. An undo's plan
   (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it undoes, from the plan's
@@ -915,7 +915,6 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.ACK_REQUIRED,
         ErrorCode.ACK_UNEXPECTED,
         ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER,
-        ErrorCode.AGENT_APPLY_NOT_YET,
         ErrorCode.ENCRYPTED_FILE_NOT_EDITABLE,
         ErrorCode.WRITE_REFUSED_CHECK_FAILED,
         ErrorCode.LEDGER_EXTERNALLY_CHANGED,

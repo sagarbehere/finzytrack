@@ -65,6 +65,31 @@ def test_the_instructions_name_the_first_call_untrusted_text_and_the_two_step_wr
     assert len(instructions.splitlines()) <= 25  # about 20 lines (§4.4)
 
 
+def test_s0317_the_instructions_say_to_apply_what_the_user_asked_and_report_it_and_when_to_ask_first() -> None:
+    """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."; shared-layer §4.4): the lines that
+    said agents may not apply are gone; in their place, apply your own plan when the user asked for the change, then
+    tell the summary, the net effect and the change's link (Activity: review and Undo); ask the user first only when
+    the proposal has `ack_required`, and accept its errors with `acknowledged_error_keys`; on `queued` or `pending`,
+    poll `changes_get` and never propose the same change again meanwhile."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "AGENT_APPLY_NOT_YET" not in flat
+    assert "may not apply" not in flat
+    assert "not saved" not in flat
+    for needed in (
+        "When the user asked for the change",
+        "your own plan",
+        "link",
+        "Activity",
+        "ack_required",
+        "acknowledged_error_keys",
+        "queued or pending",
+        "changes_get",
+        "PLAN_NOT_PROPOSED_BY_CALLER",
+    ):
+        assert needed in flat, needed
+
+
 def test_initialize_and_the_tool_list_answer_while_agents_are_off() -> None:
     """The client connects and sees the tools; only a call is refused while access is off (§4.2: a tool error that
     says how to turn access on)."""

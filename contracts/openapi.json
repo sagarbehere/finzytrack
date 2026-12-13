@@ -668,76 +668,6 @@
         "title": "AgentAccessOffError",
         "type": "object"
       },
-      "AgentApplyNotYetError": {
-        "properties": {
-          "class": {
-            "const": "forbidden",
-            "title": "Class",
-            "type": "string"
-          },
-          "code": {
-            "const": "AGENT_APPLY_NOT_YET",
-            "title": "Code",
-            "type": "string"
-          },
-          "correlation_id": {
-            "title": "Correlation Id",
-            "type": "string"
-          },
-          "data_safe": {
-            "title": "Data Safe",
-            "type": "boolean"
-          },
-          "details": {
-            "title": "Details",
-            "type": "null"
-          },
-          "issues": {
-            "items": {
-              "$ref": "#/components/schemas/Issue"
-            },
-            "title": "Issues",
-            "type": "array"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "next_step": {
-            "title": "Next Step",
-            "type": "string"
-          },
-          "retry_after_ms": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Retry After Ms"
-          },
-          "retryable": {
-            "title": "Retryable",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "class",
-          "message",
-          "data_safe",
-          "next_step",
-          "issues",
-          "retryable",
-          "retry_after_ms",
-          "details",
-          "correlation_id"
-        ],
-        "title": "AgentApplyNotYetError",
-        "type": "object"
-      },
       "AgentSwitchNotSavedError": {
         "properties": {
           "class": {
@@ -4260,7 +4190,6 @@
                 "ACK_REQUIRED": "#/components/schemas/AckRequiredError",
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
                 "AGENT_ACCESS_OFF": "#/components/schemas/AgentAccessOffError",
-                "AGENT_APPLY_NOT_YET": "#/components/schemas/AgentApplyNotYetError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
@@ -4515,9 +4444,6 @@
               },
               {
                 "$ref": "#/components/schemas/AgentAccessOffError"
-              },
-              {
-                "$ref": "#/components/schemas/AgentApplyNotYetError"
               },
               {
                 "$ref": "#/components/schemas/AgentSwitchNotSavedError"

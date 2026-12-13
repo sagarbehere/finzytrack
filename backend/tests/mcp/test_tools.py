@@ -339,19 +339,22 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     ]
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add", "changes.propose_undo"]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
-    assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)
+    # S0317 (U2-11): agents may apply, so the code that refused them is gone with its rule
+    assert "AGENT_APPLY_NOT_YET" not in {c.value for c in ErrorCode}
 
 
-def test_changes_apply_is_listed_destructive_and_refuses_an_agent_before_anything_runs(rig: Rig) -> None:
-    """S0238 (T2; INV-13): `changes_apply` is a tool (`destructiveHint`), and an agent's call is `AGENT_APPLY_NOT_YET`
-    before any operation runs: nothing is claimed, queued or recorded (the dispatcher's step 1)."""
+def test_changes_apply_is_listed_destructive_and_takes_the_plan_its_hash_and_the_acknowledgements(rig: Rig) -> None:
+    """S0238; since S0317 (U2-11, ADR-0076) an agent calls it: `changes_apply` is a tool (`destructiveHint`) whose
+    input is the plan's id, the hash the agent was shown and the keys of the new errors it accepts, never a change
+    itself (§2.4: "What an agent cannot do: send a change itself"). The agent's apply reaching the use case is
+    `tests/changes/test_apply_operation.py`; end to end, `test_agent_applies_real_engine.py`."""
     listed = tools(agent_of(rig))
     assert listed["changes_apply"]["annotations"]["destructiveHint"] is True
     assert listed["changes_apply"]["annotations"]["readOnlyHint"] is False
     assert listed["changes_get"]["annotations"]["readOnlyHint"] is True
-    args = {"workspace": K, "plan_id": "plan-1", "preview_hash": "0" * 64}
-    answer = agent_of(rig).call("changes_apply", args)
-    assert error_of(answer)["code"] == "AGENT_APPLY_NOT_YET"
+    schema = listed["changes_apply"]["inputSchema"]
+    assert set(schema["properties"]) == {"workspace", "plan_id", "preview_hash", "acknowledged_error_keys"}
+    assert set(schema["required"]) == {"workspace", "plan_id", "preview_hash"}
 
 
 def test_changes_get_wraps_every_text_of_the_record(rig: Rig) -> None:
@@ -469,8 +472,9 @@ def test_an_agents_unknown_account_is_refused_with_the_names_wrapped_and_nothing
     assert r.previews.orders == []
 
 
-def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
-    """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), which agents are refused (T2)."""
+def test_the_one_tool_that_writes_is_changes_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
+    """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), the explicit apply naming the
+    server's plan; since S0317 agents call it for their own plans (S0286's rule)."""
     assert [op.name for op in REGISTRY.ops if op.writes == "ledger"] == ["changes.apply"]
 
 
@@ -480,8 +484,8 @@ def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Pat
 @pytest.mark.op("changes.propose_undo")
 def test_changes_propose_undo_is_a_read_only_tool_taking_one_change_id(tmp_path: Path) -> None:
     """§4.4: a propose writes nothing (`readOnlyHint`) and makes a new plan each call; it takes one change id and an
-    optional reason (one change at a time: the owner's scope, 2026-12-07); its apply is `changes_apply`'s, which an
-    agent is refused (`AGENT_APPLY_NOT_YET`, above)."""
+    optional reason (one change at a time: the owner's scope, 2026-12-07); its apply is `changes_apply`'s, the agent's
+    own plan (S0317)."""
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
     tool = tools(agent)["changes_propose_undo"]

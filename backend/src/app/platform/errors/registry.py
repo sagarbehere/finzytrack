@@ -103,7 +103,6 @@ class ErrorCode(StrEnum):
     OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
-    AGENT_APPLY_NOT_YET = "AGENT_APPLY_NOT_YET"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
@@ -1141,15 +1140,6 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack does not allow AI agents to use it now.",
             data_safe=True,  # refused before anything was read or run
             next_step="Ask the user to open Finzytrack and turn on Allow AI agents in Settings, then try again.",
-            details=None,
-        ),
-        ErrorSpec(
-            ErrorCode.AGENT_APPLY_NOT_YET,
-            ErrorClass.FORBIDDEN,
-            retryable=False,
-            message="Finzytrack does not let AI agents save changes to a ledger yet.",
-            data_safe=True,  # refused before anything ran: nothing was saved
-            next_step="Ask the user to make the change in the Finzytrack window.",
             details=None,
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way

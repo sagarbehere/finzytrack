@@ -253,7 +253,6 @@
       "errors": [
         "ACK_REQUIRED",
         "ACK_UNEXPECTED",
-        "AGENT_APPLY_NOT_YET",
         "CHANGE_NOT_FOUND",
         "CHANGE_NOT_SAVED",
         "CHANGE_OUTCOME_UNKNOWN",

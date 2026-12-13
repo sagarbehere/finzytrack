@@ -536,7 +536,7 @@ The page's letter shortcuts take ⌥ and never fire while typing (conventions §
 
 **[MR3-14]** **What you can always do:** discard an AI's reconciliation or import from the app, even while it works; its next call fails (`SESSION_UNKNOWN`) and it tells you to start again.
 
-**What an AI cannot do:** open an account the user did not ask for (INV-15), stage into the window's reconciliation (J-D1), mark an account reconciled when the statement's balance does not agree (**[ADR-0076]**), apply a plan another caller proposed (S0286), read documents (`documents.read` is window only), or apply before U2-11 on a real ledger.
+**What an AI cannot do:** open an account the user did not ask for (INV-15), stage into the window's reconciliation (J-D1), mark an account reconciled when the statement's balance does not agree (**[ADR-0076]**), apply a plan another caller proposed (S0286), or read documents (`documents.read` is window only). Agents apply their own plans since U2-11 (S0317).
 
 ### Finance meaning
 Every number is exact `Decimal` per commodity, in units, never converted in this vertical (INV-02). One example ledger runs through: a EUR checking and savings account, a EUR card, some cash, a brokerage account with US shares, and the usual categories. Oracles: `bean-query` on the corpus and the demo ledger, Beancount's own `balance` verdicts (the mirror's `balance_assertions`), and v0.3 on copies where it agrees (V 3.2, 3.5); hand-checked fixtures for the reconciliation.

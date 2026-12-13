@@ -55,7 +55,6 @@ export type ApplyOutcome =
 const NOT_SAVED: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'ACK_REQUIRED',
   'ACK_UNEXPECTED',
-  'AGENT_APPLY_NOT_YET',
   'CHANGE_NOT_SAVED',
   'ENCRYPTED_FILE_NOT_EDITABLE',
   'ENGINE_QUEUE_FULL',
