@@ -66,19 +66,30 @@ test.describe('the filled list (board 1)', () => {
     await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
     await page.getByRole('heading', { name: 'Activity' }).focus()
     const stops: string[] = []
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 20; i++) {
       await page.keyboard.press('Tab')
       const at = await page.evaluate(() => {
         const el = document.activeElement
+        // a text box by its label (S0314: the period's From and To)
+        const label = el instanceof HTMLInputElement ? (el.labels?.[0]?.textContent.trim() ?? null) : null
         return el?.closest('[role="grid"] tbody')
           ? 'grid'
-          : (el?.getAttribute('aria-label') ?? el?.textContent.trim() ?? '')
+          : (el?.getAttribute('aria-label') ?? label ?? el?.textContent.trim() ?? '')
       })
       stops.push(at)
       if (at === 'grid') break
     }
     // the bar's controls in order, then the table (one stop)
-    expect(stops.slice(0, 5)).toEqual(['All', 'Year to date', 'Month to date', 'Last 90 days', 'More periods'])
+    expect(stops.slice(0, 8)).toEqual([
+      'All time',
+      'Year to date',
+      'This month',
+      'More periods',
+      'From',
+      'Choose a date for From',
+      'To',
+      'Choose a date for To',
+    ])
     expect(stops.slice(-4)).toEqual(['Who: All', 'Reviewed: All', 'Filter', 'grid'])
     const inGrid = () => page.evaluate(() => document.activeElement?.closest('tbody')?.textContent ?? '')
     expect(await inGrid()).toContain('Claude Desktop')
@@ -92,7 +103,7 @@ test.describe('the filled list (board 1)', () => {
     await page.keyboard.press('Enter')
     await expect(grid).not.toContainText('Files changed outside')
     await page.keyboard.press('/')
-    await expect(page.getByRole('button', { name: 'All', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'All time', exact: true })).toBeFocused()
   })
 
   test('Who by the keyboard: a name the trail holds narrows the list; the URL says it', async ({ page }) => {

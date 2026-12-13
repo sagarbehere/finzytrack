@@ -1,37 +1,39 @@
 <script setup lang="ts">
-// The period control of the filter bar (S0227; A-transactions.md Part B, B.1.6; visual-language §8; boards `Main`,
-// `Compact` and `Account` of the approved mock-up; inventory 7.13-7.15): segments All, Year to date, Month to date and
-// Last 90 days (both "to date" periods end today, as v0.3's YTD and This Month: owner, 2026-12-05, "Up to today, as
-// v0.3 (Recommended)")
-// (toggle buttons with `aria-pressed`, the chosen one on `card`), then More ▾, a popover with Last month, Last quarter,
-// Last year, Last 30 days and "Last [N] days" with Go (↑/↓ move between its items, Esc closes it and focus returns to
-// More). While one of More's periods is chosen, More shows its name (v0.3's `DatePresetSelector`). The range beside it
-// is the period's dates against today ("2026-11-01 – 2026-11-30", "All dates"); a link's own dates show only there
-// (no segment is pressed). "Custom range…" waits for DateField (BL-0360). It only asks: the bar's `useFilters` holds the
-// value.
+// The period control of the filter bar (S0227; S0314: board 1's look of the Accounts mock-up, A-accounts.md MR3,
+// visual-language §8; one component and one look on every page with a period): "Period:", the segments All time, Year
+// to date and This month (toggle buttons with `aria-pressed`, the chosen one on `card`; both "to date" periods end
+// today, as v0.3's YTD and This Month: owner, 2026-12-05, "Up to today, as v0.3 (Recommended)"), then More ▾, a
+// popover with Last month, Last quarter, Last year, Last 30 days, Last 90 days and "Last [N] days" with Go (↑/↓ move
+// between its items, Esc closes it and focus returns to More); while one of More's periods is chosen, More shows its
+// name (v0.3's `DatePresetSelector`). Then the From and To date boxes (`DateField`, BL-0360): they show the period's
+// dates (empty on an open side: All time shows both empty); a date typed or picked in either makes a range with no
+// segment pressed, an emptied box leaves that side open, and both empty is All time. A date that is not one, or a
+// From after the To, is said in place under the boxes and changes nothing. It only asks: the bar's `useFilters` holds
+// the value.
 import { ChevronDown } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { computed, ref, useId } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 
 import type { CivilDate } from '../../../domain/brands'
-import { MAX_DAYS, periodRange, rangeText, samePreset, type Period, type Preset } from '../../../domain/dates'
+import { compareDates, MAX_DAYS, periodRange, samePreset, type Period, type Preset } from '../../../domain/dates'
 import { Button } from '../../ui/button'
+import DateField from '../DateField.vue'
 import { usePopupLayer } from '../popupLayer'
 
 const props = defineProps<{ period: Period; today: CivilDate }>()
 const emit = defineEmits<{ change: [period: Period] }>()
 
 const SEGMENTS: readonly { preset: Preset; label: string }[] = [
-  { preset: 'all', label: 'All' },
+  { preset: 'all', label: 'All time' },
   { preset: 'ytd', label: 'Year to date' },
-  { preset: 'mtd', label: 'Month to date' },
-  { preset: { days: 90 }, label: 'Last 90 days' },
+  { preset: 'mtd', label: 'This month' },
 ]
 const MORE: readonly { preset: Preset; label: string }[] = [
   { preset: 'lastMonth', label: 'Last month' },
   { preset: 'lastQuarter', label: 'Last quarter' },
   { preset: 'lastYear', label: 'Last year' },
   { preset: { days: 30 }, label: 'Last 30 days' },
+  { preset: { days: 90 }, label: 'Last 90 days' },
 ]
 
 const chosen = computed((): Preset | null => ('preset' in props.period ? props.period.preset : null))
@@ -44,7 +46,7 @@ const moreChosen = computed((): string | null => {
     MORE.find((m) => samePreset(m.preset, c))?.label ?? (typeof c === 'object' ? `Last ${String(c.days)} days` : null)
   )
 })
-const range = computed(() => rangeText(periodRange(props.period, props.today)))
+const range = computed(() => periodRange(props.period, props.today))
 
 const open = ref(false)
 const layer = usePopupLayer()
@@ -81,10 +83,42 @@ function onListKey(e: KeyboardEvent): void {
 }
 const segment = (on: boolean) =>
   on ? 'bg-card text-foreground shadow-segment hover:bg-card' : 'text-muted-foreground hover:bg-transparent'
+
+// --- The date boxes (S0314) ------------------------------------------------------------------------------------------
+type Side = 'from' | 'to'
+/** The message under the boxes, and the box it is about; empty when the boxes hold what is in force. */
+const dateError = ref<{ side: Side; text: string } | null>(null)
+const dateErrorId = useId()
+// a period chosen another way (a segment, More, a link) clears a message about the boxes
+watch(
+  () => props.period,
+  () => {
+    dateError.value = null
+  },
+)
+function onDate(side: Side, value: CivilDate | null): void {
+  const now = range.value
+  const next = { from: side === 'from' ? value : now.from, to: side === 'to' ? value : now.to }
+  if (next.from !== null && next.to !== null && compareDates(next.from, next.to) > 0) {
+    dateError.value = {
+      side,
+      text: side === 'from' ? 'From must be on or before To.' : 'To must be on or after From.',
+    }
+    return
+  }
+  dateError.value = null
+  // the box shows what is in force already (Tab through it, or the same date again): nothing changes
+  if (next.from === now.from && next.to === now.to) return
+  emit('change', next.from === null && next.to === null ? { preset: 'all' } : { range: next })
+}
+function onInvalid(side: Side): void {
+  dateError.value = { side, text: 'Write the date as YYYY-MM-DD, for example 2026-01-31.' }
+}
 </script>
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
+    <span class="text-muted-foreground text-sm" aria-hidden="true">Period:</span>
     <!-- the segments wrap on a narrow window, so the page never scrolls sideways (visual-language §16, EP-31) -->
     <div role="group" aria-label="Period" class="bg-muted flex max-w-full flex-wrap rounded-lg p-0.75">
       <Button
@@ -151,6 +185,26 @@ const segment = (on: boolean) =>
         </PopoverPortal>
       </PopoverRoot>
     </div>
-    <span class="text-muted-foreground text-sm">{{ range }}</span>
+    <DateField
+      label="From"
+      :value="range.from"
+      :today="props.today"
+      :invalid="dateError?.side === 'from'"
+      :described-by="dateError?.side === 'from' ? dateErrorId : null"
+      @commit="(v) => onDate('from', v)"
+      @invalid="onInvalid('from')"
+    />
+    <DateField
+      label="To"
+      :value="range.to"
+      :today="props.today"
+      :invalid="dateError?.side === 'to'"
+      :described-by="dateError?.side === 'to' ? dateErrorId : null"
+      @commit="(v) => onDate('to', v)"
+      @invalid="onInvalid('to')"
+    />
+    <p v-if="dateError !== null" :id="dateErrorId" role="alert" class="text-destructive w-full text-xs">
+      {{ dateError.text }}
+    </p>
   </div>
 </template>

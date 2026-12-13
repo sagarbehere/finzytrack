@@ -169,6 +169,9 @@ importers:
       '@fontsource-variable/inter':
         specifier: 5.3.0
         version: 5.3.0
+      '@internationalized/date':
+        specifier: 3.12.4
+        version: 3.12.4
       '@lucide/vue':
         specifier: 1.55.0
         version: 1.55.0(vue@3.5.43(typescript@6.0.3))

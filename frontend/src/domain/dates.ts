@@ -127,14 +127,6 @@ export function intersectRanges(a: DateRange, b: DateRange): DateRange | null {
   return from !== null && to !== null && compareDates(from, to) > 0 ? null : { from, to }
 }
 
-/** The range in words, beside the period control (visual-language §8's helper text). */
-export function rangeText(range: DateRange): string {
-  if (range.from !== null && range.to !== null) return `${range.from} – ${range.to}`
-  if (range.from !== null) return `From ${range.from}`
-  if (range.to !== null) return `Until ${range.to}`
-  return 'All dates'
-}
-
 /** The instants a range of civil days covers in `timeZone` (S0252; S-U2 Part A "Filter bar": "the window turns the chosen
  * days, in the computer's time zone, into the trail's instants"): `since` the first day's start (inclusive), `until` the
  * start of the day after the last (exclusive), each as a UTC instant (`…Z`); null on an open side. A day's start is
