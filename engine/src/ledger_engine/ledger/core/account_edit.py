@@ -103,7 +103,7 @@ _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _KEY: Final = re.compile(r"[a-z][a-zA-Z0-9\-_]{1,199}")  # Beancount's lexer's KEY: two characters or more
 _NAME: Final = re.compile(r"[^\s\"\\;,]{1,200}")
 _BANK_ID: Final = re.compile(r"[^\s\"\\;]{1,64}")
-_BOOKING: Final = re.compile(r"[A-Z_]{1,32}")
+MAX_BOOKING: Final = 32
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _GAP: Final = re.compile(r"[ \t]*(?:;[^\n]*)?")  # what Beancount's lexer skips between two tokens on a line
 _OPEN_HEAD: Final = re.compile(r"DATE OPEN ACCOUNT(?: CURRENCY(?: COMMA CURRENCY)*)?(?: STRING)?")
@@ -171,7 +171,7 @@ def _value(kind: object, value: object) -> Value | se.Refusal:
     if kind == "number":
         if not txn_add.plain_number(value) or sum(c.isdigit() for c in value) > txn_add.MAX_DIGITS:
             return _bad(txn_add.PLAIN)
-        return Value(value, Decimal(value))
+        return Value(value, Decimal(value))  # exact: the written text, a plain number
     if kind == "bool":
         if value not in ("TRUE", "FALSE"):
             return _bad("a true/false value is TRUE or FALSE")
@@ -283,8 +283,10 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
             return got
         currencies = got
     booking = value.get("booking")
-    if booking is not None and (not isinstance(booking, str) or not _BOOKING.fullmatch(booking)):
-        return _bad("booking is a Beancount booking method or null")
+    if booking is not None and (
+        not isinstance(booking, str) or not 1 <= len(booking) <= MAX_BOOKING or not txn_add.name_safe(booking)
+    ):
+        return _bad("booking is a Beancount booking method or null")  # Beancount's parser decides which (read-back)
     days: list[datetime.date | None] = []
     for name in ("open_date", "close_date"):
         day = _date(value[name], name) if name in value else None
@@ -561,12 +563,13 @@ def _open_head(r: Request, entry: Entry, text: str, plan: _Plan) -> None:
     old = cast("str | None", booking.value) if booking is not None else None
     if r.booking == old:
         return
-    if booking is None:
-        plan.pieces.append(Piece(last, last, f' "{r.booking}"'))
-    elif r.booking is None:
-        plan.pieces.append(Piece(last, booking.end, ""))
+    if r.booking is None:
+        if booking is not None:
+            plan.pieces.append(Piece(last, booking.end, ""))
+    elif booking is None:
+        plan.pieces.append(Piece(last, last, " " + txn_add.quoted(r.booking)))
     else:
-        plan.pieces.append(Piece(booking.start, booking.end, f'"{r.booking}"'))
+        plan.pieces.append(Piece(booking.start, booking.end, txn_add.quoted(r.booking)))
 
 
 def _spliced(text: str, pieces: Sequence[Piece]) -> str:

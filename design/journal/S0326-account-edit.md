@@ -52,6 +52,7 @@
 - (agent) **No producer-level check that the file's parse and the span's own parse agree** (considered for `pushmeta`): spiked, Beancount 3 applies `pushmeta` only to transactions, so an `open` or `close` reads the same alone; any other difference fails the contract's step 2 (`not_intended_change`), closed.
 - (agent) **`-0` is not refused by its own rule** (as `txn_add` does): in metadata Beancount reads it as `0`, which the read-back refuses; one rule, Beancount's.
 - (agent) **New refusal reasons in `source_edit.Reason`** (`target_changed`, `target_ambiguous`, `meta_conflict`, `identity_key`, `target_not_editable`, `nothing_to_change`): the protocol's `reason` is free text, so no protocol bump; the sidecar answers `INTERNAL` for them until AC3 maps them (no operation sends `account.edit` before AC3). A refusal's detail never holds a key or value from the ledger (the index of the request's item instead).
+- (agent) **The booking method is Beancount's to name** (EP-23: the concept counter refused a regex on it, the commodity grammar's shape): the request's text (1 to 32 characters, no invisible ones) is written as a Beancount string (`txn_add.quoted`, so a quote cannot end it early) and Beancount's parser accepts it or the read-back refuses it.
 - (agent) **`txn_add._quoted` became `txn_add.quoted`** (reused for text values and the bank-id string; one quoting rule).
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)

@@ -626,11 +626,13 @@ def test_currencies_on_an_open_that_names_none(tmp_path: Path) -> None:
     [
         {"booking": "NOPE"},
         {"booking": "fifo"},
+        {"booking": 'FIFO" ; x'},
+        {"booking": ""},
         {"currencies": ["EUR", "EUR"]},
         {"currencies": ["eur"]},
         {"currencies": "EUR"},
     ],
-    ids=["unknown method", "lower case", "a currency twice", "not a currency", "not a list"],
+    ids=["unknown method", "lower case", "a quote", "empty", "a currency twice", "not a currency", "not a list"],
 )
 def test_a_head_change_beancount_does_not_read_as_asked_is_refused(over: dict[str, Any], tmp_path: Path) -> None:
     root, current = write(tmp_path)
