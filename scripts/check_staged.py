@@ -82,8 +82,11 @@ SYNTHETIC_ASSETS = (
 # (Cleanest, Recommended)": "Name design/specs/verticals/assets/A-import/mockup.html in the guard as exempt from
 # statement detection (like the earlier named exemptions, IMP-0058/IMP-0112); every other scan (cards, IBAN, names,
 # amounts denylist) still runs on it. You review its content in every design round anyway." (IMP-0117.)
+# The Accounts mock-up (BL-0527): approved by the owner, 2026-12-13, choosing "Exempt this one path (Recommended)"
+# (inbox 20261212-accounts-mockup-guard-exemption; IMP-0122: the accepted mock-up is committed beside its design).
 STATEMENT_SNIFF_EXEMPT = (
     "design/specs/verticals/assets/A-import/mockup.html",
+    "design/specs/verticals/assets/A-accounts/mockup.html",
 )
 
 

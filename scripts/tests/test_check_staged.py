@@ -244,8 +244,14 @@ class MockupSniffExemption(unittest.TestCase):
                 self.assertIn(rule, [f.rule for f in found])
 
     def test_the_exempt_paths_are_exactly_the_approved_ones(self) -> None:
-        # each entry is a loosening (the first: owner, 2026-12-09, S0277, IMP-0117)
-        self.assertEqual(cs.STATEMENT_SNIFF_EXEMPT, ("design/specs/verticals/assets/A-import/mockup.html",))
+        # each entry is a loosening (the first: owner, 2026-12-09, S0277, IMP-0117; the second: owner, 2026-12-13, BL-0527)
+        self.assertEqual(
+            cs.STATEMENT_SNIFF_EXEMPT,
+            (
+                "design/specs/verticals/assets/A-import/mockup.html",
+                "design/specs/verticals/assets/A-accounts/mockup.html",
+            ),
+        )
 
 
 if __name__ == "__main__":
