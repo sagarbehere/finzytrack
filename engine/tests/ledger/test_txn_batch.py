@@ -28,6 +28,7 @@ from ledger_engine.ledger.core import entry_keys, targets, txn_add, txn_batch, u
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.grammar import AccountName
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger.lookup import Mirror, mirror_of
 from tests.ledger.test_contract import (
@@ -141,11 +142,9 @@ def test_the_brief_example_changes_only_the_asked_tokens_and_lines(tmp_path: Pat
         edit(
             lg,
             "lunch",
-            **{
-                "narration": "lunch with Ana",
-                "tags": {"add": ["work"], "remove": ["food"]},
-                "meta": [{"set": "memo", "kind": "text", "value": "y"}],
-            },
+            narration="lunch with Ana",
+            tags={"add": ["work"], "remove": ["food"]},
+            meta=[{"set": "memo", "kind": "text", "value": "y"}],
         )
     )
     expected = LUNCH.replace('"lunch" #food ^r1', '"lunch with Ana" ^r1 #work').replace('memo: "x"', 'memo: "y"')
@@ -446,10 +445,6 @@ def test_an_entry_in_an_encrypted_file_is_not_editable(tmp_path: Path) -> None:
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {ref: (found,)}), se.Reason.NOT_EDITABLE)
 
 
-def _lunch_digest(lg: Ledger) -> str:
-    return lg.target("lunch")["base"]
-
-
 def _fake(ref: dict[str, str], found: targets.Found) -> targets.Lookup:
     key = targets.Ref(ref["id"], ref["content_hash"])
     return lambda _: {key: (found,)}
@@ -649,7 +644,9 @@ def _narrowed(lg: Ledger, how: str) -> se.EditPlan:
     edits: list[se.Edit]
     match how:
         case "token":
-            token = se.replace_token(snapshot, a, lunch + 5, "Assets:Cash", "Liabilities:Card")
+            token = se.replace_token(
+                snapshot, a, lunch + 5, AccountName("Assets:Cash"), AccountName("Liabilities:Card")
+            )
             assert isinstance(token, se.ReplaceToken), token
             edits = [token]
         case "narrowed replace":

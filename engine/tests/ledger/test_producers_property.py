@@ -33,7 +33,7 @@ import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from beancount.parser import parser
@@ -285,7 +285,7 @@ def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     for f in first.files:
         files[f.path] = f.text.encode()  # the change saved: the undo runs on its bytes
         Path(f.path).write_bytes(files[f.path])
-    request = {"change": record("c" * 32, first), "later": []}
+    request: dict[str, object] = {"change": record("c" * 32, first), "later": []}
     return undo.produce(se.Snapshot(files), request, w.root), "undo"
 
 
@@ -382,7 +382,7 @@ def test_every_producer_keeps_the_four_properties(mutator: str, data: st.DataObj
         files = w.files()
         for path, b in files.items():
             assert not parser.parse_string(b.decode(), path)[1], "a generated ledger has no parser error"
-        made, kind = GENERATORS[mutator](data.draw, w, files)
+        made, kind = GENERATORS[mutator](cast("st.DrawFn", data.draw), w, files)
         if isinstance(made, se.Refusal):
             assert made.reason is se.Reason.NOTHING_TO_CHANGE, made
             assume(False)
