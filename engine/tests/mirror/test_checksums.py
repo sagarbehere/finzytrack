@@ -190,6 +190,22 @@ def test_a_change_to_one_table_changes_its_checksum_and_no_other(changed: list[R
     assert differ == ["postings"]
 
 
+def test_only_a_documents_key_digest_becomes_its_placeholder_and_a_null_stays_null() -> None:
+    """S0322: a written document's key digest hashes its absolute path, so it is a placeholder; a NULL (a folder
+    document, a plugin's) stays NULL, so the snapshot still sees which documents have one; a note's digest, which
+    holds no path, is kept."""
+    width = len(checksums.schema.BY_NAME["documents"].columns)
+    at = checksums.DOCUMENT_KEY
+    written: list[Any] = [None] * width
+    written[0], written[at] = 1, "a" * 64
+    found: list[Any] = [None] * width
+    found[0] = 2
+    made: dict[str, list[Row]] = {"documents": [tuple(written), tuple(found)], "notes": [(1, "b" * 64)]}
+    out = checksums.normalized(made, FOLDER)
+    assert [r[at] for r in out["documents"]] == [checksums.DOCUMENT_DIGEST, None]
+    assert out["notes"] == [[1, "b" * 64]]
+
+
 def test_a_rename_of_the_case_folder_inside_a_longer_name_is_not_touched() -> None:
     out = checksums.normalized(tables_with([(1, "/w/case-ab/x")]), FOLDER)
     assert out["postings"] == [[1, "/w/case-ab/x"]]

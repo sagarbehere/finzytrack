@@ -96,11 +96,13 @@ def write(path: str, made: Tables) -> None:
     con = sqlite3.connect(f"{Path(path).as_uri()}?mode=rw", uri=True, isolation_level=None)
     try:
         con.execute("BEGIN")
-        for statement in schema.statements():
+        for statement in schema.statements(indexes=False):
             con.execute(statement)
         for table in schema.TABLES:
             marks = ", ".join("?" * len(table.columns))
             con.executemany(f"INSERT INTO {table.base} VALUES ({marks})", made[table.name])  # noqa: S608 (names from the schema)
+        for statement in schema.index_statements():  # after the rows: one sort per index, not one update per row
+            con.execute(statement)
         con.execute("COMMIT")
     finally:
         con.close()

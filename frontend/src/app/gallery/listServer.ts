@@ -145,7 +145,7 @@ function transaction(i: number) {
   const amount = `${String(Math.floor(cents / 100))}.${String(cents % 100).padStart(2, '0')}`
   const day = String(28 - (Math.floor(i / 40) % 28)).padStart(2, '0')
   const month = String(12 - (Math.floor(i / 1120) % 12)).padStart(2, '0')
-  const posting = (account: { name: string; kind: string }, value: string) => ({
+  const posting = (account: { name: string; kind: string }, value: string, index: number) => ({
     account: account.name,
     account_kind: account.kind,
     amount: value,
@@ -157,9 +157,14 @@ function transaction(i: number) {
     memo: null,
     price_amount: null,
     price_commodity: null,
+    source_index: index,
+    price_written: null,
+    cost_written: null,
+    auto: false,
+    balance_after: null,
   })
-  const postings = [posting(ACCOUNTS[i % ACCOUNTS.length] ?? CHECKING, amount), posting(CHECKING, `-${amount}`)]
-  if (i % 7 === 3) postings.splice(1, 0, posting(RECEIVABLE, '0.00'))
+  const postings = [posting(ACCOUNTS[i % ACCOUNTS.length] ?? CHECKING, amount, 0), posting(CHECKING, `-${amount}`, 1)]
+  if (i % 7 === 3) postings.splice(1, 0, posting(RECEIVABLE, '0.00', 2))
   return {
     id: `t${String(i)}`,
     content_hash: `h${String(i)}`,

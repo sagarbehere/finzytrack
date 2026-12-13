@@ -224,6 +224,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/accounts.balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision. */
+        get: operations["accounts_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/accounts.list": {
         parameters: {
             query?: never;
@@ -551,6 +568,47 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AccountBalance
+         * @description One account's figure. `basis` `balance`: at the end of `as_of`; `period`: the total over the period.
+         */
+        AccountBalance: {
+            /** Account Kind */
+            account_kind: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "balance" | "period";
+            /** Commodities */
+            commodities: components["schemas"]["CommodityBalance"][];
+            /** Document Count */
+            document_count: number;
+            in_closed: components["schemas"]["InClosedAccounts"] | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * AccountBalances
+         * @description A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
+         *     roots' figures (on every page) and the precision of each commodity the page shows.
+         */
+        AccountBalances: {
+            /** Items */
+            items: components["schemas"]["AccountBalance"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Precision */
+            precision: components["schemas"]["CommodityPrecision"][];
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Roots */
+            roots: components["schemas"]["AccountBalance"][];
+            /** Total */
+            total: number | null;
+        };
         /**
          * AccountItem
          * @description One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a
@@ -1331,6 +1389,18 @@ export interface components {
             preview_hash: string;
         };
         /**
+         * BalanceAfter
+         * @description One commodity of an account's balance after a posting, in units (S0319).
+         */
+        BalanceAfter: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
          * BlockedFile
          * @description A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
          *     `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.
@@ -2005,6 +2075,51 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /** ClosedUnits */
+        ClosedUnits: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityBalance
+         * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
+         *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
+         *     itself, null when it has no sub-account holding postings.
+         */
+        CommodityBalance: {
+            /** Cleared Units */
+            cleared_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Own Units */
+            own_units: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Pending Units */
+            pending_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityPrecision
+         * @description How many decimals to show a commodity with: the ledger's display precision, else 2.
+         */
+        CommodityPrecision: {
+            /** Commodity */
+            commodity: string;
+            /** Digits */
+            digits: number;
+        };
         /** CommodityTotal */
         CommodityTotal: {
             /** Commodity */
@@ -2053,6 +2168,36 @@ export interface components {
          */
         ContractStepDetails: {
             step: components["schemas"]["ContractStep"];
+        };
+        /**
+         * CostWritten
+         * @description A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
+         *     Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.
+         */
+        CostWritten: {
+            /** Commodity */
+            commodity: string | null;
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "{}" | "{{}}";
+            /** Label */
+            label: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Per */
+            per: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Total */
+            total: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
         };
         /**
          * CreatedAgentKey
@@ -2412,6 +2557,11 @@ export interface components {
             /** Commodity */
             commodity: string | null;
         };
+        /** Envelope[AccountBalances] */
+        Envelope_AccountBalances_: {
+            data: components["schemas"]["AccountBalances"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ActivityPage] */
         Envelope_ActivityPage_: {
             data: components["schemas"]["ActivityPage"];
@@ -2578,6 +2728,18 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * InClosedAccounts
+         * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
+         *     Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
+         *     may count money that was then in an open account.
+         */
+        InClosedAccounts: {
+            /** Accounts */
+            accounts: number;
+            /** Units */
+            units: components["schemas"]["ClosedUnits"][];
         };
         /** InternalError */
         InternalError: {
@@ -3574,7 +3736,12 @@ export interface components {
         };
         /**
          * PostingItem
-         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.
+         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it
+         *     was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
+         *     edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
+         *     `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
+         *     posting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a
+         *     posting a plugin made by copying a written posting's metadata answers that posting's facts.
          */
         PostingItem: {
             /** Account */
@@ -3587,6 +3754,10 @@ export interface components {
             amount: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            /** Auto */
+            auto: boolean | null;
+            /** Balance After */
+            balance_after: components["schemas"]["BalanceAfter"][] | null;
             /** Commodity */
             commodity: string | null;
             /** Cost Amount */
@@ -3603,6 +3774,7 @@ export interface components {
             cost_label: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            cost_written: components["schemas"]["CostWritten"] | null;
             /** Memo */
             memo: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3613,6 +3785,9 @@ export interface components {
             }) | null;
             /** Price Commodity */
             price_commodity: string | null;
+            price_written: components["schemas"]["PriceWritten"] | null;
+            /** Source Index */
+            source_index: number | null;
         };
         /** PreviewStaleError */
         PreviewStaleError: {
@@ -3642,6 +3817,23 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * PriceWritten
+         * @description A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written
+         *     (the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked
+         *     `price_amount` is `10.05`.
+         */
+        PriceWritten: {
+            /** Amount */
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "@" | "@@";
         };
         /**
          * Proposal
@@ -5758,6 +5950,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SwitchData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    accounts_balances: {
+        parameters: {
+            query: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Balances at the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description Income and expenses are totalled from this day (YYYY-MM-DD, included); none: from the start. */
+                period_from?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountBalances_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

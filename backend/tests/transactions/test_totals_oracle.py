@@ -19,7 +19,8 @@ import json
 import shutil
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -60,10 +61,17 @@ def workspace(root: Path, ledger: str) -> Path:
 @pytest.fixture(params=LEDGERS)
 def opened(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[tuple[str, main.UserContainer]]:
     ledger: str = request.param
+    with running(workspace(tmp_path, ledger), tmp_path) as container:
+        yield ledger, container
+
+
+@contextmanager
+def running(books: Path, tmp_path: Path) -> Generator[main.UserContainer]:
+    """The product's container with the real engine, `books` open as its workspace and its mirror published (S0324:
+    shared with the balances oracle)."""
     data, cache = tmp_path / "local", tmp_path / "cache"
     data.mkdir()
     cache.mkdir()
-    books = workspace(tmp_path, ledger)
     folders = ["--app-local-data", str(data), "--app-cache", str(cache)]
     args = main.parse_args([*folders, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV)])
     container = main.build_user_container(args, AppFolder.of(args.app_local_data), no_log, "9.9.9-test")
@@ -74,7 +82,7 @@ def opened(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[tuple[str
         while container.current_workspace().key is None and time.monotonic() < end:
             tick.wait(0.05)
         assert container.current_workspace().key is not None, container.boot.state()
-        yield ledger, container
+        yield container
     finally:
         try:
             container.jobs.close()

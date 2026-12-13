@@ -48,7 +48,7 @@ def filtered(reader: Reader, root: str) -> frozenset[str]:
     """The accounts `transactions.list`'s subtree filter selects among one posting per name."""
     got = reader.list_transactions(TxnFilter(account=root, account_subtree=True), "date", False, None, 1000)
     assert not isinstance(got, MirrorUnavailable), got
-    page, _count = got
+    page, _count, _balances = got
     return frozenset(p.account.text for row in page.rows for p in row.postings)
 
 

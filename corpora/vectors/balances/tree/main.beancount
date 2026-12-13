@@ -1,0 +1,111 @@
+; accounts.balances oracle (S0324 fix round 1, from the finance red team's ledger): parents never opened, plugin
+; opens and closes (currency_accounts, close_tree), a lot sold with {}, a pad, a pending transaction and a posting's
+; own flag, an elided leg in two currencies, postings on the cut days, an overdraft, closed accounts nested and one
+; closed after an earlier as_of.
+option "title" "balances tree"
+option "operating_currency" "EUR"
+plugin "beancount.plugins.currency_accounts" "Equity:CurrencyAccounts"
+plugin "beancount.plugins.close_tree"
+
+2026-01-01 open Assets:Deep:A:B:Leaf EUR
+2026-01-01 open Assets:Deep:A:Other EUR
+2026-01-01 open Assets:Broker:Cash USD
+2026-01-01 open Assets:Broker:Stock VTI "FIFO"
+2026-01-01 open Assets:Wallet
+2026-01-01 open Assets:Zero EUR
+2026-01-01 open Assets:Padded EUR
+2026-01-01 open Assets:Overdraft EUR
+2026-01-01 open Liabilities:Loan EUR
+2026-01-01 open Equity:Opening-Balances
+2026-01-01 open Income:Gains
+2026-01-01 open Income:Salary EUR
+2026-01-01 open Expenses:Food EUR
+2026-01-01 open Expenses:Fees
+2026-01-01 open Expenses:Old EUR
+2026-01-01 open Expenses:Old:Sub EUR
+2026-01-01 open Assets:Closing:Parent EUR
+2026-01-01 open Assets:Closing:Parent:Child EUR
+2026-01-01 open Assets:Later EUR
+
+2026-01-01 * "Opening"
+  Assets:Deep:A:B:Leaf     100.00 EUR
+  Assets:Deep:A:Other       50.00 EUR
+  Assets:Closing:Parent     10.00 EUR
+  Assets:Closing:Parent:Child 20.00 EUR
+  Assets:Later               7.00 EUR
+  Equity:Opening-Balances
+
+2026-01-01 pad Assets:Padded Equity:Opening-Balances
+2026-03-01 balance Assets:Padded 300.00 EUR
+
+2026-01-15 * "Bank" "loan"
+  Liabilities:Loan       -5000.00 EUR
+  Assets:Wallet           5000.00 EUR
+
+2026-01-16 * "Overdraft"
+  Assets:Overdraft        -250.00 EUR
+  Assets:Wallet            250.00 EUR
+
+2026-01-20 * "Hobby" "sub"
+  Expenses:Old:Sub          30.00 EUR
+  Assets:Wallet            -30.00 EUR
+
+2026-01-21 * "Hobby" "own"
+  Expenses:Old               4.00 EUR
+  Assets:Wallet             -4.00 EUR
+
+2026-01-22 * "Zero"
+  Assets:Zero                5.00 EUR
+  Assets:Wallet             -5.00 EUR
+
+2026-01-23 * "Zero back"
+  Assets:Zero               -5.00 EUR
+  Assets:Wallet              5.00 EUR
+
+2026-02-01 * "Broker" "cash in"
+  Assets:Broker:Cash      1000.00 USD @ 0.90 EUR
+  Assets:Wallet           -900.00 EUR
+
+2026-02-02 * "Broker" "buy"
+  Assets:Broker:Stock          3 VTI {100.00 USD}
+  Expenses:Fees              1.25 USD
+  Assets:Broker:Cash
+
+2026-02-28 close Expenses:Old
+2026-02-28 close Assets:Closing:Parent
+
+2026-03-01 * "Broker" "sell"
+  Assets:Broker:Stock         -2 VTI {} @ 120.00 USD
+  Assets:Broker:Cash        240.00 USD
+  Income:Gains
+
+2026-03-01 * "Shop" "food on period_from"
+  Expenses:Food             10.00 EUR
+  Assets:Wallet
+
+2026-03-10 * "Shop" "two-currency elided leg"
+  Expenses:Food              5.00 EUR
+  Expenses:Fees              2.00 USD
+  Assets:Wallet
+
+2026-03-15 ! "Shop" "pending txn"
+  Expenses:Food              7.00 EUR
+  Assets:Wallet             -7.00 EUR
+
+2026-03-16 * "Shop" "posting flag only"
+  ! Expenses:Food            8.00 EUR
+  Assets:Wallet             -8.00 EUR
+
+2026-03-31 * "Shop" "food on as_of"
+  Expenses:Food             20.555 EUR
+  Assets:Wallet
+
+2026-03-31 * "Employer" "salary"
+  Assets:Wallet           1000.00 EUR
+  Income:Salary          -1000.00 EUR
+
+2026-04-01 * "Shop" "after"
+  Expenses:Food           1000.00 EUR
+  Assets:Wallet
+
+2026-06-30 close Assets:Later

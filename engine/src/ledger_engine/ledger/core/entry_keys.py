@@ -60,19 +60,28 @@ def entry_key(entry: port.Directive) -> str:
     return repr(cast("Any", entry)._replace(**fields))
 
 
-def parse_keys(entries: Iterable[port.Directive]) -> dict[rows.Place, str | None]:
-    """Each place (`rows.place`) a transaction of the parse `entries` stands at -> the digest of its key: what the
-    mirror stores as `transaction_key_digest` for the loaded transaction at that place (S0234, BL-0388; protocol v3's
-    `entries` carry the same digest). A place two parsed transactions claim (a user's own `lineno:` metadata) maps to
-    None: neither can be named by it."""
-    out: dict[rows.Place, str | None] = {}
+def parse_keys(
+    entries: Iterable[port.Directive], forms: Mapping[port.WrittenPlace, port.WrittenPosting]
+) -> dict[rows.Spot, rows.Parsed | None]:
+    """Each kind (`rows.KEYED`) and place (`rows.place`) a directive of the parse `entries` stands at -> what the
+    mirror keeps of it: the digest of its key, stored as `transaction_key_digest` for the loaded transaction at that
+    place (S0234, BL-0388; protocol v3's `entries` carry the same digest) and as the `key_digest` of the loaded
+    `balance`, `pad`, `note` or `document` and the `open_key_digest`, `close_key_digest` of an account (S0322); for a
+    transaction also its postings as written (`rows.written`, from the parser's record `forms`,
+    `port.recording_written`; S0318); for another kind the account and date its line names (`rows.names`), which a
+    loaded entry at the place must name too (`rows.parsed_at`). A place two parsed directives of one kind claim (a
+    user's own `lineno:` metadata) maps to None: neither can be named by it."""
+    out: dict[rows.Spot, rows.Parsed | None] = {}
     for entry in entries:
-        if not isinstance(entry, port.Transaction):
+        kind = type(entry)
+        if kind not in rows.KEYED:
             continue
         at = rows.place(entry.meta)
         if at is None:
             continue
-        out[at] = None if at in out else digest(entry_key(entry))
+        spot = (kind, at)
+        postings = rows.written(entry, forms) if isinstance(entry, port.Transaction) else ()
+        out[spot] = None if spot in out else rows.Parsed(digest(entry_key(entry)), postings, rows.names(entry))
     return out
 
 

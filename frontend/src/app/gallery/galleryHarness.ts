@@ -25,6 +25,8 @@
 // proposal server (`proposalServer.ts`), whose other paths go to the invented Activity server, so Activity and a
 // change's page are there for "Open in Activity": `?case=plain|breaks|error|offscreen|unlisted` (the plan proposed),
 // `?delay=ms`. A test drives the server through `window.__proposalServer` (dev only).
+// S0312: the `tree` mode (`/dev/gallery/tree`) is the table mode opened on Accounts, which draws the tree page
+// (`TreePage.vue`: invented accounts in the DataTable's tree rows).
 import { createApp, defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter, createWebHistory, type Router } from 'vue-router'
 
@@ -44,6 +46,7 @@ import ProposalPage from './ProposalPage.vue'
 import { createProposalServer, type ProposalCase } from './proposalServer'
 import ReturnSource from './ReturnSource.vue'
 import TablePage from './TablePage.vue'
+import TreePage from './TreePage.vue'
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 /** Every page but Transactions: its heading, so a test sees which page is shown. */
@@ -54,7 +57,7 @@ const Heading = defineComponent({
 
 /** `table`: a memory router (the address bar stays `/dev/gallery/table`); `return`: a web history under
  * `/dev/gallery/return/`, with figures on Dashboards. */
-export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity' | 'proposal'
+export type HarnessMode = 'table' | 'return' | 'paged' | 'filters' | 'cards' | 'activity' | 'proposal' | 'tree'
 export const RETURN_BASE = '/dev/gallery/return/'
 export const FILTERS_BASE = '/dev/gallery/filters/'
 export const ACTIVITY_BASE = '/dev/gallery/activity/'
@@ -83,18 +86,21 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
         component:
           p.id === 'activity'
             ? ActivityPage
-            : p.id === 'transactions'
-              ? mode === 'proposal'
-                ? ProposalPage
-                : mode === 'cards'
-                  ? CardsPage
-                  : paged
-                    ? PagedPage
-                    : TablePage
-              : own(p.id)
-                ? ReturnSource
-                : Heading,
-        props: own(p.id) || p.id === 'activity' ? false : { title: p.label },
+            : mode === 'tree' && p.id === 'accounts'
+              ? TreePage
+              : p.id === 'transactions'
+                ? mode === 'proposal'
+                  ? ProposalPage
+                  : mode === 'cards'
+                    ? CardsPage
+                    : paged
+                      ? PagedPage
+                      : TablePage
+                : own(p.id)
+                  ? ReturnSource
+                  : Heading,
+        props:
+          own(p.id) || p.id === 'activity' || (mode === 'tree' && p.id === 'accounts') ? false : { title: p.label },
       })),
       // S0263: a change's page, in the activity mode (S0264: and the proposal mode)
       ...(activity
@@ -193,6 +199,7 @@ export async function mountHarness(
   // the memory router starts on Transactions; the web history on the address bar's own page
   if (mode === 'table' || mode === 'paged' || mode === 'cards')
     await router.push(`/w/${HARNESS_WORKSPACE}/transactions`)
+  else if (mode === 'tree') await router.push(`/w/${HARNESS_WORKSPACE}/accounts`)
   else await router.isReady()
   app.mount(el)
 }

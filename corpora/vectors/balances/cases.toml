@@ -1,0 +1,66 @@
+# accounts.balances oracle cases (S0324; INV-02; A-accounts B.5 "the bean-query oracle"): each case is a ledger (a
+# folder holding main.beancount and what it includes) and an `accounts.balances` input. Every account of the ledger
+# (each `open`, and every parent of one) is checked, so the cases name no account.
+#
+# scripts/oracle/gen_balances_vectors.py runs bean-query on the ledger and writes balances.json beside this file;
+# backend/tests/accounts/test_balances_oracle.py asks accounts.balances the same through the real engine and compares.
+
+[[case]]
+id = "november"
+ledger = "household"
+input = { as_of = "2026-11-30", period_from = "2026-11-01" }
+
+[[case]]
+id = "all-time-end-of-october"
+ledger = "household"
+input = { as_of = "2026-10-31" }
+
+[[case]]
+id = "year-to-date-without-the-scheduled-rent"
+ledger = "household"
+input = { as_of = "2026-12-31", period_from = "2026-01-01" }
+
+[[case]]
+id = "a-custom-end-after-the-scheduled-rent"
+ledger = "household"
+input = { as_of = "2027-12-31", period_from = "2026-01-01" }
+
+[[case]]
+id = "before-any-posting"
+ledger = "household"
+input = { as_of = "2025-12-31" }
+
+[[case]]
+id = "one-day-the-pending-gym"
+ledger = "household"
+input = { as_of = "2026-11-29", period_from = "2026-11-29" }
+
+[[case]]
+id = "the-pad-day"
+ledger = "household"
+input = { as_of = "2026-01-01", period_from = "2026-01-01" }
+
+[[case]]
+id = "custom-roots-year"
+ledger = "custom-roots"
+input = { as_of = "2026-12-31", period_from = "2026-03-01" }
+
+[[case]]
+id = "custom-roots-before-the-pending-line"
+ledger = "custom-roots"
+input = { as_of = "2026-03-01" }
+
+[[case]]
+id = "tree-march-cut-days-pending-and-plugins"
+ledger = "tree"
+input = { as_of = "2026-03-31", period_from = "2026-03-01" }
+
+[[case]]
+id = "tree-before-the-closes-closed-means-closed-now"
+ledger = "tree"
+input = { as_of = "2026-02-15", period_from = "2026-01-01" }
+
+[[case]]
+id = "tree-an-empty-period"
+ledger = "tree"
+input = { as_of = "2026-12-31", period_from = "2026-04-02" }

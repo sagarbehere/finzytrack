@@ -15,8 +15,9 @@ review a change, print a table's rows on the base and on the head (`gen_mirror_c
   in `NOT_READ` with its reason.
 - **Normalized** (`normalized`): the case folder's path becomes `<case>` in every text value, and Beancount's
   `input_hash` option (an MD5 over file names and modification times) becomes `<input_hash>`; the build date and the
-  stamp are fixed; a Python traceback in a `ledger_errors` message keeps only its last line (S0112). POSIX paths
-  only (the engine runs on Linux and macOS in CI).
+  stamp are fixed; a Python traceback in a `ledger_errors` message keeps only its last line (S0112); a written
+  document's key digest, which hashes its absolute path, becomes `<document key digest>` (S0322). POSIX paths only
+  (the engine runs on Linux and macOS in CI).
 - **Order**: a table's rows are hashed sorted. SQL row order is not part of the surface; an order the spec defines is
   a column (`posting_id`, ...) and is hashed with its row.
 - **Listing order** (`sorted_listing`, a choice of this harness, not of the product): Beancount does not sort an
@@ -215,6 +216,11 @@ def plugin_files(folder: Path) -> list[str]:
 
 TRACEBACK = "Traceback (most recent call last):"
 MESSAGE = 3  # the message column of a `ledger_errors` row (`ledger_engine.mirror.core.rows`)
+DOCUMENT_KEY = [c.name for c in schema.BY_NAME["documents"].columns].index("key_digest")
+DOCUMENT_DIGEST = "<document key digest>"
+"""A written document's key digest hashes its absolute path (Beancount's parser makes a `document`'s path absolute),
+so it differs with the folder the case is copied to: the snapshot keeps only whether there is one (S0322). Its value
+is checked by `test_directive_keys.py`'s corpus oracle."""
 
 
 def _text(value: str, folder: re.Pattern[str]) -> str:
@@ -240,7 +246,8 @@ def normalized(made: Tables, folder: PurePath) -> dict[str, list[list[Any]]]:
     prints an entry): each backslash doubled, or doubled twice for JSON of such a text; and with `/` for `\\`, as a
     ledger line on Windows may name it and Beancount keeps an absolute `document` path as written (the generated
     `parity/absolute-paths` case). On macOS and Linux the path holds no backslash, so the four are one (S0133, BL-0282:
-    the Windows runner's paths, the 2026-11-19 runs 5 and 6)."""
+    the Windows runner's paths, the 2026-11-19 runs 5 and 6). A written document's key digest becomes
+    `DOCUMENT_DIGEST` (it hashes the folder's path)."""
     text = str(folder)
     doubled = (text.replace("\\", "\\\\"), text.replace("\\", "\\\\\\\\"))
     spellings = sorted({text, *doubled, text.replace("\\", "/")}, key=len, reverse=True)
@@ -256,6 +263,8 @@ def normalized(made: Tables, folder: PurePath) -> dict[str, list[list[Any]]]:
                 values[MESSAGE] = _without_frames(message)
             if name == "ledger_options" and values[0] == "input_hash":
                 values[1] = json.dumps(INPUT_HASH)
+            if name == "documents" and values[DOCUMENT_KEY] is not None:
+                values[DOCUMENT_KEY] = DOCUMENT_DIGEST
             rows.append(values)
         out[name] = sorted(rows, key=lambda r: json.dumps(r, ensure_ascii=False))
     return out

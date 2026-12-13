@@ -162,9 +162,9 @@ def test_the_open_and_the_rebuild_find_the_same_parse_keys(tmp_path: Path) -> No
         {"more.beancount": '2021-06-01 * "Shop" "more"\n  Expenses:Food  2 USD\n  Assets:Bank\n'},
     )
     opened = load_root(root)
-    found: dict[Any, str | None] = {}
-    port.real_load(str(root), [], on_parse=lambda entries: found.update(entry_keys.parse_keys(entries)))
-    assert len(opened.keys) == 2
+    found: dict[Any, Any] = {}
+    port.real_load(str(root), [], on_parse=lambda entries, forms: found.update(entry_keys.parse_keys(entries, forms)))
+    assert [kind for kind, _ in opened.keys].count(port.Transaction) == 2  # S0322: other kinds are keyed too
     assert found == opened.keys
 
 
@@ -249,10 +249,10 @@ def test_the_rebuilds_load_fills_the_same_parse_keys_as_the_open(tmp_path: Path)
     """S0234 round 1 (verifier F1): the rebuild after every save loads through `rebuild._real_load` (`Ports.load`'s
     default); the keys it fills feed the published mirror and must equal the open's."""
     root = write_ledger(tmp_path / "l", OPEN + LUNCH, {})
-    keys: dict[Any, str | None] = {}
+    keys: dict[Any, Any] = {}
     rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
     opened = load_root(root)
-    assert len(opened.keys) == 1
+    assert [kind for kind, _ in opened.keys].count(port.Transaction) == 1  # S0322: other kinds are keyed too
     assert keys == opened.keys
 
 
@@ -267,7 +267,7 @@ def test_the_open_and_the_rebuild_find_the_same_parse_keys_on_every_corpus_root(
             opened = overlay.load(str(r.root), {}, DESKTOP)
             if not isinstance(opened, overlay.Loaded):
                 continue
-            keys: dict[Any, str | None] = {}
+            keys: dict[Any, Any] = {}
             try:
                 rebuild._real_load(str(r.root), [], keys)  # pyright: ignore[reportPrivateUsage]
             except Exception as e:  # Beancount's own load raising on the root: the rebuild refuses it

@@ -13,6 +13,7 @@ import json
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,8 @@ class P:
     cost: tuple[str, str] | None = None
     price: tuple[str, str] | None = None
     kind: str | None = "same"  # the mirror's canonical kind: "same" = the written root (a default ledger)
+    written: tuple[Any, ...] = (None,) * 6  # the as-written columns (S0318): index, price form and number, cost form
+    # and numbers (JSON text), amount_auto
 
 
 @dataclass(frozen=True)
@@ -104,8 +107,33 @@ def rows_of(txns: list[T]) -> list[tuple[Any, ...]]:
                     line,
                     key_digest(t, line),
                     unbalanced,
+                    *p.written,
                 )
             )
+    return out
+
+
+def running_of(txns: list[T]) -> list[tuple[Any, ...]]:
+    """The running balances the engine's build writes for `txns` (`rows.running_balance_rows`, S0319): per posting with
+    units and per account at or above its account, the balance with sub-accounts in its commodity after it, and the
+    same leaving out `!` transactions; `posting_id` counted as `rows_of` counts it."""
+    sums: dict[tuple[str, str], tuple[Decimal, Decimal]] = {}
+    out: list[tuple[Any, ...]] = []
+    posting_id = 0
+    for t in txns:
+        for p in t.postings:
+            posting_id += 1
+            if p.amount is None or p.commodity is None:
+                continue
+            parts = p.account.split(":")
+            for end in range(len(parts), 0, -1):
+                name = ":".join(parts[:end])
+                total, cleared = sums.get((name, p.commodity), (Decimal(0), Decimal(0)))
+                total += Decimal(p.amount)
+                if t.flag != "!":
+                    cleared += Decimal(p.amount)
+                sums[(name, p.commodity)] = (total, cleared)
+                out.append((name, p.commodity, t.date, posting_id, format(total, "f"), format(cleared, "f")))
     return out
 
 
@@ -114,7 +142,8 @@ COLUMNS = (
     " transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency,"
     " cost_amount, cost_currency, cost_date, price_amount, price_currency, transaction_metadata_json,"
     " posting_metadata_json, document_count, account_kind, transaction_ordinal, transaction_key_digest,"
-    " transaction_unbalanced_json"
+    " transaction_unbalanced_json, source_posting_index, price_written, price_written_number, cost_written,"
+    " cost_written_numbers, amount_auto"
 )
 
 
@@ -125,8 +154,12 @@ def write_mirror(
     version: str = V1,
     accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
     parents: Sequence[tuple[str, str | None]] | None = None,
+    documents: Sequence[tuple[str, str]] = (),
+    commodities: Sequence[tuple[str, int | None]] = (),
 ) -> None:
-    """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243)."""
+    """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243).
+    `documents` are `m_documents` rows (account, date); `commodities` are `m_commodities` rows (code,
+    display_precision) (S0324)."""
     make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
     con = sqlite3.connect(path)
     try:
@@ -137,6 +170,9 @@ def write_mirror(
             "INSERT INTO m_accounts (name, account_kind, open_date, close_date) VALUES (?, ?, ?, ?)", accounts or []
         )
         con.executemany("INSERT INTO m_account_parents (name, account_kind) VALUES (?, ?)", parents or [])
+        con.executemany("INSERT INTO m_running_balances VALUES (?, ?, ?, ?, ?, ?)", running_of(txns))
+        con.executemany("INSERT INTO m_documents (account, date) VALUES (?, ?)", documents)
+        con.executemany("INSERT INTO m_commodities (code, display_precision) VALUES (?, ?)", commodities)
         con.commit()
     finally:
         con.close()
@@ -151,13 +187,23 @@ class Rig:
         txns: list[T],
         accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
         parents: Sequence[tuple[str, str | None]] | None = None,
+        documents: Sequence[tuple[str, str]] = (),
+        commodities: Sequence[tuple[str, int | None]] = (),
     ):
         from app.mirror.files import mirror_dir
 
         self.folder = Path(mirror_dir(tmp / "cache", K))
         self.folder.mkdir(parents=True)
-        write_mirror(self.folder / GEN1, txns, accounts=accounts, parents=parents)
-        write_mirror(self.folder / GEN2, txns, version=V2, accounts=accounts, parents=parents)
+        for name, version in ((GEN1, V1), (GEN2, V2)):
+            write_mirror(
+                self.folder / name,
+                txns,
+                version=version,
+                accounts=accounts,
+                parents=parents,
+                documents=documents,
+                commodities=commodities,
+            )
         publish(self.folder, GEN1)
         self.floors = GenerationFloors(Everyone())
         self.container = FakeContainer(FixedAccess(Open(K)))

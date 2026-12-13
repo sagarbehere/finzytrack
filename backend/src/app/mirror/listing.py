@@ -44,12 +44,14 @@ significant digits a bound may compare inexactly); a total is summed by the call
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.money import PLAIN_NOTATION
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
 
@@ -59,17 +61,25 @@ __all__ = [
     "PAYEE_KEY_CHARS",
     "AccountRow",
     "Assertion",
+    "BalancePage",
     "Docs",
+    "HeldAt",
+    "Holding",
     "Off",
     "PostingAmount",
     "PostingRow",
     "Sort",
     "Step",
+    "Sums",
     "TransactionRow",
     "TxnFilter",
     "TxnPage",
+    "Written",
+    "WrittenCost",
     "account_kinds",
     "accounts_page",
+    "balance_page",
+    "balances_after",
     "in_subtree",
     "passed_assertions",
     "posting_amounts",
@@ -146,6 +156,43 @@ class PostingRow:
     price_amount: str | None
     price_commodity: str | None
     metadata_json: UntrustedText | None
+    written: Written | None = None
+    """The posting as written (the mirror's as-written columns, S0318); None where no written posting stands."""
+    posting_id: int = 0
+    """The mirror's `posting_id`: the key of its running balances (S0319)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Holding:
+    """One commodity of an account's balance (with its sub-accounts), in units, as the mirror's decimal text."""
+
+    commodity: str
+    units: str
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenCost:
+    """A cost as written (`cost_written_numbers`): each part None when left out; numbers as decimal text."""
+
+    per: str | None
+    total: str | None
+    currency: str | None
+    date: str | None
+    label: UntrustedText | None
+
+
+@dataclass(frozen=True, slots=True)
+class Written:
+    """A posting as written (`design/specs/mirror/README.md` "As-written columns"): its place among the written
+    postings from 0, its price form (`@`, `@@`) and number as written, its cost form (`{}`, `{{}}`) and parts, and
+    whether its number was left out."""
+
+    source_index: int
+    price: Literal["@", "@@"] | None
+    price_number: str | None
+    cost: Literal["{}", "{{}}"] | None
+    cost_parts: WrittenCost | None
+    auto: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,11 +283,12 @@ _IN_POSTING_META: Final = "p.transaction_ordinal IN (SELECT q.transaction_ordina
 """The start of "a posting of the same transaction has metadata that…" (the module's docstring: the ordinal)."""
 
 
-def _under(column: str) -> str:
+def _under(column: str, account: str = "?") -> str:
     """The one test of "an account or below it" (`account_match: subtree`; EP-23): `column` is the account, or starts
-    with it and then `:`. It takes the account three times, bound. `substr` compares the characters as they are, so
-    `%` and `_` are literal and no case is folded; a name that only starts alike (`Expenses:FoodX`) is not below it."""
-    return f"({column} = ? OR substr({column}, 1, length(?) + 1) = ? || ':')"
+    with it and then `:`. It takes the account three times: bound (`?`, the default), or another column's name
+    (`_parents`). `substr` compares the characters as they are, so `%` and `_` are literal and no case is folded; a
+    name that only starts alike (`Expenses:FoodX`) is not below it."""
+    return f"({column} = {account} OR substr({column}, 1, length({account}) + 1) = {account} || ':')"
 
 
 def _selection(f: TxnFilter, params: list[object]) -> str:
@@ -451,7 +499,8 @@ POSTING_COLUMNS: Final = (
     "posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag,"
     " transaction_payee, transaction_narration, transaction_tags, transaction_links, document_count, account,"
     " account_kind, amount, currency, cost_amount, cost_currency, cost_date, cost_label, price_amount,"
-    " price_currency, posting_metadata_json, transaction_ordinal, transaction_key_digest, transaction_unbalanced_json"
+    " price_currency, posting_metadata_json, transaction_ordinal, transaction_key_digest, transaction_unbalanced_json,"
+    " source_posting_index, price_written, price_written_number, cost_written, cost_written_numbers, amount_auto"
 )
 
 
@@ -504,6 +553,8 @@ def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> Transaction
                 price_amount=_opt_text(r[18]),
                 price_commodity=_opt_text(r[19]),
                 metadata_json=_opt_untrusted(r[20]),
+                written=_written(r[24:30]),
+                posting_id=_int(r[0]),
             )
             for r in rows
         ),
@@ -610,6 +661,55 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
     return {_text(n): _text(k) for n, k in rows}
 
 
+_AMOUNT: Final = re.compile(PLAIN_NOTATION)
+"""A running balance as the mirror writes it (`rows.number`): the wire's one plain-notation shape."""
+_NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
+_SUMS_AT: Final = (
+    "SELECT posting_id, units, cleared_units FROM m_running_balances WHERE account = ? AND commodity = ?"
+    " AND posting_id <= ? ORDER BY posting_id DESC LIMIT 1"
+)
+"""An account's running sums in one commodity after a posting: one step of the table's index (`balance_after`,
+`accounts.balances`)."""
+
+
+def balances_after(
+    con: sqlite3.Connection, account: str, subtree: bool, postings: Sequence[PostingRow]
+) -> dict[int, tuple[Holding, ...]]:
+    """S0319 (A-transactions TS32, B.2.2 `balance_after`): for each of `postings` in `account` (or below it, when
+    `subtree`), by its `posting_id`, `account`'s balance with all its sub-accounts after that posting, from the
+    mirror's running balances (README "Running balances"): the posting's own commodity first, always, then every other
+    commodity the account holds then (not zero), by code. Every posting of the account counts, also those the list's
+    other filters leave out (R2-D2). Each lookup is one step of the table's index, so a page costs its postings times
+    the account's commodities, never the account's history."""
+    require_table(con, "m_running_balances")
+    names = [p.account.text for p in postings]
+    inside = in_subtree(con, account, names) if subtree else frozenset(n for n in names if n == account)
+    wanted = [p for p in postings if p.account.text in inside]
+    if not wanted:
+        return {}
+    commodities: list[str] = []
+    after = ""
+    while True:  # each distinct commodity of the account by one index step (no scan of its rows)
+        found = _run(con, _NEXT_COMMODITY, [account, after])[0][0]
+        if found is None:
+            break
+        after = _text(found)
+        commodities.append(after)
+    out: dict[int, tuple[Holding, ...]] = {}
+    for p in wanted:
+        own = p.commodity
+        held: list[Holding] = []
+        for commodity in sorted(commodities, key=lambda c: (c != own, c)):
+            sums = _sums_at(con, account, commodity, p.posting_id)
+            if sums is None:
+                continue
+            zero = Decimal(sums.units) == 0  # exact: the mirror's plain decimal text, checked by `_sums_at`
+            if commodity == own or not zero:
+                held.append(Holding(commodity, sums.units))
+        out[p.posting_id] = tuple(held)
+    return out
+
+
 def in_subtree(con: sqlite3.Connection, account: str, names: Sequence[str]) -> frozenset[str]:
     """Which of `names` are `account` or below it, by the subtree test the transaction filter uses (`_under`; S0250,
     BL-0414): `changes.list` asks it of its records' accounts, so a change is found under a parent by the same rule a
@@ -651,6 +751,192 @@ def passed_assertions(con: sqlite3.Connection, candidates: Sequence[Assertion]) 
     )
     found = {Assertion(_text(d), _text(a), _text(n), _text(c)) for d, a, n, c in _run(con, sql, accounts)}
     return wanted & found
+
+
+# -- the tree's balances (accounts.balances, S0324) --------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Sums:
+    """An account's running sums (with all its sub-accounts) in one commodity after one posting (README "Running
+    balances"): `units` counts every transaction, `cleared` leaves out the pending (`!`) ones; both the mirror's plain
+    decimal text, checked."""
+
+    posting_id: int
+    units: str
+    cleared: str
+
+
+@dataclass(frozen=True, slots=True)
+class HeldAt:
+    """One commodity an account (with its sub-accounts) has a posting in up to the end cut: its sums at the end cut
+    and at the start cut (None: no posting in the commodity up to that cut, or no start cut was asked)."""
+
+    commodity: str
+    end: Sums
+    start: Sums | None
+
+
+@dataclass(frozen=True, slots=True)
+class BalancePage:
+    """What `accounts.balances` computes a page from, read on one connection to one generation:
+    - `rows`, `before`, `after`: the page of `accounts_page` (the same names, the same order);
+    - `parent`: each name the ledger has (`accounts.list`'s names and every account holding running balances, one no
+      `open` names included) mapped to its parent (None for a root), among those names (`_parents`);
+    - `kinds`: the canonical kind of each of those names `accounts.list` has (ADR-0024); a name only the running
+      balances hold is absent;
+    - `closed`: the accounts with a `close`;
+    - `held`: the commodities of every account the page needs (each row's account, each root, their direct
+      sub-accounts holding running balances, each closed account below them and its direct sub-accounts);
+    - `documents`: the `document` entries of each row's account and each root (its own, any date);
+    - `precision`: `commodities.display_precision` of each commodity held by a row's account or a root (None: the
+      mirror has no number for it, or no row)."""
+
+    rows: tuple[AccountRow, ...]
+    before: bool
+    after: bool
+    parent: dict[str, str | None]
+    kinds: dict[str, str]
+    closed: frozenset[str]
+    held: dict[str, tuple[HeldAt, ...]]
+    documents: dict[str, int]
+    precision: dict[str, int | None]
+
+
+_CUTS: Final = (
+    "SELECT MAX(CASE WHEN date <= ? THEN posting_id END), MIN(CASE WHEN date > ? THEN posting_id END),"
+    " MAX(CASE WHEN date < ? THEN posting_id END), MIN(CASE WHEN date >= ? THEN posting_id END)"
+    " FROM m_running_balances"
+)
+_NEXT_ACCOUNT: Final = "SELECT MIN(account) FROM m_running_balances WHERE account > ?"
+
+
+def balance_page(con: sqlite3.Connection, step: Step | None, limit: int, end: str, start: str | None) -> BalancePage:
+    """S0324 (A-accounts AC1b): a page of `accounts_page` and every figure `accounts.balances` computes it from: each
+    needed account's running sums (TS32's `m_running_balances`, README "Running balances") at the **end cut**, after
+    the last posting dated on or before `end`, and, when `start` is given, at the **start cut**, after the last
+    posting dated before `start`.
+
+    The cuts rely on the load's order being Beancount's entry order, date first (`posting_id` grows with the date;
+    Beancount's loader sorts the entries after every plugin): both are found in one scan of the table, which also
+    checks that no posting dated after a cut comes before it, so a mirror out of that order is `NotAMirrorError`, never
+    a figure cut at the wrong posting. Every other read of the table is one step of its index `(account, commodity,
+    posting_id)`: the accounts holding running balances (`_NEXT_ACCOUNT`), and per needed account its commodities
+    (`_NEXT_COMMODITY`) and two sums per commodity."""
+    require_table(con, "m_running_balances")
+    require_table(con, "m_documents")
+    require_table(con, "m_commodities")
+    rows, before, after = accounts_page(con, step, limit)
+    first = end if start is None else start  # with no start cut, the scan's second pair is not read
+    end_at, past_end, start_at, past_start = _run(con, _CUTS, (end, end, first, first))[0]
+    end_cut = 0 if end_at is None else _int(end_at)
+    start_cut = 0 if start_at is None else _int(start_at)
+    if (past_end is not None and _int(past_end) <= end_cut) or (
+        start is not None and past_start is not None and _int(past_start) <= start_cut
+    ):
+        msg = "the running balances are not in date order: no day cut can be read"
+        raise NotAMirrorError(msg)
+    holding = _holding_accounts(con)
+    listed = [_text(n) for (n,) in _run(con, f"SELECT name FROM {_NAMES}", ())]  # noqa: S608 (fixed fragments)
+    parent = _parents(con, sorted(set(listed) | holding))
+    kinds = account_kinds(con, listed)
+    closed = frozenset(_text(n) for (n,) in _run(con, "SELECT name FROM m_accounts WHERE close_date IS NOT NULL", ()))
+    subjects = list(dict.fromkeys([r.name.text for r in rows] + [n for n, up in parent.items() if up is None]))
+    needed = _needed(subjects, parent, closed, holding)
+    held = {name: _held(con, name, end_cut, None if start is None else start_cut) for name in sorted(needed)}
+    shown = sorted({h.commodity for name in subjects for h in held.get(name, ())})
+    return BalancePage(
+        rows, before, after, parent, kinds, closed, held, _document_counts(con, subjects), _precisions(con, shown)
+    )
+
+
+def _holding_accounts(con: sqlite3.Connection) -> frozenset[str]:
+    """Every account holding running balances, each by one step of the index (no scan of the rows)."""
+    found: set[str] = set()
+    after = ""
+    while (name := _run(con, _NEXT_ACCOUNT, (after,))[0][0]) is not None:
+        after = _text(name)
+        found.add(after)
+    return frozenset(found)
+
+
+def _parents(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, str | None]:
+    """Each of `names` mapped to its parent: the longest other of `names` it sits under, by `_under`, the mirror reads'
+    one reading of Beancount's separator (EP-23: the build's account grammar names the parts; this only finds a name's
+    place among names the build wrote). Each strictly shorter start of a name (`cut`) is looked up among the names
+    (SQLite's automatic index), so the cost grows with the names' length, never with their number squared (2,000 names:
+    0.04 s, where comparing every pair takes 0.9 s); of a name's starts it sits under, the longest is the greatest (a
+    start sorts before every longer text). NULL for a name under no other: a root. The parent is the direct one when
+    `names` holds every name above each of its names, as `balance_page` passes it (the running balances hold every
+    account above a posting's, `m_account_parents` every name above an `open`)."""
+    sql = (
+        "WITH RECURSIVE s(name) AS MATERIALIZED (SELECT value FROM json_each(?)),"  # noqa: S608 (fixed fragments)
+        " cut(name, k) AS (SELECT name, 1 FROM s WHERE 1 < length(name)"
+        " UNION ALL SELECT name, k + 1 FROM cut WHERE k + 1 < length(name))"
+        " SELECT s.name, (SELECT MAX(m.name) FROM cut c JOIN s m ON m.name = substr(c.name, 1, c.k)"
+        f" WHERE c.name = s.name AND {_under('s.name', 'm.name')}) FROM s"
+    )
+    rows = _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))
+    return {_text(n): _opt_text(up) for n, up in rows}
+
+
+def _needed(
+    subjects: Sequence[str], parent: dict[str, str | None], closed: frozenset[str], holding: frozenset[str]
+) -> set[str]:
+    """The accounts whose sums a page needs: each subject, each closed account below one, and the direct sub-accounts
+    of both; only those holding running balances (any other holds nothing)."""
+    wanted = set(subjects)
+    owners = wanted | {name for name in closed if _below_one_of(name, wanted, parent)}
+    return (owners | {name for name, up in parent.items() if up in owners}) & holding
+
+
+def _below_one_of(name: str, accounts: set[str], parent: dict[str, str | None]) -> bool:
+    up = parent.get(name)
+    while up is not None:
+        if up in accounts:
+            return True
+        up = parent.get(up)
+    return False
+
+
+def _held(con: sqlite3.Connection, account: str, end_cut: int, start_cut: int | None) -> tuple[HeldAt, ...]:
+    out: list[HeldAt] = []
+    after = ""
+    while (found := _run(con, _NEXT_COMMODITY, (account, after))[0][0]) is not None:
+        after = _text(found)
+        end = _sums_at(con, account, after, end_cut)
+        if end is not None:
+            out.append(HeldAt(after, end, None if start_cut is None else _sums_at(con, account, after, start_cut)))
+    return tuple(out)
+
+
+def _sums_at(con: sqlite3.Connection, account: str, commodity: str, cut: int) -> Sums | None:
+    got = _run(con, _SUMS_AT, (account, commodity, cut))
+    if not got:
+        return None
+    posting_id, units, cleared = got[0]
+    for text in (units, cleared):  # the mirror's notation: never NaN, an exponent or padding (S0319)
+        if _AMOUNT.fullmatch(_text(text)) is None:
+            raise _bad(text)
+    return Sums(_int(posting_id), _text(units), _text(cleared))
+
+
+def _document_counts(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, int]:
+    sql = "SELECT n.value, (SELECT COUNT(*) FROM m_documents d WHERE d.account = n.value) FROM json_each(?) n"
+    return {_text(n): _int(c) for n, c in _run(con, sql, (json.dumps(list(names), ensure_ascii=False),))}
+
+
+def _precisions(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, int | None]:
+    sql = (
+        "SELECT n.value, (SELECT MAX(c.display_precision) FROM m_commodities c WHERE c.code = n.value)"
+        " FROM json_each(?) n"
+    )
+    out: dict[str, int | None] = {}
+    for code, digits in _run(con, sql, (json.dumps(list(codes), ensure_ascii=False),)):
+        if digits is not None and _int(digits) < 0:
+            raise _bad(digits)
+        out[_text(code)] = None if digits is None else _int(digits)
+    return out
 
 
 def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) -> bool:
@@ -703,6 +989,61 @@ def _mark(value: object) -> tuple[Off, ...] | None:
         fields = cast("dict[str, object]", item)
         out.append(Off(_text(fields.get("commodity")), _text(fields.get("residual")), _text(fields.get("tolerance"))))
     return tuple(out)
+
+
+def _price_form(value: object) -> Literal["@", "@@"] | None:
+    match value:
+        case None:
+            return None
+        case "@":
+            return "@"
+        case "@@":
+            return "@@"
+        case _:
+            raise _bad(value)
+
+
+def _cost_form(value: object) -> Literal["{}", "{{}}"] | None:
+    match value:
+        case None:
+            return None
+        case "{}":
+            return "{}"
+        case "{{}}":
+            return "{{}}"
+        case _:
+            raise _bad(value)
+
+
+def _written(columns: Sequence[object]) -> Written | None:
+    """The as-written columns of one posting (the engine's `rows.written_columns`): all NULL where no written posting
+    stands; anything else not of their shapes is a mirror this reader cannot read."""
+    index, price, price_number, cost, numbers, auto = columns
+    if index is None:
+        if any(c is not None for c in columns):
+            raise _bad(columns)
+        return None
+    if _int(auto) not in (0, 1):
+        raise _bad(auto)
+    parts: WrittenCost | None = None
+    if numbers is not None:
+        try:
+            item: object = json.loads(_text(numbers), parse_float=Decimal)
+        except ValueError as e:
+            raise _bad(numbers) from e
+        if not isinstance(item, dict):
+            raise _bad(item)
+        fields = cast("dict[str, object]", item)
+        parts = WrittenCost(
+            _opt_text(fields.get("per")),
+            _opt_text(fields.get("total")),
+            _opt_text(fields.get("currency")),
+            _opt_text(fields.get("date")),
+            _opt_untrusted(fields.get("label")),
+        )
+    if (cost is None) != (parts is None):
+        raise _bad(columns)
+    return Written(_int(index), _price_form(price), _opt_text(price_number), _cost_form(cost), parts, auto == 1)
 
 
 def _key(value: object, sort: Sort) -> Key:

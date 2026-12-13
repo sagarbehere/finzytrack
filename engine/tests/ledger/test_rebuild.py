@@ -1126,6 +1126,7 @@ def test_the_rebuilds_mirror_carries_the_parse_keys(root: Path, cache: Path) -> 
     con.close()
     loaded = overlay.load(str(root), {}, DesktopPolicy())
     assert isinstance(loaded, overlay.Loaded)
-    assert got == list(loaded.keys.values())
+    txns = [k for (kind, _), k in loaded.keys.items() if kind is port.Transaction]  # S0322: other kinds keyed too
+    assert got == [None if k is None else k.digest for k in txns]
     assert got[0] is not None
     assert len(got[0]) == 64

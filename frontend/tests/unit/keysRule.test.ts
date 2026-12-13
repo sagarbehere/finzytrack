@@ -169,6 +169,7 @@ const NATIVE: Record<string, number> = {
   'app/shell/WorkspaceMenu.vue': 1,
   'app/shell/useSidebarEdge.ts': 1,
   'app/switch/BlockedChoices.vue': 1,
+  'components/app/DateField.vue': 1,
   'components/app/PageTabs.vue': 2,
   'components/app/accounts/AccountCombobox.vue': 6,
   'components/app/filters/AddFilter.vue': 2,

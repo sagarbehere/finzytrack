@@ -14,7 +14,11 @@
 // never selected (S-U2 B.4). The line rows carry `ft-line`, so a cell is found among the lines, never counting the header row. In card
 // mode (`cardLines`, D7, board 3) the block is one card in one gridcell: the checkbox (selectable) and the ⋯ (a row
 // menu) always drawn, then the page's columns line by line; the gridcell holds the Tab stop and the focus ring.
-import { Ellipsis } from '@lucide/vue'
+// S0312, tree rows (A-accounts.md MR9): the row carries its treegrid facts, and the first page column (after the
+// selection column) draws an indentation of `treeStep` px per level below the first, then a chevron on a parent (`▶`,
+// turned down when expanded; `.ft-tree-toggle`, whose press the table reads) or a spacer of the same width on a leaf,
+// then the page's cell.
+import { ChevronRight, Ellipsis } from '@lucide/vue'
 import { computed, inject, onBeforeUpdate, onMounted, watch, type ComponentPublicInstance } from 'vue'
 
 import IconButton from '../IconButton.vue'
@@ -73,6 +77,14 @@ const props = defineProps<{
   colCount: number
   /** Card mode (S0249): the card's lines; null draws the table's row. */
   cardLines: readonly CardCells<B, L>[] | null
+  /** Tree rows (S0312): the row's level (from 1), place among its siblings and their count, and on a parent whether it
+   * is expanded (null on a leaf); all null in a table without a tree. */
+  treeLevel: number | null
+  treePos: number | null
+  treeSize: number | null
+  treeExpanded: boolean | null
+  /** The indentation per level, in CSS px. */
+  treeStep: number
 }>()
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
@@ -98,6 +110,12 @@ const lineIndexes = computed(() => Array.from({ length: lineCount.value }, (_, i
 /** `aria-rowindex` of line `li` (the group header, when drawn, takes the row before the first line). */
 const lineRow = (li: number) => props.rowIndex + li
 const last = computed(() => props.columns.length - 1)
+/** The column that draws the tree's indentation and chevron: the first page column (S0312). */
+const treeColumn = computed(() =>
+  props.treeLevel === null ? -1 : props.columns.findIndex((c) => c.column.id !== SELECT_COLUMN),
+)
+const indentStyle = computed(() => ({ width: `${String(((props.treeLevel ?? 1) - 1) * props.treeStep)}px` }))
+const toggleStyle = computed(() => ({ width: `${String(props.treeStep)}px` }))
 
 function cellClass(ci: number, li: number, layout: CellLayout<B, L>): string[] {
   const out = ['py-cell-y align-top [overflow-wrap:anywhere]', ci === 0 ? 'pl-3.5 pr-2.5' : 'px-2.5']
@@ -241,6 +259,10 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
       class="ft-line"
       :aria-rowindex="lineRow(li)"
       :aria-selected="props.selectable ? (props.selected ? 'true' : 'false') : undefined"
+      :aria-level="props.treeLevel ?? undefined"
+      :aria-posinset="props.treePos ?? undefined"
+      :aria-setsize="props.treeSize ?? undefined"
+      :aria-expanded="props.treeExpanded === null ? undefined : props.treeExpanded ? 'true' : 'false'"
     >
       <template v-for="(layout, ci) in props.columns" :key="layout.column.id">
         <td
@@ -272,6 +294,22 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
             :label="layout.column.header"
             :done="props.editDone"
           />
+          <span v-else-if="ci === treeColumn" class="flex items-start">
+            <span class="ft-tree-indent shrink-0" aria-hidden="true" :style="indentStyle" />
+            <span
+              v-if="props.treeExpanded !== null"
+              class="ft-tree-toggle text-muted-foreground flex h-[1lh] shrink-0 cursor-pointer items-center"
+              aria-hidden="true"
+              :style="toggleStyle"
+              ><ChevronRight
+                class="size-4 motion-safe:transition-transform"
+                :class="props.treeExpanded ? 'rotate-90' : ''"
+            /></span>
+            <span v-else class="ft-tree-spacer shrink-0" aria-hidden="true" :style="toggleStyle" />
+            <span class="min-w-0 flex-1"
+              ><component :is="layout.column.cell" :block="props.entry.block" :line="props.entry.lines[li]"
+            /></span>
+          </span>
           <component :is="layout.column.cell" v-else :block="props.entry.block" :line="props.entry.lines[li]" />
         </td>
       </template>

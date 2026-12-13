@@ -14,6 +14,7 @@ beside the case that must pass (EP-29). The mirror is synthetic (`tests/transact
 from __future__ import annotations
 
 import json
+import sqlite3
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ import pytest
 from app.ops.paging import MAX_CURSOR_CHARS
 from app.platform.errors import ErrorCode
 from app.transactions.operations import ListTransactions
-from tests.transactions.support import GEN2, V1, V2, P, Rig, T, key_digest, refusal
+from tests.transactions.support import GEN1, GEN2, V1, V2, P, Rig, T, key_digest, refusal
 
 pytestmark = [pytest.mark.op("transactions.list"), pytest.mark.cap("CAP-TXN-QUERY")]
 
@@ -708,3 +709,198 @@ def test_the_filter_model_takes_true_and_the_query_strings_true_only() -> None:
             continue
         with pytest.raises(ValueError, match="unbalanced"):
             ListTransactions.model_validate({"unbalanced": bad})
+
+
+def test_each_posting_answers_how_it_was_written(tmp_path: Path) -> None:
+    """S0318 (A-transactions TS1, R2-T2): each posting answers the mirror's as-written columns beside the booked ones:
+    `source_index` (its place among the written postings), `price_written` (`@` or `@@` with the number as written:
+    the total for `@@`), `cost_written` (`{}` or `{{}}` with its numbers, currency, date and label as written) and
+    `auto` (the number left out). A posting with no written posting (a plugin's, a padding transaction's) answers null
+    for each; the booked amounts are unchanged."""
+    lot = json.dumps({"per": None, "total": "1000", "currency": "USD", "date": "2026-01-01", "label": "lot-a"})
+    ledger = [
+        T(
+            "2026-03-01",
+            "Broker",
+            "buy",
+            (
+                P(
+                    "Assets:Broker",
+                    "10",
+                    "HOOL",
+                    cost=("100", "USD"),
+                    price=("110", "USD"),
+                    written=(0, "@@", "1100", "{{}}", lot, 0),
+                ),
+                P("Assets:Bank", "-1000", "USD", written=(1, None, None, None, None, 1)),
+                P("Expenses:Fees", "0", "USD"),
+            ),
+        ),
+    ]
+    rig = Rig(tmp_path, ledger)
+    (block,) = rig.get("transactions.list")["data"]["items"]
+    first, bank, added = block["postings"]
+    assert (first["price_amount"], first["cost_amount"]) == ("110", "100")  # booked: per unit
+    assert first["source_index"] == 0
+    assert first["price_written"] == {"form": "@@", "amount": "1100"}
+    assert first["cost_written"] == {
+        "form": "{{}}",
+        "per": None,
+        "total": "1000",
+        "commodity": "USD",
+        "date": "2026-01-01",
+        "label": "lot-a",
+    }
+    assert first["auto"] is False
+    assert (bank["source_index"], bank["price_written"], bank["cost_written"], bank["auto"]) == (1, None, None, True)
+    assert (added["source_index"], added["price_written"], added["cost_written"], added["auto"]) == (None,) * 4
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        pytest.param((0, None, None, None, None, 2), id="auto not 0 or 1"),
+        pytest.param((0, None, None, "{}", None, 0), id="a cost form without its numbers"),
+        pytest.param((0, None, None, None, '{"per": null}', 0), id="cost numbers without a form"),
+        pytest.param((0, "@@@", "1", None, None, 0), id="an unknown price form"),
+        pytest.param((None, "@", "1", None, None, None), id="facts with no index"),
+    ],
+)
+def test_as_written_columns_not_of_their_shapes_are_a_mirror_the_list_cannot_read(
+    tmp_path: Path, written: tuple[Any, ...]
+) -> None:
+    """S0318, verifier F3: the reader never guesses at a row the engine's build cannot make; the list answers
+    MIRROR_UNAVAILABLE, never a posting with made-up facts. The near miss beside it reads."""
+    good = T("2026-01-01", "A", "fine", (P("Expenses:Food", "1", written=(0, None, None, None, None, 0)),))
+    assert Rig(tmp_path / "good", [good]).get("transactions.list")["data"]["items"][0]["postings"][0]["auto"] is False
+    bad = T("2026-01-01", "A", "bad", (P("Expenses:Food", "1", written=written),))
+    status, code, _ = refusal(Rig(tmp_path / "bad", [bad]).request("transactions.list"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+BOOK = [
+    T("2026-11-01", "Statement", "opening", (P("Assets:Bank:Checking", "5000.00"), P("Equity:Opening", "-5000.00"))),
+    T("2026-11-02", "Employer", "salary", (P("Assets:Bank:Checking", "3200.00"), P("Income:Salary", "-3200.00"))),
+    T("2026-11-03", "Bank", "pocket", (P("Assets:Bank:Checking:Pocket", "100.00"), P("Income:Salary", "-100.00"))),
+    T("2026-11-04", "Broker", "shares", (P("Assets:Bank:Checking", "3", "VTI"), P("Equity:Opening", "-3", "VTI"))),
+    T("2026-11-08", "Corner Bakery", "bread", (P("Expenses:Food", "38.00"), P("Assets:Bank:Checking", "-38.00"))),
+    T("2026-11-09", "Broker", "sold", (P("Assets:Bank:Checking", "-3", "VTI"), P("Equity:Opening", "3", "VTI"))),
+    T("2026-11-10", "Me", "move", (P("Assets:Bank:Checking", "-50.00"), P("Assets:Bank:Checking:Pocket", "50.00"))),
+]
+
+
+def after(rig: Rig, **params: Any) -> list[tuple[str, str, Any]]:
+    items = rig.get("transactions.list", sort="date", direction="asc", **params)["data"]["items"]
+    return [(b["narration"], p["account"], p["balance_after"]) for b in items for p in b["postings"]]
+
+
+def held(*pairs: tuple[str, str]) -> list[dict[str, str]]:
+    return [{"commodity": c, "units": u} for c, u in pairs]
+
+
+def test_one_account_answers_its_balance_with_sub_accounts_after_each_of_its_postings(tmp_path: Path) -> None:
+    """S0319 (A-transactions TS32, B.2.2, R2-T9, R2-T10): with one exact account and the date sort, each of its own
+    postings answers the balance of the account **with its sub-accounts** after it (the pocket's 100.00 counts), its
+    own commodity first, then every other one held then (not zero); every other posting answers null."""
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking")
+    assert got == [
+        ("opening", "Assets:Bank:Checking", held(("EUR", "5000.00"))),
+        ("opening", "Equity:Opening", None),
+        ("salary", "Assets:Bank:Checking", held(("EUR", "8200.00"))),
+        ("salary", "Income:Salary", None),
+        ("shares", "Assets:Bank:Checking", held(("VTI", "3"), ("EUR", "8300.00"))),
+        ("shares", "Equity:Opening", None),
+        ("bread", "Expenses:Food", None),
+        ("bread", "Assets:Bank:Checking", held(("EUR", "8262.00"), ("VTI", "3"))),
+        ("sold", "Assets:Bank:Checking", held(("VTI", "0"), ("EUR", "8262.00"))),  # its own commodity, even at zero
+        ("sold", "Equity:Opening", None),
+        ("move", "Assets:Bank:Checking", held(("EUR", "8212.00"))),  # VTI is no longer held
+        ("move", "Assets:Bank:Checking:Pocket", None),  # the near miss: a sub-account's own posting, exact filter
+    ]
+
+
+def test_with_sub_accounts_the_sub_accounts_postings_answer_too(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking", account_match="subtree")
+    assert ("pocket", "Assets:Bank:Checking:Pocket", held(("EUR", "8300.00"))) in got
+    assert ("pocket", "Income:Salary", None) in got
+    assert ("move", "Assets:Bank:Checking:Pocket", held(("EUR", "8262.00"))) in got
+
+
+def test_the_balance_counts_the_postings_other_filters_hide(tmp_path: Path) -> None:
+    """R2-D2: a text filter hides the salary; the bakery's balance still counts it."""
+    rig = Rig(tmp_path, BOOK)
+    got = after(rig, account="Assets:Bank:Checking", text="Bakery")
+    assert got == [
+        ("bread", "Expenses:Food", None),
+        ("bread", "Assets:Bank:Checking", held(("EUR", "8262.00"), ("VTI", "3"))),
+    ]
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        pytest.param({"sort": "amount"}, id="another sort"),
+        pytest.param({"sort": "payee"}, id="the payee sort"),
+    ],
+)
+def test_no_balance_under_another_sort(tmp_path: Path, params: dict[str, Any]) -> None:
+    rig = Rig(tmp_path, BOOK)
+    items = rig.get("transactions.list", account="Assets:Bank:Checking", **params)["data"]["items"]
+    assert items
+    assert all(p["balance_after"] is None for b in items for p in b["postings"])
+
+
+def test_no_balance_without_an_account_filter_and_the_date_sort_descending_answers_it(tmp_path: Path) -> None:
+    rig = Rig(tmp_path, BOOK)
+    items = rig.get("transactions.list", sort="date")["data"]["items"]
+    assert all(p["balance_after"] is None for b in items for p in b["postings"])
+    newest = rig.get("transactions.list", sort="date", direction="desc", account="Assets:Bank:Checking")
+    first = newest["data"]["items"][0]["postings"][0]
+    assert first["balance_after"] == held(("EUR", "8212.00"))  # the near miss: newest first, the same figure
+
+
+THREE = [
+    T("2026-11-01", "A", "eur", (P("Assets:Broker", "10.00"), P("Equity:Opening", "-10.00"))),
+    T("2026-11-02", "A", "vti", (P("Assets:Broker", "3", "VTI"), P("Equity:Opening", "-3", "VTI"))),
+    T("2026-11-03", "A", "aapl", (P("Assets:Broker", "2", "AAPL"), P("Equity:Opening", "-2", "AAPL"))),
+    T("2026-11-04", "A", "usd", (P("Assets:Broker", "1.00", "USD"), P("Equity:Opening", "-1.00", "USD"))),
+]
+
+
+def test_the_other_commodities_follow_by_code(tmp_path: Path) -> None:
+    """Verifier F3 (B.2.2, Part A): the posting's own commodity first, then every other one held, by code."""
+    got = after(Rig(tmp_path, THREE), account="Assets:Broker")
+    assert got[-2] == ("usd", "Assets:Broker", held(("USD", "1.00"), ("AAPL", "2"), ("EUR", "10.00"), ("VTI", "3")))
+
+
+@pytest.mark.parametrize("bad", ["abc", "NaN", "Infinity", "1E+3", " 5 ", "+5", "5.", "", "5\n"])
+def test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: Path, bad: str) -> None:
+    """Verifier F4 (the brief: "a malformed row makes the list MIRROR_UNAVAILABLE, never a guessed balance"): the
+    reader takes only the mirror's plain notation (`-?digits[.digits]`); the near miss, the same row as built, reads."""
+    rig = Rig(tmp_path, THREE)
+    assert after(rig, account="Assets:Broker")[0][2] == held(("EUR", "10.00"))
+    con = sqlite3.connect(rig.folder / GEN1)
+    con.execute("UPDATE m_running_balances SET units = ? WHERE account = 'Assets:Broker' AND posting_id = 1", (bad,))
+    con.commit()
+    con.close()
+    status, code, _ = refusal(rig.request("transactions.list", sort="date", account="Assets:Broker"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")
+
+
+@pytest.mark.parametrize("bad", ["abc", "NaN", "1E+3", " 5 ", ""])
+def test_a_cleared_balance_not_in_the_mirrors_notation_is_mirror_unavailable(tmp_path: Path, bad: str) -> None:
+    """S0324 fix round 1 (verifier r2 F1): `balance_after` reads through `_sums_at`, so a malformed `cleared_units`
+    refuses the list too (fail closed, S0319 brief), although the answer shows no cleared figure. The near miss, the
+    same row as built, reads."""
+    rig = Rig(tmp_path, THREE)
+    assert after(rig, account="Assets:Broker")[0][2] == held(("EUR", "10.00"))
+    con = sqlite3.connect(rig.folder / GEN1)
+    con.execute(
+        "UPDATE m_running_balances SET cleared_units = ? WHERE account = 'Assets:Broker' AND posting_id = 1", (bad,)
+    )
+    con.commit()
+    con.close()
+    status, code, _ = refusal(rig.request("transactions.list", sort="date", account="Assets:Broker"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")

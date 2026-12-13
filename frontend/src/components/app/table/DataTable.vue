@@ -73,6 +73,14 @@
 //   sideways with nothing in it to focus (axe's scrollable-region-focusable; the Activity page's empty state).
 // - **S0257:** `activateBlock(id)` (exposed) makes a loaded block the active one and focuses it, as ↓ would (the
 //   Activity page's ⌥J); an id no loaded block has moves nothing.
+// - **S0312, tree rows** (`tree`, from `useTreeRows`; A-accounts.md B.7 "Shared", B.10 UI0a, MR9, MR2-9): the blocks
+//   are the shown rows of the page's tree and the table is a `treegrid`: each row carries `aria-level`,
+//   `aria-posinset`, `aria-setsize` and, on a parent, `aria-expanded`; the first page column is indented one step per
+//   level (24 px, 16 px compact) with a chevron on a parent (a press opens or closes it; not a Tab stop and hidden from
+//   screen readers, the row's state says it) and a spacer of its width on a leaf. When the active row leaves the shown
+//   rows because an ancestor closed, the Tab stop (and focus, when it was in the table) goes to the nearest shown
+//   ancestor, after the page's `remapFocus` and before the neighbour rule. No row is pinned. A tree with cell mode,
+//   groups, cards or paging is refused as a misused `groupOf` is (no page needs them).
 import { useVirtualizer, type Range } from '@tanstack/vue-virtual'
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, useId, useTemplateRef, watch } from 'vue'
 
@@ -98,6 +106,7 @@ import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
 import { restoreTarget } from './focusRestore'
+import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
 import {
   gridEffect,
@@ -107,6 +116,7 @@ import {
   type EditorExit,
   type RowEffect,
   type RowState,
+  type TreeKeyState,
 } from './gridKeys'
 import ColumnMenu, { type ColumnEntry } from './ColumnMenu.vue'
 import { SELECT_COLUMN } from './probe'
@@ -137,6 +147,7 @@ import type {
   TablePaging,
   TableSort,
   TableState,
+  TableTree,
 } from './types'
 import { useColumnModel } from './useColumnModel'
 import { useTableSettings } from './useTableSettings'
@@ -198,6 +209,8 @@ const props = withDefaults(
     groupOf?: ((block: B) => TableGroup | null) | null
     /** The card layout under a width (S0249; row mode only). Read when it changes. */
     cards?: TableCards | null
+    /** Tree rows (S0312): the page's tree from `useTreeRows`, whose `blocks` are this table's blocks. */
+    tree?: TableTree | null
   }>(),
   {
     total: null,
@@ -221,6 +234,7 @@ const props = withDefaults(
     paging: null,
     groupOf: null,
     cards: null,
+    tree: null,
   },
 )
 defineSlots<{ toolbar(): unknown; empty(): unknown }>()
@@ -399,6 +413,28 @@ watch(
   },
   { immediate: true },
 )
+/** S0312: what a tree may not be combined with (no page needs it), and the page's own tree problems. */
+watch(
+  () => {
+    const tree = props.tree
+    if (tree === null) return []
+    const out = [...tree.problems()]
+    const misuse = (what: string) => out.push(`tree rows cannot be combined with ${what}`)
+    if (props.mode === 'cell') misuse('cell mode')
+    if (props.groupOf !== null) misuse('groups (groupOf)')
+    if (props.cards !== null) misuse('cards')
+    if (props.paging !== null) misuse('paging')
+    return out
+  },
+  (problems) => {
+    refuse(problems)
+  },
+  { immediate: true },
+)
+/** A row's tree facts for its block (S0312); primitives, so a toggle redraws only the rows whose facts changed (P3). */
+const treeFacts = (id: string) => props.tree?.facts(id) ?? null
+/** The indentation step per level: 24 px, 16 px in the compact density (A-accounts.md MR9). */
+const treeStep = computed(() => (density.value === 'compact' ? 16 : 24))
 
 // --- Active block (the one Tab stop) ---------------------------------------------------------------------------
 const activeId = ref<string | null>(null)
@@ -864,6 +900,8 @@ watch(
         failure = { error } // the restore still happens; the page's error is thrown on below
       }
     }
+    // S0312: a row hidden because an ancestor closed gives its place to that ancestor (the nearest shown one)
+    if (remapped === null && props.tree !== null) remapped = shownAncestor(old, (id) => props.tree?.facts(id), ids)
     const target = restoreTarget(
       before.map((b) => b.id),
       now.map((b) => b.id),
@@ -1021,6 +1059,15 @@ useKeyGroup(() => {
   if (sortable.value.length > 0)
     rows.push({ what: 'Sort by a column (↑ from the first row to the headers; again reverses)', keys: k(T.enter) })
   if (props.onOpen !== null && !cellMode) rows.push({ what: 'Open the row', keys: k(T.enter) })
+  // S0313: a tree's keys
+  if (props.tree !== null)
+    rows.push(
+      { what: 'Open the row, or go to its first row inside', keys: k(T.right) },
+      { what: 'Close the row, or go to the row it is in', keys: k(T.left) },
+      { what: T.expand_siblings.words, keys: k(T.expand_siblings) },
+      { what: T.collapse_all.words, keys: k(T.collapse_all) },
+      { what: 'Go to the next row starting with a letter', keys: 'a letter' },
+    )
   if (props.selectable)
     rows.push(
       { what: T.select.words, keys: k(T.select) },
@@ -1099,6 +1146,28 @@ function run(effect: RowEffect): void {
     case 'selectAll':
       setSelection(selectLoaded(selection.value, order.value))
       return
+    // S0313: a tree's keys
+    case 'expand':
+    case 'collapse':
+      if (activeEntry !== undefined) props.tree?.setExpanded(activeEntry.id, effect.kind === 'expand')
+      return
+    case 'expandSiblings':
+      if (activeEntry !== undefined) props.tree?.expandSiblings(activeEntry.id)
+      return
+    case 'collapseAll':
+      props.tree?.collapseAll()
+      return
+    case 'find': {
+      const tree = props.tree
+      if (tree === null) return
+      const to = nextMatch(
+        props.blocks.map((b) => tree.name(b.id)),
+        active,
+        effect.text,
+      )
+      if (to !== null) void activate(to)
+      return
+    }
   }
 }
 /** Asks the page for the next sort by column `id`'s key (the server sorts). */
@@ -1135,7 +1204,17 @@ function keyState(e: KeyboardEvent | null): RowState {
     sorted: sortedPlace.value,
     header: place < 0 ? null : place,
     cell,
+    tree: treeKeyState(index),
   }
+}
+/** S0313: the active tree row's state for the key map; null without a tree (or in cell mode, which a tree refuses). */
+function treeKeyState(index: number | null): TreeKeyState | null {
+  const tree = props.tree
+  if (tree === null || cellMode) return null
+  const id = index === null ? null : (props.blocks[index]?.id ?? null)
+  const f = id === null ? undefined : tree.facts(id)
+  const parent = f?.parentId ?? null
+  return { expanded: f?.expanded ?? null, parent: parent === null ? null : (indexById.value.get(parent) ?? null) }
 }
 /** A page key for this press, if one matches (never while typing or composing). */
 function pageKeyFor(e: KeyboardEvent): PageKey<B> | undefined {
@@ -1196,6 +1275,9 @@ function onClick(e: MouseEvent): void {
   const id = blockOf(e.target)
   // a press inside the editor is the editor's (a double click there selects a word; it starts no new edit)
   if (id === null || isTypingTarget(e.target)) return
+  // S0312: a press on a tree row's chevron opens or closes it (the row becomes the active one below)
+  if (props.tree !== null && e.target instanceof Element && e.target.closest('.ft-tree-toggle') !== null)
+    props.tree.toggle(id)
   if (e.target instanceof Element && e.target.closest('.ft-row-actions') !== null) {
     // the ⋯ opens the menu itself (`openMenu`, from the block)
     activeAtPress = null
@@ -1368,10 +1450,10 @@ defineExpose({ selection, activeCell, activateBlock })
         :class="cardMode ? '' : 'bg-card shadow-card'"
         @blur="regionStop = false"
       >
-        <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus -- one Tab stop, roving: a cell holds it -->
+        <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus, vuejs-accessibility/no-static-element-interactions -- one Tab stop, roving: a cell holds it; the role is grid or treegrid (S0312), bound -->
         <table
           ref="table"
-          role="grid"
+          :role="props.tree === null ? 'grid' : 'treegrid'"
           :aria-label="props.label"
           aria-rowcount="-1"
           :aria-colcount="colCount"
@@ -1527,6 +1609,11 @@ defineExpose({ selection, activeCell, activateBlock })
               :group-spoken="heads[item.index]?.spoken ?? null"
               :col-count="colCount"
               :card-lines="cardLines"
+              :tree-level="treeFacts(item.entry.id)?.level ?? null"
+              :tree-pos="treeFacts(item.entry.id)?.posInSet ?? null"
+              :tree-size="treeFacts(item.entry.id)?.setSize ?? null"
+              :tree-expanded="treeFacts(item.entry.id)?.expanded ?? null"
+              :tree-step="treeStep"
             />
           </template>
           <tbody v-if="bottomGap > 0" role="presentation" aria-hidden="true">

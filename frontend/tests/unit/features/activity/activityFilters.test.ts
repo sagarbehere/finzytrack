@@ -55,12 +55,45 @@ describe('the period (the shared presets, default All)', () => {
       expect(writeFilters(berlin, values, {}), p).toEqual({ period: p })
     }
   })
-  it('a period that does not read is left out and named; dates are not this page’s names', () => {
+  it('a period that does not read is left out and named', () => {
     expect(read({ period: 'soon' })).toEqual({ values: { period: { preset: 'all' } }, leftOut: ['period'] })
-    // `dateFrom` is not a name of this page: kept as it is when the URL is written, never read
-    const r = read({ dateFrom: '2026-01-01' })
-    expect(r.leftOut).toEqual([])
-    expect(writeFilters(berlin, r.values, { dateFrom: '2026-01-01' })).toEqual({ dateFrom: '2026-01-01' })
+  })
+})
+
+// S0314 fix round 1 (verifier V2): the bar's From and To boxes make a range, which this page reads and writes as
+// `dateFrom` and `dateTo` (Transactions' names); an open side is a missing name
+describe('[CAP-UI-DATE-PRESETS] a typed range (the date boxes)', () => {
+  it('a range is written as dateFrom and dateTo and read back; its days become the instants', () => {
+    const range: ActivityFilters = { period: { range: { from: d('2026-03-01'), to: d('2026-12-07') } } }
+    expect(writeFilters(berlin, range, {})).toEqual({ dateFrom: '2026-03-01', dateTo: '2026-12-07' })
+    const back = read({ dateFrom: '2026-03-01', dateTo: '2026-12-07' })
+    expect(back).toEqual({ values: range, leftOut: [] })
+    expect(input(back.values)).toEqual({ since: '2026-02-28T23:00:00Z', until: '2026-12-07T23:00:00Z' })
+  })
+  it('an open side is left out of the URL and sends no bound', () => {
+    const from: ActivityFilters = { period: { range: { from: d('2026-03-01'), to: null } } }
+    expect(writeFilters(berlin, from, {})).toEqual({ dateFrom: '2026-03-01' })
+    expect(read({ dateFrom: '2026-03-01' }).values).toEqual(from)
+    expect(input(from)).toEqual({ since: '2026-02-28T23:00:00Z' })
+    const to: ActivityFilters = { period: { range: { from: null, to: d('2026-06-30') } } }
+    expect(writeFilters(berlin, to, {})).toEqual({ dateTo: '2026-06-30' })
+    expect(read({ dateTo: '2026-06-30' }).values).toEqual(to)
+  })
+  it('a preset written replaces dates the URL held', () => {
+    expect(writeFilters(berlin, { period: { preset: 'ytd' } }, { dateFrom: '2026-03-01' })).toEqual({ period: 'ytd' })
+    expect(writeFilters(berlin, { period: { preset: 'all' } }, { dateTo: '2026-06-30' })).toEqual({})
+  })
+  it('must not pass: a date that does not read, or a From after the To, is left out and named', () => {
+    expect(read({ dateFrom: '2026-02-30' })).toEqual({ values: { period: { preset: 'all' } }, leftOut: ['dateFrom'] })
+    expect(read({ dateFrom: '2026-06-01', dateTo: '2026-03-01' })).toEqual({
+      values: { period: { preset: 'all' } },
+      leftOut: ['dateFrom', 'dateTo'],
+    })
+    // a period beside dates: the period counts, the dates are named
+    expect(read({ period: 'ytd', dateFrom: '2026-03-01' })).toEqual({
+      values: { period: { preset: 'ytd' } },
+      leftOut: ['dateFrom'],
+    })
   })
 })
 

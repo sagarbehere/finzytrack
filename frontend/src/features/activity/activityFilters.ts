@@ -4,7 +4,7 @@
 //
 // | URL names                    | value                                   | op input                         |
 // |------------------------------|-----------------------------------------|----------------------------------|
-// | `period` (all, ytd, mtd, lastMonth, lastQuarter, lastYear, last<N>) | a preset; none: All | `since`, `until` (instants) |
+// | `period` (all, ytd, mtd, lastMonth, lastQuarter, lastYear, last<N>), else `dateFrom`, `dateTo` | a preset or a range; none: All | `since`, `until` (instants) |
 // | `account`, `accountMatch`    | an account and its match (Transactions' names and words) | `account`, `account_match` |
 // | `kind` (window, assistant)   | Who: You, AI Assistant                  | `kind`                           |
 // | `client`                     | Who: a claimed name                     | `client`                         |
@@ -15,10 +15,13 @@
 // **The period** is the shared PeriodControl's (S0227), with exactly its presets (owner, 2026-12-06: "Any such filters
 // should be consistent across the application"); the default is All (the trail keeps at most 1,000 changes), which the
 // URL leaves out. Its days are turned into the trail's instants in the computer's time zone (`rangeInstants`): `since`
-// at the first day's start, `until` at the start of the day after the last. A custom range is not offered on this page,
-// so only `period` is read. **Who** is one choice: a `client` with a `kind` beside it leaves the `kind` out (named);
+// at the first day's start, `until` at the start of the day after the last. **A typed range** (the bar's From and To
+// boxes, S0314; fix round 1, verifier V2) is written as `dateFrom` and `dateTo` (Transactions' names), an open side
+// left out; read back the same way. A `period` beside dates counts and the dates are named; a date that does not read,
+// or a From after the To, is left out and named. **Who** is one choice: a `client` with a `kind` beside it leaves the `kind` out (named);
 // `kind=agent` is not a choice here (left out and named). Every value that does not read is left out and named.
-import { formatPreset, parsePreset, periodRange, rangeInstants, type Period } from '../../domain/dates'
+import { parseCivilDate, type CivilDate } from '../../domain/brands'
+import { compareDates, formatPreset, parsePreset, periodRange, rangeInstants, type Period } from '../../domain/dates'
 import { INVALID, type FieldRead, type FilterField, type FilterSchema, type MenuChoice } from '../../domain/filters'
 import { ASSISTANT, claimedName, YOU } from './rows'
 
@@ -47,16 +50,35 @@ const ALL: Period = { preset: 'all' }
 function periodField(timeZone: string): Field<'period'> {
   return {
     id: 'period',
-    names: ['period'],
+    names: ['period', 'dateFrom', 'dateTo'],
     group: 'filter',
     fallback: () => ALL,
     read(raw) {
+      const given = ['dateFrom', 'dateTo'].filter((n) => raw(n) !== undefined)
       const p = raw('period')
-      if (p === undefined) return absent
-      const preset = p === INVALID ? null : parsePreset(p)
-      return preset === null ? bad('period') : ok({ preset })
+      if (p !== undefined) {
+        const preset = p === INVALID ? null : parsePreset(p)
+        return preset === null ? bad('period', ...given) : { value: { preset }, leftOut: given }
+      }
+      if (given.length === 0) return absent
+      const date = (n: string): CivilDate | null | undefined => {
+        const v = raw(n)
+        return v === undefined ? undefined : v === INVALID ? null : parseCivilDate(v)
+      }
+      const from = date('dateFrom')
+      const to = date('dateTo')
+      const leftOut = [...(from === null ? ['dateFrom'] : []), ...(to === null ? ['dateTo'] : [])]
+      if (leftOut.length > 0) return bad(...leftOut)
+      if (from != null && to != null && compareDates(from, to) > 0) return bad('dateFrom', 'dateTo')
+      return ok({ range: { from: from ?? null, to: to ?? null } })
     },
-    write: (v) => ('preset' in v && v.preset !== 'all' ? { period: formatPreset(v.preset) } : {}),
+    write: (v) => {
+      if ('preset' in v) return v.preset === 'all' ? {} : { period: formatPreset(v.preset) }
+      return {
+        ...(v.range.from === null ? {} : { dateFrom: v.range.from }),
+        ...(v.range.to === null ? {} : { dateTo: v.range.to }),
+      }
+    },
     chip: () => null,
     input(v, ctx) {
       const { since, until } = rangeInstants(periodRange(v, ctx.today), timeZone)

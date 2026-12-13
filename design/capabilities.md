@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 24, deferred 26, partial 25, planned 273; 359 rows; release-blocking 307; writes: config 67, ledger 99, none 193.
+**Totals:** built 11, cut 24, deferred 26, partial 30, planned 268; 359 rows; release-blocking 307; writes: config 67, ledger 99, none 193.
 
 ## Setup and workspaces
 
@@ -70,8 +70,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-ACCT-TREE | Accounts view: hierarchy with implicit (virtual) parents, rolled-up per-currency balances (top 2… | change | planned | L-Accounts | yes | none |
-| CAP-ACCT-PERIOD-BAL | Period balances: Assets/Liabilities/Equity cumulative to the end date, Income/Expenses within the… | change | planned | L-Accounts | yes | none |
+| CAP-ACCT-TREE | Accounts view: hierarchy with implicit (virtual) parents, rolled-up per-currency balances (top 2… | change | partial | L-Accounts | yes | none |
+| CAP-ACCT-PERIOD-BAL | Period balances: Assets/Liabilities/Equity cumulative to the end date, Income/Expenses within the… | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-FILTERS | Filters: date preset or range, search (300 ms debounce), type, status | change | planned | L-Accounts | yes | none |
 | CAP-ACCT-CARDS | Phone card list for accounts | cut | cut | M4 | n/a | none |
 | CAP-ACCT-CREATE | Create an account: name, open date, currencies (or any), description, banking details… | change | planned | L-Accounts | yes | ledger |
@@ -85,8 +85,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-ACCT-BREAKDOWN | "+N more" balance breakdown with currency search and sort | keep | planned | L-Accounts | yes | none |
 | CAP-ACCT-DRAWER | Account detail drawer: dates, declared currencies, balance with a range note, current budget per… | change | planned | L-Accounts | yes | none |
 | CAP-ACCT-DRILL | "View transactions" drill-through (Income/Expenses add `dateFrom`; balance sheet is cumulative) and… | change | planned | L-Accounts | yes | none |
-| CAP-ACCT-DOC-COUNT | Paperclip badge with the document count per account | change | planned | L-Accounts | yes | none |
-| CAP-ACCT-CUSTOM-ROOTS | Ledgers with custom root names (`option "name_assets"` etc.) work end to end | new | planned | L-Accounts | yes | none |
+| CAP-ACCT-DOC-COUNT | Paperclip badge with the document count per account | change | partial | L-Accounts | yes | none |
+| CAP-ACCT-CUSTOM-ROOTS | Ledgers with custom root names (`option "name_assets"` etc.) work end to end | new | partial | L-Accounts | yes | none |
 | CAP-ACCT-NEW-FROM-PICKER | "New account…" inside account pickers opens the normal account form blank | cut | cut | L-Accounts | n/a | ledger |
 | CAP-ACCT-WHERE-YOU-STAND | Per currency, at the as-of date: what you have, what you owe, net | cut | cut | L-A | n/a | none |
 | CAP-ACCT-KEYBOARD | The tree as a WAI-ARIA treegrid: → ← expand and collapse, type-ahead, Enter shows Transactions, ⌥O… | new | planned | L-A | yes | none |
@@ -479,7 +479,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-UI-HISTORY-BUTTONS | Back, Forward and Refresh buttons in the top bar | keep | built | M2 | yes | none |
 | CAP-UI-GLOBAL-SEARCH | Global search: top 6 account matches plus "Search transactions for…", keyboard navigation | keep | partial | L-A | yes | none |
 | CAP-UI-THEME | Theme toggle system → light → dark, following the OS live | change | built | M2 | yes | none |
-| CAP-UI-DATE-PRESETS | Date preset selector: All Time, YTD, This Month, Last Month, Last Quarter, Last Year, Last 30 / 90… | change | planned | L-Accounts | yes | none |
+| CAP-UI-DATE-PRESETS | Date preset selector: All Time, YTD, This Month, Last Month, Last Quarter, Last Year, Last 30 / 90… | change | partial | L-Accounts | yes | none |
 | CAP-UI-MONEY-FORMAT | Money and number display | change | partial | L-Accounts | yes | none |
 | CAP-UI-TODAY | "Today" defaults across forms and filters | change | planned | L-Accounts | yes | none |
 | CAP-UI-INCLUDE-SCHEDULED | "Include scheduled" toggle: current balances and net worth exclude future-dated entries unless asked | new | planned | L-Accounts | yes | none |

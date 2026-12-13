@@ -1,5 +1,5 @@
 // [CAP-TXN-QUERY] [CAP-UI-DATE-PRESETS] [INV-33] The filter bar (S0227; A-transactions.md Part A "Filter bar", Part B
-// B.1.6; board `Main` of the approved mock-up): the period segments and More, the range text, the text field, the
+// B.1.6; board `Main` of the approved mock-up): the period segments and More, the date boxes (S0314), the text field, the
 // chips with ×, "+ Filter" and its forms, the "From:" chip; and the drill link (B.1.7): its href through the
 // Transactions URL contract, the figure's id recorded before the push, a ⌘-press left to the browser (the drill link's
 // tests live here, beside the bar it opens on).
@@ -165,6 +165,17 @@ const pressed = (w: VueWrapper) =>
     .filter((b) => b.attributes('aria-pressed') === 'true')
     .map((b) => b.attributes('aria-label') ?? b.text())
 
+/** The From and To boxes' text (S0314: they replace the range text). */
+const boxes = (w: VueWrapper) =>
+  w.findAll('input:not([type="search"])').flatMap((i) => {
+    const id = i.attributes('id')
+    const label = w
+      .findAll('label')
+      .find((l) => l.attributes('for') === id)
+      ?.text()
+    return label === 'From' || label === 'To' ? [(i.element as HTMLInputElement).value] : []
+  })
+
 afterEach(() => {
   for (const w of mounted.splice(0)) w.unmount()
   filters = null
@@ -174,36 +185,36 @@ afterEach(() => {
 })
 
 describe('the period control', () => {
-  it('opens on Last 90 days with its range; a link’s own dates press no segment and show their range', async () => {
+  it('opens on Last 90 days (on More) with its dates; a link’s own dates press no segment and show in the boxes', async () => {
     const a = await setup(`/w/${WS}/transactions`)
-    expect(pressed(a.w)).toEqual(['Last 90 days'])
-    expect(a.w.text()).toContain('2026-09-07 – 2026-12-05')
+    expect(pressed(a.w)).toEqual(['Last 90 days (more periods)'])
+    expect(boxes(a.w)).toEqual(['2026-09-07', '2026-12-05'])
     a.w.unmount()
     const b = await setup(`/w/${WS}/transactions?dateFrom=2026-01-01&dateTo=2026-03-31`)
     expect(pressed(b.w)).toEqual([])
-    expect(b.w.text()).toContain('2026-01-01 – 2026-03-31')
+    expect(boxes(b.w)).toEqual(['2026-01-01', '2026-03-31'])
   })
   it('a segment sets the period; the URL follows after the pause', async () => {
     vi.useFakeTimers()
     const { router, w } = await setup(`/w/${WS}/transactions`)
-    await button(w, 'Month to date').trigger('click')
-    expect(pressed(w)).toEqual(['Month to date'])
-    expect(w.text()).toContain('2026-12-01 – 2026-12-05')
+    await button(w, 'This month').trigger('click')
+    expect(pressed(w)).toEqual(['This month'])
+    expect(boxes(w)).toEqual(['2026-12-01', '2026-12-05'])
     vi.advanceTimersByTime(SETTLE_MS)
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ period: 'mtd' })
   })
-  it('a period of More’s shows its name on More, pressed; "All" says All dates', async () => {
+  it('a period of More’s shows its name on More, pressed; All time leaves both boxes empty', async () => {
     const a = await setup(`/w/${WS}/transactions?period=lastQuarter`)
     expect(pressed(a.w)).toEqual(['Last quarter (more periods)'])
-    expect(a.w.text()).toContain('2026-07-01 – 2026-09-30')
+    expect(boxes(a.w)).toEqual(['2026-07-01', '2026-09-30'])
     a.w.unmount()
     const b = await setup(`/w/${WS}/transactions?period=last7`)
     expect(pressed(b.w)).toEqual(['Last 7 days (more periods)'])
     b.w.unmount()
     const c = await setup(`/w/${WS}/transactions?period=all`)
-    expect(pressed(c.w)).toEqual(['All'])
-    expect(c.w.text()).toContain('All dates')
+    expect(pressed(c.w)).toEqual(['All time'])
+    expect(boxes(c.w)).toEqual(['', ''])
   })
 })
 

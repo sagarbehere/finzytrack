@@ -317,8 +317,12 @@ describe('[BL-0391] [INV-06] amounts are checked as Money at the edge', () => {
     expect(money('/api/w/{ws}/ops/transactions.totals')).toEqual(['account.*.total', 'by_root.*.total'])
     expect(money('/api/w/{ws}/ops/transactions.list')).toEqual([
       'items.*.postings.*.amount',
+      'items.*.postings.*.balance_after.*.units',
       'items.*.postings.*.cost_amount',
+      'items.*.postings.*.cost_written.per',
+      'items.*.postings.*.cost_written.total',
       'items.*.postings.*.price_amount',
+      'items.*.postings.*.price_written.amount',
       'items.*.unbalanced.*.residual',
       'items.*.unbalanced.*.tolerance',
     ])

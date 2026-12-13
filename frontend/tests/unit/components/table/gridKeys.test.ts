@@ -363,3 +363,64 @@ describe('S0237: the next sort (B.1.4: the header raises a sort request; the ser
     expect(nextSort({ key: 'date', direction: 'asc' }, 'date')).toEqual({ key: 'date', direction: 'desc' })
   })
 })
+
+// S0313 (A-accounts.md "Keyboard maps", B.10 UI0b; conventions §5 JA-37): a tree's keys in row mode
+describe('[CAP-ACCT-KEYBOARD] tree keys', () => {
+  const closedParent = at(3, { tree: { expanded: false, parent: 1 } })
+  const openParent = at(3, { tree: { expanded: true, parent: 1 } })
+  const leaf = at(3, { tree: { expanded: null, parent: 1 } })
+  const closedRoot = at(0, { tree: { expanded: false, parent: null } })
+  const rootLeaf = at(0, { tree: { expanded: null, parent: null } })
+
+  it('→ opens a closed row; on an open row it goes to the first child; on a leaf it does nothing', () => {
+    expect(row(press('ArrowRight'), closedParent)).toEqual({ kind: 'expand' })
+    expect(row(press('ArrowRight'), openParent)).toEqual({ kind: 'move', to: 4 })
+    expect(row(press('ArrowRight'), leaf)).toBeNull()
+  })
+
+  it('← closes an open row; on a closed row or a leaf it goes to the parent; on a root it does nothing', () => {
+    expect(row(press('ArrowLeft'), openParent)).toEqual({ kind: 'collapse' })
+    expect(row(press('ArrowLeft'), closedParent)).toEqual({ kind: 'move', to: 1 })
+    expect(row(press('ArrowLeft'), leaf)).toEqual({ kind: 'move', to: 1 })
+    expect(row(press('ArrowLeft'), closedRoot)).toBeNull()
+    expect(row(press('ArrowLeft'), rootLeaf)).toBeNull()
+  })
+
+  it('`*` opens the siblings (Shift+8 types it on most layouts); ⇧← closes every row', () => {
+    expect(row(press('*'), leaf)).toEqual({ kind: 'expandSiblings' })
+    expect(row(press('*', { shiftKey: true, code: 'Digit8' }), leaf)).toEqual({ kind: 'expandSiblings' })
+    expect(row(press('ArrowLeft', { shiftKey: true }), leaf)).toEqual({ kind: 'collapseAll' })
+  })
+
+  it('a typed letter or digit is type-ahead; the shell’s `?`, `/`, `.` and Space keep their meaning', () => {
+    expect(row(press('c'), leaf)).toEqual({ kind: 'find', text: 'c' })
+    expect(row(press('C', { shiftKey: true }), leaf)).toEqual({ kind: 'find', text: 'C' })
+    expect(row(press('2'), leaf)).toEqual({ kind: 'find', text: '2' })
+    expect(row(press('?', { shellKey: true }), leaf)).toBeNull()
+    expect(row(press('/'), leaf)).toEqual({ kind: 'filter' })
+    expect(row(press('.'), leaf)).toEqual({ kind: 'menu' })
+    expect(row(press(' '), leaf)).toEqual({ kind: 'toggle' })
+  })
+
+  it('must not pass: no tree key fires while typing, composing, or with ⌘, Ctrl or ⌥', () => {
+    for (const key of ['ArrowRight', 'ArrowLeft', '*', 'c']) {
+      expect(row(press(key, { inField: true }), closedParent)).toBeNull()
+      expect(row(press(key, { isComposing: true }), closedParent)).toBeNull()
+      expect(row(press(key, { altKey: true }), closedParent)).toBeNull()
+    }
+    // Ctrl on a Mac is not the command key: no table action, no type-ahead (⌘C stays the copy)
+    expect(row(press('c', { ctrlKey: true }), leaf)).toBeNull()
+    expect(row(press('c', { metaKey: true }), leaf)).toEqual({ kind: 'copy' })
+    expect(row(press('ArrowLeft', { metaKey: true }), openParent)).toBeNull()
+  })
+
+  it('must not pass: without a tree, → ← `*` ⇧← and letters are not the row-mode table’s', () => {
+    for (const key of ['ArrowRight', 'ArrowLeft', '*', 'c']) expect(row(press(key), at(3))).toBeNull()
+    expect(row(press('ArrowLeft', { shiftKey: true }), at(3))).toBeNull()
+  })
+
+  it('in the header row ← → keep moving among the sort headers', () => {
+    const header = at(0, { tree: { expanded: false, parent: null }, sortable: [0, 1], header: 1 })
+    expect(row(press('ArrowLeft'), header)).toEqual({ kind: 'header', to: 0 })
+  })
+})
