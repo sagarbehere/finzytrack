@@ -39,3 +39,6 @@
 ## Verifier
 - Round 1 over the batch S0312-S0314, head `b7e143fd`: S0313 passes (S0314 failed, see its journal). Attacks on this slice: every tree key, modifiers and typing, `/` `.` Space `?` precedence, ⇧← focus. Report: private archive, `session-1211/reviews/S0312-S0314-verifier-r1.md`.
 - No finding on this slice.
+
+## Retro
+- Build about 40 min, fix 0 min, 1 verifier round (batch LB1), findings 0H/0M/0L. Cheaper gate: none needed; the e2e keyboard flow caught the gallery's missing `name` before hand-off. Process checks: none fired on a committed tree.
