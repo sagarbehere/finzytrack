@@ -724,7 +724,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `data.undo`
 
-- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG
+- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG; CAP-MCP-UNDO-RECENT
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** restore

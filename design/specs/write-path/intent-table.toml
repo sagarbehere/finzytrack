@@ -754,7 +754,7 @@ adrs = ["ADR-0009", "ADR-0026"]
 
 [[mutator]]
 id = "data.undo"
-caps = ["CAP-DATA-UNDO", "CAP-TXN-OPLOG"]
+caps = ["CAP-DATA-UNDO", "CAP-TXN-OPLOG", "CAP-MCP-UNDO-RECENT"]
 kind = "many"
 old = "n/a"
 edits = ["restore"]

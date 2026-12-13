@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finzytrack v0.4 · Settings, AI apps · mock-up, draft 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Tokens as the Accounts mock-up (frontend/src/app/theme.css, light). Invented data only. No network, no script. */
+:root{--background:#f6f7f9;--foreground:#111827;--card:#fff;--primary:#4338ca;--muted:#eff1f5;--muted-fg:#5b6372;
+--destructive:#b91c1c;--border:#e5e7eb;--input:#7d8492;--sidebar-accent:#eef0ff;--sidebar-accent-fg:#3730a3;--hairline:#eef0f3;
+--card-outline:#e4e7ec;--table-header:#fafbfc;--grid-line:#eceef2;--warn:#fbf1de;--warn-fg:#7f5300;
+--note:#fff6c4;--note-edge:#d9a400;--note-fg:#3a2f00}
+*{box-sizing:border-box}
+body{margin:0;background:#d5dbe4;font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--foreground);font-size:15px}
+.tab{font-variant-numeric:tabular-nums}
+.intro{max-width:1500px;margin:26px auto;padding:0 22px}
+.intro h1{font-size:24px;margin:0 0 6px}
+.intro p{margin:4px 0;color:#1f2937;max-width:1100px;line-height:1.5}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;font-size:14px;align-items:center}
+.legend .sw{display:inline-block;width:34px;height:20px;border-radius:5px;vertical-align:middle;margin-right:8px}
+.board{max-width:1500px;margin:0 auto 54px;background:#eceff4;border-radius:16px;padding:0 0 22px;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.bh{background:#1f2937;color:#fff;padding:14px 22px 12px;border-radius:16px 16px 0 0}
+.bh h2{margin:0;font-size:20px;font-weight:650}
+.bh p{margin:5px 0 0;color:#e5e7eb;font-size:14.5px}
+.shot{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:22px;padding:16px 22px 0;align-items:start}
+.screen{border:1px solid #9aa3b2;border-radius:10px;overflow:hidden;background:var(--background);box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.chrome{height:28px;background:#e2e6ec;border-bottom:1px solid #c6ccd6;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;color:#6b7280}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#c2c8d1;display:inline-block}
+.chrome span{margin-left:10px}
+.notes{display:flex;flex-direction:column;gap:12px;padding-top:10px}
+.note{background:var(--note);border:1px solid #efd77a;border-left:5px solid var(--note-edge);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.47;color:var(--note-fg);box-shadow:0 2px 5px rgba(120,90,0,.14)}
+.note .lab{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--note-edge);color:#fff;border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.note b{font-weight:650}
+.others{margin:18px 22px 0;background:#dde2ea;border-radius:12px;padding:12px 14px 14px}
+.others h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#374151;margin:0 0 10px}
+.ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:14px;align-items:start}
+.olab{font-size:13.5px;font-weight:650;color:#1f2937;margin-bottom:6px}
+.ocell .note{margin-top:8px}
+.mini{border:1px solid #9aa3b2;border-radius:8px;background:var(--background);padding:12px;overflow:hidden;font-size:14px}
+.app{display:grid;grid-template-columns:186px minmax(0,1fr);min-height:200px}
+.side{background:#fff;border-right:1px solid var(--border);padding:16px 10px;font-size:14px;display:flex;flex-direction:column}
+.side .name{font-weight:700;font-size:18px;margin:0 8px 14px}
+.side div.i{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;color:#111827}
+.side div.i span{color:var(--muted-fg);font-size:12px}
+.side div.cur{background:var(--sidebar-accent);color:var(--sidebar-accent-fg);font-weight:600}
+.side .grow{flex:1}
+.main{padding:22px 26px;min-width:0}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:12px}
+.ph h2{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0}
+.ph p{margin:4px 0 0;color:var(--muted-fg)}
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--border);font-size:15px;margin-bottom:16px}
+.tabs span{padding:8px 0;color:var(--muted-fg)}
+.tabs span.on{color:var(--foreground);border-bottom:2px solid var(--primary);font-weight:500}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;font-size:14px;border:1px solid var(--input);background:var(--card);color:var(--foreground);white-space:nowrap;font-family:inherit;line-height:1.3}
+.btn.p{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;padding:9px 14px}
+.btn.red{background:var(--destructive);border-color:var(--destructive);color:#fff;font-weight:600}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.focus{box-shadow:0 0 0 3px rgba(30,27,75,.45)}
+.btn.sm{padding:4px 9px;font-size:13px}
+kbd{font:500 11px/1 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:4px;padding:2px 4px;color:var(--muted-fg)}
+.btn.p kbd,.btn.red kbd{background:rgba(255,255,255,.2);border-color:transparent;color:#fff}
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.04)}
+.muted{color:var(--muted-fg)}.small{font-size:13px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lnk{color:var(--primary)}
+.sw{display:flex;gap:10px;align-items:flex-start;padding:14px 16px}
+.check{width:18px;height:18px;border:1.5px solid var(--input);border-radius:4px;display:inline-flex;align-items:center;justify-content:center;background:#fff;font-size:12px;flex:none;margin-top:2px}
+.check.on{background:var(--primary);border-color:var(--primary);color:#fff}
+table.t{border-collapse:collapse;width:100%;font-size:14px}
+table.t th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:9px 14px;border-bottom:1px solid var(--grid-line)}
+table.t td{padding:10px 14px;border-top:1px solid var(--hairline);vertical-align:top}
+table.t tr.foc td{box-shadow:inset 0 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.foc td:first-child{box-shadow:inset 2px 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.foc td:last-child{box-shadow:inset -2px 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.off td{color:var(--muted-fg)}
+.bot{display:inline-block;width:14px;height:14px;border:1.6px solid var(--muted-fg);border-radius:4px;vertical-align:-2px;margin-left:5px;position:relative}
+.bot:after{content:"";position:absolute;left:3px;top:4px;width:2px;height:2px;background:var(--muted-fg);box-shadow:4px 0 0 var(--muted-fg)}
+.sub{font-size:12.5px;color:var(--muted-fg)}
+.warnc{color:var(--warn-fg);font-size:12.5px;font-weight:600}
+.dots{display:inline-flex;width:26px;height:24px;align-items:center;justify-content:center;border-radius:6px;background:#fff;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.08);font-weight:700;color:#374151}
+td.act{width:44px;position:relative;padding-left:0}
+.menu{position:absolute;right:8px;top:36px;z-index:10;width:300px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--card-outline),0 10px 24px rgba(0,0,0,.16);padding:5px;font-size:14px}
+.menu div{display:flex;justify-content:space-between;padding:6px 9px;border-radius:6px}
+.menu div.cur{background:var(--sidebar-accent)}
+.menu div.red{color:var(--destructive)}
+.menu hr{border:0;border-top:1px solid var(--hairline);margin:4px 0}
+.help{margin-top:14px;font-size:13.5px;color:var(--muted-fg)}
+.backdrop{background:#9aa1ad;padding:22px;display:flex;justify-content:center;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.dlg{width:600px;max-width:100%;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:18px 20px;font-size:14px}
+.dlg.s{width:480px}
+.dlg h3{margin:0 0 4px;font-size:18px}
+.dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+.fld{display:flex;flex-direction:column;gap:4px;margin-top:12px}
+.fld>.lab{font-weight:500}
+.box{border:1px solid var(--input);border-radius:8px;padding:7px 10px;background:#fff;display:flex;justify-content:space-between;gap:8px}
+.box.foc{box-shadow:0 0 0 3px rgba(67,56,202,.2);border-color:var(--primary)}
+.box.num{width:120px;justify-content:flex-end}
+.fhelp{font-size:13px;color:var(--muted-fg)}
+.radio{display:flex;gap:8px;align-items:flex-start;margin-top:8px}
+.radio i{width:16px;height:16px;border:1.5px solid var(--input);border-radius:50%;flex:none;margin-top:2px}
+.radio i.on{border:5px solid var(--primary)}
+.code{font:12.5px/1.5 ui-monospace,Menlo,monospace;background:var(--muted);border-radius:8px;padding:8px 10px;white-space:pre;overflow-x:auto;margin-top:6px}
+.keybox{font:13.5px ui-monospace,Menlo,monospace;background:var(--muted);border-radius:8px;padding:9px 10px;word-break:break-all}
+.amber{background:var(--warn);color:var(--warn-fg);border-radius:8px;padding:8px 10px;font-size:13.5px;margin-top:10px}
+.lst{border:1px solid var(--card-outline);border-radius:8px;margin-top:10px}
+.lst div{display:grid;grid-template-columns:24px 120px minmax(0,1fr);gap:8px;padding:7px 10px;border-top:1px solid var(--hairline);font-size:13.5px}
+.lst div:first-child{border-top:0}
+.lst .ok{color:var(--foreground)}
+.lst .stop{color:var(--destructive);font-weight:600}
+.bar{height:6px;background:rgba(67,56,202,.15);border-radius:3px;margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:40%;background:var(--primary)}
+.empty{text-align:center;padding:28px 16px}
+.empty h4{margin:0 0 6px;font-size:16px}
+.err{border-left:3px solid var(--destructive);padding:4px 0 4px 10px}
+table.k{border-collapse:collapse;font-size:14px;background:#fff;border-radius:8px;width:100%}
+table.k td{padding:6px 10px;border-top:1px solid var(--hairline)}
+table.k td:first-child{white-space:nowrap;width:180px}
+.chat{background:#fff;border-radius:10px;border:1px solid var(--card-outline);padding:10px 12px;font-size:13.5px;line-height:1.5}
+.chat b{font-weight:650}
+</style>
+</head>
+<body>
+
+<div class="intro">
+<h1>Settings, AI apps: mock-up, draft 2</h1>
+<p>Five screens for connecting AI apps to Finzytrack with a key of their own, choosing what each may do, limiting how many changes it may save in an hour, and undoing an app's recent changes. Drawn with invented data. "Tallyfox", "Ledgerbird" and "Quillmate" are invented names of AI apps.</p>
+<p>Draft 2, after a technical review: undoing an app's recent changes now uses the same steps and words as "Undo this and every later change" in Activity; each row shows the name the app last gave itself; Enter renames; a Claude Code tab with a warning.</p>
+<p>The usual case first: you connect an app once, it works, and you come back here only to stop it or to clean up after it.</p>
+<div class="legend">
+ <span><span class="sw" style="background:#f6f7f9;border:1px solid #9aa3b2;padding:0"></span>Inside a grey window frame: what the app shows</span>
+ <span><span class="sw" style="background:var(--note);border-left:5px solid var(--note-edge);padding:0"></span>Yellow <b>&nbsp;Note&nbsp;</b>: an explanation for you, not part of the app</span>
+ <span><span class="sw" style="background:#dde2ea;padding:0"></span>"Other states": the same controls in other situations</span>
+</div>
+</div>
+
+<!-- 1 -->
+<section class="board">
+<div class="bh"><h2>1 · Settings, AI apps: the list</h2><p>Which AI apps may connect, what each may do, how many changes each may save in an hour, and when each was last used.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Settings</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div><div class="grow"></div><div class="i cur">Settings <span>⌘,</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Settings</h2><p>How Finzytrack works on this computer.</p></div></div>
+ <div class="tabs"><span>Workspaces</span><span class="on">AI apps</span></div>
+ <div class="card" style="margin-bottom:12px">
+  <div class="sw"><span class="check on">✓</span><div><div style="font-weight:500">Allow AI apps</div><div class="muted small">Lets the AI apps listed below use Finzytrack. Turn it off to stop them all at once.</div></div></div>
+ </div>
+ <div class="row" style="justify-content:space-between;margin:16px 0 8px">
+  <div><div style="font-weight:600;font-size:16px">Connected AI apps</div><div class="muted small">Each AI app gets its own key. Its changes show under its name in Activity.</div></div>
+  <span class="btn p">+ Connect an AI app… <kbd>⌥N</kbd></span>
+ </div>
+ <div class="card">
+ <table class="t">
+  <tr><th>Name</th><th>May</th><th>Changes per hour</th><th>Last used</th><th>Created</th><th></th></tr>
+  <tr class="foc"><td>Tallyfox<span class="bot" aria-hidden="true"></span><div class="sub">last seen as “Tallyfox Desktop” (its own words)</div></td><td>Read and change</td><td class="tab">60<div class="sub">12 in the last hour</div></td><td>Today</td><td class="tab">2026-12-01</td>
+   <td class="act"><span class="dots">⋯</span>
+    <div class="menu">
+     <div class="cur"><span>Rename</span><kbd>Enter · F2</kbd></div>
+     <div><span>Change what it may do…</span><span></span></div>
+     <div><span>Change changes per hour…</span><span></span></div>
+     <hr>
+     <div><span>Undo recent changes…</span><kbd>⌥Z</kbd></div>
+     <div><span>Show Activity</span><span></span></div>
+     <hr>
+     <div class="red"><span>Revoke…</span><kbd>⌘⌫</kbd></div>
+    </div>
+   </td></tr>
+  <tr><td>Ledgerbird<span class="bot" aria-hidden="true"></span><div class="sub">last seen as “ledgerbird-cli” (its own words)</div></td><td>Read only</td><td class="muted">—</td><td class="tab">2026-12-09</td><td class="tab">2026-11-20</td><td class="act"></td></tr>
+  <tr><td>Phone helper<span class="bot" aria-hidden="true"></span></td><td>Read and change</td><td class="tab">60<div class="warnc">Limit reached · again in 12 min</div></td><td>Today</td><td class="tab">2026-12-10</td><td class="act"></td></tr>
+  <tr class="off"><td>Quillmate<span class="bot" aria-hidden="true"></span><div class="sub">Revoked on 2026-12-12</div></td><td>—</td><td>—</td><td class="tab">2026-12-12</td><td class="tab">2026-10-30</td><td class="act"></td></tr>
+ </table></div>
+ <div class="help">To connect an app on a server, see "Use Finzytrack on a server" in the help.</div>
+</div></div></div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>One key per app.</b> You give each key a name. Activity shows that name on everything the app changed, so an app cannot pretend to be another one.</div>
+ <div class="note"><span class="lab">Note</span><b>May:</b> "Read only" apps can look at your ledger but cannot change it; they do not even see the tools that change things. "Read and change" apps save their changes directly, and you review them afterwards in Activity.</div>
+ <div class="note"><span class="lab">Note</span><b>Changes per hour:</b> a safety limit. One change is one save, however many transactions it holds. "Phone helper" reached its limit: it is told how to raise it, and it can save again when the hour moves on.</div>
+ <div class="note"><span class="lab">Note</span><b>The menu</b> opens on the selected row with Shift+F10, or by clicking ⋯. Enter (or F2) renames the row, as Enter opens a row on every list. Nothing appears on hover alone.</div>
+ <div class="note"><span class="lab">Note</span><b>"Last seen as"</b> is the name the app gave itself when it last connected. Finzytrack does not trust it; it is there so you notice if a key turns up in an app you did not give it to.</div>
+ <div class="note"><span class="lab">Note</span><b>Revoked keys stay</b> in the list, dimmed, so you can still undo that app's recent changes. Their menu has "Undo recent changes…", "Show Activity" and "Remove…".</div>
+ <div class="note"><span class="lab">Note</span>Where this tab sits in Settings is for the Settings design to decide; the list and its dialogs are what this mock-up shows.</div>
+</div>
+</div>
+</section>
+
+<!-- 2 -->
+<section class="board">
+<div class="bh"><h2>2 · Connect an AI app</h2><p>Name it, choose what it may do and its limit, then copy its key once.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Settings</span></div>
+<div class="backdrop">
+ <div class="dlg s">
+  <h3>Connect an AI app</h3>
+  <div class="muted">Finzytrack makes a key for this app. You add the key to the app once.</div>
+  <div class="fld"><span class="lab">Name</span><span class="box foc">Tallyfox<span></span></span><span class="fhelp">Shown in Activity on everything this app changes.</span></div>
+  <div class="fld"><span class="lab">It may</span>
+   <div class="radio"><i></i><div>Read only<div class="fhelp">Look at your accounts, transactions and reports.</div></div></div>
+   <div class="radio"><i class="on"></i><div>Read and change<div class="fhelp">Also save changes. You review them afterwards in Activity, and can undo each one.</div></div></div>
+  </div>
+  <div class="fld"><span class="lab">Changes per hour</span><span class="box num tab">60</span><span class="fhelp">At most this many saves in any hour. From 1 to 1000.</span></div>
+  <div class="foot"><span class="btn">Cancel</span><span class="btn p">Create key <kbd>⌘↵</kbd></span></div>
+ </div>
+ <div class="dlg">
+  <h3>Tallyfox's key</h3>
+  <div class="amber">Copy it now. Finzytrack shows this key only once. If you lose it, revoke it and connect the app again.</div>
+  <div class="fld"><span class="lab">Key</span><div class="keybox">ftk_Q2xQ0m4vR8s_kF3pZ9xW1eLr7TqYb2Nc5Ud8Hg0Ma6Vj4Ps1Ow3Ri9Ey</div></div>
+  <div class="row" style="margin-top:8px"><span class="btn focus">Copy key</span><span class="muted small">Copied.</span></div>
+  <div class="tabs" style="margin-top:16px;margin-bottom:6px"><span class="on">An app on this computer</span><span>Claude Code</span><span>An app on a server</span></div>
+  <div class="small">Paste this into the app's settings for MCP servers. If it already has "mcpServers", add only the "finzytrack" part.</div>
+  <div class="code">{
+  "mcpServers": {
+    "finzytrack": {
+      "command": "/Applications/Finzytrack.app/…/python3",
+      "args": ["-I", "-m", "app.mcp.bridge", "--app-local-data", "…"],
+      "env": { "FINZYTRACK_KEY": "ftk_Q2xQ0m4vR8s_kF3p…" }
+    }
+  }
+}</div>
+  <div class="row" style="margin-top:8px"><span class="btn">Copy settings</span></div>
+  <div class="foot"><span class="btn p">Done <kbd>⌘↵</kbd></span></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Shown once.</b> Finzytrack keeps only a fingerprint of the key, not the key itself. So it cannot show it again, and a copy of Finzytrack's files does not give anyone a key that works.</div>
+ <div class="note"><span class="lab">Note</span><b>Keys:</b> focus starts on Name; ⌘↵ creates. In the key dialog focus starts on Copy key. Done is never disabled: you decide whether you copied it.</div>
+ <div class="note"><span class="lab">Note</span><b>"An app on this computer"</b> is the setting for apps such as Claude Desktop or Claude Code. <b>"Claude Code"</b> shows the lines for its user settings, with a warning: never put the key in a project's .mcp.json, which may be shared, and do not type it on a command line, where it stays in your shell history. <b>"An app on a server"</b> shows how an app on your server, or one reaching it over SSH, starts Finzytrack's connector with the key kept in a protected file (it depends on your answer to the question about servers).</div>
+ <div class="note"><span class="lab">Note</span>The key here is invented and shortened in the settings box only to fit; the app shows the whole key in both places.</div>
+</div>
+</div>
+</section>
+
+<!-- 3 -->
+<section class="board">
+<div class="bh"><h2>3 · Undo recent changes</h2><p>Take out an app's last few changes, newest first, with the same steps and words as "Undo this and every later change" in Activity.</p></div>
+<div class="shot">
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Settings</span></div>
+<div class="backdrop">
+ <div class="dlg">
+  <h3>Undo 5 changes by Tallyfox?</h3>
+  <div class="row" style="margin-top:8px"><span>Undo the last</span><span class="box num tab foc" style="width:70px">5</span><span>changes</span></div>
+  <div class="fhelp" style="margin-top:4px">From 1 to 50. Only in the workspace <b>Household</b>, which is open now. Changes in other workspaces are not touched.</div>
+  <div class="lst">
+   <div><span>1</span><span class="tab muted">Today 14:20</span><span>Added 1 transaction</span></div>
+   <div><span>2</span><span class="tab muted">Today 14:19</span><span>Added 1 transaction</span></div>
+   <div><span>3</span><span class="tab muted">Today 14:02</span><span>Added 40 transactions</span></div>
+   <div><span>4</span><span class="tab muted">Today 11:45</span><span>Added 1 transaction</span></div>
+   <div><span>5</span><span class="tab muted">Yesterday 18:30</span><span>Added 3 transactions</span></div>
+  </div>
+  <div style="margin-top:10px">Finzytrack undoes them one at a time, newest first. It stops before any change whose undo would add a warning or that cannot be undone; you undo that one on its own. An undo cannot be undone.</div>
+  <div class="muted small" style="margin-top:8px">Tallyfox also undid 2 changes. An undo cannot be undone; see Activity.</div>
+  <div class="radio"><span class="check on">✓</span><div>First set Tallyfox to Read only<div class="fhelp">So it cannot start new saves while you undo. A save it already started finishes.</div></div></div>
+  <div class="foot"><span class="btn focus">Cancel</span><span class="btn p">Undo 5 changes <kbd>⌘↵</kbd></span></div>
+ </div>
+ <div style="display:flex;flex-direction:column;gap:12px;width:380px">
+  <div class="card" style="padding:12px 14px;font-size:14px"><b>Undone 5 changes by Tallyfox.</b></div>
+  <div class="card" style="padding:12px 14px;font-size:14px"><b>Undid 2 of 5 changes by Tallyfox.</b><div class="muted small" style="margin-top:4px">Stopped at “Added 40 transactions”: Not undone. A later change edited these entries. Undo it first: …</div></div>
+  <div class="card" style="padding:12px 14px;font-size:14px"><b>Undid 3 of 5 changes by Tallyfox.</b><div class="muted small" style="margin-top:4px">Stopped before “Added 1 transaction”: undoing it would add a warning. Undo it on its own, with its preview.</div><div style="margin-top:8px"><span class="btn sm">Open it</span></div></div>
+  <div class="card" style="padding:12px 14px;font-size:14px"><b>Undid 1 of 5 changes by Tallyfox.</b><div class="muted small" style="margin-top:4px">Cannot tell whether “Added 1 transaction” was undone. Open Activity to check it.</div><div style="margin-top:8px"><span class="btn sm">Open in Activity</span></div></div>
+ </div>
+</div></div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>The same undo as in Activity.</b> Activity already has "Undo this and every later change by Tallyfox". This dialog only lets you say how many recent changes to start from. The steps, the question and the summary on the right are the same, word for word.</div>
+ <div class="note"><span class="lab">Note</span><b>The question first:</b> focus starts on Cancel, because undos cannot be undone. The count field is reached with Shift+Tab; ↑ ↓ change it, and the title and button follow the count.</div>
+ <div class="note"><span class="lab">Note</span><b>One workspace:</b> undo works in the workspace that is open. To undo Tallyfox's changes in another workspace, open that one first.</div>
+ <div class="note"><span class="lab">Note</span><b>While it runs</b> every Undo button is disabled, and one summary appears at the end (right: four ways it can end). Each undo is your own, so it shows in Activity as yours.</div>
+ <div class="note"><span class="lab">Note</span><b>"First set … to Read only"</b> is ticked when the app may change, because an app that keeps saving while you undo makes the older undos refuse.</div>
+</div>
+</div>
+</section>
+
+<!-- 4 -->
+<section class="board">
+<div class="bh"><h2>4 · Other states</h2><p>Revoke, the first visit, switched off, a list that cannot be read, and what an AI app says when it is refused.</p></div>
+<div class="others">
+<div class="ogrid">
+ <div class="ocell"><div class="olab">Revoke… (⌘⌫ on a row)</div>
+  <div class="mini" style="background:#9aa1ad"><div class="dlg s" style="width:100%">
+   <h3>Revoke Tallyfox's key?</h3>
+   <div>Tallyfox can no longer use Finzytrack. Its changes stay in Activity, and you can still undo them from this list.</div>
+   <div class="foot"><span class="btn focus">Cancel</span><span class="btn red">Revoke</span></div>
+  </div></div>
+  <div class="note"><span class="lab">Note</span>Focus starts on Cancel, as for every action that cannot be taken back. To use the app again, connect it again with a new key.</div>
+ </div>
+ <div class="ocell"><div class="olab">First visit: on, no app yet</div>
+  <div class="mini"><div class="card empty"><h4>No AI app is connected yet.</h4><div class="muted small">Connect one to let it read your ledger, or read and change it.</div><div style="margin-top:12px"><span class="btn">+ Connect an AI app… <kbd>⌥N</kbd></span></div></div></div>
+ </div>
+ <div class="ocell"><div class="olab">"Allow AI apps" off</div>
+  <div class="mini"><div class="card"><div class="sw"><span class="check"></span><div><div style="font-weight:500">Allow AI apps</div><div class="muted small">Off. No AI app can use Finzytrack. Turn it on to let the apps below connect.</div></div></div></div>
+   <div class="card" style="margin-top:8px;opacity:.6;padding:10px 14px">Tallyfox · Ledgerbird · Phone helper</div></div>
+  <div class="note"><span class="lab">Note</span>Switching off keeps every key. Switching on again lets the same apps back in.</div>
+ </div>
+ <div class="ocell"><div class="olab">The list of keys cannot be read</div>
+  <div class="mini"><div class="card" style="padding:12px 14px"><div class="err"><b>Finzytrack could not read its list of AI app keys.</b><div class="small">No AI app can connect until this is fixed. Your ledger is not affected.</div></div>
+   <div class="row" style="margin-top:10px"><span class="btn sm">Show details</span><span class="btn sm">Start a new list…</span></div></div></div>
+  <div class="note"><span class="lab">Note</span>"Start a new list…" appears only when the file is damaged. It asks first (focus on Cancel), keeps the old file aside and never deletes it; every app must then be connected again. If the list was made by a newer Finzytrack, it says "Open it there" instead; if it could not be read just now, "Try again".</div>
+ </div>
+ <div class="ocell"><div class="olab">What the AI app tells you when it is refused (in the AI app, not in Finzytrack)</div>
+  <div class="mini"><div class="chat"><b>Limit:</b> "Tallyfox has made 60 changes in the last hour, its limit. It can make changes again in 12 minutes. To raise the limit, open Finzytrack's Settings, AI apps."</div>
+   <div class="chat" style="margin-top:8px"><b>Read only:</b> "Ledgerbird may only read your ledger. To let it make changes, open Finzytrack's Settings, AI apps."</div>
+   <div class="chat" style="margin-top:8px"><b>No key:</b> "This AI app has no valid Finzytrack key. In Finzytrack, open Settings, AI apps, and connect it again."</div></div>
+  <div class="note"><span class="lab">Note</span>Finzytrack writes these sentences; the AI app passes them on. Finzytrack never asks you questions inside the AI app.</div>
+ </div>
+ <div class="ocell"><div class="olab">A change that could not be saved</div>
+  <div class="mini"><div class="card" style="padding:12px 14px"><div class="err"><b>Not saved: Tallyfox is blocked until Finzytrack restarts.</b><div class="small">It may then connect again. Try again.</div></div><div class="row" style="margin-top:10px"><span class="btn sm">Try again</span></div></div></div>
+  <div class="note"><span class="lab">Note</span>Revoking or setting Read only takes effect at once, even if Finzytrack could not save it to disk. This line says how long it holds.</div>
+ </div>
+ <div class="ocell"><div class="olab">Rename (Enter or F2 on a row)</div>
+  <div class="mini"><div class="card"><table class="t"><tr class="foc"><td><span class="box foc" style="display:inline-flex;width:220px">Tallyfox (laptop)</span></td><td>Read and change</td><td class="tab">60</td></tr></table></div></div>
+  <div class="note"><span class="lab">Note</span>Enter keeps the new name, Esc goes back. While you type, ⌘⌫ deletes the word before the cursor, as in every text field; it never revokes here. Activity keeps the name each change was made under; "Undo recent changes" still finds the older ones.</div>
+ </div>
+</div>
+</div>
+</section>
+
+<!-- 5 -->
+<section class="board">
+<div class="bh"><h2>5 · Keys on this tab</h2><p>Everything here works from the keyboard; the shortcut list (?) shows these too.</p></div>
+<div class="shot">
+<table class="k">
+ <tr><td><kbd>⌘,</kbd></td><td>Open Settings</td></tr>
+ <tr><td><kbd>⌥N</kbd></td><td>Connect an AI app…</td></tr>
+ <tr><td><kbd>↑</kbd> <kbd>↓</kbd> · <kbd>Home</kbd> <kbd>End</kbd></td><td>Move in the list of apps</td></tr>
+ <tr><td><kbd>Enter</kbd> · <kbd>F2</kbd></td><td>Rename the app (Enter keeps the name, Esc goes back)</td></tr>
+ <tr><td><kbd>Shift+F10</kbd></td><td>Open the row's ⋯ menu (or click ⋯)</td></tr>
+ <tr><td><kbd>⌥Z</kbd></td><td>Undo recent changes… (in Activity, ⌥Z undoes one saved change: the same idea)</td></tr>
+ <tr><td><kbd>⌘⌫</kbd></td><td>Revoke… (on a revoked key: Remove…). Not while you type a name.</td></tr>
+ <tr><td><kbd>Space</kbd></td><td>Turn "Allow AI apps" on or off, when it has focus</td></tr>
+ <tr><td><kbd>⌘↵</kbd> · <kbd>Esc</kbd></td><td>A dialog's main button · close it; focus goes back to the row</td></tr>
+</table>
+<div class="notes" style="padding-top:0">
+ <div class="note"><span class="lab">Note</span><b>Focus order:</b> the tab names, "Allow AI apps", Connect an AI app…, the list (one Tab stop; arrows move inside it), then the help line.</div>
+ <div class="note"><span class="lab">Note</span>These keys follow the shared key map: ⌥N is "New" on every page, Enter opens a row (here: its name), ⌘⌫ removes, ⌘↵ is a dialog's main button.</div>
+</div>
+</div>
+</section>
+
+</body>
+</html>

@@ -413,6 +413,8 @@ The review mark of §6 is a third, empty marker, `<change_id>.reviewed`. **As bu
 
 ## 4. The MCP server
 
+**AI app keys** (BL-0518, BL-0526; owner, 2026-12-13: "As recommended for Q1 to Q5"): one named key per AI app, two levels, an hourly limit, revoke, and "Undo recent changes" are designed in [`verticals/S-K-ai-app-keys.md`](verticals/S-K-ai-app-keys.md) (the short design BL-0518 asked for; ADR-0040 note of 2026-12-13). Its slices K1a-K4 amend §4.1, §4.2 and §2.4 as they build; until then this section describes what is built.
+
 ### 4.1 Transport
 
 There is **one implementation**: `app.mcp`, framework-free and built on `mcp-types` 2.3.0 (MIT; it needs only `pydantic` and `typing-extensions`; released 2026-10-02).
@@ -425,7 +427,7 @@ There is **one implementation**: `app.mcp`, framework-free and built on `mcp-typ
 - It remembers `clientInfo` from `initialize` and sends it on every request as `X-FT-Client` (marked "as claimed", T6).
 - **Built in S0248** (BL-0392; `app.mcp.bridge`, standard library only; it posts through the signed exchange, §4.2): requests (an `id` that is a text or an integer) are posted at most 16 at once (more wait on stdin); notifications are dropped, never posted; a line that is not JSON is -32700, one that is no request object -32600, a line over 1 MiB (the gate's body limit) -32600 "Request too large", each with id null, and the next line is read; an answer is written only when its `id` is the request's own, of the same type, else -32603 "Finzytrack did not answer this request. Try again."; stdin and stdout are binary (Windows writes `\n`); the bridge writes nothing to stderr (INV-23); at the end of stdin it waits for the requests in flight. The command Claude Desktop runs is `<this interpreter> -I -m app.mcp.bridge --app-local-data <the app folder>`, which the window's Settings shows as a ready config (§4.2). Stated limit: when Finzytrack was not running as Claude Desktop started, `initialize` and `tools/list` answered "not running", and Claude Desktop lists no tools until it starts the bridge again (restart Claude Desktop).
 
-**Headless** uses the same `/mcp` over HTTP **(waits for M2 step 12, BL-0359)**. Path input is refused beyond loopback (ADR-0040).
+**Headless** (BL-0359, BL-0519): an AI app on the server runs the same bridge, and one on another machine or as another user runs it over SSH, so the signed exchange stays everywhere (`verticals/S-K-ai-app-keys.md` §4.2; owner, 2026-12-13, Q5 C); `/mcp` over HTTP with a key as a Bearer header is only the fallback, behind HTTPS, if BL-0519's brief finds that Hermes cannot run a command (§4.3 there). Path input is refused beyond loopback (ADR-0040).
 
 **Built in S0232** (S-M's first part; the bridge is BL-0392): `app.mcp.server.McpServer` behind `POST /mcp` (`app.api.mcp_route`), stateless: `initialize` (the client's revision when `mcp-types` 2.3.0 negotiates it through this handshake, 2024-11-05 to 2025-11-25, else the newest of those; the 2026-07-28 revision's `server/discover` is "method not found", so a client falls back to `initialize`: stated limit), `ping`, `tools/list`, `tools/call`; a notification is answered 202 with no body; JSON-RPC batches are refused (removed from MCP in 2025-06-18). The message's parsing, the tool's lookup, the refusals' words and the answer's whole JSON run on the edge's anyio worker pool; the event loop only awaits (EP-25).
 

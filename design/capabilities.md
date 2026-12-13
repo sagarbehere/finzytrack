@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 24, deferred 26, partial 24, planned 272; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
+**Totals:** built 11, cut 24, deferred 26, partial 24, planned 274; 359 rows; release-blocking 307; writes: config 67, ledger 99, none 193.
 
 ## Setup and workspaces
 
@@ -382,6 +382,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-ANALYST | Financial questions answered with SQL and compute tools over the ledger | change | planned | L-Assistant | yes | none |
 | CAP-MCP-SERVER | Outside AI agents (Claude Desktop, any MCP client on this machine) read the ledger through… | new | built | M2 | yes | none |
 | CAP-MCP-AGENT-SWITCH | Settings: "Allow AI agents", off by default | new | built | M2 | yes | config |
+| CAP-MCP-KEYS | Each AI app connects with its own named key (Settings → AI apps): "Read only" or "Read and change"… | new | planned | S | yes | config |
+| CAP-MCP-UNDO-RECENT | Settings → AI apps: "Undo recent changes…" undoes an AI app's last N changes in the open workspace… | new | planned | S | yes | ledger |
 | CAP-AI-VALIDATION | Response validation warnings after an answer: unknown account, date out of range, amount mismatch… | change | planned | L-Assistant | yes | none |
 | CAP-AI-DASHBOARDS | Build dashboards and widgets: read the schema and examples, preview in the sidebar, save the recipe | change | planned | L-Assistant | yes | config |
 | CAP-AI-FILE-PREVIEW | Sidebar preview of an attached CSV/XLS with row and column numbers and sheet tabs | change | planned | L-Assistant | yes | none |

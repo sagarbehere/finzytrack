@@ -10,6 +10,7 @@ One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the
 | `A-import.md` (on `lane/import`) | Import | reviewed, ready for slices (2026-12-09, S0277) |
 | [`A-accounts.md`](A-accounts.md) (inventory [`A-accounts-v03-inventory.md`](A-accounts-v03-inventory.md)) | Accounts and Reconciliation | design accepted (owner, 2026-12-11); mock-up v2 accepted (owner, 2026-12-12) |
 | [`S-U2-changes-activity.md`](S-U2-changes-activity.md) | ChangeView, review, Undo and Activity (shared layer S9) | picked (2026-12-06) |
+| [`S-K-ai-app-keys.md`](S-K-ai-app-keys.md) (mock-up [`assets/S-K-ai-app-keys/mockup.html`](assets/S-K-ai-app-keys/mockup.html)) | AI app keys, levels, the hourly limit and "Undo recent changes" (Phase S, BL-0518, BL-0526; a short design) | picked (owner, 2026-12-13) |
 
 ## Template
 
