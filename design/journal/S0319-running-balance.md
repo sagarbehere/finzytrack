@@ -63,4 +63,5 @@
 - (verifier F3) `test_the_other_commodities_follow_by_code`.
 - (verifier F4, checking chosen over narrowing the claim) **The reader takes only the mirror's plain notation** for a balance (`-?digits[.digits]`); NaN, Infinity, an exponent, padding, a sign `+`, a bare point or an empty text make the list `MIRROR_UNAVAILABLE` (`test_a_balance_not_in_the_mirrors_notation_is_mirror_unavailable`).
 - (verifier F5) `cleared_units`' surface text says it reads `0` with no decimals before any cleared posting.
+- (agent) The notation check compiles the wire's one shape, `app.domain.money.PLAIN_NOTATION`, at module level, and `scripts/concept_counters.py` gains its reviewed site (EP-23 number-parsing; the same entry `app.platform.trail` has for its `AMOUNT`): it reads no ledger text.
 - Fix-round mutants (on the lines the fix changed): 4 seeded (pending never; the posting's flag counted again; the notation check accepting anything; accepting an exponent), 4 killed.

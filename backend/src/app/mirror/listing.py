@@ -51,6 +51,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.money import PLAIN_NOTATION
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
 
@@ -655,8 +656,8 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
     return {_text(n): _text(k) for n, k in rows}
 
 
-_PLAIN: Final = re.compile(r"-?[0-9]+(\.[0-9]+)?")
-"""The mirror's notation for a number (`rows.number`; the wire's `PLAIN_NOTATION`)."""
+_AMOUNT: Final = re.compile(PLAIN_NOTATION)
+"""A running balance as the mirror writes it (`rows.number`): the wire's one plain-notation shape."""
 _NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
 _UNITS_AFTER: Final = (
     "SELECT units FROM m_running_balances WHERE account = ? AND commodity = ? AND posting_id <= ?"
@@ -696,7 +697,7 @@ def balances_after(
             if not got:
                 continue
             units = _text(got[0][0])
-            if _PLAIN.fullmatch(units) is None:  # never NaN, Infinity, an exponent or padding (verifier F4)
+            if _AMOUNT.fullmatch(units) is None:  # the mirror's notation: never NaN, an exponent or padding (S0319)
                 raise _bad(units)
             zero = Decimal(units) == 0  # exact: the mirror's plain decimal text, checked above
             if commodity == own or not zero:
