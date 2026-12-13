@@ -16,6 +16,7 @@ import contextlib
 import errno
 import json
 import os
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -928,3 +929,142 @@ def test_a_last_answer_file_of_another_shape_is_damage_to_reads_and_writes_alike
     assert store.views(WINDOW) == [Damaged(session_id)]
     with pytest.raises(Unreadable):
         store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b2"))
+
+
+# -- a folder at a file's name on Windows (S0316; the CI run on 2ab90947) ----------------------------------------------
+
+SITES: dict[str, Callable[[Path], object]] = {
+    "read": lambda p: session_files.read(p),
+    "read_at": lambda p: session_files.read_at(p, 0, 1),
+    "opened": lambda p: _opened(p),
+    "lines": lambda p: list(session_files.lines(p)),
+    "append": lambda p: session_files.append(p, b"{}\n"),
+    "cut": lambda p: session_files.cut(p, 0),
+}
+
+
+def _opened(p: Path) -> None:
+    with session_files.opened(p) as f:
+        assert f is None or f.read(1) is not None
+
+
+def _denying(monkeypatch: pytest.MonkeyPatch, denied: Callable[[str], bool]) -> None:
+    """Every open of a session file by its full path for which `denied(path)` holds answers `EACCES`, as Windows does
+    for a folder (and for a file its ACL denies). Opens relative to a folder (`dir_fd`: `shutil.rmtree`) are left
+    alone. On Windows the whole-file read goes through `windows_files.read_shared`, denied the same way."""
+    real_open = os.open
+
+    def deny(path: Any, flags: int, *args: Any, **kwargs: Any) -> int:
+        if "dir_fd" not in kwargs and os.path.isabs(path) and denied(os.fspath(path)):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", deny)
+    if sys.platform == "win32":  # pragma: no cover (Windows runner)
+        from app.platform.adapters import windows_files
+
+        real_read = windows_files.read_shared
+
+        def read_shared(path: Path, limit: int) -> bytes:
+            if denied(os.fspath(path)):
+                raise PermissionError(errno.EACCES, "Permission denied", os.fspath(path))
+            return real_read(path, limit)
+
+        monkeypatch.setattr(windows_files, "read_shared", read_shared)
+
+
+def _a_folder(path: str) -> bool:
+    """A folder at a session file's name (the session's own folder and its parent are opened to be synced)."""
+    return Path(path).name in (SESSION, EDITS) and os.path.isdir(path) and not os.path.islink(path)
+
+
+@pytest.mark.parametrize("shape", ["windows", "this-os"])
+@pytest.mark.parametrize("site", sorted(SITES))
+def test_a_folder_at_a_session_files_name_is_not_regular_at_every_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str, shape: str
+) -> None:
+    """S0316: a folder where a session file belongs is `NotRegular` at every open of `session_files`, whether the OS
+    answers the open with `EACCES` (Windows), `EISDIR` (a write open on POSIX) or opens it (a read open on POSIX)."""
+    folder = tmp_path / "edits.jsonl"
+    folder.mkdir()
+    if shape == "windows":
+        _denying(monkeypatch, _a_folder)
+    with pytest.raises(session_files.NotRegular):
+        SITES[site](folder)
+
+
+@pytest.mark.parametrize("site", sorted(SITES))
+def test_a_permission_error_on_a_regular_file_stays_a_permission_error_at_every_open(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
+    """S0316 must-not-pass, @regression-guard: `EACCES` on a regular file (an ACL, a scanner holding it) is a real
+    error, never told as a file of another kind (which would offer the user's session for removal as damaged)."""
+    path = tmp_path / "edits.jsonl"
+    path.write_bytes(b'{"r":1}\n')
+    _denying(monkeypatch, lambda p: p == os.fspath(path))
+    with pytest.raises(PermissionError) as raised:
+        SITES[site](path)
+    assert not isinstance(raised.value, session_files.NotRegular)
+    assert path.read_bytes() == b'{"r":1}\n'
+
+
+@pytest.mark.parametrize("name", [SESSION, EDITS])
+def test_a_folder_at_the_snapshot_or_the_edits_on_windows_is_damage_the_window_may_remove(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """S0316 (CI on 2ab90947, F4/RT-13 on Windows): with the open answering `EACCES` for a folder, as Windows does,
+    the session is `Unreadable` to the window, unknown to an agent, listed damaged, and the window removes it."""
+    session_id, _ = created(store, owner=AGENT, n=1)
+    path = root(tmp_path) / session_id / name
+    path.unlink()
+    path.mkdir()
+    _denying(monkeypatch, _a_folder)
+    with pytest.raises(Unreadable):
+        store.view(WINDOW, session_id)
+    assert store.view(AGENT, session_id) == Unknown()
+    with pytest.raises(Unreadable):
+        bump(store, session_id)
+    assert store.views(WINDOW) == [Damaged(session_id)]
+    assert store.remove_damaged(WINDOW, session_id) is True
+    assert not (root(tmp_path) / session_id).exists()
+
+
+@pytest.mark.parametrize("name", [SESSION, EDITS])
+def test_a_denied_snapshot_or_edits_file_is_an_error_never_damage_offered_for_removal(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """S0316 must-not-pass, @regression-guard: a regular session file the OS denies is not damage: the read fails as
+    an error and the window's discard of damage removes nothing."""
+    session_id, _ = created(store, n=1)
+    path = root(tmp_path) / session_id / name
+    before = path.read_bytes()
+    _denying(monkeypatch, lambda p: p == os.fspath(path))
+    with pytest.raises(PermissionError):
+        store.view(WINDOW, session_id)
+    with pytest.raises(PermissionError):
+        store.remove_damaged(WINDOW, session_id)
+    monkeypatch.undo()
+    assert path.read_bytes() == before
+    assert isinstance(store.view(WINDOW, session_id), View)
+
+
+@pytest.mark.parametrize("site", ["append", "cut"])  # no `kind` look before the open
+def test_a_denied_open_whose_lstat_fails_too_stays_the_opens_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, site: str
+) -> None:
+    """S0316 must-not-pass, @regression-guard (mutant `lstat-fails-not-regular`): when the name cannot be looked at
+    either, nothing says it is not a regular file, so the open's own error stands."""
+    path = tmp_path / "edits.jsonl"
+    path.write_bytes(b'{"r":1}\n')
+    _denying(monkeypatch, lambda p: p == os.fspath(path))
+    real_lstat = os.lstat
+
+    def lstat(p: Any, *args: Any, **kwargs: Any) -> os.stat_result:
+        if os.fspath(p) == os.fspath(path):
+            raise PermissionError(errno.EACCES, "Permission denied", os.fspath(p))
+        return real_lstat(p, *args, **kwargs)
+
+    monkeypatch.setattr(session_files.os, "lstat", lstat)
+    with pytest.raises(PermissionError) as raised:
+        SITES[site](path)
+    assert not isinstance(raised.value, session_files.NotRegular)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -167,11 +168,9 @@ def test_keys_of_one_family_and_session_or_owner() -> None:
     assert creation_key("import", "agent", "A") != creation_key("import", "agent", "B")
 
 
-def test_every_open_of_a_workspace_shares_one_map_so_a_new_opens_call_waits_for_the_old_ones() -> None:
+def test_every_open_of_a_workspace_shares_one_map_so_a_new_opens_call_waits_for_the_old_ones(tmp_path: Path) -> None:
     """RT-2: the map lives above the open's container (the slot's, as long as the app), its keys carrying the
     workspace's key: a switch away and back never lets two calls write one session."""
-    from pathlib import Path
-
     from app.workspaces.containers import GenerationFloors, WorkspaceSlot
     from app.workspaces.open_record import OpenedLedger
 
@@ -179,7 +178,7 @@ def test_every_open_of_a_workspace_shares_one_map_so_a_new_opens_call_waits_for_
         def registered(self, key: str) -> bool:
             return True
 
-    slot = WorkspaceSlot(Path("/cache"), GenerationFloors(Everyone()))
+    slot = WorkspaceSlot(tmp_path / "cache", GenerationFloors(Everyone()))
     ledger = OpenedLedger("/L/main.beancount", "lin-a")
     slot.workspace_opened("000000000000000a", ledger)
     old = slot.workspace("000000000000000a")

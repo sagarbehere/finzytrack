@@ -22,8 +22,9 @@ one. Names that start with `.` are never sessions.
 
 **Who writes here:** only Finzytrack (ADR-0062: one instance per app folder), and inside it only the store, one call
 per session at a time (its queue). So a link, a folder or a file of another kind at a session's name, or a file where
-a folder belongs (`ENOTDIR`), is not repaired: it is refused as unreadable (`NotRegular`); `kind` tells a session's
-folder from a link at its name. No path and no file text goes into a log (INV-23).
+a folder belongs (`ENOTDIR`), is not repaired: it is refused as unreadable (`NotRegular`) at every open, whatever the
+OS answers (`ELOOP`, `EISDIR`, or Windows' `EACCES` for a folder, told from a real `EACCES` by `lstat`, S0316); `kind`
+tells a session's folder from a link at its name. No path and no file text goes into a log (INV-23).
 
 **Stated limits:** the calls are path-based, not relative to held descriptors as the trail's are (S0238, S0246):
 something replacing a session's parent folders while the app runs, or a session's own folder between its check and
@@ -98,24 +99,37 @@ class NotDurable(OSError):
     sees it, so it is made (the module's docstring)."""
 
 
-NOT_REGULAR_ERRNOS: Final = ("ELOOP", "ENXIO", "ENOTDIR")
-"""What `open` answers for a link (`O_NOFOLLOW`), a socket or FIFO, and a file where a folder belongs (by name: an OS
-may lack one)."""
+NOT_REGULAR_ERRNOS: Final = ("ELOOP", "ENXIO", "ENOTDIR", "EISDIR")
+"""What `open` answers for a link (`O_NOFOLLOW`), a socket or FIFO, a file where a folder belongs, and a folder opened
+for writing (by name: an OS may lack one)."""
 
 
-def _not_regular(e: OSError) -> bool:
-    return any(e.errno == getattr(errno, name, None) for name in NOT_REGULAR_ERRNOS)
-
-
-def _open_read(path: Path) -> int:
+def _not_regular(path: Path, e: OSError) -> bool:
+    """Whether the failed open of `path` met something other than a regular file: one of `NOT_REGULAR_ERRNOS`, or any
+    other failure (Windows answers `EACCES` for a folder, S0316) on a name that `lstat` shows is not a regular file.
+    A failure on a regular file (a real `EACCES`), or when the `lstat` fails too, is a real error and stays one."""
+    if any(e.errno == getattr(errno, name, None) for name in NOT_REGULAR_ERRNOS):
+        return True
     try:
-        fd = os.open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
+        return not stat.S_ISREG(os.lstat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _open(path: Path, flags: int) -> int:
+    """`os.open` of a session file; `NotRegular` when the name holds something other than a regular file."""
+    try:
+        return os.open(path, flags, FILE_MODE)
     except FileNotFoundError:
         raise
     except OSError as e:
-        if _not_regular(e):
+        if _not_regular(path, e):
             raise NotRegular(path.name) from e
         raise
+
+
+def _open_read(path: Path) -> int:
+    fd = _open(path, os.O_RDONLY | _flags("O_NOFOLLOW", "O_NONBLOCK", "O_BINARY", "O_CLOEXEC"))
     if not stat.S_ISREG(os.fstat(fd).st_mode):
         os.close(fd)
         raise NotRegular(path.name)
@@ -157,6 +171,10 @@ def read(path: Path, most: int | None = None) -> bytes | None:
             return None
         except windows_files.NotRegularError as e:
             raise NotRegular(path.name) from e
+        except OSError as e:  # a folder: `CreateFileW` refuses it with `EACCES` (S0316)
+            if _not_regular(path, e):
+                raise NotRegular(path.name) from e
+            raise
     if kind(path) == "other":
         raise NotRegular(path.name)
     try:
@@ -305,9 +323,7 @@ def remove(folder: Path, name: str) -> None:
 def append(path: Path, data: bytes) -> None:
     """Whole lines `data` added at the end in one write, then synced. A failed write or sync cuts the file back to its
     length before and raises (nothing added); when the cut fails too, `NotDurable` (the lines are in place)."""
-    fd = os.open(
-        path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"), FILE_MODE
-    )
+    fd = _open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -331,7 +347,7 @@ def append(path: Path, data: bytes) -> None:
 
 def cut(path: Path, length: int) -> None:
     """The file cut back to `length` bytes (a torn last line dropped), then synced."""
-    fd = os.open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
+    fd = _open(path, os.O_WRONLY | _flags("O_NOFOLLOW", "O_BINARY", "O_CLOEXEC"))
     try:
         os.ftruncate(fd, length)
         full_sync(fd)
