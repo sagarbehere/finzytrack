@@ -2313,6 +2313,7 @@ def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_
     finally:
         data.chmod(0o700)
     assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
     assert refusal.text == (
         f"Finzytrack cannot start: its data folder {data}, or something in it, belongs to another user account on "
         "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
@@ -2349,6 +2350,7 @@ def test_S0323_r2_a_folder_that_could_not_be_made_private_refuses_the_start(
         monkeypatch.setattr(os, "chmod", refused)
         refusal = app_folder.prepare(data)
         assert refusal == app_folder.AppFolderRefusal(str(data), errno.EPERM, "not_private")
+        assert isinstance(refusal, app_folder.AppFolderRefusal)
         assert refusal.text == (
             f"Finzytrack cannot start: other user accounts on this computer may change its data folder {data}, and "
             f"Finzytrack could not stop that ({os.strerror(errno.EPERM)}). Make sure only your user account may "
