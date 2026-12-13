@@ -230,3 +230,14 @@ def test_the_instructions_say_what_unknown_and_a_queued_change_not_found_mean() 
     assert "If it settles unknown, it may or may not be saved" in flat
     assert "do not apply it again" in flat
     assert "told was queued that is later not found was not saved" in flat
+
+
+def test_the_instructions_say_a_stage_tool_takes_a_new_request_id_per_call_and_the_same_one_to_retry() -> None:
+    """Shared-layer §4.4 (joint review B-J30) and §2.8 (B-J13, built on `lane/import` in S0307, merged with S0317): a
+    stage tool changes only the caller's own working state and is keyed by its `request_id`, so a retry with the same
+    id answers the first result and a new call needs a new id (`REQUEST_ID_REUSED` otherwise)."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "A stage tool changes only working state that is yours" in flat
+    assert "send a new request_id with each call, the same one to retry" in flat
+    assert "with their agreement, call changes_set_aside_damaged" in flat

@@ -105,8 +105,8 @@ Use these tools to answer the user's questions about their money from the ledger
    Use only accounts the ledger has (accounts_list; parents marked declared false are filters, never a posting's
    account). On CHANGE_TOUCHED_LATER, undo the named changes first, newest first. changes_list shows what was changed,
    when, by whom and why; changes_get gives one change (a large change's entries a part at a time, from entries_next).
-   On TRAIL_RECORDS_DAMAGED, tell the user and, with their agreement, call changes_set_aside_damaged (it moves only
-   the damaged records aside, deleting nothing).
+   On TRAIL_RECORDS_DAMAGED, tell the user; with their agreement, call changes_set_aside_damaged (deletes nothing).
+   A stage tool changes only working state that is yours: send a new request_id with each call, the same one to retry.
 6. A tool error carries code, message and next_step: tell the user the message and the next step. AGENT_ACCESS_OFF:
    the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY or LEDGER_CHANGING: try again soon.
 """
