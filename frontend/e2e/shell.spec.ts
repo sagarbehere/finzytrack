@@ -115,7 +115,8 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
     ]
     for (const [key, path, title] of pages) {
       // S0252: Activity's first reads answer before the next page (leaving at once would abort them)
-      const read = path === '/activity' ? activityRead(page) : null
+      // S0329: Accounts (⌘4) read the accounts Activity's field shares
+      const read = path === '/activity' ? activityRead(page, { catalog: false }) : null
       await page.keyboard.press(`${mod}+${key}`)
       await expect(page).toHaveURL(new RegExp(`${path}$`))
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)

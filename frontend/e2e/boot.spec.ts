@@ -73,11 +73,11 @@ async function allDrawnIn(page: Page, selector: string, token: string): Promise<
 
 test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
   test('the harness workspace boots READY through the real sidecar and the shell is active', async ({ page }) => {
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await expect(nav(page).getByRole('link')).toHaveCount(9)
     const { hint } = await shortcutKeys(page)
     await expect(page.getByRole('button', { name: `Workspace: workspace (${hint('O')})` })).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI Assistant')
     // The current page is drawn in the active item's colours (S0175 verifier F1).
     expect(await drawnIn(page, 'nav a[aria-current="page"]', 'sidebar-accent-foreground')).toBe(true)
     expect(await drawnIn(page, 'nav a:not([aria-current])', 'sidebar-foreground')).toBe(true)
@@ -93,7 +93,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       if (n === 1) await route.fulfill({ status: 503, body: 'down' })
       else await route.fulfill({ json: { data: readyAnswer, meta: META } })
     })
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const alert = page.getByRole('main').getByRole('alert')
     await expect(alert.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page).toHaveTitle(await alert.getByRole('heading', { level: 1 }).innerText())
@@ -107,13 +107,13 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
 
   test('while the boot recovers, the shell shows the status and polls until the boot has ended', async ({ page }) => {
     const served = await serveBoot(page, [recoveringAnswer, recoveringAnswer, readyAnswer])
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const status = page.getByRole('main').getByRole('status')
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Checking for unfinished saves…')
     await expect(nav(page).getByRole('link')).toHaveCount(0)
     await checkA11y(page)
     await expect(nav(page).getByRole('link')).toHaveCount(9)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI Assistant')
     const after = served.count()
     expect(after).toBe(3)
     await page.waitForTimeout(1500) // no polling once the boot has ended
@@ -124,7 +124,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     page,
   }) => {
     const served = await serveBoot(page, [openingAnswer, openingAnswer, readyAfterUndoAnswer])
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const status = page.getByRole('main').getByRole('status')
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Opening Personal…')
     await expect(nav(page).getByRole('link')).toHaveCount(0)
@@ -154,7 +154,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
     }) => {
       await serveBoot(page, [answer])
       await page.emulateMedia({ colorScheme: 'light' })
-      await page.goto('/accounts')
+      await page.goto('/assistant')
       const { mod, hint } = await shortcutKeys(page)
       const problem = answer.app.problem ?? answer.engine ?? answer.workspace?.problem ?? null
       if (status !== null) {
@@ -175,7 +175,7 @@ test.describe('[CAP-DATA-BOOT] boot states inside the shell', () => {
       await expect(page).toHaveTitle(await page.getByRole('heading', { level: 1 }).innerText())
       await expect(page.getByRole('combobox', { name: `Search (${hint('K')})` })).toBeDisabled()
       await page.keyboard.press(`${mod}+1`)
-      await expect(page).toHaveURL(/\/accounts$/)
+      await expect(page).toHaveURL(/\/assistant$/)
       // The shortcut list still opens: help works in every state.
       await page.keyboard.press('?')
       await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()

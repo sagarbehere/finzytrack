@@ -130,11 +130,13 @@ export async function movedSince(page: Page): Promise<boolean> {
  * `accounts.list`, seen in S0258 and S0257). The list is the page's own read, never the shell's Activity alerts read
  * (`kind=agent`, S0257). Since S0279 the harness no longer counts a read ended by leaving its page (the third
  * sighting of that abort); this wait stays so the flow leaves a loaded page. */
-export function activityRead(page: Page): Promise<unknown> {
+export function activityRead(page: Page, options: { catalog?: boolean } = {}): Promise<unknown> {
   const finished = (wanted: (url: string) => boolean) => page.waitForEvent('requestfinished', (r) => wanted(r.url()))
   return Promise.all([
     finished((url) => url.includes('/ops/changes.list') && !url.includes('kind=agent')),
-    finished((url) => url.includes('/ops/accounts.list')),
+    // S0329: the accounts are one cached read the Accounts page shares; a flow that opened Accounts first passes
+    // `catalog: false`, since Activity then reads them only if that read had not ended
+    ...(options.catalog === false ? [] : [finished((url) => url.includes('/ops/accounts.list'))]),
   ])
 }
 
