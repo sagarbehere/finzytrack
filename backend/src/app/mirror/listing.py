@@ -737,15 +737,27 @@ def _mark(value: object) -> tuple[Off, ...] | None:
 
 
 def _price_form(value: object) -> Literal["@", "@@"] | None:
-    if value is None or value == "@" or value == "@@":
-        return value
-    raise _bad(value)
+    match value:
+        case None:
+            return None
+        case "@":
+            return "@"
+        case "@@":
+            return "@@"
+        case _:
+            raise _bad(value)
 
 
 def _cost_form(value: object) -> Literal["{}", "{{}}"] | None:
-    if value is None or value == "{}" or value == "{{}}":
-        return value
-    raise _bad(value)
+    match value:
+        case None:
+            return None
+        case "{}":
+            return "{}"
+        case "{{}}":
+            return "{{}}"
+        case _:
+            raise _bad(value)
 
 
 def _written(columns: Sequence[object]) -> Written | None:
@@ -756,7 +768,7 @@ def _written(columns: Sequence[object]) -> Written | None:
         if any(c is not None for c in columns):
             raise _bad(columns)
         return None
-    if auto not in (0, 1) or isinstance(auto, bool):
+    if _int(auto) not in (0, 1):
         raise _bad(auto)
     parts: WrittenCost | None = None
     if numbers is not None:

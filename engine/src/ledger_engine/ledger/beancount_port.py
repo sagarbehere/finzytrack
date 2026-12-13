@@ -382,7 +382,8 @@ def recording_written(into: dict[WrittenPlace, WrittenPosting]) -> Generator[Non
     unchanged. Beancount's builder is restored after, also when the parse raises; the engine runs one job at a time,
     so no other parse sees the wrappers (ADR-0064). Only the ledger's own parse is recorded (the overlay load's
     `_parse_recursive`, the real load's first one), never a plugin's later parse."""
-    own_posting, own_cost_spec = _Builder.posting, _Builder.cost_spec
+    own_posting: Callable[..., Any] = getattr(_Builder, "posting")  # noqa: B009 (Beancount's parser is untyped)
+    own_cost_spec: Callable[..., Any] = getattr(_Builder, "cost_spec")  # noqa: B009
     braces: dict[WrittenPlace, bool] = {}
 
     def cost_spec(self: Any, filename: str, lineno: int, cost_comp_list: Any, is_total: bool) -> Any:
