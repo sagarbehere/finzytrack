@@ -117,7 +117,8 @@ def _scoped(sums: Sequence[HeldAt], basis: Basis) -> dict[str, tuple[Decimal, De
     exact = exact_context()
     out: dict[str, tuple[Decimal, Decimal]] = {}
     for h in sorted(sums, key=lambda h: h.commodity):
-        end_units, end_cleared = exact.create_decimal(h.end.units), exact.create_decimal(h.end.cleared)
+        end_units = exact.create_decimal(h.end.units)  # exact: the mirror's plain decimal text, checked by the read
+        end_cleared = exact.create_decimal(h.end.cleared)  # exact: the mirror's plain decimal text, checked
         if basis == "balance":
             out[h.commodity] = (_unsigned(end_units), _unsigned(end_cleared))
             continue
@@ -125,8 +126,8 @@ def _scoped(sums: Sequence[HeldAt], basis: Basis) -> dict[str, tuple[Decimal, De
         if start is None:
             out[h.commodity] = (_unsigned(end_units), _unsigned(end_cleared))
         elif start.posting_id != h.end.posting_id:  # a posting in the commodity within the period
-            units = exact.subtract(end_units, exact.create_decimal(start.units))
-            cleared = exact.subtract(end_cleared, exact.create_decimal(start.cleared))
+            units = exact.subtract(end_units, exact.create_decimal(start.units))  # exact: checked plain text
+            cleared = exact.subtract(end_cleared, exact.create_decimal(start.cleared))  # exact: checked plain text
             out[h.commodity] = (_unsigned(units), _unsigned(cleared))
     return out
 
