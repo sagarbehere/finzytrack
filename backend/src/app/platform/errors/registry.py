@@ -1301,9 +1301,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             details=None,
         ),
         ErrorSpec(
-            # S0323 round 1 (red team RT-4): a revoke's own words, so nobody reads a failed revoke as done
             ErrorCode.AGENT_KEY_REVOKE_NOT_SAVED,
             ErrorClass.UNAVAILABLE,
+            # S0323 round 1 (red team RT-4): a revoke's own words, so nobody reads a failed revoke as done
             retryable=True,  # a write of the list that failed just now may pass
             message=(
                 "Not revoked: Finzytrack could not save the revoke. The app is blocked until Finzytrack restarts, "
