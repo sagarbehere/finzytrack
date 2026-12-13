@@ -351,3 +351,40 @@ def test_two_written_postings_claiming_one_place_name_neither() -> None:
 
     assert columns(posting(at)) == row_builders.NOT_WRITTEN
     assert columns(posting(other)) == (2, "@", "1", None, None, 0)
+
+
+LOADER_PLUGIN = '''"""Test plugin (S0318, verifier F1): it loads a second ledger file itself and adds its
+transactions (as some importer plugins do)."""
+import os
+from beancount import loader
+from beancount.core.data import Transaction
+
+__plugins__ = ["extra"]
+
+
+def extra(entries, options_map):
+    other = os.path.join(os.path.dirname(options_map["filename"]), "extra.bean")
+    more, _, _ = loader.load_file(other)
+    return entries + [e for e in more if isinstance(e, Transaction)], []
+'''
+
+
+def test_a_plugins_own_load_adds_no_written_facts_in_either_load(tmp_path: Path) -> None:
+    """Verifier F1 (the brief's "a plugin's own parse of a ledger file does not add or change facts"): the plugin's
+    file is not part of the ledger's own parse, in the open or the rebuild, so both loads give the same parse map,
+    holding only the root's transaction."""
+    root = write_ledger(
+        tmp_path / "l",
+        'option "insert_pythonpath" "TRUE"\nplugin "s0318_extra"\n'
+        + OPEN
+        + '2021-05-10 * "own"\n  Expenses:Food  10 USD\n  Assets:Bank\n',
+        {
+            "s0318_extra.py": LOADER_PLUGIN,
+            "extra.bean": OPEN + '2021-05-11 * "theirs"\n  Expenses:Food  2 USD @@ 3 EUR\n  Assets:Bank\n',
+        },
+    )
+    keys: dict[Any, Any] = {}
+    rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
+    opened = load_root(root)
+    assert len(opened.keys) == 1
+    assert keys == opened.keys

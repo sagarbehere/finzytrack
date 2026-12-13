@@ -753,3 +753,25 @@ def test_each_posting_answers_how_it_was_written(tmp_path: Path) -> None:
     assert first["auto"] is False
     assert (bank["source_index"], bank["price_written"], bank["cost_written"], bank["auto"]) == (1, None, None, True)
     assert (added["source_index"], added["price_written"], added["cost_written"], added["auto"]) == (None,) * 4
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        pytest.param((0, None, None, None, None, 2), id="auto not 0 or 1"),
+        pytest.param((0, None, None, "{}", None, 0), id="a cost form without its numbers"),
+        pytest.param((0, None, None, None, '{"per": null}', 0), id="cost numbers without a form"),
+        pytest.param((0, "@@@", "1", None, None, 0), id="an unknown price form"),
+        pytest.param((None, "@", "1", None, None, None), id="facts with no index"),
+    ],
+)
+def test_as_written_columns_not_of_their_shapes_are_a_mirror_the_list_cannot_read(
+    tmp_path: Path, written: tuple[Any, ...]
+) -> None:
+    """S0318, verifier F3: the reader never guesses at a row the engine's build cannot make; the list answers
+    MIRROR_UNAVAILABLE, never a posting with made-up facts. The near miss beside it reads."""
+    good = T("2026-01-01", "A", "fine", (P("Expenses:Food", "1", written=(0, None, None, None, None, 0)),))
+    assert Rig(tmp_path / "good", [good]).get("transactions.list")["data"]["items"][0]["postings"][0]["auto"] is False
+    bad = T("2026-01-01", "A", "bad", (P("Expenses:Food", "1", written=written),))
+    status, code, _ = refusal(Rig(tmp_path / "bad", [bad]).request("transactions.list"))
+    assert (status, code) == (503, "MIRROR_UNAVAILABLE")

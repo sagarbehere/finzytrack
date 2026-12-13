@@ -49,3 +49,16 @@
   - the backend reader refuses a row not of the columns' shapes (`listing._written`: an unknown form, a cost form without its numbers, a non-0/1 auto → `MirrorUnavailable`); no must-not-pass test of its own (the mirror is the engine's; a shape test would pin our own writer), stated.
 - **Self-mutation** (`scripts/mutants.py`, plan in the session scratchpad; the engine's as-written tests and S0234's transaction-column tests): 9 mutants, 8 killed; the survivor `duplicate-place-keeps-first` got `test_two_written_postings_claiming_one_place_name_neither` and is killed on a re-run (1/1).
 - **Population:** the corpus (the 52 mirror-checksum roots, `checksums.roots`): 39 roots with postings, 7,582 posting rows; base vs head, every row equal once the six new values are dropped (39/39 roots); among them 33 `@`, 2 `@@`, 519 `{}`, 0 `{{}}`, 15 left-out numbers, 12 rows with no written posting (padding transactions). `{{}}` is covered by the synthetic tests only.
+
+## Verifier
+- Round 1, head `51424299`: PASS WITH FINDINGS, no High. Attacks: 15: the recorder against Beancount's own result on 46 corpus roots, every named index against the parsed posting's account (7,570 named, 0 wrong), the restore and plugin parses, the pin, a broken posting line, place spoofing, edge forms, checksums, the DDL, memory at 30k transactions, mutants, the base run, the suites, the merge, the frontend. Report: private archive, `session-1211/reviews/S0318-verifier-r1.md`. The orchestrator: tests and docs only, no further round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | The brief's "a plugin's own parse adds no facts" had no test (mutant M9, every parse recorded, survived). Fixed: the verifier's test adopted, `test_a_plugins_own_load_adds_no_written_facts_in_either_load`; M9 re-run: killed. |
+| F2 | Low | e | Every overlay load pays the record (30k transactions: parse map +16.6 MB, RSS +20 MB / +13%, load +5-12%), the preview's and the copy's included. Stated as the cost in the mirror README; BL-0529 (record only where a mirror is built), no code now. |
+| F3 | Low | c | `listing._written`'s shape checks were untested. Fixed: `test_as_written_columns_not_of_their_shapes_are_a_mirror_the_list_cannot_read` (five shapes, with its near miss); three mutants on the checks: killed. |
+| F4 | Low | d | The SQL surface text and `PostingItem`'s docstring said NULL for any plugin posting; the README's limit says one copying a written posting's metadata takes its index. Fixed: both now say so (surface.toml → surface.md, `surface_gen.py`, the API contract). |
+
+## Retro
+- Build about 5 h (much of it waiting on the load rule), fix 40 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: the brief listed the plugin-parse test and the hand-off's check list did not, so a brief acceptance item with no named test in the Hand-off section should be caught before hand-off. Process checks: mutants 1 catch (my duplicate-place survivor) / 0 false positive; the verifier's mutants 2 catches (M9, the backend shapes).

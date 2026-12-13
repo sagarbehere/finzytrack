@@ -242,8 +242,10 @@ TABLES: tuple[SurfaceTable, ...] = (
                     " 0 (the first posting under the transaction line is 0). A written posting that booking "
                     "splits gives several rows with one index (a sale from two lots; a left-out amount filled "
                     "in two currencies). NULL for a posting no written posting stands at: a padding "
-                    "transaction's, one a plugin adds, and every posting of a transaction whose place two "
-                    "parsed transactions claim."
+                    "transaction's, one a plugin adds with no metadata or with the transaction's own, and every"
+                    " posting of a transaction whose place two parsed transactions claim. A posting a plugin "
+                    "makes by copying a written posting's metadata takes that posting's index (and its other "
+                    "as-written values)."
                 ),
                 None,
             ),

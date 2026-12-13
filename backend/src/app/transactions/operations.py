@@ -172,7 +172,8 @@ class PostingItem(BaseModel, frozen=True):
     was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
     edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
     `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
-    posting stands at (one a plugin added, a padding transaction's)."""
+    posting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a
+    posting a plugin made by copying a written posting's metadata answers that posting's facts."""
 
     account: Untrusted
     account_kind: str | None
