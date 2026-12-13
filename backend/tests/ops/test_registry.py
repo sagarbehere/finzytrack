@@ -419,3 +419,21 @@ def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
     for op in REGISTRY.ops:
         if op.kind == "stage":
             assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name
+
+
+# -- S0311 (BL-0395): an operation's own bound on agent calls --------------------------------------------------------
+
+
+def test_s0311_an_operation_may_bound_its_agent_calls_from_one() -> None:
+    Registry((op(agents_at_once=1),))
+    Registry((op(agents_at_once=3),))
+
+
+@pytest.mark.parametrize("n", [0, -1])
+def test_s0311_a_bound_below_one_is_refused(n: int) -> None:
+    """Must not pass: a bound of 0, which would answer `BUSY` to every agent call of it."""
+    assert "agents_at_once is 1 or more" in problems(op(agents_at_once=n))
+
+
+def test_s0311_a_bound_on_an_operation_not_offered_to_agents_is_refused() -> None:
+    assert "only an operation offered to agents" in problems(op(agents_at_once=1, agents=False))

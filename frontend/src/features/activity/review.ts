@@ -9,8 +9,8 @@
 // - **Mark all's body** is the list's own filter input (the very object the list read, so it selects what the list
 //   shows), `through` the newest change on screen when pressed (a change applied after is never marked unseen), and
 //   `skip_flagged: true` (D2), never the page's cursor or limit (the operation refuses them).
-// - **⌥N** takes the next loaded change not reviewed after the active row, wrapping to the top; a mark made here counts
-//   until a read newer than it says otherwise (`shownReviewed`).
+// - **⌥J** (S0294; ⌥N before) takes the next loaded change not reviewed after the active row, wrapping to the top;
+//   a mark made here counts until a read newer than it says otherwise (`shownReviewed`).
 import type { ActivityRow, ListedChange, MarkedReviewed } from '../../api/schemas'
 import { formatCount } from '../../domain/format'
 

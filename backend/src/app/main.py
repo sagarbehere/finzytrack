@@ -33,7 +33,12 @@ composition root builds (`UserContainer`, L1-07, S0204: the version, uuid7 ids, 
 workspace gate (S0179), which resolves keys in the workspace registry read from the app folder at the start (S0182,
 BL-0337), the open workspace's container, which serves the workspace routes (S0204), and the structured log). uvicorn's
 own logging setup, access log, lifespan, proxy headers, websockets and server header are off: library records reach the
-structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app.
+structured log, the composition root starts and stops the engine itself, and nothing proxies a loopback app. Its h11
+protocol is `CappedH11` (S0299, BL-0449): at most `ServePolicy.max_waiting` connections whose request head has not
+arrived are kept, the oldest closed first, so a local program without the token cannot hold the sidecar's descriptors.
+Nor can it write to the log (S0308, BL-0514): the protocol writes its warnings about a peer's bytes at debug
+(`PeerLog`), and a request whose body uvicorn refuses with its own 400 counts as disconnected, so the gate's answer is
+dropped instead of raising.
 
 Ledger work runs through the engine job scheduler (`app.platform.engine_jobs.scheduler.EngineJobs`, S0058;
 engine-jobs §3-§5): one queue and one engine, spawned when a job needs one. Its start, before the bind, waits for the
@@ -92,14 +97,17 @@ from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from types import FrameType
-from typing import Final, Protocol, override
+from typing import Final, Protocol, cast, override
 
 import uvicorn
 from fastapi import FastAPI
+from uvicorn.protocols.http.h11_impl import H11Protocol, RequestResponseCycle
+from uvicorn.server import ServerState
+from uvicorn.server import logger as uvicorn_log
 
 from app.accounts import operations as accounts
 from app.api import create_app
-from app.api.callers import Callers, valid_token
+from app.api.callers import CALLER_KEY, Callers, valid_token
 from app.boot.core import assess_app
 from app.boot.listing import WorkspaceLister
 from app.boot.opening import BootOpener, boot_target
@@ -140,6 +148,7 @@ from app.platform.observability import (
     EventSink,
     LogContext,
     LogRefusal,
+    PeerLog,
     Roots,
     log_file,
     new_session_id,
@@ -671,12 +680,22 @@ class ApiServer(uvicorn.Server):
     - once `force_exit` is set (a second stop), the connections of the requests still in flight are closed.
       uvicorn's `force_exit` only stops its own waiting, and asyncio's `Server.wait_closed` then waits for every open
       connection, so a handler that never returned would hold the serve for ever, short of `engine.close()`. The check
-      repeats every 0.1 s, uvicorn's own shutdown tick."""
+      repeats every 0.1 s, uvicorn's own shutdown tick.
+
+    And one for the cap on waiting connections (S0299): once serving, the listen queue is `LISTEN_QUEUE` again
+    (`ServePolicy.accept_batch`)."""
 
     @override
     @contextlib.contextmanager
     def capture_signals(self) -> Generator[None]:
         yield
+
+    @override
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if sys.platform != "win32":
+            for sock in sockets or ():
+                sock.listen(LISTEN_QUEUE)  # the accept batch asyncio took from `backlog` stays as it is
 
     @override
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
@@ -696,17 +715,183 @@ class ApiServer(uvicorn.Server):
             connection.transport.close()
 
 
-def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
+@dataclass(frozen=True, slots=True)
+class ServePolicy:
+    """How many connections the server keeps for callers whose request has not arrived (S0299, BL-0449; INV-10:
+    desktop defaults, injected like `QueuePolicy`).
+
+    - `max_waiting`: the waiting connections kept (`CappedH11`); one more closes the oldest. The window keeps at most
+      about 6 connections open between its requests and the bridge one per request, so 64 is never reached without
+      a stranger.
+    - `accept_batch`: uvicorn's `backlog`, which asyncio uses as the most sockets it accepts at one readiness of the
+      listening socket before their `connection_made` runs (`_accept_connection`; uvicorn's default, 2048, could take
+      every descriptor in one step). asyncio also makes it the listen queue; `ApiServer` gives the queue back its
+      `LISTEN_QUEUE` once serving (S0299 fix round 2: macOS resets a connect past a full queue, so 16 reset the
+      bridge's up to 16 requests at once plus the window's whenever the loop was busy; queued connections hold no
+      descriptor of ours). With 16, strangers hold at most the cap plus
+      a few batches in transit (about 64 + 4 x 16 = 128), under the 256 open files macOS gives a GUI app; and a fresh
+      connection has 64 / 16 = 4 loop passes for its head to arrive before 64 newer ones could make it the oldest,
+      while the loop keeps up. Stated limit (ADR-0040 note of 2026-12-12): under a connect flood from a few local
+      processes the cap does close fresh connections accepted but not read yet (and macOS resets fresh connects in its
+      listen queue whatever the cap), so the window's requests and the agents' hellos can fail until the flood stops.
+      POSIX only: on Windows the Proactor accepts one socket at a time, so `backlog` there is only the listen queue,
+      which stays `LISTEN_QUEUE`."""
+
+    max_waiting: int = 64
+    accept_batch: int = 16
+
+    def __post_init__(self) -> None:
+        if self.max_waiting < 1 or self.accept_batch < 1:
+            msg = f"max_waiting and accept_batch must be at least 1, not {self.max_waiting!r}, {self.accept_batch!r}"
+            raise ValueError(msg)
+
+
+LISTEN_QUEUE: Final = 2048
+"""The listen queue: uvicorn's default `backlog`, which the OS caps at its own maximum (`kern.ipc.somaxconn`, 128, on
+macOS; `net.core.somaxconn` on Linux). On POSIX `ApiServer.startup` sets it after asyncio set the queue to the accept
+batch; on Windows it is the `backlog` itself (`ServePolicy.accept_batch`)."""
+
+
+class Waiting:
+    """The connections whose next request head has not fully arrived, in the order their waiting began, at most
+    `limit`: one more closes the oldest (S0299). A connection enters once per wait (its accept, or its response on a
+    kept-alive connection) and keeps its place whatever bytes it sends; it leaves when its head arrives or it closes.
+    Closing the oldest, never refusing the newest: a holder of `limit` connections loses them to every newcomer
+    instead of keeping every newcomer out. Nothing is logged (a stranger could fill the log; the caller gate's rule).
+    Held by the server's config (`ServeConfig`), so it lives exactly as long as the server; it runs on the event loop
+    only, so it takes no lock."""
+
+    def __init__(self, limit: int) -> None:
+        self._limit = limit
+        self._order: dict[CappedH11, None] = {}  # insertion order is arrival order
+
+    def __len__(self) -> int:
+        return len(self._order)
+
+    def enter(self, connection: CappedH11) -> None:
+        if connection in self._order:
+            return  # a byte received keeps its place
+        self._order[connection] = None
+        while len(self._order) > self._limit:
+            oldest = next(iter(self._order))
+            del self._order[oldest]
+            oldest.transport.close()  # its `connection_lost` follows; uvicorn's books are kept by the transport
+
+    def leave(self, connection: CappedH11) -> None:
+        self._order.pop(connection, None)
+
+
+class ServeConfig(uvicorn.Config):
+    """uvicorn's config with the server's `Waiting` set and its protocols' `PeerLog`, which every connection's
+    protocol reaches through it.
+
+    The `PeerLog` (S0308, BL-0514) wraps `uvicorn.error`, the logger uvicorn's server and protocols write to. The h11
+    protocol's warnings are all about the peer's bytes, never a fault of ours: a head that is not HTTP ("Invalid HTTP
+    request received.") and a head asking for an upgrade ("Unsupported upgrade request." and the websocket-library
+    line); through it they are written at debug. `uvicorn.error` itself is left as it is, so the server's own errors
+    (its bind, its shutdown) log."""
+
+    def __init__(self, app: FastAPI, policy: ServePolicy, **options: object) -> None:
+        super().__init__(app, **options)  # pyright: ignore[reportArgumentType] (uvicorn's own keyword options)
+        self.waiting = Waiting(policy.max_waiting)
+        self.peer_log = PeerLog(uvicorn_log)  # S0308: one per server, outside logging's registry
+
+
+class CappedH11(H11Protocol):
+    """uvicorn's h11 protocol with the waiting cap (S0299, BL-0449; ADR-0040). uvicorn closes a connection that waits
+    only after a response (its keep-alive timer), and any byte received disarms that timer; h11 has no timer of its
+    own. So without this a connection that sends nothing, or a byte now and then, was kept for ever, and a local
+    program without the token could hold every descriptor (macOS gives a GUI app 256), after which accept failed and
+    the window's and the bridge's connections were reset. A connection is waiting while it is open and has no request
+    in progress (`cycle` is None or its response is complete: uvicorn's own test for an idle connection in
+    `shutdown`); the caller gate sees a request only once its head has arrived, so this is the one place that can
+    bound the strangers. No clock: a slow client is never cut while fewer than `max_waiting` others wait.
+
+    **A caller the gate admitted is never counted** (S0299 red team RT-1): once a response went to a request whose
+    scope holds `CALLER_KEY` (the gate writes it for the window, an agent's call and, since S0299, an agent's proved
+    hello), the kept-alive connection is that caller's: the bridge sends its hello and its call on one connection and
+    never reconnects, so strangers arriving past the cap must not close it in between. uvicorn's keep-alive close (5 s)
+    still ends it when idle. It is keyed on the admission, not on the gate closing every stranger's connection, so it
+    stays right when token-less bundle files are answered (BL-0095, BL-0324): an idle kept-alive connection after such
+    an answer stays counted. A token-less answer the client never reads is a request in progress, which the cap never
+    counts (S0299 verifier round 2, R2-4): the bundle rows must bound those themselves. Stated limit: a token holder
+    that keeps a connection open with a byte now and then is neither counted nor timed (uvicorn cancels its keep-alive
+    timer on any byte; ADR-0040 "Not covered": a program running as the user)."""
+
+    def __init__(
+        self,
+        config: uvicorn.Config,
+        server_state: ServerState,
+        app_state: dict[str, object],
+        _loop: asyncio.AbstractEventLoop | None = None,
+    ) -> None:
+        super().__init__(config, server_state, app_state, _loop)
+        if not isinstance(config, ServeConfig):
+            msg = "CappedH11 is served only through server_config"
+            raise TypeError(msg)
+        self._waiting = config.waiting
+        self.logger = config.peer_log  # S0308: the peer's bad bytes are logged at debug; errors unchanged
+
+    @override
+    def send_400_response(self, msg: str) -> None:
+        """uvicorn's answer to bytes h11 cannot parse, which closes the connection (S0308, BL-0514). A request whose
+        head had arrived is in progress: its task (the caller gate's refusal, or a route) is already scheduled and
+        would answer on a connection whose HTTP state has ended, which raised in the app and was logged as an error
+        with its exception, a line a program without the token could write at will. So the request counts as gone
+        from here, as uvicorn's `connection_lost` marks it a moment later: its answer is dropped, and a `receive`
+        waiting for its body says `http.disconnect` once `connection_lost` wakes it (the close below brings it)."""
+        cycle = cast("RequestResponseCycle | None", self.cycle)
+        if cycle is not None and not cycle.response_complete:
+            cycle.disconnected = True
+        super().send_400_response(msg)
+
+    def _track(self) -> None:
+        cycle = cast("RequestResponseCycle | None", self.cycle)
+        if self.transport.is_closing():
+            self._waiting.leave(self)
+        elif cycle is None:
+            self._waiting.enter(self)  # accepted, no head yet
+        elif not cycle.response_complete:
+            self._waiting.leave(self)  # its head has arrived: a request is in progress
+        elif cycle.scope.get(CALLER_KEY) is None:
+            self._waiting.enter(self)  # answered without the gate admitting it: waits from its response
+        else:
+            self._waiting.leave(self)  # the gate admitted its caller: kept for it (S0299 RT-1)
+
+    @override
+    def connection_made(self, transport: asyncio.Transport) -> None:
+        super().connection_made(transport)
+        self._track()
+
+    @override
+    def handle_events(self) -> None:
+        super().handle_events()
+        self._track()
+
+    @override
+    def on_response_complete(self) -> None:
+        super().on_response_complete()
+        self._track()
+
+    @override
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._waiting.leave(self)
+        super().connection_lost(exc)
+
+
+def server_config(app: FastAPI, sock: socket.socket, policy: ServePolicy | None = None) -> ServeConfig:
     """uvicorn on our socket; what the sidecar does itself is off. No time limit on the graceful shutdown: it waits
     for requests in flight, and a second stop signal closes their connections (`ApiServer`; no fixed budget, PROCESS.md
-    §6)."""
+    §6). The h11 protocol is `CappedH11`, with `policy`'s cap on waiting connections and its accept batch (S0299)."""
+    policy = policy or ServePolicy()
     host, port = bound_address(sock)
-    return uvicorn.Config(
+    return ServeConfig(
         app,
+        policy,
         host=host,
         port=port,
         loop="asyncio",
-        http="h11",
+        http=CappedH11,
         ws="none",
         lifespan="off",
         interface="asgi3",
@@ -714,6 +899,7 @@ def server_config(app: FastAPI, sock: socket.socket) -> uvicorn.Config:
         access_log=False,
         proxy_headers=False,
         server_header=False,
+        backlog=LISTEN_QUEUE if sys.platform == "win32" else policy.accept_batch,
     )
 
 

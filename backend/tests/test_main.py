@@ -8,21 +8,24 @@ the port from the handshake line only. `--frozen-clock` is the test-only way to 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import errno
 import http.client
 import json
 import os
 import queue
 import re
+import select
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import threading
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta, timezone
 from importlib.metadata import version
@@ -30,7 +33,7 @@ from pathlib import Path
 from typing import Any, cast, override
 
 import pytest
-from fastapi import APIRouter
+from fastapi import APIRouter, FastAPI
 
 from app import main
 from app.api import ApiContainer, create_app
@@ -41,6 +44,15 @@ from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
 from app.main import REGISTRY
 from app.mcp.bridge import post_signed
+from app.mcp.signing import (
+    CHALLENGE_HEADER,
+    PROOF_HEADER,
+    call_headers,
+    check_proof,
+    hello_headers,
+    new_nonce,
+    open_answer,
+)
 from app.mirror.files import MirrorInfo, mirror_dir, pin
 from app.mirror.reader import Reader
 from app.platform.adapters.app_folder import AppFolder
@@ -62,7 +74,14 @@ from app.workspaces.access import NotOpen, Unknown
 from tests.api.support import Counted, FakeContainer, FixedAccess
 from tests.platform.test_instance_lock import HELD, Holder, end_on_windows
 from tests.tree_state import tree_state
-from tests.windows_pending import CASE_FOLDED_ARGUMENTS, NO_MODE_BITS, NO_SIGTERM, POSIX_SUPERVISION, SHELL_STAND_IN
+from tests.windows_pending import (
+    CASE_FOLDED_ARGUMENTS,
+    NO_DESCRIPTOR_LIMIT,
+    NO_MODE_BITS,
+    NO_SIGTERM,
+    POSIX_SUPERVISION,
+    SHELL_STAND_IN,
+)
 
 # BL-0309: its children need a group kill or `ps` (tests/process_control.py).
 pytestmark = pytest.mark.needs_process_control
@@ -1245,14 +1264,26 @@ def _no_sidecar_outlives_its_test() -> Iterator[None]:
     stop_every_sidecar()
 
 
+LIMITED_START = (
+    "import resource, runpy, sys\n"
+    "limit = int(sys.argv.pop(1))\n"
+    "resource.setrlimit(resource.RLIMIT_NOFILE, (limit, resource.getrlimit(resource.RLIMIT_NOFILE)[1]))\n"
+    "runpy.run_module('app.main', run_name='__main__', alter_sys=True)\n"
+)
+"""Runs `app.main` after setting its own soft limit of open files (POSIX; the hard limit kept): set in the child
+itself, never through `preexec_fn`, which is unsafe in a parent with threads (S0299 verifier round 1)."""
+
+
 class Sidecar:
     """`python -m app.main` as the shell runs it: its stdout handshake, its stderr, and its events read from the log
     file (ARCHITECTURE.md §6A.1; S0039)."""
 
-    def __init__(self, dirs: tuple[Path, Path], *extra: str) -> None:
+    def __init__(self, dirs: tuple[Path, Path], *extra: str, descriptors: int | None = None) -> None:
+        """`descriptors` (POSIX): the sidecar's soft limit of open files, as macOS gives a GUI app 256 (S0299)."""
         self.log_path = dirs[0] / "logs" / "finzytrack.jsonl"
+        entry = ["-m", "app.main"] if descriptors is None else ["-c", LIMITED_START, str(descriptors)]
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the entry under test)
-            [sys.executable, "-m", "app.main", *argv(*dirs), "--port", "0", *extra],
+            [sys.executable, *entry, *argv(*dirs), "--port", "0", *extra],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -2623,3 +2654,399 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     log = sidecar.log_path.read_text(encoding="utf-8")
     for secret in (*tokens, "claude-ai", "Tea"):
         assert secret not in log
+
+
+# -- S0299 (BL-0449): strangers' waiting connections are capped -------------------------------------------------------
+
+
+def _head_part(port: int) -> bytes:
+    """The first lines of a request head, without the blank line that would end it."""
+    return f"GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n".encode()
+
+
+def _ended(s: socket.socket) -> bool:
+    try:
+        return s.recv(1) == b""
+    except (ConnectionResetError, ConnectionAbortedError):
+        return True
+
+
+def _closed_now(held: list[socket.socket]) -> set[socket.socket]:
+    """The connections the sidecar has already closed (an end of stream or a reset waiting to be read)."""
+    readable: list[socket.socket] = select.select(held, [], [], 0.1)[0]
+    return {s for s in readable if _ended(s)}
+
+
+def _left_open(held: list[socket.socket], at_most: int) -> list[socket.socket]:
+    """The connections the sidecar has not closed, once at most `at_most` are left (DEADLINE is a hang guard)."""
+    left = list(held)
+    end = time.monotonic() + DEADLINE
+    while len(left) > at_most and time.monotonic() < end:
+        readable, _, _ = select.select(left, [], [], 0.1)
+        gone = {s for s in readable if _ended(s)}
+        left = [s for s in left if s not in gone]
+    return left
+
+
+@contextlib.contextmanager
+def _own_descriptors(needed: int) -> Generator[None]:
+    """This test process's soft limit of open files raised to `needed` for the test, if lower (POSIX)."""
+    if sys.platform == "win32":
+        yield
+        return
+    import resource
+
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if soft >= needed:
+        yield
+        return
+    resource.setrlimit(resource.RLIMIT_NOFILE, (needed if hard == resource.RLIM_INFINITY else min(needed, hard), hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def _served(port: int, agent_token: str) -> None:
+    """The window's request and an agent's signed exchange are both answered."""
+    assert get(port, "/health")[0] == 200
+    assert tool_error_code(tool(port, agent_token, "workspaces_current", {})) == "AGENT_ACCESS_OFF"
+
+
+def _quiet(sidecar: Sidecar) -> None:
+    """Nothing about the strangers' connections reached the log (a stranger could fill it; the gate's rule). These
+    sidecars run with no engine, so the engine's own start failure is expected."""
+    loud = [
+        e
+        for e in sidecar.events()
+        if e.get("level") in {"warning", "error", "critical"} and not str(e.get("event")).startswith("engine.")
+    ]
+    assert loud == []
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_strangers_waiting_connections_are_capped_while_the_window_and_an_agent_are_served(
+    dirs: tuple[Path, Path],
+) -> None:
+    """Connections that sent part of a request head, or nothing, are waiting; the sidecar keeps at most
+    `ServePolicy.max_waiting` of them, closing the oldest, and serves the window and the agent's signed exchange.
+
+    The strangers come in batches of half the accept batch, each followed by a window request whose answer means
+    the server has accepted them all (as in the RT-1 test below), so the kernel's listen queue never holds more
+    than a batch and the window's connect: macOS resets a connect past a full queue (somaxconn 128, S0299 red team
+    RT-2, a stated limit of a flood), and 192 connects made faster than a loaded sidecar accepts them filled it and
+    reset the window's own connect (S0303, BL-0516). The window is thus asked while strangers wait, 24 times."""
+    policy = main.ServePolicy()
+    cap = policy.max_waiting
+    batch = policy.accept_batch // 2
+    sidecar = Sidecar(dirs)
+    held: list[socket.socket] = []
+    try:
+        port = sidecar.handshake()
+        agent_token = str(run_file(dirs[0])["token"])
+        while len(held) < 3 * cap:
+            for _ in range(batch):
+                s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                held.append(s)
+                if len(held) % 2 == 1:  # every other one sends part of a head; the rest send nothing
+                    s.sendall(_head_part(port))
+            assert get(port, "/health")[0] == 200  # the server has accepted this batch, and the cap has done its work
+        _served(port, agent_token)
+        # the last window request was counted from its accept while strangers held the other places, so it pushed
+        # one out: at most cap - 1 strangers are left (a cap one too high would leave cap)
+        assert len(_left_open(held, cap - 1)) <= cap - 1
+        _quiet(sidecar)
+    finally:
+        for s in held:
+            s.close()
+        sidecar.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=NO_DESCRIPTOR_LIMIT)
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_under_a_256_descriptor_limit_the_sidecar_serves_on_while_300_connections_wait(
+    dirs: tuple[Path, Path],
+) -> None:
+    """macOS gives a GUI app a soft limit of 256 open files. 300 connections that each send part of a request head
+    and then a byte now and then: the window and an agent are answered throughout, never reset.
+
+    A stranger's own socket error is tolerated (a connect that meets a full listen queue under load is reset by macOS,
+    RT-2), but only a few: at least `count - accept_batch` connect and send their bytes, and after the last of them
+    at least half the cap are still open, since the cap keeps the newest `max_waiting` waiting connections and the
+    window's and the agent's requests after them push out only a few. So a server that cut slow clients early would
+    fail here (S0299 verifier round 3, F1)."""
+    count = 300
+    policy = main.ServePolicy()
+    with _own_descriptors(count + 256):
+        sidecar = Sidecar(dirs, descriptors=256)
+        held: list[socket.socket] = []
+        sent = 0
+        try:
+            port = sidecar.handshake()
+            agent_token = str(run_file(dirs[0])["token"])
+            for i in range(count):
+                with contextlib.suppress(OSError):  # a stranger's own connection may be closed or reset: not the test
+                    s = socket.create_connection(("127.0.0.1", port), timeout=DEADLINE)
+                    held.append(s)
+                    s.sendall(_head_part(port))
+                    sent += 1
+                if i % 50 == 49:
+                    _served(port, agent_token)
+            assert sent >= count - policy.accept_batch, f"only {sent} of {count} strangers connected and sent"
+            still_open = len(held) - len(_closed_now(held))
+            assert still_open >= policy.max_waiting // 2, f"only {still_open} strangers still open: cut early"
+            for _ in range(2):  # a byte now and then, on every one the sidecar has not closed
+                for s in held:
+                    with contextlib.suppress(OSError):
+                        s.sendall(b"X")
+                _served(port, agent_token)
+            assert len(_left_open(held, main.ServePolicy().max_waiting)) <= main.ServePolicy().max_waiting
+            _quiet(sidecar)
+        finally:
+            for s in held:
+                s.close()
+            sidecar.stop()
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_a_proved_agent_connection_is_kept_through_strangers_until_its_call(dirs: tuple[Path, Path]) -> None:
+    """S0299 red team RT-1: the bridge sends its hello and its call on one connection and never reconnects. Once the
+    gate has answered the hello, the connection belongs to a caller the gate admitted: strangers arriving past the cap
+    while the bridge prepares its call never close it, and the call is answered.
+
+    The proved connection also has uvicorn's keep-alive close (5 s), which must not be what this test sees (S0299
+    verifier round 2, R2-1: blocking connects past a full listen queue waited on the kernel's SYN retries, about 1 s
+    each on Linux, and outlasted it). So the strangers come in batches of half the accept batch, far below any
+    listen queue, each followed by a window request whose answer means the server has accepted them
+    all: no connect waits on a retry, the phase takes the server's own time, and a phase that still reaches the
+    keep-alive fails as such, never as a cap close."""
+    policy = main.ServePolicy()
+    cap = policy.max_waiting
+    batch = policy.accept_batch // 2
+    with main.bind(0) as probe_sock:  # bound: Windows refuses `getsockname` on an unbound socket (round 3, F2)
+        keep_alive = main.server_config(FastAPI(), probe_sock).timeout_keep_alive
+    sidecar = Sidecar(dirs)
+    held: list[socket.socket] = []
+    conn: http.client.HTTPConnection | None = None
+    try:
+        port = sidecar.handshake()
+        token = str(run_file(dirs[0])["token"]).encode()
+        nonce = new_nonce()
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=DEADLINE)
+        conn.request("POST", "/mcp", body=b"", headers=hello_headers(token, nonce))
+        hello = conn.getresponse()
+        hello.read()
+        challenge = check_proof(token, nonce, hello.getheader(CHALLENGE_HEADER), hello.getheader(PROOF_HEADER))
+        assert hello.status == 200
+        assert challenge is not None
+        proved_at = time.monotonic()
+        while len(held) < 3 * cap:
+            for _ in range(batch):
+                s = socket.socket()
+                held.append(s)
+                s.setblocking(False)
+                s.connect_ex(("127.0.0.1", port))
+            assert get(port, "/health")[0] == 200  # the server has accepted this batch, and the cap has done its work
+        phase = time.monotonic() - proved_at
+        assert phase < keep_alive, f"the strangers took {phase:.1f} s, past the {keep_alive} s keep-alive: not the cap"
+        body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()
+        headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
+        conn.request("POST", "/mcp", body=body, headers=headers)
+        answer = conn.getresponse()
+        assert answer.status == 200
+        opened = open_answer(token, nonce, challenge, answer.read())
+        assert opened is not None
+        assert json.loads(opened)["id"] == 1
+    finally:
+        if conn is not None:
+            conn.close()
+        for s in held:
+            s.close()
+        sidecar.stop()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason=NO_DESCRIPTOR_LIMIT)
+@pytest.mark.cap("CAP-MCP-SERVER")
+@pytest.mark.inv("INV-10")
+def test_BL_0449_a_burst_of_connects_under_a_256_descriptor_limit_never_exhausts_the_sidecar(
+    dirs: tuple[Path, Path],
+) -> None:
+    """S0299 verifier V2: 600 connects started at once, left to complete in the kernel's queue. The server accepts at
+    most `ServePolicy.accept_batch` at a step, so the burst never takes every descriptor before the cap sees it: no
+    accept fails (nothing logged) and the window and an agent are answered."""
+    count = 600
+    with _own_descriptors(count + 256):
+        sidecar = Sidecar(dirs, descriptors=256)
+        held: list[socket.socket] = []
+        try:
+            port = sidecar.handshake()
+            agent_token = str(run_file(dirs[0])["token"])
+            for _ in range(count):
+                s = socket.socket()
+                held.append(s)
+                s.setblocking(False)
+                s.connect_ex(("127.0.0.1", port))
+            _until_connects_settle(held)
+            _served_once_drained(port, agent_token)
+            _quiet(sidecar)
+        finally:
+            for s in held:
+                s.close()
+            sidecar.stop()
+
+
+def _window_health(port: int) -> int | None:
+    """The window's `/health` status, or None when a full listen queue turned the connect away. macOS resets such a
+    connect (a ConnectionResetError, or a BrokenPipeError on the request), and about as often `http.client`'s
+    `setsockopt(TCP_NODELAY)` on the reset socket fails with EINVAL (S0303 verifier F1, BL-0516's second sighting).
+    EINVAL counts only from the connect; any other error is the test's failure."""
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    try:
+        try:
+            conn.connect()
+        except OSError as e:
+            if e.errno == errno.EINVAL:
+                return None
+            raise
+        conn.request("GET", "/health", headers={TOKEN_HEADER: TOKEN})
+        response = conn.getresponse()
+        response.read()
+    except (ConnectionResetError, BrokenPipeError):
+        return None
+    else:
+        return response.status
+    finally:
+        conn.close()
+
+
+def _served_once_drained(port: int, agent_token: str) -> None:
+    """`_served`, once the burst has left the kernel's listen queue: a connect made while the queue is still full is
+    turned away by macOS before the sidecar can accept it (S0299 red team RT-2, a stated limit of the flood, not the
+    cap's work), so a turned-away window request (`_window_health`) or a failed exchange is tried again; DEADLINE is
+    a hang guard."""
+    end = time.monotonic() + DEADLINE
+    tick = threading.Event()
+    while (status := _window_health(port)) is None:
+        assert time.monotonic() < end, "the window was not served again within the hang guard"
+        tick.wait(0.1)
+    assert status == 200
+    body = json.dumps(
+        {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "workspaces_current", "arguments": {}}}
+    ).encode()
+    while (answer := post_signed(port, agent_token, body)) is None:
+        assert time.monotonic() < end, "no signed exchange within the hang guard"
+        tick.wait(0.1)
+    result = cast("dict[str, object]", json.loads(answer)["result"])
+    assert tool_error_code(result) == "AGENT_ACCESS_OFF"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="the reset and EINVAL of a full listen queue are macOS's")
+def test_BL_0516_a_window_connect_turned_away_by_a_full_listen_queue_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S0303 verifier F1: on macOS `http.client`'s connect past a full listen queue fails as a reset or, about as
+    often, as `OSError(EINVAL)` from its `setsockopt(TCP_NODELAY)` on the reset socket (BL-0516's second sighting).
+    `_served_once_drained` tries both again until its hang guard. A listener of this test's own that never accepts,
+    its queue full: the helper ends at the hang guard (an AssertionError), never with the connect's error."""
+    monkeypatch.setattr(sys.modules[__name__], "DEADLINE", 3.0)
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(4)
+    port = listener.getsockname()[1]
+    held: list[socket.socket] = []
+    try:
+        for _ in range(16):
+            s = socket.socket()
+            s.settimeout(2)
+            try:
+                s.connect(("127.0.0.1", port))
+                held.append(s)
+            except OSError:
+                s.close()
+        with pytest.raises(AssertionError, match="hang guard"):
+            _served_once_drained(port, "not-a-token")
+    finally:
+        for s in held:
+            with contextlib.suppress(OSError):  # closed with a reset, so nothing lingers in the kernel
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+            s.close()
+        listener.close()
+
+
+@pytest.mark.parametrize(
+    ("where", "code"), [("connect", errno.ECONNREFUSED), ("request", errno.EINVAL)], ids=["refused", "einval-late"]
+)
+def test_BL_0516_only_a_turned_away_connect_is_tried_again(
+    monkeypatch: pytest.MonkeyPatch, where: str, code: int
+) -> None:
+    """The retry stays narrow: a refused connect, or an EINVAL after the connect, is the test's failure, not a full
+    queue (`_window_health` raises it)."""
+
+    def fails(*_: object, **__: object) -> None:
+        raise OSError(code, os.strerror(code))
+
+    def connected(_self: http.client.HTTPConnection) -> None:
+        return None
+
+    if where == "connect":
+        monkeypatch.setattr(http.client.HTTPConnection, "connect", fails)
+    else:
+        monkeypatch.setattr(http.client.HTTPConnection, "connect", connected)
+        monkeypatch.setattr(http.client.HTTPConnection, "request", fails)
+    with pytest.raises(OSError, match=re.escape(os.strerror(code))) as caught:
+        _window_health(1)
+    assert caught.value.errno == code
+
+
+def _until_connects_settle(socks: list[socket.socket]) -> None:
+    """Waits until a round of a second sees no further connect finish (each finished one is writable), so the kernel
+    has put every handshake it will into the listen queue; DEADLINE is a hang guard."""
+    pending: list[socket.socket] = list(socks)
+    end = time.monotonic() + DEADLINE
+    while pending and time.monotonic() < end:
+        done = select.select([], pending, [], 1.0)[1]
+        if not done:
+            return
+        finished = set(done)
+        pending = [s for s in pending if s not in finished]
+
+
+def _strangers_requests(port: int) -> list[bytes]:
+    """Requests without the token that no client of ours sends: a head that is not HTTP, heads that ask to change
+    protocol, and a complete head followed by a body that breaks its own framing (BL-0514)."""
+    host = f"Host: 127.0.0.1:{port}\r\n"
+    return [
+        b"NOT HTTP\r\n\r\n",
+        f"GET /health HTTP/1.1\r\n{host}Connection: Upgrade\r\nUpgrade: websocket\r\n\r\n".encode(),
+        f"GET /health HTTP/1.1\r\n{host}Connection: Upgrade\r\nUpgrade: h2c\r\n\r\n".encode(),
+        f"POST /health HTTP/1.1\r\n{host}Transfer-Encoding: chunked\r\n\r\nZZ\r\n".encode(),
+    ]
+
+
+@pytest.mark.cap("CAP-MCP-SERVER")
+def test_BL_0514_strangers_malformed_upgrade_and_broken_requests_write_nothing_to_the_log(
+    dirs: tuple[Path, Path],
+) -> None:
+    """The caller gate's rule (ADR-0040): strangers are not logged, so a program without the token cannot rotate the
+    log's history away. uvicorn wrote a warning for each malformed head and two for each head asking for an upgrade,
+    and an error with an exception for a refused head whose body broke its framing (S0299 red team RT-3, verifier
+    V6; S0308)."""
+    sidecar = Sidecar(dirs)
+    try:
+        port = sidecar.handshake()
+        for _ in range(5):
+            for request in _strangers_requests(port):
+                with socket.create_connection(("127.0.0.1", port), timeout=DEADLINE) as s:
+                    s.sendall(request)
+                    answer = b""
+                    while chunk := s.recv(65536):
+                        answer += chunk
+                assert answer.startswith(b"HTTP/1.1 4"), answer[:80]
+        assert get(port, "/health")[0] == 200  # served on; and a barrier: the strangers' work has run
+        _quiet(sidecar)
+    finally:
+        sidecar.stop()
+    _quiet(sidecar)

@@ -2,6 +2,7 @@
 // `gallery-kolkata` project (Asia/Kolkata): at 2026-12-04T20:00Z it is already 2026-12-05 01:30 there, while UTC still
 // says 2026-12-04, so a preset taken from UTC would end a day early. Invented data only (INV-23).
 import { expect, test } from '../harness/fixtures'
+import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef'
 const read = async (page: import('@playwright/test').Page): Promise<Record<string, unknown>> => {
@@ -11,7 +12,7 @@ const read = async (page: import('@playwright/test').Page): Promise<Record<strin
 
 test('the presets end on the zone’s today, not UTC’s', async ({ page }) => {
   await page.clock.setSystemTime(Date.parse('2026-12-04T20:00:00Z'))
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/filters/w/${WS}/transactions?blocks=300&delay=60&theme=light`)
   await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
   await expect(page.getByText('2026-09-07 – 2026-12-05')).toBeVisible()

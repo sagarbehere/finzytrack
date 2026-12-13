@@ -13,6 +13,7 @@ import { nextTick, ref, watch } from 'vue'
 
 import { Button } from '../../components/ui/button'
 import { Popover, PopoverAnchor, PopoverContent } from '../../components/ui/popover'
+import { KEYS } from '../../components/app/keyActions'
 import type { BootWorkspace } from '../boot/view'
 import type { Strip } from '../switch/view'
 import { usePlatform } from './platform'
@@ -93,6 +94,7 @@ function press(row: SwitcherRow): void {
 }
 
 function onKey(e: KeyboardEvent, i: number, count: number): void {
+  // eslint-disable-next-line ft/keys-through-registry -- native: roving focus in the workspace list (↑ ↓ Home End)
   const next = rovingIndex(i, e.key, count)
   if (next === null) return
   e.preventDefault()
@@ -125,7 +127,7 @@ function roving(i: number, count: number): Record<string, unknown> {
           class="text-muted-foreground max-w-full justify-start px-3 font-normal"
           aria-haspopup="dialog"
           :aria-expanded="open"
-          :aria-label="`Workspace: ${props.workspace.name} (${hint('O')})`"
+          :aria-label="`Workspace: ${props.workspace.name} (${hint(KEYS.shell.workspace)})`"
           @click="open = !open"
         >
           <span class="truncate">{{ props.workspace.name }}</span>

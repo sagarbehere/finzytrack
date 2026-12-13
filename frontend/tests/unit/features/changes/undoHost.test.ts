@@ -247,6 +247,19 @@ describe('[CAP-DATA-UNDO] one change, at once when the undo adds no warning (D5)
 })
 
 describe('[CAP-DATA-UNDO] [INV-33] the Undo preview, when the undo adds a warning (board 5)', () => {
+  // S0306 verifier r1 V1: the one built path whose ledger is above its statement (off_by +100.35), so the change the
+  // ledger would need is −100.35 (statement minus ledger); must not pass the server's sign kept ("+100.35 EUR")
+  it('S0306: the strip says the change the ledger would need, signed statement minus ledger (−100.35)', async () => {
+    const { w, server } = await open()
+    server.proposeUndo({ plan: 'warn' })
+    await focusRow(w, 'c0')
+    await altZ(w)
+    expect(dialogText()).toContain(
+      'Liabilities:Card at the end of 2026-11-30: the statement says −1,240.00 (your ledger agreed); after this change ' +
+        'your ledger has −1,139.65: to agree, it would need −100.35 EUR.',
+    )
+  })
+
   it('opens with its line, focus on the table; Enter and ⌘S undo nothing; ⌘↵ undoes with the warning accepted', async () => {
     const { w, server } = await open()
     server.proposeUndo({ plan: 'warn' })

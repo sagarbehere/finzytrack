@@ -2,8 +2,9 @@
 // ChangeView (S0263, S-U2 U2-6; shared-layer §6 "ChangeView (D2)"; Part A "ChangeView", "At 400 px"; boards 2, 3, 6):
 // one change as its record holds it, top to bottom:
 // 1. **Breaks a reconciled balance** (only when it does): a warning strip, one sentence per balance (`balanceWords.ts`);
-//    none for a change not saved, and for one that cannot be told "If this change was saved, …" with the facts only
-//    (fix round 1, verifier V1).
+//    none for a change not saved, and for one that cannot be told "If this change was saved, …" (fix round 1,
+//    verifier V1); the sentence speaks of "after this change", so it is the same before a save, after it and when
+//    the save cannot be told (S0300, BL-0470).
 //    The account name opens its transactions (D6, a drill link).
 // 2. **Warnings accepted**: "Saved with 1 warning accepted." and each recorded error (its type, message, account and
 //    date); a record from before Finzytrack kept their text says so.
@@ -111,7 +112,7 @@ const accountLink = (account: string) => drill.to({ account: { name: account, ma
           tabindex="0"
           @click="drill.open($event, `ft-break-${b.key}`, accountLink(b.account))"
           >{{ b.account }}</RouterLink
-        >{{ breakRest(b, props.outcome === 'saved') }}
+        >{{ breakRest(b) }}
       </p>
     </div>
     <div v-if="warnings !== null" class="flex flex-col gap-1 text-sm">

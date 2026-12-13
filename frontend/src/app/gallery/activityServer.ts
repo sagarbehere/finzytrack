@@ -12,7 +12,7 @@
 // before `through` with `skip_flagged`, default true; a change the window applied counts as marked by rule; a change
 // made unmarkable by `refuseMarks` is "not marked"; an id not in the trail is `CHANGE_NOT_FOUND`), keeping the marks
 // so the list then says `reviewed: true`; and `changes.get` with each agent change's broken balance
-// (`Liabilities:Card`, off by −100.35 EUR), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
+// (`Liabilities:Card`, its ledger 100.35 EUR below the statement), for the band. `flaggedEvery: n` flags only every n-th agent change, so a
 // "Not reviewed" list holds agent changes Mark all marks and ones it leaves.
 // S0263: `changes.get` answers a whole record (entries added, changed and removed, the net effect, an accepted warning,
 // the diff, an undo's `undoes`), as format 2 or, with `format1`, as format 1; `newer` adds a record by a newer
@@ -23,7 +23,8 @@
 // `changes.propose_undo` (a plan removing what the change added, putting back what it removed; its registry refusal
 // by `undo_refused`; a test queues other answers with `proposeUndo`, such as a plan with a warning or
 // `CHANGE_TOUCHED_LATER`) and `changes.apply` of such a plan (default `applied`: the change then reads undone and the
-// ledger moves on; a test queues refusals and statuses with `applyUndo`).
+// ledger moves on; a test queues refusals and statuses with `applyUndo`; an undo whose outcome is unknown leaves the
+// change "cannot tell whether undone", `undone: null` naming the undo, as the sidecar's rule does: S0302, BL-0515).
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -122,6 +123,11 @@ const ERRORS = {
 } as const
 
 type ActivityErrorCode = keyof typeof ERRORS
+
+/** The registry's words for the codes this server records (S0300; the backend's registry is the source). */
+const REASONS: Readonly<Record<string, string>> = {
+  LEDGER_EXTERNALLY_CHANGED: 'Your ledger changed after this preview, so Finzytrack did not save your change.',
+}
 
 function failure(code: ActivityErrorCode, details: unknown = null): Response {
   const e = ERRORS[code]
@@ -271,25 +277,31 @@ const two = (n: number) => String(n).padStart(2, '0')
 type Refused = 'not_applied' | 'not_settled' | 'newer' | 'an_undo' | 'undone' | 'cannot_tell'
 
 /** The undone rule's fields of change `i` (S0280): change 1 is an undo of change 6; change 11 cannot be told;
- * `undone` holds the undos the server applied since (change id → the undo's id). */
+ * `undone` holds the undos the server applied since (change id → the undo's id), `maybe` those whose outcome is
+ * unknown (S0302, BL-0515: the sidecar's rule then answers "cannot tell", `undone: null`, naming the undo). */
 function undoFields(
   i: number,
   status: string,
   undone: ReadonlyMap<string, string>,
+  maybe: ReadonlyMap<string, string> = new Map(),
 ): { undone: boolean | null; undone_by: string | null; undo_refused: Refused | null } {
   const by = undone.get(`c${String(i)}`) ?? (i === 6 ? 'c1' : null)
   if (status === 'not_applied') return { undone: false, undone_by: null, undo_refused: 'not_applied' }
   if (status !== 'applied') return { undone: false, undone_by: null, undo_refused: 'not_settled' }
   if (i === 1) return { undone: false, undone_by: null, undo_refused: 'an_undo' }
   if (by !== null) return { undone: true, undone_by: by, undo_refused: 'undone' }
+  const unsure = maybe.get(`c${String(i)}`)
+  if (unsure !== undefined) return { undone: null, undone_by: unsure, undo_refused: 'cannot_tell' }
   if (i === 11) return { undone: null, undone_by: null, undo_refused: 'cannot_tell' }
   return { undone: false, undone_by: null, undo_refused: null }
 }
 
 /** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
- * was saved or cannot be told; a change not saved broke nothing. */
-function flaggedOf(c: { status: string; breaks_reconciled: number | null }): boolean {
-  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied'
+ * was saved or cannot be told; a change not saved broke nothing; an undone one breaks none now (S0301, BL-0505: its
+ * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. The server unflags only
+ * for a person's undo (S0310, BL-0525); every undo here is the window's (a person's), so `undone` alone tells it. */
+function flaggedOf(c: { status: string; breaks_reconciled: number | null; undone: boolean | null }): boolean {
+  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && c.undone !== true
 }
 
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
@@ -299,6 +311,7 @@ function changeRow(
   agents: readonly string[] = AGENTS,
   flaggedEvery = 1,
   undone: ReadonlyMap<string, string> = new Map(),
+  maybe: ReadonlyMap<string, string> = new Map(),
 ) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
@@ -326,7 +339,7 @@ function changeRow(
       breaks_reconciled: k === 0 && Math.floor(i / 5) % flaggedEvery === 0 ? 1 : 0,
       entries: 1,
       reviewed: k === 0 ? false : k === 4 ? null : true,
-      ...undoFields(i, status, undone),
+      ...undoFields(i, status, undone, maybe),
     },
   }
 }
@@ -405,6 +418,8 @@ export function createActivityServer(options: ActivityServerOptions) {
   let markRefusedAll = false
   /** S0280: the undos applied (change id → undo id), the plans proposed and the answers a test queued. */
   const undone = new Map<string, string>()
+  /** S0302 (BL-0515): the undos whose outcome is unknown (change id → undo id): the change cannot tell. */
+  const maybeUndone = new Map<string, string>()
   const undoPlans = new Map<string, { target: string; hash: string; status: string | null; undoId: string }>()
   const undoProposes: UndoProposeAnswer[] = []
   const undoApplies: UndoApplyAnswer[] = []
@@ -412,7 +427,7 @@ export function createActivityServer(options: ActivityServerOptions) {
   /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
   const unsettled = new Set<string>()
   const rowOf = (i: number) => {
-    const made = changeRow(i, options.agents, options.flaggedEvery, undone)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone)
     const r = unsettled.has(made.change.change_id)
       ? {
           ...made,
@@ -472,6 +487,8 @@ export function createActivityServer(options: ActivityServerOptions) {
         next_cursor: end < all.length ? `${String(generation)}.${String(end)}` : null,
         prev_cursor: null,
         total: all.length,
+        // S0310 (BL-0445): the changes among the rows (a newer record is one, an outside row is not)
+        total_changes: all.filter((r) => r.outside === null).length,
         set_aside: setAside,
         clients: first ? (options.agents ?? AGENTS.slice(0, options.count > 10 ? 3 : 1)) : null,
         clients_more: first ? 0 : null,
@@ -630,10 +647,14 @@ export function createActivityServer(options: ActivityServerOptions) {
       throw new TypeError('Failed to fetch')
     }
     if ('error' in next) {
-      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') plan.status = 'unknown'
+      if (next.error === 'CHANGE_OUTCOME_UNKNOWN' || next.error === 'INTERNAL') {
+        plan.status = 'unknown'
+        maybeUndone.set(plan.target, plan.undoId)
+      }
       return failure(next.error)
     }
     plan.status = next.status
+    if (next.status === 'unknown') maybeUndone.set(plan.target, plan.undoId)
     if (next.status === 'applied') {
       undone.set(plan.target, plan.undoId)
       generation += 1
@@ -651,13 +672,29 @@ export function createActivityServer(options: ActivityServerOptions) {
     }
     if (id === NEWER_ID)
       return json(200, {
-        data: { change_id: id, status: 'unknown', code: null, change: null, newer: true, reviewed: false },
+        data: {
+          change_id: id,
+          status: 'unknown',
+          code: null,
+          reason: null,
+          change: null,
+          newer: true,
+          reviewed: false,
+        },
         meta: meta(),
       })
     if (id === UNREADABLE_ID)
       return json(200, {
         // its record cannot be read, so whether the window saved it (reviewed by rule) cannot be told (S0263 R2-F1)
-        data: { change_id: id, status: 'applied', code: null, change: null, newer: false, reviewed: null },
+        data: {
+          change_id: id,
+          status: 'applied',
+          code: null,
+          reason: null,
+          change: null,
+          newer: false,
+          reviewed: null,
+        },
         meta: meta(),
       })
     const i = Array.from({ length: options.count }, (_, n) => n).find((n) => `c${String(n)}` === id)
@@ -676,7 +713,6 @@ export function createActivityServer(options: ActivityServerOptions) {
               expected: '-1240.00',
               actual: '-1340.35',
               off_by: '-100.35',
-              sense: f1 ? null : 'owed',
             },
           ]
         : []
@@ -687,6 +723,8 @@ export function createActivityServer(options: ActivityServerOptions) {
         change_id: id,
         status: c.status,
         code: c.code,
+        // S0300 (BL-0463): the registry's words for the code (the sidecar's `spec_for(code).message`)
+        reason: c.code === null ? null : (REASONS[c.code] ?? null),
         newer: false,
         reviewed: c.reviewed, // S0263 fix round 1: the change's own mark, as the list tells it
         undone: c.undone,

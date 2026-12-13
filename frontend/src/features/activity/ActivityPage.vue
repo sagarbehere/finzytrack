@@ -9,8 +9,8 @@
 // - **The table** (DataTable, row mode, selectable for ⌘C; two-line cards under 640 px of its width, D7): Status, When,
 //   Who, What, Net effect, Reviewed. Enter on an outside row shows its files and the changes on either side; on a
 //   change (S0263, U2-6) it opens the change's page, and Back returns focus to that row. A record by a newer Finzytrack
-//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y" counts rows, outside rows included
-//   (S0252, Decisions); ⌘C's toast counts changes and outside changes apart (S0255).
+//   is a row of its own ("Recorded by a newer Finzytrack", BL-0446). "Showing X of Y changes" counts changes, never outside rows
+//   (S0310, BL-0445: the loaded change rows against the list's `total_changes`); ⌘C's toast counts changes and outside changes apart (S0255).
 // - **The set-aside line** (board 8) from the list's `set_aside`.
 // - **States** (QueryState's table mode): loading, empty ("No changes yet."), filtered empty with Clear filters, stale,
 //   `TRAIL_UNREADABLE` (Try again, Copy diagnostics), `TRAIL_RECORDS_DAMAGED` with "Set aside damaged records…", which
@@ -25,8 +25,10 @@
 //   bar, while Reviewed is "Not reviewed" (not with "Breaks a reconciled balance", which it would leave whole) and the
 //   list has rows: one call with the list's own filters, through the newest change on screen, leaving the changes that
 //   broke a reconciled balance (`review.ts`); disabled while a mark runs, while the list is stale and while the rows
-//   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥N moves
-//   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33).
+//   on screen are another filter's (the new filter's first page reads). Its toast tells the server's counts. ⌥J moves
+//   to the next loaded change not reviewed (also in the ⋯ menu, so the key has a visible item, INV-33). S0294
+//   (BL-0507): the key was ⌥N; ⌥J is "next needing you" on every page and ⌥N "New …" (conventions §5), which this
+//   page has not, so ⌥N does nothing here.
 // - **S0263 (U2-6):** the ⋯ menu opens with Open and ends with Show transactions (the change's dates, read from its
 //   record when pressed) and Copy link; an entry filter that finds one change opens its page (`useShowInActivity`), and
 //   one that finds none says so.
@@ -58,6 +60,8 @@ import { useFilters } from '../../components/app/filters/useFilters'
 import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import QueryState from '../../components/app/QueryState.vue'
 import DataTable from '../../components/app/table/DataTable.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { chordOf, pageKey } from '../../components/app/keyGroups'
 import { useTablePort } from '../../components/app/table/tablePort'
 import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { Button } from '../../components/ui/button'
@@ -188,14 +192,13 @@ function nextOne(v: RowView | null): void {
   }
   void table.value?.activateBlock(id)
 }
-const LOOKS_RIGHT = { key: 'r', alt: true } as const
-const NEXT = { key: 'n', alt: true } as const
-const UNDO = { key: 'z', alt: true } as const
+/** The page's keys (the key registry's, `KEYS.activity`): ⌥R, ⌥J, ⌥Z. */
+const A = KEYS.activity
 /** Why Undo is not offered for change `c` now (null: it is). */
 function undoBlocked(c: ListedChange): string | null {
   if (stale.value) return STALE_TEXT
   if (undoRunning.value) return UNDO_RUNNING
-  return c.undo_refused === null ? null : undoReason(c.undo_refused)
+  return c.undo_refused === null ? null : undoReason(c.undo_refused, c.undone_by)
 }
 /** ⌥Z, or the menu's Undo, on a row: its change through the window's undo flow, or the reason it is not offered. */
 function undoRow(v: RowView | null): void {
@@ -204,7 +207,7 @@ function undoRow(v: RowView | null): void {
   if (c === null) {
     showToast({
       tone: 'info',
-      title: v.outside === null ? undoReason('newer') : 'Outside change, no Undo: it was not made by Finzytrack.',
+      title: v.outside === null ? undoReason('newer', null) : 'Outside change, no Undo: it was not made by Finzytrack.',
     })
     return
   }
@@ -231,27 +234,15 @@ function chainItem(c: ListedChange): RowMenuItem | null {
   }
 }
 const keys: readonly PageKey<RowView>[] = [
-  {
-    key: LOOKS_RIGHT,
-    label: 'Looks right: mark the change reviewed',
-    run: ({ block }) => {
-      looksRight(block)
-    },
-  },
-  {
-    key: NEXT,
-    label: 'Next change not reviewed',
-    run: ({ block }) => {
-      nextOne(block)
-    },
-  },
-  {
-    key: UNDO,
-    label: 'Undo the change',
-    run: ({ block }) => {
-      undoRow(block)
-    },
-  },
+  pageKey(A.looks_right, ({ block }: { block: RowView | null }) => {
+    looksRight(block)
+  }),
+  pageKey(A.next_not_reviewed, ({ block }: { block: RowView | null }) => {
+    nextOne(block)
+  }),
+  pageKey(A.undo, ({ block }: { block: RowView | null }) => {
+    undoRow(block)
+  }),
 ]
 function rowMenu(v: RowView): readonly RowMenuItem[] {
   if (v.row.change === null && v.outside === null)
@@ -275,7 +266,7 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
     { label: 'Open', run: () => void openChange(id) },
     {
       label: 'Looks right',
-      keys: LOOKS_RIGHT,
+      keys: chordOf(A.looks_right),
       disabled: v.row.change.reviewed === true || stale.value || mark.busy.value,
       run: () => {
         looksRight(v)
@@ -283,14 +274,14 @@ function rowMenu(v: RowView): readonly RowMenuItem[] {
     },
     {
       label: 'Next not reviewed',
-      keys: NEXT,
+      keys: chordOf(A.next_not_reviewed),
       run: () => {
         nextOne(v)
       },
     },
     {
       label: 'Undo',
-      keys: UNDO,
+      keys: chordOf(A.undo),
       disabled: blocked !== null,
       ...(blocked === null ? {} : { note: blocked }),
       run: () => {
@@ -428,6 +419,13 @@ function onOpen(v: RowView): void {
 const CHANGE = { one: 'change', other: 'changes' }
 const OUTSIDE = { one: 'outside change', other: 'outside changes' }
 const nounOf = (v: RowView) => (v.outside !== null ? OUTSIDE : CHANGE)
+/** "Showing 100 of 2,413 changes" (S0310, BL-0445): the change rows loaded, against the list's count of changes,
+ * read from the page its `total` comes from. */
+const counted = computed(() => ({
+  counts: (v: RowView) => v.outside === null,
+  total: pages.countPage.value?.total_changes ?? null,
+  noun: CHANGE,
+}))
 const rowLabel = (v: RowView) =>
   v.row.change !== null
     ? `${v.row.change.summary}, ${v.when}`
@@ -545,6 +543,7 @@ function clearFilters(): void {
           :total="pages.total.value"
           :noun="CHANGE"
           :noun-of="nounOf"
+          :counted="counted"
           :read-key="readKey"
           :state="state"
           :paging="pages.paging.value"

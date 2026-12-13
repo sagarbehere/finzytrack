@@ -5,6 +5,8 @@
 import type { AppError } from '../../api/errors'
 import type { Proposal } from '../../api/schemas'
 import type { OldField, ShownChange, ShownEntry, ShownOld } from '../../components/app/change/types'
+import { KEYS } from '../../components/app/keyActions'
+import { keysText } from '../../components/app/keyGroups'
 import { formatCount } from '../../domain/format'
 import { otherErrors, warningsOf, type ReviewReason } from './decideSave'
 
@@ -43,8 +45,8 @@ function saveLabel(warnings: number): string {
   return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
 }
 
-/** ⌘↵ on Apple systems, Ctrl+Enter elsewhere. */
-export const saveKey = (apple: boolean): string => (apple ? '⌘↵' : 'Ctrl+Enter')
+/** ⌘↵ on Apple systems, Ctrl+Enter elsewhere (the key registry's `review.confirm`). */
+export const saveKey = (apple: boolean): string => keysText(KEYS.review.confirm, apple)
 
 /** The saved toast: "Saved 3 transactions." (the plan's entries), or "Saved." with the plan's summary when it lists
  * none. No Undo yet (U2-10). */
@@ -74,8 +76,15 @@ export const KEEPS_CHECKING = 'Finzytrack keeps checking.'
  * confirm may have saved it, so the line under it (its next step) asks to check the ledger first. */
 function staleLine(error: AppError): string {
   if (error.code === 'PLAN_UNKNOWN') return 'This preview is no longer available.'
-  const gone = error.code === 'PLAN_EXPIRED'
+  const gone = staleCause(error) === 'gone'
   return `${gone ? 'This preview is no longer available.' : 'The ledger changed since this preview.'} ${NOTHING_SAVED}`
+}
+
+/** Why a plan no longer holds, by its code (the stale state's one rule, shared by the undo chain since S0300, BL-0489):
+ * `gone`, the server no longer holds the plan (`PLAN_EXPIRED`, `PLAN_UNKNOWN`); `changed`, the ledger changed since
+ * (every other stale code). */
+export function staleCause(error: AppError): 'gone' | 'changed' {
+  return error.code === 'PLAN_EXPIRED' || error.code === 'PLAN_UNKNOWN' ? 'gone' : 'changed'
 }
 
 /** A refusal's reason: the registry's words, or one generic text for a status with none. */
@@ -111,13 +120,13 @@ function oldOf(old: ProposalEntry['old']): ShownOld | null {
 
 const entryOf = (e: ProposalEntry): ShownEntry => ({ ...e, old: oldOf(e.old) })
 
-/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (they carry no `sense` yet,
- * so the strip shows the facts, BL-0470), and under it the other new errors, so a broken balance's own error is not
+/** The proposal as ChangeView draws it (its `ShownChange`): the broken balances in the strip (S0300, BL-0470: their
+ * words before a save; S0306: one wording for every kind), and under it the other new errors, so a broken balance's own error is not
  * counted twice (fix round 1, verifier V1: one count on the whole dialog, `warningsOf`). */
 export function shownOfProposal(p: Proposal): ShownChange {
   const others = otherErrors(p)
   return {
-    breaks_reconciled: p.breaks_reconciled.map((b) => ({ ...b, sense: null })),
+    breaks_reconciled: p.breaks_reconciled,
     acknowledged_error_keys: others.map((e) => e.key),
     acknowledged_errors: others,
     net_effect: p.net_effect,

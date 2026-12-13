@@ -450,6 +450,10 @@
               }
             ],
             "title": "Total"
+          },
+          "total_changes": {
+            "title": "Total Changes",
+            "type": "integer"
           }
         },
         "required": [
@@ -459,7 +463,8 @@
           "total",
           "set_aside",
           "clients",
-          "clients_more"
+          "clients_more",
+          "total_changes"
         ],
         "title": "ActivityPage",
         "type": "object"
@@ -1765,6 +1770,17 @@
             "title": "Newer",
             "type": "boolean"
           },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
           "reviewed": {
             "anyOf": [
               {
@@ -1824,6 +1840,7 @@
           "change_id",
           "status",
           "code",
+          "reason",
           "change",
           "newer",
           "undone",
@@ -1901,6 +1918,76 @@
           "correlation_id"
         ],
         "title": "ChangeChangedOutsideError",
+        "type": "object"
+      },
+      "ChangeFollowedByNewerError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHANGE_FOLLOWED_BY_NEWER",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ChangeFollowedByNewerError",
         "type": "object"
       },
       "ChangeIsAnUndoError": {
@@ -4235,6 +4322,7 @@
                 "CALLER_NOT_ALLOWED": "#/components/schemas/CallerNotAllowedError",
                 "CHANGE_ALREADY_UNDONE": "#/components/schemas/ChangeAlreadyUndoneError",
                 "CHANGE_CHANGED_OUTSIDE": "#/components/schemas/ChangeChangedOutsideError",
+                "CHANGE_FOLLOWED_BY_NEWER": "#/components/schemas/ChangeFollowedByNewerError",
                 "CHANGE_IS_AN_UNDO": "#/components/schemas/ChangeIsAnUndoError",
                 "CHANGE_NOT_APPLIED": "#/components/schemas/ChangeNotAppliedError",
                 "CHANGE_NOT_FOUND": "#/components/schemas/ChangeNotFoundError",
@@ -4407,6 +4495,9 @@
               },
               {
                 "$ref": "#/components/schemas/ChangeRecordedByNewerError"
+              },
+              {
+                "$ref": "#/components/schemas/ChangeFollowedByNewerError"
               },
               {
                 "$ref": "#/components/schemas/ChangeIsAnUndoError"
@@ -7816,16 +7907,6 @@
               }
             ],
             "title": "Off By"
-          },
-          "sense": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/Sense"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
         "required": [
@@ -7836,8 +7917,7 @@
           "expected",
           "actual",
           "off_by",
-          "account_kind",
-          "sense"
+          "account_kind"
         ],
         "title": "RecordedBreak",
         "type": "object"
@@ -8446,6 +8526,7 @@
           "newer",
           "an_undo",
           "undone",
+          "newer_after",
           "cannot_tell"
         ],
         "type": "string"
@@ -8789,14 +8870,6 @@
         ],
         "title": "SeenEntry",
         "type": "object"
-      },
-      "Sense": {
-        "enum": [
-          "held",
-          "owed",
-          "flow"
-        ],
-        "type": "string"
       },
       "SessionCall": {
         "additionalProperties": false,
@@ -12219,7 +12292,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved breaks none), reviewed, or an entry's content_hash or key_digest (every change that names it). The first page also lists the client names in the whole trail (clients).",
+        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

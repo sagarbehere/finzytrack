@@ -38,15 +38,15 @@
   - A1 `import.parse_file` (CSV, XLS/XLSX with rules, OFX);
   - A2 balances, `reconcile.status` and `find_gaps` (Full, Decimal, v0.3 oracle);
   - A3 `import.propose_commit`;
-  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The reconciliation screen is reached from the Accounts view (an account → Reconcile…), never from Transactions or Import (owner, 2026-12-10; ADR-0028 amendment). The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`; Part B written; reviewed twice, the owner's answers applied on 2026-12-10, S0284: ready for slices TS1-TS38, 51.5-69.5 agent days). The Import vertical's design is done (S0277, 2026-12-09: `design/specs/verticals/A-import.md`, its v0.3 inventory and mock-up; reviewed, the owner's picks and the joint review with Transactions applied); its slices run on `lane/import` (I1, the CSV reader, landed in S0282). Brokerage import waits for Investments.
+  - then `reconcile.propose_fix`, AI-written parsing rules, natural-language entry, and the import, reconciliation and Transactions screens. The reconciliation screen is reached from the Accounts view (an account → Reconcile…), never from Transactions or Import (owner, 2026-12-10; ADR-0028 amendment). The Transactions screen's design pass is done (owner, 2026-12-03, in session: "Yes, you have my go-ahead on the table design."; `design/specs/verticals/A-transactions.md`; Part B written; reviewed twice, the owner's answers applied on 2026-12-10, S0284: ready for slices TS1-TS38, 52.25-70.5 agent days with TS2's shared producer property test, S0309). The Accounts and Reconciliation design is accepted (owner, 2026-12-11; `design/specs/verticals/A-accounts.md`, one design for both), and its version 2 with mock-up v2 on 2026-12-12 (owner: "Yes, the boards look rigt to me now. Go ahead with the commits."; S0309): 44 slices, 85.25-103 agent days, re-weighted under IMP-0120 to 23 Full slices and 5 Light batches. The Import vertical's design is done (S0277, 2026-12-09: `design/specs/verticals/A-import.md`, its v0.3 inventory and mock-up; reviewed, the owner's picks and the joint review with Transactions applied); its slices run on `lane/import` (I1, the CSV reader, landed in S0282). Brokerage import waits for Investments.
 - **Lane B, dashboards:**
   - B1 `dashboards.validate`;
   - B2 `recipes.run` (Full, v0.3 oracle);
   - B3 the year and month reviews ported from v0.3, with drill-down;
   - then Financial Overview and budgets, with light changes.
 - **Later lanes, each after its own design pass:**
-  - Accounts, currencies and the like (create, edit, delete, through operations);
-  - Investments, after the owner's investments discussion (ADR-0072 amendment), built around matching balances and net worth;
+  - Accounts, currencies and the like (create, edit, delete, through operations); the Accounts view is designed together with Reconciliation in lane A (`A-accounts.md`, design accepted 2026-12-11, mock-up accepted 2026-12-12), and currencies beyond "Declare a new currency…" stay Investments';
+  - Investments, after the owner's investments discussion (ADR-0072 amendment), built around matching balances and net worth; it designs brokerage reconciliation (cash and units) on Accounts' Reconcile screen (A-accounts MR2-1);
   - the built-in assistant, a thin client of the operations;
   - Settings, with the improvements the owner accepted on 2026-12-03 (listed on CAP-SET-TABS; detailed design when the lane starts) and "Clear activity older than…" (CAP-SET-ACTIVITY-CLEAR);
   - workspaces at parity: create a workspace by copying a ledger in, then switching (S0214's parked patch covers pin, rename and forget). Adoption (BL-0371), Locate and external workspaces are deferred by ADR-0072 decision 1.
@@ -62,6 +62,10 @@
 2. Start S1 and S2.
 3. Make the S4/S9 mock-up for the owner.
 4. The owner runs one `git config --worktree core.hooksPath .githooks` per new worktree (agents may not). Done on 2026-12-03 for the main checkout and `finzytrack-shared-fe` (`design/specs/shared-layer.md` §7.3).
+
+**User docs per vertical** (owner, 2026-12-12; IMP-0122): first a docs-structure pass (the new site's sections and page list, the owner reviews it like a mock-up), then the first docs slice: Activity, review, Undo and AI agents (S-U2, S-M), on the docs repo's `v0.4` branch; then one docs slice closing each vertical.
+
+**Three lanes** (owner, 2026-12-12: "Yes, set up the three lanes that way"): `lane/import` carries Import I4 to I11; `next` carries Phase S's tail, U2-11, then Transactions' foundations (TS1, TS32, TS2-TS5, TS9-TS10) and the Transactions screen; a third checkout (`lane/accounts`) carries Accounts' slices that need nothing (UI0a-c, notes and documents) and each later Accounts slice once its Transactions or Import base has landed; the load rule decides how many run at once.
 
 **Pace gate:** re-project when Phase S ends, and again at lane A's A3.
 
@@ -295,7 +299,7 @@ After M4's first replace, delete and multi-entry promotions: promoted mutators s
 - **Dogfood:** yes, for promoted investment and price mutators; one real broker statement or CAS through one-upload sync, on a copy first.
 
 ### M9: Assistant (L)
-- **Built:** one assistant over the slices' capabilities (ADR-0033); conversations per user; proposals bound to the workspace, conversation and preview hash, confirmed through the same plans as the UI; a session that read untrusted content cannot apply anything. No new ledger mutator.
+- **Built:** one assistant over the slices' capabilities (ADR-0033); conversations per user; proposals bound to the workspace, conversation and preview hash, confirmed through the same plans as the UI; untrusted content marked, and its changes reviewed afterwards in Activity like any AI change (ADR-0076 superseded "a session that read untrusted content cannot apply anything"). No new ledger mutator.
 - **Exit:** the tamper cases rejected; security red team at full strength (prompt injection through attachments, emails, payees, metadata); finance red team on analyst answers.
 - **Dogfood:** yes, within the promotion state of the mutators it calls.
 

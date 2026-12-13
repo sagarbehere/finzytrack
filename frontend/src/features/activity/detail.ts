@@ -28,7 +28,8 @@ export function detailStatus(answer: ChangeAnswer): DetailStatus {
     case 'not_applied':
       return {
         text: 'Not saved',
-        line: answer.code === null ? null : `Finzytrack’s reason code: ${answer.code}.`,
+        // S0300 (BL-0463): the registry's words; the code only when this build has none for it
+        line: answer.reason ?? (answer.code === null ? null : `Finzytrack’s reason code: ${answer.code}.`),
         checkLedger: false,
       }
     case 'unknown':
@@ -58,7 +59,7 @@ export const NOT_FOUND = {
 
 /** Whether the change is undone (S0280; S0261's rule as `changes.get` answers it): "Undone" with the undo to open, or
  * "Cannot tell whether undone" (an undo of it whose outcome is not known, or a later record by a newer Finzytrack:
- * one text true for both until BL-0465); null when it is not undone. */
+ * true of both; the disabled Undo's reason tells them apart, S0300); null when it is not undone. */
 export function undoneStatus(
   answer: Pick<ChangeAnswer, 'undone' | 'undone_by'>,
 ): { readonly text: string; readonly by: string | null } | null {

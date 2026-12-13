@@ -23,7 +23,7 @@ import { signOf, splitMoney, type Money } from './money'
 export type Grouping = 'lakh' | 'thousands'
 
 const LAKH_CURRENCIES: ReadonlySet<string> = new Set(['INR', 'NPR', 'PKR', 'BDT', 'LKR'])
-const MINUS = '−'
+export const MINUS = '−'
 
 // @concept number-format
 const GROUPERS: Readonly<Record<Grouping, Intl.NumberFormat>> = {

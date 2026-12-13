@@ -50,6 +50,13 @@ Owner: "I accept your recommendations for the four questions in the design/inbox
 - **Merge drops A's `custom "budget"` directives**, listed in the preview; they are not moved to B.
 - A's own `balance` and `pad` directives are dropped, as the preview rules above already say.
 
+## Amendment (2026-12-12): a merge offers to move the budget and to close the source; a rename moves an account's folder only on request
+
+The Accounts design v2 (`design/specs/verticals/A-accounts.md`, Reviews, MR3-28, MR4-14, MR4-15: UX-review findings applied by the orchestrator), accepted with its mock-up by the owner, 2026-12-12: "Yes, the boards look rigt to me now. Go ahead with the commits." (S0309).
+- **A merge offers to move the source's budget to the target**, ticked when the target has none ("Also move its budget … to <target>"); when the target has one, it offers "Add its budget to the target's", unticked. Left unticked, the source's budget is dropped and listed in the preview, as before. Budgets are lane B's: the move is a budget write in the same change.
+- **A merge offers "Also close <source>"**, unticked; without it the source stays open and empty, as the amendment above says.
+- **A rename moves documents found in an account-named folder only when the user ticks "Also move the folder"**; otherwise they stay where they are, and the preview says which move and which stay.
+
 ## References
 
 review:10 §1a, I1, I11, D10; review:11 L3-06; ADR-0008, ADR-0009, ADR-0014, ADR-0035; INV-01, INV-15, INV-16.

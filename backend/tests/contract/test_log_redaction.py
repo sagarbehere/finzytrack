@@ -36,6 +36,7 @@ from app.platform.observability import (
     Kind,
     LogContext,
     LogSettings,
+    PeerLog,
     Roots,
     bound_context,
 )
@@ -477,6 +478,51 @@ def test_an_unraisable_exception_keeps_only_its_type_and_locations(captured: Log
     assert line["event"] == "app.uncaught"
     assert is_exception(line["exception"]), line
     assert_no_leak(captured.text())
+
+
+def test_a_peer_logs_warnings_write_nothing_and_its_errors_are_library_records(captured: Logs) -> None:
+    """S0308 (BL-0514): a library's records about what a peer sent are written at debug, below what the log admits,
+    so a program without the token cannot fill it; the library's errors still arrive, under its own name, and its own
+    logger is left as it was."""
+    library = logging.getLogger("thirdparty.server")
+    peer = PeerLog(library)
+    peer.warning("a peer sent bytes that are not HTTP")
+    assert captured.lines() == []
+    peer.error("a fault of ours")
+    line = captured.last()
+    assert (line["event"], line["level"], line["logger"]) == ("lib.record", "error", "thirdparty.server")
+    library.warning("the library's own logger")
+    assert captured.last()["level"] == "warning"
+    assert logging.getLogger("thirdparty.server") is library  # the registry still holds the library's own
+
+
+def test_a_peer_log_follows_its_librarys_level_when_it_changes_later() -> None:
+    """S0308 verifier V1: a `PeerLog` sits outside `logging`'s registry, whose level changes clear only the cache of
+    the loggers it holds; so a level set on the library's logger after the `PeerLog` first logged was never seen. A
+    debug handler set later still sees the downgraded warnings, as a registry child of that logger would."""
+    library = logging.Logger("thirdparty.peer")  # private: this test changes its level
+    seen: list[str] = []
+
+    class Seen(logging.Handler):
+        @override
+        def emit(self, record: logging.LogRecord) -> None:
+            seen.append(record.getMessage())
+
+    library.addHandler(Seen())
+    library.setLevel(logging.WARNING)
+    peer = PeerLog(library)
+    peer.warning("first, while the library is at warning")
+    library.setLevel(logging.DEBUG)
+    peer.warning("second, after the library went to debug")
+    library.setLevel(logging.WARNING)
+    peer.warning("third, back at warning")
+    library.setLevel(logging.DEBUG)
+    logging.disable(logging.DEBUG)  # the process-wide switch still holds
+    try:
+        peer.warning("fourth, while logging is disabled")
+    finally:
+        logging.disable(logging.NOTSET)
+    assert seen == ["second, after the library went to debug"]
 
 
 def test_release_restores_the_process_hooks(logs: Logs) -> None:

@@ -16,6 +16,8 @@ import 'vue-sonner/style.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 import { Button } from '../ui/button'
+import { KEYS } from './keyActions'
+import { keysText, pressIs } from './keyGroups'
 import { Toaster } from '../ui/sonner'
 import {
   claimToastHost,
@@ -27,6 +29,7 @@ import {
   releaseToastId,
   setToastHostKeys,
   setToastsFocused,
+  setToastsShown,
   toastEntries,
 } from './useToasts'
 
@@ -37,7 +40,7 @@ const id = Symbol('ToastHost')
 claimToastHost(id)
 const owner = computed(() => isShowingToastHost(id))
 
-const KEY_LABEL = computed(() => (props.apple ? '⌥T' : 'Alt+T'))
+const KEY_LABEL = computed(() => keysText(KEYS.shell.toasts, props.apple))
 const count = computed(() => toastEntries.value.length)
 /** The stack stays open while focus is inside it. */
 const focusInside = ref(false)
@@ -97,7 +100,7 @@ function focusNewest(): boolean {
 }
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key !== 'Escape') return
+  if (!pressIs(KEYS.messages.leave, e, props.apple)) return
   e.preventDefault()
   e.stopPropagation()
   leave()
@@ -127,6 +130,12 @@ function onClick(e: MouseEvent): void {
   if (e.target instanceof Element && e.target.closest('button') !== null && cameFrom !== null) giveBack()
 }
 
+/** A hidden window runs no animation frames, so vue-sonner's items cannot leave it: the store hands toasts over only
+ * while the window is shown (`setToastsShown`; S0302, BL-0477). */
+function onVisibility(): void {
+  setToastsShown(document.visibilityState !== 'hidden')
+}
+
 /** The mark ConfirmDialog, DialogShell and ErrorDialog look for: a press inside it is not an outside click (modalPresence.ts). */
 const HOST_MARK = { 'data-ft-toasts': '' }
 
@@ -141,12 +150,16 @@ function attach(el: HTMLElement | null): void {
     removals.disconnect()
     setToastHostKeys(null)
     setToastsFocused(false)
+    document.removeEventListener('visibilitychange', onVisibility)
+    setToastsShown(true)
   }
   attached = el
   if (el === null) return
   for (const [type, fn] of Object.entries(LISTENERS)) el.addEventListener(type, fn as EventListener)
   removals.observe(el, { childList: true, subtree: true })
   setToastHostKeys({ focusNewest })
+  document.addEventListener('visibilitychange', onVisibility)
+  onVisibility()
   redrawToasts()
 }
 watch(

@@ -11,7 +11,7 @@
 //   after one change the paged list on screen does not (the pill goes, the row and focus stay); the rest read when
 //   next shown.
 // - **After one change is marked** (the server's `marked`), the page also shows it reviewed from the answer's time
-//   (`marks`: the pill goes at once, focus stays, ⌥N skips it) until a list read started after that time says so too.
+//   (`marks`: the pill goes at once, focus stays, ⌥J skips it) until a list read started after that time says so too.
 // - **An answer after the page left** (another page, or a workspace switch: S0198's rule, no toast outlives the place
 //   it was about; fix round 1, RT F2) says nothing: no toast, no live line. Its reads are still marked out of date.
 // - **A refusal** (`CHANGE_NOT_FOUND`, `TRAIL_UNREADABLE`, `TRAIL_RECORDS_DAMAGED`) goes to the app's error path with

@@ -10,6 +10,7 @@ import path from 'node:path'
 import type { Page, Route } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
+import { PREVIEW_PORT, runOrigin } from './harness/ports'
 import { isCancel } from './harness/requestFailures'
 import { movedSince, settled, watchMotion } from './keys'
 
@@ -191,14 +192,15 @@ test('an HTTP error response is recorded', async ({ page, problems }) => {
   await page.route('**/gone.js', (route) => route.fulfill({ status: 404, body: '' }))
   await page.goto('/')
   expect(await page.evaluate("fetch('/gone.js').then((r) => r.text().then(() => r.status))")).toBe(404)
-  await expect.poll(() => problems).toContainEqual('HTTP 404: http://localhost:4173/gone.js')
+  await expect.poll(() => problems).toContainEqual(`HTTP 404: ${runOrigin(PREVIEW_PORT)}/gone.js`)
   problems.length = 0
 })
 
 // S0279: a read the app ends because its page was left (Vue Query's signal, S0257) is not a failure; anything else is.
 // Each case serves its own page and holds its read at the route, so no app read races it.
-const START = 'http://localhost:4173/s0279/start'
-const LEFT = 'http://localhost:4173/s0279/left'
+// the run's preview origin (S0305, BL-0481: its port is the run's own), read when a test runs
+const start = () => `${runOrigin(PREVIEW_PORT)}/s0279/start`
+const left = () => `${runOrigin(PREVIEW_PORT)}/s0279/left`
 
 async function failedRead(
   page: Page,
@@ -209,11 +211,11 @@ async function failedRead(
   const reached = new Promise<Route>((resolve) => {
     hold = resolve
   })
-  await page.route(START, (r) => r.fulfill({ body: PAGE, contentType: 'text/html' }))
-  await page.route(`http://localhost:4173${target}`, (r) => {
+  await page.route(start(), (r) => r.fulfill({ body: PAGE, contentType: 'text/html' }))
+  await page.route(`${runOrigin(PREVIEW_PORT)}${target}`, (r) => {
     hold(r)
   })
-  await page.goto(START)
+  await page.goto(start())
   await page.evaluate(
     ({ url, m }) => {
       const c = new AbortController()
@@ -240,7 +242,7 @@ function expectRecordedAndClear(problems: string[], at: string): void {
   expect(problems.filter((p) => p.startsWith('request failed: '))).toEqual([
     expect.stringMatching(
       new RegExp(
-        `^request failed: http://localhost:4173/api/s0279/read .+ \\(page at start: ${START}, at failure: ${at}\\)$`,
+        `^request failed: ${runOrigin(PREVIEW_PORT)}/api/s0279/read .+ \\(page at start: ${start()}, at failure: ${at}\\)$`,
       ),
     ),
   ])
@@ -256,12 +258,12 @@ test('S0279: a read the page ends because it was left is not recorded', async ({
 
 test('S0279: a read the page ends while it stays is recorded, with where it happened', async ({ page, problems }) => {
   await failedRead(page, { method: 'GET', leave: false, end: 'cancel' })
-  expectRecordedAndClear(problems, START)
+  expectRecordedAndClear(problems, start())
 })
 
 test('S0279: a POST the page ends because it was left is recorded', async ({ page, problems }) => {
   await failedRead(page, { method: 'POST', leave: true, end: 'cancel' })
-  expectRecordedAndClear(problems, LEFT)
+  expectRecordedAndClear(problems, left())
 })
 
 test('S0279: a read the network fails after the page was left is recorded', async ({ page, problems, browserName }) => {
@@ -270,7 +272,7 @@ test('S0279: a read the network fails after the page was left is recorded', asyn
   if (browserName === 'chromium') {
     await expect.poll(() => problems).toContainEqual('console error: Failed to load resource: net::ERR_FAILED')
   }
-  expectRecordedAndClear(problems, LEFT)
+  expectRecordedAndClear(problems, left())
 })
 
 test('axe fails on a page with a violation', async ({ page }) => {
@@ -540,7 +542,7 @@ test('a problem left at the end of a test fails it', ({}, testInfo) => {
     'provoked leak',
     'LLM calls with no scripted reply',
     'axe on',
-    'request failed: http://localhost:4173/fail.js',
+    `request failed: ${runOrigin(PREVIEW_PORT)}/fail.js`,
     '4 failed',
   ]) {
     expect(nested.stdout, nested.stdout).toContain(marker)

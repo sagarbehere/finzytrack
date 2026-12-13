@@ -36,6 +36,7 @@ export function useSidebarEdge(edge: Ref<HTMLElement | null>, nav: Ref<HTMLEleme
       'keydown',
       (e) => {
         const k = e as KeyboardEvent
+        // eslint-disable-next-line ft/keys-through-registry -- native: the window splitter’s keys (← → Home End Enter)
         const next = widthAfterKey(width.px.value, k.key)
         if (next === null) return
         k.preventDefault()

@@ -8,12 +8,13 @@ import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled, shortcutKeys } from '../keys'
+import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
 
 async function openActivity(page: Page, query = '', theme: 'light' | 'dark' = 'light'): Promise<void> {
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/activity/w/${WS}/activity?count=12&${query}theme=${theme}`)
   await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible()
 }
@@ -107,7 +108,7 @@ test.describe('[INV-33] [CAP-DATA-UNDO] Undo on Activity by the keyboard alone',
 
   test('a change’s page: ⌥Z undoes it, focus stays on Undo', async ({ page }) => {
     await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-    await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+    await quietDevClient(page)
     await page.goto(`/dev/gallery/activity/w/${WS}/activity/c0?count=12`)
     const undo = page.getByRole('button', { name: 'Undo', exact: true })
     await expect(undo).toBeVisible()
@@ -124,7 +125,7 @@ test.describe('[INV-33] [CAP-DATA-UNDO] the saved toast’s Undo', () => {
 
   test('⌘S saves; ⌥T reaches the toast, Tab to Undo, Enter undoes the save', async ({ page }) => {
     await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-    await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+    await quietDevClient(page)
     await page.goto(`/dev/gallery/proposal/w/${WS}/transactions?case=plain`)
     await expect(page.getByRole('heading', { name: 'Transactions', level: 1 })).toBeVisible()
     const { mod } = await shortcutKeys(page)

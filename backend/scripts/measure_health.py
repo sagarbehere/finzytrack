@@ -33,7 +33,8 @@ for about 94 ms when it was encoded on the event loop, S0106 verifier attack 10)
 with agents allowed (`agents.json` in its own temp app folder), and the threads read the agent token from its run file
 (`mcp.json`) and call the `query_sql` tool over `POST /mcp` through the signed exchange (S0248 round 1,
 `app.mcp.bridge.post_signed`: each call a hello and a call on a new connection), whose answer wraps every text cell
-(`app.mcp.encoding`).
+(`app.mcp.encoding`). Since S0311 (BL-0395) one agent `query.sql` runs at a time: a thread answered `BUSY` asks
+again and counts no latency, so with several threads the route's latencies are those of the calls that ran.
 """
 
 from __future__ import annotations
@@ -207,6 +208,10 @@ SQL_BODY = json.dumps({"sql": "SELECT * FROM postings"})
 """`query.sql`'s measured query: every posting, capped at the runner's 10,000 rows (BL-0365, BL-0126's 94 ms case)."""
 
 
+BUSY_ANSWER = b'\\"code\\":\\"BUSY\\"'
+"""The `BUSY` tool error's code as the answer's bytes hold it (inside the JSON text of its content)."""
+
+
 def mcp_body(key: str) -> str:
     """The same query as the `query_sql` tool's call (S0232)."""
     arguments = {"workspace": key, "sql": "SELECT * FROM postings"}
@@ -230,6 +235,8 @@ def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors
                 began = time.perf_counter()
                 if op == "mcp-sql":  # S0248 round 1: the agent's signed exchange (`app.mcp.bridge.post_signed`)
                     signed = post_signed(port, token, mcp_body(key).encode())
+                    if signed is not None and BUSY_ANSWER in signed:
+                        continue  # S0311: one agent query at a time; another thread's runs, this one asks again
                     latencies.append((time.perf_counter() - began) * 1000)
                     if signed is None or not signed.endswith(b',"isError":false}}'):
                         failures.append(0)

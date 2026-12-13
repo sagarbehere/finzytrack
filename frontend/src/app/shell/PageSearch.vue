@@ -12,6 +12,7 @@ import { ComboboxAnchor, ComboboxContent, ComboboxInput, ComboboxItem, ComboboxP
 import { computed, ref } from 'vue'
 
 import { Kbd } from '../../components/ui/kbd'
+import { KEYS } from '../../components/app/keyActions'
 import type { PageId } from './pages'
 import { usePlatform } from './platform'
 import { matchPages } from './search'
@@ -54,11 +55,11 @@ defineExpose({
       <ComboboxInput
         ref="input"
         v-model="term"
-        :aria-label="`Search (${hint('K')})`"
+        :aria-label="`Search (${hint(KEYS.shell.search)})`"
         placeholder="Go to a page…"
         class="text-foreground placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent outline-none"
       />
-      <Kbd v-if="!props.disabled" aria-hidden="true">{{ hint('K') }}</Kbd>
+      <Kbd v-if="!props.disabled" aria-hidden="true">{{ hint(KEYS.shell.search) }}</Kbd>
     </ComboboxAnchor>
     <ComboboxPortal disabled>
       <ComboboxContent
@@ -82,7 +83,7 @@ defineExpose({
           class="data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none select-none"
         >
           {{ page.label }}
-          <span class="text-muted-foreground ml-auto text-xs">{{ hint(page.key) }}</span>
+          <span class="text-muted-foreground ml-auto text-xs">{{ hint(KEYS.shell.go[page.id]) }}</span>
         </ComboboxItem>
       </ComboboxContent>
     </ComboboxPortal>

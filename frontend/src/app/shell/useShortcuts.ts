@@ -3,6 +3,7 @@
 // ⌘O). One listener, added while the shell is mounted (L8-29: no second listener per screen).
 import { onBeforeUnmount, onMounted } from 'vue'
 
+import { pressFacts } from '../../components/app/keyGroups'
 import { isTypingTarget } from '../../components/app/typing'
 import { shortcutFor, type ShortcutAction } from './keymap'
 
@@ -21,12 +22,7 @@ export function useShortcuts(apple: boolean, run: (action: ShortcutAction) => vo
     if (e.defaultPrevented || e.isComposing) return
     const action = shortcutFor(
       {
-        key: e.key,
-        code: e.code,
-        metaKey: e.metaKey,
-        ctrlKey: e.ctrlKey,
-        altKey: e.altKey,
-        shiftKey: e.shiftKey,
+        ...pressFacts(e),
         inField: isTypingTarget(e.target),
         inDialog: inDialog(e.target),
       },

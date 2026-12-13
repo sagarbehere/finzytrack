@@ -9,10 +9,10 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`,
 `propose`, `stage`, `apply`), `scope` (`ledger`, `config`, `app`), `input`, `output`, `errors`, `agents`, `run`;
-`idempotent` follows from the kind. Four fields this file adds, each a policy the registry checks (the third,
+`idempotent` follows from the kind. Five fields this file adds, each a policy the registry checks (the third,
 `queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth, `own_answers`,
 S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book does,
-`app.workspaces.answers`):
+`app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -118,6 +118,10 @@ class Op[I: BaseModel, O: BaseModel]:
     own_answers: bool = False
     """A stage whose state keeps the answer of each applied `request_id` (the session store's answer files, S0307):
     its repeats are its own. False: the dispatcher answers a stage's repeats from the kernel's answer book."""
+    agents_at_once: int | None = None
+    """S0311 (BL-0395): at most this many agent calls of it run at once, inside the MCP server's bound of all agent
+    calls (`app.mcp.server`); another is `BUSY` (retryable), nothing started. None: only the server's bound. The
+    window's calls are never counted."""
 
     @property
     def idempotent(self) -> bool:
@@ -157,9 +161,24 @@ def query[I: BaseModel, O: BaseModel](
     agents: bool = True,
     transport: Transport = "get",
     joined: bool = False,
+    agents_at_once: int | None = None,
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
-    return Op(name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined)
+    return Op(
+        name,
+        version,
+        "query",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        transport,
+        joined,
+        agents_at_once=agents_at_once,
+    )
 
 
 def propose[I: BaseModel, O: BaseModel](

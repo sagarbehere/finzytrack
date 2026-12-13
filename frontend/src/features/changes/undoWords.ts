@@ -8,11 +8,14 @@ import type { Proposal, UndoProposal, UndoRefused } from '../../api/schemas'
 import { partyName } from '../../components/app/party'
 import { localMinute } from '../../domain/dates'
 import { formatCount } from '../../domain/format'
+import { staleCause } from './reviewWords'
 
 const plural = (n: number, one: string, other: string) => `${formatCount(n)} ${n === 1 ? one : other}`
 
-/** Why Undo is not offered for a change (the server's `undo_refused`, S0261), as the disabled Undo's help says it. */
-export function undoReason(r: UndoRefused): string {
+/** Why Undo is not offered for a change (the server's `undo_refused`, S0261), as the disabled Undo's help says it.
+ * `undoneBy` is the server's `undone_by`: for `cannot_tell` it names the undo whose outcome is not known, when there is
+ * one (S0300 fix round 1, F2). */
+export function undoReason(r: UndoRefused, undoneBy: string | null): string {
   switch (r) {
     case 'not_applied':
       return 'Nothing to undo: this change was not saved.'
@@ -24,10 +27,15 @@ export function undoReason(r: UndoRefused): string {
       return 'An undo cannot be undone. To get the change back, apply it again.'
     case 'undone':
       return 'Already undone.'
+    case 'newer_after':
+      // S0300 (BL-0465): a later record by a newer Finzytrack may be an undo of it (owner, S0267 policy 4)
+      return 'Undo is not available: a newer Finzytrack recorded a later change. Open it in the newer Finzytrack to undo it.'
     case 'cannot_tell':
-      // two causes (a cut-off undo of it, or a later record by a newer Finzytrack, S0261): one text true for both,
-      // never the cut-off one alone, until BL-0465 tells them apart
-      return 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'
+      // an undo of it whose outcome is not known (cut off, or still running): S-U2 Part A's words; with none named
+      // (the trail could not be read whole, its own record set aside) a text true for every cause (INV-22)
+      return undoneBy === null
+        ? 'Undo is not available: Finzytrack cannot tell whether this change was already undone.'
+        : 'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.'
   }
 }
 
@@ -136,8 +144,8 @@ export type ChainStop =
   | { readonly kind: 'done' }
   /** a propose refused, or an apply refused before its save (nothing written): its reason */
   | { readonly kind: 'refused'; readonly summary: string; readonly error: AppError | null }
-  /** the apply's plan no longer held (nothing written) */
-  | { readonly kind: 'stale'; readonly summary: string }
+  /** the apply's plan no longer held (nothing written); `error` names why (S0300, BL-0489) */
+  | { readonly kind: 'stale'; readonly summary: string; readonly error: AppError }
   /** its undo would add a warning: nothing was sent for it; the person undoes it on its own, with its preview */
   | { readonly kind: 'look'; readonly changeId: string; readonly summary: string }
   /** the apply's outcome is not known; `undoId`: the undo's change, when the answer named it */
@@ -170,12 +178,14 @@ export function chainToast(
       const why = refusalToast(stop.error).body
       return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: ${why}` }
     }
-    case 'stale':
-      return {
-        tone: 'warning',
-        title,
-        body: `Stopped at “${stop.summary}”: the ledger changed meanwhile, so it was not undone.`,
-      }
+    case 'stale': {
+      // S0300 (BL-0489): the cause by its code, ProposalReview's rule (`staleCause`); the outcome is the chain's
+      const why =
+        staleCause(stop.error) === 'gone'
+          ? 'the undo prepared for it is no longer available'
+          : 'the ledger changed meanwhile'
+      return { tone: 'warning', title, body: `Stopped at “${stop.summary}”: ${why}, so it was not undone.` }
+    }
     case 'look':
       return {
         tone: 'warning',

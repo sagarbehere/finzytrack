@@ -101,10 +101,14 @@ export function createAppQueryClient(bounds: CacheBounds, sink: ErrorSink): Quer
         staleTime: Infinity,
         retry: false,
         networkMode: 'always',
-        // S0263 (BL-0460): a list read again only by its first page (`refresh: 'first-page'`) is never read again on a
+        // S0263 (BL-0460): a list read again only by its first page (`refresh: 'first-page'`) is not read again on a
         // window refocus: the version tracker and the marks own its re-reads, and a refocus would read every held page
-        // (each a whole-trail scan) and move the rows under the person's focus
-        refetchOnWindowFocus: (query) => query.meta?.refresh !== 'first-page',
+        // (each a whole-trail scan) and move the rows under the person's focus. S0302 (BL-0466): except while the read
+        // of what it shows has failed (its error card or stale strip): a refocus then reads it, as Try again would. A
+        // failed next or previous page (`fetchMore` names its direction) is that end's, with its own Try again.
+        refetchOnWindowFocus: (query) =>
+          query.meta?.refresh !== 'first-page' ||
+          (query.state.status === 'error' && query.state.fetchMeta?.fetchMore === undefined),
       },
       mutations: { gcTime: gcTimeMs, retry: false, networkMode: 'always' },
     },

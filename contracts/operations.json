@@ -718,16 +718,6 @@
                     "type": "null"
                   }
                 ]
-              },
-              "sense": {
-                "anyOf": [
-                  {
-                    "$ref": "#/$defs/Sense"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -738,8 +728,7 @@
               "expected",
               "actual",
               "off_by",
-              "account_kind",
-              "sense"
+              "account_kind"
             ],
             "title": "RecordedBreak",
             "type": "object"
@@ -1116,15 +1105,8 @@
               "newer",
               "an_undo",
               "undone",
+              "newer_after",
               "cannot_tell"
-            ],
-            "type": "string"
-          },
-          "Sense": {
-            "enum": [
-              "held",
-              "owed",
-              "flow"
             ],
             "type": "string"
           }
@@ -1158,6 +1140,17 @@
               }
             ],
             "title": "Code"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "change": {
             "anyOf": [
@@ -1221,6 +1214,7 @@
           "change_id",
           "status",
           "code",
+          "reason",
           "change",
           "newer",
           "undone",
@@ -1747,6 +1741,7 @@
               "newer",
               "an_undo",
               "undone",
+              "newer_after",
               "cannot_tell"
             ],
             "type": "string"
@@ -1830,6 +1825,10 @@
               }
             ],
             "title": "Clients More"
+          },
+          "total_changes": {
+            "title": "Total Changes",
+            "type": "integer"
           }
         },
         "required": [
@@ -1839,7 +1838,8 @@
           "total",
           "set_aside",
           "clients",
-          "clients_more"
+          "clients_more",
+          "total_changes"
         ],
         "title": "ActivityPage",
         "type": "object"
@@ -1855,7 +1855,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved breaks none), reviewed, or an entry's content_hash or key_digest (every change that names it). The first page also lists the client names in the whole trail (clients)."
+      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients)."
     },
     {
       "name": "changes.mark_reviewed",
@@ -2718,6 +2718,7 @@
         "BUSY",
         "CHANGE_ALREADY_UNDONE",
         "CHANGE_CHANGED_OUTSIDE",
+        "CHANGE_FOLLOWED_BY_NEWER",
         "CHANGE_IS_AN_UNDO",
         "CHANGE_NOT_APPLIED",
         "CHANGE_NOT_FOUND",

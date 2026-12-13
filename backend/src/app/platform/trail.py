@@ -38,7 +38,11 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   never damaged (`damaged`), never moved (`set_aside_names`), never trimmed (`trimmed`), and it holds its place
   (`seq`) for numbering; the list shows it by its time.
 The record's texts (paths, accounts, payees, the reason, a caller's claimed name, an error's message) are the
-ledger's or the caller's: the operations mark them untrusted on the wire. Stated limit (S0239 round 1, V3):
+ledger's or the caller's: the operations mark them untrusted on the wire. Every text a known format reads (`_str`) is
+text UTF-8 can write: a lone surrogate, which JSON's escape carries, makes the record `Unreadable` (S0297, BL-0490).
+No record Finzytrack writes holds one (the HTTP edge and the MCP edge refuse one in any input, the engine's texts are
+decoded file text, and the writer refuses a record it could not read back), and the undo's request could not send it
+nor an answer encode it. Stated limit (S0239 round 1, V3):
 `breaks_reconciled` became a required key of format 1 in S0239, and `seq` in S0240 round 1, so a pending record
 written before them reads `Unreadable` (`unknown`); none exists outside tests (no workspace is a test copy before M3,
 and nothing was promoted before S0281, long after both). The golden fixtures of each format are `corpora/trail/`
@@ -713,8 +717,16 @@ def _obj(v: object, keys: frozenset[str]) -> dict[str, object]:
 
 
 def _str(v: object) -> str:
+    """A text: one UTF-8 can write. JSON's escape can carry a lone surrogate (`"\\ud800"`), which no record Finzytrack
+    writes holds (both input edges refuse one, the engine's texts are decoded file text), the undo's request could not
+    send and no answer could encode: the record is damaged (S0297, BL-0490; S0281 round 2 F1)."""
     if not isinstance(v, str):
         raise _Bad
+    if not v.isascii():
+        try:
+            v.encode("utf-8")
+        except UnicodeEncodeError:
+            raise _Bad from None
     return v
 
 
@@ -1004,8 +1016,8 @@ def _kinds_of(v: object) -> tuple[tuple[str, AccountKind], ...]:
         raise _Bad
     out: list[tuple[str, AccountKind]] = []
     for name, kind in cast("dict[object, object]", v).items():
-        _check(isinstance(name, str) and kind in ACCOUNT_KINDS)
-        out.append((cast("str", name), cast("AccountKind", kind)))
+        _check(kind in ACCOUNT_KINDS)
+        out.append((_str(name), cast("AccountKind", kind)))
     return tuple(sorted(out))
 
 

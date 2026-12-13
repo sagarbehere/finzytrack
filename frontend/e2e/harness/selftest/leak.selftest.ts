@@ -4,11 +4,12 @@
 import type { Page } from '@playwright/test'
 
 import { test } from '../fixtures'
+import { PREVIEW_PORT, runOrigin } from '../ports'
 
 const PAGE = '<html lang="en"><head><title>leak</title></head><body><main><h1>leak</h1></main></body></html>'
 
 async function servedPage(page: Page, body = PAGE): Promise<void> {
-  await page.route('http://localhost:4173/', (route) => route.fulfill({ body, contentType: 'text/html' }))
+  await page.route(`${runOrigin(PREVIEW_PORT)}/`, (route) => route.fulfill({ body, contentType: 'text/html' }))
   await page.goto('/')
 }
 
@@ -30,6 +31,6 @@ test('an axe violation left at the end', async ({ page }) => {
 
 test('a failed request to an allowed origin left at the end', async ({ page }) => {
   await servedPage(page)
-  await page.route('http://localhost:4173/fail.js', (route) => route.abort())
+  await page.route(`${runOrigin(PREVIEW_PORT)}/fail.js`, (route) => route.abort())
   await Promise.all([page.waitForEvent('requestfailed'), page.evaluate("fetch('/fail.js').catch(() => 0)")])
 })

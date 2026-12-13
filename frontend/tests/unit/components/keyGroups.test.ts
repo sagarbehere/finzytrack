@@ -70,7 +70,7 @@ describe('chords', () => {
     expect(matchesChord({ key: 'o', alt: true }, e('ø', 'KeyO'), true)).toBe(true) // a Mac's ⌥O
     expect(matchesChord({ key: 'u', alt: true }, e('Dead', 'KeyU'), true)).toBe(true) // a Mac's ⌥U, a dead key
     expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO'), false)).toBe(true) // Alt+O elsewhere
-    expect(matchesChord({ key: 'R', alt: true }, e('®', 'KeyR', { shiftKey: true }), true)).toBe(true)
+    expect(matchesChord({ key: 'r', alt: true, shift: true }, e('®', 'KeyR', { shiftKey: true }), true)).toBe(true)
     // must not pass: another place, no ⌥, or ⌥ with ⌘
     expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyP'), true)).toBe(false)
     expect(matchesChord({ key: 'o', alt: true }, e('o', 'KeyO', { altKey: false }), true)).toBe(false)

@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
+import { GALLERY_PORT, PREVIEW_PORT, printedPort, serverOrigin } from './e2e/harness/ports'
+
 // Acceptance flows run in Chromium and WebKit (PROCESS.md §4, UI testing) against the built bundle, each worker with
 // its own harness run (e2e/harness/fixtures.ts; S0030): every project is west of UTC, and one Chromium project is
 // east of UTC for the after-midnight case (review:27 §1(d); ENGINEERING.md EP-10). The gallery projects (S0198) run
@@ -7,16 +9,19 @@ import { defineConfig, devices } from '@playwright/test'
 // spec answers the dev client's WebSocket itself (the harness refuses every real one). They check what only a real
 // browser shows (toasts over a dialog). The perf project (S0242) is not here: its own config, playwright.perf.config.ts
 // (`pnpm perf`), and the app projects ignore e2e/perf, so neither `pnpm e2e` nor a bare `playwright test` runs it.
+// S0305 (BL-0481): no fixed port. Each server binds a port the kernel gives it (`--port 0`); scripts/e2e-serve.mjs
+// asks it for its page until it answers (as the base's `url` probe did), then prints the port; the wait reads it
+// into the run's environment, and the baseURLs follow (e2e/harness/ports.ts). Two runs never share a port.
 process.env['TZ'] = 'America/Los_Angeles'
 const west = { timezoneId: 'America/Los_Angeles', locale: 'en-US' }
-const GALLERY_PORT = 5299
-const GALLERY = `http://localhost:${String(GALLERY_PORT)}`
+const PREVIEW = serverOrigin(PREVIEW_PORT)
+const GALLERY = serverOrigin(GALLERY_PORT)
 
 export default defineConfig({
   testDir: 'e2e',
   forbidOnly: true,
   retries: 0,
-  use: { baseURL: 'http://localhost:4173' },
+  use: { baseURL: PREVIEW },
   projects: [
     { name: 'chromium', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Chrome'], ...west } },
     { name: 'webkit', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Safari'], ...west } },
@@ -46,10 +51,14 @@ export default defineConfig({
     },
   ],
   webServer: [
-    { command: 'pnpm build && pnpm preview', url: 'http://localhost:4173', reuseExistingServer: false },
     {
-      command: `pnpm exec vite --port ${String(GALLERY_PORT)} --strictPort`,
-      url: `${GALLERY}/dev/gallery`,
+      command: 'pnpm build && node scripts/e2e-serve.mjs / preview --port 0 --strictPort',
+      wait: { stdout: printedPort(PREVIEW_PORT) },
+      reuseExistingServer: false,
+    },
+    {
+      command: 'node scripts/e2e-serve.mjs /dev/gallery --port 0 --strictPort',
+      wait: { stdout: printedPort(GALLERY_PORT) },
       reuseExistingServer: false,
     },
   ],

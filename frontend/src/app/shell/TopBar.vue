@@ -7,6 +7,7 @@ import { computed, ref } from 'vue'
 
 import IconButton from '../../components/app/IconButton.vue'
 import PopupLayer from '../../components/app/PopupLayer.vue'
+import { KEYS } from '../../components/app/keyActions'
 import { themeLabel, useTheme } from './theme'
 import NotificationsButton from './NotificationsButton.vue'
 import type { PageId } from './pages'
@@ -33,13 +34,18 @@ defineExpose({
 <template>
   <header class="bg-card flex items-center gap-1 border-b px-7 py-3">
     <PopupLayer>
-      <IconButton label="Go back" :shortcut="hint('[')" :disabled="!props.active" @click="actions.back()">
+      <IconButton label="Go back" :shortcut="hint(KEYS.shell.back)" :disabled="!props.active" @click="actions.back()">
         <ArrowLeft aria-hidden="true" />
       </IconButton>
-      <IconButton label="Go forward" :shortcut="hint(']')" :disabled="!props.active" @click="actions.forward()">
+      <IconButton
+        label="Go forward"
+        :shortcut="hint(KEYS.shell.forward)"
+        :disabled="!props.active"
+        @click="actions.forward()"
+      >
         <ArrowRight aria-hidden="true" />
       </IconButton>
-      <IconButton label="Refresh page" :shortcut="hint('R')" @click="actions.refresh()">
+      <IconButton label="Refresh page" :shortcut="hint(KEYS.shell.refresh)" @click="actions.refresh()">
         <RotateCw aria-hidden="true" />
       </IconButton>
       <PageSearch ref="search" :disabled="!props.active" @go="emit('go', $event)" />

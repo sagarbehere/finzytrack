@@ -383,10 +383,28 @@ def test_a_change_whose_undo_was_cut_off_cannot_tell(rig: UndoRig) -> None:
     assert_not_planned(rig)
 
 
-def test_policy4_a_record_by_a_newer_finzytrack_after_it_cannot_tell_until_bl0465(rig: UndoRig) -> None:
-    """Policy 4's own reason (`newer_after`) is BL-0465's slice; until then the cannot-tell refusal answers."""
+@pytest.mark.error_code("CHANGE_FOLLOWED_BY_NEWER")
+def test_policy4_a_record_by_a_newer_finzytrack_after_it_is_refused_with_its_own_reason(rig: UndoRig) -> None:
+    """S0300 (BL-0465): policy 4's own reason (owner, 2026-12-08: "Specific reason now (Cleanest)"). Must not pass:
+    `CHANGE_NOT_SETTLED` ("try again in a moment"), which never settles here, or the newer-record text of a change
+    the newer build recorded itself."""
     rig.record(1, f(ROOT, 0, 1))
     rig.newer(2)
+    assert rig.refused(1) == ("CHANGE_FOLLOWED_BY_NEWER", None)
+    assert_not_planned(rig)
+    err = body(rig.post({"change_id": cid(1)}))["error"]
+    assert (err["message"], err["next_step"], err["retryable"]) == (
+        "A newer version of Finzytrack recorded a later change.",
+        "Open it in the newer Finzytrack to undo it.",
+        False,
+    )
+
+
+def test_policy4_a_cut_off_undo_before_a_newer_record_still_cannot_tell(rig: UndoRig) -> None:
+    """@regression-guard (passes on base): a cut-off undo of ours still answers "try again later"."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 0), undoes=[1], status=None)
+    rig.newer(3)
     assert rig.refused(1) == ("CHANGE_NOT_SETTLED", {"change_id": cid(1)})
     assert_not_planned(rig)
 
@@ -432,6 +450,58 @@ def test_policy2_a_damaged_record_refuses_until_it_is_set_aside(rig: UndoRig) ->
     assert_not_planned(rig)
     assert rig.real.set_aside(K) == 1
     rig.ok(1)
+
+
+def plant_lone(rig: UndoRig, n: int, key: str) -> None:
+    """Change `n`'s pending record edited on disk so its first splice's `key` text holds a lone surrogate (a damaged
+    or hand-edited record; the trail's writer refuses to write one)."""
+    record = rig.activity / f"{cid(n)}.pending.json"
+    value = json.loads(record.read_bytes())
+    s = value["files"][0]["splices"][0]
+    if key == "old":
+        s["old"], s["end"] = "\ud800", s["start"] + 1
+    else:
+        s["new"] = s["new"][:-1] + "\udfff"
+    record.write_bytes(json.dumps(value).encode())  # ASCII: the lone surrogate as JSON's escape
+
+
+@pytest.mark.parametrize("key", ["old", "new"])
+def test_s0297_f1_a_lone_surrogate_in_the_changes_own_record_is_damaged_never_sent(rig: UndoRig, key: str) -> None:
+    """S0281 round 2 F1 (BL-0490): a splice text no file can hold. The sidecar's request encoder could not send it
+    (and the engine raised on it); the trail reads the record as damaged (policy 2 (a)), so the undo refuses before
+    the engine is asked. Must not pass: planned, or any other code."""
+    rig.record(1, f(ROOT, 0, 1))
+    plant_lone(rig, 1, key)
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+
+
+def test_s0297_f1_a_lone_surrogate_in_a_later_record_is_damaged_until_it_is_set_aside(rig: UndoRig) -> None:
+    """The same in a later change to the same file: refused before the engine; once the record is set aside the
+    change is planned. Must not pass: planned while the record is there."""
+    rig.record(1, f(ROOT, 0, 1))
+    rig.record(2, f(ROOT, 1, 2))
+    plant_lone(rig, 2, "old")
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+    assert rig.real.set_aside(K) == 1
+    rig.ok(1)
+
+
+def test_s0297_a_lone_surrogate_in_a_records_summary_is_damaged_for_the_undo_and_the_list(rig: UndoRig) -> None:
+    """The same root in a text the answers show (the change's summary, answered as `undoing.summary` and in the
+    list): no answer could encode it, so it was a generic fault; the record is damaged, as any other. Must not pass:
+    planned, listed, or an internal fault."""
+    rig.record(1, f(ROOT, 0, 1))
+    record = rig.activity / f"{cid(1)}.pending.json"
+    value = json.loads(record.read_bytes())
+    value["summary"] = "Add \udc80"
+    record.write_bytes(json.dumps(value).encode())
+    assert rig.refused(1) == ("TRAIL_RECORDS_DAMAGED", None)
+    assert_not_planned(rig)
+    app = create_app(lambda: rig.container)
+    r = client(app, raise_app_exceptions=False).request("GET", f"/api/w/{K}/ops/changes.list")
+    assert refusal(r)[1] == "TRAIL_RECORDS_DAMAGED"
 
 
 @pytest.mark.error_code("TRAIL_UNREADABLE")

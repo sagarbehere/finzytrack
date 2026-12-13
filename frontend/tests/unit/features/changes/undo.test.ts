@@ -140,14 +140,28 @@ describe('[CAP-DATA-UNDO] when Undo is not offered (the server’s `undo_refused
     newer: 'Open it in the newer Finzytrack to undo it.',
     an_undo: 'An undo cannot be undone. To get the change back, apply it again.',
     undone: 'Already undone.',
+    newer_after:
+      'Undo is not available: a newer Finzytrack recorded a later change. Open it in the newer Finzytrack to undo it.',
+    // no undo named (the trail could not be read whole, a record set aside): a text true for every cause (S0300 r1 F2)
     cannot_tell: 'Undo is not available: Finzytrack cannot tell whether this change was already undone.',
   }
   it('every value the contract declares has its words (a new value fails here until it has some)', () => {
     expect(contract().sort()).toEqual(Object.keys(expected).sort())
-    for (const r of contract()) expect(undoReason(r as UndoRefused)).toBe(expected[r as UndoRefused])
+    for (const r of contract()) expect(undoReason(r as UndoRefused, null)).toBe(expected[r as UndoRefused])
   })
-  it('cannot_tell never says the earlier undo was cut off (it may be a newer record instead; BL-0465)', () => {
-    expect(undoReason('cannot_tell')).not.toMatch(/earlier undo/)
+  // S0300 (BL-0465): each cause its own words; must not pass: the cut-off words for a newer record, or the reverse
+  it('cannot_tell names the earlier undo; newer_after names the newer Finzytrack, never an undo of ours', () => {
+    expect(undoReason('cannot_tell', 'u1')).toBe(
+      'Undo is not available: Finzytrack cannot tell whether the earlier undo of this change was saved.',
+    )
+    expect(undoReason('cannot_tell', 'u1')).not.toMatch(/newer/)
+    expect(undoReason('newer_after', 'n1')).toMatch(/newer Finzytrack/)
+    expect(undoReason('newer_after', 'n1')).not.toMatch(/earlier undo/)
+  })
+  // S0300 r1 F2 (INV-22): with no undo named, nothing says one exists. Must not pass: "the earlier undo" for a trail
+  // that could not be read whole or a change whose own record was set aside (`undone_by` null)
+  it('cannot_tell with no undo named never claims an earlier undo', () => {
+    expect(undoReason('cannot_tell', null)).not.toMatch(/earlier undo/)
   })
 })
 
@@ -273,7 +287,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
       found: true,
       steps: [{ changeId: 'c5', summary: 'summary c5' }],
-      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled' },
+      blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled', undoneBy: null },
     })
   })
   it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
@@ -318,7 +332,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
       body: 'Cannot tell whether “S” was undone. Open Activity to check it.',
       link: { label: 'Open in Activity', changeId: 'u9' },
     })
-    expect(chainToast(0, 4, 'X', { kind: 'stale', summary: 'S' }).body).toBe(
+    expect(chainToast(0, 4, 'X', { kind: 'stale', summary: 'S', error: refusal('PREVIEW_STALE', 'm', 'n') }).body).toBe(
       'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
     )
     expect(chainToast(1, 2, 'X', { kind: 'blocked', summary: 'S', reason: 'R.' }).body).toBe('Stopped before “S”. R.')
@@ -328,5 +342,24 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
       body: 'Stopped: the workspace was closed.',
     })
     expect(chainQuestion(1, 'X', { summary: 'S', reason: 'R.' }).body).toMatch(/ It stops before “S”\. R\.$/)
+  })
+})
+
+// S0300 (BL-0489; S0280 verifier round 4, V4-02): the stale stop names its cause by its code, by ProposalReview's rule
+// (`reviewWords.staleCause`, S0264 red team RT-5); the outcome ("not undone") is the chain's, true for every code since
+// it applies each plan once. Must not pass: "the ledger changed" for a plan Finzytrack no longer holds.
+describe('[CAP-DATA-UNDO] the chain’s stale stop says why by its code', () => {
+  it.each([
+    // the ledger's own cause passed on base too (its words are unchanged)
+    ['PREVIEW_STALE', '@regression-guard', 'Stopped at “S”: the ledger changed meanwhile, so it was not undone.'],
+    [
+      'LEDGER_EXTERNALLY_CHANGED',
+      '@regression-guard',
+      'Stopped at “S”: the ledger changed meanwhile, so it was not undone.',
+    ],
+    ['PLAN_EXPIRED', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
+    ['PLAN_UNKNOWN', '', 'Stopped at “S”: the undo prepared for it is no longer available, so it was not undone.'],
+  ] as const)('%s %s', (code, _tag, body) => {
+    expect(chainToast(0, 2, 'X', { kind: 'stale', summary: 'S', error: refusal(code, 'm', 'n') }).body).toBe(body)
   })
 })

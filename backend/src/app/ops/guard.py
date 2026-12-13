@@ -4,8 +4,9 @@ that breaks a reconciled balance (a statement's balance assertion) is flagged in
 **What it means.** A `balance` assertion records what a statement said an account held on a day; while it passes, the
 books match the statement there, within the assertion's tolerance ("reconciled"). A change that makes such an
 assertion fail breaks that agreement. Example: `2026-11-30 balance Assets:Checking 4210.00 EUR` passes; a 60.00 EUR
-payment from Checking dated 2026-11-20 makes Checking hold 4150.00 EUR on 2026-11-30, so the review says "Checking on
-2026-11-30: statement 4,210.00 (the ledger matched it); after this change 4,150.00, off by -60.00 EUR".
+payment from Checking dated 2026-11-20 makes Checking hold 4150.00 EUR on 2026-11-30, so the review says "Checking at
+the end of 2026-11-30: the statement says 4,210.00 (your ledger agreed); after this change your ledger has 4,150.00: to
+agree, it would need +60.00 EUR" (S0306; `off_by` is after minus statement, -60.00 here).
 
 **The rule** (`breaks_reconciled`, pure but for the lookup it is given): a new error of the preview is a broken
 reconciled balance when it is a `BalanceError` carrying a failed assertion's numbers (the engine's, protocol v4:

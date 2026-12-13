@@ -255,6 +255,9 @@ export interface CursorPages<T, D = CursorPage<T>> {
   readonly items: ComputedRef<readonly T[] | undefined>
   /** How many items the read matches (the list's `total`), or null. */
   readonly total: ComputedRef<number | null>
+  /** The held page whose counts are reported (`total` is its), the newest generation's: read a page's own counts
+   * (S0310: `changes.list`'s `total_changes`) from it, so they are never of another page than `total`. */
+  readonly countPage: ComputedRef<D | undefined>
   /** The one generation of the held pages, or null (none yet, or pages of two generations). */
   readonly ledgerVersion: ComputedRef<LedgerVersion | null>
   /** The rows shown are a previous input's, kept while this input's first page reads (S0257). */
@@ -321,14 +324,16 @@ export function useCursorPages<P extends PagedPath>(
   const ledgerVersion = computed(() =>
     pages.value === undefined || result.isPlaceholderData.value ? null : heldGeneration(pages.value),
   )
-  const total = computed(() => {
+  const counted = computed(() => {
     const held = pages.value ?? []
     // one generation: every page says the same; else the newest page's count
     let best: HeldPage<T> | undefined
     for (const p of held)
       if (best === undefined || (p.ledgerVersion !== null && newer(p.ledgerVersion, best.ledgerVersion))) best = p
-    return best?.total ?? null
+    return best
   })
+  const total = computed(() => counted.value?.total ?? null)
+  const countPage = computed(() => counted.value?.answer as PageOf<P> | undefined)
 
   // Pages of two generations: read the held pages again once nothing is reading (one invalidation, P14), **once per
   // such state**: a re-read that fails keeps the same data, which is not read again by itself; the failure is the
@@ -382,7 +387,7 @@ export function useCursorPages<P extends PagedPath>(
   }))
   const answers = computed(() => pages.value?.map((p) => p.answer as PageOf<P>))
   const placeholder = computed(() => result.isPlaceholderData.value)
-  return { answers, items, total, ledgerVersion, placeholder, query, paging, queryKey: key }
+  return { answers, items, total, countPage, ledgerVersion, placeholder, query, paging, queryKey: key }
 }
 
 function newer(a: LedgerVersion, b: LedgerVersion | null): boolean {

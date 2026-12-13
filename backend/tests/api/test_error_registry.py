@@ -170,6 +170,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "CHANGE_NOT_APPLIED": ErrorClass.CONFLICT,
         "CHANGE_NOT_SETTLED": ErrorClass.CONFLICT,
         "CHANGE_RECORDED_BY_NEWER": ErrorClass.CONFLICT,
+        "CHANGE_FOLLOWED_BY_NEWER": ErrorClass.CONFLICT,  # S0300 (BL-0465)
         "CHANGE_IS_AN_UNDO": ErrorClass.CONFLICT,
         "CHANGE_ALREADY_UNDONE": ErrorClass.CONFLICT,
         "CHANGE_TOUCHED_LATER": ErrorClass.CONFLICT,

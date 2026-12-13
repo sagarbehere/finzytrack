@@ -45,3 +45,12 @@ Every transaction the legacy app creates carries three machinery lines (`id`, `c
 ## References
 
 review:28 §3, §4, §5, §6; review:12 §2, §3 Q1–Q3; review:D1 §12.6 (M28 class); ADR-0014, ADR-0027, ADR-0028; INV-17, INV-21.
+
+## Amendment (2026-12-11): several OFX ids on one account
+Owner, on the Accounts design's joint review (`design/specs/verticals/A-accounts.md`, Reviews, JA-13), verbatim: "Several ids allowed (Recommended)" ("an account may hold several OFX ids; Import offers 'add as another id'").
+
+- The bank account key `ofx-bank-id` on an `open` directive holds **a set of OFX account ids**, written as one string of ids separated by single spaces (as `import-key`'s elements are); an existing single value is a set of one.
+- Readers treat an id as present when it is one of the elements. Writers append an id, remove one only on the user's request, and never reorder the others (`account.edit`: "an `ofx-bank-id` set appended to or reduced by exactly the listed ids").
+- One id may stand on at most one account, so Import's detection stays unambiguous; an id another account holds is refused (`ACCOUNT_META_CONFLICT {why: taken_by}`).
+- `account_number` stays single-valued.
+- CAP-IMP-OFX-DETECT's "remember this bank account" adds an id to the set ("Add as another id") instead of refusing when the account already holds a different one.

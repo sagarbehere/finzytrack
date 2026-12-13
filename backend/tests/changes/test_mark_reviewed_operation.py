@@ -35,12 +35,12 @@ from app.platform.adapters.trail_files import TrailFiles, marker_name
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
-from app.workspaces.applies import ChangeMemory, Listed, WorkspaceApplies
+from app.workspaces.applies import ChangeMemory, Listed, Summary, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import WriteServices
 from tests.api.support import body, client, create_app
-from tests.changes.test_list_operation import CLAUDE, ROOT, ListRig, agent_of, cid, listed
+from tests.changes.test_list_operation import CLAUDE, ROOT, WINDOW, ListRig, agent_of, cid, listed
 from tests.mcp.support import error_of
 from tests.mcp.test_tools import tools
 from tests.platform.test_trail import AT, pending
@@ -370,4 +370,31 @@ def test_a_request_id_sent_again_with_another_body_is_refused_and_marks_nothing(
     assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (422, "REQUEST_ID_REUSED", True, False)
     assert rig.applies.marks_asked == [(cid(2),)]
     assert answer(rig, {"request_id": rid, "change_ids": [cid(2)]})["marked"] == 1  # the same body: its first answer
+    assert rig.applies.marks_asked == [(cid(2),)]
+
+
+def test_s0301_mark_all_marks_an_undone_flagged_change_and_leaves_one_whose_undo_cannot_be_told(rig: ListRig) -> None:
+    """@regression-guard (S0310: reshaped so the undos are a person's; passes on the base; the agent's undo is the next
+    test). BL-0505: an undone change breaks no balance now (its undo put it back), so "left" never counts it; one whose
+    undo's outcome is not known may still break one, so it is left (D2, INV-22)."""
+
+    rig.applies.rows = (agent_change(1, breaks=1), undo(2, 1), agent_change(3, breaks=1), undo(4, 3, "unknown"))
+    assert answer(rig, {"through": cid(4), "reviewed": False}) == {"marked": 1, "not_marked": 0, "left_flagged": 1}
+    # S0310: the undos are the window's (a person's), reviewed by rule, so "Not reviewed" does not select them
+    assert rig.applies.marks_asked == [(cid(1),)]
+
+
+def undo(n: int, target: int, status: str = "applied", applier: PlanCaller | None = None) -> Listed:
+    """Change `n`, an undo of `target`, saved in the window (a person's undo) unless `applier` is given."""
+    c = dataclasses.replace(listed(n, pre=n - 1, post=n, applier=applier or WINDOW), status=status)
+    assert isinstance(c.summary, Summary)
+    return dataclasses.replace(c, summary=dataclasses.replace(c.summary, undoes=(cid(target),)))
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+def test_s0310_mark_all_leaves_a_flagged_change_an_agent_undid_itself(rig: ListRig) -> None:
+    """BL-0525 (owner, 2026-12-12: "Only a person's undo (Recommended)"): Claude Desktop's undo of its own change
+    leaves the change for a person's look; Mark all leaves it and counts it. Must-not-pass: change 1 marked."""
+    rig.applies.rows = (agent_change(1, breaks=1), undo(2, 1, applier=CLAUDE))
+    assert answer(rig, {"through": cid(2), "reviewed": False}) == {"marked": 1, "not_marked": 0, "left_flagged": 1}
     assert rig.applies.marks_asked == [(cid(2),)]

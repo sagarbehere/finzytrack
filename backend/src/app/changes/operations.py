@@ -35,7 +35,13 @@
   (`app.changes.undone`), from one scan of the trail (the list's); when that scan fails (a record that cannot be read
   or is damaged, a folder that cannot be listed), or the change is not in it and its status is neither `queued` nor
   `not_applied` (its records set aside: round 1, RT-6), `undone` is null and the status is still answered (never
-  refused for it: agents poll it).
+  refused for it: agents poll it). **S0300 (BL-0464):** the rule judges the change by the status the answer gives
+  (the status read comes before the scan, so the scan may already see a save the answer still calls running): the
+  scan's row of the change takes the answer's status, so "Saving…" never comes with Undo offered; and a status other
+  than `applied` never comes with `undone: true` (fix round 1, F3: it says null, naming the undo the scan saw).
+  **S0300 (BL-0463):** `reason` is the registry's words (`message`) for `code`, Finzytrack's own text; null when
+  there is no code or this build does not know it (a newer Finzytrack's, or a record another program wrote): the
+  code stays untrusted.
 
 - **`changes.get`'s entries for agents** (S0240, SR3-1, BL-0409): an AI caller's answer holds at most
   `AGENT_MAX_ENTRIES` entries and at most `AGENT_MAX_ENTRY_BYTES` of them as JSON, from `entry_offset` (the window
@@ -53,7 +59,8 @@
   trail folder that cannot be read is `TRAIL_UNREADABLE` (retryable), a damaged change record `TRAIL_RECORDS_DAMAGED`,
   never a list around it (S0240 round 2; owner, 2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many
   changes are set aside (null: cannot be told). Cursors are bound to the filters and the pinned generation as every
-  list's (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is
+  list's (`app.ops.paging`), and `total` counts the rows the filters select, `total_changes` the changes among them
+  (outside-change rows not counted; S0310, BL-0445). Every ledger and caller text is
   `UntrustedText`. Filters: `account` (exactly, a parent is not its children; with `account_match: subtree` the account
   or below it, S0250, BL-0414: the mirror's subtree test, the transaction filter's, tells which of the records' accounts
   are in it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
@@ -61,9 +68,10 @@
   instants), `client`, `reviewed`, `entry` (a `content_hash` or `key_digest`: every change that names it), `kind`
   (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change whose record
   is read, a change recorded by a newer Finzytrack being in neither half; S0288, BL-0447: a change not saved breaks
-  none, one that cannot be told may). The first page (no cursor) also answers `clients`, the claimed names in the
-  whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`; never narrowed by the filters (S-U2 T10);
-  null on a page read by cursor.
+  none, one that cannot be told may; S0301, BL-0505: an undone change breaks none, one that cannot tell whether it is
+  undone may; S0310, BL-0525: only a person's undo, one the window applied, unflags it). The first page (no cursor) also
+  answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`;
+  never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
   `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's. Each change row
   says `undone`, `undone_by` and `undo_refused` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the
@@ -94,7 +102,8 @@
   changes chosen that are reviewed now: marked by this call, or before it, the window's own applies included),
   `not_marked` (a review mark that cannot be written or read: a name of another kind, the system's refusal, a folder
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
-  (the flagged changes not yet reviewed that were left; a change not saved is never flagged, S0288). One-way (Q3 (a)).
+  (the flagged changes not yet reviewed that were left; a change not saved, S0288, or undone by a person, S0301 and
+  S0310, is never flagged). One-way (Q3 (a)).
 
 Both stages take a required `request_id` (S0307 fix round 1, F9; owner, 2026-12-12: "Add request_id (Recommended)"):
 a repeat answers the first result from the kernel's answer book (`app.workspaces.answers`), never running again, and
@@ -107,7 +116,7 @@ the apply's save is checked against the plan's own generation inside its job.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Final, Literal, Self, cast, override
 
@@ -117,7 +126,6 @@ from app.changes import activity
 from app.changes.party import Party, party_of
 from app.changes.undo import PROPOSE_UNDO
 from app.changes.undone import Refused, Undone, refused_of, undone_of
-from app.domain.accounts import Sense, sense_of
 from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
@@ -126,7 +134,7 @@ from app.ops.op import Op
 from app.ops.paging import MAX_CURSOR_CHARS, Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.ops.proposal import FileDiff
 from app.platform.engine import PreviewPosting
-from app.platform.errors import ErrorCode, error
+from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.trail import CHANGE_ID_PATTERN, OLD_FIELDS, OldValues, PendingRecord, RecordedDiff, TrailEntry
 from app.workspaces.applies import ChangeStatus, Listed, Summary
 
@@ -280,9 +288,6 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
     actual: Money | None
     off_by: Money | None
     account_kind: activity.AccountKind | None
-    sense: Sense | None
-    """S0263 (S-U2 D3): which plain words the balance's direction takes (`app.domain.accounts.sense_of`; null with no
-    kind), so the window never names a kind (ADR-0024)."""
 
 
 class RecordedError(BaseModel, frozen=True, extra="forbid"):
@@ -340,6 +345,9 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     change_id: str
     status: STATUS
     code: Untrusted | None
+    reason: str | None
+    """S0300 (BL-0463): why it was not saved in the registry's words (`code`'s `message`); null with no code or one
+    this build does not know."""
     change: ChangeRecord | None
     newer: bool
     undone: bool | None
@@ -349,7 +357,8 @@ class ChangeAnswer(BaseModel, frozen=True, extra="forbid"):
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
     undo_refused: Refused | None
     """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
-    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `newer_after` (only a newer Finzytrack's
+    later record keeps it from telling whether it is undone; S0300, BL-0465), `cannot_tell`; null: it may."""
     reviewed: bool | None
     """S0263 fix round 1 (verifier V2): whether a person reviewed the change, by the list's rule
     (`activity.reviewed_from`: the window saved it, or its review marker is there; null: the marker cannot be told, or
@@ -471,7 +480,6 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
                 actual=b.actual,
                 off_by=b.off_by,
                 account_kind=r.kind_of(b.account),
-                sense=sense_of(r.kind_of(b.account)),
             )
             for b in r.breaks_reconciled
         ],
@@ -489,11 +497,18 @@ def record_of(r: PendingRecord, entry_offset: int = 0, *, capped: bool = False) 
     )
 
 
+def _reason(code: str | None) -> str | None:
+    """The registry's words for a recorded code (S0300, BL-0463), or None (the module's docstring)."""
+    spec = None if code is None else spec_for(code)
+    return None if spec is None else spec.message
+
+
 def answer_of(s: ChangeStatus, entry_offset: int = 0, *, capped: bool = False, undone: Undone) -> ChangeAnswer:
     return ChangeAnswer(
         change_id=s.change_id,
         status=s.status,
         code=s.code,
+        reason=_reason(s.code),
         change=None if s.record is None else record_of(s.record, entry_offset, capped=capped),
         newer=s.newer,
         undone=undone.state,
@@ -517,7 +532,15 @@ def _get(ctx: OpContext, inp: GetChange) -> ChangeAnswer:
     if isinstance(known, DomainError):
         raise known
     listed = ctx.ws.changes()  # S0261: one scan of the trail for the "undone" rule
-    undone = None if isinstance(listed, DomainError) else undone_of(listed).get(inp.change_id)
+    undone = None
+    if not isinstance(listed, DomainError):
+        # S0300 (BL-0464): the change judged by the status this answer gives, never by a later read's
+        judged = (replace(c, status=known.status) if c.change_id == inp.change_id else c for c in listed)
+        undone = undone_of(judged).get(inp.change_id)
+        if undone is not None and undone.state is True and known.status != "applied":
+            # S0300 fix round 1 (verifier F3): a save the answer does not call saved is never told undone ("Saving…"
+            # beside "Undone"); the scan's undo is named, as the one whose meaning this answer cannot tell
+            undone = replace(undone, state=None)
     if undone is None:
         # not in the scan: no record of it yet or ever (queued, not applied: no undo can name it), else a record not
         # read, or its own set aside (round 1, RT-6), may be an undo of it (INV-22): cannot tell
@@ -621,7 +644,8 @@ class ListedChange(BaseModel, frozen=True, extra="forbid"):
     """The undo that makes it undone, or the one whose outcome is not known when it cannot tell; else null."""
     undo_refused: Refused | None
     """Why Undo may not be offered for it (S0261; owner, 2026-12-07: "Undo once, no redo"): `not_applied`,
-    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `cannot_tell`; null: it may."""
+    `not_settled`, `newer`, `an_undo` (an undo cannot be undone), `undone`, `newer_after` (S0300, BL-0465),
+    `cannot_tell`; null: it may."""
 
 
 class OutsideFile(BaseModel, frozen=True, extra="forbid"):
@@ -661,6 +685,9 @@ class ActivityPage(Page[ActivityRow], frozen=True):
     set_aside: int | None
     clients: list[Untrusted] | None
     clients_more: int | None
+    total_changes: int
+    """S0310 (BL-0445): how many of the rows the filters select are changes (`total` counts rows): a change recorded by
+    a newer Finzytrack is one, an outside-change row is not ("Showing 100 of 2,413 changes", S-U2 Part A)."""
 
 
 class SetAsideCall(BaseModel, frozen=True, extra="forbid"):
@@ -705,12 +732,18 @@ def _listed(c: Listed, s: Summary, undone: Undone) -> ListedChange:
     )
 
 
-def _row(line: activity.Line, undone: Mapping[str, Undone]) -> ActivityRow:
-    out, c = line.outside, line.change
+def _row(line: activity.Line) -> ActivityRow:
+    out, c, undone = line.outside, line.change, line.undone
+    listed = None
+    if c is not None and isinstance(c.summary, Summary):
+        if undone is None:  # pragma: no cover (`timeline` gives every change's line its answer: a bug of ours)
+            msg = "a change's line without its undone answer"
+            raise RuntimeError(msg)
+        listed = _listed(c, c.summary, undone)
     return ActivityRow(
         id=line.id,
         at=line.at,
-        change=_listed(c, c.summary, undone[c.change_id]) if c is not None and isinstance(c.summary, Summary) else None,
+        change=listed,
         newer=c is not None and c.newer,
         outside=None
         if out is None
@@ -779,18 +812,18 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         raise listed
     filters = _filters(ctx, inp, listed)
     clients = None if at is not None else activity.clients_of(listed, MAX_CLIENTS)
-    lines = activity.select(activity.timeline(listed), filters)
-    undone = undone_of(listed)  # S0261: over the whole trail, whatever the filters
+    lines = activity.select(activity.timeline(listed), filters)  # S0261: undone over the whole trail (`timeline`)
     rows, before, after = activity.page(lines, at, inp.limit)
     g = pinned.generation
     return ActivityPage(
-        items=[_row(line, undone) for line in rows],
+        items=[_row(line) for line in rows],
         next_cursor=_cursor(rows[-1], digest=digest, generation=g, forward=True) if rows and after else None,
         prev_cursor=_cursor(rows[0], digest=digest, generation=g, forward=False) if rows and before else None,
         total=len(lines),
         set_aside=ctx.ws.set_aside_count(),
         clients=None if clients is None else clients[0],
         clients_more=None if clients is None else clients[1],
+        total_changes=sum(1 for line in lines if line.outside is None),
     )
 
 
@@ -938,10 +971,11 @@ LIST: Final[Op[Any, Any]] = Op(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
         "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
-        "assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved breaks "
-        "none), reviewed, or an entry's "
-        "content_hash or key_digest (every change that names it). The first page also lists the client names in "
-        "the whole trail (clients)."
+        "assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person "
+        "has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays "
+        "flagged though its undo put the balance back), reviewed, or an entry's "
+        "content_hash or key_digest (every change that names it). total counts rows, total_changes the changes "
+        "among them. The first page also lists the client names in the whole trail (clients)."
     ),
     input=ListChanges,
     output=ActivityPage,

@@ -46,9 +46,11 @@ fallback), an `Origin` header (only a browser adds one, S0232 round 1), or no ag
   its nonce and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with.
 Every failure is `CALLER_NOT_ALLOWED`, the same text. The agent token's signatures are good on `POST /mcp` only: any
 other method or path takes the window's shell token as before. The caller the gate admitted is put in the request's
-ASGI scope (`CALLER_KEY`: `window` or `agent`), so the MCP route can check it again. The `Host` check is the same for
-both. Whether agents are allowed at all is not the gate's business: an admitted agent whose access is off is told so
-by the dispatcher (`AGENT_ACCESS_OFF`), as a tool error the agent can show its user.
+ASGI scope (`CALLER_KEY`: `window` or `agent`; for a proved hello too, which reaches no route), so the MCP route can
+check it again, and the server keeps an admitted caller's kept-alive connection out of its cap on waiting connections
+(`app.main.CappedH11`, S0299). The `Host` check is the same for both. Whether agents are allowed at all is not the
+gate's business: an admitted agent whose access is off is told so by the dispatcher (`AGENT_ACCESS_OFF`), as a tool
+error the agent can show its user.
 """
 
 from __future__ import annotations
@@ -318,6 +320,7 @@ class CallerGate:
             if answered is None:
                 await _refuse(ErrorCode.CALLER_NOT_ALLOWED, send)
             else:
+                scope[CALLER_KEY] = "agent"  # S0299: the server keeps this connection for its call (`CappedH11`)
                 await _proved(answered, send)
             return
         claimed: Claim | None = None

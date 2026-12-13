@@ -149,6 +149,11 @@ class FakePreviews:
         breaks = guard(self.answer.new_errors)
         if isinstance(breaks, DomainError):
             return breaks
+        # as `submit_preview`'s: the kinds are read for the record, and their refusal keeps no plan (S0256)
+        names = tuple(sorted({d.account for d in self.answer.net_effect} | {b.account for b in breaks}))
+        found = () if kinds is None else kinds(names)
+        if isinstance(found, DomainError):
+            return found
         return dataclasses.replace(self.answer, breaks_reconciled=breaks)
 
 
@@ -430,6 +435,17 @@ def test_a_reconciled_balance_the_plan_breaks_is_listed_with_its_numbers(rig: Ad
     ]
     assert [e["key"] for e in data["new_errors"]] == ["f" * 64]
     assert data["ack_required"] is True
+
+
+@pytest.mark.parametrize("account", ["Liabilities:Card", "Expenses:Food", "Assets:Cash"])
+def test_s0306_a_broken_balance_says_no_sense_from_its_kind(rig: AddRig, account: str) -> None:
+    """BL-0520 (MR14; S-U2's one wording for every kind): the `Proposal` gives the figures and no direction read from
+    the account's kind. Must not pass: S0300's `sense` ("owed" for a liability)."""
+    assertion(rig, GEN1, passed=True, account=account)
+    rig.previews.answer = kept(new_errors=(dataclasses.replace(CASH_CHECK, account=account),))
+    [row] = proposal(rig, dinner())["data"]["breaks_reconciled"]
+    assert row["account"] == account
+    assert "sense" not in row
 
 
 def test_numbers_beancount_may_have_rounded_are_null_and_the_assertion_still_listed(rig: AddRig) -> None:

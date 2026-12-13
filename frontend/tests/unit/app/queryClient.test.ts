@@ -2,7 +2,7 @@
 // on cached queries, with eviction), keeps ledger-derived data until an event invalidates it (staleTime: Infinity),
 // leaves Retry to the user (no automatic retry), and sends every query or mutation error to the one error path once,
 // unless a query asks for its error as state (`meta.errors: 'state'`). A cancelled query is never shown.
-import { CancelledError, QueryObserver } from '@tanstack/vue-query'
+import { CancelledError, InfiniteQueryObserver, QueryObserver } from '@tanstack/vue-query'
 import { describe, expect, it, vi } from 'vitest'
 
 import { clientError } from '../../../src/api/errors'
@@ -248,6 +248,74 @@ describe('[BL-0460] a first-page list is not read again on a window refocus (S02
     focusManager.setFocused(undefined)
     offList()
     offOther()
+    client.unmount()
+  })
+})
+
+describe('[BL-0466] a first-page list whose read failed is read again on a window refocus (S0302)', () => {
+  const refocus = async () => {
+    const { focusManager } = await import('@tanstack/vue-query')
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    focusManager.setFocused(undefined)
+  }
+
+  it('its first read failed: a refocus reads it again, as Try again would', async () => {
+    const client = createAppQueryClient(bounds, createErrorSink())
+    client.mount()
+    let reads = 0
+    const list = new QueryObserver(client, {
+      queryKey: ['ws', 'k', 'ledger', 'list'],
+      queryFn: () => {
+        reads += 1
+        return reads === 1 ? Promise.reject(clientError('CLIENT_DECODE')) : Promise.resolve(reads)
+      },
+      meta: { refresh: 'first-page', errors: 'state' },
+    })
+    const off = list.subscribe(() => undefined)
+    await vi.waitFor(() => {
+      expect(list.getCurrentResult().status).toBe('error')
+    })
+    await refocus()
+    // must-not-pass: the failed list left alone until Try again, ⌘R or the next ledger version (BL-0460's rule alone)
+    await vi.waitFor(() => {
+      expect(list.getCurrentResult().data).toBe(2)
+    })
+    // read once it succeeded: the BL-0460 rule again (no read on the next refocus)
+    await refocus()
+    await new Promise((r) => setTimeout(r, 20))
+    expect(reads).toBe(2)
+    off()
+    client.unmount()
+  })
+
+  // @regression-guard (S0302): the must-not-pass of a loosening that reads every held page again on a refocus
+  it('a failed next page is that end’s: a refocus does not read the held pages again', async () => {
+    const client = createAppQueryClient(bounds, createErrorSink())
+    client.mount()
+    let reads = 0
+    const list = new InfiniteQueryObserver(client, {
+      queryKey: ['ws', 'k', 'ledger', 'paged'],
+      queryFn: ({ pageParam }: { pageParam: number }) => {
+        reads += 1
+        return pageParam === 0 ? Promise.resolve({ at: 0 }) : Promise.reject(clientError('CLIENT_DECODE'))
+      },
+      initialPageParam: 0,
+      getNextPageParam: (_last: unknown, all: unknown[]) => all.length,
+      meta: { refresh: 'first-page', errors: 'state' },
+    })
+    const off = list.subscribe(() => undefined)
+    await vi.waitFor(() => {
+      expect(list.getCurrentResult().status).toBe('success')
+    })
+    await list.fetchNextPage()
+    expect(list.getCurrentResult().isFetchNextPageError).toBe(true)
+    expect(reads).toBe(2)
+    await refocus()
+    await new Promise((r) => setTimeout(r, 20))
+    // must-not-pass: every held page read again on a refocus (each a whole-trail scan; the end has its own Try again)
+    expect(reads).toBe(2)
+    off()
     client.unmount()
   })
 })

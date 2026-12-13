@@ -1080,10 +1080,12 @@ class DocsSelectionInventory(unittest.TestCase):
         "engine/tests/mirror/test_publish.py": "os.walk over a temp or cache folder the test made",
         "engine/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "frontend/tests/unit/app/galleryBuild.test.ts": "walks the gallery build's own output folder",
+        "frontend/tests/unit/app/e2ePorts.test.ts": "readdirSync under frontend/e2e (S0305)",
         "frontend/tests/unit/boundaries.test.ts": "a `?raw` import as a planted lint case (a string, not an import)",
         "frontend/tests/unit/gates.test.ts": "globSync with cwd = frontend/",
         "frontend/tests/tempGuard.ts": "readdirSync over the run's own temp folder (S0193)",
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
+        "frontend/tests/unit/keysRule.test.ts": "readdirSync under frontend/src and its own temp tree (S0295)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
     }
 

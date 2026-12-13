@@ -85,6 +85,7 @@ describe('[S0046] the generated API types', () => {
       | 'CHANGE_NOT_APPLIED' // S0267: changes.propose_undo's refusals (shared-layer §3.3)
       | 'CHANGE_NOT_SETTLED'
       | 'CHANGE_RECORDED_BY_NEWER'
+      | 'CHANGE_FOLLOWED_BY_NEWER' // S0300 (BL-0465)
       | 'CHANGE_IS_AN_UNDO'
       | 'CHANGE_ALREADY_UNDONE'
       | 'CHANGE_TOUCHED_LATER'

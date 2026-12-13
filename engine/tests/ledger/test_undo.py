@@ -967,6 +967,76 @@ def test_s0281_rt_f1_a_later_record_whose_old_text_never_stood_there_is_changed_
     assert refusal(lg.produce(c, later=later), se.Reason.CHANGED_OUTSIDE).path == lg.root
 
 
+LONE = "\ud800"  # a lone surrogate: JSON's escape carries one, no UTF-8 file can hold it
+
+
+def with_text(record: dict[str, Any], key: str, text: str) -> dict[str, Any]:
+    """The record with its first file's first splice's `key` ("old" or "new") replaced by `text`, of the same length
+    (its shape otherwise valid: the range as long as `old`, its place in the new text unchanged)."""
+    f = record["files"][0]
+    s = f["splices"][0]
+    end = s["start"] + len(text) if key == "old" else s["end"]
+    return {**record, "files": [{**f, "splices": [{**s, key: text, "end": end}, *f["splices"][1:]]}]}
+
+
+def test_s0297_f1_a_lone_surrogate_in_the_changes_own_old_text_is_a_request_fault_never_raised(
+    tmp_path: Path,
+) -> None:
+    """S0281 round 2, verifier F1 (BL-0490): a record whose `old` holds a lone surrogate raised `UnicodeEncodeError`
+    in `_undone` (the change's own text put back, then encoded). No file can hold that text and no save records one,
+    so the request does not hold together: `bad_request`, from the request's shape check, before any walk (S0297 D1).
+    Must not pass: raised, planned, or refused for another reason."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    record = claims_it_replaced(lg.history[0], "x" + LONE)
+    made = refusal(lg.produce(c, later=[], record=record), se.Reason.BAD_REQUEST)
+    assert "UTF-8" in made.detail
+
+
+def test_s0297_f1_a_lone_surrogate_in_a_later_records_old_text_is_a_request_fault_never_raised(
+    tmp_path: Path,
+) -> None:
+    """The same in a later record (it raised in `_rewound`, the later record's text put back while the chain is
+    walked back). Must not pass: raised, planned (the untampered request is), or another reason."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2, dinner(day=4, narration="Second"))
+    assert isinstance(lg.produce(c), sd.Produced)
+    later = [claims_it_replaced(lg.history[1], LONE)]
+    made = refusal(lg.produce(c, later=later), se.Reason.BAD_REQUEST)
+    assert "UTF-8" in made.detail
+
+
+@pytest.mark.parametrize("which", ["change", "later"])
+def test_s0297_f1_a_lone_surrogate_in_a_new_text_is_the_same_request_fault(tmp_path: Path, which: str) -> None:
+    """A `new` text no file can hold is refused by the same check (it was refused only later, as text that does not
+    stand in the file). Must not pass: another detail, or planned."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1)
+    lg.add(2, dinner(day=4, narration="Second"))
+    first, second = lg.history[0], lg.history[1]
+    if which == "change":
+        new = first["files"][0]["splices"][0]["new"]
+        made = lg.produce(c, record=with_text(first, "new", new[:-1] + LONE))
+    else:
+        new = second["files"][0]["splices"][0]["new"]
+        made = lg.produce(c, later=[with_text(second, "new", new[:-1] + LONE)])
+    assert "UTF-8" in refusal(made, se.Reason.BAD_REQUEST).detail
+
+
+def test_s0297_text_beyond_ascii_and_beyond_the_bmp_is_undone_exactly(tmp_path: Path) -> None:
+    """@regression-guard (held on the base): the check refuses only a lone surrogate; accented text, CJK and an emoji
+    outside the Basic Multilingual Plane (one code point here; JSON writes it as a surrogate pair) undo exactly."""
+    lg = Ledger.make(tmp_path)
+    c = lg.add(1, dinner(narration="Dîner 晚饭 \U0001f35c"))
+    lg.add(2, dinner(day=4, narration="Déjeuner \U0001f96a"))
+    before = lg.states[0]
+    assert "\U0001f35c" in lg.history[0]["files"][0]["splices"][0]["new"]
+    lg.save(lg.undo(cid(2), later=[]), 3)
+    lg.save(lg.undo(c, later=[]), 4)  # the second and its undo leave the bytes after the first: the chain holds
+    assert lg.files == before
+
+
 def test_a_last_post_sha_that_is_not_the_file_now_is_changed_outside(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     c = lg.add(1)

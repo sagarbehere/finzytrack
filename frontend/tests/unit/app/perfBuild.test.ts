@@ -1,8 +1,8 @@
 // @vitest-environment node
 // [BL-0413] The perf build and the perf project are kept apart from the app (A-transactions.md B.1.13; S0242).
 // (1) The Vite settings: in the `perf` mode only, the build's one input is `perf.html`, its folder is its own (never
-// `dist/`, the desktop bundle's `frontendDist`), and `vite preview` serves it on its own port with the app's CSP
-// header; in every other mode the app's settings are unchanged. Read from Vite's own resolution of the real config.
+// `dist/`, the desktop bundle's `frontendDist`), and `vite preview` serves it with the app's CSP header, on the port
+// its command line names (S0305: none set here, so `--port 0` wins); in every other mode the app's settings are unchanged. Read from Vite's own resolution of the real config.
 // (2) The perf project never runs in `pnpm e2e` or a bare `playwright test`: the default config lists no file of
 // `e2e/perf/` in any project and has no `perf` project; `playwright.perf.config.ts` lists every perf test under the
 // `perf` project only, in Chromium. Read from Playwright's own `--list` (no browser, no server started).
@@ -39,25 +39,24 @@ const inputs = (input: unknown): string[] =>
         ? input.map(String)
         : Object.values(input as Record<string, string>)
 
-describe('[BL-0413] the perf build has its own entry, folder and port, under the app CSP', () => {
-  it('in the perf mode: perf.html is the only input, the folder is its own, port 4199, the CSP header kept', async () => {
+describe('[BL-0413] the perf build has its own entry and folder, under the app CSP', () => {
+  it('in the perf mode: perf.html is the only input, the folder is its own, no port of its own, the CSP header kept', async () => {
     const config = await resolved('perf', 'build')
     expect(inputs(config.build.rolldownOptions.input).map((f) => resolve(root, f))).toEqual([join(root, 'perf.html')])
     const out = resolve(root, config.build.outDir)
     expect(out).toBe(join(root, 'node_modules', '.cache', 'ft-perf-build'))
     expect(out.startsWith(join(root, 'dist') + sep) || out === join(root, 'dist')).toBe(false)
     expect(config.build.emptyOutDir).toBe(true)
-    expect(config.preview.port).toBe(4199)
-    expect(config.preview.strictPort).toBe(true)
+    // S0305 (BL-0481): the port is the command line's (`--port 0`); Vite's own default stands here
+    expect(config.preview.port).toBe((await resolved('production', 'build')).preview.port)
     expect(config.preview.headers['Content-Security-Policy']).toBe(csp)
   })
 
-  it('in every other mode the app is unchanged: index.html, dist/, the app preview port', async () => {
+  it('in every other mode the app is unchanged: index.html, dist/', async () => {
     for (const mode of ['production', 'development']) {
       const config = await resolved(mode, 'build')
       expect(inputs(config.build.rolldownOptions.input), mode).toEqual([])
       expect(resolve(root, config.build.outDir), mode).toBe(join(root, 'dist'))
-      expect(config.preview.port, mode).not.toBe(4199)
       expect(config.preview.headers['Content-Security-Policy'], mode).toBe(csp)
     }
   })

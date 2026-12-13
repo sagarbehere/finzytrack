@@ -30,6 +30,8 @@ import { computed, nextTick, onBeforeUnmount, useId, useTemplateRef, watch } fro
 
 import ChangeView from '../../components/app/change/ChangeView.vue'
 import DialogShell from '../../components/app/DialogShell.vue'
+import { KEYS } from '../../components/app/keyActions'
+import { pressIs } from '../../components/app/keyGroups'
 import { Button } from '../../components/ui/button'
 import type { UndoProposal } from '../../api/schemas'
 import { systemTimeZone } from '../../platform/timeZone'
@@ -151,16 +153,15 @@ watch(
   },
 )
 
-/** ⌘S is swallowed while open; ⌘↵ saves (the machine decides whether it may). Caught before any page's listener. */
+/** ⌘S is swallowed while open; ⌘↵ saves (the machine decides whether it may). Caught before any page's listener.
+ * Both are the key registry's (`KEYS.review`): the swallow takes what a page's ⌘S would run on. */
 function onKey(e: KeyboardEvent): void {
   if (!open.value) return
   const apple = props.flow.apple
-  const mod = apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey
-  if (!mod || e.altKey) return
-  if (e.code === 'KeyS' || e.key.toLowerCase() === 's') {
+  if (pressIs(KEYS.review.hold_save, e, apple)) {
     e.preventDefault()
     e.stopPropagation()
-  } else if (e.key === 'Enter') {
+  } else if (pressIs(KEYS.review.confirm, e, apple)) {
     e.preventDefault()
     e.stopPropagation()
     // a held key repeats: only a fresh press saves (fix round 1, red team RT-4)

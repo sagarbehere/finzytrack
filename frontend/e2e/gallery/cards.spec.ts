@@ -7,11 +7,12 @@ import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
+import { quietDevClient } from './devClient'
 
 async function openCards(page: Page, theme: 'light' | 'dark' = 'light'): Promise<void> {
   // the table's tests let the clock run (Vue's listener timestamps under a frozen clock; see table.spec.ts)
   await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
-  await page.routeWebSocket(/^ws:\/\/localhost:5299\//, () => undefined)
+  await quietDevClient(page)
   await page.goto(`/dev/gallery/cards?theme=${theme}`)
   await expect(page.getByRole('grid', { name: 'Changes' })).toBeVisible()
 }

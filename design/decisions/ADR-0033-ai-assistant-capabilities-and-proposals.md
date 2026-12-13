@@ -2,7 +2,7 @@
 
 This record decides the assistant's architecture and its write model.
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by ADR-0073; the trust-level line and "Proposals are never auto-applied" as far as it means waiting for the window superseded by ADR-0076 (2026-12-12)
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** AI
@@ -45,3 +45,6 @@ review:13 §1–§3, §5; review:25 §4.2, §9.5; ADR-0014, ADR-0021, ADR-0034, 
 
 ## Amendment of 2026-12-03 (ADR-0073)
 Operations are the contract and the UI, MCP and the assistant are clients of them; MCP comes before the built-in assistant; writes are proposed and then applied by an explicit apply call, with an activity trail and Undo; INV-13 is reworded. "Proposals are never auto-applied" now reads as INV-13 states it. See ADR-0073.
+
+## Superseded in part, 2026-12-12 (ADR-0076)
+The owner, 2026-12-12, in session: "For AI changes, let's go with B." (agents finish; the user reviews afterwards). The line "A session that has read untrusted content cannot auto-apply anything." no longer holds, and "Proposals are never auto-applied" no longer means a change waits for the window: an agent applies the plan it proposed by naming it (INV-13 unchanged), and the review is after the fact in Activity ("Not reviewed", Undo once). Untrusted content is still marked. See ADR-0076.
