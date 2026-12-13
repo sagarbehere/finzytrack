@@ -224,7 +224,9 @@ test.describe('the trail’s errors (board 8)', () => {
         () =>
           new Promise<void>((resolve) => {
             const tick = () => {
-              if (document.body.textContent.includes('Showing 200 of')) {
+              // the second page is drawn: more than one page's changes shown (S0310: the footer counts changes)
+              const shown = /Showing (\d+) of/.exec(document.body.textContent)
+              if (shown !== null && Number(shown[1]) > 100) {
                 ;(window as unknown as { __activityServer: { setState(s: string): void } }).__activityServer.setState(
                   'damaged',
                 )

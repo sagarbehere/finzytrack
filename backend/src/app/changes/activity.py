@@ -20,11 +20,13 @@ changes not known to be reviewed, so "Not reviewed" never hides one), `entry` (w
 `key_digest` or `content_hash`, `Summary.names_entry`: every change that names it, since two entries written alike
 share both, so a client is never told "the" change where there may be two), `kind` (the proposer's or the applier's
 kind: `window`, `agent` or `assistant`; S0251, BL-0428) and `flagged` (S0251: `True` takes the changes that break one or
-more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing) and are
-not undone (S0301, BL-0505: by the undone rule over the whole trail, `timeline`'s; its undo put the balance back; one
-that cannot tell whether it is undone keeps its flag), `False` every other change, one whose plan was not checked, that
-was not saved or that is undone included, so the two halves partition the changes whose record is read; a change
-recorded by a newer Finzytrack is in neither, S0256).
+more reconciled balances and were saved or cannot be told (S0288, BL-0447: a change not saved broke nothing) and are not
+undone by a person (S0301, BL-0505: by the undone rule over the whole trail, `timeline`'s; its undo put the balance
+back; one that cannot tell whether it is undone keeps its flag; S0310, BL-0525, owner, 2026-12-12: "Only a person's undo
+(Recommended)": the undo must be one the window applied, the person having pressed Save on it, whoever proposed it; an
+undo an outside agent or the AI Assistant applied leaves the change flagged until a person looks), `False` every other
+change, one whose plan was not checked, that was not saved or that a person undid included, so the two halves partition
+the changes whose record is read; a change recorded by a newer Finzytrack is in neither, S0256).
 
 **The names in the trail** (S0251; S-U2 T10): `clients_of` answers the distinct claimed names of either party (a window
 party has none), newest first by the trail's place (never the clock), each name at its newest place, the proposer's
@@ -36,11 +38,11 @@ status or the filters: the window offers these names in its Who filter.
 `through`'s place (the key `(seq, change id)`, never the clock), so a change applied after the user pressed "Mark all"
 is never marked unseen; `through` is found in the whole trail, since the row the user saw may have left the filter since
 (another tab marked it); outside rows are never marked; with `skip_flagged` the changes not yet reviewed that break a
-reconciled balance (`flagged_of`, as the filter: an undone change is not left, S0301, judged by the whole trail even
-when its undo lies after `through`) are left and counted (each needs a look of its own, D2; round 1, verifier F1: one
-already reviewed is not "left"). A change the window applied is reviewed by rule (`reviewed_by_rule`) and only handed on
-to be counted under the trail's lock (round 1, RT F2); every other change goes to the create, where a marker already
-there is found and counted "there" from the disk, never from the scan's word (fix round 2, RT2-F1).
+reconciled balance (`flagged_of`, as the filter: a change a person undid is not left, S0301 and S0310, judged by the
+whole trail even when its undo lies after `through`) are left and counted (each needs a look of its own, D2; round 1,
+verifier F1: one already reviewed is not "left"). A change the window applied is reviewed by rule (`reviewed_by_rule`)
+and only handed on to be counted under the trail's lock (round 1, RT F2); every other change goes to the create, where a
+marker already there is found and counted "there" from the disk, never from the scan's word (fix round 2, RT2-F1).
 
 **A row's net effect** (S0251; S-U2 T7, D9): `ordered_effect` puts the lines of accounts that have a broken reconciled
 balance first, then by the account's canonical kind (`KINDS`, ADR-0024; a line of no known kind after the five), then
@@ -161,6 +163,8 @@ class Line:
     change: Listed | None = None
     outside: Outside | None = None
     undone: Undone | None = None
+    undone_by_person: bool = False
+    """S0310 (BL-0525): the undo that makes it undone (`undone.by`) was applied by the window, a person's."""
 
 
 def outside_id(change_id: str) -> str:
@@ -178,11 +182,16 @@ def timeline(listed: Iterable[Listed]) -> list[Line]:
     (`undone_of`, S0301), both over the whole trail, which is what `listed` must be (the module's docstring)."""
     every = list(listed)
     undone = undone_of(every)
+    by_id = {c.change_id: c for c in every}
     chains: dict[str, _Chain] = {}
     lines: list[Line] = []
     for c in sorted(every, key=lambda c: (c.seq, c.change_id)):
         order, s = f"{c.seq:018d}", c.summary
-        lines.append(Line((order, c.change_id, CHANGE), c.change_id, s.at, change=c, undone=undone[c.change_id]))
+        u = undone[c.change_id]
+        undoer = by_id.get(u.by) if u.state is True and u.by is not None else None
+        person = undoer is not None and reviewed_by_rule(undoer)  # S0310: the window applied the undo
+        line = Line((order, c.change_id, CHANGE), c.change_id, s.at, change=c, undone=u, undone_by_person=person)
+        lines.append(line)
         if not isinstance(s, Summary):
             if c.status != "not_applied":
                 chains.clear()  # S0256: a newer change's files are not read, so nothing is excluded after it
@@ -228,18 +237,20 @@ def reviewed_by_rule(c: Listed) -> bool:
     return isinstance(c.summary, Summary) and c.summary.applier.kind == "window"
 
 
-def flagged_of(c: Listed, *, undone: bool | None) -> bool:
-    """Whether the change breaks, or may break, one or more reconciled balances: its plan's guard flag (S0239), a save
-    that happened or cannot be told (S0288, BL-0447: a change not saved broke nothing, as the window's Status and the
-    change's page say; INV-22: "cannot tell" is never "not saved"), and not undone (S0301, BL-0505: `undone`, the undone
-    rule's state over the whole trail; an undo put the balance back, as the window's Status and the band say since
-    S0280; "cannot tell whether undone", None, stays flagged). A plan not checked is not flagged, nor a change recorded
-    by a newer Finzytrack, whose record is not read."""
+def flagged_of(c: Listed, *, undone: bool | None, by_person: bool) -> bool:
+    """Whether the change breaks, or may break, one or more reconciled balances and still needs a person's look: its
+    plan's guard flag (S0239), a save that happened or cannot be told (S0288, BL-0447: a change not saved broke
+    nothing, as the window's Status and the change's page say; INV-22: "cannot tell" is never "not saved"), and not
+    undone by a person (S0301, BL-0505: `undone`, the undone rule's state over the whole trail; an undo put the balance
+    back, as the window's Status and the band say since S0280; "cannot tell whether undone", None, stays flagged;
+    S0310, BL-0525: `by_person`, the undo was applied by the window, so a person saw the change; an agent's or the
+    assistant's undo leaves the flag, D2's "a look each"). A plan not checked is not flagged, nor a change recorded by
+    a newer Finzytrack, whose record is not read."""
     s = c.summary
     return (
         isinstance(s, Summary)
         and c.status != "not_applied"
-        and undone is not True
+        and not (undone is True and by_person)
         and s.breaks is not None
         and s.breaks >= 1
     )
@@ -249,7 +260,8 @@ def _flagged(line: Line) -> bool:
     """`flagged_of` for a change's line, by the undone answer `timeline` gave it (none: not judged, so
     it keeps its flag, as "cannot tell")."""
     c = line.change
-    return c is not None and flagged_of(c, undone=None if line.undone is None else line.undone.state)
+    undone = None if line.undone is None else line.undone.state
+    return c is not None and flagged_of(c, undone=undone, by_person=line.undone_by_person)
 
 
 def _in_time(at: datetime, f: Filters) -> bool:

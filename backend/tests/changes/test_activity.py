@@ -817,13 +817,18 @@ def test_s0288_only_a_change_that_was_or_may_have_been_saved_is_flagged() -> Non
     have (INV-22: "cannot tell" is never "not saved"). Must-not-pass: a `not_applied` change flagged; a flagged change
     saved, saving or that cannot be told not flagged."""
     got = {
-        s: flagged_of(dataclasses.replace(flagged_change(1, 2), status=s), undone=False)
+        s: flagged_of(dataclasses.replace(flagged_change(1, 2), status=s), undone=False, by_person=False)
         for s in (*SAVED_OR_MAYBE, "not_applied")
     }
     assert got == {"applied": True, "unknown": True, "pending": True, "queued": True, "not_applied": False}
     for status in got:
-        assert flagged_of(dataclasses.replace(flagged_change(1, 0), status=status), undone=False) is False
-        assert flagged_of(dataclasses.replace(flagged_change(1, None), status=status), undone=False) is False
+        assert (
+            flagged_of(dataclasses.replace(flagged_change(1, 0), status=status), undone=False, by_person=False) is False
+        )
+        assert (
+            flagged_of(dataclasses.replace(flagged_change(1, None), status=status), undone=False, by_person=False)
+            is False
+        )
 
 
 def test_s0288_the_flagged_filter_leaves_a_change_not_saved_to_the_other_half() -> None:
@@ -924,26 +929,31 @@ def undo_of(n: int, *targets: int, status: str = "applied", breaks: int | None =
 
 
 @pytest.mark.parametrize(
-    ("undone", "flagged"),
+    ("undone", "by_person", "flagged"),
     [
-        pytest.param(False, True, id="not undone: flagged"),
-        pytest.param(None, True, id="cannot tell whether undone: flagged (the safe side)"),
-        pytest.param(True, False, id="undone: not flagged"),
+        pytest.param(False, False, True, id="not undone: flagged"),
+        pytest.param(None, False, True, id="cannot tell whether undone: flagged (the safe side)"),
+        pytest.param(True, True, False, id="undone by a person: not flagged"),
+        pytest.param(True, False, True, id="S0310: undone by an agent or the assistant: flagged"),
+        pytest.param(None, True, True, id="S0310: cannot tell, whoever made the undo: flagged"),
     ],
 )
 def test_s0301_an_undone_change_is_not_flagged_and_one_that_cannot_be_told_is(
-    undone: bool | None, flagged: bool
+    undone: bool | None, by_person: bool, flagged: bool
 ) -> None:
     """S-U2 as built (S0280): Status drops "Breaks balance" and the band leaves on undo; the filter and Mark all take
-    the same rule. Must-not-pass: an undone change flagged; a change not known to be undone not flagged."""
+    the same rule, for a person's undo only (S0310, BL-0525; owner, 2026-12-12: "Only a person's undo (Recommended)").
+    Must-not-pass: a change a person undid flagged; a change not known to be undone, or undone by an agent, not
+    flagged."""
     for status in SAVED_OR_MAYBE:
-        assert flagged_of(dataclasses.replace(flagged_change(1, 2), status=status), undone=undone) is flagged
+        c = dataclasses.replace(flagged_change(1, 2), status=status)
+        assert flagged_of(c, undone=undone, by_person=by_person) is flagged
     for c in (
         flagged_change(1, 0),
         flagged_change(1, None),
         dataclasses.replace(flagged_change(1, 2), status="not_applied"),
     ):
-        assert flagged_of(c, undone=undone) is False
+        assert flagged_of(c, undone=undone, by_person=by_person) is False
 
 
 def test_s0301_the_flagged_filter_leaves_an_undone_change_to_the_other_half() -> None:
@@ -992,19 +1002,67 @@ def test_s0301_undone_is_judged_over_the_whole_trail_whatever_the_other_filters(
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
 def test_s0301_mark_all_marks_an_undone_flagged_change_and_never_counts_it_left() -> None:
-    """D2 leaves the changes that break a reconciled balance; an undone one breaks none now (its undo put the balance
-    back), so Mark all marks it and the toast never says it was left. Must-not-pass (the loosening's other side): a
-    flagged change whose undo was cut off, or was not saved, marked by Mark all."""
+    """@regression-guard (S0310: reshaped so the undos are a person's, as S0301 meant; it passes on the base, and the
+    agent's undo is `test_s0310_mark_all_leaves_a_change_undone_by_an_agent`). D2 leaves the changes that break a
+    reconciled balance; one a person undid breaks none now (its undo put the balance back, and the person saw it), so
+    Mark all marks it and the toast never says it was left. Must-not-pass (the loosening's other side): a flagged change
+    whose undo was cut off, or was not saved, marked by Mark all."""
     listed = [
         *agents(1, breaks=1),
-        undo_of(2, 1, proposer=CLAUDE, applier=CLAUDE),
+        undo_of(2, 1, proposer=CLAUDE),
         *agents(3, breaks=1),
-        undo_of(4, 3, status="unknown", proposer=CLAUDE, applier=CLAUDE),
+        undo_of(4, 3, status="unknown", proposer=CLAUDE),
         *agents(5, breaks=1),
-        undo_of(6, 5, status="not_applied", proposer=CLAUDE, applier=CLAUDE),
+        undo_of(6, 5, status="not_applied", proposer=CLAUDE),
     ]
     got = mark_through(listed, cid(6), Filters(reviewed=False), skip_flagged=True)
-    assert got == Marking((cid(6), cid(4), cid(2), cid(1)), (), 2)
+    # the window's undos are reviewed by rule (the person pressed Save), so "Not reviewed" does not select them
+    assert got == Marking((cid(1),), (), 2)
+
+
+# -- S0310 (BL-0525): only a person's undo clears the flag -------------------------------------------------------------
+
+
+@pytest.mark.cap("CAP-ACT-REVIEWED")
+@pytest.mark.parametrize(
+    ("proposer", "applier", "left"),
+    [
+        pytest.param(WINDOW, WINDOW, 0, id="a person's undo: marked"),
+        pytest.param(CLAUDE, WINDOW, 0, id="an agent's undo plan saved in the window: a person's, marked"),
+        pytest.param(CLAUDE, CLAUDE, 1, id="an agent's own undo: left"),
+        pytest.param(ASSISTANT, ASSISTANT, 1, id="the assistant's undo: left"),
+    ],
+)
+def test_s0310_mark_all_leaves_a_change_undone_by_an_agent(
+    proposer: PlanCaller, applier: PlanCaller, left: int
+) -> None:
+    """The owner's answer (2026-12-12, inbox `20261212-agent-self-undo-and-mark-all`: "Only a person's undo
+    (Recommended)"): an undo made by an agent or the assistant leaves the change it undid flagged, so Mark all leaves
+    it and counts it, until a person looks. Must-not-pass: a change an agent undid marked by Mark all, or a change a
+    person undid left."""
+    listed = [*agents(1, breaks=1), undo_of(2, 1, proposer=proposer, applier=applier)]
+    got = mark_through(listed, cid(2), Filters(reviewed=False), skip_flagged=True)
+    assert got is not None
+    assert (cid(1) in got.create, got.left_flagged) == (left == 0, left)
+
+
+def test_s0310_the_flagged_filter_keeps_a_change_an_agent_undid() -> None:
+    """The filter and Mark all are one rule, so the change Mark all left is found under "Breaks a reconciled balance"
+    and under the band's filters. Must-not-pass: change 1 (undone by Claude Desktop itself) under `flagged=False`."""
+    lines = timeline(
+        [
+            *agents(1, breaks=1),
+            undo_of(2, 1, proposer=CLAUDE, applier=CLAUDE),
+            *agents(3, breaks=1),
+            undo_of(4, 3, proposer=CLAUDE),
+        ]
+    )
+    assert changes_of(select(lines, Filters(flagged=True))) == [cid(1)]
+    assert changes_of(select(lines, Filters(flagged=True, kind="agent", reviewed=False))) == [cid(1)]
+    assert changes_of(select(lines, Filters(flagged=False))) == [cid(4), cid(3), cid(2)]
+    undone = {line.id: line.undone for line in lines if line.undone is not None}
+    assert undone[cid(1)] is not None
+    assert undone[cid(1)].state is True  # its row still says undone
 
 
 @pytest.mark.cap("CAP-ACT-REVIEWED")
@@ -1012,7 +1070,10 @@ def test_s0301_mark_all_judges_undone_by_the_whole_trail_even_past_through() -> 
     """`through` bounds what is marked, never what is known: an undo saved after the press (after `through`) puts the
     balance back, so the change it undid is marked; the undo itself, after `through`, is not (Decisions D2). A change
     after which a newer record lies stays left."""
-    listed = [*agents(1, breaks=1), *agents(2), undo_of(3, 1, proposer=CLAUDE, applier=CLAUDE)]
+    listed = [*agents(1, breaks=1), *agents(2), undo_of(3, 1, proposer=CLAUDE)]
     assert mark_through(listed, cid(2), Filters(reviewed=False), skip_flagged=True) == Marking((cid(2), cid(1)), (), 0)
-    held = [*agents(1, breaks=1), undo_of(2, 1, proposer=CLAUDE, applier=CLAUDE), newer(3, status="applied")]
-    assert mark_through(held, cid(2), Filters(reviewed=False), skip_flagged=True) == Marking((cid(2),), (), 1)
+    held = [*agents(1, breaks=1), undo_of(2, 1, proposer=CLAUDE), newer(3, status="applied")]
+    assert mark_through(held, cid(2), Filters(reviewed=False), skip_flagged=True) == Marking((), (), 1)
+    # S0310 (BL-0525): an agent's own undo after the press does not clear it either
+    own = [*agents(1, breaks=1), *agents(2), undo_of(3, 1, proposer=CLAUDE, applier=CLAUDE)]
+    assert mark_through(own, cid(2), Filters(reviewed=False), skip_flagged=True) == Marking((cid(2),), (), 1)

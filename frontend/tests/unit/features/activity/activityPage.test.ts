@@ -230,7 +230,9 @@ describe('a filled list (board 1)', () => {
     expect(w.find('input[type="search"]').exists()).toBe(false)
     expect(w.find('button[aria-label="Who: All"]').exists()).toBe(true)
     expect(w.find('button[aria-label="Reviewed: All"]').exists()).toBe(true)
-    expect(t).toContain('Showing 14 of 14')
+    // S0310 (BL-0445): the count is of changes (12), never of rows (14: two outside rows)
+    expect(t).toContain('Showing 12 of 12 changes')
+    expect(t).not.toContain('Showing 14')
   })
 
   it('Enter on an outside row shows its files and the changes on either side; again hides them', async () => {

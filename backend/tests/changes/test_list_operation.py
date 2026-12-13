@@ -883,3 +883,36 @@ def test_s0301_an_undone_change_never_reaches_the_flagged_list(
     assert data["total"] == len(expected)
     every = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
     assert (every[cid(1)]["breaks_reconciled"], every[cid(1)]["undone"]) == (1, True)  # the record's count stays
+
+
+# -- S0310 (BL-0525): only a person's undo clears the flag; (BL-0445) a count of changes beside `total` ---------------
+
+
+def test_s0310_a_change_an_agent_undid_itself_stays_on_the_flagged_list(rig: ListRig) -> None:
+    """The owner's answer (2026-12-12: "Only a person's undo (Recommended)"): Claude Desktop's undo of its own change
+    leaves the change under "Breaks a reconciled balance" and the band's filters, while its row still says it is
+    undone. Must-not-pass: change 1 under `flagged=false`."""
+    own = undoing(2, 1)
+    assert isinstance(own.summary, Summary)
+    own = dataclasses.replace(own, summary=dataclasses.replace(own.summary, applier=CLAUDE))
+    rig.applies.rows = (made(1, applier=CLAUDE, breaks=1, broken=("Liabilities:Card",)), own)
+    assert ids(rig.get("changes.list", flagged="true")["data"]) == [cid(1)]
+    assert ids(rig.get("changes.list", kind="agent", flagged="true", reviewed="false")["data"]) == [cid(1)]
+    assert ids(rig.get("changes.list", flagged="false")["data"]) == [cid(2)]
+    every = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
+    assert (every[cid(1)]["undone"], every[cid(1)]["undone_by"]) == (True, cid(2))
+
+
+def test_s0310_total_changes_counts_the_changes_never_the_outside_rows(rig: ListRig) -> None:
+    """S-U2 Part A: "Showing 100 of 2,413 changes" (the count is of changes; outside-change rows are not counted).
+    `total` still counts rows (the paging contract). A change recorded by a newer Finzytrack is a change. Must-not-pass:
+    `total_changes` counting the outside row, leaving out the newer record, or counting the page instead of the
+    filter."""
+    newer = Listed(cid(7), "unknown", None, 7, False, Newer(3, T0 + timedelta(minutes=7), 7), True)
+    rig.applies.rows = (*(listed(n, pre=n - 1, post=n) for n in range(1, 6)), listed(6, pre=40, post=41), newer)
+    first = rig.get("changes.list", limit=2)["data"]
+    assert (first["total"], first["total_changes"]) == (8, 7)
+    later = rig.get("changes.list", limit=2, cursor=first["next_cursor"])["data"]
+    assert (later["total"], later["total_changes"]) == (8, 7)
+    narrowed = rig.get("changes.list", reviewed="true")["data"]  # a record filter: no outside rows, no newer one
+    assert (narrowed["total"], narrowed["total_changes"]) == (6, 6)

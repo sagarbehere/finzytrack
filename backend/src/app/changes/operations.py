@@ -59,7 +59,8 @@
   trail folder that cannot be read is `TRAIL_UNREADABLE` (retryable), a damaged change record `TRAIL_RECORDS_DAMAGED`,
   never a list around it (S0240 round 2; owner, 2026-12-05: "Fail closed (Recommended)"); `set_aside` says how many
   changes are set aside (null: cannot be told). Cursors are bound to the filters and the pinned generation as every
-  list's (`app.ops.paging`), and `total` counts the rows the filters select. Every ledger and caller text is
+  list's (`app.ops.paging`), and `total` counts the rows the filters select, `total_changes` the changes among them
+  (outside-change rows not counted; S0310, BL-0445). Every ledger and caller text is
   `UntrustedText`. Filters: `account` (exactly, a parent is not its children; with `account_match: subtree` the account
   or below it, S0250, BL-0414: the mirror's subtree test, the transaction filter's, tells which of the records' accounts
   are in it, and a record is matched exactly against those; `MIRROR_UNAVAILABLE` when it cannot), `since`/`until` (aware
@@ -68,9 +69,9 @@
   (either party's) and `flagged` (S0251: true, breaks a reconciled balance; false, every other change whose record
   is read, a change recorded by a newer Finzytrack being in neither half; S0288, BL-0447: a change not saved breaks
   none, one that cannot be told may; S0301, BL-0505: an undone change breaks none, one that cannot tell whether it is
-  undone may). The first page (no cursor) also answers `clients`, the claimed names in the
-  whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`; never narrowed by the filters (S-U2 T10);
-  null on a page read by cursor.
+  undone may; S0310, BL-0525: only a person's undo, one the window applied, unflags it). The first page (no cursor) also
+  answers `clients`, the claimed names in the whole trail, newest first, at most `MAX_CLIENTS`, and `clients_more`;
+  never narrowed by the filters (S-U2 T10); null on a page read by cursor.
   Each row says `newer` (S0256): a change whose pending record a newer Finzytrack wrote is a row with its time,
   `newer: true` and neither change nor outside row; the net effect's kinds are a format-2 record's. Each change row
   says `undone`, `undone_by` and `undo_refused` (S0261, S-U2 B.2 item 1), judged over the whole trail whatever the
@@ -101,8 +102,8 @@
   changes chosen that are reviewed now: marked by this call, or before it, the window's own applies included),
   `not_marked` (a review mark that cannot be written or read: a name of another kind, the system's refusal, a folder
   that cannot be written; never an error, since `TRAIL_UNAVAILABLE`'s text tells a save's outcome) and `left_flagged`
-  (the flagged changes not yet reviewed that were left; a change not saved, S0288, or undone, S0301, is never
-  flagged). One-way (Q3 (a)).
+  (the flagged changes not yet reviewed that were left; a change not saved, S0288, or undone by a person, S0301 and
+  S0310, is never flagged). One-way (Q3 (a)).
 
 Every operation here names the `ledger_version` of the generation the call pinned at its start (`OpContext.read()`);
 the apply's save is checked against the plan's own generation inside its job.
@@ -679,6 +680,9 @@ class ActivityPage(Page[ActivityRow], frozen=True):
     set_aside: int | None
     clients: list[Untrusted] | None
     clients_more: int | None
+    total_changes: int
+    """S0310 (BL-0445): how many of the rows the filters select are changes (`total` counts rows): a change recorded by
+    a newer Finzytrack is one, an outside-change row is not ("Showing 100 of 2,413 changes", S-U2 Part A)."""
 
 
 class SetAside(BaseModel, frozen=True, extra="forbid"):
@@ -808,6 +812,7 @@ def _list(ctx: OpContext, inp: ListChanges) -> ActivityPage:
         set_aside=ctx.ws.set_aside_count(),
         clients=None if clients is None else clients[0],
         clients_more=None if clients is None else clients[1],
+        total_changes=sum(1 for line in lines if line.outside is None),
     )
 
 
@@ -953,10 +958,10 @@ LIST: Final[Op[Any, Any]] = Op(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
         "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
         "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
-        "assistant, as either party), flagged (true: it breaks a reconciled balance; a change not saved or undone "
-        "breaks none), reviewed, or an entry's "
-        "content_hash or key_digest (every change that names it). The first page also lists the client names in "
-        "the whole trail (clients)."
+        "assistant, as either party), flagged (true: it breaks a reconciled balance and needs a person's look; a "
+        "change not saved, or undone by a person, breaks none), reviewed, or an entry's "
+        "content_hash or key_digest (every change that names it). total counts rows, total_changes the changes "
+        "among them. The first page also lists the client names in the whole trail (clients)."
     ),
     input=ListChanges,
     output=ActivityPage,
