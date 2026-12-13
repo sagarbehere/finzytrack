@@ -49,5 +49,15 @@
 - **Stated limits:** the one agent query may still take the whole heap by itself (shared-layer §4.2); the AI Assistant's queries (when it exists, L-Assistant) do not go through `McpServer` and are not counted.
 
 ## Verifier
+- Batched with S0310 by the orchestrator's choice (IMP-0120; S0311 is not of the Activity vertical), one verifier round over 9838a248..46140511; weighed Full ("hardening an existing path") by the orchestrator for this round: verifier only, no red team (no class (a) finding).
+- Round 1, head 46140511: PASS WITH FINDINGS, no High, no (a)/(b). Attacks: the check-and-increment with no await between, the release on every end, the client-left case, a monopoly of the one slot, the window and the general bound, the measurement script, 6 mutants (one equivalent, one surviving: V1).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Medium | c | The `left` case (and S0232's older test it copied) never cancelled `McpServer.handle`, so a slot freed on cancellation survived. Both now cancel the handler itself: `test_a_call_whose_client_left_keeps_its_slot_until_its_run_ends`, `test_s0311_a_cancelled_handle_keeps_the_operations_slot_until_its_run_ends`; both cancel mutants (the operation's slot, the general slot) killed. |
+| V2 | Low | d | Not stated: one agent query holds the only slot up to 30 s, every other `BUSY`. Stated in shared-layer §4.2 and `app.query.operations`; the `query_sql` summary tells agents queries run one at a time. |
+
+- Fix round: tests and docs only (IMP-0075), so no further round.
 
 ## Retro
+- Build about 90 min, fix 30 min, 1 verifier round, findings 0H/1M/1L. Cheaper gate: the brief's "every way in" entry for a client that leaves should have named the test's reach (does cancelling the request cancel the handler?), since the copied S0232 test never did. Process checks: async-edge review list 1 catch / 0 false positive; the measurement scripts' test 1 catch / 0 false positive; verifier 2 catch / 0 false positive.
