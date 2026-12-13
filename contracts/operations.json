@@ -4055,6 +4055,274 @@
       "description": "The ledger's load errors (parser, booking, validation, plugin), first ones first, and how many in all."
     },
     {
+      "name": "metadata.vocabulary",
+      "mcp_name": "metadata_vocabulary",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/metadata.vocabulary",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AccountKind": {
+            "enum": [
+              "Assets",
+              "Liabilities",
+              "Equity",
+              "Income",
+              "Expenses"
+            ],
+            "type": "string"
+          },
+          "AppliesTo": {
+            "description": "The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an\naccount whose currencies are all currencies, not securities: every commodity its `open` names and every commodity\nit holds (an `open` with any currency counts until the account holds a security; a commodity Finzytrack has no\nrecord of counts as a currency).",
+            "properties": {
+              "kinds": {
+                "items": {
+                  "$ref": "#/$defs/AccountKind"
+                },
+                "title": "Kinds",
+                "type": "array"
+              },
+              "cash_only": {
+                "title": "Cash Only",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kinds",
+              "cash_only"
+            ],
+            "title": "AppliesTo",
+            "type": "object"
+          },
+          "BookingItem": {
+            "description": "One of Beancount's booking methods: its name as written on an `open`, its label, one plain line, and whether it\ncan be used (`why_not` says why not; null when it can).",
+            "properties": {
+              "method": {
+                "title": "Method",
+                "type": "string"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "line": {
+                "title": "Line",
+                "type": "string"
+              },
+              "available": {
+                "title": "Available",
+                "type": "boolean"
+              },
+              "why_not": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Why Not"
+              }
+            },
+            "required": [
+              "method",
+              "label",
+              "line",
+              "available",
+              "why_not"
+            ],
+            "title": "BookingItem",
+            "type": "object"
+          },
+          "FieldItem": {
+            "description": "One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new\nvalue under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount\ndate), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.\n`values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for\none that is not an account.",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "spellings": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Spellings",
+                "type": "array"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/$defs/FieldKind"
+              },
+              "values": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/FieldValue"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Values"
+              },
+              "requires": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FieldRequires"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "applies_to": {
+                "$ref": "#/$defs/AppliesTo"
+              },
+              "account_kinds": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/AccountKind"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account Kinds"
+              }
+            },
+            "required": [
+              "key",
+              "spellings",
+              "label",
+              "hint",
+              "kind",
+              "values",
+              "requires",
+              "applies_to",
+              "account_kinds"
+            ],
+            "title": "FieldItem",
+            "type": "object"
+          },
+          "FieldKind": {
+            "enum": [
+              "list",
+              "text",
+              "date",
+              "percent",
+              "account",
+              "commodity"
+            ],
+            "type": "string"
+          },
+          "FieldRequires": {
+            "description": "The other key the field needs, and the values of it under which the field applies: compare the account's value\nwith spaces trimmed and the case folded (`Savings` and ` savings ` name `savings`).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Values",
+                "type": "array"
+              }
+            },
+            "required": [
+              "key",
+              "values"
+            ],
+            "title": "FieldRequires",
+            "type": "object"
+          },
+          "FieldValue": {
+            "description": "A known value of a list field, as Finzytrack writes it, and its label.",
+            "properties": {
+              "value": {
+                "title": "Value",
+                "type": "string"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              }
+            },
+            "required": [
+              "value",
+              "label"
+            ],
+            "title": "FieldValue",
+            "type": "object"
+          }
+        },
+        "description": "The account keys Finzytrack knows, in one order, and the booking methods in Beancount's order with the ledger's\nown default.",
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/$defs/FieldItem"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "booking": {
+            "items": {
+              "$ref": "#/$defs/BookingItem"
+            },
+            "title": "Booking",
+            "type": "array"
+          },
+          "default_booking": {
+            "title": "Default Booking",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fields",
+          "booking",
+          "default_booking"
+        ],
+        "title": "Vocabulary",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default."
+    },
+    {
       "name": "query.schema",
       "mcp_name": "query_schema",
       "version": 1,

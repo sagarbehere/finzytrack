@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from app.domain.account_keys import AccountKey
+from app.domain.account_keys import AccountKey, KnownValue, Requires
+from app.domain.booking import BookingMethod
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
@@ -36,10 +37,14 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
 # S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
 # S0325: a recognised account key (`app.domain.account_keys.AccountKey`), frozen, slotted, of texts, tuples and a
-# frozenset of texts.
+# frozenset of texts. S0327: its known values and conditions (`KnownValue`, `Requires`) and a booking method
+# (`app.domain.booking.BookingMethod`), frozen, slotted, of texts and tuples of texts.
 RECORD_CALLS = frozenset(
     {
         "AccountKey",
+        "KnownValue",
+        "Requires",
+        "BookingMethod",
         "StateEntry",
         "Event",
         "Field",
@@ -383,6 +388,9 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
     """RECORD_CALLS trusts a call by its name; each name must be a frozen, slotted record of this tree."""
     records: dict[str, type] = {
         "AccountKey": AccountKey,
+        "KnownValue": KnownValue,
+        "Requires": Requires,
+        "BookingMethod": BookingMethod,
         "StateEntry": StateEntry,
         "Event": Event,
         "Field": Field,

@@ -325,6 +325,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/metadata.vocabulary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default. */
+        get: operations["metadata_vocabulary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/query.sql": {
         parameters: {
             query?: never;
@@ -1072,6 +1089,19 @@ export interface components {
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
         };
         /**
+         * AppliesTo
+         * @description The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an
+         *     account whose currencies are all currencies, not securities: every commodity its `open` names and every commodity
+         *     it holds (an `open` with any currency counts until the account holds a security; a commodity Finzytrack has no
+         *     record of counts as a currency).
+         */
+        AppliesTo: {
+            /** Cash Only */
+            cash_only: boolean;
+            /** Kinds */
+            kinds: components["schemas"]["AccountKind"][];
+        };
+        /**
          * ApplyInput
          * @description Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts
          *     (exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).
@@ -1153,6 +1183,23 @@ export interface components {
             path: string;
             /** Reachable */
             reachable: boolean;
+        };
+        /**
+         * BookingItem
+         * @description One of Beancount's booking methods: its name as written on an `open`, its label, one plain line, and whether it
+         *     can be used (`why_not` says why not; null when it can).
+         */
+        BookingItem: {
+            /** Available */
+            available: boolean;
+            /** Label */
+            label: string;
+            /** Line */
+            line: string;
+            /** Method */
+            method: string;
+            /** Why Not */
+            why_not: string | null;
         };
         /**
          * BootData
@@ -2419,6 +2466,11 @@ export interface components {
             data: components["schemas"]["VersionData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Vocabulary] */
+        Envelope_Vocabulary_: {
+            data: components["schemas"]["Vocabulary"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[WorkspacesData] */
         Envelope_WorkspacesData_: {
             data: components["schemas"]["WorkspacesData"];
@@ -2429,6 +2481,54 @@ export interface components {
             /** Error */
             error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * FieldItem
+         * @description One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new
+         *     value under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount
+         *     date), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.
+         *     `values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for
+         *     one that is not an account.
+         */
+        FieldItem: {
+            /** Account Kinds */
+            account_kinds: components["schemas"]["AccountKind"][] | null;
+            applies_to: components["schemas"]["AppliesTo"];
+            /** Hint */
+            hint: string;
+            /** Key */
+            key: string;
+            kind: components["schemas"]["FieldKind"];
+            /** Label */
+            label: string;
+            requires: components["schemas"]["FieldRequires"] | null;
+            /** Spellings */
+            spellings: string[];
+            /** Values */
+            values: components["schemas"]["FieldValue"][] | null;
+        };
+        /** @enum {string} */
+        FieldKind: "list" | "text" | "date" | "percent" | "account" | "commodity";
+        /**
+         * FieldRequires
+         * @description The other key the field needs, and the values of it under which the field applies: compare the account's value
+         *     with spaces trimmed and the case folded (`Savings` and ` savings ` name `savings`).
+         */
+        FieldRequires: {
+            /** Key */
+            key: string;
+            /** Values */
+            values: string[];
+        };
+        /**
+         * FieldValue
+         * @description A known value of a list field, as Finzytrack writes it, and its label.
+         */
+        FieldValue: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
         /**
          * FileDiff
@@ -4738,6 +4838,19 @@ export interface components {
             };
         };
         /**
+         * Vocabulary
+         * @description The account keys Finzytrack knows, in one order, and the booking methods in Beancount's order with the ledger's
+         *     own default.
+         */
+        Vocabulary: {
+            /** Booking */
+            booking: components["schemas"]["BookingItem"][];
+            /** Default Booking */
+            default_booking: string;
+            /** Fields */
+            fields: components["schemas"]["FieldItem"][];
+        };
+        /**
          * WorkspaceEntry
          * @description A registered workspace in the switcher: `key` what `POST /api/workspaces/{key}/open` takes, `name` and `path`
          *     to show, `pinned` the user's pin, `status` and its words `status_text`.
@@ -5796,6 +5909,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_LedgerErrorsData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    metadata_vocabulary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Vocabulary_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

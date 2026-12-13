@@ -658,6 +658,40 @@ def test_each_conditional_key_applies_only_under_its_own_values_and_only_on_its_
     ]
 
 
+def test_the_income_keys_apply_to_an_income_account_that_holds_a_security(tmp_path: Path) -> None:
+    # S0327 (self-mutation survivor): only the account keys are for an account holding currencies alone (G5); an
+    # Income account's keys apply whatever it holds (v0.3: every Income account), e.g. rewards paid in a security
+    rig = Rig(
+        tmp_path,
+        [],
+        parents=PARENTS,
+        extra={
+            "m_accounts": [
+                account(
+                    "Income:Rewards",
+                    "Income",
+                    "2020-01-01",
+                    currencies_json='["VTI"]',
+                    metadata_json=meta(1, **{"income-type": "dividend", "dividend-of": "VTI"}),
+                ),
+                account(
+                    "Assets:Broker:Cash",
+                    "Assets",
+                    "2020-01-01",
+                    currencies_json='["VTI"]',
+                    metadata_json=meta(2, **{"account-type": "savings"}),
+                ),
+            ],
+            "m_commodities": COMMODITIES,
+        },
+    )
+    assert keys(get(rig, "Income:Rewards")) == [
+        ("income-type", "income-type", True),
+        ("dividend-of", "dividend-of", True),
+    ]
+    assert keys(get(rig, "Assets:Broker:Cash")) == [("account-type", "account-type", False)]  # the near miss
+
+
 @pytest.mark.parametrize("which", ["checks", "notes", "documents"])
 @pytest.mark.parametrize("limit", [1, 2, 3])
 def test_each_list_pages_on_its_own_both_ways(tmp_path: Path, which: str, limit: int) -> None:

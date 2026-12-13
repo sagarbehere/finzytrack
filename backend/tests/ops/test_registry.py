@@ -313,6 +313,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "ledger.errors",
+        "metadata.vocabulary",
         "query.schema",
         "query.sql",
         "transactions.add",

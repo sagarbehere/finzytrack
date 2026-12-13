@@ -70,6 +70,7 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "accounts_get": {"workspace": K, "account": "Expenses:Food"},
     "transactions_list": {"workspace": K},
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
+    "metadata_vocabulary": {"workspace": K},
 }
 """The tools answered live on the transactions tests' mirror; `workspace_version` needs an engine: its answer is
 built."""
@@ -96,7 +97,12 @@ def rig(tmp_path: Path) -> Rig:
 def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_path: Path) -> None:
     from tests.api.support import create_app
 
-    txns = TxRig(tmp_path / "t", HOSTILE_TXNS, accounts=[("Expenses:Food", "Expenses", "2026-01-01", None)])
+    txns = TxRig(
+        tmp_path / "t",
+        HOSTILE_TXNS,
+        accounts=[("Expenses:Food", "Expenses", "2026-01-01", None)],
+        extra={"m_ledger_options": [{"key": "booking_method", "value_json": '"Booking.STRICT"'}]},  # S0327
+    )
     txns.container.agents = True
     agents = (
         (Agent(create_app(lambda: rig.container, routers=())), LIVE),
@@ -113,7 +119,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "changes_set_aside_damaged",
         "changes_propose_undo",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 16 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 17 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -559,8 +565,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0"))
     listed = m.ListToolsResult.model_validate_json(McpServer(REGISTRY).listed)
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
-    # S0324: accounts_balances; S0325: accounts_get
-    assert len(listed.tools) == 16
+    # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary
+    assert len(listed.tools) == 17
 
 
 def test_tool_results_are_mcp_models() -> None:

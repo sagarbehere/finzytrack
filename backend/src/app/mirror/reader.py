@@ -23,11 +23,13 @@ rebuild uses it since S0087, the open since S0088 (BL-0152), and the focus check
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, LiteralString, TypeGuard
 
+from app.domain import booking
 from app.domain.text import UntrustedText
 from app.mirror import listing
 from app.mirror.files import (
@@ -62,6 +64,10 @@ ERRORS_SQL: Final[LiteralString] = (
     "SELECT id, source_file, line_number, message, error_type, entry_json FROM m_ledger_errors ORDER BY id LIMIT ?"
 )
 MAX_LIMIT: Final = 2**63 - 1  # SQLite's largest integer: a larger limit cannot be bound
+BOOKING_OPTION_SQL: Final[LiteralString] = "SELECT value_json FROM m_ledger_options WHERE key = 'booking_method'"
+BOOKING_ENUM: Final = "Booking."
+"""How the build writes Beancount's `Booking` in an option row: Python's text of the enum member, `"Booking.FIFO"`
+(`ledger_engine.mirror.core.rows.json_value`; the mirror surface's `ledger_options.value_json`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +197,12 @@ class Reader:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
 
+    def booking_method(self) -> str | MirrorUnavailable:
+        """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets
+        none): the name of one of `app.domain.booking.METHODS` (S0327). A row missing, repeated or of another form is
+        not the build's (`MirrorUnavailable`), never a guessed default."""
+        return self._read(lambda m: _booking_method(m.con))
+
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)
         if isinstance(mirror, MirrorUnavailable):
@@ -243,3 +255,18 @@ def _errors(con: sqlite3.Connection, limit: int) -> LedgerErrors:
             )
         )
     return LedgerErrors(int(total), tuple(errors))
+
+
+def _booking_method(con: sqlite3.Connection) -> str:
+    require_table(con, "m_ledger_options")
+    rows = con.execute(BOOKING_OPTION_SQL).fetchall()
+    try:
+        ((text,),) = rows
+        value = json.loads(text) if _text(text) else None
+    except ValueError:  # not one row, or not JSON
+        value = None
+    name = value.removeprefix(BOOKING_ENUM) if isinstance(value, str) and value.startswith(BOOKING_ENUM) else ""
+    if booking.method_named(name) is None:
+        msg = f"ledger_options' booking_method is not one of Beancount's methods ({len(rows)} rows)"
+        raise NotAMirrorError(msg)
+    return name

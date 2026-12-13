@@ -117,6 +117,7 @@ from app.changes import operations as changes
 from app.domain.text import UntrustedText
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
+from app.metadata import operations as metadata
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, remove_app_file, replace_app_file
 from app.platform.adapters.app_folder import AppFolder, AppFolderRefusal
@@ -226,7 +227,12 @@ class UserContainer:
 
 
 REGISTRY = Registry(
-    status.OPERATIONS + query.OPERATIONS + accounts.OPERATIONS + transactions.OPERATIONS + changes.OPERATIONS
+    status.OPERATIONS
+    + query.OPERATIONS
+    + accounts.OPERATIONS
+    + transactions.OPERATIONS
+    + changes.OPERATIONS
+    + metadata.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
