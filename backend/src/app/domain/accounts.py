@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Final, Literal
 
-__all__ = ["KINDS", "PERIOD_KINDS", "AccountKind"]
+__all__ = ["ASSETS", "INCOME", "KINDS", "PERIOD_KINDS", "AccountKind"]
 
 type AccountKind = Literal["Assets", "Liabilities", "Equity", "Income", "Expenses"]
 KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities", "Equity", "Income", "Expenses")
@@ -20,3 +20,7 @@ KINDS: Final[tuple[AccountKind, ...]] = ("Assets", "Liabilities", "Equity", "Inc
 PERIOD_KINDS: Final[tuple[AccountKind, ...]] = ("Income", "Expenses")
 """The kinds whose figure on the Accounts tree is a total over a period, not a balance at a date (A-accounts Finance
 meaning 2, `app.accounts.balances`, S0324): what was earned or spent from one day to another."""
+ASSETS: Final[AccountKind] = KINDS[0]
+INCOME: Final[AccountKind] = KINDS[3]
+"""The kinds the recognised account keys belong to (`app.domain.account_keys`, S0325): the account keys to an Assets
+account holding only currencies, the income keys to an Income account."""

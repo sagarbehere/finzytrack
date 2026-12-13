@@ -27,6 +27,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
+from app.domain.accounts import ASSETS, INCOME
+
 __all__ = ["KEYS", "AccountKey", "Recognised", "recognised"]
 
 type Scope = Literal["cash", "income"]
@@ -93,7 +95,7 @@ def recognised(
     """The recognised keys among `meta` (the `open`'s keys and values as written, in written order), each with whether
     it applies to an account of canonical kind `kind` whose `open` names or whose postings hold `commodities`
     (`is_currency`: the mirror's mark for the codes it has a row for)."""
-    cash = kind == "Assets" and all(is_currency.get(code, True) for code in commodities)
+    cash = kind == ASSETS and all(is_currency.get(code, True) for code in commodities)
     values: dict[str, list[str]] = {}
     for spelling, value in meta:
         if (known := _known(spelling)) is not None:
@@ -103,7 +105,7 @@ def recognised(
         known = _known(spelling)
         if known is None:
             continue
-        in_scope = cash if known.scope == "cash" else kind == "Income"
+        in_scope = cash if known.scope == "cash" else kind == INCOME
         condition = known.requires is None or any(v in known.requires[1] for v in values.get(known.requires[0], ()))
         out.append(Recognised(known.key, spelling, in_scope and condition))
     return out
