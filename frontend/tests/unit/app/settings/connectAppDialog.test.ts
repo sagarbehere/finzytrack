@@ -132,6 +132,35 @@ describe('[CAP-MCP-KEYS] Cancel takes the shell path (V-2)', () => {
     expect(input()?.value).toBe('Tallyfox')
   })
 
+  it('Discard then closes, and the dialog opens again empty (V2-5)', async () => {
+    const { open } = await rig(() => new Promise(() => undefined))
+    await type('Tallyfox')
+    button('Cancel')?.click()
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    button('Discard')?.click()
+    await flushPromises()
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull()
+    expect(open.value).toBe(false)
+    open.value = true // without the opener's reset()
+    await flushPromises()
+    expect(input()?.value).toBe('')
+  })
+
+  it('a create that failed leaves the dialog closable, with what was typed (V2-5)', async () => {
+    const { open, posts } = await rig(() => Promise.reject(new Error('not saved')))
+    await fillAndCreate()
+    expect(posts.length).toBe(1)
+    expect(input()?.value).toBe('Tallyfox')
+    expect(button('Cancel')?.disabled).toBe(false)
+    await press('Escape')
+    expect(document.querySelector('[role="alertdialog"]')).not.toBeNull()
+    expect(open.value).toBe(true)
+    button('Discard')?.click()
+    await flushPromises()
+    expect(open.value).toBe(false)
+  })
+
   it('Cancel on an empty form closes at once', async () => {
     const { open } = await rig(() => new Promise(() => undefined))
     button('Cancel')?.click()

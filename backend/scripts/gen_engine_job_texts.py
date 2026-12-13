@@ -955,10 +955,16 @@ START: tuple[Row, ...] = (
     ),
     (
         "msg:start.app_folder_shared",
-        "the app folder is there, but another user account may change it: not owned by the user running Finzytrack, "
-        "or its group or others may write in it (S0323 round 1, red team RT-1); it exits before its handshake, having "
-        "changed nothing",
+        "the app folder, or an entry in a folder the start had to make private, belongs to another user account "
+        "(S0323 round 1, red team RT-1; round 2, V2-1); it exits before its handshake, having changed nothing of "
+        "another account's",
         lambda: app_folder.shared_text("<folder>/<app folder>"),
+    ),
+    (
+        "msg:start.app_folder_not_private",
+        "the app folder is the user's, but group or others may write in it, and taking that right away failed or did "
+        "not hold (S0323 round 2, V2-1); it exits before its handshake",
+        lambda: app_folder.not_private_text("<folder>/<app folder>", "<system's answer>"),
     ),
     (
         "msg:start.already_running",

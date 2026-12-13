@@ -2225,30 +2225,141 @@ def test_S0100_a_file_at_the_app_folders_path_is_refused(tmp_path: Path) -> None
     assert refusal.errno == errno.ENOTDIR
 
 
-@pytest.mark.parametrize("mode", [0o770, 0o720, 0o757, 0o702, 0o777])
-def test_S0323_an_app_folder_another_account_may_write_in_is_refused_and_left_as_it_is(
-    tmp_path: Path, mode: int
-) -> None:
-    """S0323 round 1, red team RT-1 (refuse first, IMP-0075): another user account that may write in the app folder
-    could plant a file Finzytrack trusts (an AI app key's fingerprint, the run file the bridge reads), so the start
-    refuses it, says what to fix, and changes nothing."""
+@pytest.mark.parametrize("mode", [0o770, 0o720, 0o757, 0o702, 0o777, 0o773])
+def test_S0323_r2_the_users_app_folder_others_may_write_in_is_made_private_and_taken(tmp_path: Path, mode: int) -> None:
+    """S0323 round 2, V2-1 (owner, 2026-12-13: "Yes, option b"): the user's own folder that group or others may write
+    in is made private, keeping every other bit (who may read or search it), and the start goes on; nothing in it is
+    changed. Round 1 refused it (must not pass: a refusal, or a mode still open)."""
     if sys.platform == "win32":
         pytest.skip(NO_MODE_BITS)
     from app.platform.adapters import app_folder
 
     data = tmp_path / "app"
     data.mkdir()
+    (data / "kept.txt").write_bytes(b"ours")
     data.chmod(mode)
-    refusal = app_folder.prepare(data)
-    assert isinstance(refusal, app_folder.AppFolderRefusal)
-    assert refusal == app_folder.AppFolderRefusal(str(data), None, shared=True)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        assert data.stat().st_mode & 0o777 == mode & ~0o022
+        assert (data / "kept.txt").read_bytes() == b"ours"
+    finally:
+        data.chmod(0o700)
+
+
+def test_S0323_r2_a_folder_the_linux_shell_made_under_umask_002_is_made_private_and_taken(tmp_path: Path) -> None:
+    """V2-1's case: on Linux the shell's webview makes the app folder with `create_dir_all` (0777 less the umask)
+    before the sidecar starts, and writes its own files in it; under the user-private-group umask 002 that is 0775.
+    The start makes it 0755 (a folder in it too) and goes on; the bridge then trusts the folder (its rule is stricter
+    than the start's on no folder)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.mcp.bridge import kept_privately
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "share" / "com.finzytrack.desktop"
+    old = os.umask(0o002)
+    try:
+        os.makedirs(data)
+        (data / "webkitgtk" / "cache").mkdir(parents=True)
+        (data / "webkitgtk" / "cache" / "entry").write_bytes(b"x")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (data / "webkitgtk" / "link").symlink_to(outside)
+    finally:
+        os.umask(old)
+    outside.chmod(0o777)
+    assert data.stat().st_mode & 0o777 == 0o775
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert data.stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk").stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk" / "cache").stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk" / "cache" / "entry").stat().st_mode & 0o777 == 0o664, "files are not judged"
+    assert outside.stat().st_mode & 0o777 == 0o777, "a link is never followed"
+    outside.chmod(0o755)
+    held = data.stat()
+    assert kept_privately(held.st_mode, held.st_uid, os.getuid(), folder=True)
+    assert isinstance(app_folder.prepare(data), AppFolder), "every later start: nothing left to change"
+
+
+def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the folder was open, another account may have put an entry in it (a key list, the agents' switch, a
+    bytecode file): the start refuses, with the text that says the folder or something in it is another account's.
+    A test cannot `chown`: the entry is told as another account's through `os.lstat`."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    planted = data / "logs" / "planted"
+    planted.write_bytes(b"x")
+    data.chmod(0o777)
+    real = os.lstat
+    me = os.geteuid()
+
+    def lstat(path: str | os.PathLike[str], **kw: Any) -> os.stat_result:
+        got = real(path, **kw)
+        if Path(path) == planted:
+            fields = list(got)
+            fields[4] = me + 1  # st_uid
+            return os.stat_result(fields)
+        return got
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    try:
+        refusal = app_folder.prepare(data)
+    finally:
+        data.chmod(0o700)
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
     assert refusal.text == (
-        f"Finzytrack cannot start: another user account on this computer may change its data folder {data}. Make "
-        "sure the folder belongs to your user account and that no other account may write in it, then open Finzytrack "
-        "again."
+        f"Finzytrack cannot start: its data folder {data}, or something in it, belongs to another user account on "
+        "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
+        "the folder and everything in it, then open Finzytrack again."
     )
-    assert data.stat().st_mode & 0o777 == mode
-    assert list(data.iterdir()) == []
+    monkeypatch.setattr(os, "lstat", real)
+    data.chmod(0o777)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
+    finally:
+        data.chmod(0o700)
+
+
+def test_S0323_r2_a_folder_that_could_not_be_made_private_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The change of mode failed (the system's answer said) or did not hold (a drive whose modes are fixed): the start
+    is refused with the text that says so, never taken as private."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(0o777)
+
+    def refused(path: object, mode: int, **kw: Any) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    def ignored(path: object, mode: int, **kw: Any) -> None:
+        return None
+
+    try:
+        monkeypatch.setattr(os, "chmod", refused)
+        refusal = app_folder.prepare(data)
+        assert refusal == app_folder.AppFolderRefusal(str(data), errno.EPERM, "not_private")
+        assert refusal.text == (
+            f"Finzytrack cannot start: other user accounts on this computer may change its data folder {data}, and "
+            f"Finzytrack could not stop that ({os.strerror(errno.EPERM)}). Make sure only your user account may "
+            "write in the folder, then open Finzytrack again."
+        )
+        monkeypatch.setattr(os, "chmod", ignored)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+    finally:
+        monkeypatch.undo()
+        assert data.stat().st_mode & 0o777 == 0o777
+        data.chmod(0o700)
 
 
 @pytest.mark.parametrize("mode", [0o700, 0o750, 0o755, 0o711, 0o500])
@@ -2294,10 +2405,15 @@ def test_S0323_an_app_folder_of_another_user_account_is_refused(
     data = tmp_path / "app"
     data.mkdir(mode=0o700)
     me = os.geteuid()
+    data.chmod(0o777)
     monkeypatch.setattr(os, "geteuid", lambda: me + 1)
-    refusal = app_folder.prepare(data)
-    assert isinstance(refusal, app_folder.AppFolderRefusal)
-    assert refusal.shared
+    try:
+        refusal = app_folder.prepare(data)
+        assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+        assert data.stat().st_mode & 0o777 == 0o777, "another account's folder is never changed"
+    finally:
+        monkeypatch.undo()
+        data.chmod(0o700)
 
 
 @pytest.mark.parametrize(
@@ -2323,22 +2439,55 @@ def test_S0323_the_app_folders_rule_is_the_bridges_folder_rule(owner: int, mode:
         assert not (bridges and not ours)
 
 
-def test_S0323_an_app_folder_another_account_may_write_in_refuses_the_start_before_the_handshake(
+def test_S0323_r2_a_folder_inside_that_could_not_be_made_private_or_looked_at_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walk under a folder that was open: a folder in it whose change did not hold, or one that cannot be listed,
+    refuses the start (never taken as looked at)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "logs"
+    inner.mkdir(parents=True)
+    inner.chmod(0o777)
+    data.chmod(0o777)
+    real = os.chmod
+
+    def ignored_inside(path: str | os.PathLike[str], mode: int, **kw: Any) -> None:
+        if Path(path) != inner:
+            real(path, mode, **kw)
+
+    try:
+        monkeypatch.setattr(os, "chmod", ignored_inside)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+        monkeypatch.undo()
+        inner.chmod(0o000)
+        data.chmod(0o777)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "not_private")
+    finally:
+        monkeypatch.undo()
+        inner.chmod(0o700)
+        data.chmod(0o700)
+
+
+def test_S0323_r2_the_users_open_app_folder_is_made_private_and_the_sidecar_starts(
     tmp_path: Path, dirs: tuple[Path, Path]
 ) -> None:
+    """V2-1 through the entry: round 1 exited with code 2 here."""
     if sys.platform == "win32":
         pytest.skip(NO_MODE_BITS)
     data = tmp_path / "app"
     data.mkdir()
     data.chmod(0o777)
+    sidecar = Sidecar((data, dirs[1]))
     try:
-        r = _start(data, dirs[1])
+        sidecar.handshake()
+        assert data.stat().st_mode & 0o777 == 0o755
     finally:
+        sidecar.stop()
         data.chmod(0o700)
-    assert r.returncode == 2, r.stderr
-    assert "FT_READY" not in r.stdout
-    assert "another user account on this computer may change its data folder" in r.stderr
-    assert list(data.iterdir()) == [], "nothing written before the refusal"
 
 
 def test_S0100_a_parent_that_cannot_be_read_refuses_the_start_with_the_text_before_the_handshake(

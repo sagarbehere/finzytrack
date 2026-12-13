@@ -79,21 +79,28 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   - **damaged** (not parsable, breaks the format): "Start a new list…", a ConfirmDialog with focus on Cancel; the old
     file is kept aside, never deleted; at most 3 set-aside files kept;
   - **a newer format** (INV-17): never rewritten; "This list was made by a newer Finzytrack. Open it there."; no
-    "Start a new list…";
+    "Start a new list…". A file over 64 KiB is newer when its first 64 KiB hold a top-level `format` member above 1,
+    wherever it stands among the members (they are written sorted; S0323 round 2, V2-3); a newer list whose members
+    before `format` fill 64 KiB is read as damaged (a stated limit);
   - **a read error that may pass** (permission, I/O): "Try again"; no "Start a new list…";
   - **a file another user account may change** (S0323 round 1, red team RT-1; POSIX: not owned by the user running
     Finzytrack, or its group or others may write it; what others may read is not judged, as the file holds
     fingerprints only): "Another user account on this computer may change the list of AI app keys. Make the file
-    yours and writable only by you, then restart Finzytrack."; no "Start a new list…". The start refuses an app folder
-    another account may change (`msg:start.app_folder_shared`), so this meets only a loose file in the user's own
-    folder. **Limit (Windows):** neither is checked there (no mode bits; the app folder inherits the user profile's
+    yours and writable only by you, then restart Finzytrack."; no "Start a new list…". Refused, never made private:
+    a file's write bits decide its bytes, which another account may already have changed in a way no check can see.
+    The app folder differs (S0323 round 2, V2-1; owner, 2026-12-13: "Yes, option b"): the start refuses one that
+    belongs to another account (`msg:start.app_folder_shared`) and makes the user's own private, since a folder's
+    write bits decide only what may be added from now on, and what another account added shows by its owner (the
+    start refuses such an entry). Finzytrack writes the file 0600, so this meets only a file copied or restored by
+    hand. **Limit (Windows):** neither is checked there (no mode bits; the app folder inherits the user profile's
     ACL).
 - **Check:** find the entry by `id` (a dict); hash the secret; `hmac.compare_digest` with the stored hash; an unknown id
   is compared against a fixed dummy digest (kept; no claim that it makes timing uniform: the id is not secret).
 - **When it is checked:** on the bridge path, after `Callers.call` has used up the challenge, read the body and found
   its signature good; only then does the key go into the request's scope and its "last used" change. On an HTTP path
   (§4.3, the fallback, if built) from the headers before the body, since there it is the only credential (S0260's rule).
-- **Name:** 1 to 40 printable characters, unique in NFKC, case-folded form (`Café` typed two ways, a fullwidth letter
+- **Name:** 1 to 40 printable characters, unique in NFKC, case-folded form (NFKC, case folded, NFKC again, so the
+  form is closed: S0323 round 2, V2-4) (`Café` typed two ways, a fullwidth letter
   and another case are one name; S0323 round 1, RT-5; look-alikes of another script, a Cyrillic `Т` for a Latin `T`,
   stay different names: names are typed only by you, in the window), chosen by you; display only: every check uses the id
   (§10). **Rename** changes the list; Activity keeps the name recorded with each change; "Undo recent changes" finds
@@ -327,8 +334,9 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
 14. A create whose answer never reached the window (it closed, or the request was cut after the server saved) leaves a
     key nobody holds: it counts toward the 50 and can only be revoked (S0323, RT-8). The window's dialog cannot be
     closed while its create is in flight.
-15. Another user account that can change the app folder or the key file: refused, not defended (POSIX); on Windows not
-    checked (S0323, RT-1).
+15. Another user account that can change the key file, or that owns the app folder or an entry in it: refused, not
+    defended (POSIX); the user's own app folder that others may write in is made private at start (S0323 round 2,
+    V2-1); on Windows neither is checked (S0323, RT-1).
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

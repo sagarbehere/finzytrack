@@ -34,7 +34,7 @@ import struct
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
 from app.platform.adapters.windows_pending import NotOnWindowsError
 from app.platform.engine import AppFolderChangedError
@@ -153,40 +153,66 @@ class AppFolder:
             return False
 
 
+type RefusalWhy = Literal["set_up", "not_ours", "not_private"]
+
+
 @dataclass(frozen=True, slots=True)
 class AppFolderRefusal:
-    """The folder could not be made or made durable. `errno`: the system's answer, when it gave one. `shared`: the
-    folder is there but another user account may change it (`others_may_change`; S0323 round 1, red team RT-1)."""
+    """The folder could not be made, made durable or kept private. `errno`: the system's answer, when it gave one.
+    `why` (S0323 round 2, V2-1; owner, 2026-12-13: "Yes, option b"): "set_up", the folder could not be made or its
+    parent synced (`msg:start.app_folder`); "not_ours", the folder, or an entry in it, belongs to another user account
+    (`msg:start.app_folder_shared`); "not_private", the folder is the user's but group or others may write in it and
+    Finzytrack could not stop that (`msg:start.app_folder_not_private`)."""
 
     folder: str
     errno: int | None
-    shared: bool = False
+    why: RefusalWhy = "set_up"
 
     @property
     def text(self) -> str:
-        if self.shared:
+        if self.why == "not_ours":
             return shared_text(self.folder)
-        return refusal_text(self.folder, None if self.errno is None else os.strerror(self.errno))
+        answer = None if self.errno is None else os.strerror(self.errno)
+        if self.why == "not_private":
+            return not_private_text(self.folder, answer)
+        return refusal_text(self.folder, answer)
+
+
+OPEN_TO_OTHERS: Final = 0o022
+"""The mode bits by which the group or others may write: what the start takes away from the user's own folder."""
 
 
 def others_may_change(owner: int, mode: int) -> bool:
     """POSIX: whether a folder or an app file with this owner and mode may be changed by another user account: it is
     not owned by the user running Finzytrack (`geteuid`), or its group or others may write it (S0323 round 1, red team
-    RT-1: one rule for the app folder at start and for the files Finzytrack trusts in it). Reading is not judged here:
-    the app folder is made 0700 and every app file 0600, and what may be read by others is each file's own rule (the
-    run file's token, `app.mcp.bridge.kept_privately`, which applies this rule to folders). Windows: not checked (no
-    mode bits; the app folder inherits the user profile's ACL), a stated limit."""
+    RT-1). One rule, two remedies (round 2, V2-1): the app folder of the user's is made private at start (`prepare`),
+    since a folder's write bits decide only what may be added from now on, and what another account added shows by
+    its owner; a file whose bytes Finzytrack trusts (the AI app keys) is refused, never tightened, since its bytes may
+    already have been changed in a way no check can see. Reading is not judged here: what may be read by others is
+    each file's own rule (the run file's token, `app.mcp.bridge.kept_privately`, which applies this rule to folders).
+    Windows: not checked (no mode bits; the app folder inherits the user profile's ACL), a stated limit."""
     if sys.platform == "win32":
         return False
-    return owner != os.geteuid() or bool(mode & 0o022)
+    return owner != os.geteuid() or bool(mode & OPEN_TO_OTHERS)
 
 
 def shared_text(folder: str) -> str:
-    """`msg:start.app_folder_shared`: the app folder is there, but another user account may change it."""
+    """`msg:start.app_folder_shared`: the app folder, or something in it, belongs to another user account."""
     return (
-        f"Finzytrack cannot start: another user account on this computer may change its data folder {folder}. Make "
-        "sure the folder belongs to your user account and that no other account may write in it, then open Finzytrack "
-        "again."
+        f"Finzytrack cannot start: its data folder {folder}, or something in it, belongs to another user account on "
+        "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
+        "the folder and everything in it, then open Finzytrack again."
+    )
+
+
+def not_private_text(folder: str, answer: str | None) -> str:
+    """`msg:start.app_folder_not_private`: other user accounts may write in the user's app folder, and Finzytrack
+    could not take that right away."""
+    said = f" ({answer})" if answer else ""
+    return (
+        f"Finzytrack cannot start: other user accounts on this computer may change its data folder {folder}, and "
+        f"Finzytrack could not stop that{said}. Make sure only your user account may write in the folder, then open "
+        "Finzytrack again."
     )
 
 
@@ -240,12 +266,55 @@ def _sync_folder(path: Path) -> None:
         os.close(fd)
 
 
+def _make_private(path: Path, held: os.stat_result) -> AppFolderRefusal | None:
+    """The user's folder at `path`, which group or others may write in, made private (S0323 round 2, V2-1; owner,
+    2026-12-13: "Yes, option b"): group and others lose their write bits; every other bit is kept, so who may read
+    or search the folder stays as it was. Then every entry in it is looked at, links not followed: one of another
+    user account refuses the start (it may have been put there while the folder was open), and a folder of the
+    user's in it is made private the same way before its own entries are looked at. Each change is read back: a
+    system that took it silently (a drive whose modes are fixed) refuses the start too."""
+    folder = str(path)
+    try:
+        os.chmod(path, stat.S_IMODE(held.st_mode) & ~OPEN_TO_OTHERS)
+        now = os.stat(path)
+        if others_may_change(now.st_uid, now.st_mode):
+            return AppFolderRefusal(folder, None, "not_private")
+    except OSError as e:
+        return AppFolderRefusal(folder, e.errno, "not_private")
+    try:
+        return _entries_ours(path, folder)
+    except OSError as e:
+        return AppFolderRefusal(folder, e.errno, "not_private")
+
+
+def _entries_ours(path: Path, folder: str) -> AppFolderRefusal | None:
+    """Every entry under `path` the user's own (links looked at, never followed), its folders made private."""
+    if sys.platform == "win32":  # never reached: Windows has no mode bits to open a folder (`others_may_change`)
+        return None
+    for name in sorted(os.listdir(path)):
+        entry = path / name
+        info = os.lstat(entry)
+        if info.st_uid != os.geteuid():
+            return AppFolderRefusal(folder, None, "not_ours")
+        if stat.S_ISDIR(info.st_mode):
+            if info.st_mode & OPEN_TO_OTHERS:
+                os.chmod(entry, stat.S_IMODE(info.st_mode) & ~OPEN_TO_OTHERS)
+                if os.lstat(entry).st_mode & OPEN_TO_OTHERS:
+                    return AppFolderRefusal(folder, None, "not_private")
+            refused = _entries_ours(entry, folder)
+            if refused is not None:
+                return refused
+    return None
+
+
 def prepare(path: Path) -> AppFolder | AppFolderRefusal:
     """Make `path` if it is missing (its parent must exist) and sync its parent; the folder with its identity when both
-    hold (recorded before the sync, so the folder whose entry the sync made durable is the one identified). A folder
-    already there (a link followed) that another user account may change (`others_may_change`) is refused, never
-    changed (S0323 round 1, RT-1: another account could plant a file Finzytrack trusts, such as a key fingerprint or
-    the run file); one made now is 0700 and the user's own (the user's umask can only take bits away)."""
+    hold (recorded before the sync, so the folder whose entry the sync made durable is the one identified). One made
+    now is 0700 and the user's own (the user's umask can only take bits away). A folder already there (a link
+    followed) that another user account owns is refused, never changed; one of the user's that group or others may
+    write in is made private first (`_make_private`; S0323 round 2, V2-1: on Linux the desktop shell's webview may
+    make this folder before the sidecar, 0775 under the usual umask 002; round 1 refused it). Another account must
+    never plant a file Finzytrack trusts, such as a key fingerprint or the run file."""
     folder = str(path)
     try:
         try:
@@ -254,8 +323,12 @@ def prepare(path: Path) -> AppFolder | AppFolderRefusal:
             held = os.stat(path)
             if not stat.S_ISDIR(held.st_mode):
                 return AppFolderRefusal(folder, errno.ENOTDIR)
+            if sys.platform != "win32" and held.st_uid != os.geteuid():
+                return AppFolderRefusal(folder, None, "not_ours")  # refused, never changed
             if others_may_change(held.st_uid, held.st_mode):
-                return AppFolderRefusal(folder, None, shared=True)  # S0323 round 1, RT-1: refused, never changed
+                refused = _make_private(path, held)
+                if refused is not None:
+                    return refused
         made = AppFolder.of(path)
         for parent in dict.fromkeys((path.parent, path.resolve(strict=True).parent)):  # a link: its folder's too
             _sync_folder(parent)

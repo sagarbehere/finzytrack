@@ -17,7 +17,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -588,12 +588,46 @@ def test_a_newer_list_over_64_kib_is_newer_not_damaged(folder: Path) -> None:
     newer = json.dumps({"format": 2, "keys": []}).encode() + b" " * MAX_BYTES
     assert decode_keys(newer) == KeysNewer(2)
     assert decode_keys(file_of(row()) + b" " * MAX_BYTES) == KeysDamaged("too large")
-    assert decode_keys(b'{"keys": [], "format": 2}' + b" " * MAX_BYTES) == KeysDamaged("too large")
+    assert decode_keys(b'{"keys": [], "format": 1}' + b" " * MAX_BYTES) == KeysDamaged("too large")
     (folder / KEYS_FILE).write_bytes(newer)
     keys = store(folder)
     assert keys.state() == KeysNewer(2)
     assert keys.create("New", "read") == Refused("newer")
     assert (folder / KEYS_FILE).read_bytes() == newer
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        pytest.param({"defaults": {"per_hour": 60}, "format": 2, "keys": []}, id="a member sorted before format"),
+        pytest.param({"app": "x", "format": 3, "keys": [{"format": 1}]}, id="format beside a nested one"),
+        pytest.param({"a": 'say "format": 1, ok', "format": 2}, id="a value holding the word"),
+        pytest.param({"a": 'one " mark', "format": 2}, id="a value holding an escaped quote"),
+    ],
+)
+def test_a_newer_list_over_64_kib_is_newer_wherever_format_stands(head: dict[str, object]) -> None:
+    """V2-3 (INV-17, BL-0550): the encoder sorts members (`sort_keys=True`), so a later format's member named before
+    "format" comes first; the newer list is still told as newer."""
+    data = json.dumps(head, sort_keys=True).encode() + b" " * MAX_BYTES
+    assert data.index(b'"format"') > 1, "format is not the first member"
+    assert decode_keys(data) == KeysNewer(cast("int", head["format"]))
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        pytest.param(b'{"keys": [{"format": 2}]}', id="format only inside a nested object"),
+        pytest.param(b'{"note": "\\"format\\": 2", "keys": []}', id="format only inside a string"),
+        pytest.param(b'{"note": "' + b"x" * (MAX_BYTES + 10) + b'", "format": 2}', id="format past the bound"),
+        pytest.param(b'[{"format": 2}]', id="not an object"),
+        pytest.param(b'not JSON {"format": 2}', id="an object after other bytes"),
+        pytest.param(b'{"keys": [], "format": "2"}', id="format not an integer"),
+        pytest.param(b'{"keys": []} {"format": 2}', id="format after the object closed"),
+    ],
+)
+def test_a_list_over_64_kib_without_a_newer_top_level_format_is_damaged(data: bytes) -> None:
+    """Must not pass as newer: a `format` that is not the list's own member above 1, within the bytes read."""
+    assert decode_keys(data + b" " * MAX_BYTES) == KeysDamaged("too large")
 
 
 def test_a_member_named_twice_is_damaged() -> None:
@@ -680,6 +714,7 @@ def test_the_key_and_its_fingerprint_are_kept_out_of_every_repr(folder: Path) ->
         pytest.param("Tallyfox", "\uff34allyfox", True, id="a fullwidth letter"),
         pytest.param("Tallyfox", "TALLYFOX", True, id="case"),
         pytest.param("Straße", "STRASSE", True, id="case folded"),
+        pytest.param("\u0390", "\u03aa\u0301", True, id="one name only after folding twice (V2-4)"),
         pytest.param("Tallyfox", "\u0422allyfox", False, id="a Cyrillic look-alike (a stated limit)"),
         pytest.param("Tallyfox", "Tallyfox 2", False, id="another name"),
     ],

@@ -19,13 +19,17 @@ whole by `replace_app_file` (0600, synced, a rename), only under the store's loc
   field included: a newer build that adds one writes format 2), a doubled id or name, a value out of bounds, a link or
   anything but a regular file at the name, larger than `MAX_BYTES`;
 - `KeysNewer`: an integer `format` above 1 (INV-17: never rewritten, never read as ours), a file larger than
-  `MAX_BYTES` included when it starts `{"format": N` with N above 1 (every format keeps `format` as its first member,
-  as `encode_keys` writes it, so a newer list over our bound is told as newer, not damaged; S0323 round 1, V-7);
+  `MAX_BYTES` included when its first `MAX_BYTES` bytes hold a top-level `format` member above 1, wherever it stands
+  among the members (`top_format`; S0323 round 1, V-7; round 2, V2-3: the encoder sorts members), so a newer list
+  over our bound is told as newer, not damaged. Limit: a newer list whose members before `format` fill our bound is
+  damaged here;
 - `KeysUnreadable`: the system refused the read (a permission, an I/O error): it may pass at the next start;
 - `KeysShared` (POSIX; S0323 round 1, red team RT-1): the file is not owned by the user running Finzytrack, or its group
   or others may write it (`app_folder.others_may_change`, judged on the open file), so another user account could have
-  planted a fingerprint for a key it knows. The start already refuses an app folder another account may change; this
-  covers a loose file in the user's own folder. Fixed by the user (`chmod 600`), then a restart.
+  planted a fingerprint for a key it knows. Refused, never tightened: the start makes the user's app folder private
+  (`app_folder.prepare`), since a folder's write bits decide only what may be added from now on, but a file's decide
+  its bytes, which may already have been changed in a way no check can see (S0323 round 2, V2-1). Finzytrack makes
+  the file 0600, so this meets only a file copied or restored by hand. Fixed by the user, then a restart.
 In each, every change is refused (`Refused("damaged" | "newer" | "unreadable" | "shared")`) and the file is never
 replaced.
 "Start a new list…" for a damaged file is K3a's (BL-0550).
@@ -134,8 +138,11 @@ KEY_PATTERN: Final = re.compile(r"ftk_([A-Za-z0-9_-]{11})_([A-Za-z0-9_-]{43})")
 """A key, read only with `fullmatch` (the design's `^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$`)."""
 ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{11}")
 HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
-FORMAT_FIRST: Final = re.compile(rb'\A\s*\{\s*"format"\s*:\s*([0-9]{1,9})\s*[,}]')
-"""The start of a list in any format (its first member is `format`): read only for a file over `MAX_BYTES`."""
+OBJECT_START: Final = re.compile(rb"\A[ \t\n\r]*\{")
+SIGNIFICANT: Final = re.compile(rb'["{}\[\]]')
+STRING_REST: Final = re.compile(rb'(?:[^"\\]|\\.)*"', re.DOTALL)
+FORMAT_VALUE: Final = re.compile(rb"[ \t\n\r]*:[ \t\n\r]*([0-9]{1,9})[ \t\n\r]*[,}]")
+"""The top-level scan of a list over `MAX_BYTES` (`top_format`): JSON's whitespace only, a string's escapes skipped."""
 FIELDS: Final = frozenset(
     {"id", "name", "may", "per_hour", "created_at", "last_used_on", "last_seen_as", "revoked_at", "hash"}
 )
@@ -251,8 +258,10 @@ def parse_key(text: str) -> tuple[str, str] | None:
 
 
 def name_fold(name: str) -> str:
-    """The form in which two names are the same name (the module's docstring): NFKC, then case folded."""
-    return unicodedata.normalize("NFKC", name).casefold()
+    """The form in which two names are the same name (the module's docstring): NFKC, case folded, NFKC again, so the
+    form is closed (case folding may leave a sequence NFKC composes otherwise: U+0390 against U+03AA U+0301; S0323
+    round 2, V2-4; Unicode's NFKC_Casefold idea)."""
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFKC", name).casefold())
 
 
 def valid_name(name: str) -> bool:
@@ -325,13 +334,39 @@ def _members(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return out
 
 
+def top_format(head: bytes) -> int | None:
+    """The integer value of the top-level `format` member found in `head`, the start of a JSON object (a list too
+    large to be parsed: only its first bytes are read), or None. Wherever the member stands among the object's members
+    (S0323 round 2, V2-3: the encoder sorts them, so a later format's member named before "format" comes first), as
+    long as it lies within `head`; a member inside a nested value is not the list's format. A string is skipped whole,
+    escapes included, so a `"format"` inside a value is never taken for the member."""
+    if OBJECT_START.match(head) is None:
+        return None
+    depth, at = 0, 0
+    while (hit := SIGNIFICANT.search(head, at)) is not None:
+        mark = hit.group()
+        if mark == b'"':
+            rest = STRING_REST.match(head, hit.end())
+            if rest is None:  # cut off inside a string
+                return None
+            at = rest.end()
+            if depth == 1 and head[hit.end() : at - 1] == b"format":
+                value = FORMAT_VALUE.match(head, at)
+                if value is not None:
+                    return int(value.group(1))
+            continue
+        depth += 1 if mark in (b"{", b"[") else -1
+        if depth <= 0:  # the object closed
+            return None
+        at = hit.end()
+    return None
+
+
 def decode_keys(data: bytes) -> tuple[KeyEntry, ...] | KeysDamaged | KeysNewer:
     """What the file's bytes hold (the module's docstring): read only."""
     if len(data) > MAX_BYTES:
-        first = FORMAT_FIRST.match(data)
-        if first is not None and int(first.group(1)) > FORMAT:
-            return KeysNewer(int(first.group(1)))
-        return KeysDamaged("too large")
+        fmt = top_format(data[: MAX_BYTES + 1])
+        return KeysNewer(fmt) if fmt is not None and fmt > FORMAT else KeysDamaged("too large")
     try:
         parsed: object = json.loads(data.decode("utf-8"), parse_float=Decimal, object_pairs_hook=_members)
     except (UnicodeDecodeError, ValueError, RecursionError):  # `_DoubledMemberError` is a `ValueError`
