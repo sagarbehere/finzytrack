@@ -2244,8 +2244,8 @@ def test_S0323_an_app_folder_another_account_may_write_in_is_refused_and_left_as
     assert refusal == app_folder.AppFolderRefusal(str(data), None, shared=True)
     assert refusal.text == (
         f"Finzytrack cannot start: another user account on this computer may change its data folder {data}. Make "
-        f'sure the folder belongs to your user account and only you may write in it (in Terminal: chmod 700 "{data}"'
-        "), then open Finzytrack again."
+        "sure the folder belongs to your user account and that no other account may write in it, then open Finzytrack "
+        "again."
     )
     assert data.stat().st_mode & 0o777 == mode
     assert list(data.iterdir()) == []

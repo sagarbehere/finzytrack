@@ -185,8 +185,8 @@ def shared_text(folder: str) -> str:
     """`msg:start.app_folder_shared`: the app folder is there, but another user account may change it."""
     return (
         f"Finzytrack cannot start: another user account on this computer may change its data folder {folder}. Make "
-        f'sure the folder belongs to your user account and only you may write in it (in Terminal: chmod 700 "{folder}"'
-        f"), then open Finzytrack again."
+        "sure the folder belongs to your user account and that no other account may write in it, then open Finzytrack "
+        "again."
     )
 
 
