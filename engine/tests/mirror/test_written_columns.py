@@ -287,7 +287,7 @@ def test_the_rebuilds_load_finds_the_same_written_forms_as_the_open(tmp_path: Pa
     rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
     opened = load_root(root)
     assert keys == opened.keys
-    (parsed,) = keys.values()
+    (parsed,) = [v for (kind, _), v in keys.items() if kind is port.Transaction]  # S0322: the opens are keyed too
     first = parsed.postings[0]
     assert (first.price, first.price_number, first.cost) == ("@@", "1100", "{{}}")
 
@@ -372,7 +372,7 @@ def extra(entries, options_map):
 def test_a_plugins_own_load_adds_no_written_facts_in_either_load(tmp_path: Path) -> None:
     """Verifier F1 (the brief's "a plugin's own parse of a ledger file does not add or change facts"): the plugin's
     file is not part of the ledger's own parse, in the open or the rebuild, so both loads give the same parse map,
-    holding only the root's transaction."""
+    holding only the root's own directives (its transaction; its opens since S0322)."""
     root = write_ledger(
         tmp_path / "l",
         'option "insert_pythonpath" "TRUE"\nplugin "s0318_extra"\n'
@@ -386,5 +386,6 @@ def test_a_plugins_own_load_adds_no_written_facts_in_either_load(tmp_path: Path)
     keys: dict[Any, Any] = {}
     rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
     opened = load_root(root)
-    assert len(opened.keys) == 1
+    assert [kind for kind, _ in opened.keys].count(port.Transaction) == 1
+    assert {at[0] for _, at in opened.keys} == {str(root)}
     assert keys == opened.keys

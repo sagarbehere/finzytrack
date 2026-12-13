@@ -71,7 +71,7 @@ from ledger_engine.ledger import imports, load_failure, precision
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core.ledger_set import Absent, FileState, Fingerprint, Module, ModuleKey
 from ledger_engine.ledger.policy import LoadPolicy
-from ledger_engine.mirror.core.rows import Parsed, ParseKeys, Place
+from ledger_engine.mirror.core.rows import Parsed, ParseKeys, Spot
 
 type RefusalReason = Literal[
     "encrypted",
@@ -100,10 +100,10 @@ class Loaded:
     options: port.OptionsMap
     fingerprint: Fingerprint
     warnings: list[port.BeancountError] = field(default_factory=list[port.BeancountError])
-    keys: ParseKeys = field(default_factory=dict[Place, Parsed | None])
-    """The key digest and the postings as written of each transaction of the parse, by its place
-    (`entry_keys.parse_keys`), computed before booking: what the mirror's `transaction_key_digest` (S0234, BL-0388)
-    and as-written columns (S0318) read."""
+    keys: ParseKeys = field(default_factory=dict[Spot, Parsed | None])
+    """The key digest of each keyed directive of the parse and each transaction's postings as written, by kind and
+    place (`entry_keys.parse_keys`), computed before booking: what the mirror's `transaction_key_digest` (S0234,
+    BL-0388), as-written columns (S0318) and directive key digests (S0322) read."""
 
     @property
     def reported(self) -> list[port.BeancountError]:

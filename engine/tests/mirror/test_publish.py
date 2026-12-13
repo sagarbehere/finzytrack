@@ -1088,7 +1088,7 @@ def test_on_windows_the_cleanup_removes_a_read_only_folder_with_a_read_only_file
 
 def lunch_keys(root: Path) -> ParseKeys:
     """The parse keys the open would give the build (`entry_keys.parse_keys` of each file's parse)."""
-    out: dict[rows.Place, rows.Parsed | None] = {}
+    out: dict[rows.Spot, rows.Parsed | None] = {}
     for path in (root, root.parent / "inc.bean"):
         forms: dict[port.WrittenPlace, port.WrittenPosting] = {}
         with port.recording_written(forms):
@@ -1103,7 +1103,7 @@ def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation
     keys = lunch_keys(root)
     out = published(publish_job(fs, cache, root, keys=keys))
     inc = str(root.parent / "inc.bean")
-    [parsed] = [k for (f, line), k in keys.items() if (f, line) == (inc, 2)]
+    [parsed] = [k for (kind, at), k in keys.items() if (kind, at) == (port.Transaction, (inc, 2))]
     assert parsed is not None
     lunch = parsed.digest
     before = tree(mirror_of(cache))

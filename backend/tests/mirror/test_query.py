@@ -78,15 +78,15 @@ def test_a_select_over_public_compatibility_and_base_names_answers(mirror: Path)
 
 
 def test_every_table_and_view_of_the_surface_is_readable(mirror: Path) -> None:
-    """The population: every object of the build's DDL snapshot (20 base tables, 18 `r_*` views, 18 compatibility
-    views; S0243 added `m_account_parents`, S0319 `m_running_balances` and its view), read from the file, not from a
-    list here."""
+    """The population: every object of the build's DDL snapshot (21 base tables, 19 `r_*` views, 18 compatibility
+    views; S0243 added `m_account_parents`, S0319 `m_running_balances` and S0322 `m_ledger_profile`, each with its
+    view), read from the file, not from a list here."""
     con = sqlite3.connect(mirror)
     try:
         names = [n for (n,) in con.execute("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')")]
     finally:
         con.close()
-    assert len(names) == 56
+    assert len(names) == 58
     for name in names:
         answered(run(mirror, f"SELECT * FROM {name.upper()} LIMIT 1"))  # noqa: S608 (names from the file)
 
@@ -111,7 +111,7 @@ def test_ctes_windows_json_and_the_schema_table_answer(mirror: Path) -> None:
     assert len(rows) == 3
     assert rows[0][:4] == (3, "Assets:Bank", 989.5, 3)
     assert rows[0][4] == 2
-    assert rows[0][5] == 57  # 20 base tables, 18 `r_*` views, 18 compatibility views and 1 index (S0319)
+    assert rows[0][5] == 59  # 21 base tables, 19 `r_*` views, 18 compatibility views and 1 index (S0322)
 
 
 def test_a_trailing_semicolon_or_comment_is_one_statement(mirror: Path) -> None:

@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 from v0.4; 22 changed, 21 new, 100 same; 137 decided, 6 draft.
+Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 from v0.4; 22 changed, 31 new, 100 same; 147 decided, 6 draft.
 
 ## Tables
 
@@ -24,6 +24,7 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `custom_directives` | `m_custom_directives` | `r_custom_directives` | yes | entry | decided |
 | `stored_queries` | `m_stored_queries` | `r_stored_queries` | yes | entry | decided |
 | `ledger_options` | `m_ledger_options` | `r_ledger_options` | yes | load | decided |
+| `ledger_profile` | `m_ledger_profile` | `r_ledger_profile` | no | load | decided |
 | `account_balances` | `m_account_balances` | `r_account_balances` | yes | today | decided |
 | `lots` | `m_lots` | `r_lots` | yes | today | decided |
 | `commodity_usage` | `m_commodity_usage` | `r_commodity_usage` | yes | ledger-end | decided |
@@ -94,6 +95,9 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `booking` | TEXT / text | Booking method the `open` names (`STRICT`, `STRICT_WITH_SIZE`, `FIFO`, `LIFO`, `HIFO`, `AVERAGE`, `NONE`); NULL when it names none (the `booking_method` option then applies). | Open booking, as its text value. | n/a | v0.2.2 | same | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the `open` directive's metadata (for example `account_number`, `account-type`). | Open meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
 | `account_kind` | TEXT / text | The account's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`). | As `postings.account_kind`. | n/a | v0.4 | new | yes | decided |
+| `open_key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the account's kept `open` (the earliest) as parsed (the write contract's entry key, ADR-0008); NULL for an `open` a plugin made, and for two parsed `open`s at one place. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
+| `close_key_digest` | TEXT / hash | As `open_key_digest`, of the account's latest `close`; NULL while the account is open. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
+| `close_metadata_json` | TEXT / json-meta | JSON object of the latest `close`'s metadata (for example its `reason`: `json_extract(close_metadata_json, '$.reason')`); NULL while the account is open. | Close meta, converted by README 'Metadata JSON'. | n/a | v0.4 | new | yes | decided |
 
 ## `account_parents`
 
@@ -138,6 +142,7 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `asset_class` | TEXT / text | The commodity's `asset-class` metadata as written, as text (for example `cash`, `stock`, `etf`, `mutual-fund`); NULL when absent or never declared. | Commodity meta `asset-class`, as its Python text. | n/a | v0.2.2 | changed (ADR-0048): v0.2.2 bound the metadata value itself: a flag `TRUE` was stored as the text `1` (the column's TEXT affinity), a number (a Decimal to Beancount) failed its whole export. v0.4 stores the value's Python text (`True`, `5`); a text value is unchanged. | yes | decided |
 | `is_currency` | INTEGER / bool | 1 when the commodity is cash (a unit of account), 0 when it is a holding such as a stock or fund. | One value per code for the whole ledger, first rule that applies (ADR-0025 and its amendments of 2026-10-25 and 2026-11-08): 1 for a code listed in `operating_currency`, whatever its `asset-class`; else a declared `asset-class` (its text, trimmed, not empty) decides: 1 for `cash` or `currency` in any case, 0 for anything else; else 0 for a code the ledger holds only at cost: the units of some posting with a cost (`{...}`, `{}` included), and of no posting without cost in an account of kind Assets or Liabilities (by the `name_*` options) that never holds that code at cost, over every transaction (future-dated and padding ones included; a price `@` is not a cost); else 1 for a code that was ever a country's money in ISO 4217, current or historic; else 0. The ISO codes are the engine's pinned list (`ledger_engine.mirror.core.iso4217`: 277 codes derived from the ISO 4217 Maintenance Agency's List One of 2026-09-17 and List Three of 2026-01-01, whose SHA-256 the module records); precious metals (`XAU`), funds (`CLF`), accounting units (`XDR`) and the test and no-currency codes are not in it (owner, 2026-10-29). | n/a | v0.2.2 | changed (ADR-0025, L3-13): ADR-0025's one-time reclassification. v0.2.2: with `operating_currency` set, only the operating currencies were 1 (`asset-class` was not read); with none set, a declared `asset-class` decided (any value that was not empty, spaces included) and everything else was 1. v0.4, in a ledger with `operating_currency` (say INR): a code with no `asset-class` that is an ISO 4217 country's money and that the ledger does not hold only at cost moves 0 to 1: a USD bank account or USD credit card, also when a forex lot `USD {65 INR}` sits in another account (then the lot's USD counts as cash too, and leaves the holdings and gains views); an ISO code seen only as a cost or price currency, in a `price` directive or in a `balance` assertion; and a ticker spelt like an ISO code and held without cost in an asset account that never holds it at cost (bought there with only a price `10 BEL @ 250 INR`, padded there, or moved there without its cost); a code with `asset-class: "cash"` that is not an operating currency moves 0 to 1, a fund so tagged included (it then shows as units in the cash views); everything else keeps its value (a stock, a fund, gold, a ticker whose sales or splits are written without `{}` in its lot account or whose RSU income leg is in shares, and a currency held only at cost such as `USD {83 INR}` with no plain USD in another balance-sheet account stay 0). v0.4, in a ledger with no `operating_currency`: a code with no `asset-class` that is held only at cost or is not an ISO 4217 country's money moves 1 to 0 (a stock `VTI`, gold `XAU`, a currency held only as lots at cost, and non-ISO money such as `RMB`, `NTD`, `NIS`, `CNH`, a stablecoin, or a sub-unit such as `GBX`); an ISO currency held somewhere without cost stays 1; an `asset-class` of only spaces was a declaration in v0.2.2 (0) and is not one now, so the other rules decide. A declared `asset-class` decides as before, except on an operating currency, which is now always 1. | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the `commodity` directive's metadata; NULL when never declared. | Commodity meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+| `display_precision` | INTEGER / int | How many decimals the commodity is shown with: the number Beancount's display context finds most common among the numbers written in this commodity (`1.50`, `2.25` and `1.5` give 2), or the one `option "display_precision"` fixes (`EUR:0.001` gives 3); NULL when no number was written in it. | The load's `dcontext` (`port.display_precision`, most common; README "Display precision"). | n/a | v0.4 | new | yes | decided |
 
 ## `balance_assertions`
 
@@ -159,6 +164,7 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `metadata_json` | TEXT / json-meta | JSON object of the directive's metadata. | Balance meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
 | `pad_date` | TEXT / date | Date of the `pad` whose padding transaction Beancount inserted to satisfy this assertion; NULL when no padding was inserted for it. | README 'Pad pairing': the padding transaction Beancount made for this assertion. | n/a | v0.2.2 | changed (ADR-0024, INV-02): v0.2.2 re-implemented the pairing and got it wrong in two cases: a `pad` serves the first assertion of each currency (v0.2.2: only the first assertion of any currency), and an assertion that already matched gets no padding (v0.2.2 still paired it). v0.4 reads Beancount's own result. | yes | draft |
 | `pad_source_account` | TEXT / account | The account that `pad` draws from (usually Equity); NULL when no padding was inserted for this assertion. | README 'Pad pairing'. | n/a | v0.2.2 | changed (ADR-0024, INV-02): Follows `pad_date`. | yes | draft |
+| `key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the balance as parsed (the write contract's entry key, ADR-0008); NULL for an assertion a plugin made, and for two parsed balances at one place. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 
 ## `pad_directives`
 
@@ -174,6 +180,7 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `account` | TEXT / account | The account being padded. | Pad account. | n/a | v0.2.2 | same | yes | decided |
 | `source_account` | TEXT / account | The account the padding is drawn from (usually Equity). | Pad source account. | n/a | v0.2.2 | same | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the directive's metadata. | Pad meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+| `key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the pad as parsed (the write contract's entry key, ADR-0008); NULL for a pad a plugin made, and for two parsed pads at one place. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 
 ## `prices`
 
@@ -206,6 +213,7 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `tags_json` | TEXT / json-list | JSON array of the note's tags, sorted; NULL (not `[]`) when there are none, as in v0.2.2. | Note tags. | n/a | v0.2.2 | same | yes | decided |
 | `links_json` | TEXT / json-list | JSON array of the note's links, sorted; NULL when there are none. | Note links. | n/a | v0.2.2 | same | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the directive's metadata. | Note meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+| `key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the note as parsed (the write contract's entry key, ADR-0008); NULL for a note a plugin made, and for two parsed notes at one place. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 
 ## `events`
 
@@ -237,6 +245,8 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 | `tags_json` | TEXT / json-list | JSON array of the document's tags, sorted; NULL when there are none. | Document tags. | n/a | v0.2.2 | same | yes | decided |
 | `links_json` | TEXT / json-list | JSON array of the document's links, sorted; NULL when there are none. | Document links. | n/a | v0.2.2 | same | yes | decided |
 | `metadata_json` | TEXT / json-meta | JSON object of the directive's metadata. | Document meta, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+| `source` | TEXT / text | `ledger` for a `document` line of the ledger; `folder` for a document Beancount found as a dated file in a folder `option "documents"` names (never written in a file); NULL for a document a plugin made. | `ledger` when a parsed `document` stands at the entry's place; `folder` for the place Beancount's documents step gives every document it finds (the root file, line 0) (README "Directive keys"). | n/a | v0.4 | new | yes | decided |
+| `key_digest` | TEXT / hash | SHA-256 (lowercase hex) of the canonical key of the document as parsed (the write contract's entry key, ADR-0008); NULL for a document found in a documents folder or made by a plugin, and for two parsed documents at one place. Beancount's parser makes a document's path absolute, so the key holds it: the digest changes when the ledger's folder moves, though no byte of the ledger changes. | `entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README "Directive keys"). | n/a | v0.4 | new | no | decided |
 
 ## `custom_directives`
 
@@ -277,6 +287,17 @@ Surface version 1. 20 tables, 143 columns: 121 from v0.2.2, 1 from v0.3.0, 21 fr
 |---|---|---|---|---|---|---|---|---|
 | `key` | TEXT / text | The option's name. | Options map key. | n/a | v0.2.2 | same | yes | decided |
 | `value_json` | TEXT / json-value | The option's value as JSON (a list for list options such as `operating_currency`); an enum such as `booking_method` appears as its Python text, `"Booking.STRICT"`. | Options map value, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+
+## `ledger_profile`
+
+- **One row is:** One row: the facts of the load's options that readers need typed (the Ledger Profile, ADR-0024).
+- **As of:** load
+- **Origin:** v0.4; **status:** decided; **cites:** ADR-0024, CAP-RECON-THROUGH
+- **Note:** The same options stay in `ledger_options` as Beancount's values in JSON; a column here is the one typed reading of one of them (README "Ledger profile").
+
+| Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
+|---|---|---|---|---|---|---|---|---|
+| `tolerance_multiplier` | TEXT / decimal | Beancount's `option "tolerance_multiplier"` (default `0.5`; the deprecated name `inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put one there). | Options map `tolerance_multiplier`, a Decimal or a whole number, in the mirror's plain notation (README "Ledger profile"). | A factor, not an amount: positive as Beancount reads it (`0.5`). | v0.4 | new | yes | decided |
 
 ## `account_balances`
 

@@ -164,7 +164,7 @@ def test_the_open_and_the_rebuild_find_the_same_parse_keys(tmp_path: Path) -> No
     opened = load_root(root)
     found: dict[Any, Any] = {}
     port.real_load(str(root), [], on_parse=lambda entries, forms: found.update(entry_keys.parse_keys(entries, forms)))
-    assert len(opened.keys) == 2
+    assert [kind for kind, _ in opened.keys].count(port.Transaction) == 2  # S0322: other kinds are keyed too
     assert found == opened.keys
 
 
@@ -252,7 +252,7 @@ def test_the_rebuilds_load_fills_the_same_parse_keys_as_the_open(tmp_path: Path)
     keys: dict[Any, Any] = {}
     rebuild._real_load(str(root), [], keys)  # pyright: ignore[reportPrivateUsage]
     opened = load_root(root)
-    assert len(opened.keys) == 1
+    assert [kind for kind, _ in opened.keys].count(port.Transaction) == 1  # S0322: other kinds are keyed too
     assert keys == opened.keys
 
 

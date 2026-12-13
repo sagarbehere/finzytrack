@@ -355,6 +355,16 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "The account's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`).",
                 None,
             ),
+            SurfaceColumn(
+                "close_metadata_json",
+                "TEXT",
+                "json-meta",
+                (
+                    "JSON object of the latest `close`'s metadata (for example its `reason`: "
+                    "`json_extract(close_metadata_json, '$.reason')`); NULL while the account is open."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(
@@ -462,6 +472,18 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "TEXT",
                 "json-meta",
                 "JSON object of the `commodity` directive's metadata; NULL when never declared.",
+                None,
+            ),
+            SurfaceColumn(
+                "display_precision",
+                "INTEGER",
+                "int",
+                (
+                    "How many decimals the commodity is shown with: the number Beancount's display context "
+                    "finds most common among the numbers written in this commodity (`1.50`, `2.25` and `1.5` "
+                    'give 2), or the one `option "display_precision"` fixes (`EUR:0.001` gives 3); NULL when no'
+                    " number was written in it."
+                ),
                 None,
             ),
         ),
@@ -681,6 +703,17 @@ TABLES: tuple[SurfaceTable, ...] = (
                 None,
             ),
             SurfaceColumn("metadata_json", "TEXT", "json-meta", "JSON object of the directive's metadata.", None),
+            SurfaceColumn(
+                "source",
+                "TEXT",
+                "text",
+                (
+                    "`ledger` for a `document` line of the ledger; `folder` for a document Beancount found as a"
+                    ' dated file in a folder `option "documents"` names (never written in a file); NULL for a '
+                    "document a plugin made."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(
@@ -748,6 +781,25 @@ TABLES: tuple[SurfaceTable, ...] = (
                     ' such as `booking_method` appears as its Python text, `"Booking.STRICT"`.'
                 ),
                 None,
+            ),
+        ),
+    ),
+    SurfaceTable(
+        "r_ledger_profile",
+        ("One row: the facts of the load's options that readers need typed (the Ledger Profile, ADR-0024)."),
+        (
+            SurfaceColumn(
+                "tolerance_multiplier",
+                "TEXT",
+                "decimal",
+                (
+                    'Beancount\'s `option "tolerance_multiplier"` (default `0.5`; the deprecated name '
+                    "`inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check "
+                    "written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` "
+                    "tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put"
+                    " one there)."
+                ),
+                "A factor, not an amount: positive as Beancount reads it (`0.5`).",
             ),
         ),
     ),

@@ -155,17 +155,35 @@ class Written:
 
 @dataclass(frozen=True, slots=True)
 class Parsed:
-    """What the mirror keeps of one parsed transaction, by its place: `digest`, the digest of its key as parsed
-    (`entry_keys.parse_keys`), and `postings`, its postings as written, in written order; None when the parse's record
-    of them is incomplete (a posting the record missed), so no posting of it is named."""
+    """What the mirror keeps of one parsed directive, by its kind and place: `digest`, the digest of its key as parsed
+    (`entry_keys.parse_keys`), and, for a transaction, `postings`, its postings as written, in written order; None
+    when the parse's record of them is incomplete (a posting the record missed), so no posting of it is named. Other
+    kinds have no postings (`()`)."""
 
     digest: str
     postings: tuple[Written, ...] | None
 
 
-type ParseKeys = Mapping[Place, Parsed | None]
-"""Each place a parsed transaction stands at -> what the mirror keeps of it (`Parsed`; `entry_keys.parse_keys`); None
-when two parsed transactions claim the place."""
+KEYED: Final[tuple[type, ...]] = (
+    port.Transaction,
+    port.Open,
+    port.Close,
+    port.Balance,
+    port.Pad,
+    port.Note,
+    port.Document,
+)
+"""The kinds of directive the mirror names by their key digest (README "Directive keys"): those a write targets.
+Prices, events, commodities, custom and query directives are not keyed (nothing targets them; a ledger may hold many
+prices)."""
+
+type Spot = tuple[type, Place]
+"""A parsed directive's kind (its Beancount class, one of `KEYED`) and its place. Kinds are kept apart: Beancount
+puts a `pad`'s padding transaction at the pad's place, and it must not take the pad's digest."""
+
+type ParseKeys = Mapping[Spot, Parsed | None]
+"""Each kind and place a parsed directive of `KEYED` stands at -> what the mirror keeps of it (`Parsed`;
+`entry_keys.parse_keys`); None when two parsed directives of that kind claim the place."""
 
 
 def cost_numbers(form: port.WrittenPosting) -> str | None:
@@ -296,12 +314,18 @@ def source_account(txn: port.Transaction, posting: port.Posting) -> str | None:
 # ---- tables -------------------------------------------------------------------------------------------------------
 
 
-def parsed_at(txn: port.Transaction, keys: ParseKeys) -> Parsed | None:
-    """The parsed transaction at this transaction's place (its `digest` is the key digest of README "Transaction
-    columns"); None when none, or more than one, stands there (a `pad`'s padding transaction, one a plugin made at
-    another directive's place)."""
-    at = place(txn.meta)
-    return None if at is None else keys.get(at)
+def parsed_at(kind: type, entry: port.Directive, keys: ParseKeys) -> Parsed | None:
+    """The parsed directive of `kind` at this entry's place (its `digest` is the key digest of README "Transaction
+    columns" and "Directive keys"); None when none, or more than one, stands there (a `pad`'s padding transaction, a
+    document Beancount found in a documents folder, one a plugin made at a place of its own or another directive's)."""
+    at = place(entry.meta)
+    return None if at is None else keys.get((kind, at))
+
+
+def key_digest(kind: type, entry: port.Directive | None, keys: ParseKeys) -> str | None:
+    """`parsed_at`'s digest, or None (also for no entry)."""
+    parsed = None if entry is None else parsed_at(kind, entry, keys)
+    return None if parsed is None else parsed.digest
 
 
 NOT_WRITTEN: Final[tuple[Value, ...]] = (None,) * 6
@@ -365,7 +389,7 @@ def posting_rows(
     ids = transaction_ids(txns, hashes)
     out: list[Row] = []
     for ordinal, (txn, tid, digest, mark) in enumerate(zip(txns, ids, hashes, marks, strict=True), start=1):
-        parsed = parsed_at(txn, keys)
+        parsed = parsed_at(port.Transaction, txn, keys)
         key = None if parsed is None else parsed.digest
         as_written = written_columns(parsed)
         meta = txn.meta or {}
@@ -505,22 +529,32 @@ def commodity_rows(entries: Sequence[port.Directive], options: port.OptionsMap) 
                 asset_class,
                 is_currency(code, asset_class, operating, at_cost),
                 None if entry is None else meta_json(entry.meta),
+                display_precision(options, code),
             )
         )
     return out
 
 
-def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str]) -> list[Row]:
-    """The earliest `open` of each account (the first in entry order on a tie); its latest `close`."""
+def display_precision(options: port.OptionsMap, code: str) -> int | None:
+    """README "Display precision" (L3-08): the fractional digits Beancount's display context finds most common for
+    `code` over the numbers written in the ledger, or fixes by `option "display_precision"`; None when no number was
+    written in it."""
+    seen = port.display_precision(options, code)
+    return None if seen is None else seen.most_common
+
+
+def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str], keys: ParseKeys) -> list[Row]:
+    """The earliest `open` of each account (the first in entry order on a tie); its latest `close` (the first in entry
+    order on a tie), with each one's key digest (README "Directive keys") and the close's metadata."""
     opens: dict[str, tuple[int, port.Open]] = {}
-    closes: dict[str, date] = {}
+    closes: dict[str, port.Close] = {}
     for index, entry in enumerate(entries):
         if isinstance(entry, port.Open):
             kept = opens.get(entry.account)
             if kept is None or entry.date < kept[1].date:
                 opens[entry.account] = (index, entry)
-        elif isinstance(entry, port.Close) and (entry.account not in closes or entry.date > closes[entry.account]):
-            closes[entry.account] = entry.date
+        elif isinstance(entry, port.Close) and (entry.account not in closes or entry.date > closes[entry.account].date):
+            closes[entry.account] = entry
     out: list[Row] = []
     for _, entry in sorted(opens.values(), key=lambda kept: kept[0]):
         close = closes.get(entry.account)
@@ -528,11 +562,14 @@ def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str]) 
             (
                 entry.account,
                 entry.date.isoformat(),
-                None if close is None else close.isoformat(),
+                None if close is None else close.date.isoformat(),
                 json.dumps(list(entry.currencies or [])),
                 None if entry.booking is None else str(entry.booking.value),
                 meta_json(entry.meta),
                 kind_of.get(grammar.account_root(entry.account)),
+                key_digest(port.Open, entry, keys),
+                key_digest(port.Close, close, keys),
+                None if close is None else meta_json(close.meta),
             )
         )
     return out
@@ -564,7 +601,7 @@ def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port
     return paired
 
 
-def balance_rows(entries: Sequence[port.Directive]) -> list[Row]:
+def balance_rows(entries: Sequence[port.Directive], keys: ParseKeys) -> list[Row]:
     paired = pad_pairing(entries)
     out: list[Row] = []
     for entry in entries:
@@ -586,27 +623,56 @@ def balance_rows(entries: Sequence[port.Directive]) -> list[Row]:
                 meta_json(entry.meta),
                 None if pad is None else pad.date.isoformat(),
                 None if pad is None else pad.source_account,
+                key_digest(port.Balance, entry, keys),
             )
         )
     return out
 
 
-def directive_rows(entries: Sequence[port.Directive]) -> dict[str, list[Row]]:
-    """The tables with one row per directive of a kind, numbered in entry order."""
+FOLDER_LINE: Final = 0
+"""The line Beancount's documents step gives a document it found in a documents folder (`find_documents`:
+`new_metadata(<the root file>, 0)`); no parsed directive stands on line 0."""
+
+
+def folder_document(entry: port.Document, options: port.OptionsMap) -> bool:
+    """README "Document source": a document Beancount's documents step made from a file in an `option "documents"`
+    folder, by the place it gives every such document: the root file, line 0."""
+    return place(entry.meta) == (options.get("filename"), FOLDER_LINE)
+
+
+def document_source(entry: port.Document, options: port.OptionsMap, keys: ParseKeys) -> tuple[str | None, str | None]:
+    """The document's `source` and `key_digest`: `folder` with no digest for one the documents step found (never
+    written, so never named); `ledger` with its digest for one a parsed `document` stands at; else NULL and NULL (a
+    plugin's)."""
+    if folder_document(entry, options):
+        return "folder", None
+    digest = key_digest(port.Document, entry, keys)
+    return (None if digest is None else "ledger"), digest
+
+
+def directive_rows(
+    entries: Sequence[port.Directive], options: port.OptionsMap, keys: ParseKeys
+) -> dict[str, list[Row]]:
+    """The tables with one row per directive of a kind, numbered in entry order; the keyed kinds (`pad`, `note`,
+    `document`) end with their key digest (README "Directive keys"), a document with its source before it."""
     names = ("pad_directives", "prices", "notes", "events", "documents", "custom_directives", "stored_queries")
     out: dict[str, list[Row]] = {name: [] for name in names}
     for e in entries:
+        after: tuple[Value, ...] = ()
         match e:
             case port.Pad():
                 table, row = "pad_directives", (e.account, e.source_account)
+                after = (key_digest(port.Pad, e, keys),)
             case port.Price():
                 table, row = "prices", (e.currency, number(e.amount.number), e.amount.currency)
             case port.Note():
                 table, row = "notes", (e.account, e.comment, tag_list_or_null(e.tags), tag_list_or_null(e.links))
+                after = (key_digest(port.Note, e, keys),)
             case port.Event():
                 table, row = "events", (e.type, e.description)
             case port.Document():
                 table, row = "documents", (e.account, e.filename, tag_list_or_null(e.tags), tag_list_or_null(e.links))
+                after = document_source(e, options, keys)
             case port.Custom():
                 table, row = "custom_directives", (e.type, json.dumps([json_value(v) for v in e.values]))
             case port.Query():
@@ -614,12 +680,31 @@ def directive_rows(entries: Sequence[port.Directive]) -> dict[str, list[Row]]:
             case _:
                 continue
         rows = out[table]
-        rows.append((len(rows) + 1, e.date.isoformat(), *row, meta_json(e.meta)))
+        rows.append((len(rows) + 1, e.date.isoformat(), *row, meta_json(e.meta), *after))
     return out
 
 
 def option_rows(options: port.OptionsMap) -> list[Row]:
     return [(str(key), json.dumps(json_value(value))) for key, value in options.items()]
+
+
+def multiplier(value: object) -> str | None:
+    """README "Ledger profile" (T7): Beancount's `tolerance_multiplier` as plain decimal text. Beancount multiplies by
+    it, so a Decimal or an int (a plugin may set one) is a multiplier; anything else (a bool, a float, a text, a
+    number that is not finite) is None, never a guess."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return number(Decimal(value))
+    if isinstance(value, Decimal) and value.is_finite():
+        return number(value)
+    return None
+
+
+def profile_rows(options: port.OptionsMap) -> list[Row]:
+    """The ledger profile's one row (README "Ledger profile"): the facts of the load's options that readers need
+    typed."""
+    return [(multiplier(options.get("tolerance_multiplier")),)]
 
 
 def error_rows(errors: Sequence[port.BeancountError]) -> list[Row]:
@@ -833,15 +918,16 @@ def table_rows(
     kind_of = kinds(options)
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
-    accounts = account_rows(entries, kind_of)
+    accounts = account_rows(entries, kind_of, keys)
     tables: dict[str, list[Row]] = {
         "postings": posting_rows(txns, kind_of, keys, unbalanced_marks(txns, errors, options)),
         "accounts": accounts,
         "account_parents": account_parent_rows([cast("str", row[0]) for row in accounts], kind_of),
         "commodities": commodity_rows(entries, options),
-        "balance_assertions": balance_rows(entries),
-        **directive_rows(entries),
+        "balance_assertions": balance_rows(entries, keys),
+        **directive_rows(entries, options, keys),
         "ledger_options": option_rows(options),
+        "ledger_profile": profile_rows(options),
         "account_balances": account_balance_rows(up_to_today),
         "lots": lot_rows(up_to_today),
         "commodity_usage": usage_rows(txns),

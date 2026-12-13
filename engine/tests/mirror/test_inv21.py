@@ -41,12 +41,13 @@ INSTALLS = REPO / "corpora" / "workspaces" / "legacy"
 INSTALL_GOLDENS: dict[str, Any] = json.loads((INSTALLS / "goldens.json").read_text(encoding="utf-8"))["installs"]
 # The directive types the metadata-keys case pins, the table and column that hold their metadata, and the order that
 # matches the goldens' (file order). `commodities` is sorted by code and has rows for used, never declared codes (NULL
-# metadata), so its declared rows are read in line order. `Close` has no table in the surface.
+# metadata), so its declared rows are read in line order. A `close`'s metadata (its `reason`) is on its account's
+# row since S0322 (the latest `close`; the case closes each account once).
 DIRECTIVE_TABLES = {
     "Open": ("m_accounts", "metadata_json", "rowid"),
     "Commodity": ("m_commodities", "metadata_json", "json_extract(metadata_json, '$.lineno')"),
+    "Close": ("m_accounts", "close_metadata_json", "rowid"),
 }
-NO_TABLE = {"Close"}
 # The install's ledgers hold these directive types too; each table's rows are in Beancount's entry order.
 INSTALL_TABLES = DIRECTIVE_TABLES | {
     "Balance": ("m_balance_assertions", "metadata_json", "rowid"),
@@ -120,7 +121,7 @@ def test_every_case_passes_its_goldens(tmp_path: Path) -> None:
 
 def test_the_directive_metadata_goldens(tmp_path: Path) -> None:
     golden = GOLDENS["cases"]["metadata-keys"]["directives"]
-    assert {d["type"] for d in golden} == set(DIRECTIVE_TABLES) | NO_TABLE
+    assert {d["type"] for d in golden} == set(DIRECTIVE_TABLES)
     con, root = build_case("metadata-keys", tmp_path)
     for kind, (table, column, order) in DIRECTIVE_TABLES.items():
         want = [d["metadata_json"] for d in golden if d["type"] == kind]

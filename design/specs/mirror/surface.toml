@@ -660,6 +660,48 @@ why = "Custom root names work end to end."
 user_sql = true
 status = "decided"
 
+[[table.column]]
+name = "open_key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the account's kept `open` (the earliest) as parsed (the write contract's entry key, ADR-0008); NULL for an `open` a plugin made, and for two parsed `open`s at one place."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-EDIT"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "close_key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "As `open_key_digest`, of the account's latest `close`; NULL while the account is open."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-CLOSE"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "close_metadata_json"
+type = "TEXT"
+format = "json-meta"
+meaning = "JSON object of the latest `close`'s metadata (for example its `reason`: `json_extract(close_metadata_json, '$.reason')`); NULL while the account is open."
+source = "Close meta, converted by README 'Metadata JSON'."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["INV-21", "CAP-ACCT-CLOSE"]
+why = "A close's `reason` is a released key read forever (INV-21); the account drawer shows it."
+user_sql = true
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── account_parents
 [[table]]
 name = "account_parents"
@@ -889,6 +931,20 @@ why = ""
 user_sql = true
 status = "decided"
 
+[[table.column]]
+name = "display_precision"
+type = "INTEGER"
+format = "int"
+meaning = "How many decimals the commodity is shown with: the number Beancount's display context finds most common among the numbers written in this commodity (`1.50`, `2.25` and `1.5` give 2), or the one `option \"display_precision\"` fixes (`EUR:0.001` gives 3); NULL when no number was written in it."
+source = "The load's `dcontext` (`port.display_precision`, most common; README \"Display precision\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["L3-08", "ADR-0024"]
+why = "Balances and checks are shown, and written, at the commodity's own scale, never at the scale of one stray number (A-accounts parity 2.10, Finance meaning 8)."
+user_sql = true
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── balance_assertions
 [[table]]
 name = "balance_assertions"
@@ -1068,6 +1124,20 @@ why = "Follows `pad_date`."
 user_sql = true
 status = "draft"
 
+[[table.column]]
+name = "key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the balance as parsed (the write contract's entry key, ADR-0008); NULL for an assertion a plugin made, and for two parsed balances at one place."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-EDIT"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── pad_directives
 [[table]]
 name = "pad_directives"
@@ -1147,6 +1217,20 @@ change = "same"
 cites = []
 why = ""
 user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the pad as parsed (the write contract's entry key, ADR-0008); NULL for a pad a plugin made, and for two parsed pads at one place."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-EDIT"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
 status = "decided"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────── prices
@@ -1353,6 +1437,20 @@ why = ""
 user_sql = true
 status = "decided"
 
+[[table.column]]
+name = "key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the note as parsed (the write contract's entry key, ADR-0008); NULL for a note a plugin made, and for two parsed notes at one place."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-EDIT"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
+status = "decided"
+
 # ─────────────────────────────────────────────────────────────────────────────────────────────── events
 [[table]]
 name = "events"
@@ -1541,6 +1639,34 @@ change = "same"
 cites = []
 why = ""
 user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "source"
+type = "TEXT"
+format = "text"
+meaning = "`ledger` for a `document` line of the ledger; `folder` for a document Beancount found as a dated file in a folder `option \"documents\"` names (never written in a file); NULL for a document a plugin made."
+source = "`ledger` when a parsed `document` stands at the entry's place; `folder` for the place Beancount's documents step gives every document it finds (the root file, line 0) (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["CAP-DOC-ACCOUNT"]
+why = "A folder document is listed but never edited or detached: removing its file is the only way to remove it (A-accounts T6)."
+user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "key_digest"
+type = "TEXT"
+format = "hash"
+meaning = "SHA-256 (lowercase hex) of the canonical key of the document as parsed (the write contract's entry key, ADR-0008); NULL for a document found in a documents folder or made by a plugin, and for two parsed documents at one place. Beancount's parser makes a document's path absolute, so the key holds it: the digest changes when the ledger's folder moves, though no byte of the ledger changes."
+source = "`entry_keys.parse_keys` over the load's parse, matched by the directive's kind, `filename` and `lineno` (README \"Directive keys\")."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0008", "CAP-ACCT-EDIT"]
+why = "A write that edits or deletes the directive names it by `{kind, account, date, key_digest}` (A-accounts B.2 \"References\"); a NULL marks an entry no file holds (JB-16)."
+user_sql = false
 status = "decided"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────── custom_directives
@@ -1741,6 +1867,31 @@ origin = "v0.2.2"
 change = "same"
 cites = []
 why = ""
+user_sql = true
+status = "decided"
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────── ledger_profile
+[[table]]
+name = "ledger_profile"
+base = "m_ledger_profile"
+row = "One row: the facts of the load's options that readers need typed (the Ledger Profile, ADR-0024)."
+as_of = "load"
+origin = "v0.4"
+status = "decided"
+cites = ["ADR-0024", "CAP-RECON-THROUGH"]
+note = "The same options stay in `ledger_options` as Beancount's values in JSON; a column here is the one typed reading of one of them (README \"Ledger profile\")."
+
+[[table.column]]
+name = "tolerance_multiplier"
+type = "TEXT"
+format = "decimal"
+meaning = "Beancount's `option \"tolerance_multiplier\"` (default `0.5`; the deprecated name `inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put one there)."
+source = "Options map `tolerance_multiplier`, a Decimal or a whole number, in the mirror's plain notation (README \"Ledger profile\")."
+sign = "A factor, not an amount: positive as Beancount reads it (`0.5`)."
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0024", "CAP-RECON-THROUGH"]
+why = "\"Agrees\" in Accounts and Reconcile is exactly Beancount's verdict, from the written amount and this multiplier (A-accounts T7, Finance meaning 8)."
 user_sql = true
 status = "decided"
 
