@@ -56,7 +56,7 @@
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
 | F1 | Medium | c | The brief's "a plugin's own parse adds no facts" had no test (mutant M9, every parse recorded, survived). Fixed: the verifier's test adopted, `test_a_plugins_own_load_adds_no_written_facts_in_either_load`; M9 re-run: killed. |
-| F2 | Low | e | Every overlay load pays the record (30k transactions: parse map +16.6 MB, RSS +20 MB / +13%, load +5-12%), the preview's and the copy's included. Stated as the cost in the mirror README; BL-0529 (record only where a mirror is built), no code now. |
+| F2 | Low | e | Every overlay load pays the record (30k transactions: parse map +16.6 MB, RSS +20 MB / +13%, load +5-12%), the preview's and the copy's included. Stated as the cost in the mirror README; BL-0531 (record only where a mirror is built), no code now. |
 | F3 | Low | c | `listing._written`'s shape checks were untested. Fixed: `test_as_written_columns_not_of_their_shapes_are_a_mirror_the_list_cannot_read` (five shapes, with its near miss); three mutants on the checks: killed. |
 | F4 | Low | d | The SQL surface text and `PostingItem`'s docstring said NULL for any plugin posting; the README's limit says one copying a written posting's metadata takes its index. Fixed: both now say so (surface.toml → surface.md, `surface_gen.py`, the API contract). |
 
