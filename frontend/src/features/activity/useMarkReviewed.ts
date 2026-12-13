@@ -21,6 +21,7 @@ import { computed, onScopeDispose, shallowRef, type ComputedRef, type Ref } from
 
 import { useApi } from '../../api/client'
 import { operationKeys } from '../../api/keys'
+import { newRequestId } from '../../api/requestId'
 import type { MarkedReviewed } from '../../api/schemas'
 import { showToast } from '../../components/app/useToasts'
 import { nowMs } from '../../platform/clock'
@@ -44,7 +45,8 @@ export interface MarkReviewed {
   markAll(body: MarkAllBody): void
 }
 
-type Request = { kind: 'one'; changeId: string } | { kind: 'all'; body: MarkAllBody }
+/** One press: what it marks, and its `request_id` (made once per press, so a repeat is answered alike). */
+type Request = ({ kind: 'one'; changeId: string } | { kind: 'all'; body: MarkAllBody }) & { requestId: string }
 
 /** The marks of workspace `ws`'s Activity page. */
 export function useMarkReviewed(ws: string): MarkReviewed {
@@ -98,7 +100,13 @@ export function useMarkReviewed(ws: string): MarkReviewed {
 
   const op = useMutation({
     mutationFn: (r: Request) =>
-      api.post(MARK, { path: { ws } }, r.kind === 'one' ? { change_ids: [r.changeId] } : { ...r.body }),
+      api.post(
+        MARK,
+        { path: { ws } },
+        r.kind === 'one'
+          ? { request_id: r.requestId, change_ids: [r.changeId] }
+          : { request_id: r.requestId, ...r.body },
+      ),
     onSuccess: (answer: { data: MarkedReviewed }, r: Request) => {
       readAgain(r.kind === 'all')
       if (!alive) return
@@ -131,10 +139,10 @@ export function useMarkReviewed(ws: string): MarkReviewed {
     live,
     refusedBusy,
     markOne(changeId) {
-      start({ kind: 'one', changeId })
+      start({ kind: 'one', changeId, requestId: newRequestId() })
     },
     markAll(body) {
-      start({ kind: 'all', body })
+      start({ kind: 'all', body, requestId: newRequestId() })
     },
   }
 }

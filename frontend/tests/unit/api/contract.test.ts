@@ -111,6 +111,10 @@ describe('[S0046] the generated API types', () => {
       | 'CURSOR_MISMATCH'
       | 'QUERY_REFUSED' // S0228: query.sql's refusals (ADR-0016)
       | 'OPERATION_UNKNOWN' // S0230: a name no operation has, or one not offered to the caller
+      | 'SESSION_UNKNOWN' // S0307: Import's sessions (A-import B.2)
+      | 'SESSION_HELD'
+      | 'SESSION_UNREADABLE'
+      | 'REQUEST_ID_REUSED' // S0307 fix round 3 (RT2-3): a stage's request id sent again with another request
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

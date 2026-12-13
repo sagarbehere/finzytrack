@@ -48,6 +48,7 @@ import type { ActivityRow, ListedChange } from '../../api/schemas'
 import { partyName } from '../../components/app/party'
 import { requestUndo, requestUndoChain, undoReason, undoRunning, UNDO_RUNNING } from '../changes'
 import { queryLimitsOf } from '../../api/limits'
+import { newRequestId } from '../../api/requestId'
 import type { ReadParams } from '../../api/keys'
 import { useCursorPages } from '../../api/pages'
 import EmptyState from '../../components/app/EmptyState.vue'
@@ -434,7 +435,7 @@ const rowLabel = (v: RowView) =>
 
 // --- Set aside (board 8) ------------------------------------------------------------------------------------------
 const setAsideOp = useMutation({
-  mutationFn: () => api.post(SET_ASIDE, { path: { ws } }, undefined),
+  mutationFn: (requestId: string) => api.post(SET_ASIDE, { path: { ws } }, { request_id: requestId }),
   onSuccess: (answer) => {
     const n = answer.data.moved
     showToast({ tone: 'success', title: `Set aside ${formatCount(n)} damaged ${n === 1 ? 'change' : 'changes'}.` })
@@ -453,7 +454,7 @@ async function onSetAside(): Promise<void> {
     body: 'Finzytrack moves them out of the activity list into a folder beside it. Nothing is deleted, and nothing in your ledger changes. The changes they belong to can no longer be undone.',
     action: 'Set aside',
   })
-  if (yes) setAsideOp.mutate()
+  if (yes) setAsideOp.mutate(newRequestId())
 }
 
 // --- Keys ---------------------------------------------------------------------------------------------------------

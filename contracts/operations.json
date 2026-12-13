@@ -1872,7 +1872,7 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first\nresult).",
         "properties": {
           "account": {
             "anyOf": [
@@ -1982,6 +1982,12 @@
             "default": null,
             "title": "Flagged"
           },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
           "change_ids": {
             "anyOf": [
               {
@@ -2044,6 +2050,9 @@
             "title": "Skip Flagged"
           }
         },
+        "required": [
+          "request_id"
+        ],
         "title": "MarkReviewed",
         "type": "object"
       },
@@ -2076,6 +2085,7 @@
         "CHANGE_NOT_FOUND",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_RECORDS_DAMAGED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
@@ -2753,9 +2763,19 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "The input of an operation that takes none (besides the workspace in its address).",
-        "properties": {},
-        "title": "NoInput",
+        "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "SetAsideCall",
         "type": "object"
       },
       "output": {
@@ -2776,6 +2796,7 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_SET_ASIDE_FAILED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
@@ -2783,6 +2804,302 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved."
+    },
+    {
+      "name": "import.sessions.discard",
+      "mcp_name": "import_sessions_discard",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.sessions.discard",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id"
+        ],
+        "title": "SessionCall",
+        "type": "object"
+      },
+      "output": {
+        "description": "Nothing: the session is gone (or was never the caller's).",
+        "properties": {},
+        "title": "Discarded",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Discard one of your open imports and the work in it. Your ledger is not changed. Refused while its save has no known outcome."
+    },
+    {
+      "name": "import.sessions.get",
+      "mcp_name": "import_sessions_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.sessions.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionRef",
+        "type": "object"
+      },
+      "output": {
+        "description": "One import session as a list shows it (no drafts).",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "last_change": {
+            "title": "Last Change",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "revision",
+          "created",
+          "last_change",
+          "sources",
+          "drafts",
+          "files",
+          "client",
+          "read_only",
+          "damaged"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read one of your open imports: its state, revision, last change and counts."
+    },
+    {
+      "name": "import.sessions.list",
+      "mcp_name": "import_sessions_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.sessions.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "SessionInfo": {
+            "description": "One import session as a list shows it (no drafts).",
+            "properties": {
+              "session_id": {
+                "title": "Session Id",
+                "type": "string"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "created": {
+                "title": "Created",
+                "type": "string"
+              },
+              "last_change": {
+                "title": "Last Change",
+                "type": "string"
+              },
+              "sources": {
+                "title": "Sources",
+                "type": "integer"
+              },
+              "drafts": {
+                "title": "Drafts",
+                "type": "integer"
+              },
+              "files": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Client"
+              },
+              "read_only": {
+                "title": "Read Only",
+                "type": "boolean"
+              },
+              "damaged": {
+                "title": "Damaged",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "session_id",
+              "state",
+              "revision",
+              "created",
+              "last_change",
+              "sources",
+              "drafts",
+              "files",
+              "client",
+              "read_only",
+              "damaged"
+            ],
+            "title": "SessionInfo",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/$defs/SessionInfo"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded."
     },
     {
       "name": "ledger.errors",

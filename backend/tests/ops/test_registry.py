@@ -9,14 +9,15 @@ declaration that must pass (EP-29).
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.errors import DomainError
 from app.main import REGISTRY
-from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query
+from app.ops.fields import RequestId
+from app.ops.op import WORKSPACE_ERRORS, NoInput, Op, propose, query, stage
 from app.ops.registry import Registry, RegistryError, registry_problems
 from app.platform.errors import ErrorCode
 
@@ -150,9 +151,15 @@ def test_a_version_below_one_is_refused(version: int) -> None:
     assert "a version is 1 or more" in problems(op(version=version))
 
 
+class Staged(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId
+
+
 def test_a_stage_is_served_as_a_post_that_writes_no_ledger() -> None:
     """S0240 round 3: its first operation, `changes.set_aside_damaged` (shared-layer §2.1: machine-local state)."""
-    declared = Op("area.verb", 1, "stage", "ledger", "s", NoInput, Out, (), run)
+    declared = Op("area.verb", 1, "stage", "ledger", "s", Staged, Out, (ErrorCode.REQUEST_ID_REUSED,), run)
     assert registry_problems((declared,)) == []
     assert (declared.method, declared.writes, declared.idempotent) == ("POST", "none", True)
 
@@ -310,6 +317,9 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "changes.mark_reviewed",
         "changes.propose_undo",
         "changes.set_aside_damaged",
+        "import.sessions.discard",
+        "import.sessions.get",
+        "import.sessions.list",
         "ledger.errors",
         "query.schema",
         "query.sql",
@@ -320,6 +330,95 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "workspaces.current",
     ]
     assert isinstance(REGISTRY.ops, tuple)  # immutable: nothing registers at run time (INV-11)
+
+
+# -- a stage's request_id (shared-layer §2.8, B-J13; BL-0498 part 1; S0307) ------------------------------------------
+
+
+class NoRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    session_id: str
+
+
+class OptionalRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId | None = None
+
+
+class DefaultedRequestId(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: RequestId = "00000000-0000-4000-8000-000000000000"
+
+
+class AnyText(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: str
+
+
+class UpperCaseUuid(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: Annotated[str, Field(pattern=r"^[0-9A-F-]{36}$")]
+
+
+@pytest.mark.parametrize("model", [NoInput, NoRequestId, OptionalRequestId, DefaultedRequestId, AnyText, UpperCaseUuid])
+def test_a_stage_without_a_required_request_id_of_the_kernels_form_is_refused(model: type[BaseModel]) -> None:
+    declared = stage(
+        name="area.verb", version=1, scope="ledger", summary="s", input=model, output=Out, errors=(), run=run
+    )
+    assert "a stage's input has a required request_id" in problems(declared)
+
+
+def test_a_stage_with_the_kernels_request_id_passes() -> None:
+    declared = stage(
+        name="area.verb",
+        version=1,
+        scope="ledger",
+        summary="s",
+        input=Staged,
+        output=Out,
+        errors=(ErrorCode.REQUEST_ID_REUSED,),
+        run=run,
+    )
+    assert registry_problems((declared,)) == []
+
+
+def test_no_stage_is_exempt_and_every_stage_of_the_product_has_the_kernels_request_id() -> None:
+    """F9 (owner, 2026-12-12: "Add request_id (Recommended)"): the two trail stages take one like every stage."""
+    import app.ops.registry as registry
+
+    assert not hasattr(registry, "REQUEST_ID_EXEMPT")
+    stages = [op for op in REGISTRY.ops if op.kind == "stage"]
+    assert {op.name for op in stages} >= {"changes.set_aside_damaged", "changes.mark_reviewed"}
+    for op in stages:
+        assert registry_problems((op,)) == [], op.name
+
+
+def test_a_stage_whose_repeats_its_own_state_answers_is_declared_so() -> None:
+    """A stage either keeps the answers its repeats get (the session store's answer files: `own_answers`) or has the
+    kernel's answer book answer them; only a stage declares either."""
+    declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, own_answers=True)
+    assert "only a stage keeps its own answers" in problems(declared)
+
+
+def test_queue_keys_are_for_a_stage_only() -> None:
+    declared = Op("area.verb", 1, "query", "ledger", "s", NoInput, Out, (), run, queues=lambda caller, inp: ("k",))
+    assert "only a stage runs in a session's queue" in problems(declared)
+
+
+def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
+    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every stage alike."""
+    declared = stage(
+        name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
+    )
+    assert "a stage declares REQUEST_ID_REUSED" in problems(declared)
+    for op in REGISTRY.ops:
+        if op.kind == "stage":
+            assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name
 
 
 # -- S0311 (BL-0395): an operation's own bound on agent calls --------------------------------------------------------

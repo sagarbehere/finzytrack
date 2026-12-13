@@ -137,7 +137,9 @@ backend/src/app/
                  (their only constructors live in ledger), dates.civil_date (today),
                  rounding policy, metadata vocabulary, PriceIndex,
                  the DomainError taxonomy, the shared tagged-union Result types; accounts.KINDS,
-                 the five canonical account kinds' one display order (S0251)
+                 the five canonical account kinds' one display order (S0251),
+                 parse.py (S0282): the one amount and date parser for import (every sign form, digit groups
+                 checked, impossible dates refused)
   platform/      KERNEL, mostly ports. Port protocols (Clock, Ids, Rng, FileSystem, Http, Imap,
                  Llm, SecretResolver, Locks, ProcessInfo, EnginePort), the registry base
                  (self-describing catalogs), observability (log context, @timed), the PlanStore,
@@ -287,7 +289,17 @@ backend/src/app/
                  by `changes.apply` and recorded with `undoes` (S0276)
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
-                 RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers
+                 RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
+                 Built (S0282): `core/buckets.py` (lines, not transactions, rejected rows; `tally`),
+                 `core/csv_rows.py` (a CSV file's rows streamed from its bytes, the rule's first and last physical lines cut
+                 off first, S0290), `core/rows.py` (a source's rows in their part: header, body, footer),
+                 `core/tabular.py` (`read_rows`: a rule's rows into outcomes, every row in one bucket, by the rule's stated
+                 `column_count`; without it, the proposal to confirm),
+                 `core/sheet_rows.py` (a sheet's typed cells as text, the sheet's table; S0296),
+                 `adapters/spreadsheet.py` (XLSX: the expansion-ratio guard, the parts it needs streamed
+                 through defusedxml, the rule's sheet, rows to `grid_rows`; S0296),
+                 `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
+                 the kernel's (`domain/parse.py`)
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step
                  measures, transforms, compute functions, viz registry + viz-input adapters, BQL steps,
                  ad-hoc query (Analyze)
@@ -550,7 +562,9 @@ The core is stateless. **These are all the stateful parts of the backend, and no
 | "Copy to workspace…" item carried across a switch | `UserContainer` | at most one item (a dashboard, rule or theme file's text) | ADR-0063, ADR-0021 amendment; dropped when the user cancels or after the target adds it or declines |
 | Recipe memo | `WorkspaceContainer` | configurable bytes, LRU | Keyed on `ledger_version` + transitive step-input hash (ADR-0029) |
 | Categorizer model handle | `WorkspaceContainer`; persisted per `ledger_version` in the cache dir | 1 per ws | L4-13 |
-| Import sessions | disk, `local/<key>/import-sessions/` | N days | ADR-0027 |
+| Import sessions (and Reconcile's, `reconcile-sessions/`) | disk, `local/<key>/import-sessions/`, read per call, never held (S0307, `app.platform.sessions`) | per caller and family, declared once in `app.platform.staged` (the window one import, an AI client four); never evicted, never deleted by age (A-import D9); the ending answers of the last 256 ended sessions of a family (`.ended/`, a few hundred bytes each) | ADR-0027; ends only at commit or discard |
+| Session queues (`SessionQueues`) | `UserContainer` (its `WorkspaceSlot`, shared by every open; S0307 and its fix round 1, RT-2; `app.workspaces.queues`) | one entry per workspace and session or creation key with a call queued or running: the calls in flight | entry evicted when its last call ends; a queued call whose open ended is refused at its turn (JB-3) |
+| Stage answer book (`StageAnswers`) | `UserContainer` (its `WorkspaceSlot`; S0307 fix round 1, F9; `app.workspaces.answers`) | at most 256 results of stages that keep no answers of their own (the trail's set-aside and review marks) | oldest first past the bound; a failed call leaves none; memory only (a repeat after a restart runs again) |
 | Workspace containers | `UserContainer` (its `WorkspaceSlot`) | at most one open; a closed workspace's container is released at once, never kept for a quick return (ADR-0063, superseding review:23 §3.8) | a switch releases the current one before the target opens (ADR-0063). Built in S0204: `app.workspaces.containers.WorkspaceSlot`, a listener of the open-workspace record (built when it tells the open, before the gate serves; released when it tells the close; a second one raises); the `WorkspaceContainer` holds its key, its mirror folder and the floors, and nothing resident: each read pins and opens its own connection |
 | Generation floors | `UserContainer` | one number per workspace key still registered (and the one being opened) | publish.md §3: the highest generation number published or served this session, sent with every open; survives a switch, so a workspace's `ledger_version` never goes back within a session. Built in S0204: `app.workspaces.containers.GenerationFloors` (the rebuild sends it with BL-0215) |
 
@@ -1121,7 +1135,8 @@ The versions below are the newest stable releases published on or before **2026-
 | tzdata | 2026.5 | Windows `zoneinfo`; a test dependency (the `dev` group, `sys_platform == 'win32'`) until product code names a zone: the sidecar's "today" reads the machine's zone through the C runtime (S0131) |
 | casparser | 1.4.1 | CAS adapter (ports) |
 | ofxtools | 1.0.1 | OFX parsing moves to the backend (ADR-0027); 1.1.x is under 14 days old |
-| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5) |
+| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 as a **test** dependency only (it writes the fixtures; the reader reads XLSX's parts itself, fix round 1); xlrd **not added**: its licence's advertising and acknowledgment clauses are the owner's (`design/inbox/20261211-xlrd-licence-old-xls.md`, BL-0512) |
+| defusedxml | 0.7.1 | since S0296: every XLSX part is parsed with its `iterparse`, no DTD allowed (A-import T9) |
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |
 | rapidfuzz | 3.14.6 | matcher text similarity |

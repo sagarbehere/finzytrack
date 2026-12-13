@@ -10,7 +10,8 @@ Refused unless listed in `corpora/MANIFEST.tsv` with the same SHA-256 and an own
   OFX/QFX/QIF, PDF, mail, archives); binary files other than images and fonts (the privacy scanner cannot
   read them); data-like text files (.txt, .json, .xml, no extension, ...) whose content looks like a
   statement (OFX markers, or five or more dated lines with amounts), in corpora/ and fixtures/ too, except the
-  synthetic test assets named in SYNTHETIC_ASSETS (BL-0023).
+  synthetic test assets named in SYNTHETIC_ASSETS (BL-0023) and the design mock-ups named in
+  STATEMENT_SNIFF_EXEMPT (IMP-0117; they skip the sniff's dated-lines count only, every other rule here and the privacy scan still run).
 Refused: a MANIFEST.tsv row that is malformed or whose owner review date is not a real date up to today.
 
 Refused: a submodule (its content is outside this repo's scans).
@@ -75,6 +76,16 @@ SYNTHETIC_ASSETS = (
     "corpora/trail/format-2/01938a5c-7e1b-7d2f-9a4e-6b3c8f1d2e5b.pending.json",
 )
 
+# Design mock-ups whose invented example rows the statement sniff cannot tell from a statement: exact paths, exempt
+# from the sniff's dated-lines count only (OFX markers, the name rules above, the binary rule and scripts/privacy_scan.py still apply). Each entry is a
+# loosening. The Import mock-up (S0277): approved by the owner, 2026-12-09, choosing "Exempt this one mock-up path
+# (Cleanest, Recommended)": "Name design/specs/verticals/assets/A-import/mockup.html in the guard as exempt from
+# statement detection (like the earlier named exemptions, IMP-0058/IMP-0112); every other scan (cards, IBAN, names,
+# amounts denylist) still runs on it. You review its content in every design round anyway." (IMP-0117.)
+STATEMENT_SNIFF_EXEMPT = (
+    "design/specs/verticals/assets/A-import/mockup.html",
+)
+
 
 def matches(name: str, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(name.lower(), p) for p in patterns)
@@ -114,6 +125,11 @@ def as_text_bytes(blob: bytes) -> bytes:
         if blob.startswith(bom):
             return blob.decode(codec, errors="replace").encode("utf-8")
     return blob
+
+
+def has_ofx_markers(blob: bytes) -> bool:
+    """The sniff's OFX half alone: what an exempt mock-up (STATEMENT_SNIFF_EXEMPT) is still refused for."""
+    return bool(OFX_MARK.search(as_text_bytes(blob[:800_000])[:200_000]))
 
 
 def looks_like_statement(blob: bytes) -> bool:
@@ -173,7 +189,8 @@ def check(paths: list[str], blob_of, symlinks: dict[str, str] | None = None,
         elif blob is not None and path in SYNTHETIC_ASSETS and not reviewed and not parses_as_json(blob):
             problems.append(f"{path}: a named synthetic asset must stay JSON written by our tools; refused")
         elif blob is not None and PurePosixPath(name).suffix.lower() in SNIFF_EXTS and path not in SYNTHETIC_ASSETS \
-                and not reviewed and looks_like_statement(blob):
+                and not reviewed and (has_ofx_markers(blob) if path in STATEMENT_SNIFF_EXEMPT
+                                      else looks_like_statement(blob)):
             problems.append(f"{path}: content looks like a bank/broker statement (dated lines with amounts or OFX "
                             f"markers); move an anonymized, owner-reviewed copy to corpora/ with a {MANIFEST} entry")
     return problems

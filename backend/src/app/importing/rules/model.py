@@ -1,0 +1,423 @@
+"""A tabular rule (CSV now, spreadsheets with A-import slice I2): v0.3's rule format read unchanged, as format 1, with
+two keys added for the statement check (`design/specs/verticals/A-import.md` B.2 "Rules"; inventory V 3.10;
+CAP-IMP-RULES-TABULAR). Pure: `read_rule` takes the mapping a rule file's YAML gives; finding, loading and saving the
+files is the RuleStore's (slice I11).
+
+The keys, as v0.3 read them (defaults in brackets):
+- `name` (required, text);
+- `separator` [`,`], one character, not a quote, a line break, a digit, the decimal mark, `.`, an apostrophe or a
+  space (each is written inside numbers; a tab is allowed). A rule with a `,` decimal mark that states no separator
+  loads (a v0.3 XLS rule has none, and a sheet's cells are typed), but the CSV reader refuses it
+  (`importing.core.csv_rows.open_csv`): read with the default `,`, a CSV file's unquoted amounts split in two and can
+  read short (S0296 fix rounds 1 and 2, V4, R2-7);
+- `encoding` [`utf-8`], a text encoding Python knows;
+- `skip_lines_start`, `skip_lines_end` [0]: the file's first and last physical lines, cut off before the CSV reader
+  reads the rest (owner, 2026-12-11: "Count physical lines (Recommended)"; `importing.core.csv_rows`); the same lines
+  v0.3 skipped unless a quoted cell in them spans lines (v0.3 counted CSV rows: such a header needs its count raised);
+- `date_format` [`%Y-%m-%d`] (`app.domain.parse.date_format`); `decimal_separator` [`.`], `.` or `,`;
+- `columns` (required): 1-based column numbers: `date` (required), either `amount` or both `amount_debit` and
+  `amount_credit`, and optional `payee`, `narration`, `memo`; no two of the number columns (date, the amounts,
+  balance) share a column;
+- `default_account`, `default_currency`: optional text, checked against the ledger later (anchor checks, slice I4b);
+  a rule without a currency has none (v0.3 assumed USD; F7);
+- `negate_amounts` [false]: every amount's sign is flipped (a card file that prints purchases as positive).
+Added (A-import B.2; D2):
+- `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
+- `columns.balance`: the running balance after each row, read for the statement check only;
+- `balance_sign` [`as_written`]: `flip` for a file whose Balance column counts the other way from its amounts.
+- `column_count` (none): the number of cells in the bank's export, which the user confirms once per bank (owner,
+  2026-12-10: "B: Rule states its columns (Recommended)"); at least the rule's rightmost mapped column. A rule
+  without it reads no lines: the reader answers the proposal to confirm (`app.importing.core.tabular`). The key is
+  `column_count`, not `columns`, which names the column mapping in v0.3's format.
+- `columns.dr_cr` with `dr_cr_values: {debit: [...], credit: [...]}` (BL-0502; owner, 2026-12-10: "Rule states it
+  (Recommended)"): for an export that writes every amount unsigned and says in a column of its own whether the row is
+  a debit or a credit. Only with one `amount` column. The column is not one the rule maps for anything else; the
+  values are the exact cell texts that mean debit and credit, compared after trimming spaces and ignoring case (case
+  never changes what a bank's indicator means; a case-only difference would list every row for no safety), each set
+  non-empty and the two disjoint. No spelling is built in and nothing is inferred: the reader lists a row whose cell
+  holds any other value (`app.importing.core.tabular`). Each needs the other.
+
+For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
+- `sheet_index` [0]: the sheet by its place, counted from 0 (the first sheet); `sheet_name`: the sheet by its name,
+  exactly as the workbook names it. A rule giving both reads the name, as v0.3 did, and warns that the index is not
+  read. A CSV file has no sheet: both keys are read and not used.
+
+A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
+does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
+still reads; v0.3 ignored such keys silently. Values are taken as YAML types them: a number written in quotes is text
+and refused (v0.3's reader converted it).
+"""
+
+from __future__ import annotations
+
+import codecs
+from collections.abc import Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Final, cast
+
+from app.domain.parse import DateFormat, DecimalMark, Unreadable, date_format
+
+__all__ = [
+    "Columns",
+    "DebitCredit",
+    "DrCrValues",
+    "RuleInvalid",
+    "RuleRead",
+    "RuleWarning",
+    "Sign",
+    "TabularRule",
+    "read_rule",
+]
+
+
+class Sign(StrEnum):
+    AS_WRITTEN = "as_written"
+    FLIP = "flip"
+
+
+@dataclass(frozen=True, slots=True)
+class DebitCredit:
+    """Two amount columns: money out (`debit`) and money in (`credit`)."""
+
+    debit: int
+    credit: int
+
+
+@dataclass(frozen=True, slots=True)
+class DrCrValues:
+    """The texts of the `dr_cr` column that mean debit (money out) and credit (money in), trimmed and case-folded."""
+
+    debit: frozenset[str]
+    credit: frozenset[str]
+
+    def side(self, text: str) -> int | None:
+        """The side a `dr_cr` cell's text names: -1 debit, 1 credit, None neither (trimmed, any case); the one home of
+        this comparison (the CSV reader and the spreadsheet's sign check, S0296 R4-2)."""
+        folded = text.strip().casefold()
+        return -1 if folded in self.debit else 1 if folded in self.credit else None
+
+
+@dataclass(frozen=True, slots=True)
+class Columns:
+    """1-based column numbers. `amount` is one column, or the debit and credit pair; `dr_cr` the column that says
+    whether a one-column amount is a debit or a credit (BL-0502)."""
+
+    date: int
+    amount: int | DebitCredit
+    payee: int | None
+    narration: int | None
+    memo: int | None
+    balance: int | None
+    dr_cr: int | None = None
+
+    @property
+    def mapped(self) -> frozenset[int]:
+        """The columns the rule maps."""
+        amount = (self.amount.debit, self.amount.credit) if isinstance(self.amount, DebitCredit) else (self.amount,)
+        return frozenset(
+            c
+            for c in (self.date, *amount, self.payee, self.narration, self.memo, self.balance, self.dr_cr)
+            if c is not None
+        )
+
+    @property
+    def highest(self) -> int:
+        """The rightmost column the rule maps."""
+        return max(self.mapped)
+
+
+@dataclass(frozen=True, slots=True)
+class TabularRule:
+    name: str
+    separator: str
+    encoding: str
+    skip_start: int
+    skip_end: int
+    date_format: DateFormat
+    decimal_mark: DecimalMark
+    columns: Columns
+    default_account: str | None
+    default_currency: str | None
+    sign: Sign
+    balance_sign: Sign
+    column_count: int | None = None
+    dr_cr_values: DrCrValues | None = None
+    sheet: int | str = 0
+    """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
+
+
+@dataclass(frozen=True, slots=True)
+class RuleWarning:
+    key: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleRead:
+    rule: TabularRule
+    warnings: tuple[RuleWarning, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RuleInvalid:
+    """The rule cannot be used: `key` names the key (`columns.date` for a column), `why` says what is wrong."""
+
+    key: str
+    why: str
+
+
+_KEYS: Final = frozenset(
+    {
+        "name",
+        "separator",
+        "encoding",
+        "skip_lines_start",
+        "skip_lines_end",
+        "date_format",
+        "decimal_separator",
+        "columns",
+        "default_account",
+        "default_currency",
+        "negate_amounts",
+        "sign",
+        "balance_sign",
+        "column_count",
+        "dr_cr_values",
+        "sheet_index",
+        "sheet_name",
+    }
+)
+_NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
+_COLUMN_KEYS: Final = (
+    "date",
+    "amount",
+    "amount_debit",
+    "amount_credit",
+    "payee",
+    "narration",
+    "memo",
+    "balance",
+    "dr_cr",
+)
+_NUMBER_COLUMNS: Final = ("date", "amount", "amount_debit", "amount_credit", "balance")
+
+
+class _Invalid(Exception):
+    def __init__(self, key: str, why: str) -> None:
+        super().__init__(key)
+        self.key = key
+        self.why = why
+
+
+def read_rule(data: Mapping[str, object]) -> RuleRead | RuleInvalid:
+    """The rule a rule file's YAML gives, with its warnings; or the first key that makes it unusable."""
+    try:
+        return _read(data)
+    except _Invalid as bad:
+        return RuleInvalid(bad.key, bad.why)
+
+
+def _read(data: Mapping[str, object]) -> RuleRead:
+    warnings = [RuleWarning(k, f"The key '{k}' is not a rule key, so it is not read.") for k in data if k not in _KEYS]
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise _Invalid("name", "The rule needs a name.")
+    separator = _text(data, "separator", ",")
+    if len(separator) != 1 or separator in '"\r\n':
+        raise _Invalid("separator", "The separator must be one character other than a quote or a line break.")
+    if separator.isdigit():
+        raise _Invalid("separator", "The separator cannot be a digit.")
+    encoding = _text(data, "encoding", "utf-8")
+    try:
+        "a".encode(encoding)
+    except LookupError:
+        raise _Invalid("encoding", "This is not a text encoding Finzytrack knows.") from None
+    fmt = date_format(_text(data, "date_format", "%Y-%m-%d"))
+    if isinstance(fmt, Unreadable):
+        raise _Invalid("date_format", fmt.message)
+    mark = _text(data, "decimal_separator", ".")
+    if mark not in (".", ","):
+        raise _Invalid("decimal_separator", "The decimal separator must be '.' or ','.")
+    decimal_mark: DecimalMark = "." if mark == "." else ","
+    if (
+        (separator == decimal_mark and "separator" in data)  # unstated: a sheet needs none; `open_csv` refuses it
+        or separator == "."
+        or separator in _NUMBER_MARKS
+        or (separator.isspace() and separator != "\t")
+    ):
+        raise _Invalid(
+            "separator", "The separator cannot be a mark written inside numbers: amounts would split in two."
+        )
+    sign = _sign(data)
+    columns = _columns(data, warnings)
+    balance_sign = Sign(_choice(data, "balance_sign"))
+    if "balance_sign" in data and columns.balance is None:
+        warnings.append(RuleWarning("balance_sign", "balance_sign has no effect without a balance column."))
+    return RuleRead(
+        TabularRule(
+            name=name,
+            separator=separator,
+            encoding=codecs.lookup(encoding).name,
+            skip_start=_count(data, "skip_lines_start"),
+            skip_end=_count(data, "skip_lines_end"),
+            date_format=fmt,
+            decimal_mark=decimal_mark,
+            columns=columns,
+            default_account=_optional_text(data, "default_account"),
+            default_currency=_optional_text(data, "default_currency"),
+            sign=sign,
+            balance_sign=balance_sign,
+            column_count=_column_count(data, columns),
+            dr_cr_values=_dr_cr_values(data, columns),
+            sheet=_sheet(data, warnings),
+        ),
+        tuple(warnings),
+    )
+
+
+def _sign(data: Mapping[str, object]) -> Sign:
+    negate = data.get("negate_amounts", False)
+    if not isinstance(negate, bool):
+        raise _Invalid("negate_amounts", "negate_amounts must be true or false.")
+    if "sign" not in data:
+        return Sign.FLIP if negate else Sign.AS_WRITTEN
+    sign = Sign(_choice(data, "sign"))
+    if "negate_amounts" in data and (sign is Sign.FLIP) != negate:
+        raise _Invalid("sign", "sign and negate_amounts disagree; keep one of them.")
+    return sign
+
+
+def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns:
+    raw = data.get("columns")
+    if not isinstance(raw, Mapping):
+        raise _Invalid("columns", "The rule needs its columns: at least the date and the amount.")
+    cols = cast("Mapping[object, object]", raw)  # a YAML mapping: its keys are not known to be text
+    warnings.extend(
+        RuleWarning(f"columns.{k}", f"The column '{k}' is not a rule column, so it is not read.")
+        for k in cols
+        if k not in _COLUMN_KEYS
+    )
+    numbers: dict[str, int | None] = {}
+    for key in _COLUMN_KEYS:
+        value = cols.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int) or value < 1):
+            raise _Invalid(f"columns.{key}", "A column is a whole number from 1 (the leftmost column).")
+        numbers[key] = value
+    date = numbers["date"]
+    if date is None:
+        raise _Invalid("columns.date", "The rule needs the date column.")
+    single, debit, credit = numbers["amount"], numbers["amount_debit"], numbers["amount_credit"]
+    amount: int | DebitCredit
+    if single is not None and debit is None and credit is None:
+        amount = single
+    elif single is None and debit is not None and credit is not None:
+        amount = DebitCredit(debit, credit)
+    elif single is not None:
+        raise _Invalid("columns.amount", "Use either amount or amount_debit with amount_credit, not both.")
+    else:
+        raise _Invalid("columns.amount", "The rule needs amount, or both amount_debit and amount_credit.")
+    used = [numbers[k] for k in _NUMBER_COLUMNS if numbers[k] is not None]
+    if len(used) != len(set(used)):
+        raise _Invalid("columns", "The date, amount and balance columns must be different columns.")
+    dr_cr = numbers["dr_cr"]
+    if dr_cr is not None:
+        if isinstance(amount, DebitCredit):
+            raise _Invalid(
+                "columns.dr_cr",
+                "A debit/credit column goes with one amount column, not with amount_debit and amount_credit.",
+            )
+        if dr_cr in (numbers[k] for k in _COLUMN_KEYS if k != "dr_cr"):
+            raise _Invalid("columns.dr_cr", "The debit/credit column must be a column the rule reads for nothing else.")
+    return Columns(
+        date=date,
+        amount=amount,
+        payee=numbers["payee"],
+        narration=numbers["narration"],
+        memo=numbers["memo"],
+        balance=numbers["balance"],
+        dr_cr=dr_cr,
+    )
+
+
+def _dr_cr_values(data: Mapping[str, object], columns: Columns) -> DrCrValues | None:
+    """The `dr_cr` column's debit and credit texts (BL-0502): both sets, non-empty and disjoint, or neither key."""
+    if "dr_cr_values" not in data:
+        if columns.dr_cr is not None:
+            raise _Invalid("dr_cr_values", "With a debit/credit column, the rule needs dr_cr_values: debit and credit.")
+        return None
+    if columns.dr_cr is None:
+        raise _Invalid("dr_cr_values", "dr_cr_values needs columns.dr_cr, the column they are written in.")
+    raw = data["dr_cr_values"]
+    if not isinstance(raw, Mapping):
+        raise _Invalid("dr_cr_values", "dr_cr_values needs debit and credit, each a text or a list of texts.")
+    values = cast("Mapping[object, object]", raw)
+    if set(values) != {"debit", "credit"}:
+        raise _Invalid("dr_cr_values", "dr_cr_values needs exactly debit and credit, each a text or a list of texts.")
+    debit, credit = _texts(values["debit"], "dr_cr_values.debit"), _texts(values["credit"], "dr_cr_values.credit")
+    if debit & credit:
+        raise _Invalid("dr_cr_values", "A text cannot mean both debit and credit (case is ignored).")
+    return DrCrValues(debit, credit)
+
+
+def _texts(value: object, key: str) -> frozenset[str]:
+    items = cast("list[object]", value) if isinstance(value, list) else [value]
+    texts = [v.strip().casefold() for v in items if isinstance(v, str)]
+    if not items or len(texts) != len(items) or not all(texts):
+        raise _Invalid(key, f"{key} must be a text, or a list of texts, none of them empty.")
+    return frozenset(texts)
+
+
+def _sheet(data: Mapping[str, object], warnings: list[RuleWarning]) -> int | str:
+    """The rule's sheet: `sheet_name` when given (v0.3: the name overrides the index), else `sheet_index`, else 0."""
+    index = _count(data, "sheet_index")
+    name = data.get("sheet_name")
+    if name is None:
+        return index
+    if not isinstance(name, str) or not name.strip():
+        raise _Invalid("sheet_name", "sheet_name must be the sheet's name as the workbook writes it.")
+    if "sheet_index" in data:
+        warnings.append(RuleWarning("sheet_index", "sheet_index is not read: sheet_name names the sheet."))
+    return name
+
+
+def _column_count(data: Mapping[str, object], columns: Columns) -> int | None:
+    if "column_count" not in data:
+        return None
+    value = data["column_count"]
+    if isinstance(value, bool) or not isinstance(value, int) or value < columns.highest:
+        raise _Invalid(
+            "column_count",
+            f"column_count must be a whole number of cells, at least {columns.highest} (the rule's columns).",
+        )
+    return value
+
+
+def _text(data: Mapping[str, object], key: str, default: str) -> str:
+    value = data.get(key, default)
+    if not isinstance(value, str):
+        raise _Invalid(key, f"{key} must be text.")
+    return value
+
+
+def _optional_text(data: Mapping[str, object], key: str) -> str | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise _Invalid(key, f"{key} must be text.")
+    return value.strip()
+
+
+def _count(data: Mapping[str, object], key: str) -> int:
+    value = data.get(key, 0)
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise _Invalid(key, f"{key} must be a whole number from 0.")
+    return value
+
+
+def _choice(data: Mapping[str, object], key: str) -> str:
+    value = data.get(key, Sign.AS_WRITTEN.value)
+    if value not in (Sign.AS_WRITTEN.value, Sign.FLIP.value):
+        raise _Invalid(key, f"{key} must be as_written or flip.")
+    return str(value)

@@ -51,6 +51,15 @@ export const operations = {
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/import.sessions.discard': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.sessions.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.sessions.list': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },

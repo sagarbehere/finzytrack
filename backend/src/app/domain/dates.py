@@ -5,6 +5,9 @@ A date the user sees or the ledger holds is a civil date in the user's time zone
 "Today" is `civil_date(clock.now())`: the injected clock's instant (EP-10) in the zone the app runs in, which on the
 desktop is the user's. A caller that reads the clock once for both a date and an instant passes the same `now` to
 both. `scripts/check_money_dates.py` refuses `.date()` and `.astimezone()` without a zone everywhere else.
+
+A spreadsheet's date cell is a wall date and time with no zone, never an instant: `wall_day` gives the day it names
+(A-import slice I2, S0296), and refuses an instant, whose day depends on the zone (`civil_date`).
 """
 
 from __future__ import annotations
@@ -21,3 +24,13 @@ def civil_date(instant: datetime, tz: tzinfo | None = None) -> date:
         msg = f"a civil date needs an instant with a UTC offset, not {instant.isoformat()}"
         raise ValueError(msg)
     return instant.astimezone(tz).date()
+
+
+def wall_day(value: date) -> date:
+    """The day a date, or a date and time without a zone (a spreadsheet cell's wall time), names (module docstring)."""
+    if not isinstance(value, datetime):
+        return value
+    if value.tzinfo is not None:
+        msg = f"a wall day needs a date and time without a zone, not {value.isoformat()}"
+        raise ValueError(msg)
+    return value.date()

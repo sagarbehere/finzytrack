@@ -200,5 +200,53 @@ class Bl0023Round2(unittest.TestCase):
         self.assertTrue(cs.check([cs.MANIFEST], blobs({cs.MANIFEST: bad})))
 
 
+class MockupSniffExemption(unittest.TestCase):
+    """IMP-0117 (S0277): one exact mock-up path skips the sniff's dated-lines count; nothing else is loosened."""
+
+    MOCKUP = "design/specs/verticals/assets/A-import/mockup.html"
+    # seven dated-amount lines in invented HTML, as the Import mock-up's raw unreadable lines and table cells
+    PAGE = b"<!DOCTYPE html><html><body><table>\n" + b"".join(
+        b"<tr><td>2026-03-%02d</td><td>ACME STORE</td><td class=\"n\">2,4%02d.00</td></tr>\n" % (d, d)
+        for d in range(1, 8)) + b"</table></body></html>\n"
+
+    def test_the_page_is_statement_like(self) -> None:
+        self.assertGreaterEqual(len(cs.STATEMENT_LINE.findall(self.PAGE)), 7)
+        self.assertTrue(cs.looks_like_statement(self.PAGE))
+
+    def test_the_exact_path_passes(self) -> None:
+        self.assertEqual(cs.check([self.MOCKUP], blobs({self.MOCKUP: self.PAGE})), [])
+
+    def test_any_other_path_with_the_same_content_is_refused(self) -> None:
+        for other in ("design/specs/verticals/assets/A-transactions/mockup.html",
+                      "design/specs/verticals/assets/A-import/mockup2.html",
+                      "design/specs/verticals/assets/A-import/mockup.html.txt",
+                      "design/specs/verticals/assets/A-import/v03/mockup.html",
+                      "assets/A-import/mockup.html", "mockup.html",
+                      "design/specs/verticals/assets/a-import/mockup.html"):
+            with self.subTest(path=other):
+                self.assertTrue(cs.check([other], blobs({other: self.PAGE})))
+
+    def test_ofx_markers_are_still_refused_at_the_exact_path(self) -> None:
+        page = self.PAGE.replace(b"<table>", b"<pre>OFXHEADER:100 <STMTTRN></pre><table>")
+        self.assertTrue(cs.check([self.MOCKUP], blobs({self.MOCKUP: page})))
+
+    def test_the_other_rules_still_apply_at_the_exact_path(self) -> None:
+        self.assertTrue(cs.check([self.MOCKUP], blobs({self.MOCKUP: b"\0binary" + self.PAGE})))
+
+    def test_the_privacy_scan_still_flags_a_card_or_an_iban_in_it(self) -> None:
+        import privacy_scan as ps
+        card = "".join(("4539", " 1488", " 0343", " 6467"))  # Luhn-valid, not on the test-card allowlist
+        iban = "".join(("GB82", " WEST", " 1234", " 5698", " 7654", " 32"))
+        text = self.PAGE.decode()
+        for value, rule in ((card, "card-number"), (iban, "iban")):
+            with self.subTest(rule=rule):
+                found = ps.scan_text(self.MOCKUP, text.replace("ACME STORE", "ACME STORE " + value, 1), [])
+                self.assertIn(rule, [f.rule for f in found])
+
+    def test_the_exempt_paths_are_exactly_the_approved_ones(self) -> None:
+        # each entry is a loosening (the first: owner, 2026-12-09, S0277, IMP-0117)
+        self.assertEqual(cs.STATEMENT_SNIFF_EXEMPT, ("design/specs/verticals/assets/A-import/mockup.html",))
+
+
 if __name__ == "__main__":
     unittest.main()

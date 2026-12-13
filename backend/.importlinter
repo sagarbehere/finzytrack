@@ -19,7 +19,7 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes
+    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing
     app.ops
     app.boot
     app.workspaces
@@ -41,6 +41,7 @@ forbidden_modules =
     app.accounts
     app.transactions
     app.changes
+    app.importing
 
 [importlinter:contract:mcp-framework-free]
 # S0232 (shared-layer §2.2, T10: "`app.mcp` has no fastapi"): the MCP server speaks JSON over plain bytes; only the

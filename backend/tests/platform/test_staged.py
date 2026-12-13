@@ -1,0 +1,43 @@
+"""The kernel's staged-state bounds (`app.platform.staged`; shared-layer §2.8, B-J12; BL-0498 part 2; S0307).
+
+Spec: every family's bound is declared once; the window holds one import, an AI client four imports and, counted
+apart, four reconciliations; a client's threads share its count.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from app.platform.plans import PlanCaller
+from app.platform.staged import BOUNDS, bound_for, count_key
+
+
+def test_the_bounds_are_declared_once_per_family() -> None:
+    assert [b.family for b in BOUNDS] == ["import", "reconcile"]
+
+
+@pytest.mark.parametrize(
+    ("family", "owner", "bound"),
+    [
+        ("import", PlanCaller("window"), 1),
+        ("import", PlanCaller("agent", "Claude Desktop", "c1"), 4),
+        ("import", PlanCaller("assistant", None, "c1"), 4),
+        ("reconcile", PlanCaller("agent", "Claude Desktop"), 4),
+        ("reconcile", PlanCaller("window"), None),
+    ],
+)
+def test_each_callers_bound(family: str, owner: PlanCaller, bound: int | None) -> None:
+    assert bound_for(family, owner) == bound
+
+
+def test_an_undeclared_family_has_no_bound_of_its_own() -> None:
+    with pytest.raises(LookupError):
+        bound_for("drafts", PlanCaller("window"))
+
+
+def test_a_clients_threads_share_one_count_and_clients_count_apart() -> None:
+    a1 = count_key(PlanCaller("agent", "Claude Desktop", "c1"))
+    a2 = count_key(PlanCaller("agent", "Claude Desktop", "c2"))
+    assert a1 == a2
+    assert a1 != count_key(PlanCaller("agent", "Other", "c1"))
+    assert count_key(PlanCaller("window")) == ("window", None)

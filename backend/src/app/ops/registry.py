@@ -17,6 +17,11 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
 - a GET query whose input is not flat (each field a scalar, an enum of scalars, or a list of those, optional or not):
   a structured input does not belong in a query string, and is declared `transport="post"`;
 - a joined operation with input fields, of the app scope, or a second joined operation (one join per open);
+- a `stage` whose input has no required `request_id` of the kernel's form (`app.ops.fields.RequestId`: a string
+  with its lower-case UUID pattern; shared-layer §2.8, B-J13, BL-0498 part 1; S0307), every stage alike (fix round 1,
+  F9: owner, 2026-12-12, "Add request_id (Recommended)"), and one that does not declare `REQUEST_ID_REUSED` (fix
+  round 3, RT2-3: the same request id with another body is refused); and `queues` or `own_answers` on any kind but a
+  stage;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -31,6 +36,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Final
 
+from app.ops.fields import REQUEST_ID_PATTERN
 from app.ops.op import Op
 from app.platform.errors import ErrorCode, error
 
@@ -98,6 +104,14 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a query declares its transport (propose, stage and apply are always POST)"
     if op.method == "GET" and not _flat(op.input.model_json_schema()):
         yield 'a GET input is flat (scalars, enums, lists of scalars); declare transport="post" for another'
+    if op.kind == "stage" and not _has_request_id(op.input):
+        yield "a stage's input has a required request_id: a lower-case UUID (app.ops.fields.RequestId; §2.8)"
+    if op.queues is not None and op.kind != "stage":
+        yield "only a stage runs in a session's queue"
+    if op.own_answers and op.kind != "stage":
+        yield "only a stage keeps its own answers"
+    if op.kind == "stage" and ErrorCode.REQUEST_ID_REUSED not in op.errors:
+        yield "a stage declares REQUEST_ID_REUSED (a request id sent again with another body; §2.8)"
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"
@@ -111,6 +125,16 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
             yield "a joined operation takes no input (every caller asks the same question)"
         if op.scope == "app":
             yield "a joined operation is a workspace operation (the open's container holds its join)"
+
+
+def _has_request_id(model: type[Any]) -> bool:
+    schema: dict[str, Any] = model.model_json_schema(mode="validation")
+    field: object = schema.get("properties", {}).get("request_id")
+    required: list[str] = schema.get("required", [])
+    if not isinstance(field, dict) or "request_id" not in required:
+        return False
+    spec: dict[str, Any] = field  # pyright: ignore[reportUnknownVariableType]
+    return spec.get("type") == "string" and spec.get("pattern") == REQUEST_ID_PATTERN
 
 
 def _flat(schema: dict[str, Any]) -> bool:

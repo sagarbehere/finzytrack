@@ -246,6 +246,34 @@ REVIEWED: dict[Site, str] = {
         "`AbsoluteAmount` is the shape an input bound must have on the wire (`digits[.digits]`, S0231); the number "
         "is never read from it in the sidecar: the mirror's SQL compares it cast, as the amounts it bounds"
     ),
+    Site("app.importing.core.sheet_rows", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_NUMBER` is the lexical shape of a spreadsheet cell's stored number (`<v>`, XML Schema's double: ASCII "
+        "digits, a point, an exponent; S0296 fix round 1, RT-9): a number read from a statement file, never from "
+        "ledger text, so Beancount's lexer is not its home; the reader's own amounts go through `app.domain.parse`"
+    ),
+    Site(
+        "app.importing.core.sheet_rows", "_within_a_double", "balance-check", "a value compared with a fixed tolerance"
+    ): (
+        "a spreadsheet cell's stored number checked against an IEEE double's range (S0296 V3-8): what Excel can store, "
+        "never whether a transaction balances"
+    ),
+    Site("app.importing.core.sheet_rows", "<module>", "account-grammar", "a regex on account names"): (
+        "`_RANGE` reads a sheet's stated range (`A1:G49`: column letters and row numbers either side of a colon; "
+        "S0296 V2); no account name is read with it"
+    ),
+    Site("app.importing.adapters.ofx", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_AMOUNT` is OFX's lexical shape of an amount (OFX 2.2 §3.2.9: an optional leading sign, digits, `.` or `,` "
+        "as the decimal mark, no grouping; S0304), checked before `app.domain.parse.parse_amount` reads the number: "
+        "a number from a statement file, never from ledger text"
+    ),
+    Site("app.importing.adapters.ofx", "<module>", "account-grammar", "a regex on account names"): (
+        "`_V1_HEADER` reads an OFX 1.x header's `NAME:VALUE` lines (S0304 fix round 1, verifier F1): a statement "
+        "file's header, never an account name"
+    ),
+    Site("app.importing.adapters.ofx", "<module>", "currency-grammar", "a regex on commodity codes"): (
+        "`_CODE` is the shape OFX gives CURDEF and CURSYM (ISO 4217: three capital letters; S0304): a statement "
+        "file's field checked as OFX writes it, never a commodity of a ledger"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"

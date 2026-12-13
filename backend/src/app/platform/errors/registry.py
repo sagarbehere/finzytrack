@@ -104,6 +104,10 @@ class ErrorCode(StrEnum):
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
+    SESSION_UNKNOWN = "SESSION_UNKNOWN"
+    SESSION_HELD = "SESSION_HELD"
+    SESSION_UNREADABLE = "SESSION_UNREADABLE"
+    REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -1094,6 +1098,50 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="This request is too large for Finzytrack.",
             data_safe=True,  # refused before any route ran
             next_step="Reload the window. If it happens again, report a problem.",
+            details=None,
+        ),
+        # S0307 (A-import B.2, J-D1; shared-layer §2.8): no session of this caller has that id (never there, ended,
+        # or another caller's: its existence is not told)
+        ErrorSpec(
+            ErrorCode.SESSION_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="There is no open import with that id. It may have been saved or discarded.",
+            data_safe=True,  # nothing was changed
+            # S0307 fix round 2 (owner, 2026-12-12): the user may discard an AI's import in the window; the AI says so
+            next_step="Start the import again, or list your open imports and use one of them.",
+            details=None,
+        ),
+        # S0307 (A-import B.2 `import.sessions.discard`): its plan was applied and the outcome is not known yet
+        ErrorSpec(
+            ErrorCode.SESSION_HELD,
+            ErrorClass.CONFLICT,
+            retryable=True,  # once the outcome is known
+            message="This import cannot be discarded while its save has no known outcome.",
+            data_safe=True,  # nothing was changed
+            next_step="Wait until Finzytrack knows whether the save happened, then try again.",
+            details=None,
+        ),
+        # S0307 fix round 3 (RT2-3; owner, 2026-12-13): a stage's request id sent again with another request; the first
+        # call's answer is that request's only, so the caller is told, never answered as if this one had applied
+        ErrorSpec(
+            ErrorCode.REQUEST_ID_REUSED,
+            ErrorClass.INVALID,
+            retryable=False,  # the same id never works for this request
+            message="This request id was already used for another request, so Finzytrack did not run this one.",
+            data_safe=True,  # nothing was changed
+            next_step="Send this request again with a new request id.",
+            details=None,
+        ),
+        # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
+        ErrorSpec(
+            ErrorCode.SESSION_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # it stays damaged until it is discarded
+            message="Finzytrack could not read this import's saved work.",
+            data_safe=True,  # your ledger is not touched by an import until it is saved
+            next_step="Discard this import and read the file again. If it keeps happening, copy the diagnostics and "
+            "report a problem.",
             details=None,
         ),
         ErrorSpec(

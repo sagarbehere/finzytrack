@@ -196,6 +196,12 @@ def full_sync(fd: int) -> None:
         os.fsync(fd)
 
 
+def sync_folder(path: Path) -> None:
+    """The folder at `path` synced, so a name made, renamed or removed in it survives a power loss (S0307: the
+    session store's files use it as the app-level files do)."""
+    _sync_folder(path)
+
+
 def _sync_folder(path: Path) -> None:
     if sys.platform == "win32":  # S0129: `FlushFileBuffers` on the folder opened for adding a file
         from app.platform.adapters import windows_files  # Windows only
