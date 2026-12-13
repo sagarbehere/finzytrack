@@ -83,3 +83,18 @@ Dispositions are the orchestrator's (none needed the owner). Tests first: the ne
 - **ADR-0009 note:** the verifier's clause added (the producer also splices the open's own line, where the original text would re-print).
 - **I1, I2** (save layer, not this slice): BL-0580, BL-0581. **L3, I3, I4:** as documented, no change.
 - **Mutants on the changed lines** (IMP-0096; plan `mutants-s0326-r1.toml` in the session scratchpad; the copy's own `src` asserted to be the one imported): `placed-no-int-check`, `placed-no-identity-check`, `placed-always`, `open-date-always-spliced`, `rename-allowed`, `commodity-grammar-skipped`, `account-grammar-skipped`, `account-default-roots`, `old-meta-from-file-parse`, `new-key-lf-text`: 10 tried, 10 killed, 0 survived.
+
+## Verifier
+- Round 1, head 65092579: PASS WITH FINDINGS (V1, V2, V4 Medium; V3, V5-V9 Low), with the data-safety red team (M1 Medium; L1-L3 Low/Info; I1-I4 Info). Dispositions under "Fix round 1".
+- Round 2, head 2fa54f09: PASS WITH FINDINGS, four Lows, no High or Medium. Attacks: the r1 fixes (date bytes, value grammar, custom roots, `lineno:` shapes, rename and "Keep one", CRLF end to end through `contract.prepare` with the intended key checked against the file's parse), lexing of every written value in LF and CRLF, `pushmeta`, reasoned mutants, red-team fuzz 5 seeds x 400 (0 problems) and the D1 corpus. Fixed with tests and docs only (PROCESS.md §3 step 7, no further round); the new R2-4 test failed on 2fa54f09 (both shapes), the R2-2 and R2-3 pins passed there (they pin stated limits).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | e | A non-number `lineno:` anywhere in the file makes S0115's `Snapshot.parsed` raise, so the preview answers `fault` (fail closed) not `target_not_editable`. BL-0582 with the repro shape. |
+| R2-2 | Low | d | An `account` value under a renamed root passes `_accounts` but the default-root read-back refuses it. Stated in the docstring, B.4 "As built" and BL-0402; pinned by `test_an_account_value_under_a_renamed_root_is_refused_by_the_read_back`. |
+| R2-3 | Low | d | The rename refusal sees only the spellings the request lists. Intent-table row, B.4 and the docstring say so; AC3's row carries the obligation to send `app.domain.account_keys`' spellings; pinned by `test_the_rename_refusal_sees_only_the_spellings_the_request_lists` (omitted, new only). |
+| R2-4 | Low | d | The "never" branch is reached (a one-letter currency before `\r` is not a token). Comment and docstring corrected, the refusal says its own reason; `test_a_one_letter_currency_in_a_crlf_file_is_refused_for_its_own_reason` (a value, the currency list). |
+
+## Retro
+- Build about 50 min, fix about 50 min (two rounds, from commit times), 2 verifier rounds plus the data-safety red team, findings 0H/4M/17L (Info counted Low). Cheaper gate: a test that lexes each written value shape in both line endings (R2-4, L1) would have caught the CRLF findings before hand-off. Process checks: the EP-23 concept counter 1 catch (the booking-method regex), 0 false positives.
+- Owner batch: the engine refuses a key rename only across the spellings it is sent, so AC3 must always send the registry's spellings (now in AC3's row).

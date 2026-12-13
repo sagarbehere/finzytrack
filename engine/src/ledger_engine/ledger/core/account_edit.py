@@ -23,8 +23,8 @@ is refused `target_not_editable` (`find`).
   item names its key and every spelling of it (`spellings`, the key among them; default the key alone); the value
   changes under the spelling the entry already carries, a key it lacks is written under `key`, and an item that would
   leave two of its spellings is refused (`bad_request`) unless the request removes all but one ("Keep one"); removing
-  the one spelling the entry carries and setting the key under another is a rename, refused (`bad_request`; INV-21
-  (c): only the consented cleanup renames, BL-0232);
+  the one spelling the entry carries and setting the key under another of its listed spellings is a rename, refused
+  (`bad_request`; INV-21 (c): only the consented cleanup renames, BL-0232);
 - **no overwrite unless `overwrite`** (A-accounts T34): a set key the entry carries with another value is refused
   (`meta_conflict`); the same value (as Beancount reads it, its type included; `4.5` and `4.50` are two values) is no
   change and its bytes stay;
@@ -56,13 +56,19 @@ ending; the open's own line changes only the date, the currency list (written `A
 written so) or the booking string. Every other character of the entry stays, comments and spacing included. The
 read-back parses the spliced `\\n` text and compares with that text's own reading of the old entry (in a CRLF file a
 string over two lines holds `\\r\\n` as the file reads it); the intended change's new key is of the text in the file's
-line ends, as `Replace` writes it. The new text is a whole-entry `Replace` of the entry's span (`source_edit.locate`),
+line ends, as `Replace` writes it, and a text Beancount does not read as one entry in those line ends is refused
+`bad_request` (in a CRLF file a one-letter currency is not a token: `E` before `\\r`, though `E` before `\\n` is;
+S0326 verifier r2 R2-4). The new text is a whole-entry `Replace` of the entry's span (`source_edit.locate`),
 so the contract's steps 2 and 2b hold every other entry and byte. Which of the entry's own bytes may change is this
 producer's rule, pinned by its tests (`engine/tests/ledger/test_account_edit.py`); the contract's step 2b does not
 re-derive it (S0326, ADR-0009's amendment's open point).
 
 **Stated limits:** the entry is read alone with Beancount's default root names, so an `open` under a renamed root is
-refused (`span_not_whole_entry`, BL-0402); a value of a kind not listed above (an amount) is not written, though such
+refused (`span_not_whole_entry`, BL-0402), and so is an `account` value under a root the ledger renamed: it passes
+the check under the ledger's roots, then the read-back of the entry alone refuses it (`bad_request`; S0326 verifier
+r2 R2-2). A rename refusal (the rules above) sees only the spellings the request lists: a request that omits the
+old spelling renames the key, so the caller sends every spelling of a registry key (AC3: `app.domain.account_keys`;
+S0326 verifier r2 R2-3). A value of a kind not listed above (an amount) is not written, though such
 a value already in the entry passes through. Accounting is not checked (ADR-0067): an open date after the account's
 first posting, or a currency its postings use, is planned and the contract lists Beancount's errors. Whether an
 account or bank id named in a value exists, or is another account's, is the operation's check against the mirror
@@ -752,8 +758,10 @@ def produce(snapshot: se.Snapshot, request: Mapping[str, object], root: str) -> 
             continue
         # the key of the text as `Replace` writes it, in the file's line ends (a string over two lines holds them)
         new_key = entry_keys.key_of_text(made.replace("\n", unchanged.newline), target.path)
-        if new_key is None:  # never: `_reads_back` parsed it as one entry
-            return _bad("the new text does not parse as one entry")
+        if new_key is None:
+            # `_reads_back` parsed the `\n` text; the lexer can still refuse it in a CRLF file's line ends (a one-letter
+            # currency, `E` before `\r`, is not a token; S0326 verifier r2 R2-4)
+            return _bad("Beancount does not read the text in the file's line endings as one entry")
         edits.append(se.Replace(span, made))
         replaces.append(sd.Replacement(target, entry_keys.entry_key(old_entry), new_key))
     if not edits:

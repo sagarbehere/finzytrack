@@ -302,6 +302,22 @@ def test_a_crlf_file_with_a_value_over_two_lines_is_edited(tmp_path: Path) -> No
     )
 
 
+@pytest.mark.parametrize(
+    "over",
+    [{"set_meta": [setting("new-key", "commodity", "E")]}, {"currencies": ["E"]}],
+    ids=["a value", "the currency list"],
+)
+def test_a_one_letter_currency_in_a_crlf_file_is_refused_for_its_own_reason(
+    over: dict[str, Any], tmp_path: Path
+) -> None:
+    """Beancount's lexer reads `E` before `\\n` as a currency but not before `\\r`: the read-back of the `\\n` text
+    passes, the text in the file's line ends does not parse (S0326 verifier r2 R2-4). Refused, nothing planned."""
+    main = f'2019-01-01 open {CHECKING} EUR\r\n  description: "d"\r\n'
+    root, current = write(tmp_path, main=main)
+    made = refusal(produce(root, current, req(current, **over)), se.Reason.BAD_REQUEST)
+    assert made.detail == "Beancount does not read the text in the file's line endings as one entry", made.detail
+
+
 def test_mixed_line_endings_in_the_entry_are_refused(tmp_path: Path) -> None:
     main = MAIN.replace('"Daily account"\n', '"Daily account"\r\n')
     root, current = write(tmp_path, main=main)
@@ -418,6 +434,24 @@ def test_a_key_is_never_renamed_from_one_spelling_to_another(tmp_path: Path) -> 
     assert "rename" in made.detail
     renamed["overwrite"] = True
     refusal(produce(root, current, renamed), se.Reason.BAD_REQUEST)
+
+
+@pytest.mark.parametrize("spellings", [None, ["maturity-date"]], ids=["spellings omitted", "only the new spelling"])
+def test_the_rename_refusal_sees_only_the_spellings_the_request_lists(
+    spellings: list[str] | None, tmp_path: Path
+) -> None:
+    """A stated limit (S0326 verifier r2 R2-3): the engine knows no registry, so a request that leaves the old spelling
+    out of `spellings` renames the key. The refusal is AC3's to guarantee: it always sends `app.domain.account_keys`'
+    spellings (A-accounts AC3)."""
+    root, current = write(tmp_path)
+    asked = req(
+        current, set_meta=[setting("maturity-date", "date", "2025-06-30", spellings)], remove_meta=["maturity_date"]
+    )
+    out = edited_main(root, current, asked)
+    assert out == MAIN.replace("  maturity_date: 2025-06-30   ; old spelling\n", "").replace(
+        '  interest-account: "Income:Interest"\n',
+        '  interest-account: "Income:Interest"\n  maturity-date: 2025-06-30\n',
+    )
 
 
 @pytest.mark.parametrize(
@@ -788,6 +822,20 @@ def test_an_open_under_a_renamed_root_is_refused_before_any_effect(tmp_path: Pat
     root, current = write(tmp_path, main=main)
     asked = {"account": "Aktiva:Bank", "open": digest(current, "Aktiva:Bank"), "add_bank_ids": ["AB12"]}
     refusal(produce(root, current, asked), se.Reason.NOT_WHOLE)
+
+
+def test_an_account_value_under_a_renamed_root_is_refused_by_the_read_back(tmp_path: Path) -> None:
+    """A stated limit (BL-0402; S0326 verifier r2 R2-2): `Aktiva:Bank` is an account of this ledger and passes the check
+    under its roots, but the read-back reads the entry alone with the default roots."""
+    main = 'option "name_assets" "Aktiva"\n2019-01-01 open Aktiva:Bank EUR\n2019-01-01 open Income:Interest EUR\n'
+    root, current = write(tmp_path, main=main)
+    asked = {
+        "account": "Income:Interest",
+        "open": digest(current, "Income:Interest"),
+        "set_meta": [setting("paid-to", "account", "Aktiva:Bank")],
+    }
+    made = refusal(produce(root, current, asked), se.Reason.BAD_REQUEST)
+    assert made.detail == "Beancount does not read the text as the requested edit", made.detail
 
 
 LINENO_SHAPES = [
