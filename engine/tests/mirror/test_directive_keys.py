@@ -15,8 +15,9 @@ miss (EP-29). Ledgers are synthetic (INV-23), built in temp folders (INV-24).
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -105,6 +106,15 @@ def test_a_folder_document_has_no_digest_and_is_marked_folder(tmp_path: Path) ->
     assert got == [("2021-01-04", "ledger", key_of(DOC, folder)), ("2021-01-05", "folder", None)]
 
 
+def test_a_written_document_with_a_users_lineno_0_is_taken_for_a_folder_document(tmp_path: Path) -> None:
+    """The stated limit (README "Document source", `entry_keys`' location limit): a user's `lineno: 0` puts a written
+    document at the folder documents' place. The near miss: `lineno: 1` keeps it `ledger`."""
+    zero, _ = ledger(tmp_path / "z", OPENS + DOC + "  lineno: 0\n", files={"statement.pdf": "synthetic"})
+    assert rows(zero, "SELECT source, key_digest FROM m_documents") == [("folder", None)]
+    one_, _ = ledger(tmp_path / "o", OPENS + DOC + "  lineno: 1\n", files={"statement.pdf": "synthetic"})
+    assert rows(one_, "SELECT source, key_digest IS NOT NULL FROM m_documents") == [("ledger", 1)]
+
+
 PLUGIN = '''"""Test plugin (S0322): a note, a check and a document made by the plugin, at a place of its own, line 0
 as Beancount's own plugins give (a folder document's line, at another file)."""
 from beancount.core import data
@@ -142,6 +152,75 @@ def test_a_plugins_directives_have_no_digest_and_its_document_no_source(tmp_path
         ("2021-01-04", "ledger", key_of(DOC, folder)),
         ("2021-01-09", None, None),
     ]
+
+
+REUSE = '''"""Test plugin (S0322 fix round 1, V1): entries that keep a written directive's metadata (its place). `mode`:
+copy a note and a close to the other account, duplicate the note as it is, or move the note to the other account
+or to the next day."""
+import datetime
+
+from beancount.core import data
+
+__plugins__ = ["reuse"]
+
+
+def reuse(entries, options_map, mode):
+    out = []
+    for e in entries:
+        mine = isinstance(e, (data.Note, data.Close)) and e.account == "Assets:Bank:Sub"
+        if mine and mode == "move" and isinstance(e, data.Note):
+            out.append(e._replace(account="Assets:Bank"))
+            continue
+        if mine and mode == "redate" and isinstance(e, data.Note):
+            out.append(e._replace(date=e.date + datetime.timedelta(days=1)))
+            continue
+        out.append(e)
+        if mine and mode == "copy":
+            out.append(e._replace(account="Assets:Bank"))
+        elif mine and mode == "twin" and isinstance(e, data.Note):
+            out.append(e._replace())
+    return out, []
+'''
+SUB = "2020-01-01 open Assets:Bank:Sub EUR\n"
+SUB_NOTE = '2021-01-04 note Assets:Bank:Sub "called the bank"\n'
+SUB_CLOSE = "2021-02-01 close Assets:Bank:Sub\n"
+
+
+def reused(tmp_path: Path, mode: str) -> tuple[Any, Path]:
+    return ledger(
+        tmp_path,
+        f'option "insert_pythonpath" "TRUE"\nplugin "s0322_reuse" "{mode}"\n' + OPENS + SUB + SUB_NOTE + SUB_CLOSE,
+        files={"s0322_reuse.py": REUSE},
+    )
+
+
+def test_a_plugins_copy_that_keeps_the_written_meta_on_another_account_has_no_digest(tmp_path: Path) -> None:
+    """V1: the copy stands at the written line's place but names another account, so it is not that line (its
+    reference `{note, Assets:Bank, date, digest}` would name a line that says `Assets:Bank:Sub`); the written one
+    keeps its digest. Also for a `close` (the accounts table)."""
+    con, folder = reused(tmp_path, "copy")
+    assert rows(con, "SELECT account, key_digest FROM m_notes ORDER BY account") == [
+        ("Assets:Bank", None),
+        ("Assets:Bank:Sub", key_of(SUB_NOTE, folder)),
+    ]
+    got = rows(con, "SELECT name, close_key_digest FROM m_accounts WHERE name LIKE 'Assets:Bank%' ORDER BY name")
+    assert got == [("Assets:Bank", None), ("Assets:Bank:Sub", key_of(SUB_CLOSE, folder))]
+
+
+def test_a_plugin_that_moves_a_written_directive_to_another_account_or_date_leaves_it_no_digest(tmp_path: Path) -> None:
+    moved, _ = reused(tmp_path / "m", "move")
+    assert rows(moved, "SELECT account, key_digest FROM m_notes") == [("Assets:Bank", None)]
+    redated, _ = reused(tmp_path / "d", "redate")
+    assert rows(redated, "SELECT date, account, key_digest FROM m_notes") == [("2021-01-05", "Assets:Bank:Sub", None)]
+
+
+def test_two_loaded_entries_that_both_match_a_written_line_have_no_digest(tmp_path: Path) -> None:
+    """A plugin's exact copy (same account, date and place) cannot be told from the written entry: neither is named
+    by the line. The near miss: the close the plugin leaves alone keeps its digest."""
+    con, folder = reused(tmp_path, "twin")
+    assert rows(con, "SELECT account, key_digest FROM m_notes") == [("Assets:Bank:Sub", None)] * 2
+    got = rows(con, "SELECT close_key_digest FROM m_accounts WHERE name = 'Assets:Bank:Sub'")
+    assert got == [(key_of(SUB_CLOSE, folder),)]
 
 
 def test_two_parsed_directives_of_one_kind_at_one_place_have_no_digest(tmp_path: Path) -> None:
@@ -215,17 +294,84 @@ def parsed_by_place(loaded: overlay.Loaded) -> dict[tuple[type, str, int], list[
     return out
 
 
-def expected(found: dict[tuple[type, str, int], list[port.Directive]], kind: type, meta: str | None) -> str | None:
+type Claim = tuple[type, object, object, object, str]
+"""A loaded entry's kind, place (`filename`, `lineno`) and what its reference names besides the digest: its account
+and its date (ISO)."""
+
+
+def claims(loaded: overlay.Loaded) -> Counter[Claim]:
+    """How many loaded entries of each keyed kind other than a transaction stand at each place with each account and
+    date: a written line names a loaded entry only when that entry alone carries the line's account and date there."""
+    kinds = (*KEYED_TABLES.values(), port.Open, port.Close)
+    out: Counter[Claim] = Counter()
+    for e in loaded.entries:
+        if type(e) in kinds and e.meta:
+            at = (e.meta.get("filename"), e.meta.get("lineno"))
+            out[(type(e), *at, cast("Any", e).account, e.date.isoformat())] += 1
+    return out
+
+
+def expected(
+    found: dict[tuple[type, str, int], list[port.Directive]],
+    claimed: Counter[Claim],
+    kind: type,
+    meta: str | None,
+    account: object,
+    day: object,
+) -> str | None:
+    """The key of the one directive of `kind` the parser reads at the row's place, when it names the row's account and
+    date and no other loaded entry of the kind there does too; else None (a plugin's entry, a folder document, a
+    plugin's copy of a written line on another account, or a copy no one can tell from it)."""
     if meta is None:
         return None
     m = json.loads(meta)
     at = found.get((kind, m.get("filename"), m.get("lineno")), [])
-    return entry_keys.digest(entry_keys.entry_key(at[0])) if len(at) == 1 else None
+    if len(at) != 1 or (cast("Any", at[0]).account, at[0].date.isoformat()) != (account, day):
+        return None
+    if claimed[(kind, m.get("filename"), m.get("lineno"), account, day)] != 1:
+        return None
+    return entry_keys.digest(entry_keys.entry_key(at[0]))
+
+
+def check_digests(loaded: overlay.Loaded, case: str, counts: dict[str, int]) -> None:
+    """The oracle on one load: each row's digest against the key of the directive Beancount's parser reads at the
+    row's own place (its metadata's `filename` and `lineno`) when that directive names the row's account and date and
+    no other loaded entry there does too; and no written line is named by two rows of its kind."""
+    found, claimed = parsed_by_place(loaded), claims(loaded)
+    made = row_builders.table_rows(loaded.entries, loaded.reported, loaded.options, TODAY, STAMP, loaded.keys)
+    for table, kind in KEYED_TABLES.items():
+        names = [c.name for c in schema.BY_NAME[table].columns]
+        meta_at, key_at = names.index("metadata_json"), names.index("key_digest")
+        account_at, date_at = names.index("account"), names.index("date")
+        named: Counter[object] = Counter()
+        for row in made[table]:
+            want = expected(found, claimed, kind, row[meta_at], row[account_at], row[date_at])  # pyright: ignore[reportArgumentType]
+            assert row[key_at] == want, (case, table, row)
+            if row[key_at] is not None:
+                m = json.loads(str(row[meta_at]))
+                named[(m["filename"], m["lineno"])] += 1
+            counts["rows"] += 1
+            counts["keyed" if want is not None else "generated"] += 1
+        assert all(n == 1 for n in named.values()), (case, table, named)
+    names = [c.name for c in schema.BY_NAME["accounts"].columns]
+    for row in made["accounts"]:
+        got = dict(zip(names, row, strict=True))
+        want_open = expected(found, claimed, port.Open, got["metadata_json"], got["name"], got["open_date"])  # pyright: ignore[reportArgumentType]
+        want_close = expected(
+            found,
+            claimed,
+            port.Close,
+            got["close_metadata_json"],  # pyright: ignore[reportArgumentType]
+            got["name"],
+            got["close_date"],
+        )
+        assert got["open_key_digest"] == want_open, (case, row)
+        assert got["close_key_digest"] == want_close, (case, row)
+        counts["rows"] += 1
 
 
 def test_every_digest_on_every_corpus_root_is_the_key_of_the_parsed_directive_at_its_place(tmp_path: Path) -> None:
-    """The oracle: each row's digest against the key of the directive Beancount's parser reads at the row's own place
-    (its metadata's `filename` and `lineno`), on every corpus root that loads."""
+    """The oracle (`check_digests`) on every corpus root that loads."""
     counts = {"rows": 0, "keyed": 0, "generated": 0, "roots": 0}
     for r in checksums.roots(tmp_path):
         checksums.forget_copied_modules()
@@ -233,26 +379,21 @@ def test_every_digest_on_every_corpus_root_is_the_key_of_the_parsed_directive_at
             loaded = overlay.load(str(r.root), {}, DESKTOP)
         if not isinstance(loaded, overlay.Loaded):
             continue
-        found = parsed_by_place(loaded)
-        made = row_builders.table_rows(loaded.entries, loaded.reported, loaded.options, TODAY, STAMP, loaded.keys)
-        for table, kind in KEYED_TABLES.items():
-            names = [c.name for c in schema.BY_NAME[table].columns]
-            meta_at, key_at = names.index("metadata_json"), names.index("key_digest")
-            for row in made[table]:
-                want = expected(found, kind, row[meta_at])  # pyright: ignore[reportArgumentType]
-                assert row[key_at] == want, (r.case, table, row)
-                counts["rows"] += 1
-                counts["keyed" if want is not None else "generated"] += 1
-        names = [c.name for c in schema.BY_NAME["accounts"].columns]
-        for row in made["accounts"]:
-            got = dict(zip(names, row, strict=True))
-            assert got["open_key_digest"] == expected(found, port.Open, got["metadata_json"]), (r.case, row)  # pyright: ignore[reportArgumentType]
-            assert got["close_key_digest"] == expected(found, port.Close, got["close_metadata_json"]), (r.case, row)  # pyright: ignore[reportArgumentType]
-            counts["rows"] += 1
+        check_digests(loaded, r.case, counts)
         counts["roots"] += 1
     assert counts["roots"] >= 40, counts
     assert counts["keyed"] >= 100, counts
     assert counts["generated"] >= 1, counts  # the documents cases' folder documents
+
+
+@pytest.mark.parametrize("mode", ["copy", "move", "redate", "twin"])
+def test_the_oracle_sees_a_plugins_entry_that_keeps_a_written_directives_place(tmp_path: Path, mode: str) -> None:
+    """The oracle's own near miss (V1): no corpus root has a plugin that reuses a written directive's metadata, so
+    the oracle is run on the four shapes of it; it found the plugin's copy "expected" when it looked by place only."""
+    _, folder = reused(tmp_path, mode)
+    counts = {"rows": 0, "keyed": 0, "generated": 0}
+    check_digests(load_root(folder / "main.beancount"), mode, counts)
+    assert counts["generated"] >= 1, counts
 
 
 def test_display_precision_on_every_corpus_root_is_beancounts_most_common(tmp_path: Path) -> None:
@@ -330,6 +471,7 @@ def test_the_display_precision_option_wins(tmp_path: Path) -> None:
         ('option "tolerance_multiplier" "0.6"\n', "0.6"),
         ('option "inferred_tolerance_multiplier" "0.7"\n', "0.7"),  # Beancount's deprecated alias
         ('option "tolerance_multiplier" "1E-1"\n', "0.1"),  # plain notation, never an exponent
+        ('option "tolerance_multiplier" "-0.5"\n', "-0.5"),  # Beancount takes a negative one; kept as set (V3)
     ],
 )
 def test_the_tolerance_multiplier_is_beancounts_option(tmp_path: Path, option: str, want: str) -> None:

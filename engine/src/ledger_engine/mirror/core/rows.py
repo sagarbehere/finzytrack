@@ -158,10 +158,12 @@ class Parsed:
     """What the mirror keeps of one parsed directive, by its kind and place: `digest`, the digest of its key as parsed
     (`entry_keys.parse_keys`), and, for a transaction, `postings`, its postings as written, in written order; None
     when the parse's record of them is incomplete (a posting the record missed), so no posting of it is named. Other
-    kinds have no postings (`()`)."""
+    kinds have no postings (`()`); for them `names` is what the line's reference names besides the digest, its
+    account and date (`names()`; A-accounts B.2 "References"); None for a transaction."""
 
     digest: str
     postings: tuple[Written, ...] | None
+    names: tuple[str, date] | None = None
 
 
 KEYED: Final[tuple[type, ...]] = (
@@ -314,12 +316,42 @@ def source_account(txn: port.Transaction, posting: port.Posting) -> str | None:
 # ---- tables -------------------------------------------------------------------------------------------------------
 
 
+def names(entry: port.Directive) -> tuple[str, date] | None:
+    """The account and date a directive's reference names besides its digest (`{kind, account, date, key_digest}`,
+    A-accounts B.2 "References"); None for a transaction, and for an account that is no text (only a plugin can set
+    one)."""
+    account: object = getattr(entry, "account", None)
+    return None if isinstance(entry, port.Transaction) or not isinstance(account, str) else (account, entry.date)
+
+
 def parsed_at(kind: type, entry: port.Directive, keys: ParseKeys) -> Parsed | None:
     """The parsed directive of `kind` at this entry's place (its `digest` is the key digest of README "Transaction
     columns" and "Directive keys"); None when none, or more than one, stands there (a `pad`'s padding transaction, a
-    document Beancount found in a documents folder, one a plugin made at a place of its own or another directive's)."""
+    document Beancount found in a documents folder, one a plugin made at a place of its own or another directive's),
+    and, for a kind other than a transaction, when the entry names another account or date than the parsed line (a
+    plugin's copy or change of a written directive that keeps its metadata)."""
     at = place(entry.meta)
-    return None if at is None else keys.get((kind, at))
+    parsed = None if at is None else keys.get((kind, at))
+    if parsed is None or parsed.names is None:
+        return parsed
+    return parsed if parsed.names == names(entry) else None
+
+
+def loaded_keys(entries: Sequence[port.Directive], keys: ParseKeys) -> ParseKeys:
+    """`keys` with each kind and place (other than a transaction's) that more than one loaded entry claims
+    (`parsed_at`) mapped to None: a plugin's exact copy of a written directive cannot be told from it, so the line
+    names neither (README "Directive keys"). `keys` itself when no place is claimed twice."""
+    seen: set[Spot] = set()
+    twice: dict[Spot, None] = {}
+    for entry in entries:
+        kind = type(entry)
+        at = place(entry.meta)
+        if kind is port.Transaction or kind not in KEYED or at is None or parsed_at(kind, entry, keys) is None:
+            continue
+        if (kind, at) in seen:
+            twice[(kind, at)] = None
+        seen.add((kind, at))
+    return {**keys, **twice} if twice else keys
 
 
 def key_digest(kind: type, entry: port.Directive | None, keys: ParseKeys) -> str | None:
@@ -916,6 +948,7 @@ def table_rows(
     """Every table's rows, keyed by the table's public name. Raises `InexactError` when an aggregate would round.
     `keys` are the load's parse keys (`overlay.Loaded.keys`)."""
     kind_of = kinds(options)
+    keys = loaded_keys(entries, keys)
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
     accounts = account_rows(entries, kind_of, keys)

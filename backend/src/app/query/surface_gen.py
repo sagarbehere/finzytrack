@@ -799,7 +799,10 @@ TABLES: tuple[SurfaceTable, ...] = (
                     "tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put"
                     " one there)."
                 ),
-                "A factor, not an amount: positive as Beancount reads it (`0.5`).",
+                (
+                    "A factor, not an amount, as the option sets it: normally positive (`0.5`). Beancount also "
+                    "takes a negative one (`-0.5` is kept), which makes every check written with decimals fail."
+                ),
             ),
         ),
     ),

@@ -68,8 +68,9 @@ def parse_keys(
     place (S0234, BL-0388; protocol v3's `entries` carry the same digest) and as the `key_digest` of the loaded
     `balance`, `pad`, `note` or `document` and the `open_key_digest`, `close_key_digest` of an account (S0322); for a
     transaction also its postings as written (`rows.written`, from the parser's record `forms`,
-    `port.recording_written`; S0318). A place two parsed directives of one kind claim (a user's own `lineno:`
-    metadata) maps to None: neither can be named by it."""
+    `port.recording_written`; S0318); for another kind the account and date its line names (`rows.names`), which a
+    loaded entry at the place must name too (`rows.parsed_at`). A place two parsed directives of one kind claim (a
+    user's own `lineno:` metadata) maps to None: neither can be named by it."""
     out: dict[rows.Spot, rows.Parsed | None] = {}
     for entry in entries:
         kind = type(entry)
@@ -80,7 +81,7 @@ def parse_keys(
             continue
         spot = (kind, at)
         postings = rows.written(entry, forms) if isinstance(entry, port.Transaction) else ()
-        out[spot] = None if spot in out else rows.Parsed(digest(entry_key(entry)), postings)
+        out[spot] = None if spot in out else rows.Parsed(digest(entry_key(entry)), postings, rows.names(entry))
     return out
 
 

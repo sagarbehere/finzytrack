@@ -297,7 +297,7 @@ Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 fr
 
 | Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
 |---|---|---|---|---|---|---|---|---|
-| `tolerance_multiplier` | TEXT / decimal | Beancount's `option "tolerance_multiplier"` (default `0.5`; the deprecated name `inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put one there). | Options map `tolerance_multiplier`, a Decimal or a whole number, in the mirror's plain notation (README "Ledger profile"). | A factor, not an amount: positive as Beancount reads it (`0.5`). | v0.4 | new | yes | decided |
+| `tolerance_multiplier` | TEXT / decimal | Beancount's `option "tolerance_multiplier"` (default `0.5`; the deprecated name `inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put one there). | Options map `tolerance_multiplier`, a Decimal or a whole number, in the mirror's plain notation (README "Ledger profile"). | A factor, not an amount, as the option sets it: normally positive (`0.5`). Beancount also takes a negative one (`-0.5` is kept), which makes every check written with decimals fail. | v0.4 | new | yes | decided |
 
 ## `account_balances`
 
