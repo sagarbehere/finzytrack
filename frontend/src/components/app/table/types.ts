@@ -10,6 +10,7 @@ import type { Component, Ref } from 'vue'
 import type { KeyChord } from '../keyGroups'
 import type { QueryKind } from '../useQueryState'
 import type { Selection } from './selection'
+import type { TreeRowFacts } from './tree'
 
 export interface TableBlock<B, L> {
   /** Stable for the same entry across reads: the active row and the selection follow it. */
@@ -130,6 +131,19 @@ export interface TablePaging {
   readonly previous: PagingEnd
   loadNext(): void
   loadPrevious(): void
+}
+
+/** A tree's state, as the table reads and changes it (S0312; A-accounts.md B.7 "Shared"): a page makes it with
+ * `useTreeRows`, which also gives the table its blocks (the shown rows). */
+export interface TableTree {
+  /** Row `id`'s treegrid facts, shown or not; undefined for an id not in the tree. Reactive. */
+  facts(id: string): TreeRowFacts | undefined
+  /** A page's misuse of its tree (an id seen twice), refused by the table. Reactive. */
+  problems(): readonly string[]
+  setExpanded(id: string, open: boolean): void
+  toggle(id: string): void
+  expandAll(): void
+  collapseAll(): void
 }
 
 /** One item of the DataTable's ⋯ menu (`RowMenu.vue`, S0233). */

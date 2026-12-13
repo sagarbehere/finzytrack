@@ -29,6 +29,7 @@ import { shellToken } from './platform/shellToken'
 // S0252: `/dev/gallery/activity/…` is the same harness with a web history and the real Activity page over an invented
 // Activity server.
 // S0264: `/dev/gallery/proposal/…` is the same harness with the gallery's add form, `useProposal` and ProposalReview.
+// S0312: `/dev/gallery/tree` is the same harness opened on Accounts, with invented accounts in the DataTable's tree rows.
 const path = window.location.pathname
 const options = { api: { baseUrl: window.location.origin, token: shellToken() } }
 if (import.meta.env.DEV && path === '/dev/gallery') {
@@ -37,6 +38,8 @@ if (import.meta.env.DEV && path === '/dev/gallery') {
   app.mount('#app')
 } else if (import.meta.env.DEV && path === '/dev/gallery/table') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform()))
+} else if (import.meta.env.DEV && path === '/dev/gallery/tree') {
+  void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'tree'))
 } else if (import.meta.env.DEV && path === '/dev/gallery/cards') {
   void import('./app/gallery/galleryHarness').then((h) => h.mountHarness('#app', options, isApplePlatform(), 'cards'))
 } else if (import.meta.env.DEV && path.startsWith('/dev/gallery/activity/')) {

@@ -73,7 +73,7 @@ Text reaches 4.5:1 on every surface it is drawn on, and the field edge and the f
 - **Headers in sentence case** ("Account", not "ACCOUNT"), `muted-foreground`, 12.5 px, medium weight.
 - Rows are separated by a **hairline** (`border-t border-hairline`); cells have 11 px vertical padding (comfortable), 22 px at the table's outer edges.
 - **Amounts** are right-aligned, tabular, and never wrap; a multi-currency balance shows **one line per currency**, each its own link.
-- A tree indents 22 px per level, a parent has a chevron, a root row is semibold and carries its type badge.
+- **A tree** (S0312; the Accounts design's MR9 and MR4, which replace this line's earlier "22 px" and "type badge"): the first column indents 24 px per level (16 px in the compact density); a parent has a chevron (▶, turned down when expanded, `muted-foreground`), a leaf a blank spacer of the chevron's width, so every name sits under its parent; a root row is semibold and carries no kind badge (the roots are the kinds); a parent no account was opened under is in `muted-foreground`. No row is pinned while the tree scrolls (MR2-9).
 - **Balances are links to their transactions** (owner: "the balances ARE links"). They are **neutral**: the text's own colour with a dotted `link-underline`, turning `primary` with a solid underline on hover (owner: "Balance links should be neutral"). The dots are the cue that it is a link, so the link does not rely on colour (WCAG 1.4.1).
 
 ## 8. Filters
