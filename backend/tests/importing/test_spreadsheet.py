@@ -2161,3 +2161,18 @@ def test_an_unrounded_amount_and_balance_read_as_the_sheet_shows_them() -> None:
         (D("-0.13"), D("10312.29")),
     ]
     assert [str(o.amount) for o in out if isinstance(o, Line)] == ["312.42", "-0.13"]  # the shown scale (INV-06)
+
+
+# --- S0321: Dr means money out in both readers ------------------------------------------------------------------------
+
+
+def test_under_sign_flip_a_number_shown_dr_reads_and_the_same_text_is_listed_never_the_opposite_sign() -> None:
+    """Owner, 2026-12-12: "Dr = money out (Recommended)" (S0321; the inbox note's repro): one card rule with `flip`
+    reads a number 500 shown `500.00 Dr` as -500.00, money out, as its Dr says; a text cell `500.00 Dr` in the same
+    column would read +500.00 after the flip, against its Dr, so it is listed, never read with the opposite sign."""
+    rows = dated(1, num_cell("B1", 1, "500")) + dated(2, text_cell("B2", "500.00 Dr"))
+    out = outcomes(styled(rows, ['#,##0.00" Dr";#,##0.00" Cr"']), rule(DATED, sign="flip"))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == [
+        "-500.00",
+        "amount_word_contradicts_sign_flip",
+    ]

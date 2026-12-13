@@ -45,6 +45,7 @@ from app.importing.core.tabular import (
     SIGN_CONTRADICTS_COLUMN,
     SIGN_CONTRADICTS_DR_CR,
     SKIPPED_READS_AS_LINE,
+    WORD_CONTRADICTS_FLIP,
     ColumnsNotConfirmed,
     read_rows,
 )
@@ -2483,3 +2484,59 @@ def test_a_skipped_row_of_the_data_rows_shape_with_a_faulty_cell_is_listed_with_
     out = list(cast("Iterator[RowOutcome]", read_rows(lambda s, e: grid_rows(shaped, s, e), rule(data))))
     assert isinstance(out[0], Rejected)
     assert out[0].why == "formula_no_saved_value"
+
+
+# --- S0321: Dr means money out, under a sign flip too -----------------------------------------------------------------
+
+FLIP_ONE: dict[str, Any] = {"name": "card", "sign": "flip", "columns": {"date": 1, "amount": 2, "payee": 3}}
+
+
+@pytest.mark.parametrize(
+    "amount",
+    ["500.00 Dr", "Dr 500.00", "500.00 DR.", "500.00 dr", "500.00 Cr", "Cr 500.00", "INR 500.00 Dr", "500.00 Cr INR"],
+)
+@pytest.mark.parametrize("flip", [{"sign": "flip"}, {"negate_amounts": True}], ids=["sign-flip", "negate-amounts"])
+def test_under_a_sign_flip_an_amount_whose_text_says_dr_or_cr_is_listed(amount: str, flip: dict[str, Any]) -> None:
+    """Owner, 2026-12-12: "Dr = money out (Recommended)" (S0321): Dr is money out and Cr money in, everywhere. The
+    text's Dr is the number's minus in the file (-500), so a flip makes it +500, money in, against its Dr (and a Cr
+    the other way): the row is listed at its amount, never read with the side its word denies."""
+    data = {"name": "card", "columns": {"date": 1, "amount": 2, "payee": 3}, **flip}
+    out = read_csv(f"2026-03-02,{amount},SHOP\n", data)
+    assert not lines(out)
+    (bad,) = rejected(out).values()
+    assert (bad.column, bad.why, bad.message) == (2, WORD_CONTRADICTS_FLIP.why, WORD_CONTRADICTS_FLIP.message)
+
+
+@pytest.mark.parametrize(
+    ("data", "amount", "expected"),
+    [
+        ({**FLIP_ONE, "sign": "as_written"}, "500.00 Dr", "-500.00"),  # Dr is money out as written
+        ({**FLIP_ONE, "sign": "as_written"}, "500.00 Cr", "500.00"),
+        (FLIP_ONE, "500.00", "-500.00"),  # a number's own sign, flipped as before
+        (FLIP_ONE, "-500.00", "500.00"),
+        (FLIP_ONE, "(500.00)", "500.00"),
+        (FLIP_ONE, "+500.00", "-500.00"),
+        (FLIP_ONE, "0.00 Dr", "0.00"),  # a zero has no side: a zero line
+    ],
+)
+def test_a_sign_or_a_word_the_flip_does_not_contradict_reads_as_before(
+    data: dict[str, Any], amount: str, expected: str
+) -> None:
+    """@regression-guard: under `as_written` a Dr or Cr reads as its side; under `flip` a number's own sign is turned,
+    and a zero is a zero line (S0321 changes neither)."""
+    (line,) = lines(read_csv(f"2026-03-02,{amount},SHOP\n", data))
+    assert str(line.amount) == expected
+
+
+def test_under_a_sign_flip_a_split_or_indicator_layout_reads_its_words_as_before() -> None:
+    """@regression-guard: in split columns and with a `dr_cr` column the column or the indicator names the side in
+    the file's own sign, before the flip, as the spreadsheet reader judges it (S0321 scope: the single amount column
+    only); a Balance cell's Dr is the balance's label, never judged."""
+    split = {"name": "s", "sign": "flip", "columns": {"date": 1, "amount_debit": 2, "amount_credit": 3}}
+    (line,) = lines(read_csv("2026-03-02,500.00 Dr,\n", split))
+    assert line.amount == Decimal("500.00")
+    out = read_csv("02/02/2026,SHOP,40.00 Dr,D,960.00\n", type_rule("D", "C", sign="flip"))
+    assert [ln.amount for ln in lines(out)] == [Decimal("40.00")]
+    balance = {**FLIP_ONE, "columns": {"date": 1, "amount": 2, "payee": 3, "balance": 4}}
+    (line,) = lines(read_csv("2026-03-02,10.00,SHOP,75.00 Dr\n", balance))
+    assert (line.amount, line.balance) == (Decimal("-10.00"), Decimal("-75.00"))

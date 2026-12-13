@@ -581,7 +581,8 @@ def _sign_fault(rule: TabularRule, column: int, cell: SheetCell, row: Sequence[s
       name is the reader's to list (`dr_cr_unknown`);
     - a single amount column: a minus, plus or parentheses contradicting the value's own sign lists the row; a word
       alone is judged against the side the value means after the rule's `sign` (under `flip` a positive amount is
-      money out, so a card statement's charges shown Dr agree);
+      money out, so a card statement's charges shown Dr agree); the tabular reader judges a text's Dr or Cr the
+      same way (`tabular._single`, S0321), so a number and a text never read with opposite signs;
     - a Balance column is judged by its sign only, never by a word: its Dr or Cr labels the balance (an overdraft),
       not a transaction's side."""
     shown = cell.shown_sign

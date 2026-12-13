@@ -23,6 +23,8 @@ The keys, as v0.3 read them (defaults in brackets):
 - `negate_amounts` [false]: every amount's sign is flipped (a card file that prints purchases as positive).
 Added (A-import B.2; D2):
 - `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
+  a Dr or Cr word on an amount keeps its meaning under `flip` (Dr is money out, Cr money in), so a single amount
+  column's `500.00 Dr` that the flip would turn into money in is listed, never read (S0321);
 - `columns.balance`: the running balance after each row, read for the statement check only;
 - `balance_sign` [`as_written`]: `flip` for a file whose Balance column counts the other way from its amounts.
 - `column_count` (none): the number of cells in the bank's export, which the user confirms once per bank (owner,
