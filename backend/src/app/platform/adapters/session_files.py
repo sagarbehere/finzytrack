@@ -41,7 +41,7 @@ import os
 import shutil
 import stat
 import sys
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Generator, Iterable, Iterator
 from pathlib import Path
 from typing import BinaryIO, Final
 
@@ -178,7 +178,7 @@ def read_at(path: Path, offset: int, most: int) -> bytes:
 
 
 @contextlib.contextmanager
-def opened(path: Path) -> Iterator[BinaryIO | None]:
+def opened(path: Path) -> Generator[BinaryIO | None]:
     """The file opened once for reading, or None when nothing is at its name: every read through it (`read_block`,
     `size_of`) reads one file, even when the name is replaced meanwhile (S0307 fix round 3, V2-1/RT2-1: a fold rewrites
     the edits while a read of their tail is under way). On Windows the open file keeps a replace of its name from
