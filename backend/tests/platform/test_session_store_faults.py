@@ -12,6 +12,7 @@ ended a session answers its repeat after the folder is gone, and nothing else do
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import json
 import os
@@ -756,8 +757,9 @@ def test_a_read_that_meets_the_folds_rewrite_of_the_edits_reads_one_file_and_nev
 
     def rewrite_between_two_blocks() -> None:
         blocks["n"] += 1
-        if blocks["n"] == 2:
-            real_replace(*held[0])  # the fold's rewrite lands while the tail is being read
+        if blocks["n"] == 2:  # the fold's rewrite lands while the tail is being read
+            with contextlib.suppress(PermissionError):  # Windows: the open file refuses it, as the real fold allows
+                real_replace(*held[0])
 
     real_read_at = session_files.read_at
 
@@ -883,3 +885,46 @@ def test_the_ending_calls_repeat_with_another_body_is_refused(store: SessionStor
     rid = uid()
     assert isinstance(store.discard(WINDOW, session_id, rid, Step("discarded", echo, body="b1")), Answered)
     assert store.discard(WINDOW, session_id, rid, Step("discarded", echo, body="b2")) == Reused()
+
+
+# -- verifier r3 (V3-1, V3-4) ------------------------------------------------------------------------------------------
+
+
+def test_an_ended_session_whose_folder_stays_refuses_a_reused_request_id(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V3-1 (kills R17): the ending call's repeat read from the folder (its removal failed: on Windows a reader holding
+    the edits open is enough) checks the request's digest too."""
+    session_id, _ = created(store, owner=AGENT, n=1)
+
+    def cannot_retire(*_: Any) -> None:
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(session_files, "retire_folder", cannot_retire)
+    rid = uid()
+    assert isinstance(store.discard(AGENT, session_id, rid, Step("discarded", echo, body="b1")), Answered)
+    assert (root(tmp_path) / session_id).exists()
+    (root(tmp_path) / ".ended" / f"{session_id}.json").unlink()  # only the folder answers
+    assert store.discard(AGENT, session_id, rid, Step("discarded", echo, body="b2")) == Reused()
+    same = store.discard(AGENT, session_id, rid, Step("discarded", echo, body="b1"))
+    assert isinstance(same, Answered)
+    assert same.repeated
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"{}", b'{"a":{},"h":5}'],
+    ids=["no-answer", "digest-not-text"],
+)
+def test_a_last_answer_file_of_another_shape_is_damage_to_reads_and_writes_alike(
+    store: SessionStore, tmp_path: Path, content: bytes
+) -> None:
+    """V3-4 (kills R16, R15): the last answer file holds an answer and its request's digest as text; anything else is
+    damage, to the list and to a stage alike, never a healthy session or a `Reused`."""
+    session_id, _ = created(store, n=1)
+    rid = uid()
+    assert isinstance(store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b1")), Answered)
+    (root(tmp_path) / session_id / "answers" / f"{rid}.json").write_bytes(content)
+    assert store.views(WINDOW) == [Damaged(session_id)]
+    with pytest.raises(Unreadable):
+        store.stage(WINDOW, session_id, rid, Step("edited", echo, body="b2"))
