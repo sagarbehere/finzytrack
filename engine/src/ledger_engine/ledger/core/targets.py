@@ -26,17 +26,22 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
   `target_changed` (the text and the rows disagree) or `target_not_editable` (the line is claimed by a `lineno:`
   key).
 - **a plugin-generated target is refused** (A-transactions B.2.4 the `txn.batch` row; B.2.2 `TARGET_NOT_EDITABLE
-  {why: plugin}`; S0330 round 1, V1): every loaded transaction the reference names must show the written entry's
-  date, flag, payee and narration (`Shown`, read from the rows and computed from the written entry by the mirror's
-  own functions, so the two sides are compared in one form). A transaction a plugin made from the entry (an
-  occurrence of a recurrence or forecast, which keeps the entry's `filename` and `lineno`) or rewrote is refused
-  `target_not_editable` (`PLUGIN`): its edit would land on the written entry and move or end the whole series. An
-  exact copy shows the same fields, so it still edits its source (the user sees the same transaction twice). Why
-  these four and not "any difference": a plugin that only adds a tag, link or key (Fava's `link_documents`, an
-  auto-tagger) touches every transaction; refusing it would block editing whole ledgers. The tags, links and
-  metadata each loaded transaction shows are returned with the target (`Located.shown`), and the producer refuses
-  an edit of a name or key whose loaded state differs from the written one (`txn_batch`, F1). Postings are not
-  compared: no `txn.batch` field of TS2 changes one (TS3, which edits postings, adds them).
+  {why: plugin}`; S0330 round 1, V1, and round 2, V2-1): every loaded transaction that stands at the written entry's
+  place (the reference's own and every other: `found_of_rows` reads both, by the place's key digest, in the same
+  generation) must show the written entry's date, flag, payee and narration (`Shown`, read from the rows and
+  computed from the written entry by the mirror's own functions, so the two sides are compared in one form). A
+  transaction a plugin made from the entry (an occurrence of a recurrence, forecast or spread, which keeps the
+  entry's `filename` and `lineno`) or rewrote is refused `target_not_editable` (`PLUGIN`), and so is every other
+  transaction at that place, the first occurrence included, whose head equals the entry's (owner, 2026-12-14, option
+  2 of inbox 20261214-plugin-series-first-occurrence): its edit would land on the written entry and move, rename or
+  end the whole series. An exact copy shows the same fields, so it and its source still edit the source (the user
+  sees the same transaction twice). Why these four and not "any difference": a plugin that only adds a tag, link or
+  key (Fava's `link_documents`, an auto-tagger) touches every transaction; refusing it would block editing whole
+  ledgers. The tags, links and metadata each loaded transaction at the place shows are returned with the target
+  (`Located.shown`), and the producer refuses an edit of a name or key whose loaded state differs from the written
+  one (`txn_batch`, F1). Postings are not compared: no `txn.batch` field of TS2 changes one (TS3, which edits
+  postings, adds them); so a plugin whose only copy at the place differs in its postings alone (a split amount with
+  the same date and text) still lets the entry be edited, and the edit reaches that copy too.
 
 **Stated limits:** a transaction with no postings has no `postings` row, so no reference finds it (`target_changed`).
 A generation's row whose metadata cannot be read as JSON with a text `filename` and an integer `lineno` has no place
@@ -120,9 +125,10 @@ class Shown:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """One loaded transaction a reference names: its place in the load (`ordinal`), the key digest of the written
-    transaction at its place (None: none, or two), that place (`filename`, `lineno`; None: unreadable), and its own
-    fields as shown (None: unreadable)."""
+    """One loaded transaction a reference names, or one standing at the written place such a transaction names
+    (`found_of_rows`): its place in the load (`ordinal`), the key digest of the written transaction at its place
+    (None: none, or two), that place (`filename`, `lineno`; None: unreadable), and its own fields as shown (None:
+    unreadable)."""
 
     ordinal: int
     key_digest: str | None
@@ -131,13 +137,14 @@ class Found:
 
 
 type Lookup = Callable[[Collection[Ref]], Mapping[Ref, tuple[Found, ...]] | None]
-"""The published generation's transactions for each reference (absent: none); None when its rows cannot be read."""
+"""The published generation's transactions for each reference, with every other one at the written places they name
+(`found_of_rows`; absent: none); None when its rows cannot be read."""
 
 
 @dataclass(frozen=True, slots=True)
 class Located:
     """A resolved reference: the target of its written entry, that entry as Beancount parses its file, and each
-    loaded transaction the reference names as shown (`Shown`; equal to the entry in `Shown.head`)."""
+    loaded transaction at the entry's place as shown (`Shown`; equal to the entry in `Shown.head`)."""
 
     target: se.Target
     entry: port.Transaction
@@ -199,19 +206,29 @@ def _shown(
 
 def found_of_rows(rows: Iterable[tuple[object, ...]], wanted: Collection[Ref]) -> dict[Ref, tuple[Found, ...]]:
     """The `postings` rows (`COLUMNS`) of the wanted references, one `Found` per transaction (by ordinal), in the
-    load's order. A row of another shape is skipped (it names no wanted reference)."""
+    load's order; and with them every other loaded transaction that stands at a written place one of them names (the
+    same key digest, not None, and the same place: a plugin's occurrence or copy of the entry; V2-1), which the
+    resolver holds to the entry's head too. A row of another shape is skipped (it names no wanted reference)."""
     want = set(wanted)
-    by_ref: dict[Ref, dict[int, Found]] = {}
+    every: list[tuple[Ref, Found]] = []
     for row in rows:
         tid, chash, ordinal, digest, meta_json, *fields = row
         if not isinstance(tid, str) or not isinstance(chash, str) or type(ordinal) is not int:
             continue
-        ref = Ref(tid, chash)
-        if ref not in want:
-            continue
         shown = _shown(meta_json, *fields) if len(fields) == len(COLUMNS) - 5 else None
         found = Found(ordinal, digest if isinstance(digest, str) else None, _place(meta_json), shown)
-        by_ref.setdefault(ref, {}).setdefault(ordinal, found)
+        every.append((Ref(tid, chash), found))
+    by_ref: dict[Ref, dict[int, Found]] = {}
+    named: dict[tuple[str | None, tuple[str, int] | None], set[Ref]] = {}  # never a None in a key
+    for ref, found in every:
+        if ref not in want:
+            continue
+        by_ref.setdefault(ref, {}).setdefault(found.ordinal, found)
+        if found.key_digest is not None and found.place is not None:
+            named.setdefault((found.key_digest, found.place), set()).add(ref)
+    for _, found in every:  # a None digest or place is never a key of `named`
+        for named_by in named.get((found.key_digest, found.place), ()):
+            by_ref[named_by].setdefault(found.ordinal, found)
     return {ref: tuple(f for _, f in sorted(seen.items())) for ref, seen in by_ref.items()}
 
 

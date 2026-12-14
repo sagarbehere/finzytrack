@@ -27,7 +27,10 @@ turns `2024-01-05 * "Shop" "lunch" #food ; paid cash` and `  memo: "x"` into `20
 #work ; paid cash` and `  memo: "y"`; the postings and every other byte stay.
 
 **The target** (`targets.resolve`, BL-0059): found in the published generation the preview pins, held to `base`,
-located in the snapshot's text (`target_changed`, `target_ambiguous`, `target_not_editable`, `targets_unread`).
+located in the snapshot's text (`target_changed`, `target_ambiguous`, `target_not_editable`, `targets_unread`);
+refused `target_not_editable` (why: plugin) when any loaded transaction at the entry's place shows another date,
+flag, payee or narration (a plugin's occurrence or rewrite: every transaction at the place, the first occurrence of
+a series included; S0330 round 2, V2-1).
 
 **The rules**, each refused before anything is planned:
 - the shape above (`bad_request`); an edit that names no field; a key both set and removed in one edit, a name both
@@ -85,7 +88,7 @@ from __future__ import annotations
 
 import datetime
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Final, cast
@@ -689,22 +692,18 @@ def _no_push() -> tuple[frozenset[str], frozenset[str]]:
     return frozenset(), frozenset()
 
 
-def pushes(snapshot: se.Snapshot, target: se.Target) -> Callable[[], tuple[frozenset[str], frozenset[str]]]:
-    """The tags and keys a push gives the target (`source_edit.pushed`), read once and only when asked; none when its
-    file holds no `pushtag` or `pushmeta` word (the parser's probe reads the file's text up to the entry)."""
-    read: list[tuple[frozenset[str], frozenset[str]]] = []
+def pushes(
+    snapshot: se.Snapshot, target: se.Target, among: Collection[int] = ()
+) -> Callable[[], tuple[frozenset[str], frozenset[str]]]:
+    """The tags and keys a push gives the target (`source_edit.pushed`), read only when asked (none when its file
+    holds no `pushtag` or `pushmeta` word). `among`: the lines of the plan's other targets in the file, probed in the
+    same parse and kept on the snapshot, so a bulk removal parses each file once (V2-2)."""
 
     def get() -> tuple[frozenset[str], frozenset[str]]:
-        if not read:
-            whole = snapshot.text(target.path)
-            if isinstance(whole, se.Refusal) or ("pushtag" not in whole.text and "pushmeta" not in whole.text):
-                read.append(_no_push())
-            else:
-                got = se.pushed(snapshot, target.path, target.lineno)
-                if isinstance(got, se.Refusal):
-                    raise et.NotEditable(got.detail)
-                read.append(got)
-        return read[0]
+        got = se.pushed(snapshot, target.path, target.lineno, among)
+        if isinstance(got, se.Refusal):
+            raise et.NotEditable(got.detail)
+        return got
 
     return get
 
@@ -829,13 +828,16 @@ def produce(
             return se.Refusal(refused.reason, found.target.path, refused.detail)
     replaces: list[se.Replace] = []
     intents: list[sd.Replacement] = []
+    lines: dict[str, list[int]] = {}
+    for target in located:
+        lines.setdefault(target.path, []).append(target.lineno)
     for target, (found, _, wanted) in located.items():
         span = se.locate(snapshot, target)
         if isinstance(span, se.Refusal):
             return span
         try:
             t = et.span_text(snapshot, span)
-            made = splice(t, found.entry, wanted, pushes(snapshot, target))
+            made = splice(t, found.entry, wanted, pushes(snapshot, target, lines[target.path]))
         except et.NotEditable as e:
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the transaction's text: {e}")
         if made.new == t.old:

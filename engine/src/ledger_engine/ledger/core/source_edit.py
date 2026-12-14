@@ -75,8 +75,9 @@ import datetime
 import hashlib
 import itertools
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Literal
 
@@ -320,6 +321,7 @@ class Snapshot:
         self._parsed: dict[str, _Parsed] = {}
         self._options: list[_Option] | Refusal | None = None
         self._regions: dict[tuple[str, int | None], Refusal | None] = {}
+        self._pushed: dict[tuple[str, int], tuple[frozenset[str], frozenset[str]] | Refusal] = {}
         self._contents: dict[str, tuple[tuple[Target, int, int], ...]] = {}
 
     def text(self, path: str) -> _Text | Refusal:
@@ -561,17 +563,63 @@ def _probe(text: _Text, line: int | None) -> port.Transaction | None:
     return probe[0] if len(probe) == 1 else None
 
 
-def pushed(snapshot: Snapshot, path: str, lineno: int) -> tuple[frozenset[str], frozenset[str]] | Refusal:
+def _is_probe(e: port.Transaction) -> bool:
+    """`_PROBE` as the parser reads it (a transaction of 1970-01-01, narration `probe`, no payee and no postings)."""
+    return e.date == datetime.date(1970, 1, 1) and e.narration == "probe" and e.payee is None and not e.postings
+
+
+def pushed(
+    snapshot: Snapshot, path: str, lineno: int, among: Collection[int] = ()
+) -> tuple[frozenset[str], frozenset[str]] | Refusal:
     """The tags `pushtag` and the metadata keys `pushmeta` give an entry whose first line is line `lineno` (from 1) of
     `path`, asked of the parser as rule 2 asks it (a probe entry placed before that line). S0330: a producer that
-    removes a tag or key written on an entry refuses when the push gives it too (it would stay)."""
-    text = snapshot.text(path)
-    if isinstance(text, Refusal):
-        return text
-    probe = _probe(text, lineno - 1)
-    if probe is None:
-        return Refusal(Reason.PUSH_REGION, path, f"the parser cannot place an entry at line {lineno}")
-    return frozenset(probe.tags or ()), frozenset(set(probe.meta) - {"filename", "lineno"})
+    removes a tag or key written on an entry refuses when the push gives it too (it would stay).
+
+    `among`: other entries' first lines of the file the caller will ask about; they are probed in the same parse
+    (one probe line before each, in one copy of the text) and kept on the snapshot, so a bulk edit parses each file
+    once, never once per entry (S0330 round 2, V2-2). A probe reads only what the parser holds before it, and the
+    probes push and pop nothing, so each answer is the one a probe of its line alone gives (pinned by test); the one
+    difference is conservative: an entry written exactly as the probe further down, whose `lineno:` key claims a
+    probe's line, now refuses that line too. A file that holds neither word `pushtag` nor `pushmeta` gives nothing
+    and is not parsed."""
+    key = (path, lineno)
+    if key not in snapshot._pushed:  # pyright: ignore[reportPrivateUsage]
+        text = snapshot.text(path)
+        if isinstance(text, Refusal):
+            return text
+        asked = {lineno, *among} - {n for p, n in snapshot._pushed if p == path}  # pyright: ignore[reportPrivateUsage]
+        lines = range(1, len(text.lines) + 1)
+        for n in asked:
+            if n not in lines:
+                snapshot._pushed[(path, n)] = Refusal(Reason.PUSH_REGION, path, f"the file has no line {n}")  # pyright: ignore[reportPrivateUsage]
+        asked = {n for n in asked if n in lines}
+        if "pushtag" not in text.text and "pushmeta" not in text.text:  # no push in the file: nothing to ask
+            for n in asked:
+                snapshot._pushed.setdefault((path, n), (frozenset(), frozenset()))  # pyright: ignore[reportPrivateUsage]
+            return snapshot._pushed[key]  # pyright: ignore[reportPrivateUsage]
+        pieces: list[str] = []
+        at: dict[int, int] = {}  # the probe's line in the probed text -> the entry's line
+        done = 0
+        for k, n in enumerate(sorted(asked)):
+            start = text.offsets[n - 1]  # a line's start: the text before it ends with a line end (or is empty)
+            pieces += [text.text[done:start], _PROBE]
+            done = start
+            at[n + k] = n  # line n, moved down by the k probes before it
+        entries, _, _ = port.parse_string(("".join(pieces) + text.text[done:]).encode(), path)
+        at_line: dict[int, list[port.Transaction]] = {}  # each probe-shaped transaction the parse holds at a probe's
+        for e in entries:  # line (the parse runs past each probe: a later entry's `lineno:` key may claim its line)
+            line: object = e.meta.get("lineno")
+            if isinstance(e, port.Transaction) and isinstance(line, int | Decimal) and line in at and _is_probe(e):
+                at_line.setdefault(int(line), []).append(e)
+        for probe_line, n in at.items():
+            held = at_line.get(probe_line, [])
+            probe = held[0] if len(held) == 1 else None
+            snapshot._pushed[(path, n)] = (  # pyright: ignore[reportPrivateUsage]
+                Refusal(Reason.PUSH_REGION, path, f"the parser cannot place an entry at line {n}")
+                if probe is None
+                else (frozenset(probe.tags or ()), frozenset(set(probe.meta) - {"filename", "lineno"}))
+            )
+    return snapshot._pushed[key]  # pyright: ignore[reportPrivateUsage]
 
 
 def _route(entry: port.Directive, options: Sequence[_Option]) -> _Option | None:

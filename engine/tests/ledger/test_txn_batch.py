@@ -488,9 +488,10 @@ def test_editing_an_occurrence_a_plugin_made_never_edits_the_source_entry(
     the written lunch (and so the whole series)."""
     lg = with_plugin(tmp_path, "s0330recur", PLUGIN_RECUR)
     m = lg.mirror()
-    made = lg.produce({"target": m.target("lunch month 2"), **field}, lookup=m.lookup)
-    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
-    assert isinstance(lg.produce({"target": m.target("lunch"), **field}, lookup=m.lookup), sd.Produced)
+    for shown in ("lunch month 2", "lunch"):  # the source's own row too (round 2, V2-1: every occurrence)
+        made = lg.produce({"target": m.target(shown), **field}, lookup=m.lookup)
+        assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN, shown
+    assert isinstance(lg.produce({"target": m.target("dinner"), **field}, lookup=m.lookup), sd.Produced)
 
 
 def test_an_occurrence_that_differs_only_by_date_is_refused_for_any_field(tmp_path: Path) -> None:
@@ -504,9 +505,102 @@ def test_an_occurrence_that_differs_only_by_date_is_refused_for_any_field(tmp_pa
         {"date": "2024-02-20"},
         {"meta": [{"set": "kk", "kind": "text", "value": "v"}]},
     ):
-        made = lg.produce({"target": later, **field}, lookup=m.lookup)
-        assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN, field
-    assert isinstance(lg.produce({"target": m.target("lunch", 0), "narration": "n"}, lookup=m.lookup), sd.Produced)
+        for target in (later, m.target("lunch", 0)):  # the first occurrence too (round 2, V2-1)
+            made = lg.produce({"target": target, **field}, lookup=m.lookup)
+            assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN, field
+    assert isinstance(lg.produce({"target": m.target("dinner"), "narration": "n"}, lookup=m.lookup), sd.Produced)
+
+
+PLUGIN_SERIES = """from beancount.core import data
+from beancount.core.amount import Amount
+import datetime
+__plugins__ = ["series"]
+def series(entries, options):
+    out = []
+    for e in entries:
+        if isinstance(e, data.Transaction) and e.payee == "Shop":
+            for k in range(3):
+                p = e.postings
+                if "{variant}" == "split":
+                    p = [q._replace(units=Amount(q.units.number / 3, q.units.currency)) for q in p]
+                out.append(e._replace(date=e.date + datetime.timedelta(days=31 * k), postings=p,
+                                      tags=e.tags - {"food"}))
+            continue
+        out.append(e)
+    return out, []
+"""
+"""The verifier's round-2 repro (V2-1): a recurrence or spread plugin replaces the written lunch with three
+occurrences at its place; the first falls on the lunch's own date with its flag, payee and narration, and differs
+only outside those four (the marker tag dropped, variant "tag"; the amount split, variant "split")."""
+
+
+@pytest.mark.parametrize("variant", ["tag", "split"])
+@pytest.mark.parametrize(
+    "field", [{"date": "2024-01-20"}, {"narration": "January only"}, {"tags": {"add": ["t"]}}], ids=str
+)
+def test_the_first_occurrence_of_a_series_is_refused_like_the_others(
+    tmp_path: Path, variant: str, field: dict[str, Any]
+) -> None:
+    """V2-1 (owner, 2026-12-14, option 2 of inbox 20261214-plugin-series-first-occurrence): the January row shows the
+    written lunch's date, flag, payee and narration, but other loaded transactions stand at the lunch's place with
+    another head, so every occurrence is refused, the first included. Before, its date edit was planned on the
+    written lunch and passed the contract, moving all three occurrences."""
+    lg = with_plugin(tmp_path, f"s0330series{variant}", PLUGIN_SERIES.replace("{variant}", variant))
+    m = lg.mirror()
+    first = m.target("lunch", 0)
+    assert first["base"] is not None  # its row names the written lunch, as the later ones do
+    for nth in (0, 1, 2):
+        made = lg.produce({"target": m.target("lunch", nth), **field}, lookup=m.lookup)
+        assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN, nth
+    assert isinstance(lg.produce({"target": m.target("dinner"), **field}, lookup=m.lookup), sd.Produced)
+
+
+def test_the_series_moves_contract_probe_is_now_refused_at_the_plan(tmp_path: Path) -> None:
+    """The verifier's `test_probe_the_contract_accepts_the_series_move`: the January date edit, which passed
+    `contract.prepare` and moved every occurrence, now never reaches the contract."""
+    lg = with_plugin(tmp_path, "s0330seriesprobe", PLUGIN_SERIES.replace("{variant}", "tag"))
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch", 0), "date": "2024-01-20"}, lookup=m.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
+
+
+PLUGIN_COPIES = """from beancount.core import data
+__plugins__ = ["copies"]
+def copies(entries, options):
+    out = []
+    for e in entries:
+        out.append(e)
+        if isinstance(e, data.Transaction) and e.payee == "Shop":
+            out.extend([e, e])
+    return out, []
+"""
+"""Near miss of V2-1: a plugin that re-emits the lunch unchanged, twice (exact copies at its place)."""
+
+
+@pytest.mark.parametrize("nth", [0, 1, 2])
+def test_exact_copies_at_one_place_each_edit_their_source(tmp_path: Path, nth: int) -> None:
+    """Near miss: every loaded transaction at the lunch's place shows its head, so each, the first included, names the
+    written lunch."""
+    lg = with_plugin(tmp_path, "s0330copies", PLUGIN_COPIES)
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch", nth), "narration": "n"}, lookup=m.lookup)
+    assert isinstance(made, sd.Produced), made
+    ((r,),) = (made.plan.edits,)
+    assert isinstance(r, se.Replace)
+    assert r.text.startswith('2024-01-05 * "Shop"   "n" #food ^r1 ; paid cash\n')
+
+
+def test_a_series_elsewhere_leaves_a_written_entry_with_no_plugin_rows_editable(tmp_path: Path) -> None:
+    """Near miss: the series stands at the lunch's place; the dinner and the buy have no other loaded transaction at
+    theirs, so they are edited (and twins of the dinner each at their own place, which share its key digest)."""
+    text = 'option "insert_pythonpath" "TRUE"\nplugin "s0330seriestwins"\n' + MAIN + "\n" + DINNER
+    lg = Ledger.make(
+        tmp_path, {"main.beancount": text, "s0330seriestwins.py": PLUGIN_SERIES.replace("{variant}", "tag")}
+    )
+    lg.files = {p: b for p, b in lg.files.items() if p.endswith(".beancount")}
+    m = lg.mirror()
+    for target in (m.target("dinner", 0), m.target("dinner", 1), m.target("buy")):
+        assert isinstance(lg.produce({"target": target, "narration": "n"}, lookup=m.lookup), sd.Produced), target
 
 
 @pytest.mark.parametrize(
@@ -718,6 +812,7 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
             targets.Found(1, None, None, dataclasses.replace(shown, meta={})),
             targets.Found(2, "d", ("/f", 3), shown),
             targets.Found(4, "d", None, dataclasses.replace(shown, meta={"filename": "/f", "lineno": "3"})),
+            targets.Found(5, "d", ("/f", 3), shown),  # another reference at the place the reference names (V2-1)
             targets.Found(6, "d", ("/f", 3), None),
             targets.Found(7, "d", ("/f", 3), None),
             targets.Found(8, "d", None, None),
@@ -725,6 +820,88 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
             targets.Found(10, "d", ("/f", 3), None),
         )
     }
+
+
+def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
+    """V2-1: a reference's rows, then every other loaded transaction standing at the written place they name (the same
+    key digest and place), in the load's order; never one at another place with the same digest (twins), nor one whose
+    digest is none (no written entry, or a place two parsed entries claim)."""
+    ref = targets.Ref("i", "h" * 64)
+    f = ("2024-01-05", "*", None, "n", "[]", "[]")
+    g = ("2024-02-05", "*", None, "n", "[]", "[]")
+    at3 = '{"filename": "/f", "lineno": 3}'
+    rows = [
+        ("j", "k" * 64, 1, "d", at3, *g),  # another reference at the place: added
+        ("i", "h" * 64, 2, "d", at3, *f),  # the reference's own
+        ("t", "h" * 64, 3, "d", '{"filename": "/f", "lineno": 9}', *f),  # the same digest at another place
+        ("u", "u" * 64, 4, None, at3, *g),  # no written entry named
+        ("v", "v" * 64, 5, "e", at3, *g),  # another digest
+        ("w", "w" * 64, 6, "d", '{"filename": "/g", "lineno": 3}', *g),  # another file
+        ("x", "x" * 64, 7, "d", at3, "2024-03-05", "*", None, None, "[]", "[]"),  # unreadable shown: kept, as None
+    ]
+    shown = targets.Shown("2024-01-05", "*", None, "n", frozenset(), frozenset(), {"filename": "/f", "lineno": 3})
+    assert targets.found_of_rows(rows, [ref]) == {
+        ref: (
+            targets.Found(1, "d", ("/f", 3), dataclasses.replace(shown, date="2024-02-05")),
+            targets.Found(2, "d", ("/f", 3), shown),
+            targets.Found(7, "d", ("/f", 3), None),
+        )
+    }
+    assert targets.found_of_rows(rows[2:3], [targets.Ref("t", "h" * 64)]) == {
+        targets.Ref("t", "h" * 64): (
+            targets.Found(3, "d", ("/f", 9), dataclasses.replace(shown, meta={"filename": "/f", "lineno": 9})),
+        )
+    }
+
+
+def test_the_sql_read_finds_what_the_mirrors_rows_give(tmp_path: Path) -> None:
+    """`SqliteStore.referenced` on a real generation answers each reference as `found_of_rows` over all the rows does,
+    the other transactions at its place included (V2-1: the series' later occurrences, found by key digest)."""
+    from ledger_engine.fs.this_os import for_this_os
+    from ledger_engine.ledger import overlay
+    from ledger_engine.mirror.build import Built, build
+    from ledger_engine.mirror.store import SqliteStore
+    from tests.mirror.support import STAMP, TODAY
+
+    lg = with_plugin(tmp_path, "s0330seriessql", PLUGIN_SERIES.replace("{variant}", "tag"))
+    loaded = overlay.load(lg.root, {}, DESKTOP)
+    assert isinstance(loaded, overlay.Loaded), loaded
+    forget_plugins(lg.folder)
+    m = lg.mirror()
+    db = tmp_path / "gen-1.db"
+    assert isinstance(build(loaded, str(db), TODAY, STAMP), Built)
+    refs = {targets.Ref(r["transaction_id"], r["transaction_content_hash"]) for r in m.rows}
+    first = m.target("lunch", 0)
+    asked = [targets.Ref(first["id"], first["content_hash"])]
+    with for_this_os().open_dir(str(tmp_path)) as d:
+        assert SqliteStore().referenced(d, db.name, asked) == m.lookup(asked)
+        assert SqliteStore().referenced(d, db.name, refs) == m.lookup(refs)
+    got = m.lookup(asked)
+    assert got is not None
+    assert len(got[asked[0]]) == 3  # the January row and the two later occurrences
+
+
+def test_a_row_at_the_place_whose_shown_fields_cannot_be_read_refuses(tmp_path: Path) -> None:
+    """INV-22: another loaded transaction at the entry's place that cannot be read refuses, never passes unseen."""
+    lg = Ledger.make(tmp_path)
+    t = lg.target("lunch")
+    line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
+    key = targets.Ref(t["id"], t["content_hash"])
+    own = targets.Found(1, t["base"], (lg.root, line), SHOWN)
+    other = targets.Found(2, t["base"], (lg.root, line), None)
+    made = lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {key: (own, other)})
+    refusal(made, se.Reason.TARGETS_UNREAD)
+
+
+def test_a_set_that_shows_a_tag_the_plugin_hides_is_refused(tmp_path: Path) -> None:
+    """V2-3 (the verifier's mutant killer): `Plugged.allows`'s `set` branch must hold the names the plugin hides; a
+    `set` naming `#food`, which the plugin takes away, would be planned with `#food` still hidden."""
+    lg = with_plugin(tmp_path, "s0330decorateset", PLUGIN_DECORATE)
+    m = lg.mirror()
+    made = lg.produce(
+        {"target": m.target("lunch"), "narration": "n", "tags": {"set": ["auto", "food", "x"]}}, lookup=m.lookup
+    )
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == txn_batch.GIVEN
 
 
 def test_a_row_whose_shown_fields_cannot_be_read_refuses_and_plans_nothing(tmp_path: Path) -> None:
@@ -852,6 +1029,102 @@ def test_a_written_name_is_removed_when_a_push_elsewhere_does_not_cover_it(tmp_p
     lg = Ledger.make(tmp_path, {"main.beancount": text})
     new = lg.after(edit(lg, tags={"remove": ["food"]}, meta=[{"remove": "memo"}]))
     assert new == text.replace(" #food ^r1", " ^r1").replace('  memo: "x"\n', "")
+
+
+PUSHES = (
+    HEAD
+    + "pushtag #a\n"
+    + "".join(f'2024-02-{d:02} * "t{d}" #a #x\n  memo: "m"\n  Expenses:Food  1 USD\n  Assets:Cash\n\n' for d in (1, 2))
+    + 'pushmeta memo: "p"\npushtag #b\n'
+    + "".join(f'2024-02-{d:02} * "t{d}" #b #x\n  memo: "m"\n  Expenses:Food  1 USD\n  Assets:Cash\n\n' for d in (3, 4))
+    + "poptag #a\npopmeta memo:\n"
+    + "".join(
+        f'2024-02-{d:02} * "t{d}" #a #b #x\n  memo: "m"\n  Expenses:Food  1 USD\n  Assets:Cash\n\n' for d in (5, 6)
+    )
+    + "poptag #b\n"
+    + "".join(f'2024-02-{d:02} * "t{d}" #b #x\n  memo: "m"\n  Expenses:Food  1 USD\n  Assets:Cash\n' for d in (7,))
+)
+"""A file whose entries stand in every push state: #a; #a and #b with a pushed memo; #b only; none."""
+
+
+def test_the_push_probe_of_many_lines_reads_as_one_probe_per_line(tmp_path: Path) -> None:
+    """V2-2: `source_edit.pushed` with `among` probes every line in one parse; each answer is the one a probe of that
+    line alone gives (a fresh snapshot each), in every push state."""
+    lg = Ledger.make(tmp_path, {"main.beancount": PUSHES})
+    entries, errors, _ = parser.parse_string(PUSHES, lg.root)
+    assert not errors, errors
+    lines = [e.meta["lineno"] for e in entries if isinstance(e, data.Transaction)]
+    assert len(lines) == 7
+    alone = {n: se.pushed(se.Snapshot(lg.files), lg.root, n) for n in lines}
+    shared = se.Snapshot(lg.files)
+    together = {n: se.pushed(shared, lg.root, n, among=lines) for n in reversed(lines)}
+    assert together == alone
+    assert {n: (sorted(t), sorted(k)) for n, (t, k) in alone.items() if not isinstance(t, se.Refusal)} == {
+        lines[0]: (["a"], []),
+        lines[1]: (["a"], []),
+        lines[2]: (["a", "b"], ["memo"]),
+        lines[3]: (["a", "b"], ["memo"]),
+        lines[4]: (["b"], []),
+        lines[5]: (["b"], []),
+        lines[6]: ([], []),
+    }
+
+
+def test_a_line_the_parser_cannot_tell_from_the_probe_or_the_file_lacks_refuses(tmp_path: Path) -> None:
+    """The probe's answer is the one transaction shaped as the probe at its line: an entry written exactly as the probe
+    whose `lineno:` key claims that line makes two, refused (`insert_in_push_region`), never one of them taken; a
+    later entry's `lineno:` key that is not probe-shaped changes nothing; a line the file lacks refuses."""
+    lg = Ledger.make(tmp_path, {"main.beancount": PUSHES})
+    entries, _, _ = parser.parse_string(PUSHES, lg.root)
+    line = next(e.meta["lineno"] for e in entries if isinstance(e, data.Transaction) and e.narration == "t3")
+    same = PUSHES.replace("poptag #b\n", f'poptag #b\n1970-01-01 txn "probe"\n  lineno: {line}\n', 1)
+    other = PUSHES.replace("poptag #b\n", f'poptag #b\n1970-01-01 txn "other"\n  lineno: {line}\n', 1)
+    for text, want in ((same, None), (other, (["a", "b"], ["memo"]))):
+        path = str(tmp_path / "L" / "main.beancount")
+        got = se.pushed(se.Snapshot({path: text.encode()}), path, line)
+        if want is None:
+            refusal_of_push(got)
+        else:
+            assert not isinstance(got, se.Refusal), got
+            assert (sorted(got[0]), sorted(got[1])) == want
+    refusal_of_push(se.pushed(se.Snapshot(lg.files), lg.root, 10_000))
+
+
+def refusal_of_push(got: object) -> None:
+    assert isinstance(got, se.Refusal), got
+    assert got.reason is se.Reason.PUSH_REGION, got
+
+
+def test_a_bulk_removal_near_a_push_probes_each_file_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V2-2 (verifier round 2, Medium): removing a tag from many entries of a file holding `pushtag` parses the file's
+    text for the probes once, never once per entry (which made a bulk removal quadratic); the outcome is unchanged:
+    the entries outside the push lose `#x`, the ones a push gives `#x` too are refused."""
+    lg = Ledger.make(tmp_path, {"main.beancount": PUSHES})
+    probes: list[int] = []
+    real = se.port.parse_string
+
+    def counting(text: bytes, *args: Any, **kwargs: Any) -> Any:
+        if b'"probe"' in text:
+            probes.append(1)
+        return real(text, *args, **kwargs)
+
+    monkeypatch.setattr(se.port, "parse_string", counting)
+    m = lg.mirror()
+    names = [f"t{d}" for d in range(1, 8)]
+    made = lg.produce(*({"target": m.target(n), "tags": {"remove": ["x"]}} for n in names), lookup=m.lookup)
+    assert isinstance(made, sd.Produced), made
+    assert len(made.plan.edits) == 7
+    assert len(probes) == 1, probes
+    probes.clear()
+    pushed_x = PUSHES.replace("pushtag #b\n", "pushtag #b\npushtag #x\n").replace(
+        "poptag #b\n", "poptag #x\npoptag #b\n"
+    )
+    (tmp_path / "two").mkdir()
+    lg2 = Ledger.make(tmp_path / "two", {"main.beancount": pushed_x})
+    m2 = lg2.mirror()
+    made = lg2.produce(*({"target": m2.target(n), "tags": {"remove": ["x"]}} for n in names), lookup=m2.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail.endswith(txn_batch.PUSHED_TOO)
+    assert len(probes) == 1, probes
 
 
 @pytest.mark.parametrize("key", ["document", "document1", "documents"])

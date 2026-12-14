@@ -156,10 +156,12 @@ class SqliteStore:
     def referenced(
         self, d: DirHandle, name: str, refs: Collection[targets.Ref]
     ) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
-        """The generation's transactions each reference names (`pb.BaselineStore`; S0330, the preview's resolver,
-        `ledger.core.targets.found_of_rows`), opened read-only as `meta` is: the rows whose content hash is one of the
-        references', then each matched by its TransactionId too; None when it cannot be read. One scan of `postings`
-        (no index, BL-0122), as `booked` makes."""
+        """The generation's transactions each reference names, with every other one standing at the written places
+        they name (`pb.BaselineStore`; S0330, the preview's resolver, `ledger.core.targets.found_of_rows`), opened
+        read-only as `meta` is, in one statement (one snapshot of the file): the rows whose content hash is one of the
+        references', and the rows that share a key digest with those (V2-1: a plugin's occurrences of the entry), then
+        matched by TransactionId and place by `found_of_rows`; None when it cannot be read. Two scans of `postings`
+        (no index, BL-0122)."""
         if self.meta(d, name) is None:
             return None
         table = next(t for t in schema.TABLES if t.name == "postings")
@@ -169,8 +171,10 @@ class SqliteStore:
             try:
                 con.execute("PRAGMA query_only = 1")
                 cursor = con.execute(
-                    f"SELECT {columns} FROM {table.base} WHERE transaction_content_hash IN "  # noqa: S608 (names from the schema)
-                    "(SELECT value FROM json_each(?)) ORDER BY posting_id",
+                    "WITH wanted AS (SELECT value FROM json_each(?)) "  # noqa: S608 (names from the schema)
+                    f"SELECT {columns} FROM {table.base} WHERE transaction_content_hash IN wanted "
+                    f"OR transaction_key_digest IN (SELECT transaction_key_digest FROM {table.base} "
+                    "WHERE transaction_content_hash IN wanted) ORDER BY posting_id",
                     (json.dumps(sorted({r.content_hash for r in refs})),),
                 )
                 return targets.found_of_rows(cursor, refs)
