@@ -110,7 +110,7 @@ class Shown:
             e.narration or "",
             frozenset(e.tags or ()),
             frozenset(e.links or ()),
-            {} if meta is None else cast("dict[str, object]", json.loads(meta)),
+            {} if meta is None else cast("dict[str, object]", json.loads(meta, parse_float=Decimal)),
         )
 
     def head(self) -> tuple[str, str | None, str | None, str]:
@@ -164,7 +164,7 @@ def _names(value: object) -> frozenset[str] | None:
     if not isinstance(value, str):
         return None
     try:
-        items = json.loads(value)
+        items = json.loads(value, parse_float=Decimal)
     except ValueError:
         return None
     if not isinstance(items, list) or not all(isinstance(i, str) for i in cast("list[object]", items)):
@@ -180,7 +180,7 @@ def _shown(
         if not isinstance(meta_json, str):
             return None
         try:
-            meta = json.loads(meta_json)
+            meta = json.loads(meta_json, parse_float=Decimal)
         except ValueError:
             return None
     t, ln = _names(tags), _names(links)
