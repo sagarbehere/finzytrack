@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bulk edit and the draft</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+.cap{font-size:11px;border:1px solid #d6d9e0;border-radius:5px;padding:0 5px;color:#5b6372;background:#fff;font-weight:500}
+.capw{font-size:11px;border:1px solid rgba(255,255,255,.5);border-radius:5px;padding:0 5px;font-weight:500}
+h1{font-size:24px;letter-spacing:-0.02em;margin:0;font-weight:700}
+.mute{color:#5b6372}.sm{font-size:12.5px}
+.btn{height:30px;border-radius:8px;padding:0 10px;font:500 13px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.btn.pri{background:#4338ca;color:#fff;border-color:#4338ca;font-weight:600}
+.btn.on{border-color:#4338ca;box-shadow:0 0 0 3px rgba(67,56,202,.18)}
+.btn.ghost{border-color:transparent;background:transparent;color:#4338ca}
+.draft{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #c7cdfa;padding:10px 14px;display:flex;flex-direction:column;gap:6px}
+.step{display:flex;align-items:center;gap:10px;font-size:13.5px;padding:3px 0;border-top:1px solid #eef0f3}
+.bar{background:#eef0ff;border-radius:10px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-size:12.5px;font-weight:500;color:#5b6372;text-align:left;padding:8px 9px;background:#fafbfc;border-bottom:1px solid #e4e7ec;border-right:1px solid #eceef2}
+td{padding:6px 9px;white-space:nowrap;vertical-align:top;border-right:1px solid #eceef2}
+tbody tr:first-child td{border-top:1px solid #d9dce3}
+tbody tr+tr td{border-top:1px solid #f1f2f5}
+.num{color:#5b6372;background:#fafbfc}
+.r{text-align:right}
+.pos{color:#15803d}.neg{color:#b91c1c}
+.cbx{width:15px;height:15px;border-radius:4px;border:1.5px solid #7d8492;display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:#fff;vertical-align:-3px;background:#fff}
+.cbx.y{background:#4338ca;border-color:#4338ca}
+.sel td{background:#f6f7ff}
+.sel td.num{background:#eef0fb}
+.del td{background:#fafafa;color:#8a909c}
+.del td span.x{text-decoration:line-through}
+.was{display:block;font-size:12.5px;color:#b91c1c;text-decoration:line-through}
+.now{display:block;color:#15803d}
+.dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:#4338ca}
+.tag{display:inline-block;font-size:11.5px;background:#eff1f5;border-radius:999px;padding:0 7px;color:#374151}
+.tag.add{background:#e9f5ee;color:#17643a}
+.pop{position:absolute;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 12px 32px rgba(16,24,40,.16);padding:14px;font-size:13.5px;z-index:3}
+.lbl{font-size:12.5px;color:#5b6372;display:block;margin:8px 0 3px}
+.f{height:32px;border:1px solid #7d8492;border-radius:8px;background:#fff;display:flex;align-items:center;padding:0 9px;font-size:13.5px;box-sizing:border-box}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;box-sizing:border-box;padding:22px 28px;display:flex;flex-direction:column;gap:10px;position:relative">
+<div style="display:flex;align-items:center;gap:12px"><h1>Transactions</h1><span class="mute sm">Filter: Account Expenses:Unknown · this year · 412 matching</span></div>
+
+<section class="draft" aria-label="Draft">
+<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+<b>Draft</b><span class="mute">3 steps · 42 transactions changed · nothing is saved yet</span>
+<span style="flex:1"></span>
+<button class="btn on" aria-pressed="true">Show changes</button>
+<button class="btn">Discard…</button>
+<button class="btn">Review…</button>
+<button class="btn pri">Save<span class="capw">⌘S</span></button>
+</div>
+<div class="step"><span class="mute">1</span>Replace account Expenses:Unknown → Expenses:Food:Groceries<span class="mute">· 40 txns</span><span style="flex:1"></span><button class="btn ghost">Undo</button></div>
+<div class="step"><span class="mute">2</span>Add tag #household<span class="mute">· 40 txns</span><span style="flex:1"></span><button class="btn ghost">Undo</button></div>
+<div class="step"><span class="mute">3</span>Remove 2 transactions<span class="mute">· duplicates entered by hand</span><span style="flex:1"></span><button class="btn ghost">Undo</button></div>
+</section>
+
+<div class="bar" role="toolbar" aria-label="Bulk actions">
+<b style="color:#3730a3">40 selected</b><span class="sm" style="color:#3730a3">(12 not on screen)</span><a href="#all" class="sm">Select all 412 matching</a>
+<span style="width:8px"></span>
+<button class="btn">Autocategorize</button><button class="btn">Replace account</button><button class="btn">Tag</button><button class="btn">Link</button><button class="btn">Flag</button><button class="btn">Payee</button><button class="btn">Narration</button><button class="btn on">Metadata</button>
+<span style="flex:1"></span>
+<button class="btn" style="color:#b91c1c;border-color:#e8b4b4">Delete…</button><button class="btn ghost">Clear selection<span class="cap">Esc</span></button>
+</div>
+
+<div class="card">
+<table role="grid" aria-label="Transactions">
+<thead><tr><th style="width:14px;padding-left:12px"><span class="cbx y">–</span></th><th style="width:30px"></th><th style="width:28px">#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Tags and links</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th style="width:40px"></th></tr></thead>
+<tbody class="sel"><tr><td rowspan="2" style="padding-left:12px"><span class="cbx y">✓</span></td><td rowspan="2"><span class="dot" role="img" aria-label="Changed, not saved"></span></td><td rowspan="2" class="num">1</td><td rowspan="2">2026-11-29</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td rowspan="2"><span class="tag add">#household</span></td><td><span class="was">Expenses:Unknown</span><span class="now">Expenses:Food:Groceries</span></td><td class="r pos">84.30</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td></tr></tbody>
+<tbody class="sel"><tr><td rowspan="2" style="padding-left:12px"><span class="cbx y">✓</span></td><td rowspan="2"><span class="dot" role="img" aria-label="Changed, not saved"></span></td><td rowspan="2" class="num">2</td><td rowspan="2">2026-11-22</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td rowspan="2"><span class="tag add">#household</span></td><td><span class="was">Expenses:Unknown</span><span class="now">Expenses:Food:Groceries</span></td><td class="r pos">96.15</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−96.15</td><td>EUR</td></tr></tbody>
+<tbody class="del"><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"><span class="dot" role="img" aria-label="Will be removed"></span></td><td rowspan="2" class="num">3</td><td rowspan="2"><span class="x">2026-11-22</span></td><td rowspan="2"><span class="x">Market Hall</span><br><em class="sm" style="font-style:normal;color:#b91c1c">will be removed when you save</em></td><td rowspan="2"><span class="x">Weekly shop</span></td><td rowspan="2"></td><td><span class="x">Expenses:Unknown</span></td><td class="r"><span class="x">96.15</span></td><td><span class="x">EUR</span></td><td rowspan="2"><a href="#r" class="sm">Keep</a></td></tr><tr><td><span class="x">Assets:Bank:Checking</span></td><td class="r"><span class="x">−96.15</span></td><td><span class="x">EUR</span></td></tr></tbody>
+<tbody class="sel"><tr><td rowspan="2" style="padding-left:12px"><span class="cbx y">✓</span></td><td rowspan="2"><span class="dot" role="img" aria-label="Changed, not saved"></span></td><td rowspan="2" class="num">4</td><td rowspan="2">2026-11-15</td><td rowspan="2">Green Grocer</td><td rowspan="2">Vegetables</td><td rowspan="2"><span class="tag add">#household</span></td><td><span class="was">Expenses:Unknown</span><span class="now">Expenses:Food:Groceries</span></td><td class="r pos">23.40</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−23.40</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">5</td><td rowspan="2">2026-11-14</td><td rowspan="2">Pet Supplies</td><td rowspan="2">Food and litter</td><td rowspan="2"></td><td style="box-shadow:inset 0 0 0 2px rgba(30,27,75,.55)">Expenses:Unknown</td><td class="r pos">41.80</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−41.80</td><td>EUR</td></tr></tbody>
+</table>
+</div>
+<p class="sm mute" style="margin:0">Changed cells show the old value struck through over the new one (also for metadata and documents). <span class="cap">⌘D</span> fills the focused or selected cells from the cell above, <span class="cap">⌘V</span> pastes a column; each becomes one draft step. <span class="cap">⌘Z</span> undoes the last step. Bulk actions never change amounts or currencies.</p>
+
+<div class="pop" style="top:252px;left:760px;width:400px" role="dialog" aria-label="Metadata">
+<b>Metadata in 40 transactions</b>
+<div style="margin-top:8px;display:inline-flex;background:#eff1f5;border-radius:8px;padding:3px;font-size:12.5px"><span style="background:#fff;border-radius:6px;padding:4px 9px;box-shadow:0 1px 2px rgba(0,0,0,.12)">Set</span><span style="padding:4px 9px;color:#5b6372">Remove</span><span style="padding:4px 9px;color:#5b6372">Rename</span></div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px"><div><span class="lbl">Key</span><div class="f" style="border-color:#b91c1c">Store</div></div><div><span class="lbl">Value</span><div class="f">north</div></div></div>
+<p class="sm" style="margin:6px 0 0;color:#b91c1c">A key starts with a lowercase letter, then lowercase letters, digits, - or _.</p>
+<p class="sm mute" style="margin:8px 0">System keys (id, content_hash, source_account) cannot be changed here. 12 of the 40 are not on screen; they are included.</p>
+<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn">Cancel</button><button class="btn pri">Apply to draft</button></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

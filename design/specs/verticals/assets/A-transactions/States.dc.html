@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>States and keys</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+h2{font-size:15px;margin:0 0 4px;font-weight:600}
+.cap{font-size:11.5px;border:1px solid #d6d9e0;border-radius:5px;padding:0 6px;color:#374151;background:#fff;font-weight:500;white-space:nowrap}
+.mute{color:#5b6372}.sm{font-size:12.5px}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);padding:16px 18px;box-sizing:border-box}
+.btn{height:32px;border-radius:8px;padding:0 12px;font:500 13px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827}
+.sk{height:12px;border-radius:6px;background:#eff1f5}
+.warn{background:#fbf1de;color:#7f5300;border-radius:10px;padding:9px 12px;font-size:13.5px;display:flex;gap:10px;align-items:center}
+dl{display:grid;grid-template-columns:150px 1fr;gap:6px 12px;margin:0;font-size:13.5px}
+dt{text-align:right}dd{margin:0;color:#374151}
+.tip{background:#111827;color:#fff;border-radius:8px;padding:7px 10px;font-size:12.5px;display:inline-block;margin-top:6px}
+.err{color:#b91c1c}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;box-sizing:border-box;padding:28px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-content:start">
+
+<section class="card">
+<h2>Empty</h2>
+<div style="text-align:center;padding:24px 8px 10px">
+<p style="font-weight:600;margin:0 0 4px">No transactions match these filters.</p>
+<p class="mute sm" style="margin:0 0 12px">Clear a filter or choose a longer period.</p>
+<button class="btn">Clear filters</button>
+</div>
+</section>
+
+<section class="card">
+<h2>Loading</h2>
+<p class="mute sm" style="margin:0 0 12px">Nothing for 300 ms, then rows that pulse (still if motion is reduced). "Still working…" after 2 s. The footer totals load on their own and never hold the rows back.</p>
+<div style="display:flex;flex-direction:column;gap:10px"><div class="sk" style="width:90%"></div><div class="sk" style="width:70%"></div><div class="sk" style="width:85%"></div><div class="sk" style="width:60%"></div><div class="sk" style="width:80%"></div></div>
+<p class="mute sm" style="margin:12px 0 0">Footer: Totals · computing…</p>
+</section>
+
+<section class="card">
+<h2>A re-read failed</h2>
+<div class="warn"><span style="flex:1">Could not update the transactions. Showing what was read at 14:32.</span><button class="btn" style="height:28px">Try again</button></div>
+<p class="mute sm" style="margin:10px 0 0">The rows stay readable; your draft is kept.</p>
+<h2 style="margin-top:16px">Unbalanced, said exactly</h2>
+<span class="err">⚠</span> <span class="sm">focus on the status icon:</span><br>
+<span class="tip">Unbalanced: off by 0.10 INR (tolerance 0.005). <span class="cap" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">u</span> next unbalanced</span>
+<h2 style="margin-top:16px">Silent outcomes, now said</h2>
+<p class="sm" style="margin:0">"A transaction needs at least one posting." when the last one can't be removed. Autocategorize: one message with counts and "Show skipped".</p>
+</section>
+
+<section class="card" style="grid-column:span 2">
+<h2>Keys: this table (cell mode)</h2>
+<p class="mute sm" style="margin:0 0 10px">The table is one Tab stop. Shortcut letters never fire while you type in a cell. Every key has a visible button or a ⋯ menu item, so mouse and touch can do the same.</p>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 24px">
+<dl>
+<dt><span class="cap">↑</span> <span class="cap">↓</span></dt><dd>Move by posting (posting columns) or by transaction</dd>
+<dt><span class="cap">←</span> <span class="cap">→</span></dt><dd>Move between columns (no Alt needed)</dd>
+<dt><span class="cap">Home</span> <span class="cap">End</span></dt><dd>Row start or end · <span class="cap">⌘↑</span> <span class="cap">⌘↓</span> first or last row</dd>
+<dt><span class="cap">Enter</span> <span class="cap">F2</span></dt><dd>Edit the cell (typing a character also starts, replacing the text)</dd>
+<dt>In a cell</dt><dd><span class="cap">Enter</span> save and move down · <span class="cap">Tab</span> save and move right · <span class="cap">Esc</span> cancel</dd>
+<dt><span class="cap">Space</span> <span class="cap">⇧↑↓</span></dt><dd>Select transactions, extend the selection</dd>
+<dt><span class="cap">⌘C</span> <span class="cap">⌘V</span></dt><dd>Copy rows as text for a spreadsheet; paste a column into the selection</dd>
+<dt><span class="cap">⌘D</span></dt><dd>Fill down from the cell above</dd>
+</dl>
+<dl>
+<dt><span class="cap">/</span></dt><dd>Go to the filter bar</dd>
+<dt><span class="cap">o</span></dt><dd>Open or close the details panel</dd>
+<dt><span class="cap">a</span> <span class="cap">n</span></dt><dd>Add a posting · new transaction</dd>
+<dt><span class="cap">u</span> <span class="cap">h</span></dt><dd>Next unbalanced · show this transaction in Activity</dd>
+<dt><span class="cap">⌘⌫</span></dt><dd>Mark for removal (in the draft)</dd>
+<dt><span class="cap">⌘S</span> <span class="cap">⌘Z</span></dt><dd>Save the draft · undo the last draft step</dd>
+<dt><span class="cap">Esc</span></dt><dd>Clear the selection, close a popup</dd>
+<dt><span class="cap">?</span></dt><dd>All keys</dd>
+</dl>
+</div>
+</section>
+
+<section class="card">
+<h2>Read-only tables (row mode)</h2>
+<p class="mute sm" style="margin:0 0 10px">Activity, Accounts, the review dialog's list. Same keys, except:</p>
+<dl style="grid-template-columns:90px 1fr">
+<dt><span class="cap">Enter</span></dt><dd>Opens the row (no editing)</dd>
+<dt><span class="cap">←</span> <span class="cap">→</span></dt><dd>Not used (whole rows)</dd>
+<dt><span class="cap">R</span></dt><dd>Looks right (Activity only)</dd>
+</dl>
+<h2 style="margin-top:16px">Speed promises</h2>
+<ul class="sm" style="margin:4px 0 0;padding-left:18px;line-height:1.6">
+<li>First 100 rows on screen in under 300 ms at 54k entries.</li>
+<li>Smooth scrolling; transactions are never split.</li>
+<li>A keystroke never waits on the server or redraws other rows.</li>
+<li>A newer filter cancels the older request.</li>
+</ul>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

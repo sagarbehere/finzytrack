@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Transactions, browsing</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:15px;font-variant-numeric:tabular-nums}
+.side{width:232px;flex:none;background:#fff;border-right:1px solid #e5e7eb;padding:20px 12px;box-sizing:border-box;display:flex;flex-direction:column;gap:2px}
+.brand{font-size:20px;font-weight:700;padding:0 10px 4px}
+.wsn{font-size:13px;color:#5b6372;padding:0 10px 14px}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px;font-size:14.5px;color:#111827;text-decoration:none}
+.nav svg{width:18px;height:18px;flex:none}
+.nav .k{margin-left:auto;font-size:12px;color:#5b6372}
+.nav.cur{background:#eef0ff;color:#3730a3;font-weight:600}
+.top{height:52px;background:#fff;border-bottom:1px solid #e5e7eb;display:flex;align-items:center;gap:6px;padding:0 20px;flex:none}
+.ib{width:32px;height:32px;border:0;background:transparent;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#5b6372}
+.ib svg{width:17px;height:17px}
+.search{flex:0 1 420px;margin-left:8px;height:32px;background:#eff1f5;border-radius:8px;display:flex;align-items:center;gap:8px;padding:0 10px;color:#5b6372;font-size:14px}
+.cap{font-size:11.5px;border:1px solid #d6d9e0;border-radius:5px;padding:0 5px;color:#5b6372;background:#fff;font-weight:500}
+.page{padding:22px 28px 0;display:flex;flex-direction:column;gap:12px;min-width:0;flex:1}
+h1{font-size:26px;letter-spacing:-0.02em;margin:0;font-weight:700}
+.help{color:#5b6372;font-size:14px;margin:2px 0 0}
+.btn{height:34px;border-radius:8px;padding:0 12px;font:500 13.5px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.pri{background:#4338ca;color:#fff;border-color:#4338ca;font-weight:600;height:38px}
+.seg{display:inline-flex;background:#eff1f5;border-radius:8px;padding:3px}
+.seg button{border:0;background:transparent;font:500 13px Inter,sans-serif;color:#5b6372;padding:5px 10px;border-radius:6px}
+.seg button[aria-pressed=true]{background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.fbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.in{height:34px;border:1px solid #7d8492;border-radius:8px;background:#fff;display:inline-flex;align-items:center;gap:6px;padding:0 10px;font-size:14px;color:#111827;box-sizing:border-box}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#eef0ff;color:#3730a3;border-radius:999px;padding:4px 4px 4px 11px;font-size:13px;font-weight:500}
+.chip button{border:0;background:transparent;color:#3730a3;width:20px;height:20px;border-radius:999px;font-size:14px;line-height:1}
+.mute{color:#5b6372}.sm{font-size:12.5px}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);overflow:hidden;display:flex;flex-direction:column;min-height:0}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-size:12.5px;font-weight:500;color:#5b6372;text-align:left;padding:9px 10px;white-space:nowrap;background:#fafbfc;border-bottom:1px solid #e4e7ec;border-right:1px solid #eceef2;position:sticky;top:0}
+td{padding:9px 10px;white-space:nowrap;vertical-align:top;border-right:1px solid #eceef2}
+tbody tr:first-child td{border-top:1px solid #d9dce3}
+tbody tr+tr td{border-top:1px solid #f1f2f5}
+.num{color:#5b6372;background:#fafbfc}
+.r{text-align:right}
+.pos{color:#15803d}.neg{color:#b91c1c}
+.st{width:52px;padding-left:10px;padding-right:4px}
+.icons{display:inline-flex;gap:4px;align-items:center;height:20px}
+.icons svg{width:15px;height:15px}
+.pill{font-size:11px;font-weight:600;border-radius:999px;padding:1px 6px;background:#eff1f5;color:#374151}
+.bang{font-weight:800;color:#7f5300;font-size:14px;width:12px;text-align:center}
+.payee{font-weight:500}
+.more{width:28px;height:28px;border:1px solid transparent;border-radius:6px;background:transparent;color:#5b6372;font-size:16px;line-height:1}
+.foc{box-shadow:inset 0 0 0 2px rgba(30,27,75,.55)}
+.cb{width:15px;height:15px;border:1.5px solid #7d8492;border-radius:4px;display:inline-block;vertical-align:-3px;background:#fff}
+.dot{display:inline-block;width:8px;height:8px;border-radius:99px;background:#4338ca}
+.foot{border-top:1px solid #e4e7ec;background:#fafbfc;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;align-items:baseline;font-size:13.5px}
+.foot b{font-weight:600}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;display:flex;overflow:hidden">
+<nav class="side" aria-label="Main">
+<div class="brand">Finzytrack</div>
+<div class="wsn">Home ledger ▾</div>
+<a class="nav" href="#d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1"></rect><rect x="14" y="3" width="7" height="5" rx="1"></rect><rect x="14" y="12" width="7" height="9" rx="1"></rect><rect x="3" y="16" width="7" height="5" rx="1"></rect></svg>Dashboards<span class="k">⌘1</span></a>
+<a class="nav" href="#i"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"></path></svg>Import<span class="k">⌘2</span></a>
+<a class="nav cur" href="#t" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>Transactions<span class="k">⌘3</span></a>
+<a class="nav" href="#a"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v9h14v-9"></path></svg>Accounts<span class="k">⌘4</span></a>
+<a class="nav" href="#b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 3"></path></svg>Budgets<span class="k">⌘5</span></a>
+<a class="nav" href="#v"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"></path></svg>Investments<span class="k">⌘6</span></a>
+<a class="nav" href="#ac"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Activity<span class="k">⌘7</span></a>
+<a class="nav" href="#ai"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"></path></svg>AI Assistant<span class="k">⌘8</span></a>
+<div style="flex:1"></div>
+<a class="nav" href="#s"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path></svg>Settings<span class="k">⌘,</span></a>
+</nav>
+<div style="flex:1;display:flex;flex-direction:column;min-width:0">
+<div class="top">
+<button class="ib" aria-label="Back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg></button>
+<button class="ib" aria-label="Forward"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"></path></svg></button>
+<button class="ib" aria-label="Refresh"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 4v7h-7"></path></svg></button>
+<div class="search"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>Search<span style="flex:1"></span><span class="cap">⌘K</span></div>
+<span style="flex:1"></span>
+<button class="ib" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4"></path></svg></button>
+<button class="ib" aria-label="Theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"></path></svg></button>
+</div>
+<main class="page">
+<div style="display:flex;align-items:flex-start;gap:12px">
+<div style="flex:1"><h1>Transactions</h1><p class="help">Find, check and edit the transactions in this workspace.</p></div>
+<button class="btn">⋯ <span class="mute">More</span></button>
+<button class="btn pri"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>New transaction<span class="cap" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.5)">N</span></button>
+</div>
+
+<div class="fbar" role="search" aria-label="Filters">
+<div class="seg" role="group" aria-label="Period"><button aria-pressed="false">All</button><button aria-pressed="false">Year</button><button aria-pressed="true">This month</button><button aria-pressed="false">Last 90 days</button><button aria-pressed="false">More ▾</button></div>
+<span class="mute sm">2026-11-01 – 2026-11-30</span>
+<label class="in" style="width:280px"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="#5b6372" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg><span class="mute">Payee, narration, memo, metadata…</span><span style="flex:1"></span><span class="cap">/</span></label>
+<span class="in" style="width:220px"><span class="mute">Any account</span><span style="flex:1"></span>▾</span>
+<span class="chip">Amount ≥ 50.00 (either sign)<button aria-label="Remove this filter">×</button></span>
+<span class="chip">Tag #household<button aria-label="Remove this filter">×</button></span>
+<button class="btn">+ Filter</button>
+<span style="flex:1"></span>
+<span class="mute sm">Showing 100 of 4,213 · more load as you scroll</span>
+<button class="ib" aria-label="Columns and density" style="border:1px solid #d6d9e0;background:#fff"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"></path><circle cx="16" cy="6" r="2"></circle><circle cx="10" cy="12" r="2"></circle><circle cx="18" cy="18" r="2"></circle></svg></button>
+</div>
+
+<div class="card" style="flex:1">
+<div style="overflow:auto;flex:1">
+<table role="grid" aria-label="Transactions" aria-rowcount="4213">
+<thead><tr><th style="width:18px;padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select all matching"></span></th><th class="st"><span style="position:absolute;left:-9999px">Status</span></th><th style="width:34px">#</th><th aria-sort="descending">Date ↓</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th style="width:36px"><span style="position:absolute;left:-9999px">Actions</span></th></tr></thead>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"><span class="icons"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"></path></svg></span></td><td rowspan="2" class="num">1</td><td rowspan="2">2026-11-29</td><td rowspan="2" class="payee">Market Hall</td><td rowspan="2">Weekly shop</td><td>Expenses:Food:Groceries</td><td class="r pos">84.30</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="3" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="3" class="st"><span class="icons"><svg viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2" role="img" aria-label="2 documents"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"></path></svg><span class="sm" style="color:#374151">2</span><span class="dot" role="img" aria-label="Changed, not saved"></span></span></td><td rowspan="3" class="num">2</td><td rowspan="3">2026-11-28</td><td rowspan="3" class="payee">Riverside Pharmacy</td><td rowspan="3">Prescription and household items</td><td>Expenses:Health:Pharmacy</td><td class="r pos">38.20</td><td>EUR</td><td rowspan="3"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Expenses:Household</td><td class="r pos">16.50</td><td>EUR</td></tr>
+<tr><td>Liabilities:Card:Visa</td><td class="r neg">−54.70</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"><span class="icons"><span class="bang" role="img" aria-label="Pending flag">!</span></span></td><td rowspan="2" class="num">3</td><td rowspan="2">2026-11-27</td><td rowspan="2" class="payee">Northwind Telecom</td><td rowspan="2">Mobile plan, November</td><td class="foc">Expenses:Utilities:Phone</td><td class="r pos">29.99</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r neg">−29.99</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"><span class="icons"><svg viewBox="0 0 24 24" fill="none" stroke="#b91c1c" stroke-width="2" role="img" aria-label="Unbalanced: off by 0.10 EUR"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"></path></svg><svg viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"></path></svg></span></td><td rowspan="2" class="num">4</td><td rowspan="2">2026-11-24</td><td rowspan="2" class="payee">Corner Bakery</td><td rowspan="2">Birthday cake</td><td>Expenses:Food:Bakery</td><td class="r pos">52.10</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Liabilities:Card:Visa</td><td class="r neg">−52.00</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"></td><td rowspan="2" class="num">5</td><td rowspan="2">2026-11-22</td><td rowspan="2" class="payee">Metro Transit</td><td rowspan="2"></td><td>Expenses:Transport:Public</td><td class="r pos">49.00</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r neg">−49.00</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"><span class="icons"><svg viewBox="0 0 24 24" fill="none" stroke="#374151" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"></path></svg><span class="sm" style="color:#374151">1</span></span></td><td rowspan="2" class="num">6</td><td rowspan="2">2026-11-20</td><td rowspan="2" class="payee">Hardware Store</td><td rowspan="2">Paint for the hallway</td><td>Expenses:Home:Repairs</td><td class="r pos">105.00</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r neg">−105.00</td><td>EUR</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"></td><td rowspan="2" class="num">7</td><td rowspan="2">2026-11-18</td><td rowspan="2" class="payee">Airport Kiosk</td><td rowspan="2">Snacks on the trip</td><td>Expenses:Food:Travel</td><td class="r pos">12.00</td><td>USD</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Liabilities:Card:Visa</td><td class="r neg">−12.00</td><td>USD</td></tr>
+</tbody>
+<tbody>
+<tr><td rowspan="2" style="padding-left:14px"><span class="cb" role="checkbox" aria-checked="false" aria-label="Select"></span></td><td rowspan="2" class="st"><span class="icons"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"></path></svg></span></td><td rowspan="2" class="num">8</td><td rowspan="2">2026-11-15</td><td rowspan="2" class="payee">Landlord</td><td rowspan="2">Rent, December</td><td>Expenses:Home:Rent</td><td class="r pos">1,450.00</td><td>EUR</td><td rowspan="2"><button class="more" aria-label="Actions for this transaction">⋯</button></td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r neg">−1,450.00</td><td>EUR</td></tr>
+</tbody>
+</table>
+</div>
+<div class="foot" aria-label="Totals for the whole filter">
+<span class="mute">Totals for all 4,213 matching transactions, exact:</span>
+<span>Assets <b class="neg">−8,214.20 EUR</b></span>
+<span>Liabilities <b class="neg">−1,050.40 EUR</b> <b class="neg">−12.00 USD</b></span>
+<span>Expenses <b class="pos">+9,264.60 EUR</b> <b class="pos">+12.00 USD</b></span>
+<span style="flex:1"></span>
+<a href="#u" class="neg" style="font-weight:600">1 unbalanced</a>
+</div>
+</div>
+<div style="display:flex;gap:14px;align-items:center;padding:8px 2px 14px;font-size:12.5px;flex-wrap:wrap" class="mute">
+<span>Status column, problems first:</span>
+<span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#b91c1c" stroke-width="2" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"></path></svg> unbalanced</span>
+<span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#7f5300" stroke-width="2" aria-hidden="true"><rect x="3" y="7" width="12" height="12" rx="2"></rect><rect x="9" y="3" width="12" height="12" rx="2"></rect></svg> possible duplicate</span>
+<span><b style="color:#7f5300">!</b> pending</span>
+<span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#374151" stroke-width="2" aria-hidden="true"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"></path></svg> documents</span>
+<span><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="#15803d" stroke-width="2.2" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg> reconciled</span>
+<span><span class="dot"></span> changed, not saved</span>
+<span><span class="pill">62%</span> category confidence (below 95% only)</span>
+<span style="flex:1"></span>
+<span>Checkbox, status and # stay put when you scroll sideways · <span class="cap">Enter</span> edit · <span class="cap">o</span> details · <span class="cap">?</span> all keys</span>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

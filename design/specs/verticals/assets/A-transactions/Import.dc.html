@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Import review mode</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+h1{font-size:24px;letter-spacing:-0.02em;margin:0;font-weight:700}
+.cap{font-size:11px;border:1px solid #d6d9e0;border-radius:5px;padding:0 5px;color:#5b6372;background:#fff;font-weight:500}
+.capw{font-size:11px;border:1px solid rgba(255,255,255,.5);border-radius:5px;padding:0 5px;font-weight:500}
+.mute{color:#5b6372}.sm{font-size:12.5px}
+.btn{height:32px;border-radius:8px;padding:0 11px;font:500 13px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.pri{background:#4338ca;color:#fff;border-color:#4338ca;font-weight:600}
+.chip{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:500;border:1px solid #d6d9e0;background:#fff}
+.chip.on{background:#eef0ff;color:#3730a3;border-color:#c7cdfa}
+.note{background:#fbf1de;color:#7f5300;border-radius:10px;padding:8px 12px;font-size:13.5px;display:flex;gap:10px;align-items:center}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th{font-size:12.5px;font-weight:500;color:#5b6372;text-align:left;padding:8px 9px;background:#fafbfc;border-bottom:1px solid #e4e7ec;border-right:1px solid #eceef2}
+td{padding:6px 9px;white-space:nowrap;vertical-align:top;border-right:1px solid #eceef2}
+tbody.t tr:first-child td{border-top:1px solid #d9dce3}
+tbody.t tr+tr td{border-top:1px solid #f1f2f5}
+.num{color:#5b6372;background:#fafbfc}
+.r{text-align:right}
+.pos{color:#15803d}.neg{color:#b91c1c}
+.pill{font-size:11px;font-weight:600;border-radius:999px;padding:1px 6px;background:#eff1f5;color:#374151}
+.pill.low{background:#fdf0ee;color:#a1261b}
+.cmp td{background:#fbfbfd;border-top:0;border-right:0}
+.cmpbox{border:1px solid #e4e7ec;border-radius:10px;background:#fff;padding:10px 12px;margin:2px 0 8px}
+.cmpbox table{font-size:13px}
+.cmpbox th{padding:5px 8px}
+.cmpbox td{padding:5px 8px;border-top:1px solid #f1f2f5;border-right:1px solid #eceef2;background:#fff}
+.foot{border-top:1px solid #e4e7ec;background:#fafbfc;padding:10px 16px;display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13.5px;align-items:center}
+.ico{width:15px;height:15px;vertical-align:-3px}
+.foc td{box-shadow:inset 0 2px 0 rgba(30,27,75,.5)}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;box-sizing:border-box;padding:22px 28px;display:flex;flex-direction:column;gap:10px">
+<div style="display:flex;align-items:center;gap:12px"><h1>Import</h1><span class="mute">statement-nov.csv → Assets:Bank:Checking · 38 rows read, 0 rejected</span><span style="flex:1"></span><button class="btn">Autocategorize</button><button class="btn">Reset to as imported…</button></div>
+<div class="note" role="status"><span style="flex:1"><b>Categorized 38 rows in 2.1 s</b> (your rules). 3 rows had no description and were left as Expenses:Unknown. <a href="#s" style="color:#7f5300">Show them</a></span><button class="btn" style="height:26px;background:transparent;border-color:transparent;color:#7f5300">Dismiss</button></div>
+<div style="display:flex;gap:8px;align-items:center">
+<span class="chip on" aria-pressed="true">Needs review · 12</span><span class="chip">All · 38</span><span class="chip">Possible duplicates · 2</span><span class="chip">Low confidence · 9</span><span class="chip">Unbalanced · 1</span>
+<span style="flex:1"></span><span class="sm mute"><span class="cap">n</span> next to review · <span class="cap">k</span> keep · <span class="cap">⌫</span> remove · <span class="cap">Enter</span> compare</span>
+</div>
+<div class="card">
+<table role="grid" aria-label="Rows to import">
+<thead><tr><th style="width:56px"><span style="position:absolute;left:-9999px">Status</span></th><th style="width:28px">#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th style="width:26px"></th></tr></thead>
+<tbody class="t foc"><tr><td rowspan="2"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#7f5300" stroke-width="2" role="img" aria-label="Possible duplicate"><rect x="3" y="7" width="12" height="12" rx="2"></rect><rect x="9" y="3" width="12" height="12" rx="2"></rect></svg></td><td rowspan="2" class="num">1</td><td rowspan="2">2026-11-22</td><td rowspan="2">Market Hall</td><td rowspan="2">Card payment 4471</td><td>Expenses:Food:Groceries</td><td class="r pos">96.15</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−96.15</td><td>EUR</td></tr></tbody>
+<tbody class="cmp"><tr><td></td><td></td><td colspan="7">
+<div class="cmpbox" role="region" aria-label="Duplicate comparison">
+<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px"><b style="font-size:13.5px">This row looks like 1 transaction already in the ledger</b><span style="flex:1"></span><button class="btn">Keep it<span class="cap">k</span></button><button class="btn" style="color:#b91c1c;border-color:#e8b4b4">Remove from import<span class="cap">⌫</span></button><button class="btn">Next<span class="cap">n</span></button></div>
+<table>
+<thead><tr><th></th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th>ID</th><th>Why it matched</th></tr></thead>
+<tbody>
+<tr><td class="sm mute">New</td><td>2026-11-22</td><td>Market Hall</td><td>Card payment 4471</td><td>Assets:Bank:Checking</td><td class="r neg">−96.15</td><td>EUR</td><td class="mute">ext 88213</td><td></td></tr>
+<tr><td class="sm mute">In ledger</td><td>2026-11-21</td><td>Market Hall</td><td>Weekly shop</td><td>Assets:Bank:Checking</td><td class="r neg">−96.15</td><td>EUR</td><td class="mute">a41f…</td><td>same amount, 1 day apart</td></tr>
+</tbody></table>
+<p class="sm mute" style="margin:6px 0 0">Keep clears the mark, so Register no longer warns about it. Remove takes it out of this import only.</p>
+</div></td></tr></tbody>
+<tbody class="t"><tr><td rowspan="2"><span class="pill low" role="img" aria-label="Category confidence 41%">41%</span></td><td rowspan="2" class="num">2</td><td rowspan="2">2026-11-20</td><td rowspan="2">Hardware Store</td><td rowspan="2">POS 1180</td><td>Expenses:Home:Repairs</td><td class="r pos">105.00</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−105.00</td><td>EUR</td></tr></tbody>
+<tbody class="t"><tr><td rowspan="2"><span class="pill" role="img" aria-label="Category confidence 72%">72%</span></td><td rowspan="2" class="num">3</td><td rowspan="2">2026-11-18</td><td rowspan="2">Pet Supplies</td><td rowspan="2">POS 2204</td><td>Expenses:Pets</td><td class="r pos">41.80</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−41.80</td><td>EUR</td></tr></tbody>
+<tbody class="t"><tr><td rowspan="2"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#b91c1c" stroke-width="2" role="img" aria-label="Unbalanced: off by 0.10 EUR"><path d="M12 3l10 18H2zM12 10v5M12 18v.5"></path></svg></td><td rowspan="2" class="num">4</td><td rowspan="2">2026-11-12</td><td rowspan="2">Transfer</td><td rowspan="2">To savings</td><td>Assets:Bank:Savings</td><td class="r pos">500.10</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−500.00</td><td>EUR</td></tr></tbody>
+<tbody class="t"><tr><td rowspan="2"><span class="pill low" role="img" aria-label="Category confidence 0%: not categorized">–</span></td><td rowspan="2" class="num">5</td><td rowspan="2">2026-11-09</td><td rowspan="2">POS 3391</td><td rowspan="2"></td><td>Expenses:Unknown</td><td class="r pos">18.00</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−18.00</td><td>EUR</td></tr></tbody>
+</table>
+<div class="foot">
+<span class="mute">All 38 rows:</span>
+<span>Net flow, Assets:Bank:Checking <b class="neg">−1,204.55 EUR</b></span>
+<a href="#d" style="color:#7f5300;font-weight:600">2 possible duplicates</a>
+<a href="#u" class="neg" style="font-weight:600">1 unbalanced</a>
+<span style="flex:1"></span>
+<button class="btn">Review…</button>
+<button class="btn pri">Register 38 transactions<span class="capw">⌘S</span></button>
+</div>
+</div>
+<p class="sm mute" style="margin:0">Register follows the same save rule: it saves at once with "Saved 38 transactions. Undo" unless something needs a look (here: 1 unbalanced and 1 possible duplicate still marked, so the review opens with one acknowledgement for both). The import is one entry in Activity with one Undo. Column settings here are Import's own.</p>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
