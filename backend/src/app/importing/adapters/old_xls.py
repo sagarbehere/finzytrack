@@ -107,7 +107,9 @@ _FILEPASS: Final = 0x002F
 _DIMENSIONS: Final = frozenset({0x0200, 0x0000})  # xlrd's `XL_DIMENSION` and `XL_DIMENSION2`, alike in any version
 _UNCALCED: Final = 0x005E
 _FORMULAS: Final = frozenset({0x0006, 0x0206, 0x0406})  # xlrd's `XL_FORMULA_OPCODES`, read in any version
-_CELLS: Final = _FORMULAS | {0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
+_CELLS: Final = frozenset(  # the formulas and every other cell record
+    {0x0006, 0x0206, 0x0406, 0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
+)
 _GLOBALS: Final = 0x0005
 _WORKSHEET: Final = 0x0010
 _BIFF8: Final = 0x0600
