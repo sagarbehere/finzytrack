@@ -259,6 +259,74 @@ EDGES = """option "operating_currency" "EUR"
 2026-11-01 balance Assets:BrokerJ 40.00 USD
 2026-11-01 balance Assets:BrokerJ:A 10 VTI
 
+2020-01-01 open Assets:BrokerK
+2020-01-01 open Assets:BrokerK:A VTI
+2020-06-01 * "cashK"
+  Assets:BrokerK  40.00 USD
+  Equity:Opening  -40.00 USD
+2020-12-01 * "buyK"
+  Assets:BrokerK:A  10 VTI
+  Assets:BrokerK:Typo  5 VTI
+  Equity:Opening  -15 VTI
+2021-01-01 balance Assets:BrokerK:Typo 5 VTI
+2022-02-01 * "sellK"
+  Assets:BrokerK:Typo  -5 VTI
+  Equity:Opening  5 VTI
+2026-11-01 balance Assets:BrokerK 40.00 USD
+2026-11-01 balance Assets:BrokerK:A 10 VTI
+
+2020-01-01 open Assets:BrokerL
+2020-01-01 open Assets:BrokerL:X VTI
+2020-01-01 open Assets:BrokerL:Y VTI
+2020-01-01 open Assets:BrokerM
+2020-01-01 open Assets:BrokerM:X VTI
+2020-01-01 open Assets:BrokerM:Old2 VTI
+2020-01-01 open Assets:BrokerN
+2020-01-01 open Assets:BrokerN:A VTI
+2020-01-01 open Assets:BrokerN:Old VTI
+2020-06-01 * "cashLMN"
+  Assets:BrokerL  40.00 USD
+  Assets:BrokerM  40.00 USD
+  Assets:BrokerN  40.00 USD
+  Equity:Opening  -120.00 USD
+2020-05-01 * "buyM"
+  Assets:BrokerM:X  10 VTI
+  Assets:BrokerM:Old2  5 VTI
+  Equity:Opening  -15 VTI
+2020-12-01 * "buyN"
+  Assets:BrokerN:A  10 VTI
+  Assets:BrokerN:Old  5 VTI
+  Equity:Opening  -15 VTI
+2021-01-01 balance Assets:BrokerN:Old 5 VTI
+2022-02-01 * "sellN"
+  Assets:BrokerN:Old  -5 VTI
+  Equity:Opening  5 VTI
+2022-02-02 balance Assets:BrokerN:Old 0 VTI
+2022-03-01 close Assets:BrokerN:Old
+2026-05-01 * "buyL"
+  Assets:BrokerL:X  10 VTI
+  Assets:BrokerL:Y  5 VTI
+  Equity:Opening  -15 VTI
+2026-06-01 balance Assets:BrokerL:X 10 VTI
+2026-11-01 balance Assets:BrokerL 40.00 USD
+2026-11-01 balance Assets:BrokerM 40.00 USD
+2026-11-01 balance Assets:BrokerN 40.00 USD
+2026-12-01 balance Assets:BrokerL:Y 5 VTI
+2026-12-01 balance Assets:BrokerM:X 10 VTI
+2026-12-01 balance Assets:BrokerN:A 10 VTI
+2026-12-05 * "L: Y buys"
+  Assets:BrokerL:Y  3 VTI
+  Equity:Opening  -3 VTI
+2026-12-05 * "M: Old2 sells all"
+  Assets:BrokerM:Old2  -5 VTI
+  Equity:Opening  5 VTI
+2026-12-06 ! "L: Y buys, pending"
+  Assets:BrokerL:Y  2 VTI
+  Equity:Opening  -2 VTI
+2026-12-07 * "L: Y sells"
+  Assets:BrokerL:Y  -4 VTI
+  Equity:Opening  4 VTI
+
 2026-10-05 * "ghost spend"
   Assets:Ghost  -20.00 EUR
   Expenses:Food
@@ -396,3 +464,41 @@ def test_a_check_on_an_unopened_sub_account_dates_nothing_and_its_lines_still_co
     )
     j = {c.commodity: c for c in marks["Assets:BrokerJ"].commodities}["VTI"]
     assert (j.state, j.unchecked_holders, j.reconciled_through, j.through_account) == ("never_checked", 1, None, None)
+
+
+def test_fix_round_2_on_the_built_mirror(edges: main.UserContainer) -> None:
+    # S0334 fix round 2 (owner, 2026-12-14: "Apply the fixes."), each on Beancount's own verdicts:
+    # RT-1: X's check of 2026-06-01 dates BrokerL; Y's three lines after its own check of 2026-12-01 (one pending) are
+    #   what no check has confirmed (must-not-pass: 0, counting on X only);
+    # RT-2: Old2 sold its unchecked 5 VTI after X's check: ○, no date (must-not-pass: ✓ through 2026-11-30);
+    # RT-3: Old's zero check follows its sale and Old is closed: A's check dates BrokerN (must-not-pass: 2022-02-01);
+    # V2-1: Typo, no `open`, checked at 5 then sold: its check counts as Old's would (must-not-pass: A's date).
+    marks = edge_marks(edges, "2026-12-13")
+    vti = {
+        name: {c.commodity: c for c in marks[name].commodities}["VTI"]
+        for name in ("Assets:BrokerK", "Assets:BrokerL", "Assets:BrokerM", "Assets:BrokerN")
+    }
+    l_ = vti["Assets:BrokerL"]
+    assert (l_.state, l_.reconciled_through, l_.through_account) == ("reconciled", "2026-05-31", "Assets:BrokerL:X")
+    assert (l_.transactions_since, l_.pending_after_through) == (3, 1)
+    m = vti["Assets:BrokerM"]
+    assert (m.state, m.unchecked_holders, m.reconciled_through, m.transactions_since) == (
+        "never_checked",
+        1,
+        None,
+        None,
+    )
+    n = vti["Assets:BrokerN"]
+    assert (n.state, n.reconciled_through, n.through_account, n.transactions_since) == (
+        "reconciled",
+        "2026-11-30",
+        "Assets:BrokerN:A",
+        0,
+    )
+    k = vti["Assets:BrokerK"]
+    assert (k.state, k.reconciled_through, k.through_account, k.transactions_since) == (
+        "reconciled",
+        "2020-12-31",
+        "Assets:BrokerK:Typo",
+        1,
+    )

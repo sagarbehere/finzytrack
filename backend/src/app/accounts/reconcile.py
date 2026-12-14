@@ -15,27 +15,36 @@ check dated 2026-12-01 confirms the end of 2026-11-30, so `as_of` 2026-11-30 rea
 commodity it or an account below it has a check in or holds a non-zero amount of (of its own) at the end of `as_of`:
 - `reconciled_through`: the day the covering check confirms (its date less one day), "as reconciled as its least
   recently checked part" (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-
-  through-date.md`): over the accounts, it or below it, that hold the commodity or have a check in it (a check on an
-  account no `open` names makes no part, S0334 verifier r1 V1-1), the oldest of the newest passing check on each or
-  on an account above it up to it (`listing.Subtree.through`); null when one of them has none. An account with a
-  passing check of its own is always dated by its newest (it covers every part, so none is older; a tie names the
-  account first in name order, itself). `through_check` names that check and
-  `through_account` the account it is on;
+  through-date.md`): over its parts, the oldest of the newest passing check on each or on an account above it up to
+  it (`listing.Subtree.through`); null when one of them has none. The parts are the accounts, it or below it, that
+  hold the commodity, that have a check in it, or that have a line in it after that date (S0334 fix round 2, RT-2:
+  an account that sold or moved it after the date, unchecked, leaves no date and reads `never_checked`); not a part
+  is an account below holding none whose own newest passing check says zero after its last line (RT-3: nothing left
+  to confirm, so a closed sold-out account holds no date back) or a check on a name no `open` declares with no line
+  in the commodity (S0334 verifier r1 V1-1, r2 V2-1), unless no other part is left. An account with a passing check
+  of its own is always dated by its newest (it covers every part, so none is older; a tie names the account first
+  in name order, itself). `through_check` names that check and `through_account` the account it is on;
 - `newest_failing`: the newest failing check, `older_failing` how many older ones also fail (any failing check makes
   the commodity `fails`, MR2-5, even one older than the newest passing check, which keeps its date);
-- `transactions_since`, `pending_after_through`: the transactions dated after `reconciled_through` up to `as_of` with
-  a posting in `through_account` or below it in that commodity, and how many of them are pending (`!`; MR2-10, D20);
-  Beancount's padding transactions are not counted (the user never wrote them; RF-2);
+- `transactions_since`, `pending_after_through`: the transactions no check has confirmed yet (S0334 fix round 2,
+  RT-1): those with a posting in that commodity on the account or below it, dated after `reconciled_through` and on
+  or after the newest passing check over that posting's own account (on it or above it up to the account), up to
+  `as_of`, and how many of them are pending (`!`; MR2-10, D20); Beancount's padding transactions are not counted (the
+  user never wrote them; RF-2). With a check of its own and none newer below, these are every transaction after the
+  date, as S0328 served; a sub-account's newer check takes out the lines it confirms;
 - `state`, by Beancount's subtree rule (owner, 2026-12-14: "For RC1, APply Beancount's own subtree rule"): `fails`
   when a check of it fails on the account or below it (`failing_below` counts the accounts below), `never_checked`
-  when an account, it or below it, holds it with no check on itself or above it up to the account
-  (`unchecked_holders`: "VTI: no check"), else `reconciled`. The failing checks named are the account's own.
+  when an account, it or below it, holds it, or has a line in it after the date a check gave (RT-2), with no check
+  on itself or above it up to the account (`unchecked_holders`: "VTI: no check"), else `reconciled`. The failing
+  checks named are the account's own.
 
 Example (S0334, the inbox note's): `Broker:Joint:Alice` holds 6 VTI with her own check of 2021-01-01, `Broker:Joint:Bob`
 4 VTI with none, and `Broker:Joint` has a passing check of 2026-12-01 for 10 VTI: `Broker` (with a check of its own in
 USD, so it is listed) reads VTI `reconciled` through 2026-11-30 on `Broker:Joint`, 0 transactions since; Alice's own
 mark keeps 2020-12-31 and what followed it. A sold-out `Broker:Old` whose last VTI check is of 2021 dates `Broker`'s
-VTI at 2020-12-31 on `Broker:Old`, its sale the transaction since, until a zero check there.
+VTI at 2020-12-31 on `Broker:Old`, its sale the transaction since, until a zero check there after the sale, which
+takes `Broker:Old` out of the parts (RT-3). `Broker:X` checked 2026-06-01 and `Broker:Y` checked 2026-12-01 with three
+transactions after it: `Broker` reads through 2026-05-31 on `Broker:X`, 3 transactions since (RT-1).
 The account's `state` (MR3-4, owner: "✓ only if all checked"): `fails` when one commodity fails, `reconciled` when
 every listed commodity is, else `not_reconciled` (the marker's ○ naming the unchecked ones). An account with no check
 is not listed: the window shows ○ for it when it has bank ids (the marker table) and nothing otherwise.
@@ -124,8 +133,8 @@ class CommodityMark(BaseModel, frozen=True):
     reconciled_through: CivilDate | None = Field(
         description=(
             "The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over"
-            " the accounts (this one or below it) that hold it or have a check in it, of the newest passing check on"
-            " each or above it up to this one; null when one of them has none."
+            " the accounts (this one or below it) that hold it, have a check in it or a line in it after that day,"
+            " of the newest passing check on each or above it up to this one; null when one of them has none."
         )
     )
     through_account: Untrusted | None = Field(
@@ -136,7 +145,8 @@ class CommodityMark(BaseModel, frozen=True):
     older_failing: int = Field(description="How many older checks also fail.")
     transactions_since: int | None = Field(
         description=(
-            "Transactions after reconciled_through, up to as_of, in through_account or below it and this commodity."
+            "Transactions after reconciled_through, up to as_of, in this commodity, that no check has confirmed: a"
+            " line on this account or below it on or after the newest passing check over that line's account."
         )
     )
     pending_after_through: int | None = Field(description="How many of those are pending (!).")
@@ -145,8 +155,9 @@ class CommodityMark(BaseModel, frozen=True):
     )
     unchecked_holders: int = Field(
         description=(
-            "How many accounts, this one or below it, hold it with no check in it on themselves or on an account"
-            " above them up to this one (each leaves it never_checked)."
+            "How many accounts, this one or below it, hold it (or have a line in it after the date the checks give)"
+            " with no check in it on themselves or on an account above them up to this one (each leaves it"
+            " never_checked)."
         )
     )
 
@@ -198,7 +209,7 @@ def commodity_mark(account: str, commodity: str, checks: tuple[CheckRow, ...], p
         "fails" if failing or below.failing else "never_checked" if below.unchecked else "reconciled"
     )
     through = below.through
-    since = None if through is None else page.since[(through.account, commodity)]
+    since = None if through is None else page.since[(account, commodity)]
     newest = failing[0] if failing else None
     return CommodityMark(
         commodity=commodity,
@@ -282,7 +293,8 @@ STATUS = Op(
         " the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the"
         " account its check is on; a padded check counts, with the amount padded), the newest failing"
         " check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail,"
-        " and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled"
+        " and the transactions no check has confirmed since (how many pending; Beancount's padding not counted)."
+        " An account is reconciled"
         " only when every commodity it or an account below it holds is covered by a passing check on the holder or"
         " above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed;"
         " as_of reads the marks at the end of that day. Writes nothing."

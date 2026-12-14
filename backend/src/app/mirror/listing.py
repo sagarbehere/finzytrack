@@ -1497,9 +1497,10 @@ def _amount(value: object) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Since:
-    """What follows a check: the transactions with a posting in its account or below it, in its commodity, dated on or
-    after the check's date (after the day it confirms) and up to the end cut, and how many of them are pending (`!`,
-    the transaction's flag, S0319)."""
+    """What no check has confirmed since an account's date in a commodity (S0334 fix round 2, RT-1): the transactions
+    with a posting in it on the account or below it, dated after the day `Subtree.through` confirms and on or after the
+    newest passing check over the posting's own account (on it or above it up to the account), up to the end cut, and
+    how many of them are pending (`!`, the transaction's flag, S0319)."""
 
     transactions: int
     pending: int
@@ -1519,15 +1520,21 @@ class Subtree:
     - `failing`: how many accounts below it have a failing check in the commodity dated on or before the cut;
     - `unchecked`: how many accounts, it or below it, hold a non-zero amount of the commodity of their own at the end
       cut (their own postings, not their sub-accounts') with no check in it, dated on or before the cut, on themselves
-      or on an account above them up to it;
+      or on an account above them up to it, and (S0334 fix round 2, RT-2) how many accounts with a posting in it after
+      the date `through` would give, holding none of it, have no such check either;
     - `through` (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-through-
-      date.md`): the check that dates it, "as reconciled as its least recently checked part": over the accounts, it or
-      below it, that hold it (as `unchecked` counts) or have a check in it dated on or before the cut (an account no
-      `open` names is not one by its check: it is listed nowhere, S0334 verifier r1 V1-1; as a holder it is, as
-      `unchecked` counts it, and a check on it or above it covers it), the oldest of the newest passing check on each
-      or on an account above it up to it; of two of one date, the one on the account first in name order (so an
-      account's own check dates it whenever it has one: it covers every part, so none is older). None when one of those
-      accounts has no passing check on itself or above it up to it (its part was never confirmed)."""
+      date.md`): the check that dates it, "as reconciled as its least recently checked part": over its parts, the
+      oldest of the newest passing check on each or on an account above it up to it; of two of one date, the one on the
+      account first in name order (so an account's own check dates it whenever it has one: it covers every part, so
+      none is older). None when a part has no passing check on itself or above it up to it (it was never confirmed).
+      The parts: the accounts, it or below it, that hold it (as `unchecked` counts, an account no `open` names
+      included), that have a check in it dated on or before the cut, and (RT-2) that have a posting in it after the
+      date the others give (such a posting's cover is never older than that date: a check over it is on a part, whose
+      cover is not older, or on a left-out account whose zero check follows it; so the date stays, or is None when the
+      posting has no cover). Left out, unless no other part is left: an
+      account below holding none of it whose own newest passing check in it says zero and follows every posting on it
+      or below it (RT-3: nothing left to confirm), and an account no `open` names with no posting in it (its check is
+      listed nowhere, S0334 verifier r1 V1-1; with postings it counts, r2 V2-1)."""
 
     failing: int
     unchecked: int
@@ -1543,8 +1550,8 @@ class MarkPage:
     - `before`, `after`: whether such accounts come before the first and after the last;
     - `checks`: each account's own checks dated on or before the cut, newest first (date, then the load's order);
     - `subtree`: per account, each commodity it or an account below it holds or has a check in (`Subtree`);
-    - `since`: per account and commodity of a check that dates a commodity (`Subtree.through`, which is always its
-      account's newest passing check in it), what follows that check (`Since`), Beancount's padding left out."""
+    - `since`: per account and commodity with a date (`Subtree.through`), what no check has confirmed since (`Since`),
+      Beancount's padding left out."""
 
     accounts: tuple[tuple[str, str, int], ...]
     before: bool
@@ -1610,8 +1617,9 @@ def mark_page(
     The day cuts rely on the load's order being date first (`posting_id` grows with the date, as `balance_page`'s):
     one scan of the postings by date finds every cut and checks that order, so a mirror out of it is
     `NotAMirrorError`, never a count cut at the wrong posting. Its cost: that scan, a scan of the checks for the page,
-    one query per account for its checks, index steps for what it holds, one index range per account and commodity
-    after its newest passing check, and one look-up of those postings' transactions."""
+    one query per account for its checks, index steps for what it holds, per commodity with a date one index range
+    after that date per account of its subtree with a posting in it there (`_moved`), and one look-up of those
+    postings' transactions."""
     for table in ("m_accounts", "m_account_parents", "m_postings", "m_running_balances", "m_balance_assertions"):
         require_table(con, table)
     if account is not None and not _run(con, f"SELECT 1 FROM {_NAMES} n WHERE n.name = ?", (account,)):  # noqa: S608 (fixed fragments, every value bound)
@@ -1666,13 +1674,9 @@ def mark_page(
             for i, d, kd, *rest in _run(con, f"{sql} ORDER BY date DESC, id DESC", bound)
         ]
         checks[name] = _checks(con, Listing(tuple(raw), before=False, after=False)).rows
-        below[name] = _subtree(con, name, checks[name], holding, cut, end_cut)
-        for commodity, part in below[name].items():
-            if part.through is None or (part.through.account, commodity) in wanted:
-                continue
-            start = _last_by(dates, lasts, part.through.check.date, inclusive=False)
-            ids = _run(con, _AFTER_CHECK, (part.through.account, commodity, start, end_cut))
-            wanted[(part.through.account, commodity)] = [_int(i) for (i,) in ids]
+        below[name], unconfirmed = _subtree(con, name, checks[name], holding, cut, (dates, lasts, end_cut))
+        for commodity, ids in unconfirmed.items():
+            wanted[(name, commodity)] = ids
     return MarkPage(tuple(found), before, after, checks, below, _since(con, wanted))
 
 
@@ -1682,12 +1686,15 @@ def _subtree(
     own: tuple[CheckRow, ...],
     holding: frozenset[str],
     cut: str | None,
-    end_cut: int,
-) -> dict[str, Subtree]:
-    """`Subtree` of each commodity `account` or an account below it holds or has a check in. An account's own amount
-    is its running sum with its sub-accounts less its direct sub-accounts' (exact: a context that never rounds), since
-    the running balances hold every account above a posting's (`_parents` then finds the direct one); an account above
-    a holder or a checked account is found by walking those parents up to `account` (`_cover`)."""
+    days: tuple[list[str], list[int], int],
+) -> tuple[dict[str, Subtree], dict[str, list[int]]]:
+    """`Subtree` of each commodity `account` or an account below it holds or has a check in, and for each one with a
+    date the postings no check has confirmed since (`Since`'s, S0334 fix round 2, RT-1). An account's own amount is its
+    running sum with its sub-accounts less its direct sub-accounts' (exact: a context that never rounds), since the
+    running balances hold every account above a posting's (`_parents` then finds the direct one); an account above a
+    holder or a checked account is found by walking those parents up to `account` (`_best`). `days` are the day cuts
+    (`_day_cuts`) and the end cut."""
+    dates, lasts, end_cut = days
     sql = _BELOW_CHECKS.format(under=_under("account"), cut="" if cut is None else " AND date <= ?")
     bound: list[object] = [account, account, account, account]
     if cut is not None:
@@ -1716,7 +1723,7 @@ def _subtree(
     for (*_, name), c in zip(found, _checks(con, Listing(raw, before=False, after=False)).rows, strict=True):
         newest.setdefault(c.commodity, {})[_text(name)] = c
     inside = sorted(in_subtree(con, account, sorted(holding)))
-    sums = {name: {h.commodity: h.end.units for h in _held(con, name, end_cut, None)} for name in inside}
+    sums = {name: {h.commodity: h.end for h in _held(con, name, end_cut, None)} for name in inside}
     # a checked account below that never held anything has no running balance: placed among the others for the walk
     up = _parents(con, sorted({*inside, account, *(n for names in checked.values() for n in names)}))
     children: dict[str, list[str]] = {}
@@ -1727,41 +1734,100 @@ def _subtree(
     holders: dict[str, list[str]] = {}
     for name in inside:
         for commodity, units in sums[name].items():
-            mine = exact.create_decimal(units)  # exact: the mirror's plain decimal text, checked by `_sums_at`
+            mine = exact.create_decimal(units.units)  # exact: the mirror's plain decimal text, checked by `_sums_at`
             for child in children.get(name, []):
                 if commodity in sums[child]:
-                    theirs = exact.create_decimal(sums[child][commodity])  # exact: the mirror's text, as above
+                    theirs = exact.create_decimal(sums[child][commodity].units)  # exact: the mirror's text, as above
                     mine = exact.subtract(mine, theirs)
             if mine != 0:
                 holders.setdefault(commodity, []).append(name)
     out: dict[str, Subtree] = {}
+    unconfirmed: dict[str, list[int]] = {}
     for commodity in sorted(checked.keys() | holders.keys()):
         covering = checked.get(commodity, set())
-        unchecked = 0
-        for holder in holders.get(commodity, []):
-            at: str | None = holder
-            while at is not None and at not in covering:
-                at = None if at == account else up.get(at)
-            unchecked += at is None
-        parts = sorted((covering - unknown) | set(holders.get(commodity, [])))
-        through = _cover(account, parts, newest.get(commodity, {}), up)
+        held = holders.get(commodity, [])
+        mine = newest.get(commodity, {})
+        unchecked = sum(not _checked_over(holder, account, covering, up) for holder in held)
+        # the last posting in the commodity on each account or below it, up to the end cut
+        lines = {name: sums[name][commodity].posting_id for name in inside if commodity in sums[name]}
+        # accounts below with a check and nothing for it to confirm: settled at zero (RT-3), or a check on a name no
+        # `open` declares with no line in the commodity (S0334 verifier r1 V1-1, r2 V2-1); they date it only alone
+        settled = {
+            name
+            for name in covering - {account} - set(held)
+            if (name in unknown and name not in lines) or _settled(mine.get(name), lines.get(name), dates, lasts)
+        }
+        parts = sorted((covering | set(held)) - settled) or sorted(settled)
+        through = _cover(account, parts, mine, up)
+        if through is not None:
+            start = _last_by(dates, lasts, through.check.date, inclusive=False)
+            moved = _moved(con, commodity, [n for n, last in lines.items() if last > start], start, end_cut)
+            later = sorted(set(moved.values()) - set(parts))
+            through = _cover(account, [*parts, *later], mine, up)
+            if through is None:  # RT-2: a line after the date with no passing check over it
+                unchecked += sum(not _checked_over(name, account, covering, up) for name in later)
+            else:  # RT-1: what no check has confirmed, each line after its own account's covering check
+                after = {name: _after(_best(name, account, mine, up), dates, lasts) for name in set(moved.values())}
+                unconfirmed[commodity] = [posting for posting, name in moved.items() if posting > after[name]]
         out[commodity] = Subtree(failing.get(commodity, 0), unchecked, through)
+    return out, unconfirmed
+
+
+def _checked_over(name: str, account: str, covering: set[str], up: dict[str, str | None]) -> bool:
+    """Whether a check in the commodity (passing or failing; `covering`) is on `name` or on an account above it up to
+    `account` (S0328's subtree rule: an account with none is an unchecked holder)."""
+    at: str | None = name
+    while at is not None and at not in covering:
+        at = None if at == account else up.get(at)
+    return at is not None
+
+
+def _settled(newest: CheckRow | None, last: int | None, dates: list[str], lasts: list[int]) -> bool:
+    """RT-3 (S0334 fix round 2): an account below holding none of the commodity of its own is settled when its own
+    newest passing check in it says zero and no posting on it or below it comes on or after that check's day: nothing
+    there is left for a check to confirm, so it holds no date back (a closed, sold-out account needs no new check)."""
+    if newest is None or exact_context().create_decimal(newest.amount) != 0:  # exact: the mirror's plain decimal text
+        return False
+    return last is None or last <= _last_by(dates, lasts, newest.date, inclusive=False)
+
+
+def _moved(con: sqlite3.Connection, commodity: str, names: list[str], start: int, end_cut: int) -> dict[int, str]:
+    """Each posting in the commodity after the cut `start` up to `end_cut` on one of `names` (accounts of one subtree
+    with every account above a posting's among them, as the running balances hold it), mapped to the account it is
+    on: the deepest of `names` with a running balance at it (one index range per account, `_AFTER_CHECK`)."""
+    out: dict[int, str] = {}
+    for name in names:
+        for (posting,) in _run(con, _AFTER_CHECK, (name, commodity, start, end_cut)):
+            found = out.get(_int(posting))
+            if found is None or len(name) > len(found):
+                out[_int(posting)] = name
     return out
 
 
+def _after(best: Through | None, dates: list[str], lasts: list[int]) -> int:
+    """The last posting a covering check confirms (those dated before its day); a part with none has none confirmed."""
+    return 0 if best is None else _last_by(dates, lasts, best.check.date, inclusive=False)
+
+
+def _best(part: str, account: str, newest: dict[str, CheckRow], up: dict[str, str | None]) -> Through | None:
+    """The newest of the passing checks (`newest`: each account's newest) on `part` or above it up to `account`; of two
+    of one date, the nearer (met first on the way up). None when there is none."""
+    best: Through | None = None
+    at: str | None = part
+    while at is not None:
+        found = newest.get(at)
+        if found is not None and (best is None or found.date > best.check.date):
+            best = Through(at, found)
+        at = None if at == account else up.get(at)
+    return best
+
+
 def _cover(account: str, parts: list[str], newest: dict[str, CheckRow], up: dict[str, str | None]) -> Through | None:
-    """`Subtree.through`: for each part (an account holding the commodity, or a declared one with a check in it), the
-    newest of the passing checks (`newest`: each account's newest) on it or above it up to `account`; the oldest of
-    those, the account first in name order on a tie; None when a part has none."""
+    """`Subtree.through`: for each part, its `_best`; the oldest of those, the account first in name order on a tie;
+    None when a part has none."""
     oldest: Through | None = None
     for part in parts:
-        best: Through | None = None
-        at: str | None = part
-        while at is not None:
-            found = newest.get(at)
-            if found is not None and (best is None or found.date > best.check.date):
-                best = Through(at, found)
-            at = None if at == account else up.get(at)
+        best = _best(part, account, newest, up)
         if best is None:
             return None
         if oldest is None or (best.check.date, best.account) < (oldest.check.date, oldest.account):

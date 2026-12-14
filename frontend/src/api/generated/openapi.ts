@@ -366,7 +366,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
+        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions no check has confirmed since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
         get: operations["reconcile_status"];
         put?: never;
         post?: never;
@@ -2007,7 +2007,7 @@ export interface components {
             pending_after_through: number | null;
             /**
              * Reconciled Through
-             * @description The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over the accounts (this one or below it) that hold it or have a check in it, of the newest passing check on each or above it up to this one; null when one of them has none.
+             * @description The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over the accounts (this one or below it) that hold it, have a check in it or a line in it after that day, of the newest passing check on each or above it up to this one; null when one of them has none.
              */
             reconciled_through: (string & {
                 readonly __ftBrand: 'CivilDate';
@@ -2023,12 +2023,12 @@ export interface components {
             through_check: components["schemas"]["ThroughCheck"] | null;
             /**
              * Transactions Since
-             * @description Transactions after reconciled_through, up to as_of, in through_account or below it and this commodity.
+             * @description Transactions after reconciled_through, up to as_of, in this commodity, that no check has confirmed: a line on this account or below it on or after the newest passing check over that line's account.
              */
             transactions_since: number | null;
             /**
              * Unchecked Holders
-             * @description How many accounts, this one or below it, hold it with no check in it on themselves or on an account above them up to this one (each leaves it never_checked).
+             * @description How many accounts, this one or below it, hold it (or have a line in it after the date the checks give) with no check in it on themselves or on an account above them up to this one (each leaves it never_checked).
              */
             unchecked_holders: number;
         };
