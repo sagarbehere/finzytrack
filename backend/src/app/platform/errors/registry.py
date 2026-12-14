@@ -103,6 +103,7 @@ class ErrorCode(StrEnum):
     OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
+    AGENT_NO_KEY = "AGENT_NO_KEY"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
     AGENT_KEYS_UNAVAILABLE = "AGENT_KEYS_UNAVAILABLE"
     AGENT_KEYS_FULL = "AGENT_KEYS_FULL"
@@ -1212,6 +1213,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack does not allow AI agents to use it now.",
             data_safe=True,  # refused before anything was read or run
             next_step="Ask the user to open Finzytrack and turn on Allow AI agents in Settings, then try again.",
+            details=None,
+        ),
+        # S0331 (BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §4.1 step 4): an AI app's call that carries
+        # no key the list admits now (none, unknown, revoked or blocked); its words are the design's
+        ErrorSpec(
+            ErrorCode.AGENT_NO_KEY,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same call is refused until the app is connected with a valid key
+            message="This AI app has no valid Finzytrack key.",
+            data_safe=True,  # refused before anything was read or run
+            next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way

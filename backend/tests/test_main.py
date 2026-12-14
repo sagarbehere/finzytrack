@@ -42,8 +42,9 @@ from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
+from app.domain.dates import civil_date
 from app.main import REGISTRY
-from app.mcp.bridge import post_signed
+from app.mcp.bridge import KEY_ENV, post_signed
 from app.mcp.signing import (
     CHALLENGE_HEADER,
     PROOF_HEADER,
@@ -66,6 +67,7 @@ from app.platform.adapters.engine_client import (
     venv_site,
 )
 from app.platform.adapters.instance_lock import AlreadyRunning, take_instance_lock
+from app.platform.agent_keys import AgentKeys, Created
 from app.platform.clock import FrozenClock
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
@@ -2963,22 +2965,29 @@ def test_S0100_r1_another_full_sync_error_still_refuses_the_start(
 # -- the MCP server's run file and the agent token (S0232; shared-layer §4.2) ----------------------------------------
 
 
-def mcp_post(port: int, token: str, message: dict[str, object]) -> dict[str, object]:
+def mcp_post(port: int, token: str, message: dict[str, object], key: str | None = None) -> dict[str, object]:
     """One JSON-RPC message to `POST /mcp` through the signed exchange (S0248 round 1, `app.mcp.signing`; the tests'
-    own client, never a real MCP client)."""
-    answer = post_signed(port, token, json.dumps(message).encode())
+    own client, never a real MCP client), with the AI app's `key` (S0331)."""
+    answer = post_signed(port, token, json.dumps(message).encode(), key=key)
     assert answer is not None, "the signed exchange failed"
     return cast("dict[str, object]", json.loads(answer))
 
 
-def tool(port: int, token: str, name: str, arguments: dict[str, object]) -> dict[str, object]:
+def tool(port: int, token: str, name: str, arguments: dict[str, object], key: str | None = None) -> dict[str, object]:
     message: dict[str, object] = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {"name": name, "arguments": arguments},
     }
-    return cast("dict[str, object]", mcp_post(port, token, message)["result"])
+    return cast("dict[str, object]", mcp_post(port, token, message, key)["result"])
+
+
+def a_key(data_dir: Path, name: str = "Tests") -> str:
+    """An AI app key made in the app folder before the start, through the store itself (S0331)."""
+    made = AgentKeys.load(AppFolder.of(data_dir), SystemClock()).create(name, "change")
+    assert isinstance(made, Created), made
+    return made.key
 
 
 def run_file(data_dir: Path) -> dict[str, object]:
@@ -3082,6 +3091,7 @@ def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is
     it about the ledger: the open workspace, the views, and a query whose text cells come wrapped."""
     data_dir = dirs[0]
     (data_dir / "agents.json").write_text('{"format": 1, "allowed": true}')
+    app_key = a_key(data_dir)  # S0331: an AI app's calls carry its key
     books = a_workspace(tmp_path)
     (books / "main.beancount").write_bytes(ERRORED)
     sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
@@ -3090,14 +3100,23 @@ def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is
         assert cast("dict[str, object]", boot_settled(port, DEADLINE)["workspace"])["phase"] == "READY"
         found = run_file(data_dir)
         token = str(found["token"])
-        init = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        init = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, app_key)
         assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
-        current = cast("dict[str, object]", tool(port, token, "workspaces_current", {})["structuredContent"])
+        # S0331: without the key, the app is told it has none, and nothing is read
+        assert tool_error_code(tool(port, token, "workspaces_current", {})) == "AGENT_NO_KEY"
+        assert tool_error_code(tool(port, token, "workspaces_current", {}, app_key[:-1] + "x")) == "AGENT_NO_KEY"
+        keyless = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert "no valid Finzytrack key" in str(cast("dict[str, object]", keyless["result"])["instructions"])
+        current = cast("dict[str, object]", tool(port, token, "workspaces_current", {}, app_key)["structuredContent"])
         key = str(current["workspace"])
-        schema = cast("dict[str, object]", tool(port, token, "query_schema", {})["structuredContent"])
+        schema = cast("dict[str, object]", tool(port, token, "query_schema", {}, app_key)["structuredContent"])
         assert any(t["name"] == "r_postings" for t in cast("list[dict[str, object]]", schema["tables"]))
         answer = tool(
-            port, token, "query_sql", {"workspace": key, "sql": "SELECT account, amount FROM r_postings ORDER BY 1"}
+            port,
+            token,
+            "query_sql",
+            {"workspace": key, "sql": "SELECT account, amount FROM r_postings ORDER BY 1"},
+            app_key,
         )
         data = cast("dict[str, object]", answer["structuredContent"])
         assert data["rows"] == [
@@ -3153,12 +3172,16 @@ class BridgeProcess:
     """`python -I -m app.mcp.bridge --app-local-data DIR` as Claude Desktop starts it: JSON-RPC lines on its stdin,
     its answers read from its stdout (the tests' own pipes; no real MCP client, INV-24)."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, key: str | None = None) -> None:
+        env = {k: v for k, v in os.environ.items() if k != KEY_ENV}
+        if key is not None:
+            env[KEY_ENV] = key  # S0331: as Claude Desktop's config gives it, in the server's environment
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the module under test)
             [sys.executable, "-I", "-m", "app.mcp.bridge", "--app-local-data", str(data_dir)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         _STARTED.append(cast("subprocess.Popen[str]", self.proc))
         self.lines: queue.Queue[bytes] = queue.Queue()
@@ -3209,10 +3232,12 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     next read (§4.5); the app stopped: "not running"; started again: served with its new token, the bridge not
     restarted. Nothing it carries reaches its stderr or the app's log (INV-23)."""
     data_dir = dirs[0]
+    app_key = a_key(data_dir, "Tallyfox")  # S0331: the key Claude Desktop's config holds, in the bridge's environment
+    started_on = civil_date(SystemClock().now()).isoformat()
     books = a_workspace(tmp_path)
     (books / "main.beancount").write_bytes(ERRORED)
     sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
-    bridge = BridgeProcess(data_dir)
+    bridge = BridgeProcess(data_dir, app_key)
     tokens: list[str] = []
     sql = "SELECT account, amount FROM r_postings ORDER BY 1, 2"
     try:
@@ -3261,8 +3286,13 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     assert err == b""
     assert tokens[0] != tokens[1]
     log = sidecar.log_path.read_text(encoding="utf-8")
-    for secret in (*tokens, "claude-ai", "Tea"):
+    for secret in (*tokens, "claude-ai", "Tea", app_key):
         assert secret not in log
+    # S0331: the key's last use and the name the app claimed were written (the day's first use), never the key
+    (entry,) = json.loads((data_dir / "agent_keys.json").read_text(encoding="utf-8"))["keys"]
+    assert (entry["name"], entry["last_seen_as"]) == ("Tallyfox", "claude-ai")
+    assert entry["last_used_on"] in {started_on, civil_date(SystemClock().now()).isoformat()}
+    assert app_key not in (data_dir / "agent_keys.json").read_text(encoding="utf-8")
 
 
 # -- S0299 (BL-0449): strangers' waiting connections are capped -------------------------------------------------------

@@ -58,8 +58,17 @@ form (NFKC, then case folded: `Café` typed in two ways is one name, and so are 
 look-alikes from other scripts (a Cyrillic letter Te for a Latin `T`) are different names; names are typed only in
 the window, by the user.
 
+**Last used and "last seen as"** (S0331, K1b; design §3): each call the gate admitted with a valid key is noted in
+memory (`note_use`, on the event loop, no I/O): the civil day now (INV-07) and the name the app claims (`X-FT-Client`,
+at most `SEEN_MOST` printable ASCII characters, untrusted; kept from before when the call claims none). `state` and
+every change's write show the uses laid over the list. The file is written for them only when a key's day differs from
+the file's (`note_use` answers True at most once per key per day, and the caller runs `save_uses` on a worker it does
+not wait for); `save_uses` writes under the store's lock from the published list, so it never undoes a change, and a
+list that is not ours is never written. A failed write changes nothing and is not asked again that day; the call is
+never failed by it. Stated: after a crash or a failed write, they may lag a day.
+
 Stated limits: a hand edit of the file while the app runs is not seen until the next start, and the next change
-replaces it (as every app-level file). "Last used" and "last seen as" are K1b's (written null here).
+replaces it (as every app-level file).
 """
 
 from __future__ import annotations
@@ -77,6 +86,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.dates import civil_date
 from app.platform.adapters.app_files import (
     NotAFileError,
     ReplaceFailedError,
@@ -121,6 +131,8 @@ __all__ = [
 ]
 
 type May = Literal["read", "change"]
+type Use = tuple[str, str | None]
+"""A key's use noted in memory: the civil day (ISO) and the name the app last claimed, if any."""
 type Replace = Callable[[AppFolder, str, bytes], None]
 type Random = Callable[[int], bytes]
 
@@ -430,6 +442,16 @@ def read_keys(app: AppFolder) -> KeysState:
     return () if data is None else decode_keys(data)
 
 
+def _used(entry: KeyEntry, use: Use) -> KeyEntry:
+    """`entry` with a use noted in memory laid over it (the name it claimed kept when the use claims none)."""
+    day, seen = use
+    return replace(entry, last_used_on=day, last_seen_as=entry.last_seen_as if seen is None else seen)
+
+
+def _listed(entries: tuple[KeyEntry, ...], key_id: str) -> KeyEntry | None:
+    return next((e for e in entries if e.id == key_id), None)
+
+
 def _restricted(old: KeyEntry, new: KeyEntry) -> KeyEntry:
     """The more restricted of two versions of one key: what is in force while the change is written."""
     return replace(
@@ -444,7 +466,7 @@ def _restricted(old: KeyEntry, new: KeyEntry) -> KeyEntry:
 class AgentKeys:
     """The AI app keys of this app (the module's docstring)."""
 
-    __slots__ = ("_app", "_blocked", "_clock", "_entries", "_lock", "_random", "_replace", "_state")
+    __slots__ = ("_app", "_asked", "_blocked", "_clock", "_entries", "_lock", "_random", "_replace", "_state", "_uses")
 
     def __init__(
         self,
@@ -458,6 +480,8 @@ class AgentKeys:
         self._state = state
         self._entries: Mapping[str, KeyEntry] = {e.id: e for e in state} if isinstance(state, tuple) else {}
         self._blocked: frozenset[str] = frozenset()
+        self._uses: Mapping[str, Use] = {}  # S0331: the uses noted since the start, by key id (listed ids only)
+        self._asked: Mapping[str, str] = {}  # S0331: the day a write of each key's use was last asked for
         self._clock = clock
         self._replace = replace
         self._random = random
@@ -471,9 +495,11 @@ class AgentKeys:
         return cls(app, read_keys(app), clock, replace, random)
 
     def state(self) -> KeysState:
-        """The list as read at the start or last written, or why there is none; in memory, no wait. An entry held
-        to a restricted version while a change is written shows its last written version here."""
-        return self._state
+        """The list as read at the start or last written, with the uses noted since laid over it, or why there is
+        none; in memory, no wait. An entry held to a restricted version while a change is written shows its last
+        written version here."""
+        state = self._state
+        return self._overlaid(state) if isinstance(state, tuple) else state
 
     def blocked(self, key_id: str) -> bool:
         """Whether the key is refused until the app restarts (a failed write of a change to it)."""
@@ -492,7 +518,43 @@ class AgentKeys:
         same = hmac.compare_digest(key_hash(key_id, secret), stored)
         return entry if same and usable else None
 
+    def note_use(self, key_id: str, seen_as: str | None) -> bool:
+        """Note that a call the gate admitted used the key `key_id` (which `check` admitted), now, as the app that
+        claims the name `seen_as` (the module's docstring); in memory, no wait (the event loop). True when the file
+        should be written for it now: the caller runs `save_uses` on a worker and does not wait for it."""
+        state = self._state
+        written = next((e for e in state if e.id == key_id), None) if isinstance(state, tuple) else None
+        if written is None:  # a key the list does not hold (removed since its check): nothing to note
+            return False
+        day = civil_date(self._clock.now()).isoformat()
+        prior = self._uses.get(key_id)
+        claimed = seen_as if seen_as is not None and _seen(seen_as) else None
+        if claimed is None and prior is not None:
+            claimed = prior[1]
+        self._uses = {**self._uses, key_id: (day, claimed)}  # replaced whole: a worker may be reading the old map
+        if written.last_used_on == day or self._asked.get(key_id) == day:
+            return False
+        self._asked = {**self._asked, key_id: day}
+        return True
+
     # --- changes (blocking file calls: run them on a worker thread) ---
+
+    def save_uses(self) -> bool:
+        """Write the uses noted in memory into the file (a worker thread): True when the file holds them now. A list
+        that is not ours is never written; a failed write changes nothing (the module's docstring)."""
+        with self._lock:
+            entries = self._writable()
+            if isinstance(entries, Refused):
+                return False
+            if entries == self._state:
+                return True
+            try:
+                self._replace(self._app, KEYS_FILE, encode_keys(entries))
+            except ReplaceFailedError as e:
+                if not e.replaced:
+                    return False
+            self._publish(entries)
+            return True
 
     def create(self, name: str, may: May, per_hour: int = PER_HOUR_DEFAULT) -> Outcome:
         """A new key named `name`; the key is in `Created` only."""
@@ -529,7 +591,7 @@ class AgentKeys:
             entries = self._writable()
             if isinstance(entries, Refused):
                 return entries
-            old = self._entries.get(key_id)
+            old = _listed(entries, key_id)
             if old is None:
                 return Refused("unknown")
             if old.revoked:
@@ -553,7 +615,7 @@ class AgentKeys:
             entries = self._writable()
             if isinstance(entries, Refused):
                 return entries
-            old = self._entries.get(key_id)
+            old = _listed(entries, key_id)
             if old is None:
                 return Refused("unknown")
             if old.revoked:
@@ -566,7 +628,7 @@ class AgentKeys:
             entries = self._writable()
             if isinstance(entries, Refused):
                 return entries
-            old = self._entries.get(key_id)
+            old = _listed(entries, key_id)
             if old is None:
                 return Refused("unknown")
             if not old.revoked:
@@ -583,10 +645,16 @@ class AgentKeys:
 
     # --- inside the lock ---
 
+    def _overlaid(self, entries: tuple[KeyEntry, ...]) -> tuple[KeyEntry, ...]:
+        """`entries` with the uses noted in memory laid over them."""
+        uses = self._uses
+        return tuple(_used(e, uses[e.id]) if e.id in uses else e for e in entries) if uses else entries
+
     def _writable(self) -> tuple[KeyEntry, ...] | Refused:
+        """The list a change starts from: the published list with the uses laid over it (S0331), or why none."""
         match self._state:
             case tuple() as entries:
-                return entries
+                return self._overlaid(entries)
             case KeysDamaged():
                 return Refused("damaged")
             case KeysNewer():
@@ -624,3 +692,6 @@ class AgentKeys:
     def _publish(self, entries: tuple[KeyEntry, ...]) -> None:
         self._entries = {e.id: e for e in entries}
         self._state = entries
+        # S0331: the uses are kept for listed keys only (INV-10: at most the list's ids); a removed key's go
+        self._uses = {k: v for k, v in self._uses.items() if k in self._entries}
+        self._asked = {k: v for k, v in self._asked.items() if k in self._entries}

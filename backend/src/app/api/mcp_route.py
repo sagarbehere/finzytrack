@@ -13,7 +13,15 @@ be about 13 MB); the loop only awaits. A client that leaves stops the stream; it
 server's bound counts work). Never SSE.
 
 The client's name is taken from `X-FT-Client` as claimed (T6): one header of 1 to 100 printable ASCII characters,
-else none. It is never logged here. The route is left out of the OpenAPI contract: the window never calls it, and
+else none. It is never logged here.
+
+**The AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §3, §4.1): the gate leaves the
+call's `X-FT-Agent-Key` in the scope only once the call's signature holds (`AGENT_KEY_SCOPE`); the route checks it
+against the AI app keys (`AgentKeys.check`, in memory, on the loop) and hands the server the key's entry, or None (no
+key, or one the list does not admit now: the server answers such a call as keyless). A call with a valid key is noted
+as the key's use (`note_use`: the day and the claimed name, "last seen as"); when the file should be written for it
+(once a day), `save_uses` runs on the worker pool as a task of its own the call never waits for, and whose failure
+never reaches the call. The route is left out of the OpenAPI contract: the window never calls it, and
 the MCP tools are described by `tools/list` (and `contracts/operations.json`).
 """
 
@@ -21,13 +29,13 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from typing import cast
+from typing import Any, cast
 
 from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 
-from app.api.callers import AGENT_EXCHANGE_KEY, AGENT_PATH, CALLER_KEY, CLIENT_HEADER, Callers
+from app.api.callers import AGENT_EXCHANGE_KEY, AGENT_KEY_SCOPE, AGENT_PATH, CALLER_KEY, CLIENT_HEADER, Callers
 from app.api.envelope import context_of
 from app.api.scope import declare
 from app.mcp.server import McpServer
@@ -57,6 +65,7 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
     an agent's ledger read checks the ledger on disk first (S0248); `callers` signs each answer (S0248 round 1)."""
     server = McpServer(ops, strict=strict, fresh=fresh)
     router = APIRouter()
+    saving: set[asyncio.Future[bool]] = set()  # the uses' writes under way, held so none is collected mid-run
 
     @router.post(AGENT_PATH, openapi_extra=declare("app"), include_in_schema=False)
     async def mcp(request: Request) -> Response:
@@ -65,10 +74,19 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
             raise error(ErrorCode.CALLER_NOT_ALLOWED)
         nonce, challenge = cast("tuple[str, str]", exchange)
         ctx = context_of(request)
-        caller = Caller("agent", client=claimed_client(request.headers.getlist(CLIENT_HEADER)))
+        client = claimed_client(request.headers.getlist(CLIENT_HEADER))
+        caller = Caller("agent", client=client)
+        keys = ctx.container.agent_keys
+        text = request.scope.get(AGENT_KEY_SCOPE)
+        key = keys.check(text) if isinstance(text, str) else None  # S0331: after the signature held (the gate)
+        if key is not None and keys.note_use(key.id, client):
+            save = asyncio.ensure_future(run_in_threadpool(keys.save_uses))
+            saving.add(save)
+            save.add_done_callback(saving.discard)
+            save.add_done_callback(_read_outcome)
         dispatcher = Dispatcher(ops, ctx.container, run_in_threadpool, strict=strict)
         body = await request.body()
-        work = asyncio.ensure_future(server.handle(body, caller, dispatcher, ctx.container.app_version))
+        work = asyncio.ensure_future(server.handle(body, caller, dispatcher, ctx.container.app_version, key=key))
         work.add_done_callback(_read_outcome)
 
         async def streamed() -> AsyncIterator[bytes]:
@@ -87,7 +105,7 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
     return router
 
 
-def _read_outcome(work: asyncio.Future[bytes | None]) -> None:
+def _read_outcome(work: asyncio.Future[Any]) -> None:
     """A run nobody streams any more (its client left) is never reported unread."""
     if not work.cancelled():
         work.exception()

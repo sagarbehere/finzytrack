@@ -138,7 +138,8 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
    (T11, Cheapest). Why that is enough: the key goes only after the proof, on the same connection, to the loopback port
    the run file names, and a relay that could alter headers is ruled out already (shared-layer §4.2). No new label, no
    legacy path. `X-FT-Agent-Key` joins the exchange's single-header set (`EXCHANGE_HEADERS`): more than one, or
-   non-ASCII, is no key. `X-FT-Client` is still sent, but only as "last seen as …".
+   non-ASCII, admits no key: the call is refused like any doubled exchange header (S0331 D1); a hello that carries one
+   is refused too. `X-FT-Client` is still sent, but only as "last seen as …".
 4. Missing, unknown or revoked key: the call is still admitted (the bridge proved the launch token, so it is the user's
    own bridge). Every `tools/call` answers one signed tool error: "This AI app has no valid Finzytrack key. In
    Finzytrack, open Settings, AI apps, and connect it again." `tools/list` keeps the public catalogue (as
@@ -314,7 +315,7 @@ Copy key; Done never disabled.
 | Slice | Contents | Depends on | Review |
 |---|---|---|---|
 | K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
-| K1b | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file) | K1a | Full + security red team |
+| K1b (S0331) | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file). Identity (Activity's "who", the proposer rule) stays the claimed name until K1c | K1a | Full + security red team. Hand-off: S0331 |
 | K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended | K1b | Full + data-safety red team |
 | K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |

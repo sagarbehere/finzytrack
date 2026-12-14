@@ -27,6 +27,7 @@ import pytest
 
 from app import main
 from app.platform.adapters.app_folder import AppFolder
+from app.platform.agent_keys import Created
 from app.platform.observability import Event
 from app.platform.trail import TrailPolicy
 from app.workspaces.applies import WorkspaceApplies
@@ -87,6 +88,13 @@ class Rig:
         return sorted(p.name for p in trail.iterdir()) if trail.exists() else []
 
 
+def a_key(user: main.UserContainer) -> str:
+    """A key made through the container's own store (S0331: an AI app's calls need one)."""
+    made = user.agent_keys.create("Tests", "change")
+    assert isinstance(made, Created), made
+    return made.key
+
+
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
     log = Logged()
@@ -95,7 +103,7 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
         assert user.agent_switch.turn(on=True)
         key = user.current_workspace().key
         assert key is not None
-        agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT)
+        agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT, key=a_key(user))
         yield Rig(user, agent, key, tmp_path / "Demo", log)
     finally:
         stopped(user)
@@ -298,7 +306,7 @@ def test_an_agents_change_that_broke_a_reconciled_balance_outlives_the_trails_bo
         assert user.agent_switch.turn(on=True)
         key = user.current_workspace().key
         assert key is not None
-        agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT)
+        agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT, key=a_key(user))
         plan = data_of(agent.call("transactions_add", {"workspace": key, **snack("2026-11-20")}))
         keys = [e["key"] for e in plan["new_errors"]]
         args = {"workspace": key, **plan_args(plan, acknowledged_error_keys=keys)}

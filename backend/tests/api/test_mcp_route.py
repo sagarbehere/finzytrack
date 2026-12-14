@@ -38,7 +38,7 @@ from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
 from app.workspaces.access import Open, Unknown, WorkspaceKey
-from tests.api.support import AGENT_TOKEN, PORT, TOKEN, FakeContainer, FixedAccess, create_app
+from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT, TOKEN, FakeContainer, FakeKeys, FixedAccess, create_app
 from tests.mcp.support import Agent, SignedResponse, data_of, error_of, exchange
 
 
@@ -169,7 +169,8 @@ def handled(ops: Blocking, server: McpServer, tool: str, an_id: int) -> asyncio.
     (S0311 verifier V1: cancelling an in-process httpx request never reached the handler)."""
     container = FakeContainer(FixedAccess(Unknown()), agents=True)
     dispatcher = Dispatcher(ops.registry(), container, to_thread.run_sync, strict=True)
-    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test"))
+    key = FakeKeys().check(AGENT_KEY)  # S0331: a call with a valid key
+    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test", key=key))
 
 
 async def busy_until_freed(ops: Blocking, server: McpServer, tool: str) -> dict[str, Any]:
@@ -275,7 +276,8 @@ def test_two_claimed_names_are_none() -> None:
             challenge = check_proof(token, nonce, hi.headers.get(CHALLENGE_HEADER), hi.headers.get(PROOF_HEADER))
             assert challenge is not None
             body = call_body("test_quick", 1)
-            headers = [*call_headers(token, nonce, challenge, body).items(), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
+            named = call_headers(token, nonce, challenge, body, AGENT_KEY)
+            headers = [*named.items(), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
             r = await c.post("/mcp", content=body, headers=headers)
             return open_answer(token, nonce, challenge, r.content)
 
@@ -426,7 +428,7 @@ def test_the_real_route_beats_through_a_real_server_so_the_bridge_waits_past_its
         releaser = threading.Timer(3.0, ops.release.set)  # 3 s of work: three times the bridge's silence
         releaser.start()
         began = time.monotonic()
-        answer = bridge.post_signed(port, AGENT_TOKEN, call_body("test_wait", 1))
+        answer = bridge.post_signed(port, AGENT_TOKEN, call_body("test_wait", 1), key=AGENT_KEY)
         assert answer is not None, "the bridge gave up on a working app"
         assert data_of(json.loads(answer)["result"]) == {"n": 1}
         assert time.monotonic() - began >= 2.5

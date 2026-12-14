@@ -571,9 +571,9 @@ def test_RT2_wide_cells_are_cut_by_the_agents_byte_cap(rig: Rig) -> None:
 def test_initialize_and_tools_list_are_mcp_models() -> None:
     import mcp_types as m
 
-    from app.mcp.server import McpServer, _initialize  # pyright: ignore[reportPrivateUsage]
+    from app.mcp.server import KEYLESS_INSTRUCTIONS, McpServer, _initialize  # pyright: ignore[reportPrivateUsage]
 
-    m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0"))
+    m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0", KEYLESS_INSTRUCTIONS))
     listed = m.ListToolsResult.model_validate_json(McpServer(REGISTRY).listed)
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
     # S0324: accounts_balances

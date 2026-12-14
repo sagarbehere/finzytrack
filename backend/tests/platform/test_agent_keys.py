@@ -15,12 +15,13 @@ import os
 import sys
 import threading
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from app.domain.dates import civil_date
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.agent_keys import (
@@ -779,3 +780,173 @@ def test_a_key_file_of_the_user_that_only_the_user_may_write_is_read(folder: Pat
     assert entry is not None
     assert entry.id == "AAAAAAAAAAA"
     path.chmod(0o600)
+
+
+# --- S0331 (K1b): last used and "last seen as" (design §3: kept in memory on each admitted call; written only when the
+# day changes; a failed write never fails the call) ---
+
+
+class Moving:
+    """A clock the test moves."""
+
+    def __init__(self, at: datetime) -> None:
+        self.at = at
+
+    def now(self) -> datetime:
+        return self.at
+
+
+def used_store(
+    folder: Path, replace: Callable[[AppFolder, str, bytes], None] = replace_app_file
+) -> tuple[AgentKeys, Moving, str]:
+    clock = Moving(datetime(2026, 12, 14, 5, 0, tzinfo=UTC))  # 21:00 the day before in Los Angeles (the tests' zone)
+    keys = AgentKeys.load(AppFolder.of(folder), clock, replace)
+    made = created(keys.create("Tallyfox", "change"))
+    return keys, clock, made.entry.id
+
+
+def on_disk(folder: Path) -> list[dict[str, Any]]:
+    return cast("list[dict[str, Any]]", json.loads((folder / KEYS_FILE).read_text(encoding="utf-8"))["keys"])
+
+
+def test_a_use_asks_for_a_write_once_a_civil_day(folder: Path) -> None:
+    keys, clock, key_id = used_store(folder)
+    day = civil_date(clock.at).isoformat()
+    assert day == "2026-12-13"  # the civil day in Los Angeles, never the UTC day (INV-07)
+    assert keys.note_use(key_id, "Tallyfox Desktop") is True
+    assert keys.note_use(key_id, "Tallyfox Desktop") is False  # asked already today
+    assert keys.save_uses() is True
+    assert keys.note_use(key_id, None) is False  # the file holds today
+    assert (on_disk(folder)[0]["last_used_on"], on_disk(folder)[0]["last_seen_as"]) == (day, "Tallyfox Desktop")
+    clock.at += timedelta(days=1)
+    assert keys.note_use(key_id, None) is True
+    assert keys.save_uses() is True
+    assert (on_disk(folder)[0]["last_used_on"], on_disk(folder)[0]["last_seen_as"]) == (
+        "2026-12-14",
+        "Tallyfox Desktop",
+    )
+
+
+def test_a_use_shows_at_once_and_its_name_is_the_last_one_claimed(folder: Path) -> None:
+    keys, _, key_id = used_store(folder)
+    keys.note_use(key_id, "First")
+    keys.note_use(key_id, None)
+    (entry,) = cast("tuple[KeyEntry, ...]", keys.state())
+    assert (entry.last_used_on, entry.last_seen_as) == ("2026-12-13", "First")
+    keys.note_use(key_id, "Second")
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].last_seen_as == "Second"
+    assert on_disk(folder)[0]["last_used_on"] is None  # in memory only until `save_uses`
+
+
+@pytest.mark.parametrize("claimed", ["", "x" * 101, "Café", "tab\there", "line\nbreak"])
+def test_a_claimed_name_the_file_could_not_hold_is_not_kept(folder: Path, claimed: str) -> None:
+    keys, _, key_id = used_store(folder)
+    keys.note_use(key_id, "Kept")
+    keys.note_use(key_id, claimed)
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].last_seen_as == "Kept"
+    assert keys.save_uses() is True
+    assert cast("tuple[KeyEntry, ...]", decode_keys((folder / KEYS_FILE).read_bytes()))[0].last_seen_as == "Kept"
+
+
+def test_a_use_write_never_undoes_a_revoke_or_a_lower_limit(folder: Path) -> None:
+    keys, _, key_id = used_store(folder)
+    assert keys.note_use(key_id, "App") is True
+    assert isinstance(keys.change(key_id, per_hour=5, may="read"), Made)
+    assert isinstance(keys.revoke(key_id), Made)
+    assert keys.save_uses() is True
+    (row_,) = on_disk(folder)
+    assert (row_["revoked_at"], row_["hash"], row_["per_hour"], row_["may"]) == (CLOCK_14, None, 5, "read")
+    assert row_["last_used_on"] == "2026-12-13"  # the revoke's own write carried the use
+
+
+CLOCK_14 = datetime(2026, 12, 14, 5, 0, tzinfo=UTC).isoformat()
+
+
+def test_every_change_writes_the_latest_uses(folder: Path) -> None:
+    keys, _, key_id = used_store(folder)
+    keys.note_use(key_id, "App")
+    assert isinstance(keys.change(key_id, name="Renamed"), Made)
+    (row_,) = on_disk(folder)
+    assert (row_["name"], row_["last_used_on"], row_["last_seen_as"]) == ("Renamed", "2026-12-13", "App")
+
+
+def test_a_failed_use_write_changes_nothing_and_is_not_asked_again_that_day(folder: Path) -> None:
+    calls: list[bytes] = []
+    failing = [False]
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        calls.append(data)
+        if failing[0]:
+            raise ReplaceFailedError(errno.EIO, replaced=False)
+        replace_app_file(app, name, data)
+
+    keys, _, key_id = used_store(folder, replace)
+    before = (folder / KEYS_FILE).read_bytes()
+    failing[0] = True
+    assert keys.note_use(key_id, "App") is True
+    assert keys.save_uses() is False
+    assert (folder / KEYS_FILE).read_bytes() == before
+    assert keys.note_use(key_id, "App") is False
+    assert not keys.blocked(key_id)
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].last_used_on == "2026-12-13"  # still shown
+
+
+def test_a_use_write_after_its_rename_is_held_as_written(folder: Path) -> None:
+    keys, _, key_id = used_store(folder, replace_fails(replaced=True))
+    keys.note_use(key_id, "App")
+    assert keys.save_uses() is True
+    assert on_disk(folder)[0]["last_used_on"] == "2026-12-13"
+
+
+def test_a_use_write_with_nothing_new_writes_nothing(folder: Path) -> None:
+    calls: list[bytes] = []
+    keys = AgentKeys.load(AppFolder.of(folder), CLOCK, replace_fails(replaced=True, calls=calls))
+    assert keys.save_uses() is True
+    assert calls == []
+
+
+@pytest.mark.parametrize("damage", [b"not json", json.dumps({"format": 2, "keys": []}).encode()])
+def test_a_list_that_is_not_ours_is_never_written_for_a_use(folder: Path, damage: bytes) -> None:
+    (folder / KEYS_FILE).write_bytes(damage)
+    keys = store(folder)
+    assert keys.note_use("AAAAAAAAAAA", "App") is False
+    assert keys.save_uses() is False
+    assert (folder / KEYS_FILE).read_bytes() == damage
+
+
+def test_a_removed_keys_uses_are_forgotten_and_an_unlisted_id_notes_nothing(folder: Path) -> None:
+    keys, _, key_id = used_store(folder)
+    keys.note_use(key_id, "App")
+    assert isinstance(keys.revoke(key_id), Made)
+    assert isinstance(keys.remove(key_id), Made)
+    assert keys.note_use(key_id, "App") is False
+    assert keys.note_use("ZZZZZZZZZZZ", "App") is False
+    assert keys.state() == ()
+    kept = created(keys.create("Tallyfox", "read"))
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].last_used_on is None
+    assert kept.entry.last_seen_as is None
+
+
+def test_a_use_write_waiting_for_a_revokes_write_writes_the_revoke_too(folder: Path) -> None:
+    """A use write asked while a revoke is being written waits for the store's lock and starts from the list the revoke
+    published, never from one read before it (which would put the revoked key's fingerprint back)."""
+    revoking = threading.Event()
+    waiting: list[threading.Thread] = []
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if b'"revoked_at": null' not in data and not waiting:  # the revoke's own write
+            revoking.set()
+            later = threading.Thread(target=keys.save_uses)
+            waiting.append(later)
+            later.start()
+            threading.Event().wait(0.3)  # the use write has read what it would read before the lock, if anything
+        replace_app_file(app, name, data)
+
+    keys, _, key_id = used_store(folder, replace)
+    keys.note_use(key_id, "App")
+    assert isinstance(keys.revoke(key_id), Made)
+    assert revoking.is_set()
+    waiting[0].join(30)
+    (row_,) = on_disk(folder)
+    assert (row_["revoked_at"] is not None, row_["hash"]) == (True, None)
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].revoked

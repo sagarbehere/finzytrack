@@ -16,7 +16,7 @@ from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
 from app.mcp.bridge import BridgeCommand
-from app.platform.agent_keys import KeysState, May, Outcome
+from app.platform.agent_keys import KeyEntry, KeysState, May, Outcome
 from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
@@ -75,6 +75,16 @@ class AgentKeysPort(Protocol):
     def state(self) -> KeysState: ...
 
     def blocked(self, key_id: str) -> bool: ...
+
+    def check(self, text: str) -> KeyEntry | None:
+        """S0331: the key's entry when the list admits it now; in memory, no wait (the MCP route, on the loop)."""
+        ...
+
+    def note_use(self, key_id: str, seen_as: str | None) -> bool:
+        """S0331: an admitted call's use, in memory; True when `save_uses` should run (on a worker)."""
+        ...
+
+    def save_uses(self) -> bool: ...
 
     def create(self, name: str, may: May, per_hour: int = ...) -> Outcome: ...
 

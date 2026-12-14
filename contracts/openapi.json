@@ -1581,6 +1581,76 @@
         ],
         "type": "string"
       },
+      "AgentNoKeyError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_NO_KEY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentNoKeyError",
+        "type": "object"
+      },
       "AgentSwitchNotSavedError": {
         "properties": {
           "class": {
@@ -5458,6 +5528,7 @@
                 "AGENT_KEY_REVOKED": "#/components/schemas/AgentKeyRevokedError",
                 "AGENT_KEY_REVOKE_NOT_SAVED": "#/components/schemas/AgentKeyRevokeNotSavedError",
                 "AGENT_KEY_UNKNOWN": "#/components/schemas/AgentKeyUnknownError",
+                "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
@@ -5728,6 +5799,9 @@
               },
               {
                 "$ref": "#/components/schemas/AgentAccessOffError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentNoKeyError"
               },
               {
                 "$ref": "#/components/schemas/AgentSwitchNotSavedError"

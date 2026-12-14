@@ -1,7 +1,7 @@
 """The MCP server: JSON-RPC for outside AI agents, framework-free (S0232; `design/specs/shared-layer.md` §4; ADR-0073
 decision 2, "MCP first").
 
-`McpServer.handle(body, caller, dispatcher, version)` takes one HTTP body that `POST /mcp` received
+`McpServer.handle(body, caller, dispatcher, version, key=...)` takes one HTTP body that `POST /mcp` received
 (`app.api.mcp_route`, which the caller gate admits only with the agent token) and returns the answer's bytes, or None
 for a notification (the route answers 202 with no body). It speaks **tools only, statelessly** (§4.4: the lowest
 common denominator):
@@ -19,6 +19,13 @@ common denominator):
   not text, an id that is neither a text nor an integer), params a call cannot use (-32602). Everything about the
   call itself (the agent switch, an unknown tool, a bad argument, a refusal of the operation, a bug) is a tool error
   (`isError: true`, `app.mcp.encoding.tool_error`), which the agent can read and tell its user.
+
+**The AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §4.1 step 4): `key` is the
+entry of the key the call carried when the list admits it (`app.api.mcp_route`), else None: no key, an unknown,
+revoked or blocked one. A keyless call is still served the public parts: `tools/list` (the same catalogue), `ping`,
+and `initialize`, whose instructions are then `KEYLESS_INSTRUCTIONS` (tell the user how to connect the app). Its
+`tools/call` answers one tool error, `AGENT_NO_KEY`, after the agent switch (so a switched-off app is told that first,
+design §11) and before the tool's name is looked up (a keyless app learns no more than a switched-off one).
 
 **The tool** of an operation: `name` its MCP name (`area_verb`), `description` its summary, `inputSchema` its input
 plus a required `workspace` text for a workspace operation (the registry refuses an input field of that name),
@@ -74,10 +81,20 @@ from app.ops.dispatcher import Dispatcher
 from app.ops.envelope import Envelope
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
+from app.platform.agent_keys import KeyEntry
 from app.platform.errors import ErrorCode, error
 from app.platform.observability.events import API_INTERNAL_ERROR
 
-__all__ = ["AGENT_CALLS", "FRESHNESS_CHECK", "INSTRUCTIONS", "SERVER_NAME", "McpServer", "Tool", "reads_ledger"]
+__all__ = [
+    "AGENT_CALLS",
+    "FRESHNESS_CHECK",
+    "INSTRUCTIONS",
+    "KEYLESS_INSTRUCTIONS",
+    "SERVER_NAME",
+    "McpServer",
+    "Tool",
+    "reads_ledger",
+]
 
 AGENT_CALLS: Final = 4
 """At most this many agent tool calls run at once (shared-layer §4.2, T7)."""
@@ -110,6 +127,12 @@ Use these tools to answer the user's questions about their money from the ledger
 6. A tool error carries code, message and next_step: tell the user the message and the next step. AGENT_ACCESS_OFF:
    the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY or LEDGER_CHANGING: try again soon.
 """
+
+KEYLESS_INSTRUCTIONS: Final = """Finzytrack keeps the user's personal finances in a plain-text Beancount ledger.
+This AI app has no valid Finzytrack key, so every tool answers with an error and nothing is read or changed.
+Tell the user: "This AI app has no valid Finzytrack key. In Finzytrack, open Settings, AI apps, and connect it again."
+"""
+"""The instructions of a call with no valid key (S0331; the design's §4.1 step 4, with `AGENT_NO_KEY`'s words)."""
 
 PARSE_ERROR: Final = -32700
 INVALID_REQUEST: Final = -32600
@@ -200,10 +223,13 @@ class McpServer:
         self.listed = to_json({"tools": [t.listing for t in tools.values()]})
         self.busy = tool_error(error(ErrorCode.BUSY))
 
-    async def handle(self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str) -> bytes | None:
-        """One JSON-RPC message's answer (the module's docstring); None: a notification, nothing to answer. Only the
-        awaits and the in-flight count run on the event loop; the rest runs on the edge's worker pool."""
-        prepared: _Prepared = await dispatcher.offload(partial(self._prepare, body, caller, dispatcher, version))
+    async def handle(
+        self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str, *, key: KeyEntry | None
+    ) -> bytes | None:
+        """One JSON-RPC message's answer (the module's docstring); None: a notification, nothing to answer. `key`: the
+        call's admitted key, None when it has none (S0331). Only the awaits and the in-flight count run on the event
+        loop; the rest runs on the edge's worker pool."""
+        prepared: _Prepared = await dispatcher.offload(partial(self._prepare, body, caller, dispatcher, version, key))
         if not isinstance(prepared, _Call):
             return prepared
         name, at_once = prepared.tool.op.name, prepared.tool.op.agents_at_once
@@ -230,7 +256,9 @@ class McpServer:
         if not work.cancelled():
             work.exception()
 
-    def _prepare(self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str) -> _Prepared:
+    def _prepare(
+        self, body: bytes, caller: Caller, dispatcher: Dispatcher, version: str, key: KeyEntry | None
+    ) -> _Prepared:
         """On a worker thread: the whole answer, or the call to run."""
         try:
             message = _parsed(body)
@@ -240,7 +268,7 @@ class McpServer:
             return None  # a notification: whatever it says, nothing is answered (§4.4: none are used)
         head = b'{"jsonrpc":"2.0","id":' + to_json(message["id"]) + b',"result":'
         try:
-            answer = self._answer(str(message["method"]), message.get("params"), caller, dispatcher, version)
+            answer = self._answer(str(message["method"]), message.get("params"), caller, dispatcher, version, key)
         except _ProtocolFault as fault:
             return _error(message["id"], fault)
         if isinstance(answer, bytes):
@@ -248,22 +276,22 @@ class McpServer:
         return _Call(head, answer[0], answer[1], answer[2])
 
     def _answer(
-        self, method: str, params: Any, caller: Caller, dispatcher: Dispatcher, version: str
+        self, method: str, params: Any, caller: Caller, dispatcher: Dispatcher, version: str, key: KeyEntry | None
     ) -> bytes | tuple[Tool, str | None, dict[str, Any]]:
         match method:
             case "initialize":
-                return _initialize(params, version)
+                return _initialize(params, version, INSTRUCTIONS if key is not None else KEYLESS_INSTRUCTIONS)
             case "ping":
                 return b"{}"
             case "tools/list":
-                return self.listed
+                return self.listed  # the public catalogue, with or without a key (S0331, design §4.1 step 4)
             case "tools/call":
-                return self._tool_call(params, caller, dispatcher)
+                return self._tool_call(params, caller, dispatcher, key)
             case _:
                 raise _ProtocolFault(METHOD_NOT_FOUND, "Method not found")
 
     def _tool_call(
-        self, params: Any, caller: Caller, dispatcher: Dispatcher
+        self, params: Any, caller: Caller, dispatcher: Dispatcher, key: KeyEntry | None
     ) -> bytes | tuple[Tool, str | None, dict[str, Any]]:
         call = _object(params)
         name = call.get("name") if call is not None else None
@@ -276,6 +304,8 @@ class McpServer:
         inp = dict(arguments)
         try:
             dispatcher.check_caller(caller)  # an agent whose access is off learns nothing more, not even the names
+            if key is None:  # S0331: no valid key; told after the switch, before the name is looked up
+                raise error(ErrorCode.AGENT_NO_KEY)
             tool = self.tools.get(name)
             if tool is None:
                 raise error(ErrorCode.OPERATION_UNKNOWN)
@@ -332,7 +362,7 @@ def _internal(dispatcher: Dispatcher, head: bytes, trace: str) -> bytes:
     return _answer_of(head, error(ErrorCode.INTERNAL))
 
 
-def _initialize(params: Any, version: str) -> bytes:
+def _initialize(params: Any, version: str, instructions: str) -> bytes:
     given = _object(params)
     asked = given.get("protocolVersion") if given is not None else None
     revision = asked if isinstance(asked, str) and asked in HANDSHAKE_PROTOCOL_VERSIONS else LATEST_HANDSHAKE_VERSION
@@ -341,7 +371,7 @@ def _initialize(params: Any, version: str) -> bytes:
             "protocolVersion": revision,
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": SERVER_NAME, "version": version},
-            "instructions": INSTRUCTIONS,
+            "instructions": instructions,
         }
     )
 

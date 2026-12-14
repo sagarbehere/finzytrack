@@ -1,5 +1,5 @@
-"""The stdio bridge Claude Desktop starts: `python -I -m app.mcp.bridge --app-local-data DIR` (S0248, BL-0392;
-`design/specs/shared-layer.md` §4.1, §4.2).
+"""The stdio bridge Claude Desktop starts: `python -I -m app.mcp.bridge --app-local-data DIR [--key-file PATH]` (S0248,
+BL-0392; `design/specs/shared-layer.md` §4.1, §4.2; the AI app's key since S0331).
 
 A desktop MCP client speaks JSON-RPC over the stdin and stdout of a program it starts. This module is that program: it
 carries each request line to the running Finzytrack's `POST /mcp` (`app.mcp.server`) and writes the answer back as one
@@ -52,13 +52,32 @@ proof only the per-read `SILENCE` stays (the call's send included), and the brid
 a peer that closes after its proof is "did not answer" (S0260 round 1). A raw line break in the answer is JSON
 whitespace (strict JSON has none inside a text) and is removed, so every answer is one line.
 
+**The AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §4.1, §4.2; S0323's red team
+RT-9): read once, at the start (`take_key`), from `--key-file PATH` when it is given, else from the environment
+variable `FINZYTRACK_KEY` (the MCP spec: a stdio server takes its credentials from its environment; never from the
+arguments, which other users can list). The variable is removed from the bridge's own environment at once, used or
+not, so no process the bridge might ever start inherits it. The value, its surrounding whitespace removed, is sent
+only when it is 1 to `MAX_KEY` characters of `A-Z a-z 0-9 - _` (the only characters a key has); anything else is no
+key, and the app answers every tool call "no valid key". It is sent as `X-FT-Agent-Key` on the call only, after the
+peer's proof (`app.mcp.signing`), never on a hello: a stranger on the port never sees it. **The key file** is judged
+as the run file is (`read_key_file`): looked at first (a FIFO is never opened, so it never holds the bridge), then
+opened, and the file opened must be the one looked at (its device and inode); judged on what was opened: a regular
+file of at most `MAX_KEY_FILE` bytes, on POSIX owned by this user with no bit for group or others
+(`kept_privately`: nobody else may read the key or change it). A link at the name is followed and its target judged
+(dotfile managers link such files). A file that fails these is never read for a key: every request is answered by
+the bridge itself with `KEY_FILE_SHARED` or `KEY_FILE_UNREADABLE` (a tool error for `tools/call`, -32000 otherwise),
+and nothing is posted. Stated limits: the key file's folder is not judged (an account that may write it can swap in a
+file of its own, which gains it nothing without the launch token, or a FIFO between the look and the open, which
+holds the bridge at its start); on Windows the owner and the bits are not checked,
+as for the run file.
+
 **Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
 breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
 every number with a fraction read as a `Decimal`, never a float (a number no `Decimal` holds, such as
 `1e99999999999999999999999999999`, makes the line a parse error, -32700).
 
-**Silence** (INV-23): the bridge writes nothing to stderr (Claude Desktop keeps it in its logs): no token, no
-argument, no client name. A broken stdout (the client left) ends the bridge.
+**Silence** (INV-23): the bridge writes nothing to stderr (Claude Desktop keeps it in its logs): no token, no key,
+no argument, no client name. A broken stdout (the client left) ends the bridge.
 
 **End**: at the end of stdin the bridge waits for the requests in flight, then exits 0.
 
@@ -86,7 +105,7 @@ import stat
 import sys
 import threading
 import time
-from collections.abc import Buffer
+from collections.abc import Buffer, MutableMapping
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -104,7 +123,12 @@ from app.mcp.signing import (
 )
 
 __all__ = [
+    "KEY_ENV",
+    "KEY_FILE_SHARED",
+    "KEY_FILE_UNREADABLE",
     "MAX_IN_FLIGHT",
+    "MAX_KEY",
+    "MAX_KEY_FILE",
     "MAX_LINE",
     "NOT_RUNNING",
     "RUN_FILE",
@@ -112,6 +136,7 @@ __all__ = [
     "Bridge",
     "BridgeCommand",
     "DeadlineSocket",
+    "KeyProblem",
     "Lines",
     "Run",
     "Sink",
@@ -120,7 +145,9 @@ __all__ = [
     "main",
     "pid_alive",
     "post_signed",
+    "read_key_file",
     "read_run",
+    "take_key",
 ]
 
 RUN_FILE: Final = "mcp.json"
@@ -142,11 +169,25 @@ MAX_ANSWER: Final = 256 * 1024 * 1024
 """The most bytes an answer may stream (an agent's largest measured answer is about 13 MB, shared-layer §4.2)."""
 CLIENT_HEADER: Final = "X-FT-Client"
 
+KEY_ENV: Final = "FINZYTRACK_KEY"
+"""The environment variable that holds the AI app's key (S0331; removed from the bridge's environment once read)."""
+MAX_KEY: Final = 128
+"""The longest value sent as a key (a key is 70 characters)."""
+MAX_KEY_FILE: Final = 4096
+KEY_FILE_SHARED: Final = (
+    "Finzytrack did not use the key file: another user account may read or change it. "
+    "Make the file yours and readable only by you, then start this AI app again."
+)
+KEY_FILE_UNREADABLE: Final = (
+    "Finzytrack could not read the key file given with --key-file. Check that it is a file of yours, "
+    "then start this AI app again."
+)
 NOT_RUNNING: Final = "Finzytrack is not running. Open it and try again."
 NO_ANSWER: Final = "Finzytrack did not answer this request. Try again."
 AGENT_PATH: Final = "/mcp"
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
+_KEY = re.compile(rf"[A-Za-z0-9_-]{{1,{MAX_KEY}}}")
 _SERVER_ERROR: Final = -32000
 _INTERNAL: Final = -32603
 _PARSE: Final = -32700
@@ -268,6 +309,60 @@ def _reparse(path: Path) -> bool:  # pragma: no cover (Windows)
     return bool(attributes & 0x400)  # FILE_ATTRIBUTE_REPARSE_POINT
 
 
+@dataclass(frozen=True, slots=True)
+class KeyProblem:
+    """The key file was not used: every request is answered with `text`, nothing is posted."""
+
+    text: str
+
+
+def _key_of(raw: bytes | str | None) -> str | None:
+    """The value to send as the key (the module's docstring), or None: no key."""
+    if raw is None:
+        return None
+    try:
+        text = raw.decode("ascii") if isinstance(raw, bytes) else raw
+    except UnicodeDecodeError:
+        return None
+    text = text.strip()
+    return text if _KEY.fullmatch(text) else None
+
+
+def read_key_file(path: Path, *, uid: int | None = None) -> str | KeyProblem | None:
+    """The key in the file at `path` (None: the file holds no key's form), or why the file is not used (the module's
+    docstring). `uid`: whose files to trust (POSIX; this process's user by default)."""
+    try:
+        named = os.stat(path)  # a link followed: its target is judged (the module's docstring)
+        if not stat.S_ISREG(named.st_mode):
+            return KeyProblem(KEY_FILE_UNREADABLE)  # a folder, a FIFO (never opened: it would wait), a device
+        with path.open("rb") as f:
+            info = os.fstat(f.fileno())
+            if (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino) or not stat.S_ISREG(info.st_mode):
+                return KeyProblem(KEY_FILE_UNREADABLE)  # another file put at the name between the look and the open
+            if sys.platform != "win32":
+                me = os.getuid() if uid is None else uid
+                if not kept_privately(info.st_mode, info.st_uid, me, folder=False):
+                    return KeyProblem(KEY_FILE_SHARED)
+            data = f.read(MAX_KEY_FILE + 1)
+    except OSError:
+        return KeyProblem(KEY_FILE_UNREADABLE)
+    size = len(data)
+    if size > MAX_KEY_FILE:
+        return KeyProblem(KEY_FILE_UNREADABLE)
+    return _key_of(data)
+
+
+def take_key(
+    environ: MutableMapping[str, str], key_file: Path | None, *, uid: int | None = None
+) -> str | KeyProblem | None:
+    """The AI app's key for this bridge's life (the module's docstring): `--key-file` when given, else `KEY_ENV`;
+    the variable is removed from `environ` either way."""
+    given = environ.pop(KEY_ENV, None)
+    if key_file is not None:
+        return read_key_file(key_file, uid=uid)
+    return _key_of(given)
+
+
 def _claimed(name: object) -> str | None:
     if isinstance(name, str) and 0 < len(name) <= MAX_CLIENT and all(" " <= c <= "~" for c in name):
         return name
@@ -298,9 +393,10 @@ class _Request:
 class Bridge:
     """Carries the lines of one client's stdin to the app (the module's docstring)."""
 
-    def __init__(self, folder: Path, out: Sink) -> None:
+    def __init__(self, folder: Path, out: Sink, key: str | KeyProblem | None = None) -> None:
         self.folder = folder
         self.out = out
+        self.key = key  # S0331: the AI app's key (`take_key`), or why the key file was not used
         self.client: str | None = None
         self._writing = threading.Lock()
         self._slots = threading.BoundedSemaphore(MAX_IN_FLIGHT)
@@ -366,14 +462,17 @@ class Bridge:
             self._slots.release()
 
     def _answer(self, request: _Request) -> bytes:
+        key = self.key
+        if isinstance(key, KeyProblem):  # S0331: the key file was not used; nothing is posted
+            return self._failure(request, key.text, _SERVER_ERROR)
         run = read_run(self.folder)
         if run is None:
             return self._failure(request, NOT_RUNNING, _SERVER_ERROR)
-        outcome = _exchange(run, request.body, self.client)
+        outcome = _exchange(run, request.body, self.client, key)
         if isinstance(outcome, _Unproved):
             again = read_run(self.folder)
             if again is not None and (again.port, again.token) != (run.port, run.token):
-                outcome = _exchange(again, request.body, self.client)  # a restart between the read and the hello
+                outcome = _exchange(again, request.body, self.client, key)  # a restart between the read and the hello
         match outcome:
             case _Unproved() | _Forged():  # a peer without the token, or an answer it signed wrongly: never passed on
                 return self._failure(request, NOT_RUNNING, _SERVER_ERROR)
@@ -433,12 +532,12 @@ class _NoAnswer:
 type _Outcome = bytes | _Unproved | _Forged | _NoAnswer
 
 
-def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
+def _exchange(run: Run, body: bytes, client: str | None, key: str | None = None) -> _Outcome:
     """One signed exchange with the app the run file names (`app.mcp.signing`): the hello, then, only to a peer that
-    proved it holds the token, the call; the answer's bytes when its signature holds. Every read waits at most
-    `SILENCE` for the next byte, and the hello phase as a whole ends by `HELLO_DEADLINE` (S0260): the app answers the
-    hello at once and sends a space every `HEARTBEAT` while it works, so these bound only a silent or dripping peer,
-    never the work."""
+    proved it holds the token, the call (with the AI app's `key`, S0331); the answer's bytes when its signature
+    holds. Every read waits at most `SILENCE` for the next byte, and the hello phase as a whole ends by
+    `HELLO_DEADLINE` (S0260): the app answers the hello at once and sends a space every `HEARTBEAT` while it works, so
+    these bound only a silent or dripping peer, never the work."""
     token = run.token.encode()
     nonce = new_nonce()
     conn = _Connection(run.port)
@@ -457,7 +556,7 @@ def _exchange(run: Run, body: bytes, client: str | None) -> _Outcome:
         if hello.status != 200 or challenge is None:
             return _Unproved()
         conn.proved()  # the peer is the app: from here on each read waits `SILENCE` at most, the work unbounded
-        headers = {**call_headers(token, nonce, challenge, body), "Content-Type": "application/json"}
+        headers = {**call_headers(token, nonce, challenge, body, key), "Content-Type": "application/json"}
         if client is not None:
             headers[CLIENT_HEADER] = client
         try:
@@ -536,10 +635,10 @@ class _Connection(http.client.HTTPConnection):
             self.sock.settimeout(SILENCE)  # the call's send waits `SILENCE`, not what the hello's last read had left
 
 
-def post_signed(port: int, token: str, body: bytes, client: str | None = None) -> bytes | None:
-    """One signed exchange with the app on `port` (the measurement scripts' and the tests' client): its answer whose
-    signature held, or None."""
-    outcome = _exchange(Run(port, token, 0), body, client)
+def post_signed(port: int, token: str, body: bytes, client: str | None = None, key: str | None = None) -> bytes | None:
+    """One signed exchange with the app on `port` (the measurement scripts' and the tests' client), with the AI app's
+    `key` (S0331): its answer whose signature held, or None."""
+    outcome = _exchange(Run(port, token, 0), body, client, key)
     return outcome if isinstance(outcome, bytes) else None
 
 
@@ -591,9 +690,11 @@ def desktop_config(python: str, app_local_data: str, key: str | None = None) -> 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.mcp.bridge", description="Finzytrack's bridge for MCP clients")
     parser.add_argument("--app-local-data", required=True, type=Path, help="Finzytrack's app folder")
+    parser.add_argument("--key-file", type=Path, help="a file only you may read, holding this AI app's key")
     args = parser.parse_args(argv)
+    key = take_key(os.environ, args.key_file)  # S0331: FINZYTRACK_KEY leaves the environment here
     with contextlib.suppress(KeyboardInterrupt):
-        return Bridge(args.app_local_data, sys.stdout.buffer).serve(sys.stdin.buffer)
+        return Bridge(args.app_local_data, sys.stdout.buffer, key).serve(sys.stdin.buffer)
     return 0
 
 

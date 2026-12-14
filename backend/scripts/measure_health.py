@@ -62,6 +62,9 @@ from app.main import main as sidecar_main
 from app.mcp.bridge import post_signed
 from app.mirror.query import QueryRunner, UserSql
 from app.mirror.reader import Reader
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.clock import SystemClock
+from app.platform.agent_keys import AgentKeys, Created
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
@@ -221,7 +224,9 @@ def mcp_body(key: str) -> str:
 
 
 @contextmanager
-def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors") -> Generator[list[float]]:
+def route_reads(
+    port: int, token: str, key: str, threads: int, op: str = "errors", app_key: str | None = None
+) -> Generator[list[float]]:
     """`threads` threads calling the route (`op`: `ledger.errors`, `query.sql`, or `query_sql` over `/mcp` with the
     agent token as `token`) back to back while the block runs; yields their latencies (ms)."""
     stop = threading.Event()
@@ -234,7 +239,7 @@ def route_reads(port: int, token: str, key: str, threads: int, op: str = "errors
             while not stop.is_set():
                 began = time.perf_counter()
                 if op == "mcp-sql":  # S0248 round 1: the agent's signed exchange (`app.mcp.bridge.post_signed`)
-                    signed = post_signed(port, token, mcp_body(key).encode())
+                    signed = post_signed(port, token, mcp_body(key).encode(), key=app_key)  # S0331: its key
                     if signed is not None and BUSY_ANSWER in signed:
                         continue  # S0311: one agent query at a time; another thread's runs, this one asks again
                     latencies.append((time.perf_counter() - began) * 1000)
@@ -321,8 +326,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.reads_route:
             as_workspace(ledger)
             sidecar_args += ["--workspace", str(ledger)]
+        app_key: str | None = None
         if args.route_op == "mcp-sql":
             (local / "agents.json").write_text('{"format": 1, "allowed": true}')  # S0232: this run's own app folder
+            made = AgentKeys.load(AppFolder.of(local), SystemClock()).create("Measure", "read")  # S0331: a key
+            if not isinstance(made, Created):
+                msg = f"no AI app key could be made: {made}"
+                raise RuntimeError(msg)
+            app_key = made.key
         token = secrets.token_urlsafe(32)  # this run's shell token, in the sidecar's environment only (S0194)
         control: Path | None = None
         if args.reads_mirror is None:
@@ -363,10 +374,10 @@ def main(argv: list[str] | None = None) -> int:
             caller = token
             if args.route_op == "mcp-sql":
                 caller = str(json.loads((local / "mcp.json").read_text(encoding="utf-8"))["token"])
-            with route_reads(port, caller, key, args.read_threads, args.route_op) as route_only:
+            with route_reads(port, caller, key, args.read_threads, args.route_op, app_key) as route_only:
                 report["health_ms_route_only"] = summary(probe_for(args.idle))
             report["route_ms_route_only"] = summary(route_only)
-            route = route_reads(port, caller, key, args.read_threads, args.route_op)
+            route = route_reads(port, caller, key, args.read_threads, args.route_op, app_key)
         reads_done: dict[str, int | None] = {}
         if control is not None:
             reads_phase(control, on=True, phase=1)
