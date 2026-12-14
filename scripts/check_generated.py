@@ -101,6 +101,8 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "backend/src/app/platform/engine_jobs/",
             "backend/src/app/platform/errors/",
             "backend/src/app/platform/engine.py",
+            "backend/src/app/platform/adapters/app_folder.py",  # the start texts (S0323 round 4, V4-4)
+            "backend/src/app/platform/adapters/instance_lock.py",
             "backend/scripts/gen_engine_job_texts.py",
         ],
     ),

@@ -98,6 +98,11 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
     writes the file 0600, so this meets only a file copied or restored by hand. **Limit (Windows):** neither is
     checked there (no mode bits; the app folder inherits the user profile's ACL). **Limit (macOS ACLs):** an access
     control list that lets others add to a folder whose mode is private is not judged (S0323 round 3, V3-4).
+    **Limit (a folder swapped for a link):** a folder in the app folder that the user's own process replaces by a
+    link between the start's look at it and its change of mode or listing is followed (the change reaches the
+    link's target, the listing judges the target's entries); only the user's processes can do that, every folder
+    above it being private (S0323 round 4, V4-1; the fix is BL-0551). The start's refusal names the entry it
+    refused, relative to the app folder (V4-2).
 - **Check:** find the entry by `id` (a dict); hash the secret; `hmac.compare_digest` with the stored hash; an unknown id
   is compared against a fixed dummy digest (kept; no claim that it makes timing uniform: the id is not secret).
 - **When it is checked:** on the bridge path, after `Callers.call` has used up the challenge, read the body and found

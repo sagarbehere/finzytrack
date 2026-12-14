@@ -2309,16 +2309,16 @@ def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_
 
     monkeypatch.setattr(os, "lstat", lstat)
     refusal = app_folder.prepare(data)
-    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours", "logs/planted")
     assert isinstance(refusal, app_folder.AppFolderRefusal)
-    assert refusal.text == (
-        f"Finzytrack cannot start: its data folder {data}, or something in it, belongs to another user account on "
-        "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
-        "the folder and everything in it, then open Finzytrack again."
+    assert refusal.text == (  # V4-2: the entry named, relative to the folder, with advice that fits an entry
+        f'Finzytrack cannot start: "logs/planted" in its data folder {data} belongs to another user account on this '
+        "computer. If you put it there yourself, make your user account its owner; if not, remove it. Then open "
+        "Finzytrack again."
     )
     assert data.stat().st_mode & 0o777 == 0o755, "the folder itself was made private before the walk"
     second = app_folder.prepare(data)  # V3-1: the next start, the folder left as the first one left it
-    assert second == app_folder.AppFolderRefusal(str(data), None, "not_ours"), "the refusal lasts every start"
+    assert second == app_folder.AppFolderRefusal(str(data), None, "not_ours", "logs/planted"), "every start"
     monkeypatch.setattr(os, "lstat", real)
     assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
 
@@ -2350,7 +2350,7 @@ def test_S0323_r2_a_folder_that_could_not_be_made_private_refuses_the_start(
         assert refusal.text == (
             f"Finzytrack cannot start: other user accounts on this computer may change its data folder {data}, and "
             f"Finzytrack could not stop that ({os.strerror(errno.EPERM)}). Make sure only your user account may "
-            "write in the folder, then open Finzytrack again."
+            "write in it, then open Finzytrack again."
         )
         monkeypatch.setattr(os, "chmod", ignored)
         assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
@@ -2408,6 +2408,12 @@ def test_S0323_an_app_folder_of_another_user_account_is_refused(
     try:
         refusal = app_folder.prepare(data)
         assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+        assert isinstance(refusal, app_folder.AppFolderRefusal)
+        assert refusal.text == (  # V4-2: the folder itself named, with the same advice
+            f"Finzytrack cannot start: its data folder {data} belongs to another user account on this computer. If "
+            "you put it there yourself, make your user account its owner; if not, remove it. Then open Finzytrack "
+            "again."
+        )
         assert data.stat().st_mode & 0o777 == 0o777, "another account's folder is never changed"
     finally:
         monkeypatch.undo()
@@ -2459,15 +2465,15 @@ def test_S0323_r2_a_folder_inside_that_could_not_be_made_private_or_looked_at_re
 
     try:
         monkeypatch.setattr(os, "chmod", ignored_inside)
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private", "logs")
         assert data.stat().st_mode & 0o777 == 0o755
         # V3-1/V3-3: the next start, the folder left as the first one left it: the folder inside is still open
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private", "logs")
         monkeypatch.undo()
         inner.chmod(0o000)
         data.chmod(0o777)
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
     finally:
         monkeypatch.undo()
         inner.chmod(0o700)
@@ -2514,7 +2520,7 @@ def test_S0323_r3_an_entry_of_another_account_refuses_every_start_in_a_private_f
     data.chmod(0o700)
     _seen_as_another_accounts(monkeypatch, planted)
     for _ in range(2):
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_ours", where)
         assert data.stat().st_mode & 0o777 == 0o700
     monkeypatch.undo()
     assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
@@ -2558,12 +2564,12 @@ def test_S0323_r3_a_folder_inside_that_cannot_be_looked_at_refuses_every_start_w
     try:
         for _ in range(2):
             refusal = app_folder.prepare(data)
-            assert refusal == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
+            assert refusal == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
             assert isinstance(refusal, app_folder.AppFolderRefusal)
-            assert refusal.text == (
-                f"Finzytrack cannot start: it could not check who owns everything in its data folder {data} "
-                f"({os.strerror(errno.EACCES)}). Make sure your user account may open every folder in it, then open "
-                "Finzytrack again."
+            assert refusal.text == (  # V4-4: the folder named, the advice fits a folder not opened and a long path
+                f'Finzytrack cannot start: it could not look inside "logs" in its data folder {data} '
+                f"({os.strerror(errno.EACCES)}), so it cannot check who owns what is in it. Make sure your user "
+                "account may open that folder; if its path is too long, move or remove it. Then open Finzytrack again."
             )
     finally:
         inner.chmod(0o700)
@@ -2631,7 +2637,8 @@ def test_S0323_r3_an_entry_that_vanishes_during_the_walk_is_gone_never_a_refusal
         (data / "cache").chmod(0o775)
         _failing(monkeypatch, call, data / target, errno.EACCES, listed)
         why = "not_private" if call == "chmod" else "unchecked"
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, why)
+        named = str(Path(target).parent) if call == "lstat" else target  # V4-2: the folder looked inside, or changed
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, why, named)
     finally:
         monkeypatch.undo()
         data.chmod(0o700)
@@ -2719,6 +2726,94 @@ def test_S0323_r3_a_deep_app_folder_is_walked_without_recursion(tmp_path: Path) 
         sys.setrecursionlimit(limit)
         data.chmod(0o700)
     assert isinstance(got, AppFolder)
+
+
+def test_S0323_r4_every_folder_is_private_when_it_is_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V4-3 (the verifier's test): the walk's safety rests on its order, a folder made private before it is listed,
+    so nothing can be added to it after its listing except by the user. Must not pass: a walk that lists a folder
+    first and tightens it after (the verifier's mutant passed every other test)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    import stat
+
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "a" / "b").mkdir(parents=True)
+    (data / "c").mkdir()
+    for d in (data / "a", data / "a" / "b", data / "c"):
+        d.chmod(0o777)
+    data.chmod(0o775)
+    real = os.listdir
+    listed: list[Path] = []
+    open_when_listed: list[Path] = []
+
+    def listdir(path: str | os.PathLike[str]) -> list[str]:
+        listed.append(Path(path))
+        if stat.S_IMODE(os.lstat(path).st_mode) & 0o022:
+            open_when_listed.append(Path(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "listdir", listdir)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert sorted(listed) == sorted([data, data / "a", data / "a" / "b", data / "c"]), "every folder was listed"
+    assert open_when_listed == []
+
+
+@pytest.mark.parametrize(("name", "shown"), [("x\nmsg", "x\\nmsg"), ("bad\u0007", "bad\\x07"), ("é ok", "é ok")])
+def test_S0323_r4_the_entry_named_in_a_refusal_never_breaks_its_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, shown: str
+) -> None:
+    """V4-2: the refusal names the entry of another account, whose name that account chose; the shell reads the
+    refusal as one line (`app.main: refused: <text>`, BL-0095), so a character that is not printable is written as
+    its escape, and a printable one (an accent, a space) as it is."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    planted = data / name
+    planted.write_bytes(b"x")
+    _seen_as_another_accounts(monkeypatch, planted)
+    refusal = app_folder.prepare(data)
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours", shown)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert "\n" not in refusal.text
+    assert refusal.text.isprintable()
+    assert f'"{shown}" in its data folder' in refusal.text
+
+
+def test_S0323_r4_a_path_too_long_to_look_at_refuses_with_the_folder_named(tmp_path: Path) -> None:
+    """V4-4: a tree deeper than the system's path limit cannot be looked at to its end: the start refuses with the
+    deepest folder it could not look inside named, and advice that fits a path too long. Must pass once it is
+    removed."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    fd = os.open(data, os.O_RDONLY)
+    depth = 0
+    try:  # made by descriptors, so each mkdir names one short entry and the tree may pass the path limit
+        while len(str(data)) + depth * 201 < 5000:
+            os.mkdir("x" * 200, dir_fd=fd)
+            nxt = os.open("x" * 200, os.O_RDONLY, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+            depth += 1
+    finally:
+        os.close(fd)
+    refusal = app_folder.prepare(data)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert refusal.why == "unchecked"
+    assert refusal.errno == errno.ENAMETOOLONG
+    assert refusal.entry is not None
+    assert refusal.entry.startswith("x" * 200)
+    assert "if its path is too long, move or remove it" in refusal.text
+    shutil.rmtree(data / ("x" * 200))
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the deep tree removed"
 
 
 def test_S0323_r2_the_users_open_app_folder_is_made_private_and_the_sidecar_starts(

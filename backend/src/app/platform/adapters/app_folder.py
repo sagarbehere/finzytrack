@@ -163,21 +163,25 @@ class AppFolderRefusal:
     parent synced (`msg:start.app_folder`); "not_ours", the folder, or an entry in it, belongs to another user account
     (`msg:start.app_folder_shared`); "not_private", the folder is the user's but group or others may write in it and
     Finzytrack could not stop that (`msg:start.app_folder_not_private`); "unchecked" (round 3), a folder in it could
-    not be looked at, so who owns what is in it is not known (`msg:start.app_folder_unchecked`)."""
+    not be looked at, so who owns what is in it is not known (`msg:start.app_folder_unchecked`). `entry` (round 4,
+    V4-2): where in the folder the walk met it, relative to the folder and as `shown_entry` writes it (the entry of
+    another account; the folder that could not be made private; the folder that could not be looked inside); None
+    for the app folder itself."""
 
     folder: str
     errno: int | None
     why: RefusalWhy = "set_up"
+    entry: str | None = None
 
     @property
     def text(self) -> str:
         if self.why == "not_ours":
-            return shared_text(self.folder)
+            return shared_text(self.folder, self.entry)
         answer = None if self.errno is None else os.strerror(self.errno)
         if self.why == "not_private":
-            return not_private_text(self.folder, answer)
+            return not_private_text(self.folder, answer, self.entry)
         if self.why == "unchecked":
-            return unchecked_text(self.folder, answer)
+            return unchecked_text(self.folder, answer, self.entry)
         return refusal_text(self.folder, answer)
 
 
@@ -201,33 +205,50 @@ def others_may_change(owner: int, mode: int) -> bool:
     return owner != os.geteuid() or bool(mode & OPEN_TO_OTHERS)
 
 
-def shared_text(folder: str) -> str:
-    """`msg:start.app_folder_shared`: the app folder, or something in it, belongs to another user account."""
-    return (
-        f"Finzytrack cannot start: its data folder {folder}, or something in it, belongs to another user account on "
-        "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
-        "the folder and everything in it, then open Finzytrack again."
+def shown_entry(name: str) -> str:
+    """An entry's path relative to the app folder as a start text shows it (S0323 round 4, V4-2): a character that
+    is not printable (a line break, a control character, a byte the file system's name did not decode) is written as
+    its escape, so a name another account chose can never break the one line the shell reads (`app.main: refused:
+    <text>`) or pass for words of the text."""
+    return "".join(
+        c if c.isprintable() else c.encode("unicode_escape", "backslashreplace").decode("ascii") for c in name
     )
 
 
-def not_private_text(folder: str, answer: str | None) -> str:
-    """`msg:start.app_folder_not_private`: other user accounts may write in the user's app folder, and Finzytrack
-    could not take that right away."""
+def _where(folder: str, entry: str | None) -> str:
+    return f"its data folder {folder}" if entry is None else f'"{entry}" in its data folder {folder}'
+
+
+def shared_text(folder: str, entry: str | None = None) -> str:
+    """`msg:start.app_folder_shared`: the app folder, or the entry `entry` in it, belongs to another user account.
+    One advice for both (round 4, V4-2): what the user put there (Finzytrack once run as another user) is made theirs;
+    what they did not is removed, never made theirs, since its bytes may be another account's."""
+    return (
+        f"Finzytrack cannot start: {_where(folder, entry)} belongs to another user account on this computer. If you "
+        "put it there yourself, make your user account its owner; if not, remove it. Then open Finzytrack again."
+    )
+
+
+def not_private_text(folder: str, answer: str | None, entry: str | None = None) -> str:
+    """`msg:start.app_folder_not_private`: other user accounts may write in the user's app folder, or the folder
+    `entry` in it, and Finzytrack could not take that right away."""
     said = f" ({answer})" if answer else ""
     return (
-        f"Finzytrack cannot start: other user accounts on this computer may change its data folder {folder}, and "
-        f"Finzytrack could not stop that{said}. Make sure only your user account may write in the folder, then open "
+        f"Finzytrack cannot start: other user accounts on this computer may change {_where(folder, entry)}, and "
+        f"Finzytrack could not stop that{said}. Make sure only your user account may write in it, then open "
         "Finzytrack again."
     )
 
 
-def unchecked_text(folder: str, answer: str | None) -> str:
-    """`msg:start.app_folder_unchecked`: a folder in the app folder could not be looked at (S0323 round 3), so the
-    start cannot tell whether another user account put something in it."""
+def unchecked_text(folder: str, answer: str | None, entry: str | None = None) -> str:
+    """`msg:start.app_folder_unchecked`: the app folder, or the folder `entry` in it, could not be looked inside
+    (S0323 round 3), so the start cannot tell whether another user account put something there. The advice fits
+    each case (round 4, V4-4): a folder the user may not open, and a path too long for the system."""
     said = f" ({answer})" if answer else ""
     return (
-        f"Finzytrack cannot start: it could not check who owns everything in its data folder {folder}{said}. Make "
-        "sure your user account may open every folder in it, then open Finzytrack again."
+        f"Finzytrack cannot start: it could not look inside {_where(folder, entry)}{said}, so it cannot check who "
+        "owns what is in it. Make sure your user account may open that folder; if its path is too long, move or "
+        "remove it. Then open Finzytrack again."
     )
 
 
@@ -313,11 +334,18 @@ def _entries_ours(path: Path) -> AppFolderRefusal | None:
     that vanished or was replaced meanwhile is gone (`GONE`); any other failure to look refuses (`unchecked`, or
     `not_private` for a change of mode). The folders to look at are kept in a list, never by recursion, so no depth
     is too deep for the walk (the system's path limit refuses first, `unchecked`). Cost: one `lstat` per entry,
-    about 5 ms per 1,000 entries (journal S0323 round 3). POSIX only; macOS ACLs are not judged, a stated limit."""
+    about 5 ms per 1,000 entries (journal S0323 round 3). POSIX only; macOS ACLs are not judged, a stated limit.
+    Limit (round 4, V4-1; BL-0551): a folder that the user's own process replaces by a link between its `lstat` and
+    its `chmod` or listing is followed (the change of mode reaches the link's target, the listing judges the
+    target's entries); only the user's processes can do that, every parent being private."""
     if sys.platform == "win32":  # never called there: no mode bits, no owner (`prepare`)
         return None
     folder = str(path)
     me = os.geteuid()
+
+    def at(where: Path) -> str | None:  # V4-2: the text names where, relative to the app folder
+        return None if where == path else shown_entry(str(where.relative_to(path)))
+
     todo = [path]
     while todo:
         here = todo.pop()
@@ -326,7 +354,7 @@ def _entries_ours(path: Path) -> AppFolderRefusal | None:
         except OSError as e:
             if here != path and e.errno in GONE:
                 continue
-            return AppFolderRefusal(folder, e.errno, "unchecked")
+            return AppFolderRefusal(folder, e.errno, "unchecked", at(here))
         for name in names:
             entry = here / name
             try:
@@ -334,9 +362,9 @@ def _entries_ours(path: Path) -> AppFolderRefusal | None:
             except OSError as e:
                 if e.errno in GONE:
                     continue
-                return AppFolderRefusal(folder, e.errno, "unchecked")
+                return AppFolderRefusal(folder, e.errno, "unchecked", at(here))
             if info.st_uid != me:
-                return AppFolderRefusal(folder, None, "not_ours")
+                return AppFolderRefusal(folder, None, "not_ours", at(entry))
             if not stat.S_ISDIR(info.st_mode):
                 continue
             if info.st_mode & OPEN_TO_OTHERS:
@@ -346,11 +374,11 @@ def _entries_ours(path: Path) -> AppFolderRefusal | None:
                 except OSError as e:
                     if e.errno in GONE:
                         continue
-                    return AppFolderRefusal(folder, e.errno, "not_private")
+                    return AppFolderRefusal(folder, e.errno, "not_private", at(entry))
                 if (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
                     continue  # replaced meanwhile, by the user (its folder is private): gone
                 if now.st_mode & OPEN_TO_OTHERS:
-                    return AppFolderRefusal(folder, None, "not_private")
+                    return AppFolderRefusal(folder, None, "not_private", at(entry))
             todo.append(entry)
     return None
 
