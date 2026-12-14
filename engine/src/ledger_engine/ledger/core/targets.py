@@ -42,6 +42,11 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
   one (`txn_batch`, F1). Postings are not compared: no `txn.batch` field of TS2 changes one (TS3, which edits
   postings, adds them); so a plugin whose only copy at the place differs in its postings alone (a split amount with
   the same date and text) still lets the entry be edited, and the edit reaches that copy too.
+  Only transactions at the written place are seen (BL-0623, S0330 round 3, V3-1): a series plugin that keeps the
+  first occurrence (or the source) at the place but gives the later occurrences fresh metadata (`lineno` 0, or
+  Beancount's `new_metadata(...)`) leaves nothing that links them to the entry; the later ones are refused (no written
+  entry at their place), but the first is the only one at the place, shows the entry's head and edits the written
+  entry, which moves the whole series once saved (TS3/TS5's change list is to tell the user before saving).
 
 **Stated limits:** a transaction with no postings has no `postings` row, so no reference finds it (`target_changed`).
 A generation's row whose metadata cannot be read as JSON with a text `filename` and an integer `lineno` has no place

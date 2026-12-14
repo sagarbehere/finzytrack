@@ -603,6 +603,49 @@ def test_a_series_elsewhere_leaves_a_written_entry_with_no_plugin_rows_editable(
         assert isinstance(lg.produce({"target": target, "narration": "n"}, lookup=m.lookup), sd.Produced), target
 
 
+PLUGIN_FRESH = """from beancount.core import data
+import datetime
+__plugins__ = ["series"]
+def series(entries, options):
+    out = []
+    for e in entries:
+        out.append(e)
+        if isinstance(e, data.Transaction) and e.payee == "Shop":
+            for k in (1, 2):
+                if "{variant}" == "lineno":
+                    meta = dict(e.meta, lineno=0)
+                else:
+                    meta = data.new_metadata("<recur>", k)
+                out.append(e._replace(date=e.date + datetime.timedelta(days=31 * k), meta=meta))
+    return out, []
+"""
+"""The verifier's round-3 repro (V3-1): a series plugin keeps the written lunch at its place as the first occurrence
+and gives the later occurrences fresh metadata (variant "lineno": the file kept, `lineno` 0; variant "foreign":
+Beancount's own `new_metadata("<recur>", k)`), so no later occurrence stands at the lunch's place."""
+
+
+@pytest.mark.parametrize("variant", ["lineno", "foreign"])
+def test_stated_limit_a_series_whose_later_occurrences_leave_the_place_is_moved_by_its_first(
+    tmp_path: Path, variant: str
+) -> None:
+    """STATED LIMIT (V3-1, BL-0623; A-transactions B.2.4 "As built", `targets`' docstring): nothing links the later
+    occurrences to the written lunch, so the place rule cannot see them. They are refused (no written entry at their
+    place), but the January row is the only transaction at the lunch's place and shows its head, so its date edit is
+    planned on the written lunch, and saving it moves the whole series. This pins today's behaviour; TS3/TS5's change
+    list ("this edits the written entry …") is to tell the user before saving. When BL-0623 changes the outcome, this
+    test changes with it."""
+    lg = with_plugin(tmp_path, f"s0330fresh{variant}", PLUGIN_FRESH.replace("{variant}", variant))
+    m = lg.mirror()
+    for nth in (1, 2):
+        made = lg.produce({"target": m.target("lunch", nth), "narration": "x"}, lookup=m.lookup)
+        assert refusal(made, se.Reason.NOT_EDITABLE), nth
+    made = lg.produce({"target": m.target("lunch", 0), "date": "2024-01-20"}, lookup=m.lookup)
+    assert isinstance(made, sd.Produced), made
+    ((r,),) = (made.plan.edits,)
+    assert isinstance(r, se.Replace)
+    assert r.text.startswith('2024-01-20 * "Shop"   "lunch" #food ^r1 ; paid cash\n')
+
+
 @pytest.mark.parametrize(
     ("field", "shown"),
     [
