@@ -74,3 +74,4 @@ Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0320's findings:
 
 ## Open questions (parked 2026-12-13)
 - `design/inbox/20261213-conditional-format-side-word.md` (verifier round 3, V3-1 High (b)): a number format with conditions showing Dr/Cr reads by its stored sign. Landing parked until the owner answers.
+- Answered: "As recommended for all 5 open questions." (owner, 2026-12-14, in session): option 1 (list such a cell in an amount, debit or credit column). Built in fix round 3; S0321's journal has the decision and the hand-off.

@@ -72,7 +72,10 @@ quoted `"("`, `" Dr"`, `"Debit"`), a spacing pair (`_(`) and a fill (`*-`) show 
 scientific exponent's sign (`0.00E-00`) is no value sign. On a positive value, parentheses, a minus or a debit word
 (Dr, Db, Debit) show a debit; on a negative one, a plus or a credit word (Cr, Credit) shows a credit, and a one-section
 format shows Excel's own minus. A negative value under a format that hides its sign (`#,##0.00;#,##0.00`) has no
-marker, so it is read with its own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged. Each cell
+marker, so it is read with its own sign (IR13 c). A format with conditions (`[>=100000]`) is not judged for a sign;
+one that shows a debit or credit word in any section (`[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"`) is listed in an amount,
+debit or credit column (`format_side_unchecked`, `shows_unchecked_side`), never read, as the side its conditions pick
+is never worked out (owner, 2026-12-14, option 1; verifier V3-1); a Balance and other columns read its value. Each cell
 format's facts are worked out once (`number_format`, `NumberFormat`), and a format longer than Excel's 255 characters
 makes the file unreadable (R2-1: a format of a million characters cost 1.9 s for every cell using it).
 
@@ -117,6 +120,7 @@ from app.importing.core.rows import GridRow
 from app.importing.rules.model import DebitCredit, TabularRule
 
 __all__ = [
+    "FORMAT_SIDE_UNCHECKED",
     "FORMULA_NOT_RECALCULATED",
     "FORMULA_NOT_SAVED",
     "MAX_CELL",
@@ -141,6 +145,7 @@ __all__ = [
     "shown_scale",
     "shown_sign",
     "shows_two_signs",
+    "shows_unchecked_side",
     "table",
 ]
 
@@ -176,6 +181,11 @@ SIGN_SHOWN_DIFFERS: Final = Unreadable(
     "The cell's format shows a debit or credit (such as Dr or parentheses) that disagrees with its column or with "
     "the amount's sign.",
 )
+FORMAT_SIDE_UNCHECKED: Final = Unreadable(
+    "format_side_unchecked",
+    "The cell's number format has conditions and shows Dr or Cr, which cannot be checked. Change the column's number "
+    "format, or export the statement as CSV.",
+)
 
 _PRECISION: Final = 15  # Excel's significant digits
 _SHOWN_WITHOUT_CURRENCY: Final = 2  # with no currency known, a money cell is rounded only to 2 decimals or more
@@ -198,7 +208,8 @@ class SheetCell:
     """A cell the file gives: its 1-based column in the sheet, its text, why the file cannot vouch for it, and for a
     number the sign its format shows (None: none of its own), the sign of its value (-1, 0, 1), and whether the shown
     sign is a debit or credit word alone (`shown_by_word`), which `table` writes into an amount's text, and whether its
-    section shows two signs (`shows_two_signs`), which an amount column lists."""
+    section shows two signs (`shows_two_signs`), which an amount column lists, and whether its format has conditions
+    and shows a debit or credit word (`shows_unchecked_side`), which an amount column lists too."""
 
     column: int
     text: str
@@ -208,6 +219,7 @@ class SheetCell:
     shown_word: bool = False
     money_text: str | None = None  # the text in a money column when it differs (the currency's decimals; S0320 fix)
     two_signs: bool = False
+    unchecked_side: bool = False
 
 
 type SheetRow = tuple[int, Sequence[SheetCell]]
@@ -339,6 +351,7 @@ class NumberFormat:
     negative_word: bool = False
     positive_two_signs: bool = False
     negative_two_signs: bool = False
+    unchecked_side: bool = False
 
 
 def number_format(code: str) -> NumberFormat:
@@ -360,6 +373,7 @@ def number_format(code: str) -> NumberFormat:
         negative_word=negative[1] if negative else False,
         positive_two_signs=_two_signs(code, positive=True),
         negative_two_signs=_two_signs(code, positive=False),
+        unchecked_side=_unchecked_side(code),
     )
 
 
@@ -426,6 +440,24 @@ def shows_two_signs(shown: NumberFormat | str, value: Decimal) -> bool:
         return False
     fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
     return fmt.negative_two_signs if value < 0 else fmt.positive_two_signs
+
+
+def shows_unchecked_side(shown: NumberFormat | str) -> bool:
+    """Whether the format has conditions (`[<0]`) and shows a debit or credit word (Dr, Db, Debit, Cr, Credit) in any
+    of its sections: the section a value takes is picked by the conditions, which are never evaluated, so the side
+    the word names cannot be checked, and an amount, debit or credit column lists the cell (owner, 2026-12-14: "As
+    recommended for all 5 open questions", option 1 of `answered/20261213-conditional-format-side-word.md`;
+    verifier V3-1)."""
+    fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
+    return fmt.unchecked_side
+
+
+def _unchecked_side(code: str) -> bool:
+    sections = _sections(code)
+    if not any(_CONDITION.search(s) for s in sections):
+        return False
+    shown = " ".join(" ".join(_pieces(s)) for s in sections)
+    return bool(_DEBIT_WORD.search(shown) or _CREDIT_WORD.search(shown))
 
 
 def _section_mark(code: str, *, positive: bool) -> tuple[int, bool] | None:
@@ -652,6 +684,8 @@ def table(rows: Iterable[SheetRow], where: Range | None, rule: TabularRule) -> I
                 fault = cell.fault
             elif cell.two_signs and column in amounts:
                 fault = AMOUNT_TWO_SIGNS  # as the CSV text the sheet shows (`-500.00 Dr`) is listed (V2-2)
+            elif cell.unchecked_side and column in amounts:
+                fault = FORMAT_SIDE_UNCHECKED  # a side word picked by conditions: never read (V3-1)
             else:
                 fault = _sign_fault(rule, column, cell, row)
             if fault is not None and column in watched:

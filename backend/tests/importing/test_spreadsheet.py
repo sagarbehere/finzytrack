@@ -2375,3 +2375,84 @@ def test_a_balance_shown_with_a_minus_and_a_side_word_keeps_its_stored_value() -
     rows = dated(1, '<c r="B1"><v>-5</v></c>', num_cell("C1", 1, "-75"))
     out = outcomes(styled(rows, ['#,##0.00" Dr"']), rule({**DATED, "columns": columns, "column_count": 3}))
     assert [(o.amount, o.balance) for o in out if isinstance(o, Line)] == [(D("-5"), D("-75"))]
+
+
+# --- S0320/S0321 fix round 3: a format with conditions that shows Dr or Cr is listed (verifier V3-1) ------------------
+
+CONDITIONED_WORDS = [
+    # (format, stored value): the side Excel shows comes from the condition the value meets, which is never judged
+    ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', "500"),  # shown `500.00 Dr`: read +500 before, money in
+    ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', "-500"),  # shown `500.00 Cr`
+    ('[>0]#,##0.00" Cr";[<0]#,##0.00" Dr"', "-500"),  # shown `500.00 Dr`: read +500 under flip before
+    ('[<0]#,##0.00" Dr";#,##0.00" Cr"', "-500"),  # shown `500.00 Dr`
+    ('[>=0]#,##0.00" Debit";#,##0.00" Credit"', "500"),  # a Debit or Credit word, as a Dr or Cr
+    ('[>0]#,##0.00;[<0]#,##0.00" Cr"', "500"),  # a word in one section only
+]
+UNCHECKED = "format_side_unchecked"
+
+
+@pytest.mark.parametrize(("code", "value"), CONDITIONED_WORDS)
+@pytest.mark.parametrize("sign", ["as_written", "flip"])
+def test_a_conditioned_format_showing_a_side_word_is_listed_in_one_amount_column(
+    code: str, value: str, sign: str
+) -> None:
+    """Verifier V3-1 (owner, 2026-12-14: "As recommended for all 5 open questions", option 1 of
+    `answered/20261213-conditional-format-side-word.md`): a number whose format has conditions and shows Dr or Cr
+    is listed, never read, as written and under flip. Before, the word was ignored and the stored sign read: a stored
+    +500 shown `500.00 Dr` read +500, money in, where the CSV text reads -500 (`probe_r3b.py` C1)."""
+    out = outcomes(styled(dated(1, num_cell("B1", 1, value)), [code]), rule(DATED, sign=sign))
+    assert not [o for o in out if isinstance(o, Line)], out
+    assert [getattr(o, "why", None) for o in out] == [UNCHECKED]
+
+
+@pytest.mark.parametrize(
+    ("code", "cell"),
+    [
+        ('[>0]#,##0.00" Cr";[<0]#,##0.00" Dr"', num_cell("B1", 1, "500")),  # a debit shown `500.00 Cr`
+        ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', num_cell("C1", 1, "500")),  # a credit shown `500.00 Dr`
+        ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', num_cell("B1", 1, "500")),  # a debit shown `500.00 Dr`: agrees, still
+    ],
+    ids=["debit-shown-cr", "credit-shown-dr", "debit-shown-dr"],
+)
+def test_a_conditioned_format_showing_a_side_word_is_listed_in_a_debit_or_credit_column(code: str, cell: str) -> None:
+    """Verifier V3-1 (`probe_r3b.py` C2; owner, 2026-12-14, option 1): in a split layout a debit cell shown
+    `500.00 Cr` read -500, where the CSV lists it; the cell is listed, whatever side it shows, as the format's side
+    cannot be checked."""
+    out = outcomes(styled(dated(1, cell), [code]), rule(DC))
+    assert [getattr(o, "why", None) for o in out] == [UNCHECKED]
+
+
+@pytest.mark.parametrize("indicator", ["Dr", "Cr"])
+def test_a_conditioned_format_showing_a_side_word_is_listed_in_an_indicator_layout(indicator: str) -> None:
+    """Verifier V3-1 (`probe_r3b.py` C3; owner, 2026-12-14, option 1): a cell shown `500.00 Cr` beside the indicator
+    Dr read -500, where the CSV lists it; the cell is listed beside either indicator."""
+    rows = dated(1, num_cell("B1", 1, "500"), text_cell("C1", indicator))
+    out = outcomes(styled(rows, ['[>0]#,##0.00" Cr";[<0]#,##0.00" Dr"']), rule(DR_CR))
+    assert [getattr(o, "why", None) for o in out] == [UNCHECKED]
+
+
+@pytest.mark.parametrize(
+    ("code", "value", "expected"),
+    [
+        ("[>=100000]##\\,##\\,##0.00;##,##0.00", "500", "500.00"),  # the lakh format: conditions, no word
+        ("[>=100000]##\\,##\\,##0.00;##,##0.00", "-500", "-500.00"),
+        ('[Red]#,##0.00" Dr";#,##0.00" Cr"', "500", "-500.00"),  # a colour is no condition: the word reads
+        ('[>0]#,##0.00" Rs";[<0]#,##0.00" Rs"', "500", "500.00"),  # a word that names no side
+    ],
+    ids=["lakh-positive", "lakh-negative", "colour", "no-side-word"],
+)
+def test_a_conditioned_format_without_a_side_word_reads_as_before(code: str, value: str, expected: str) -> None:
+    """@regression-guard (verifier V3-1): only a side word in a format with conditions lists a cell."""
+    out = outcomes(styled(dated(1, num_cell("B1", 1, value)), [code]), rule(DATED))
+    assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == [expected]
+
+
+def test_a_conditioned_side_word_outside_the_amount_columns_reads() -> None:
+    """@regression-guard (A-import IR13 c, stated): a Balance is judged by its sign only, never by a word (an
+    overdraft's Dr), and a memo is no amount, so a format with conditions and a side word there reads the stored
+    value."""
+    code = '[<0]#,##0.00" Dr";#,##0.00" Cr"'
+    columns = {"date": 1, "amount": 2, "balance": 3, "memo": 4}
+    rows = dated(1, '<c r="B1"><v>-5</v></c>', num_cell("C1", 1, "-75"), num_cell("D1", 1, "12"))
+    out = outcomes(styled(rows, [code]), rule({**DATED, "columns": columns, "column_count": 4}))
+    assert [(o.amount, o.balance, o.memo.text) for o in out if isinstance(o, Line)] == [(D("-5"), D("-75.00"), "12.00")]

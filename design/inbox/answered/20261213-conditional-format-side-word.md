@@ -18,3 +18,6 @@ Why: since S0296 (the spreadsheet reader), a format with conditions is not judge
 Option 1: it ends the silent wrong sign at once, in a case no known export produces, and option 2 can follow later if a real statement ever needs it. Mechanism history (the spreadsheet sign judging): S0296 (4 fix rounds, RT3-2/RT3-3, V3-6), S0320 + S0321 (2 fix rounds after your answers; verifier rounds 1-3; this is the first High, class (b), predating S0320). Report: finzytrack-design session-1213/reviews/S0320-S0321-verifier-r3.md, repro reviews/s0320-v3/probe_r3b.py.
 
 ## Answer (owner, verbatim, with date)
+"As recommended for all 5 open questions." (owner, 2026-12-14, in session). For this note that is option 1: in an amount, debit or credit column, a number whose format has conditions and shows Dr or Cr (or Db, Debit, Credit) in any section is listed, never read.
+
+As built in S0320/S0321 fix round 3: `sheet_rows.shows_unchecked_side` (a `NumberFormat` fact, worked out once), `SheetCell.unchecked_side`, and `table` lists the cell with `format_side_unchecked` ("The cell's number format has conditions and shows Dr or Cr, which cannot be checked. Change the column's number format, or export the statement as CSV."). A Balance and other columns read the value, as before (A-import IR13 c). The CSV reader is unchanged; the two readers never give opposite signs.

@@ -117,6 +117,7 @@ from app.importing.core.sheet_rows import (
     shown_by_word,
     shown_sign,
     shows_two_signs,
+    shows_unchecked_side,
     table,
 )
 from app.importing.rules.model import TabularRule
@@ -611,7 +612,7 @@ class _Sheet:
         fmt = self._general
         shown: int | None = None
         value_sign = 0
-        word = two_signs = False
+        word = two_signs = unchecked = False
         match kind:
             case "s":
                 if value:
@@ -649,6 +650,7 @@ class _Sheet:
                         shown = shown_sign(fmt, number)  # judged against the column's side by the table
                         word = shown_by_word(fmt, number)
                         two_signs = shows_two_signs(fmt, number)
+                        unchecked = shows_unchecked_side(fmt)
                         value_sign = 0 if number.is_zero() else (1 if number > 0 else -1)
             case _:
                 raise UnreadableFile(_DAMAGED)
@@ -658,7 +660,8 @@ class _Sheet:
         if not text and fault is None:
             return None
         money = cell_text(held, fmt, rule, money=True) if isinstance(held, Decimal) else text
-        return SheetCell(column, text, fault, shown, value_sign, word, money if money != text else None, two_signs)
+        money_text = money if money != text else None
+        return SheetCell(column, text, fault, shown, value_sign, word, money_text, two_signs, unchecked)
 
     def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):

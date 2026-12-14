@@ -21,6 +21,7 @@ from app.domain.parse import DateFormat, Unreadable, date_format, parse_amount, 
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import GridRow
 from app.importing.core.sheet_rows import (
+    FORMAT_SIDE_UNCHECKED,
     FORMULA_NOT_SAVED,
     MAX_CELL,
     MAX_COLUMNS,
@@ -40,6 +41,7 @@ from app.importing.core.sheet_rows import (
     shown_by_word,
     shown_scale,
     shown_sign,
+    shows_unchecked_side,
     table,
 )
 from app.importing.rules.model import RuleRead, TabularRule, read_rule
@@ -758,3 +760,43 @@ def test_any_money_amount_under_a_whole_number_format_reads_half_up_at_the_curre
     assert read == (expected if expected != 0 else abs(expected))
     assert isinstance(read, Decimal)
     assert read.as_tuple().exponent == -places
+
+
+@pytest.mark.parametrize(
+    ("fmt", "unchecked"),
+    [
+        ('[>0]#,##0.00" Dr";[<0]#,##0.00" Cr"', True),  # verifier V3-1: the condition picks the word
+        ('[<0]#,##0.00" Dr";#,##0.00" Cr"', True),
+        ("[<0]#,##0.00\\ \\D\\r;#,##0.00", True),  # an escaped Dr
+        ('[>=0]#,##0.00 "Debit";#,##0.00', True),  # Debit, Db, Credit as Dr and Cr
+        ('[>0]#,##0.00;[<0]#,##0.00;0.00" Db"', True),  # a word in any section
+        ('#,##0.00" Cr";[<0]#,##0.00" Dr"', True),  # a condition in a later section only
+        ('[>0]#,##0.00" Debit Card";#,##0.00', True),  # a side word among others: still unchecked
+        ("[>=100000]##\\,##\\,##0.00;##,##0.00", False),  # the lakh format: no word
+        ('[>0]#,##0.00" Rs";#,##0.00', False),  # a word that names no side
+        ('[>0]#,##0.00" Crate";#,##0.00', False),  # a word holding "cr" is no Cr
+        ('#,##0.00" Dr";#,##0.00" Cr"', False),  # no condition: judged (`shown_sign`)
+        ('[Red]#,##0.00" Dr"', False),  # a colour is no condition
+    ],
+)
+def test_a_format_with_conditions_and_a_side_word_cannot_be_checked(fmt: str, unchecked: bool) -> None:
+    """Verifier V3-1 (owner, 2026-12-14: "As recommended for all 5 open questions", option 1): a format with
+    conditions picks its section by them, which is never evaluated, so a Dr, Db, Debit, Cr or Credit word in any of
+    its sections names a side that cannot be checked."""
+    assert shows_unchecked_side(fmt) is unchecked
+
+
+def test_an_unchecked_side_is_a_fault_only_in_an_amount_debit_or_credit_column() -> None:
+    """Verifier V3-1: the cell is listed in the columns a transaction's amount comes from; a Balance (its Dr labels an
+    overdraft) and a memo read it (A-import IR13 c)."""
+
+    def cell(column: int) -> SheetCell:
+        return SheetCell(column, "500.00", value_sign=1, unchecked_side=True)
+
+    single = rule(columns={"date": 1, "amount": 2, "balance": 3, "memo": 4}, column_count=4)
+    rows: list[SheetRow] = [(1, [c(1, "02-03-2026"), cell(2), cell(3), cell(4)])]
+    assert next(iter(table(rows, extent(rows, None), single))).faults == ((2, FORMAT_SIDE_UNCHECKED),)
+    split = rule(columns={"date": 1, "amount_debit": 2, "amount_credit": 3}, column_count=3)
+    rows = [(1, [c(1, "02-03-2026"), cell(2), cell(3)])]
+    faults = next(iter(table(rows, extent(rows, None), split))).faults
+    assert faults == ((2, FORMAT_SIDE_UNCHECKED), (3, FORMAT_SIDE_UNCHECKED))
