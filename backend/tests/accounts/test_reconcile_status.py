@@ -1358,3 +1358,213 @@ def test_a_check_on_an_unopened_account_with_no_lines_dates_the_commodity_when_n
         TYPO,
         0,
     )
+
+
+# -- S0334 fix round 3: verifier r3 (V3-1, V3-2) and the finance red team's second run (RT2-1, RT2-2, RT2-4) -----------
+# An account below holding none of the commodity is settled when its cover (the newest passing check on it or above it
+# up to the listed account) says zero, follows every line on it or below it, and no failing check on it or above it is
+# newer (RT2-1, RT2-2). When only settled accounts are left, the newest of their covers dates the commodity (V3-1).
+
+SUB = "Assets:Broker:Old:Sub"
+USD_CHECK = check(1, "2026-11-01", BROKER, "40.00", commodity="USD")
+
+
+def test_a_zero_check_with_a_newer_failing_check_still_holds_the_date(tmp_path: Path) -> None:
+    # RT2-1 (must-not-pass: "fails" with 2026-11-30 on A, a date later than Old's failing check of 2025-01-01, as at
+    # a898db81): Old's newest check says 5 VTI where the ledger has 0, so its zero check of 2022-02-02 leaves something
+    # unconfirmed; Old stays a part and its zero check dates the broker
+    failing = check(5, "2025-01-01", SOLD_OLD, "5", commodity="VTI", passed=False, diff="-5")
+    found = tree(tmp_path, [SOLD_A, SOLD_OLD], CLOSED_TXNS, [*CLOSED_CHECKS, failing], as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["failing_below"], vti["reconciled_through"], vti["through_account"]) == (
+        "fails",
+        1,
+        "2022-02-01",
+        SOLD_OLD,
+    )
+    assert vti["transactions_since"] == 0
+    # near miss (MR2-5): a failing check OLDER than the zero check leaves Old settled: A's date, the state still fails
+    older = check(5, "2021-06-01", SOLD_OLD, "3", commodity="VTI", passed=False, diff="2")
+    found = tree(tmp_path / "older", [SOLD_A, SOLD_OLD], CLOSED_TXNS, [*CLOSED_CHECKS, older], as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["failing_below"], vti["reconciled_through"], vti["through_account"]) == (
+        "fails",
+        1,
+        "2026-11-30",
+        SOLD_A,
+    )
+    # the newest failing check counts, not the oldest: with both, Old stays a part
+    both = [*CLOSED_CHECKS, older, failing]
+    found = tree(tmp_path / "both", [SOLD_A, SOLD_OLD], CLOSED_TXNS, both, as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["reconciled_through"], vti["through_account"]) == ("2022-02-01", SOLD_OLD)
+    # on the zero check's own day, the load's order decides: a failing check after it in the ledger keeps Old a part,
+    # one before it does not
+    for row, want in ((5, ("2022-02-01", SOLD_OLD)), (0, ("2026-11-30", SOLD_A))):
+        same = check(row, "2022-02-02", SOLD_OLD, "5", commodity="VTI", passed=False, diff="-5")
+        day = [*CLOSED_CHECKS, same]
+        found = tree(tmp_path / f"day{row}", [SOLD_A, SOLD_OLD], CLOSED_TXNS, day, as_of="2026-11-30")
+        vti = by_commodity(found[BROKER])["VTI"]
+        assert (vti["reconciled_through"], vti["through_account"]) == want, row
+    # a failing check after the cut is not read: as of 2026-11-30, a failing check of 2026-12-05 leaves Old settled
+    late = check(5, "2026-12-05", SOLD_OLD, "5", commodity="VTI", passed=False, diff="-5")
+    found = tree(tmp_path / "late", [SOLD_A, SOLD_OLD], CLOSED_TXNS, [*CLOSED_CHECKS, late], as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"]) == ("reconciled", "2026-11-30", SOLD_A)
+
+
+SUB_TXNS = [
+    cash(),
+    vti_buy("2020-12-01", SUB, "5"),
+    vti_buy("2021-05-01", SUB, "-5"),
+    vti_buy("2021-06-01", SOLD_A, "10"),
+]
+SUB_CHECKS = [
+    USD_CHECK,
+    check(2, "2021-01-01", SUB, "5", commodity="VTI"),
+    check(3, "2022-01-01", SOLD_OLD, "0", commodity="VTI"),
+    check(4, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+]
+
+
+def test_a_zero_check_above_settles_a_sub_account_with_an_older_check_of_its_own(tmp_path: Path) -> None:
+    # RT2-2 (must-not-pass: "through 2021-12-31 on Old" for good, as at a898db81): Sub's own 5 VTI check of 2021 is
+    # older than Old's zero check of 2022-01-01, which covers Sub and follows its sale; so Sub, like Old, has nothing
+    # left to confirm, and A's check dates the broker (Finance meaning 7's remedy, a zero check on Old, on three levels)
+    names = [SOLD_A, SOLD_OLD, SUB]
+    vti = by_commodity(tree(tmp_path, names, SUB_TXNS, SUB_CHECKS, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2026-11-30",
+        SOLD_A,
+        0,
+    )
+    # near miss: a line on Sub after Old's zero check (bought and sold in 2023) keeps Sub and Old parts
+    txns = [*SUB_TXNS, vti_buy("2023-03-01", SUB, "1"), vti_buy("2023-04-01", SUB, "-1")]
+    vti = by_commodity(tree(tmp_path / "line", names, txns, SUB_CHECKS, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "2021-12-31",
+        SOLD_OLD,
+        2,
+    )
+    # near miss (RT2-1 on the cover's account): Old's newer failing check keeps both parts, the state fails
+    failing = check(5, "2025-01-01", SOLD_OLD, "5", commodity="VTI", passed=False, diff="-5")
+    found = tree(tmp_path / "failing", names, SUB_TXNS, [*SUB_CHECKS, failing], as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"]) == ("fails", "2021-12-31", SOLD_OLD)
+
+
+def test_two_settled_accounts_fallback(tmp_path: Path) -> None:
+    # S0334 verifier r3 V3-1 (adopted; must-not-pass: 2022-02-01 on Old, the oldest settled check, as at a898db81):
+    # the broker's VTI is sold out on Old (zero check 2022-02-02) and on A (zero check 2026-12-01); nothing else is a
+    # part, so the newest settled check dates it, as it would with A alone
+    txns = [
+        cash(),
+        vti_buy("2020-12-01", SOLD_OLD, "5"),
+        vti_buy("2021-06-01", SOLD_A, "10"),
+        vti_buy("2022-02-01", SOLD_OLD, "-5"),
+        vti_buy("2025-03-01", SOLD_A, "-10"),
+    ]
+    checks = [
+        USD_CHECK,
+        check(2, "2021-01-01", SOLD_OLD, "5", commodity="VTI"),
+        check(3, "2022-02-02", SOLD_OLD, "0", commodity="VTI"),
+        check(4, "2026-12-01", SOLD_A, "0", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path, [SOLD_A, SOLD_OLD], txns, checks, as_of="2026-12-13")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2026-11-30",
+        SOLD_A,
+        0,
+    )
+    alone = [t for t in txns if SOLD_OLD not in str(t)]
+    vti = by_commodity(tree(tmp_path / "b", [SOLD_A], alone, [USD_CHECK, checks[3]], as_of="2026-12-13")[BROKER])["VTI"]
+    assert (vti["reconciled_through"], vti["through_account"]) == ("2026-11-30", SOLD_A)
+
+
+def test_the_fallback_dates_by_the_newest_settled_check_so_an_older_trade_between_is_confirmed(tmp_path: Path) -> None:
+    # S0334 red team 2, RT2-4 (must-not-pass: ○, the date 2020-06-30 on Old1 making Z's 2022 trade "after the date",
+    # as at a898db81): nothing is held; Old1 and Old2 are settled (zero checks 2020-07-01, 2024-02-01); unchecked Z
+    # bought and sold in 2022, before Old2's check. The newest settled check dates VTI, as it does without Old1
+    old1, old2, z = "Assets:Broker:Old1", "Assets:Broker:Old2", "Assets:Broker:Z"
+    txns = [
+        cash(),
+        vti_buy("2020-02-01", old1, "5"),
+        vti_buy("2020-06-01", old1, "-5"),
+        vti_buy("2022-01-01", z, "3"),
+        vti_buy("2022-06-01", z, "-3"),
+        vti_buy("2023-01-01", old2, "5"),
+        vti_buy("2024-01-01", old2, "-5"),
+    ]
+    checks = [
+        USD_CHECK,
+        check(2, "2020-07-01", old1, "0", commodity="VTI"),
+        check(3, "2024-02-01", old2, "0", commodity="VTI"),
+    ]
+    found = tree(tmp_path, [old1, old2, z], txns, checks, as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["unchecked_holders"], vti["reconciled_through"], vti["through_account"]) == (
+        "reconciled",
+        0,
+        "2024-01-31",
+        old2,
+    )
+    assert found[BROKER]["state"] == "reconciled"
+
+
+def test_a_zero_check_on_a_declared_account_that_never_had_a_line_holds_nothing_back(tmp_path: Path) -> None:
+    # S0334 verifier r3 V3-2 (adopted): RT-3's rule read on its vacuous case: Empty (opened) never had a VTI line; its
+    # passing zero check of 2020-02-01 follows every line on it (none), so it is settled and A's 2026-12-01 check
+    # dates the broker (kills `_settled`'s "no line" read as "not settled": 2020-01-31 on Empty)
+    empty = "Assets:Broker:Empty"
+    txns = [cash(), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        USD_CHECK,
+        check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+        check(3, "2020-02-01", empty, "0", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path, [SOLD_A, empty], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2026-11-30",
+        SOLD_A,
+        0,
+    )
+
+
+def test_a_line_on_the_zero_checks_own_day_comes_after_it(tmp_path: Path) -> None:
+    # a check confirms the start of its day: Old's buy and sale of one VTI on 2022-02-02, the zero check's own day, are
+    # after it, so Old is no settled account and its zero check dates the broker with those two since (kills reading
+    # the check's own day as before it: A's 2026-11-30)
+    txns = [*CLOSED_TXNS, vti_buy("2022-02-02", SOLD_OLD, "1"), vti_buy("2022-02-02", SOLD_OLD, "-1")]
+    vti = by_commodity(tree(tmp_path, [SOLD_A, SOLD_OLD], txns, CLOSED_CHECKS, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "2022-02-01",
+        SOLD_OLD,
+        2,
+    )
+
+
+def test_the_fallback_names_the_first_account_on_a_tie_and_skips_an_uncovered_one(tmp_path: Path) -> None:
+    # V3-1's rule, its two edges: Old1 and Old2 sold out and checked at zero on the same day: the account first in name
+    # order names the date; a failing-only check on a name no `open` declares, with no line, has no cover and is no
+    # candidate (the date stays Old1's, the state fails)
+    old1, old2 = "Assets:Broker:Old1", "Assets:Broker:Old2"
+    txns = [
+        cash(),
+        vti_buy("2020-02-01", old1, "5"),
+        vti_buy("2020-02-01", old2, "5"),
+        vti_buy("2023-01-01", old1, "-5"),
+        vti_buy("2023-01-01", old2, "-5"),
+    ]
+    checks = [
+        USD_CHECK,
+        check(2, "2024-02-01", old2, "0", commodity="VTI"),
+        check(3, "2024-02-01", old1, "0", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path, [old1, old2], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"]) == ("reconciled", "2024-01-31", old1)
+    checks = [*checks, check(4, "2021-01-01", TYPO, "5", commodity="VTI", passed=False, diff="-5")]
+    vti = by_commodity(tree(tmp_path / "typo", [old1, old2], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"]) == ("fails", "2024-01-31", old1)

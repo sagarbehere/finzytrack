@@ -1530,11 +1530,13 @@ class Subtree:
       The parts: the accounts, it or below it, that hold it (as `unchecked` counts, an account no `open` names
       included), that have a check in it dated on or before the cut, and (RT-2) that have a posting in it after the
       date the others give (such a posting's cover is never older than that date: a check over it is on a part, whose
-      cover is not older, or on a left-out account whose zero check follows it; so the date stays, or is None when the
-      posting has no cover). Left out, unless no other part is left: an
-      account below holding none of it whose own newest passing check in it says zero and follows every posting on it
-      or below it (RT-3: nothing left to confirm), and an account no `open` names with no posting in it (its check is
-      listed nowhere, S0334 verifier r1 V1-1; with postings it counts, r2 V2-1)."""
+      cover is not older, or covers a left-out account, whose zero cover follows it; so the date stays, or is None
+      when the posting has no cover). Left out, unless no other part is left: an account below holding none of it
+      whose cover (`_best`, S0334 fix round 3, RT2-2) says zero and follows every posting on it or below it, with no
+      failing check of its own newer than that cover (RT2-1; one newer above it keeps that account a part, `_settled`)
+      (RT-3: nothing left to confirm), and an account no `open` names with no posting in it (its check is listed
+      nowhere, S0334 verifier r1 V1-1; with postings it counts, r2 V2-1). When nothing else is left, the one of those
+      whose cover is newest is the part (fix round 3, V3-1, RT2-4: `_newest`)."""
 
     failing: int
     unchecked: int
@@ -1597,6 +1599,13 @@ _BELOW_NEWEST: Final = (
 )
 """Per account strictly below one and commodity, its newest passing check (date, then the load's order: as an account's
 own checks are ordered in `mark_page`)."""
+_BELOW_FAILING: Final = (
+    "SELECT account, amount_currency, date, id FROM (SELECT account, amount_currency, date, id, ROW_NUMBER() OVER"
+    " (PARTITION BY account, amount_currency ORDER BY date DESC, id DESC) AS n FROM m_balance_assertions WHERE {under}"
+    " AND account <> ? AND passed = 0{cut}) WHERE n = 1"
+)
+"""Per account strictly below one and commodity, the date and row of its newest failing check (S0334 fix round 3,
+RT2-1: a zero check a newer failing check follows settles nothing)."""
 
 
 def mark_page(
@@ -1617,9 +1626,9 @@ def mark_page(
     The day cuts rely on the load's order being date first (`posting_id` grows with the date, as `balance_page`'s):
     one scan of the postings by date finds every cut and checks that order, so a mirror out of it is
     `NotAMirrorError`, never a count cut at the wrong posting. Its cost: that scan, a scan of the checks for the page,
-    one query per account for its checks, index steps for what it holds, per commodity with a date one index range
-    after that date per account of its subtree with a posting in it there (`_moved`), and one look-up of those
-    postings' transactions."""
+    one query per account for its checks, three over the checks below it (which fail, the newest passing, the newest
+    failing), index steps for what it holds, per commodity with a date one index range after that date per account of
+    its subtree with a posting in it there (`_moved`), and one look-up of those postings' transactions."""
     for table in ("m_accounts", "m_account_parents", "m_postings", "m_running_balances", "m_balance_assertions"):
         require_table(con, table)
     if account is not None and not _run(con, f"SELECT 1 FROM {_NAMES} n WHERE n.name = ?", (account,)):  # noqa: S608 (fixed fragments, every value bound)
@@ -1715,6 +1724,10 @@ def _subtree(
         checked.setdefault(c.commodity, set()).add(account)
         if c.passed:
             newest.setdefault(c.commodity, {}).setdefault(account, c)  # `own` is newest first
+    failed: dict[str, dict[str, tuple[str, int]]] = {}  # each account below: its newest failing check's date and row
+    sql = _BELOW_FAILING.format(under=_under("account"), cut="" if cut is None else " AND date <= ?")
+    for name, commodity, date, row in _run(con, sql, bound):
+        failed.setdefault(_text(commodity), {})[_text(name)] = (_text(date), _int(row))
     sql = _BELOW_NEWEST.format(
         columns=_CHECK_COLUMNS, under=_under("account"), cut="" if cut is None else " AND date <= ?"
     )
@@ -1750,14 +1763,17 @@ def _subtree(
         unchecked = sum(not _checked_over(holder, account, covering, up) for holder in held)
         # the last posting in the commodity on each account or below it, up to the end cut
         lines = {name: sums[name][commodity].posting_id for name in inside if commodity in sums[name]}
-        # accounts below with a check and nothing for it to confirm: settled at zero (RT-3), or a check on a name no
-        # `open` declares with no line in the commodity (S0334 verifier r1 V1-1, r2 V2-1); they date it only alone
+        # accounts below with a check and nothing for it to confirm: settled at zero (RT-3, RT2-1, RT2-2), or a check
+        # on a name no `open` declares with no line in the commodity (S0334 verifier r1 V1-1, r2 V2-1); when nothing
+        # else is a part, the newest of their covers dates it (V3-1, RT2-4)
+        fails = failed.get(commodity, {})
         settled = {
             name
             for name in covering - {account} - set(held)
-            if (name in unknown and name not in lines) or _settled(mine.get(name), lines.get(name), dates, lasts)
+            if (name in unknown and name not in lines)
+            or _settled(name, account, (mine, fails, up), lines.get(name), (dates, lasts))
         }
-        parts = sorted((covering | set(held)) - settled) or sorted(settled)
+        parts = sorted((covering | set(held)) - settled) or _newest(account, sorted(settled), mine, up)
         through = _cover(account, parts, mine, up)
         if through is not None:
             start = _last_by(dates, lasts, through.check.date, inclusive=False)
@@ -1782,13 +1798,41 @@ def _checked_over(name: str, account: str, covering: set[str], up: dict[str, str
     return at is not None
 
 
-def _settled(newest: CheckRow | None, last: int | None, dates: list[str], lasts: list[int]) -> bool:
-    """RT-3 (S0334 fix round 2): an account below holding none of the commodity of its own is settled when its own
-    newest passing check in it says zero and no posting on it or below it comes on or after that check's day: nothing
-    there is left for a check to confirm, so it holds no date back (a closed, sold-out account needs no new check)."""
-    if newest is None or exact_context().create_decimal(newest.amount) != 0:  # exact: the mirror's plain decimal text
+def _settled(
+    name: str,
+    account: str,
+    checks: tuple[dict[str, CheckRow], dict[str, tuple[str, int]], dict[str, str | None]],
+    last: int | None,
+    days: tuple[list[str], list[int]],
+) -> bool:
+    """RT-3 (S0334 fix round 2, fix round 3): an account below holding none of the commodity of its own is settled when
+    its cover (`_best`: the newest passing check on it or above it up to `account`, RT2-2) says zero, no posting on it
+    or below it comes on or after that check's day, and its own newest failing check, if any, is older (date, then the
+    load's order; RT2-1): nothing there is left for a check to confirm, so it holds no date back (a closed, sold-out
+    account needs no new check, nor do its sub-accounts once a zero check above them follows them). A newer failing
+    check on an account above it needs no look here: that account is then no settled one itself (its cover is not
+    newer than this one's), so it is a part whose cover is not newer, and holds the date at least as far back.
+    `checks`: each account's newest passing check, each account's newest failing check (date, row), the parents."""
+    newest, fails, up = checks
+    cover = _best(name, account, newest, up)
+    if cover is None or exact_context().create_decimal(cover.check.amount) != 0:  # exact: the mirror's decimal text
         return False
-    return last is None or last <= _last_by(dates, lasts, newest.date, inclusive=False)
+    if last is not None and last > _last_by(*days, cover.check.date, inclusive=False):
+        return False
+    failing = fails.get(name)
+    return failing is None or failing < (cover.check.date, cover.check.row)
+
+
+def _newest(account: str, settled: list[str], newest: dict[str, CheckRow], up: dict[str, str | None]) -> list[str]:
+    """The part that dates a commodity only settled accounts are left in (S0334 fix round 3, V3-1, RT2-4): the one whose
+    cover is newest, the first in name order on a tie (each has had no posting since its cover, so the newest is the
+    truest day); none when none has a cover (a failing-only check on a name no `open` declares)."""
+    chosen: tuple[str, Through] | None = None
+    for name in settled:
+        best = _best(name, account, newest, up)
+        if best is not None and (chosen is None or best.check.date > chosen[1].check.date):
+            chosen = (name, best)
+    return [] if chosen is None else [chosen[0]]
 
 
 def _moved(con: sqlite3.Connection, commodity: str, names: list[str], start: int, end_cut: int) -> dict[int, str]:

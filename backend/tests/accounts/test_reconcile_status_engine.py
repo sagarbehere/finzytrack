@@ -327,6 +327,82 @@ EDGES = """option "operating_currency" "EUR"
   Assets:BrokerL:Y  -4 VTI
   Equity:Opening  4 VTI
 
+2020-01-01 open Assets:BrokerP
+2020-01-01 open Assets:BrokerP:A VTI
+2020-01-01 open Assets:BrokerP:Old VTI
+2020-01-01 open Assets:BrokerQ
+2020-01-01 open Assets:BrokerQ:A VTI
+2020-01-01 open Assets:BrokerQ:Old
+2020-01-01 open Assets:BrokerQ:Old:Sub VTI
+2020-01-01 open Assets:BrokerR
+2020-01-01 open Assets:BrokerR:A VTI
+2020-01-01 open Assets:BrokerR:Old VTI
+2020-01-01 open Assets:BrokerS
+2020-01-01 open Assets:BrokerS:Old1 VTI
+2020-01-01 open Assets:BrokerS:Old2 VTI
+2020-01-01 open Assets:BrokerS:Z VTI
+2020-06-01 * "cashPQRS"
+  Assets:BrokerP  40.00 USD
+  Assets:BrokerQ  40.00 USD
+  Assets:BrokerR  40.00 USD
+  Assets:BrokerS  40.00 USD
+  Equity:Opening  -160.00 USD
+2020-02-01 * "S: Old1 buys"
+  Assets:BrokerS:Old1  5 VTI
+  Equity:Opening  -5 VTI
+2020-06-01 * "S: Old1 sells"
+  Assets:BrokerS:Old1  -5 VTI
+  Equity:Opening  5 VTI
+2020-07-01 balance Assets:BrokerS:Old1 0 VTI
+2020-12-01 * "PQR: buy"
+  Assets:BrokerP:Old  5 VTI
+  Assets:BrokerQ:Old:Sub  5 VTI
+  Assets:BrokerR:Old  5 VTI
+  Equity:Opening  -15 VTI
+2021-01-01 balance Assets:BrokerP:Old 5 VTI
+2021-01-01 balance Assets:BrokerQ:Old:Sub 5 VTI
+2021-01-01 balance Assets:BrokerR:Old 5 VTI
+2021-05-01 * "PQ: sell"
+  Assets:BrokerP:Old  -5 VTI
+  Assets:BrokerQ:Old:Sub  -5 VTI
+  Equity:Opening  10 VTI
+2021-06-01 * "PQR: A buys"
+  Assets:BrokerP:A  10 VTI
+  Assets:BrokerQ:A  10 VTI
+  Assets:BrokerR:A  10 VTI
+  Equity:Opening  -30 VTI
+2021-06-01 balance Assets:BrokerP:Old 0 VTI
+2022-01-01 balance Assets:BrokerQ:Old 0 VTI
+2022-01-01 * "S: Z buys"
+  Assets:BrokerS:Z  3 VTI
+  Equity:Opening  -3 VTI
+2022-02-01 * "R: Old sells"
+  Assets:BrokerR:Old  -5 VTI
+  Equity:Opening  5 VTI
+2022-02-02 balance Assets:BrokerR:Old 0 VTI
+2022-03-01 close Assets:BrokerR:Old
+2022-06-01 * "S: Z sells"
+  Assets:BrokerS:Z  -3 VTI
+  Equity:Opening  3 VTI
+2023-01-01 * "S: Old2 buys"
+  Assets:BrokerS:Old2  5 VTI
+  Equity:Opening  -5 VTI
+2024-01-01 * "S: Old2 sells"
+  Assets:BrokerS:Old2  -5 VTI
+  Equity:Opening  5 VTI
+2024-02-01 balance Assets:BrokerS:Old2 0 VTI
+2025-01-01 balance Assets:BrokerP:Old 5 VTI
+2025-03-01 * "R: A sells"
+  Assets:BrokerR:A  -10 VTI
+  Equity:Opening  10 VTI
+2026-11-01 balance Assets:BrokerP 40.00 USD
+2026-11-01 balance Assets:BrokerQ 40.00 USD
+2026-11-01 balance Assets:BrokerR 40.00 USD
+2026-11-01 balance Assets:BrokerS 40.00 USD
+2026-12-01 balance Assets:BrokerP:A 10 VTI
+2026-12-01 balance Assets:BrokerQ:A 10 VTI
+2026-12-01 balance Assets:BrokerR:A 0 VTI
+
 2026-10-05 * "ghost spend"
   Assets:Ghost  -20.00 EUR
   Expenses:Food
@@ -502,3 +578,51 @@ def test_fix_round_2_on_the_built_mirror(edges: main.UserContainer) -> None:
         "Assets:BrokerK:Typo",
         1,
     )
+
+
+def test_fix_round_3_on_the_built_mirror(edges: main.UserContainer) -> None:
+    # S0334 fix round 3 (verifier r3, finance red team 2; within the owner's RT-3 and RT-1 picks), on Beancount's own
+    # verdicts:
+    # RT2-1: P:Old's zero check of 2021-06-01 is followed by its failing 5 VTI check of 2025: Old stays a part, so
+    #   BrokerP fails through 2021-05-31 on Old (must-not-pass: 2026-11-30 on A, later than the failing check);
+    # RT2-2: Q:Old's zero check of 2022-01-01 covers Q:Old:Sub (its own 5 VTI check is of 2021) and follows its sale:
+    #   A's check dates BrokerQ (must-not-pass: 2021-12-31 on Old, for good);
+    # V3-1: R:Old (zero 2022-02-02, closed) and R:A (zero 2026-12-01) are both settled: the newest dates BrokerR
+    #   (must-not-pass: 2022-02-01 on Old);
+    # RT2-4: S:Old1 and S:Old2 settled, unchecked Z traded between them: ✓ through 2024-01-31 on Old2
+    #   (must-not-pass: ○).
+    marks = edge_marks(edges, "2026-12-13")
+    vti = {
+        name: {c.commodity: c for c in marks[name].commodities}["VTI"]
+        for name in ("Assets:BrokerP", "Assets:BrokerQ", "Assets:BrokerR", "Assets:BrokerS")
+    }
+    p = vti["Assets:BrokerP"]
+    assert (p.state, p.failing_below, p.reconciled_through, p.through_account, p.transactions_since) == (
+        "fails",
+        1,
+        "2021-05-31",
+        "Assets:BrokerP:Old",
+        0,
+    )
+    q = vti["Assets:BrokerQ"]
+    assert (q.state, q.reconciled_through, q.through_account, q.transactions_since) == (
+        "reconciled",
+        "2026-11-30",
+        "Assets:BrokerQ:A",
+        0,
+    )
+    r = vti["Assets:BrokerR"]
+    assert (r.state, r.reconciled_through, r.through_account, r.transactions_since) == (
+        "reconciled",
+        "2026-11-30",
+        "Assets:BrokerR:A",
+        0,
+    )
+    s = vti["Assets:BrokerS"]
+    assert (s.state, s.unchecked_holders, s.reconciled_through, s.through_account) == (
+        "reconciled",
+        0,
+        "2024-01-31",
+        "Assets:BrokerS:Old2",
+    )
+    assert marks["Assets:BrokerS"].state == "reconciled"

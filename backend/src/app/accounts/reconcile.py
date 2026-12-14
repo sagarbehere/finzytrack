@@ -19,9 +19,12 @@ commodity it or an account below it has a check in or holds a non-zero amount of
   it (`listing.Subtree.through`); null when one of them has none. The parts are the accounts, it or below it, that
   hold the commodity, that have a check in it, or that have a line in it after that date (S0334 fix round 2, RT-2:
   an account that sold or moved it after the date, unchecked, leaves no date and reads `never_checked`); not a part
-  is an account below holding none whose own newest passing check says zero after its last line (RT-3: nothing left
-  to confirm, so a closed sold-out account holds no date back) or a check on a name no `open` declares with no line
-  in the commodity (S0334 verifier r1 V1-1, r2 V2-1), unless no other part is left. An account with a passing check
+  is an account below holding none whose cover (the newest passing check on it or above it up to the account; fix
+  round 3, RT2-2) says zero after its last line, with no newer failing check on it (RT2-1) (RT-3:
+  nothing left to confirm, so a closed sold-out account and its sub-accounts hold no date back), or a check on a name
+  no `open` declares with no line in the commodity (S0334 verifier r1 V1-1, r2 V2-1); when no other part is left, the
+  one of those whose cover is newest dates it (fix round 3, V3-1). An account emptied before the date with no check
+  over it is no part (stated limit, RT2-3: its sale is never counted). An account with a passing check
   of its own is always dated by its newest (it covers every part, so none is older; a tie names the account first
   in name order, itself). `through_check` names that check and `through_account` the account it is on;
 - `newest_failing`: the newest failing check, `older_failing` how many older ones also fail (any failing check makes
@@ -43,8 +46,9 @@ Example (S0334, the inbox note's): `Broker:Joint:Alice` holds 6 VTI with her own
 USD, so it is listed) reads VTI `reconciled` through 2026-11-30 on `Broker:Joint`, 0 transactions since; Alice's own
 mark keeps 2020-12-31 and what followed it. A sold-out `Broker:Old` whose last VTI check is of 2021 dates `Broker`'s
 VTI at 2020-12-31 on `Broker:Old`, its sale the transaction since, until a zero check there after the sale, which
-takes `Broker:Old` out of the parts (RT-3). `Broker:X` checked 2026-06-01 and `Broker:Y` checked 2026-12-01 with three
-transactions after it: `Broker` reads through 2026-05-31 on `Broker:X`, 3 transactions since (RT-1).
+takes `Broker:Old` and its sub-accounts out of the parts (RT-3, RT2-2). `Broker:X` checked 2026-06-01 and
+`Broker:Y` checked 2026-12-01 with three transactions after it: `Broker` reads through 2026-05-31 on `Broker:X`, 3
+transactions since (RT-1).
 The account's `state` (MR3-4, owner: "✓ only if all checked"): `fails` when one commodity fails, `reconciled` when
 every listed commodity is, else `not_reconciled` (the marker's ○ naming the unchecked ones). An account with no check
 is not listed: the window shows ○ for it when it has bank ids (the marker table) and nothing otherwise.
