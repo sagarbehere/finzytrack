@@ -1059,7 +1059,8 @@ def test_the_push_probe_of_many_lines_reads_as_one_probe_per_line(tmp_path: Path
     shared = se.Snapshot(lg.files)
     together = {n: se.pushed(shared, lg.root, n, among=lines) for n in reversed(lines)}
     assert together == alone
-    assert {n: (sorted(t), sorted(k)) for n, (t, k) in alone.items() if not isinstance(t, se.Refusal)} == {
+    answers = {n: a for n, a in alone.items() if not isinstance(a, se.Refusal)}
+    assert {n: (sorted(t), sorted(k)) for n, (t, k) in answers.items()} == {
         lines[0]: (["a"], []),
         lines[1]: (["a"], []),
         lines[2]: (["a", "b"], ["memo"]),
