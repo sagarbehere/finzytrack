@@ -124,6 +124,7 @@ __all__ = [
     "CHART",
     "DAMAGED",
     "FORMAT_SIDE_UNCHECKED",
+    "FORMAT_TOO_LONG",
     "FORMULA_NOT_RECALCULATED",
     "FORMULA_NOT_SAVED",
     "MAX_CELL",
@@ -222,7 +223,7 @@ _OUTSIDE_RANGE: Final = (
     "The file has values outside the range it states for its sheet. Open it in a spreadsheet program and save it again."
 )
 _CHANGED: Final = "The file changed while it was read."
-_FORMAT_TOO_LONG: Final = "The file is not a valid spreadsheet: a number format is longer than 255 characters."
+FORMAT_TOO_LONG: Final = "The file is not a valid spreadsheet: a number format is longer than 255 characters."
 
 DAMAGED: Final = (
     "The file is not a spreadsheet Finzytrack can read: it is damaged, protected, or uses parts it does not read."
@@ -481,7 +482,7 @@ class NumberFormat:
 def number_format(code: str) -> NumberFormat:
     """The facts of a number format; raises `UnreadableFile` for one longer than Excel allows (255 characters)."""
     if len(code) > MAX_FORMAT:
-        raise UnreadableFile(_FORMAT_TOO_LONG)
+        raise UnreadableFile(FORMAT_TOO_LONG)
     section = _stripped(_sections(code)[0])
     positive, negative = _section_mark(code, positive=True), _section_mark(code, positive=False)
     positive_scale, negative_scale = _section_scales(code)

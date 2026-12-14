@@ -299,7 +299,8 @@ backend/src/app/
                  `adapters/spreadsheet.py` (XLSX: the expansion-ratio guard, the parts it needs streamed
                  through defusedxml, the rule's sheet, rows to `grid_rows`; S0296),
                  `adapters/old_xls.py` (the old binary XLS: its records scanned for the sheets, the stated
-                 range and the formulas, then read by xlrd on the bare stream; S0332, BL-0512),
+                 range and the formulas, its shared strings walked, then read by xlrd on the bare stream holding
+                 only the records the reader needs; S0332, BL-0512),
                  `adapters/compound_file.py` (one stream of an OLE2 compound file, each sector read once),
                  `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
                  the kernel's (`domain/parse.py`)

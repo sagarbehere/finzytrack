@@ -5,8 +5,10 @@ so a test reads one sheet saved both ways. The rest takes such a file apart and 
 the reader a shape no writer makes: `workbook_stream` takes the record stream out of the compound file with xlrd's own
 compound-file reader (trusted here, on files the tests built: the product never runs it), `records` and `biff` split
 and join a stream's records, `layout` lays a workbook's global part and its sheets out again with each `BOUNDSHEET`
-pointing at its sheet, and `compound` writes a version-3 compound file (512-byte sectors; a stream under 4,096 bytes in
-the short-stream container) holding the given streams, with hooks to break its directory and sector table.
+pointing at its sheet, `sst` writes a table of shared strings split over CONTINUE records as Excel splits one (and
+`shared_strings`, `with_sst` read and replace a workbook's), `name` a defined name, and `compound` writes a version-3
+compound file (512-byte sectors; a stream under 4,096 bytes in the short-stream container) holding the given streams,
+with hooks to break its directory and sector table.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Final
 
+import xlrd.book
 import xlrd.compdoc
 import xlwt
 
@@ -32,6 +35,15 @@ FORMULA: Final = 0x0006
 UNCALCED: Final = 0x005E
 XF: Final = 0x00E0
 FILEPASS: Final = 0x002F
+SST: Final = 0x00FC
+CONTINUE: Final = 0x003C
+NAME: Final = 0x0018
+DATEMODE: Final = 0x0022
+FORMAT: Final = 0x041E
+LABELSST: Final = 0x00FD
+STRING: Final = 0x0207
+SHRFMLA: Final = 0x04BC
+MAX_RECORD: Final = 8_224  # MS-XLS 2.1.4: a record's data
 END: Final = 0xFFFFFFFE
 FREE: Final = 0xFFFFFFFF
 FAT_SECTOR: Final = 0xFFFFFFFD
@@ -168,6 +180,96 @@ def formula(row: int, column: int, xf: int, value: float) -> Record:
     """A FORMULA cell whose saved result is `value`, its formula `=1` (a one-token integer)."""
     tokens = b"\x1e\x01\x00"  # ptgInt 1
     return FORMULA, struct.pack("<HHHdHI", row, column, xf, value, 0, 0) + struct.pack("<H", len(tokens)) + tokens
+
+
+def name(text: str, tokens: bytes) -> Record:
+    """A BIFF8 defined name (`NAME`) called `text` (a byte a character), its formula the parsed `tokens`."""
+    encoded = text.encode("latin-1")
+    head = struct.pack("<HBBHHH4B", 0, 0, len(encoded), len(tokens), 0, 0, 0, 0, 0, 0)
+    return NAME, head + b"\x00" + encoded + tokens
+
+
+def label_sst(row: int, column: int, xf: int, index: int) -> Record:
+    """A text cell holding shared string `index` (`LABELSST`)."""
+    return LABELSST, struct.pack("<HHHI", row, column, xf, index)
+
+
+@dataclass(frozen=True)
+class Shared:
+    """One shared string: its text, how many rich-text runs it states and its phonetic block's bytes."""
+
+    text: str
+    runs: int = 0
+    phonetic: bytes = b""
+
+
+def sst(strings: list[Shared], limit: int = MAX_RECORD, count: int | None = None) -> list[Record]:
+    """The shared strings as an SST record and its CONTINUE records, none holding more than `limit` bytes, split as
+    Excel splits them and as xlrd reads them back: a string's header never split, its characters continued after an
+    option byte, its runs only between runs, its phonetic block anywhere. `count` states another number of strings.
+    `limit` is at least 17, so the first string's header fits the SST record itself, as xlrd needs (it moves to the
+    next record only after a string)."""
+    assert limit >= 17
+    parts = [bytearray(struct.pack("<ii", len(strings), len(strings) if count is None else count))]
+
+    def room() -> int:
+        return limit - len(parts[-1])
+
+    for one in strings:
+        wide = any(ord(c) > 0xFF for c in one.text)
+        options = (0x01 if wide else 0) | (0x08 if one.runs else 0) | (0x04 if one.phonetic else 0)
+        header = struct.pack("<HB", len(one.text), options)
+        header += struct.pack("<H", one.runs) if one.runs else b""
+        header += struct.pack("<i", len(one.phonetic)) if one.phonetic else b""
+        if room() < len(header):
+            parts.append(bytearray())
+        parts[-1] += header
+        text, size = one.text, 2 if wide else 1
+        while True:
+            n = min(len(text), room() // size)
+            parts[-1] += text[:n].encode("utf-16-le" if wide else "latin-1")
+            text = text[n:]
+            if not text:
+                break
+            parts.append(bytearray([0x01 if wide else 0]))
+        for k in range(one.runs):
+            if room() < 4:
+                parts.append(bytearray())
+            parts[-1] += struct.pack("<HH", k, 0)
+        phonetic = one.phonetic
+        while phonetic:
+            if not room():
+                parts.append(bytearray())
+            n = min(len(phonetic), room())
+            parts[-1] += phonetic[:n]
+            phonetic = phonetic[n:]
+    return [(SST, bytes(parts[0])), *((CONTINUE, bytes(part)) for part in parts[1:])]
+
+
+def shared_strings(book: Book) -> list[str]:
+    """The shared strings of a workbook the tests built, as xlrd reads them (trusted here, as `workbook_stream`)."""
+    datas: list[bytes] = []
+    for kind, data in book.globals_:
+        if kind == SST or (datas and kind == CONTINUE):
+            datas.append(data)
+        elif datas:
+            break
+    if not datas:
+        return []
+    strings, _ = xlrd.book.unpack_SST_table(datas, struct.unpack_from("<i", datas[0], 4)[0])
+    return strings
+
+
+def with_sst(book: Book, records: list[Record]) -> None:
+    """The global part's shared strings (its SST and their CONTINUE records) replaced by `records`."""
+    kept: list[Record] = []
+    dropping = False
+    for kind, data in book.globals_:
+        dropping = kind == SST or (dropping and kind == CONTINUE)
+        if not dropping:
+            kept.append((kind, data))
+    kept[-1:-1] = records
+    book.globals_[:] = kept
 
 
 def dimensions(first_row: int, past_row: int, first_column: int, past_column: int) -> Record:

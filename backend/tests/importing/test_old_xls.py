@@ -2,14 +2,16 @@
 `compound_file`; A-import slice I2, B.2 "Spreadsheets", B.3's security row, T9; BL-0512; CAP-IMP-XLS; S0332).
 
 A sheet saved as XLS reads as the same sheet saved as XLSX (the property, the seed layouts), and every shape the
-reader refuses is refused before xlrd builds anything for it, with the generic reason, quoting nothing. Every file is
-invented: written by xlwt (`tests/importing/old_xls_files.py`), or taken apart and built again there.
+reader refuses is refused before xlrd builds anything for it, with the generic reason, quoting nothing; xlrd is given
+only the records the reader needs (fix round 3). Every file is invented: written by xlwt
+(`tests/importing/old_xls_files.py`), or taken apart and built again there.
 """
 
 from __future__ import annotations
 
 import contextlib
 import io
+import itertools
 import math
 import random
 import struct
@@ -23,6 +25,7 @@ from typing import Any
 
 import pytest
 import xlrd
+import xlrd.biffh
 import xlrd.book
 import xlrd.compdoc
 import xlwt
@@ -31,7 +34,7 @@ from hypothesis import strategies as st
 
 from app.importing.adapters import old_xls
 from app.importing.adapters.compound_file import root_stream
-from app.importing.adapters.old_xls import MAX_OF_A_KIND
+from app.importing.adapters.old_xls import _NEUTRAL, MAX_OF_A_KIND, _shared_strings  # pyright: ignore[reportPrivateUsage]
 from app.importing.adapters.spreadsheet import open_spreadsheet
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome, UnreadableFile
 from app.importing.core.sheet_rows import CHART, DAMAGED
@@ -481,11 +484,6 @@ def test_a_number_cell_holding_no_number_refuses_the_file(bits: int) -> None:
     )
 
 
-def _label(row: int, column: int, text: str) -> f.Record:
-    encoded = text.encode("latin-1")
-    return 0x0204, struct.pack("<HHHHB", row, column, 15, len(encoded), 0) + encoded
-
-
 def _add_cells(*cells: f.Record) -> Change:
     def change(book: Book) -> None:
         part = _part(book)
@@ -494,10 +492,25 @@ def _add_cells(*cells: f.Record) -> Change:
     return change
 
 
+def _shared_cells(*texts: tuple[int, str]) -> Change:
+    """Text cells in row 0 (column, text), their texts added to the shared strings (split across CONTINUE records
+    as Excel splits them; a LABEL record over 8,224 bytes is no valid record, fix round 3)."""
+
+    def change(book: Book) -> None:
+        strings = f.shared_strings(book)
+        cells = [f.label_sst(0, column, 15, len(strings) + k) for k, (column, _) in enumerate(texts)]
+        f.with_sst(book, f.sst([f.Shared(text) for text in [*strings, *(text for _, text in texts)]]))
+        _add_cells(*cells)(book)
+
+    return change
+
+
 def test_a_cell_over_32767_characters_or_a_row_over_131072_refuses_the_file() -> None:
-    long_cell = rebuilt(a_sheet(*ROWS), _add_cells(_label(0, 3, "X" * 32_768)))
+    """@regression-guard (passes on 230c1acc; changed in fix round 3 only because its LABEL records of 32,768 bytes
+    are no valid records now, MS-XLS's 8,224-byte limit: the texts now come from the shared strings)."""
+    long_cell = rebuilt(a_sheet(*ROWS), _shared_cells((3, "X" * 32_768)))
     assert refused(long_cell).startswith("The file is not a valid spreadsheet: a row or a column lies beyond")
-    long_row = rebuilt(a_sheet(*ROWS), _add_cells(*(_label(0, c, "Y" * 30_000) for c in range(3, 8))))
+    long_row = rebuilt(a_sheet(*ROWS), _shared_cells(*((c, "Y" * 30_000) for c in range(3, 8))))
     assert refused(long_row) == (
         "The file has a row holding more than 131,072 characters in all, which no statement row does."
     )
@@ -551,7 +564,14 @@ def test_more_than_65536_records_of_a_kind_in_the_global_part_refuse_the_file_be
     XLS numbers formats, fonts and names with 16 bits, so a workbook never needs more than 65,536 of one."""
     data = a_sheet(*ROWS)
     record = next(r for r in f.split(f.workbook_stream(data)).globals_ if r[0] == f.XF)[1]
-    flood = rebuilt(data, _globals(lambda g: g.__setitem__(slice(1, 1), [(kind, record)] * (MAX_OF_A_KIND + 1))))
+    records = [(kind, record)] * (MAX_OF_A_KIND + 1)
+    if kind == f.FORMAT:  # each number once (a number given twice is refused, fix round 3), the last one past them all
+        records = [_format(n % MAX_OF_A_KIND, "0") for n in range(MAX_OF_A_KIND + 1)]
+
+    def change(g: list[f.Record]) -> None:
+        g[:] = [g[0], *records, *(r for r in g[1:] if r[0] != f.FORMAT)]
+
+    flood = rebuilt(data, _globals(change))
 
     def never(*args: object, **kwargs: object) -> None:
         del args, kwargs
@@ -636,6 +656,405 @@ def test_a_workbook_stream_that_is_no_biff_refuses_the_file_and_never_reaches_xl
     assert refused(compound([("Workbook", inner)])) == DAMAGED
     assert refused(compound([("Workbook", b"<html><table></table></html>".ljust(5000))])) == DAMAGED
     assert amounts(inner) == [(1, D("-1.50")), (2, D("250.00"))]  # a sound file: read without it
+
+
+# --- what xlrd is given: the records it needs, and those checked first (S0332 fix round 3) ----------------------------
+
+# The record kinds xlrd may read (A-import IR13 o; the module docstring): in the global part, the sheet list, the
+# shared strings, the cell formats, the number formats and the epoch; in a worksheet, the cells, a text formula's
+# STRING and the records xlrd's FORMULA reader accepts before it, the embedded parts' BOFs and the EOF; a CONTINUE
+# goes where the record it continues goes. Every other record reaches xlrd as a kind it reads nowhere.
+GLOBAL_KINDS = frozenset({f.EOF, f.BOUNDSHEET, f.SST, f.XF, f.FORMAT, f.DATEMODE})
+SHEET_KINDS = frozenset(
+    {f.EOF, 0x0009, 0x0209, 0x0409, 0x0809}
+    | {0x0006, 0x0206, 0x0406, 0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
+    | {f.STRING, 0x0007, f.SHRFMLA, 0x0221, 0x0236, 0x0037, 0x0021, 0x0036}
+)
+NEUTRAL = 0x7FFF
+_XLRD_KINDS = frozenset(
+    v for k, v in vars(xlrd.biffh).items() if k.startswith("XL_") and isinstance(v, int) and v <= 0xFFFF
+)
+
+
+def _given_to_xlrd(monkeypatch: pytest.MonkeyPatch) -> list[bytes]:
+    """The streams the reader hands xlrd, kept as it opens each."""
+    given: list[bytes] = []
+    real = xlrd.open_workbook
+
+    def keep(*args: Any, **kwargs: Any) -> xlrd.Book:
+        given.append(kwargs["file_contents"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(xlrd, "open_workbook", keep)
+    return given
+
+
+def test_the_kind_a_stripped_record_gets_is_one_xlrd_reads_nowhere() -> None:
+    """The reader's neutral kind is no record kind xlrd 2.0.2 names, nor a BOF (xlrd's global part notes any kind
+    ending in 0x09), nor 0x0000, which xlrd reads as a DIMENSIONS."""
+    assert NEUTRAL not in _XLRD_KINDS
+    assert NEUTRAL & 0xFF != 0x09
+    assert _NEUTRAL == NEUTRAL
+
+
+def _every_other_kind(allowed: frozenset[int], *also_left: int) -> list[f.Record]:
+    """A record of every kind xlrd names that `allowed` does not hold (16 zero bytes each), but a BOF, an EOF, a
+    CONTINUE and `also_left`; each followed by a CONTINUE of its own."""
+    left = allowed | {f.EOF, f.CONTINUE, 0x0009, 0x0209, 0x0409, 0x0809, *also_left}
+    out: list[f.Record] = []
+    for kind in sorted(_XLRD_KINDS - left):
+        out.append((kind, bytes(16)))
+        out.append((f.CONTINUE, bytes(16)))
+    return out
+
+
+def test_no_record_of_a_kind_the_reader_does_not_need_reaches_xlrd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The class of RT-1 (S0332 security red team): xlrd's handlers for records the reader never uses (defined names,
+    external references, styles, drawings, notes, column widths, merged cells) were one place a crafted record made it
+    allocate without limit. Every kind xlrd names, but those the reader needs, is placed in the global part and in the
+    sheet (there after an embedded chart's part); none reaches xlrd as itself, a CONTINUE after one goes with it, and
+    the sheet reads as without them.
+    FILEPASS (refused, an encrypted workbook) and DIMENSIONS after the cells (refused, the scan's rule) are left out."""
+
+    def change(book: Book) -> None:
+        book.globals_[-1:-1] = _every_other_kind(GLOBAL_KINDS, f.FILEPASS)
+        part = _part(book)
+        part[-1:-1] = [*_embedded(0x0809), *_every_other_kind(SHEET_KINDS, 0x0000, f.DIMENSIONS)]
+
+    given = _given_to_xlrd(monkeypatch)
+    data = rebuilt(a_sheet(*ROWS), change)
+    assert amounts(data) == [(1, D("-1.50")), (2, D("250.00"))]
+    seen = f.split(given[-1])
+    for allowed, part in ((GLOBAL_KINDS | {f.BOF}, seen.globals_), (SHEET_KINDS, seen.sheets[0])):
+        kinds = [kind for kind, _ in part]
+        assert set(kinds) <= allowed | {f.CONTINUE, NEUTRAL}, sorted(set(kinds) - allowed)
+        for before, kind in itertools.pairwise(kinds):
+            assert kind != f.CONTINUE or before in allowed | {f.CONTINUE}, (hex(before), hex(kind))
+    sent = f.split(f.workbook_stream(data))
+    assert {kind for kind, _ in sent.globals_} - GLOBAL_KINDS  # the file did hold them
+
+
+def test_a_continue_record_goes_where_the_record_it_continues_goes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The shared strings' CONTINUE records reach xlrd (a table over 8,224 bytes is split, Excel's way); a defined
+    name's CONTINUE does not."""
+    strings = [f"PAYEE {k:05d} " + "Z" * 40 for k in range(400)]  # some 22 KB: two CONTINUE records
+
+    def change(book: Book) -> None:
+        f.with_sst(book, f.sst([f.Shared(s) for s in [*f.shared_strings(book), *strings]]))
+        book.globals_[-1:-1] = [f.name("N", b"\x1e\x01\x00"), (f.CONTINUE, bytes(8))]
+
+    given = _given_to_xlrd(monkeypatch)
+    data = rebuilt(a_sheet(*ROWS), change)
+    assert amounts(data) == [(1, D("-1.50")), (2, D("250.00"))]
+    kinds = [kind for kind, _ in f.split(given[-1]).globals_]
+    at = kinds.index(f.SST)
+    assert kinds[at + 1 : at + 3] == [f.CONTINUE, f.CONTINUE]
+    assert kinds[-3:] == [NEUTRAL, NEUTRAL, f.EOF]
+
+
+def _names_built_from_names() -> bytes:
+    """RT-1's shape (S0332 security red team): three defined names, each built from the one before."""
+    text = b"\x17" + bytes([255, 0]) + b"x" * 255
+
+    def chain(index: int) -> bytes:
+        ref = b"\x23" + struct.pack("<HH", index, 0)  # tName
+        return ref + (ref + b"\x08") * 1_359  # tConcat
+
+    def change(book: Book) -> None:
+        book.globals_[-1:-1] = [f.name("A", text), f.name("B", chain(1)), f.name("C", chain(2))]
+
+    return rebuilt(a_sheet(*ROWS), change)
+
+
+def test_defined_names_never_reach_xlrd_so_names_built_from_names_cost_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RT-1 (S0332 security red team, High): the reader never uses a defined name, so xlrd never sees one; the file
+    reads at once, in bounded memory."""
+
+    def never(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        pytest.fail("xlrd read a defined name")
+
+    monkeypatch.setattr(xlrd.book.Book, "handle_name", never)
+    monkeypatch.setattr(xlrd.book, "evaluate_name_formula", never)
+    data = _names_built_from_names()
+    started = time.monotonic()
+    tracemalloc.start()
+    try:
+        read = amounts(data)
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert read == [(1, D("-1.50")), (2, D("250.00"))]
+    assert time.monotonic() - started < 2
+    assert top < 32 * 2**20
+
+
+def _sst_of(records: list[f.Record]) -> bytes:
+    return rebuilt(a_sheet(*ROWS), lambda book: f.with_sst(book, records))
+
+
+def _sst_record(count: int, body: bytes) -> list[f.Record]:
+    return [(f.SST, struct.pack("<ii", count, count) + body)]
+
+
+# RT-2's shape (S0332 security red team): a count far past the bytes, one string with a negative phonetic size
+_REWIND_PLAIN = struct.pack("<HBi", 0, 0x04, -7)
+_REWIND_RICH = struct.pack("<HBHi", 0, 0x0C, 1, -13) + struct.pack("<HH", 0, 0)
+
+
+@pytest.mark.parametrize("body", [_REWIND_PLAIN, _REWIND_RICH], ids=["plain", "rich"])
+def test_a_shared_string_that_steps_back_is_refused_at_once_before_xlrd_reads_it(
+    body: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-2 (S0332 security red team, High): the reader walks the shared strings first, forward only, and refuses
+    this 3.5 KB file at once."""
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    data = _sst_of(_sst_record(2**31 - 1, body))
+    assert len(data) < 4_096
+    started = time.monotonic()
+    assert refused(data) == DAMAGED
+    assert time.monotonic() - started < 1
+
+
+def _string(text: bytes, options: int = 0) -> bytes:
+    return struct.pack("<HB", len(text), options) + text
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        [(f.SST, bytes(4))],
+        _sst_record(-1, _string(b"TEA")),
+        _sst_record(3, _string(b"TEA") + _string(b"REFUND")),
+        _sst_record(1, struct.pack("<HB", 10, 0) + b"TEA"),
+        _sst_record(1, struct.pack("<HBH", 3, 0x08, 2) + b"TEA" + struct.pack("<HH", 0, 0)),
+        _sst_record(1, struct.pack("<HBi", 3, 0x04, 9) + b"TEA" + bytes(4)),
+        [*_sst_record(1, struct.pack("<HBi", 3, 0x04, 30) + b"TEA" + bytes(4)), (f.CONTINUE, bytes(8))],
+        _sst_record(1, struct.pack("<HB", 6, 0) + b"REF"),
+        [*_sst_record(1, struct.pack("<HB", 6, 0) + b"REF"), (f.CONTINUE, b"")],
+        [*_sst_record(1, struct.pack("<HBH", 3, 0x08, 1) + b"TEA" + b"\x00\x00"), (f.CONTINUE, b"\x00\x00")],
+        _sst_record(1, struct.pack("<HBi", 0, 0x04, -7)),
+        _sst_record(1, struct.pack("<H", 3)),
+        [*_sst_record(1, _string(b"TEA")), *_sst_record(1, _string(b"TEA"))],
+    ],
+    ids=[
+        "count-cut",
+        "count-negative",
+        "count-past-the-strings",
+        "characters-past-the-bytes",
+        "runs-past-the-bytes",
+        "phonetic-past-the-bytes",
+        "phonetic-past-the-next-record",
+        "a-string-continued-into-nothing",
+        "a-string-continued-into-an-empty-record",
+        "a-run-split-across-records",
+        "phonetic-negative-once",
+        "header-cut",
+        "two-tables",
+    ],
+)
+def test_shared_strings_that_do_not_fit_their_bytes_are_refused_before_xlrd_reads_them(
+    records: list[f.Record], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stated count, each string's characters, runs and phonetic block must lie inside the table's bytes, read
+    forward as xlrd reads them; a second table is a fact stated twice (as an XLSX's, R7-1)."""
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    assert refused(_sst_of(records)) == DAMAGED
+
+
+def test_shared_strings_with_runs_phonetics_and_continue_records_read() -> None:
+    """@regression-guard (passes on 230c1acc; holds the walk to what a writer makes): a table split over CONTINUE
+    records, a string's characters continued after an option byte (in one byte a character and in two), runs between
+    records, a phonetic block across a record's end, reads as its texts."""
+    texts = ["02-03-2026", "TEA ÜBER", "03-03-2026", "REFUND"]
+    shared = [
+        f.Shared(texts[0], runs=3),
+        f.Shared(texts[1], phonetic=bytes(23)),
+        f.Shared(texts[2]),
+        f.Shared(texts[3], runs=2, phonetic=bytes(9)),
+        f.Shared("दिल्ली " * 9),
+    ]
+    data = _sst_of(f.sst(shared, limit=17))
+    assert [(o.row, o.payee.text) for o in outcomes(data) if isinstance(o, Line)] == [(1, "TEA ÜBER"), (2, "REFUND")]
+
+
+_SHARED = st.builds(
+    f.Shared,
+    st.text(st.characters(codec="utf-8", exclude_categories=("Cs",), max_codepoint=0xFFFF), max_size=12),
+    st.integers(min_value=0, max_value=3),
+    st.binary(max_size=12),
+)
+
+
+@settings(max_examples=300, deadline=None)
+@given(st.lists(_SHARED, max_size=8), st.integers(min_value=17, max_value=60))
+def test_the_walk_takes_a_table_a_writer_makes_exactly_when_xlrd_reads_it(shared: list[f.Shared], limit: int) -> None:
+    """A table split as Excel splits one (`old_xls_files.sst`, records of 17 to 60 bytes so every split occurs):
+    the walk takes it exactly when xlrd reads it, and then xlrd reads its texts. (xlrd cannot read some splits a
+    writer could make, such as a phonetic block that crosses into a record and ends at its end: it moves to the
+    next record only once a string, so it then reads the next string past its record; the walk refuses those too.)"""
+    records = f.sst(shared, limit=limit)
+    datas = [data for _, data in records]
+    try:
+        _shared_strings([memoryview(d) for d in datas])
+        taken = True
+    except UnreadableFile:
+        taken = False
+    try:
+        strings, _ = xlrd.book.unpack_SST_table(datas, len(shared))
+    except (struct.error, IndexError, AssertionError):
+        assert not taken
+        return
+    assert taken
+    assert strings == [s.text for s in shared]
+
+
+@settings(max_examples=300, deadline=None)
+@given(
+    st.lists(_SHARED, max_size=6),
+    st.integers(min_value=17, max_value=60),
+    st.integers(min_value=-3, max_value=3),
+    st.lists(st.tuples(st.integers(min_value=0), st.integers(min_value=0, max_value=255)), max_size=4),
+)
+def test_a_table_the_walk_takes_is_one_xlrd_reads_forward_to_its_stated_count(
+    shared: list[f.Shared], limit: int, more: int, damage: list[tuple[int, int]]
+) -> None:
+    """Whatever the bytes, a table the walk takes makes xlrd read exactly the stated count of strings, each after
+    the last, raising nothing but a text it cannot decode."""
+    records = f.sst(shared, limit=limit, count=max(len(shared) + more, -1))
+    datas = [bytearray(data) for _, data in records]
+    for where, value in damage:
+        piece = datas[where % len(datas)]
+        if piece:
+            piece[(where // len(datas)) % len(piece)] = value
+    views = [bytes(d) for d in datas]
+    try:
+        _shared_strings([memoryview(v) for v in views])
+    except UnreadableFile:
+        return
+    count = struct.unpack_from("<i", views[0], 4)[0]
+    try:
+        strings, _ = xlrd.book.unpack_SST_table(views, count)
+    except UnicodeDecodeError:
+        return
+    assert len(strings) == count
+
+
+@pytest.mark.parametrize("where", ["globals", "sheet"])
+def test_a_record_longer_than_the_format_allows_is_refused_before_xlrd_reads_it(
+    where: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-3 (S0332 security red team): MS-XLS caps a record's data at 8,224 bytes; a longer one (up to 65,535) fed
+    xlrd's quadratic format heuristic. One byte more is refused before xlrd opens the book or loads the sheet; 8,224
+    reads."""
+    record = (0x00EB, bytes(f.MAX_RECORD + 1))  # a drawing group, which the reader never needs
+
+    def change(size: int) -> Change:
+        def inner(book: Book) -> None:
+            part = book.globals_ if where == "globals" else _part(book)
+            part.insert(len(part) - 1, (record[0], bytes(size)))
+
+        return inner
+
+    assert amounts(rebuilt(a_sheet(*ROWS), change(f.MAX_RECORD))) == [(1, D("-1.50")), (2, D("250.00"))]
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    if where == "globals":
+        monkeypatch.setattr(xlrd, "open_workbook", _never)
+    assert refused(rebuilt(a_sheet(*ROWS), change(f.MAX_RECORD + 1))) == DAMAGED
+
+
+def _first_format_number(records: list[f.Record]) -> int:
+    """The number of the first format the global part writes (xlwt writes 164, General)."""
+    return next(struct.unpack_from("<H", data)[0] for kind, data in records if kind == f.FORMAT)
+
+
+def _format(number: int, code: str) -> f.Record:
+    encoded = code.encode("latin-1")
+    return f.FORMAT, struct.pack("<HHB", number, len(encoded), 0) + encoded
+
+
+def test_a_number_format_over_255_characters_is_refused_before_xlrd_reads_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """RT-3: xlrd guesses a date format from every format's text with a quadratic pattern, used by a cell or not; a
+    format longer than Excel's 255 characters is refused first, with the XLSX reader's reason; 255 reads."""
+    longest = rebuilt(a_sheet(*ROWS), _globals(lambda g: g.insert(len(g) - 1, _format(300, "[" * 255))))
+    assert amounts(longest) == [(1, D("-1.50")), (2, D("250.00"))]
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    longer = rebuilt(a_sheet(*ROWS), _globals(lambda g: g.insert(len(g) - 1, _format(300, "[" * 256))))
+    assert refused(longer) == "The file is not a valid spreadsheet: a number format is longer than 255 characters."
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _globals(lambda g: g.insert(len(g) - 1, (f.DATEMODE, struct.pack("<H", 1)))),
+        _globals(lambda g: g.insert(len(g) - 1, (f.DATEMODE, struct.pack("<H", 0)))),
+        _globals(lambda g: g.insert(len(g) - 1, _format(_first_format_number(g), "0.000"))),
+    ],
+    ids=["epoch-twice-differing", "epoch-twice-alike", "format-number-twice"],
+)
+def test_a_fact_the_global_part_states_twice_is_refused_before_xlrd_reads_it(
+    change: Change, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-4 (S0332 security red team): xlrd keeps the last epoch and the last format of a number, so a second one
+    moves every date four years or changes an amount's scale; which one Excel takes is not stated, so the file is
+    refused, as an XLSX's second `workbookPr` or a number format id given twice is (R5-2, R7-1)."""
+    data = rebuilt(a_sheet(*ROWS), change)
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    assert refused(data) == DAMAGED
+
+
+def test_two_worksheets_sharing_their_records_refuse_the_file() -> None:
+    """Every worksheet's part is rewritten for xlrd once, so parts may not overlap one another or the global part:
+    a second worksheet listed at the first one's place, or inside it, is no workbook a writer makes."""
+    first = Sheet("First", [["02-03-2026", "-1.00"]])
+    second = Sheet("Second", [["03-03-2026", "-2.00"]])
+    stream = f.workbook_stream(xls(first, second))
+    book = f.split(stream)
+    places = [at for at, (kind, _) in enumerate(book.globals_) if kind == f.BOUNDSHEET]
+    first_offset = struct.unpack_from("<I", book.globals_[places[0]][1])[0]
+    for offset in (first_offset, first_offset + 20, 0):
+        parts = list(book.globals_)
+        kind, data = parts[places[1]]
+        parts[places[1]] = (kind, struct.pack("<I", offset) + data[4:])
+        moved = f.biff(parts) + stream[len(f.biff(book.globals_)) :]
+        assert refused(compound([("Workbook", moved)])) == DAMAGED, offset
+
+
+def test_worksheets_laid_out_in_another_order_than_listed_read() -> None:
+    """@regression-guard (passes on 230c1acc; the parts are taken in the order they lie, not as listed): a workbook
+    whose second sheet's part comes first in the stream reads each sheet."""
+    first = Sheet("First", [["02-03-2026", "-1.00"]])
+    second = Sheet("Second", [["03-03-2026", "-2.00"]])
+    book = f.split(f.workbook_stream(xls(first, second)))
+    head = f.biff(book.globals_)
+    a, b = (f.biff(part) for part in book.sheets)
+    places = [at for at, (kind, _) in enumerate(book.globals_) if kind == f.BOUNDSHEET]
+    parts = list(book.globals_)
+    for place, offset in zip(places, (len(head) + len(b), len(head)), strict=True):
+        kind, data = parts[place]
+        parts[place] = (kind, struct.pack("<I", offset) + data[4:])
+    swapped = compound([("Workbook", f.biff(parts) + b + a)])
+    assert amounts(swapped) == [(1, D("-1.00"))]
+    assert amounts(swapped, rule(_base(), sheet_name="Second")) == [(1, D("-2.00"))]
+
+
+def test_a_text_formula_followed_by_a_shared_formula_reads_its_text() -> None:
+    """@regression-guard (passes on 230c1acc; the allow-list keeps what xlrd's FORMULA reader takes next): Excel
+    writes a shared formula's SHRFMLA between a text formula and its STRING; xlrd refuses any other record there."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        _, xf = _number_at(book, 0, 1)
+        text_result = struct.pack("<HHH", 0, 2, xf) + b"\x00" + bytes(5) + b"\xff\xff" + struct.pack("<HI", 8, 0)
+        tokens = b"\x1e\x01\x00"
+        part[len(part) - 1 : len(part) - 1] = [
+            (f.FORMULA, text_result + struct.pack("<H", len(tokens)) + tokens),
+            (f.SHRFMLA, struct.pack("<HHBBxBH", 0, 0, 2, 2, 1, len(tokens)) + tokens),
+            (f.STRING, struct.pack("<HB", 5, 0) + b"SHOPS"),
+        ]
+
+    data = rebuilt(a_sheet(["02-03-2026", Fmt(-1.5, "0.00")]), change)
+    assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["SHOPS"]
 
 
 # --- the compound file ------------------------------------------------------------------------------------------------
@@ -816,7 +1235,7 @@ def test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files(monkeypatc
         msg = "a bug"
         raise TypeError(msg)
 
-    for name in ("number_held", "builtin_formats", "_scan"):
+    for name in ("number_held", "builtin_formats", "_scan", "_shared_strings", "_for_xlrd"):
         with monkeypatch.context() as patch:
             patch.setattr(old_xls, name, bug)
             with pytest.raises(TypeError, match="a bug"):
