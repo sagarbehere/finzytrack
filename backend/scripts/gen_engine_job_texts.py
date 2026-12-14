@@ -967,6 +967,12 @@ START: tuple[Row, ...] = (
         lambda: app_folder.not_private_text("<folder>/<app folder>", "<system's answer>"),
     ),
     (
+        "msg:start.app_folder_unchecked",
+        "a folder in the app folder could not be looked at, so the start cannot tell who owns what is in it (S0323 "
+        "round 3, V3-1: the walk at every start); it exits before its handshake",
+        lambda: app_folder.unchecked_text("<folder>/<app folder>", "<system's answer>"),
+    ),
+    (
         "msg:start.already_running",
         "another process holds the app-instance lock of the same app folder (S0176, BL-0100; ADR-0062 decision 3); "
         "the sidecar exits before its log and its handshake, having written nothing",

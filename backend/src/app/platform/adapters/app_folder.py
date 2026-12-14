@@ -153,7 +153,7 @@ class AppFolder:
             return False
 
 
-type RefusalWhy = Literal["set_up", "not_ours", "not_private"]
+type RefusalWhy = Literal["set_up", "not_ours", "not_private", "unchecked"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,7 +162,8 @@ class AppFolderRefusal:
     `why` (S0323 round 2, V2-1; owner, 2026-12-13: "Yes, option b"): "set_up", the folder could not be made or its
     parent synced (`msg:start.app_folder`); "not_ours", the folder, or an entry in it, belongs to another user account
     (`msg:start.app_folder_shared`); "not_private", the folder is the user's but group or others may write in it and
-    Finzytrack could not stop that (`msg:start.app_folder_not_private`)."""
+    Finzytrack could not stop that (`msg:start.app_folder_not_private`); "unchecked" (round 3), a folder in it could
+    not be looked at, so who owns what is in it is not known (`msg:start.app_folder_unchecked`)."""
 
     folder: str
     errno: int | None
@@ -175,6 +176,8 @@ class AppFolderRefusal:
         answer = None if self.errno is None else os.strerror(self.errno)
         if self.why == "not_private":
             return not_private_text(self.folder, answer)
+        if self.why == "unchecked":
+            return unchecked_text(self.folder, answer)
         return refusal_text(self.folder, answer)
 
 
@@ -190,7 +193,9 @@ def others_may_change(owner: int, mode: int) -> bool:
     its owner; a file whose bytes Finzytrack trusts (the AI app keys) is refused, never tightened, since its bytes may
     already have been changed in a way no check can see. Reading is not judged here: what may be read by others is
     each file's own rule (the run file's token, `app.mcp.bridge.kept_privately`, which applies this rule to folders).
-    Windows: not checked (no mode bits; the app folder inherits the user profile's ACL), a stated limit."""
+    Windows: not checked (no mode bits; the app folder inherits the user profile's ACL), a stated limit. macOS: access
+    control lists are not judged (S0323 round 3, V3-4): an entry that lets others add to a folder whose mode is
+    private passes, a stated limit."""
     if sys.platform == "win32":
         return False
     return owner != os.geteuid() or bool(mode & OPEN_TO_OTHERS)
@@ -213,6 +218,16 @@ def not_private_text(folder: str, answer: str | None) -> str:
         f"Finzytrack cannot start: other user accounts on this computer may change its data folder {folder}, and "
         f"Finzytrack could not stop that{said}. Make sure only your user account may write in the folder, then open "
         "Finzytrack again."
+    )
+
+
+def unchecked_text(folder: str, answer: str | None) -> str:
+    """`msg:start.app_folder_unchecked`: a folder in the app folder could not be looked at (S0323 round 3), so the
+    start cannot tell whether another user account put something in it."""
+    said = f" ({answer})" if answer else ""
+    return (
+        f"Finzytrack cannot start: it could not check who owns everything in its data folder {folder}{said}. Make "
+        "sure your user account may open every folder in it, then open Finzytrack again."
     )
 
 
@@ -269,41 +284,72 @@ def _sync_folder(path: Path) -> None:
 def _make_private(path: Path, held: os.stat_result) -> AppFolderRefusal | None:
     """The user's folder at `path`, which group or others may write in, made private (S0323 round 2, V2-1; owner,
     2026-12-13: "Yes, option b"): group and others lose their write bits; every other bit is kept, so who may read
-    or search the folder stays as it was. Then every entry in it is looked at, links not followed: one of another
-    user account refuses the start (it may have been put there while the folder was open), and a folder of the
-    user's in it is made private the same way before its own entries are looked at. Each change is read back: a
-    system that took it silently (a drive whose modes are fixed) refuses the start too."""
+    or search the folder stays as it was. The change is read back: a system that took it silently (a drive whose
+    modes are fixed) refuses the start."""
     folder = str(path)
     try:
         os.chmod(path, stat.S_IMODE(held.st_mode) & ~OPEN_TO_OTHERS)
         now = os.stat(path)
-        if others_may_change(now.st_uid, now.st_mode):
-            return AppFolderRefusal(folder, None, "not_private")
     except OSError as e:
         return AppFolderRefusal(folder, e.errno, "not_private")
-    try:
-        return _entries_ours(path, folder)
-    except OSError as e:
-        return AppFolderRefusal(folder, e.errno, "not_private")
+    if others_may_change(now.st_uid, now.st_mode):
+        return AppFolderRefusal(folder, None, "not_private")
+    return None
 
 
-def _entries_ours(path: Path, folder: str) -> AppFolderRefusal | None:
-    """Every entry under `path` the user's own (links looked at, never followed), its folders made private."""
-    if sys.platform == "win32":  # never reached: Windows has no mode bits to open a folder (`others_may_change`)
-        return None
-    for name in sorted(os.listdir(path)):
-        entry = path / name
-        info = os.lstat(entry)
-        if info.st_uid != os.geteuid():
-            return AppFolderRefusal(folder, None, "not_ours")
-        if stat.S_ISDIR(info.st_mode):
+GONE: Final = frozenset({errno.ENOENT, errno.ENOTDIR})
+"""What the walk meets when an entry was removed or replaced after it was listed: only the user's own processes can
+do that (every folder is private before it is listed), such as the shell's webview writing its cache (BL-0095) or
+another instance of ours starting (the start runs before the instance lock). Gone, never a refusal (round 3, V3-2)."""
+
+
+def _entries_ours(path: Path) -> AppFolderRefusal | None:
+    """Every entry under the app folder `path` the user's own, at every start (S0323 round 3, V3-1; owner,
+    2026-12-14: "As recommended for all 5 open questions"): links are looked at, never followed; an entry of another
+    user account anywhere refuses the start (`not_ours`: it may have been put there while a folder was open, and the
+    agents' switch, the workspace registry and the bytecode are read with no owner check); a folder of the user's
+    that group or others may write in is made private (as `_make_private`, read back by `lstat`) before it is listed,
+    so nothing can be added to a folder between its listing and the end of the walk except by the user; an entry
+    that vanished or was replaced meanwhile is gone (`GONE`); any other failure to look refuses (`unchecked`, or
+    `not_private` for a change of mode). The folders to look at are kept in a list, never by recursion, so no depth
+    is too deep for the walk (the system's path limit refuses first, `unchecked`). Cost: one `lstat` per entry,
+    about 5 ms per 1,000 entries (journal S0323 round 3). POSIX only; macOS ACLs are not judged, a stated limit."""
+    folder = str(path)
+    me = os.geteuid()
+    todo = [path]
+    while todo:
+        here = todo.pop()
+        try:
+            names = os.listdir(here)
+        except OSError as e:
+            if here != path and e.errno in GONE:
+                continue
+            return AppFolderRefusal(folder, e.errno, "unchecked")
+        for name in names:
+            entry = here / name
+            try:
+                info = os.lstat(entry)
+            except OSError as e:
+                if e.errno in GONE:
+                    continue
+                return AppFolderRefusal(folder, e.errno, "unchecked")
+            if info.st_uid != me:
+                return AppFolderRefusal(folder, None, "not_ours")
+            if not stat.S_ISDIR(info.st_mode):
+                continue
             if info.st_mode & OPEN_TO_OTHERS:
-                os.chmod(entry, stat.S_IMODE(info.st_mode) & ~OPEN_TO_OTHERS)
-                if os.lstat(entry).st_mode & OPEN_TO_OTHERS:
+                try:
+                    os.chmod(entry, stat.S_IMODE(info.st_mode) & ~OPEN_TO_OTHERS)
+                    now = os.lstat(entry)
+                except OSError as e:
+                    if e.errno in GONE:
+                        continue
+                    return AppFolderRefusal(folder, e.errno, "not_private")
+                if (now.st_dev, now.st_ino) != (info.st_dev, info.st_ino):
+                    continue  # replaced meanwhile, by the user (its folder is private): gone
+                if now.st_mode & OPEN_TO_OTHERS:
                     return AppFolderRefusal(folder, None, "not_private")
-            refused = _entries_ours(entry, folder)
-            if refused is not None:
-                return refused
+            todo.append(entry)
     return None
 
 
@@ -313,8 +359,10 @@ def prepare(path: Path) -> AppFolder | AppFolderRefusal:
     now is 0700 and the user's own (the user's umask can only take bits away). A folder already there (a link
     followed) that another user account owns is refused, never changed; one of the user's that group or others may
     write in is made private first (`_make_private`; S0323 round 2, V2-1: on Linux the desktop shell's webview may
-    make this folder before the sidecar, 0775 under the usual umask 002; round 1 refused it). Another account must
-    never plant a file Finzytrack trusts, such as a key fingerprint or the run file."""
+    make this folder before the sidecar, 0775 under the usual umask 002; round 1 refused it). Then, at every start,
+    every entry in it is looked at (`_entries_ours`; round 3, V3-1): another account must never plant a file
+    Finzytrack trusts, such as a key fingerprint or the run file, and a refusal holds until the user removes the
+    entry."""
     folder = str(path)
     try:
         try:
@@ -329,6 +377,10 @@ def prepare(path: Path) -> AppFolder | AppFolderRefusal:
                 refused = _make_private(path, held)
                 if refused is not None:
                     return refused
+        if sys.platform != "win32":  # Windows: no mode bits, no owner check (a stated limit, `others_may_change`)
+            refused = _entries_ours(path)  # at every start, a folder made now included (round 3, V3-1)
+            if refused is not None:
+                return refused
         made = AppFolder.of(path)
         for parent in dict.fromkeys((path.parent, path.resolve(strict=True).parent)):  # a link: its folder's too
             _sync_folder(parent)

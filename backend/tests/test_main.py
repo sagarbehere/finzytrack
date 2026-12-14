@@ -2308,10 +2308,7 @@ def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_
         return got
 
     monkeypatch.setattr(os, "lstat", lstat)
-    try:
-        refusal = app_folder.prepare(data)
-    finally:
-        data.chmod(0o700)
+    refusal = app_folder.prepare(data)
     assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
     assert isinstance(refusal, app_folder.AppFolderRefusal)
     assert refusal.text == (
@@ -2319,12 +2316,11 @@ def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_
         "this computer. Open Finzytrack from the account that owns the folder, or make your user account the owner of "
         "the folder and everything in it, then open Finzytrack again."
     )
+    assert data.stat().st_mode & 0o777 == 0o755, "the folder itself was made private before the walk"
+    second = app_folder.prepare(data)  # V3-1: the next start, the folder left as the first one left it
+    assert second == app_folder.AppFolderRefusal(str(data), None, "not_ours"), "the refusal lasts every start"
     monkeypatch.setattr(os, "lstat", real)
-    data.chmod(0o777)
-    try:
-        assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
-    finally:
-        data.chmod(0o700)
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
 
 
 def test_S0323_r2_a_folder_that_could_not_be_made_private_refuses_the_start(
@@ -2464,14 +2460,263 @@ def test_S0323_r2_a_folder_inside_that_could_not_be_made_private_or_looked_at_re
     try:
         monkeypatch.setattr(os, "chmod", ignored_inside)
         assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+        assert data.stat().st_mode & 0o777 == 0o755
+        # V3-1/V3-3: the next start, the folder left as the first one left it: the folder inside is still open
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
         monkeypatch.undo()
         inner.chmod(0o000)
         data.chmod(0o777)
-        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "not_private")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
     finally:
         monkeypatch.undo()
         inner.chmod(0o700)
         data.chmod(0o700)
+
+
+def _seen_as_another_accounts(monkeypatch: pytest.MonkeyPatch, *planted: Path) -> None:
+    """A test cannot `chown`: `os.lstat` tells these entries as another account's (the walk's one seam)."""
+    real = os.lstat
+    me = os.geteuid()
+
+    def lstat(path: str | os.PathLike[str], **kw: Any) -> os.stat_result:
+        got = real(path, **kw)
+        if Path(path) in planted:
+            fields = list(got)
+            fields[4] = me + 1  # st_uid
+            return os.stat_result(fields)
+        return got
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+@pytest.mark.parametrize("where", ["workspaces.json", "logs/planted", "a/b/c/deep", "link"])
+def test_S0323_r3_an_entry_of_another_account_refuses_every_start_in_a_private_folder_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """V3-1 (owner, 2026-12-14: "As recommended for all 5 open questions": the walk at every start): a folder that is
+    already private, or was made private by an earlier start, is still looked at; another account's entry anywhere
+    in it (a link judged by its own owner, never followed) refuses every start, and the start changes nothing."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    (data / "a" / "b" / "c").mkdir(parents=True)
+    planted = data / where
+    if where == "link":
+        planted.symlink_to(tmp_path)
+    else:
+        planted.write_bytes(b"{}")
+    data.chmod(0o700)
+    _seen_as_another_accounts(monkeypatch, planted)
+    for _ in range(2):
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+        assert data.stat().st_mode & 0o777 == 0o700
+    monkeypatch.undo()
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
+
+
+def test_S0323_r3_a_folder_inside_that_others_may_write_in_is_made_private_at_every_start(tmp_path: Path) -> None:
+    """The walk runs at every start, so a folder inside left open (by the shell's webview, BL-0095, after an earlier
+    start) is made private even when the app folder itself already is; nothing else is changed."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "webkitgtk" / "cache"
+    inner.mkdir(parents=True)
+    (inner / "entry").write_bytes(b"x")
+    (inner / "entry").chmod(0o666)
+    data.chmod(0o700)
+    inner.chmod(0o777)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert data.stat().st_mode & 0o777 == 0o700
+    assert inner.stat().st_mode & 0o777 == 0o755
+    assert (inner / "entry").stat().st_mode & 0o777 == 0o666, "files are not judged"
+
+
+def test_S0323_r3_a_folder_inside_that_cannot_be_looked_at_refuses_every_start_with_its_own_text(
+    tmp_path: Path,
+) -> None:
+    """Fail closed (INV-22): a folder of the user's inside the app folder that cannot be listed hides who owns what
+    is in it, so the start refuses, at every start, with a text that says what failed (V3-2's lesson: never "other
+    accounts may change it" when that is not what happened). Must pass once it can be listed again."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "logs"
+    inner.mkdir(parents=True)
+    data.chmod(0o700)
+    inner.chmod(0o000)
+    try:
+        for _ in range(2):
+            refusal = app_folder.prepare(data)
+            assert refusal == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked")
+            assert isinstance(refusal, app_folder.AppFolderRefusal)
+            assert refusal.text == (
+                f"Finzytrack cannot start: it could not check who owns everything in its data folder {data} "
+                f"({os.strerror(errno.EACCES)}). Make sure your user account may open every folder in it, then open "
+                "Finzytrack again."
+            )
+    finally:
+        inner.chmod(0o700)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch, name: str, at: Path, code: int, also_listed: str | None = None) -> None:
+    """`os.<name>` fails with `code` at `at` (an entry gone or changed between two calls of the walk), and, with
+    `also_listed`, `os.listdir` of `at.parent` names it though it is not there."""
+    real = getattr(os, name)
+
+    def failing(path: str | os.PathLike[str], *a: Any, **kw: Any) -> Any:
+        if Path(path) == at:
+            raise OSError(code, os.strerror(code), str(path))
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(os, name, failing)
+    if also_listed is not None:
+        listdir = os.listdir
+
+        def listed(path: str | os.PathLike[str]) -> list[str]:
+            got = listdir(path)
+            return [*got, also_listed] if Path(path) == at.parent else got
+
+        monkeypatch.setattr(os, "listdir", listed)
+
+
+@pytest.mark.parametrize("top_open", [False, True])
+@pytest.mark.parametrize(
+    ("call", "target", "code", "listed"),
+    [
+        ("lstat", "logs/ghost", errno.ENOENT, "ghost"),  # listed, then removed before its lstat
+        ("listdir", "logs", errno.ENOENT, None),  # a folder removed between its lstat and its listing
+        ("listdir", "logs", errno.ENOTDIR, None),  # a folder replaced by a file of the user's
+        ("chmod", "cache", errno.ENOENT, None),  # an open folder removed before it was made private
+    ],
+)
+def test_S0323_r3_an_entry_that_vanishes_during_the_walk_is_gone_never_a_refusal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    top_open: bool,
+    call: str,
+    target: str,
+    code: int,
+    listed: str | None,
+) -> None:
+    """V3-2: the user's own processes write in the app folder while the sidecar starts (the Linux webview; another
+    instance of ours, since the start runs before the instance lock). Only the user may change the folder once it is
+    private, and every folder is made private before it is listed, so what vanished was the user's: it counts as
+    gone. Must not pass: the same calls failing with EACCES refuse (`unchecked`, or `not_private` for the change of
+    mode)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    (data / "cache").mkdir()
+    (data / "cache").chmod(0o775)
+    data.chmod(0o777 if top_open else 0o700)
+    try:
+        _failing(monkeypatch, call, data / target, code, listed)
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        monkeypatch.undo()
+        (data / "cache").chmod(0o775)
+        _failing(monkeypatch, call, data / target, errno.EACCES, listed)
+        why = "not_private" if call == "chmod" else "unchecked"
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, why)
+    finally:
+        monkeypatch.undo()
+        data.chmod(0o700)
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.ENOTDIR])
+def test_S0323_r3_the_app_folder_itself_that_cannot_be_listed_is_never_taken_as_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """Only what is inside the app folder may vanish as gone: the folder itself not listed (removed or replaced at
+    that instant) refuses the start, never taken as a folder with nothing in it."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    _failing(monkeypatch, "listdir", data, code)
+    assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), code, "unchecked")
+
+
+def test_S0323_r3_a_live_writer_in_the_folder_never_refuses_the_start(tmp_path: Path) -> None:
+    """V3-2's repro: a thread removes and makes files and folders in the app folder (the webview's cache) while the
+    start walks it, which the walk made private first (0775 again before each start, as the shell leaves it)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    cache = data / "webkitgtk" / "cache"
+    cache.mkdir(parents=True)
+    for i in range(2000):
+        (cache / f"e{i}").write_bytes(b"x")
+    stop = threading.Event()
+
+    def churn() -> None:
+        i = 0
+        while not stop.is_set():
+            entry, folder = cache / f"e{i % 2000}", cache / f"d{i % 50}"
+            try:
+                entry.unlink()
+            except FileNotFoundError:
+                entry.write_bytes(b"x")
+            try:
+                shutil.rmtree(folder)
+            except FileNotFoundError:
+                (folder / "inner").mkdir(parents=True, exist_ok=True)
+            i += 1
+
+    writer = threading.Thread(target=churn)
+    writer.start()
+    got: list[object] = []
+    try:
+        for _ in range(20):
+            for each in (data, data / "webkitgtk", cache):
+                each.chmod(0o775)
+            got.append(app_folder.prepare(data))
+    finally:
+        stop.set()
+        writer.join()
+        data.chmod(0o700)
+    assert [r for r in got if not isinstance(r, AppFolder)] == []
+
+
+def test_S0323_r3_a_deep_app_folder_is_walked_without_recursion(tmp_path: Path) -> None:
+    """The walk keeps its own list of folders to look at: a tree deeper than Python's recursion limit (V3 note 4: on
+    Linux, PATH_MAX 4096 lets a path go deeper than about 1000 levels) is walked, never a crash at start. Here the
+    limit is lowered instead of the tree made that deep."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    import inspect
+
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    deep = data.joinpath(*(["d"] * 200))
+    deep.mkdir(parents=True)
+    (deep / "last").write_bytes(b"x")
+    data.chmod(0o775)
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 100)
+    try:
+        got = app_folder.prepare(data)
+    finally:
+        sys.setrecursionlimit(limit)
+        data.chmod(0o700)
+    assert isinstance(got, AppFolder)
 
 
 def test_S0323_r2_the_users_open_app_folder_is_made_private_and_the_sidecar_starts(

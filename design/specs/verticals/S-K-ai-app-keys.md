@@ -90,10 +90,14 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
     a file's write bits decide its bytes, which another account may already have changed in a way no check can see.
     The app folder differs (S0323 round 2, V2-1; owner, 2026-12-13: "Yes, option b"): the start refuses one that
     belongs to another account (`msg:start.app_folder_shared`) and makes the user's own private, since a folder's
-    write bits decide only what may be added from now on, and what another account added shows by its owner (the
-    start refuses such an entry). Finzytrack writes the file 0600, so this meets only a file copied or restored by
-    hand. **Limit (Windows):** neither is checked there (no mode bits; the app folder inherits the user profile's
-    ACL).
+    write bits decide only what may be added from now on, and what another account added shows by its owner: every
+    start looks at every entry in the app folder (links not followed) and refuses one of another account, at every
+    start until it is gone (S0323 round 3, V3-1; owner, 2026-12-14: "As recommended for all 5 open questions"); an
+    entry removed while the start looks is gone, never a refusal (V3-2); a folder in it that cannot be looked at
+    refuses the start (`msg:start.app_folder_unchecked`). The look costs about 5 ms per 1,000 entries. Finzytrack
+    writes the file 0600, so this meets only a file copied or restored by hand. **Limit (Windows):** neither is
+    checked there (no mode bits; the app folder inherits the user profile's ACL). **Limit (macOS ACLs):** an access
+    control list that lets others add to a folder whose mode is private is not judged (S0323 round 3, V3-4).
 - **Check:** find the entry by `id` (a dict); hash the secret; `hmac.compare_digest` with the stored hash; an unknown id
   is compared against a fixed dummy digest (kept; no claim that it makes timing uniform: the id is not secret).
 - **When it is checked:** on the bridge path, after `Callers.call` has used up the challenge, read the body and found
@@ -335,8 +339,9 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
     key nobody holds: it counts toward the 50 and can only be revoked (S0323, RT-8). The window's dialog cannot be
     closed while its create is in flight.
 15. Another user account that can change the key file, or that owns the app folder or an entry in it: refused, not
-    defended (POSIX); the user's own app folder that others may write in is made private at start (S0323 round 2,
-    V2-1); on Windows neither is checked (S0323, RT-1).
+    defended (POSIX), at every start (S0323 round 3, V3-1); the user's own app folder that others may write in is
+    made private at start (S0323 round 2, V2-1); on Windows neither is checked (S0323, RT-1), and on macOS an ACL
+    that opens a folder of private mode to others is not judged (V3-4).
 
 ## 14. Decided: the owner's answers to Q1-Q5
 
