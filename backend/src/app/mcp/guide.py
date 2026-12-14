@@ -74,6 +74,8 @@ RECIPES: Final = (
             "Never invent an account name: on ACCOUNT_UNKNOWN, pick a listed account or ask the user.",
             "Amounts are exact decimal texts: write them as the user or the statement gives them.",
             "Never propose the same transaction again while its change is queued or pending.",
+            "To add a transaction like one transactions_list answered, copy it without its id, content_hash and "
+            "key_digest: those name the listed one, and transactions_add refuses them.",
         ),
     ),
     Recipe(

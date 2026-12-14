@@ -723,10 +723,12 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.EDIT_SENT_TO_ADD,
             ErrorClass.INVALID,
             retryable=False,
-            message="This tool only adds a new transaction, and the request names an existing one.",
+            message="This tool only adds a new transaction, and the request has fields that name an existing one.",
             data_safe=True,  # refused before the input was read: nothing was prepared or written
-            next_step="To change an existing transaction, ask the user to change it in Finzytrack. Do not add a new "
-            "one in its place.",
+            # S0333 round 1 (verifier V1): the input cannot tell a new transaction copied from a listed one from an
+            # edit, so the next step leaves both open and names every key the refusal reads (the guidance check)
+            next_step="If this is a new transaction, send it again without id, transaction_id, content_hash, "
+            "key_digest or target. To change an existing transaction, ask the user to change it in Finzytrack.",
             details=None,
             # S0333: no AI tool changes a transaction yet; A-transactions TS6's transactions_propose_edit (BL-0627)
             see=None,

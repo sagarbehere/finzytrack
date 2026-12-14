@@ -9,7 +9,14 @@ names an agent-visible tool; every guide recipe names only agent-visible tools, 
 `see`, the right tool, and its `next_step` names it), item 3 (recipes are about multi-step jobs only), conventions §7
 (a job is a user's intent in one sentence, with no tool names). As built (S0333 D2): a job whose tool is planned
 (`app.mcp.jobs.PLANNED`, with the backlog row that builds it) is the one job no tool owns; it is stale once a tool
-owns it.
+owns it. Round 1 (verifier V2-V4) added: a planned job some `not_for` or wrong-tool refusal names, whose row is still
+open; a wrong-tool key that is never a field of the tool's own input, and a wrong-tool code whose `next_step` names
+every key it refuses (so a caller that meant the tool's own job knows what to drop, V1); a recipe's text checked too.
+
+**A tool-like word** (`tool_like`) is a snake_case word whose first part is an area of some tool or whose last part is
+the last part of some tool (`transaction_add`, `accounts_lst`): the instructions, recipes and jobs may name only real
+tools (and recipe topics) that way; field names (`plan_id`, `as_of`, `content_hash`) are neither. Stated limit: a word
+misspelt in both parts (`accout_lst`) is not seen.
 
 The check is `guidance_problems`, run on the product's catalogue (it must answer nothing) and, rule by rule, on a
 planted catalogue that breaks exactly that rule (EP-29: each rule beside the case that must not pass).
@@ -36,7 +43,7 @@ from app.platform.errors import ErrorCode, ErrorSpec, spec_for, specs
 pytestmark = pytest.mark.cap("CAP-MCP-SERVER")
 
 REPO = Path(__file__).resolve().parents[3]
-BACKLOG_ROW = re.compile(r"^\| (BL-\d{4}) \|", re.MULTILINE)
+OPEN_ROW = re.compile(r"^\| (BL-\d{4}) \|.*\| (?:open|in-progress) \|", re.MULTILINE)
 SNAKE = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b")
 
 NO_JOB = "an agent-visible tool names no use_for job"
@@ -44,7 +51,8 @@ UNKNOWN_JOB = "names a job that is not in JOBS"
 TWO_OWNERS = "a job is claimed by two tools"
 NO_OWNER = "a job no tool owns (and no tool is planned for)"
 PLANNED_OWNED = "a planned job that a tool owns (remove it from PLANNED)"
-PLANNED_NO_ROW = "a planned job whose backlog row does not exist"
+PLANNED_NO_ROW = "a planned job whose backlog row is not open"
+PLANNED_UNREFERENCED = "a planned job no not_for and no wrong-tool refusal names"
 NOT_FOR_OWN = "a not_for names the tool's own job"
 NOT_FOR_NOBODY = "a not_for names a job no other tool owns"
 TOO_LONG = f"the rendered description is over {MAX_DESCRIPTION} characters"
@@ -54,17 +62,33 @@ SEE_NO_TOOL = "a see names no agent-visible tool"
 WRONG_NOT_DECLARED = "a wrong-tool code is not among the tool's errors"
 WRONG_SEE = "a wrong-tool code's see is not its job's owner"
 WRONG_STEP = "a wrong-tool code's next_step does not name its see"
+WRONG_KEY_IS_INPUT = "a wrong-tool key is a field of the tool's own input"
+WRONG_KEYS_UNNAMED = "a wrong-tool code's next_step does not name every key it refuses"
 RECIPE_TOOL = "a recipe step names no agent-visible tool"
 RECIPE_ONE_TOOL = "a recipe takes fewer than two tools"
 RECIPE_TWICE = "a recipe topic is listed twice"
+RECIPE_TEXT_TOOL = "a recipe's text names a tool that does not exist"
 INSTRUCTIONS_TOOL = "the instructions name a tool that does not exist"
 JOB_NAMES_TOOL = "a job's sentence names a tool"
 JOB_NOT_A_SENTENCE = "a job is one plain sentence: lower-case first word, no final full stop, no backticks"
 JOB_TWICE = "a job key is listed twice"
 
 
-def backlog_ids() -> frozenset[str]:
-    return frozenset(BACKLOG_ROW.findall((REPO / "design" / "backlog.md").read_text("utf-8")))
+def open_rows() -> frozenset[str]:
+    """The backlog rows still `open` or `in-progress`."""
+    return frozenset(OPEN_ROW.findall((REPO / "design" / "backlog.md").read_text("utf-8")))
+
+
+def tool_like(word: str, ops: Sequence[Op[Any, Any]]) -> bool:
+    """A snake_case word shaped as a tool name: its first part an area, or its last part a tool's last part."""
+    names = [op.mcp_name.split("_") for op in ops]
+    return word.split("_")[0] in {n[0] for n in names} or word.split("_")[-1] in {n[-1] for n in names}
+
+
+def input_keys(op: Op[Any, Any]) -> set[str]:
+    """The top-level keys the tool's own input takes (its fields and their aliases), and the MCP-added `workspace`."""
+    fields = op.input.model_fields
+    return {*fields, *(f.alias for f in fields.values() if f.alias), "workspace"}
 
 
 def guidance_problems(
@@ -79,10 +103,9 @@ def guidance_problems(
 ) -> list[str]:
     """Every way the catalogue breaks §4.6 item 4, each as `<tool or job>: <rule>`; empty when it holds."""
     specs_by_code = {s.code: s for s in (specs() if registry is None else registry)}
-    rows = backlog_ids() if rows is None else rows
+    rows = open_rows() if rows is None else rows
     agent_ops = [op for op in ops if op.agents]
     tools = {op.mcp_name for op in agent_ops}
-    areas = {op.mcp_name.split("_")[0] for op in ops}
     job_keys = [j.key for j in jobs]
     planned_jobs = dict(planned)
     out: list[str] = []
@@ -90,7 +113,7 @@ def guidance_problems(
     for key in {k for k in job_keys if job_keys.count(k) > 1}:
         out.append(f"{key}: {JOB_TWICE}")
     for j in jobs:
-        if any(word.split("_")[0] in areas for word in SNAKE.findall(j.does)):
+        if any(tool_like(word, ops) for word in SNAKE.findall(j.does)):
             out.append(f"{j.key}: {JOB_NAMES_TOOL}")
         if not j.does or j.does[0] != j.does[0].lower() or j.does.rstrip().endswith(".") or "`" in j.does:
             out.append(f"{j.key}: {JOB_NOT_A_SENTENCE}")
@@ -109,6 +132,7 @@ def guidance_problems(
     for key in job_keys:
         if key not in owners and key not in planned_jobs:
             out.append(f"{key}: {NO_OWNER}")
+    mistaken = {key for op in agent_ops for key in (*op.not_for, *(w.job for w in op.wrong_tool))}
     for key, row in planned_jobs.items():
         if key not in job_keys:
             out.append(f"{key}: {UNKNOWN_JOB}")
@@ -116,6 +140,8 @@ def guidance_problems(
             out.append(f"{key}: {PLANNED_OWNED}")
         if row not in rows:
             out.append(f"{key}: {PLANNED_NO_ROW} ({row})")
+        if key not in mistaken:
+            out.append(f"{key}: {PLANNED_UNREFERENCED}")
 
     for op in agent_ops:
         for key in op.not_for:
@@ -138,9 +164,13 @@ def guidance_problems(
                 out.append(f"{op.mcp_name}: {WRONG_NOT_DECLARED} ({wrong.code})")
             if wrong.job not in job_keys:
                 out.append(f"{op.mcp_name}: {UNKNOWN_JOB} ({wrong.job})")
+            for key in sorted(wrong.keys & input_keys(op)):
+                out.append(f"{op.mcp_name}: {WRONG_KEY_IS_INPUT} ({key})")
             spec = specs_by_code.get(wrong.code)
             if spec is None:
                 continue
+            if any(not re.search(rf"\b{re.escape(key)}\b", spec.next_step) for key in wrong.keys):
+                out.append(f"{op.mcp_name}: {WRONG_KEYS_UNNAMED} ({wrong.code})")
             owner = owners.get(wrong.job, [None])[0]
             if spec.see != owner:
                 out.append(f"{op.mcp_name}: {WRONG_SEE} ({wrong.code})")
@@ -160,12 +190,20 @@ def guidance_problems(
                 out.append(f"{recipe.topic}: {RECIPE_TOOL} ({step.tool})")
         if len({step.tool for step in recipe.steps}) < 2:
             out.append(f"{recipe.topic}: {RECIPE_ONE_TOOL}")
+        for word in sorted(
+            _unknown_tools((recipe.job, *(s.does for s in recipe.steps), *recipe.pitfalls), ops, topics)
+        ):
+            out.append(f"{recipe.topic}: {RECIPE_TEXT_TOOL} ({word})")
 
-    for text in instructions:
-        for word in sorted(set(SNAKE.findall(text))):
-            if word.split("_")[0] in areas and word not in tools:
-                out.append(f"{word}: {INSTRUCTIONS_TOOL}")
+    for word in sorted(_unknown_tools(instructions, ops, topics)):
+        out.append(f"{word}: {INSTRUCTIONS_TOOL}")
     return out
+
+
+def _unknown_tools(texts: Iterable[str], ops: Sequence[Op[Any, Any]], topics: Iterable[str]) -> set[str]:
+    """The tool-like words of `texts` that are neither an agent-visible tool nor a recipe topic."""
+    known = {op.mcp_name for op in ops if op.agents} | set(topics)
+    return {w for text in texts for w in SNAKE.findall(text) if tool_like(w, ops) and w not in known}
 
 
 # -- the product's catalogue -------------------------------------------------------------------------------------------
@@ -202,6 +240,25 @@ def test_a_not_for_on_a_planned_job_says_there_is_no_tool_yet() -> None:
     text = describe(REGISTRY.get("transactions.add"), REGISTRY.ops)
     assert "Not for: change an existing transaction" in text
     assert "(no tool for this yet: ask the user to do it in Finzytrack)" in text
+
+
+def test_a_not_for_on_a_job_only_a_hidden_tool_claims_names_no_tool() -> None:
+    """Round 1 (verifier V4): `jobs.owner` is the agent-visible owner; a hidden tool is never named as the right one."""
+    one = op("test.one", use_for=("test.a",), not_for=("test.b",))
+    hidden = op("test.hidden", use_for=("test.b",), agents=False)
+    text = describe(one, (one, hidden), jobs=TWO_JOBS, planned=())
+    assert "test_hidden" not in text
+    assert text.endswith("Not for: do the second thing.")
+
+
+def test_only_open_and_in_progress_backlog_rows_can_hold_a_plan() -> None:
+    """Round 1 (verifier V3): a planned job's row must still be open; a done, removed or deferred row is not."""
+    rows = "\n".join(
+        f"| BL-000{n} | x | WS-AI | L-A | {status} | - |"
+        for n, status in enumerate(("open", "in-progress", "done", "removed", "post-v0.4", "parked"), start=1)
+    )
+    assert OPEN_ROW.findall(rows) == ["BL-0001", "BL-0002"]
+    assert "BL-0627" in open_rows()
 
 
 def test_a_tool_with_no_jobs_is_described_by_its_summary_alone() -> None:
@@ -248,6 +305,31 @@ def op(
         use_for=use_for,
         not_for=not_for,
         wrong_tool=wrong_tool,
+    )
+    return made
+
+
+class Tagged(BaseModel, frozen=True, extra="forbid"):
+    tags: tuple[str, ...] = ()
+
+
+def _run_tagged(ctx: object, inp: Tagged) -> Out:
+    return Out()
+
+
+def tagged(wrong: WrongTool) -> Op[Any, Any]:
+    """`test.one` with an input field (`tags`) and one wrong-tool refusal."""
+    made: Op[Any, Any] = query(
+        name="test.one",
+        version=1,
+        scope="app",
+        summary="s",
+        input=Tagged,
+        output=Out,
+        errors=(ErrorCode.BUSY,),
+        run=_run_tagged,
+        use_for=("test.a",),
+        wrong_tool=(wrong,),
     )
     return made
 
@@ -449,7 +531,11 @@ def test_the_planted_catalogue_holds_every_rule() -> None:
                 ),
                 GOOD[1],
             ),
-            {"jobs": (*TWO_JOBS, GuideJob("test.c", "do a third thing")), "planned": (("test.c", "BL-0001"),)},
+            {
+                "jobs": (*TWO_JOBS, GuideJob("test.c", "do a third thing")),
+                "planned": (("test.c", "BL-0001"),),
+                "registry": _seeing(None, "Send it again without id."),
+            },
             None,
             id="a wrong-tool code with no see for a planned job passes",
         ),
@@ -466,6 +552,42 @@ def test_the_planted_catalogue_holds_every_rule() -> None:
             {},
             f"test_one: {UNKNOWN_JOB} (test.z)",
             id="a wrong-tool job not in JOBS",
+        ),
+        pytest.param(
+            GOOD,
+            {"jobs": (*TWO_JOBS, GuideJob("test.c", "do a third thing")), "planned": (("test.c", "BL-0001"),)},
+            f"test.c: {PLANNED_UNREFERENCED}",
+            id="a planned job nothing is mistaken for",
+        ),
+        pytest.param(
+            (tagged(WrongTool(frozenset({"tags", "id"}), ErrorCode.BUSY, "test.b")), GOOD[1]),
+            {"registry": _seeing("test_two", "Use test_two without tags or id.")},
+            f"test_one: {WRONG_KEY_IS_INPUT} (tags)",
+            id="a wrong-tool key the tool's input takes",
+        ),
+        pytest.param(
+            (tagged(WrongTool(frozenset({"workspace"}), ErrorCode.BUSY, "test.b")), GOOD[1]),
+            {"registry": _seeing("test_two", "Use test_two without workspace.")},
+            f"test_one: {WRONG_KEY_IS_INPUT} (workspace)",
+            id="a wrong-tool key the MCP layer adds",
+        ),
+        pytest.param(
+            (tagged(WrongTool(frozenset({"id"}), ErrorCode.BUSY, "test.b")), GOOD[1]),
+            {"registry": _seeing("test_two", "Send it without id, or use test_two.")},
+            None,
+            id="a wrong-tool key the input does not take passes",
+        ),
+        pytest.param(
+            (tagged(WrongTool(frozenset({"id", "target"}), ErrorCode.BUSY, "test.b")), GOOD[1]),
+            {"registry": _seeing("test_two", "Send it without id, or use test_two.")},
+            f"test_one: {WRONG_KEYS_UNNAMED} (BUSY)",
+            id="a wrong-tool next step that leaves a refused key unnamed",
+        ),
+        pytest.param(
+            (tagged(WrongTool(frozenset({"id"}), ErrorCode.BUSY, "test.b")), GOOD[1]),
+            {"registry": _seeing("test_two", "Send it without identifier, or use test_two.")},
+            f"test_one: {WRONG_KEYS_UNNAMED} (BUSY)",
+            id="a wrong-tool key named only inside a longer word",
         ),
         pytest.param(
             GOOD,
@@ -486,6 +608,45 @@ def test_the_planted_catalogue_holds_every_rule() -> None:
             id="a recipe of one tool",
         ),
         pytest.param(GOOD, {"recipes": (GOOD_RECIPE, GOOD_RECIPE)}, f"both: {RECIPE_TWICE}", id="a recipe twice"),
+        pytest.param(
+            GOOD,
+            {
+                "recipes": (
+                    replace(GOOD_RECIPE, steps=(RecipeStep("test_one", "then call test_gone"), GOOD_RECIPE.steps[1])),
+                )
+            },
+            f"both: {RECIPE_TEXT_TOOL} (test_gone)",
+            id="a recipe step's text naming no tool",
+        ),
+        pytest.param(
+            GOOD,
+            {"recipes": (replace(GOOD_RECIPE, pitfalls=("Never call test_frobnicate.",)),)},
+            f"both: {RECIPE_TEXT_TOOL} (test_frobnicate)",
+            id="a recipe pitfall naming no tool",
+        ),
+        pytest.param(
+            GOOD,
+            {"recipes": (replace(GOOD_RECIPE, job="do it with tset_two"),)},
+            f"both: {RECIPE_TEXT_TOOL} (tset_two)",
+            id="a recipe's job line naming a misspelt tool",
+        ),
+        pytest.param(
+            GOOD,
+            {
+                "recipes": (
+                    replace(GOOD_RECIPE, pitfalls=("Pass plan_id on; to go back, see undo_it.",)),
+                    replace(GOOD_RECIPE, topic="undo_it"),
+                )
+            },
+            None,
+            id="a recipe's text naming a field and a recipe topic passes",
+        ),
+        pytest.param(
+            GOOD,
+            {"instructions": ("Call test_one, then tset_two.",)},
+            f"tset_two: {INSTRUCTIONS_TOOL}",
+            id="the instructions name a tool with a misspelt area",
+        ),
         pytest.param(
             GOOD,
             {"instructions": ("Call test_one, then test_frobnicate.",)},
@@ -509,6 +670,12 @@ def test_the_planted_catalogue_holds_every_rule() -> None:
             {"jobs": (GuideJob("test.a", "call test_two first"), JOB_B)},
             f"test.a: {JOB_NAMES_TOOL}",
             id="a job naming a tool",
+        ),
+        pytest.param(
+            GOOD,
+            {"jobs": (GuideJob("test.a", "call tset_two first"), JOB_B)},
+            f"test.a: {JOB_NAMES_TOOL}",
+            id="a job naming a misspelt tool",
         ),
         pytest.param(
             GOOD,

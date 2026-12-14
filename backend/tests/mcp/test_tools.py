@@ -557,6 +557,48 @@ def test_s0333_a_well_formed_add_and_an_identity_word_inside_a_posting_are_not_t
 
 
 @pytest.mark.op("transactions.add")
+@pytest.mark.error_code("EDIT_SENT_TO_ADD")
+def test_s0333_a_new_transaction_copied_from_a_listed_one_is_told_how_to_add_it(tmp_path: Path) -> None:
+    """Round 1 (verifier V1, its `test_v1`): "add this month's rent like last month's" copies the block
+    `transactions_list` answered, with its id, content_hash and key_digest, and a new date. The input cannot tell that
+    from an edit, so the refusal leaves both paths open: drop those keys for a new one, or ask the user to change the
+    existing one. It never says not to add."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    listed_copy = {
+        **dinner(date="2024-03-03"),
+        "id": {"untrusted": "x"},
+        "content_hash": "a" * 64,
+        "key_digest": "b" * 64,
+    }
+    err = error_of(agent.call("transactions_add", {"workspace": K, **listed_copy}))
+    assert err["code"] == "EDIT_SENT_TO_ADD"
+    step = err["next_step"]
+    assert "Do not add a new" not in step, step
+    assert "If this is a new transaction, send it again without id, transaction_id, content_hash" in step
+    assert "To change an existing transaction" in step
+    assert r.previews.orders == []
+    copy = {k: v for k, v in listed_copy.items() if k not in {"id", "content_hash", "key_digest"}}
+    data_of(agent.call("transactions_add", {"workspace": K, **copy}))
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_a_real_add_with_every_optional_field_is_not_the_wrong_tool(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52; verifier V2, its `test_v2`): the must-pass side for every field of the
+    add's input, so a wrong-tool key that is one of them (`tags`, `links`, `flag`) fails here as well as in the
+    guidance check (`WRONG_KEY_IS_INPUT`)."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    full = dinner(flag="!", tags=["trip"], links=["l1"], reason="the user asked")
+    assert set(full) == set(REGISTRY.get("transactions.add").input.model_fields)
+    data_of(agent.call("transactions_add", {"workspace": K, **full}))
+
+
+@pytest.mark.op("transactions.add")
 def test_s0333_the_windows_add_route_never_reaches_the_wrong_tool_check(tmp_path: Path) -> None:
     """@regression-guard (passes on 05c85c52): the window's body is validated by its route first (FastAPI), so its
     answer is unchanged."""
