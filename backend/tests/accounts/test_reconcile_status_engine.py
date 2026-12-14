@@ -239,6 +239,26 @@ EDGES = """option "operating_currency" "EUR"
 2026-11-01 balance Assets:BrokerD:Joint 10 VTI
 2026-11-01 balance Assets:BrokerE:A 10 VTI
 
+2020-01-01 open Assets:BrokerH
+2020-01-01 open Assets:BrokerH:A VTI
+2020-01-01 open Assets:BrokerJ
+2020-01-01 open Assets:BrokerJ:A VTI
+
+2020-06-01 * "cash"
+  Assets:BrokerH  40.00 USD
+  Assets:BrokerJ  40.00 USD
+  Equity:Opening  -80.00 USD
+2020-12-01 * "buy"
+  Assets:BrokerH:A  10 VTI
+  Assets:BrokerJ:A  10 VTI
+  Assets:BrokerJ:Typo  3 VTI
+  Equity:Opening  -23 VTI
+2020-02-01 balance Assets:BrokerH:Typo 0 VTI
+2026-11-01 balance Assets:BrokerH 40.00 USD
+2026-11-01 balance Assets:BrokerH:A 10 VTI
+2026-11-01 balance Assets:BrokerJ 40.00 USD
+2026-11-01 balance Assets:BrokerJ:A 10 VTI
+
 2026-10-05 * "ghost spend"
   Assets:Ghost  -20.00 EUR
   Expenses:Food
@@ -359,3 +379,20 @@ def test_a_commodity_covered_below_is_dated_by_its_oldest_part(edges: main.UserC
         "Assets:BrokerD:Joint:Alice",
         2,
     )
+
+
+def test_a_check_on_an_unopened_sub_account_dates_nothing_and_its_lines_still_count(edges: main.UserContainer) -> None:
+    # S0334 verifier r1 V1-1 on the built mirror (must-not-pass: BrokerH's VTI through 2020-01-31 on BrokerH:Typo, a
+    # name Beancount reports unknown and reconcile.status answers ACCOUNT_UNKNOWN for): A's check dates it. Beancount
+    # keeps lines on an unopened account and sums them into the parent, so BrokerJ:Typo's 3 VTI, with no check over
+    # them, leave BrokerJ's VTI never checked and undated.
+    marks = edge_marks(edges, "2026-11-30")
+    h = {c.commodity: c for c in marks["Assets:BrokerH"].commodities}["VTI"]
+    assert (h.state, h.reconciled_through, h.through_account, h.transactions_since) == (
+        "reconciled",
+        "2026-10-31",
+        "Assets:BrokerH:A",
+        0,
+    )
+    j = {c.commodity: c for c in marks["Assets:BrokerJ"].commodities}["VTI"]
+    assert (j.state, j.unchecked_holders, j.reconciled_through, j.through_account) == ("never_checked", 1, None, None)

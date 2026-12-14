@@ -1522,11 +1522,12 @@ class Subtree:
       or on an account above them up to it;
     - `through` (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-through-
       date.md`): the check that dates it, "as reconciled as its least recently checked part": over the accounts, it or
-      below it, that hold it (as `unchecked` counts) or have a check in it dated on or before the cut, the oldest of
-      the newest passing check on each or on an account above it up to it; of two of one date, the one on the account
-      first in name order (so an account's own check dates it whenever it has one: it covers every part, so none is
-      older). None when one of those accounts has no passing check on itself or above it up to it (its part was never
-      confirmed)."""
+      below it, that hold it (as `unchecked` counts) or have a check in it dated on or before the cut (an account no
+      `open` names is not one by its check: it is listed nowhere, S0334 verifier r1 V1-1; as a holder it is, as
+      `unchecked` counts it, and a check on it or above it covers it), the oldest of the newest passing check on each
+      or on an account above it up to it; of two of one date, the one on the account first in name order (so an
+      account's own check dates it whenever it has one: it covers every part, so none is older). None when one of those
+      accounts has no passing check on itself or above it up to it (its part was never confirmed)."""
 
     failing: int
     unchecked: int
@@ -1576,10 +1577,12 @@ _DECLARED: Final = "account IN (SELECT name FROM m_accounts UNION ALL SELECT nam
 """A check's account is a name of the ledger (`_NAMES`): a `balance` on an account no `open` names, which Beancount
 keeps and reports, is listed nowhere, as `account=` answers that name `ACCOUNT_UNKNOWN` (S0328 fix round 1, V-2)."""
 _BELOW_CHECKS: Final = (
-    "SELECT account, amount_currency, MIN(passed), MAX(passed) FROM m_balance_assertions WHERE {under}"
-    " AND account <> ?{cut} GROUP BY account, amount_currency"
+    "SELECT account, amount_currency, MIN(passed), MAX(passed), "  # noqa: S608 (fixed fragments, every value bound)
+    + _DECLARED
+    + " FROM m_balance_assertions WHERE {under} AND account <> ?{cut} GROUP BY account, amount_currency"
 )
-"""Per account strictly below one and commodity, whether a check fails (`MIN(passed)` 0) and whether one is there."""
+"""Per account strictly below one and commodity, whether a check fails (`MIN(passed)` 0), whether one is there and
+whether the account is a name of the ledger (`_DECLARED`: 1, or 0 for a `balance` on an account no `open` names)."""
 _BELOW_NEWEST: Final = (
     "SELECT id, date, key_digest, {columns}, account FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY account,"
     " amount_currency ORDER BY date DESC, id DESC) AS n FROM m_balance_assertions WHERE {under} AND account <> ?"
@@ -1690,11 +1693,14 @@ def _subtree(
     if cut is not None:
         bound.append(cut)
     checked: dict[str, set[str]] = {}
+    unknown: set[str] = set()  # accounts below with a check and no `open` (S0334 verifier r1 V1-1)
     failing: dict[str, int] = {}
-    for name, commodity, low, high in _run(con, sql, bound):
-        if _int(low) not in (0, 1) or _int(high) not in (0, 1):
-            raise _bad(low if _int(low) not in (0, 1) else high)
+    for name, commodity, low, high, declared in _run(con, sql, bound):
+        if _int(low) not in (0, 1) or _int(high) not in (0, 1) or _int(declared) not in (0, 1):
+            raise _bad(next(v for v in (low, high, declared) if _int(v) not in (0, 1)))
         checked.setdefault(_text(commodity), set()).add(_text(name))
+        if _int(declared) == 0:
+            unknown.add(_text(name))
         if _int(low) == 0:
             failing[_text(commodity)] = failing.get(_text(commodity), 0) + 1
     newest: dict[str, dict[str, CheckRow]] = {}
@@ -1737,16 +1743,16 @@ def _subtree(
             while at is not None and at not in covering:
                 at = None if at == account else up.get(at)
             unchecked += at is None
-        parts = sorted(covering | set(holders.get(commodity, [])))
+        parts = sorted((covering - unknown) | set(holders.get(commodity, [])))
         through = _cover(account, parts, newest.get(commodity, {}), up)
         out[commodity] = Subtree(failing.get(commodity, 0), unchecked, through)
     return out
 
 
 def _cover(account: str, parts: list[str], newest: dict[str, CheckRow], up: dict[str, str | None]) -> Through | None:
-    """`Subtree.through`: for each part (an account holding the commodity or with a check in it), the newest of the
-    passing checks (`newest`: each account's newest) on it or above it up to `account`; the oldest of those, the
-    account first in name order on a tie; None when a part has none."""
+    """`Subtree.through`: for each part (an account holding the commodity, or a declared one with a check in it), the
+    newest of the passing checks (`newest`: each account's newest) on it or above it up to `account`; the oldest of
+    those, the account first in name order on a tie; None when a part has none."""
     oldest: Through | None = None
     for part in parts:
         best: Through | None = None

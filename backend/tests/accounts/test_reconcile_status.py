@@ -995,3 +995,86 @@ def test_every_own_passing_check_still_dates_its_own_account(tmp_path: Path) -> 
                 assert (c["reconciled_through"], c["through_account"]) == (day.isoformat(), name)
                 assert c["through_check"]["target"] == ref(name, own["date"], own["key_digest"])
     assert seen == 16  # 3 in Joint's tree, 3 in the sold-out one, 5 each in the worked example's two reads
+
+
+TYPO = "Assets:Broker:Typo"  # a name no `open` declares (Beancount keeps its lines and reports the account unknown)
+
+
+def test_unopened_sub_account_check_is_not_a_part(tmp_path: Path) -> None:
+    # S0334 verifier r1 V1-1 (must-not-pass): a check on an account no `open` names is listed nowhere (B.2, S0328 V-2),
+    # so it makes no part: a stray passing zero check of 2020 on Typo must not date the broker's VTI at 2020-01-31 on
+    # Typo, an account reconcile.status answers ACCOUNT_UNKNOWN for; A's 2026-12-01 check dates it
+    txns = [cash(), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+        check(3, "2020-02-01", TYPO, "0", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path, [SOLD_A], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2026-11-30",
+        SOLD_A,
+        0,
+    )
+
+
+def test_an_unopened_sub_account_that_holds_is_still_a_part(tmp_path: Path) -> None:
+    # S0334 fix round 1: lines on an account no `open` names are in the broker's VTI all the same (Beancount sums a
+    # parent's check by name), so such an account that holds VTI is a part, as `unchecked_holders` counts it: with no
+    # check over it, no date (never a date on a commodity read never_checked); with a passing check of its own, that
+    # check covers it and dates the broker when it is the oldest part (never a ✓ without its date, RF-7)
+    txns = [cash(), vti_buy("2020-12-01", TYPO, "3"), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path / "bare", [SOLD_A], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["unchecked_holders"], vti["reconciled_through"], vti["through_account"]) == (
+        "never_checked",
+        1,
+        None,
+        None,
+    )
+    checked = [*checks, check(3, "2021-01-01", TYPO, "3", commodity="VTI")]
+    vti = by_commodity(tree(tmp_path / "checked", [SOLD_A], txns, checked, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2020-12-31",
+        TYPO,
+        0,
+    )
+
+
+def test_two_passing_checks_one_day_one_account_names_the_later_line(tmp_path: Path) -> None:
+    # S0334 verifier r1 V1-2 (must-not-pass: the earlier line of the two): a sub-account's covering check is picked as
+    # an account's own checks are ordered (B.2: "date, then the load's order"), so the parent and the account's own
+    # mark name the same line, the later one
+    txns = [cash(), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+        check(3, "2026-12-01", SOLD_A, "10.0", commodity="VTI"),
+    ]
+    found = tree(tmp_path, [SOLD_A], txns, checks, as_of="2026-11-30")
+    parent = by_commodity(found[BROKER])["VTI"]["through_check"]
+    own = by_commodity(found[SOLD_A])["VTI"]["through_check"]
+    assert parent == own == {"target": ref(SOLD_A, "2026-12-01", "b-3"), "amount": "10.0", "pad": None}
+
+
+def test_a_padded_covering_check_below_names_its_pad(tmp_path: Path) -> None:
+    # S0334 verifier r1 V1-2, MR5-1: a padded check counts and its detail always shows the pad; when it dates the
+    # parent, the parent's detail names the same pad
+    txns = [cash(), vti_buy("2020-12-01", SOLD_OLD, "5"), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+        check(3, "2021-01-01", SOLD_OLD, "5", commodity="VTI", pad=("2020-12-20", "Equity:Adjustments")),
+    ]
+    found = tree(tmp_path, [SOLD_A, SOLD_OLD], txns, checks, as_of="2026-11-30")
+    parent = by_commodity(found[BROKER])["VTI"]
+    own = by_commodity(found[SOLD_OLD])["VTI"]
+    assert (parent["reconciled_through"], parent["through_account"]) == ("2020-12-31", SOLD_OLD)
+    assert parent["through_check"] == own["through_check"]
+    assert parent["through_check"]["pad"] is not None
+    assert parent["through_check"]["pad"]["source"] == "Equity:Adjustments"

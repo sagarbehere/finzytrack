@@ -15,10 +15,11 @@ check dated 2026-12-01 confirms the end of 2026-11-30, so `as_of` 2026-11-30 rea
 commodity it or an account below it has a check in or holds a non-zero amount of (of its own) at the end of `as_of`:
 - `reconciled_through`: the day the covering check confirms (its date less one day), "as reconciled as its least
   recently checked part" (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-
-  through-date.md`): over the accounts, it or below it, that hold the commodity or have a check in it, the oldest of
-  the newest passing check on each or on an account above it up to it (`listing.Subtree.through`); null when one of
-  them has none. An account with a passing check of its own is always dated by its newest (it covers every part, so
-  none is older; a tie names the account first in name order, itself). `through_check` names that check and
+  through-date.md`): over the accounts, it or below it, that hold the commodity or have a check in it (a check on an
+  account no `open` names makes no part, S0334 verifier r1 V1-1), the oldest of the newest passing check on each or
+  on an account above it up to it (`listing.Subtree.through`); null when one of them has none. An account with a
+  passing check of its own is always dated by its newest (it covers every part, so none is older; a tie names the
+  account first in name order, itself). `through_check` names that check and
   `through_account` the account it is on;
 - `newest_failing`: the newest failing check, `older_failing` how many older ones also fail (any failing check makes
   the commodity `fails`, MR2-5, even one older than the newest passing check, which keeps its date);
