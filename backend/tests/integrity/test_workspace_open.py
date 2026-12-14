@@ -81,6 +81,21 @@ def _mode(node: ast.Call, index: int) -> object:
     return kw.value if isinstance(kw, ast.Constant) else None
 
 
+def _writes(node: ast.Call) -> bool:
+    """The scan's rule for one call: does it write or remove a file (S0331 round 2, R2-2: factored out to be tested)."""
+    func = node.func
+    owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+    name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
+    # builtin open(path, mode) has the mode second; Path.open(mode) first
+    mode = _mode(node, 1) if isinstance(func, ast.Name) else _mode(node, 0) if name == "open" else None
+    return (
+        name in WRITE_NAMES
+        or ((owner, name) in WRITE_FUNCS and not ((owner, name) == ("os", "open") and _os_open_reads(node)))
+        or (name == "open" and isinstance(mode, str) and any(c in mode for c in "wax+"))
+        or (name == "replace" and isinstance(func, ast.Attribute) and owner != "os" and len(node.args) == 1)
+    )
+
+
 def _file_writes() -> list[str]:
     """Calls that write files in any `app` module outside `platform/adapters/` (ARCHITECTURE.md §2.2)."""
     hits: list[str] = []
@@ -89,20 +104,10 @@ def _file_writes() -> list[str]:
         if rel.startswith("platform/adapters/") or rel in ALLOWED_WRITERS:
             continue
         for node in ast.walk(ast.parse(path.read_text())):
-            if not isinstance(node, ast.Call):
-                continue
-            func = node.func
-            owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
-            name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
-            # builtin open(path, mode) has the mode second; Path.open(mode) first
-            mode = _mode(node, 1) if isinstance(func, ast.Name) else _mode(node, 0) if name == "open" else None
-            writes = (
-                name in WRITE_NAMES
-                or ((owner, name) in WRITE_FUNCS and not ((owner, name) == ("os", "open") and _os_open_reads(node)))
-                or (name == "open" and isinstance(mode, str) and any(c in mode for c in "wax+"))
-                or (name == "replace" and isinstance(func, ast.Attribute) and owner != "os" and len(node.args) == 1)
-            )
-            if writes:
+            if isinstance(node, ast.Call) and _writes(node):
+                func = node.func
+                owner = func.value.id if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) else ""
+                name = func.attr if isinstance(func, ast.Attribute) else func.id if isinstance(func, ast.Name) else ""
                 hits.append(f"{rel}:{node.lineno} {owner}.{name}")
     return hits
 
@@ -164,3 +169,25 @@ def test_the_write_scan_lets_through_only_an_os_open_whose_flags_only_read(call:
     node = ast.parse(call, mode="eval").body
     assert isinstance(node, ast.Call)
     assert _os_open_reads(node) is reads
+
+
+@pytest.mark.parametrize(
+    ("call", "writes"),
+    [
+        ("os.open(p, os.O_WRONLY)", True),
+        ("os.open(p, os.O_RDONLY | os.O_CREAT)", True),
+        ("os.open(p, flags)", True),
+        ("os.open(p)", True),
+        ("os.open(p, os.O_RDONLY)", False),
+        ("os.open(p, os.O_RDONLY | os.O_BINARY if w else os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)", False),
+        ("os.replace(a, b)", True),
+        ("open(p, 'w')", True),
+        ("open(p)", False),
+    ],
+)
+def test_the_write_scan_counts_a_writing_os_open_and_lets_through_only_a_reading_one(call: str, writes: bool) -> None:
+    """S0331 round 2 (R2-2): the scan itself (`_writes`, the rule `_file_writes` applies to every call outside the
+    adapters) uses the read-only exception for `os.open` only when its flags only read; any other `os.open` writes."""
+    node = ast.parse(call, mode="eval").body
+    assert isinstance(node, ast.Call)
+    assert _writes(node) is writes

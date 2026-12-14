@@ -1434,6 +1434,32 @@ def test_a_fifo_given_as_the_key_file_is_never_waited_on(tmp_path: Path) -> None
 
 
 @pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason="a FIFO and a device are POSIX's")
+@pytest.mark.parametrize("kind", ["fifo", "device"])
+def test_a_fifo_or_a_device_at_the_key_files_name_is_never_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """S0331 round 2 (R2-3): the look refuses anything but a regular file before any open (the module's docstring: "a
+    FIFO or a device is never opened"); opening a FIFO's read end releases a waiting writer, a device's open can act."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    if kind == "fifo":
+        path = tmp_path / "key"
+        os.mkfifo(path, 0o600)
+    else:
+        path = Path("/dev/null")  # a character device on every POSIX system; only looked at here
+    opened: list[object] = []
+
+    def never(p: object, *args: Any, **kwargs: Any) -> int:
+        opened.append(p)
+        raise OSError("opened")
+
+    monkeypatch.setattr(os, "open", never)
+    assert bridge.read_key_file(path) == bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)
+    assert opened == [], "the key file's name was opened though it is not a regular file"
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
 def test_a_key_file_holding_no_keys_form_sends_no_key(tmp_path: Path) -> None:
     assert bridge.take_key({}, key_file(tmp_path, b"\xff\xfe not text")) is None
     assert bridge.take_key({}, key_file(tmp_path, b"")) is None

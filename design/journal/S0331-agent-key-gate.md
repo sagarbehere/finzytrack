@@ -79,3 +79,23 @@
 - **Backlog:** RT-1 → BL-0552 (K1c: the key id on `Caller`, re-checked in `Dispatcher.check_caller`; noted on K1c's row in the design's §12, and §3 states that until K1c "admitted" means past the route's check). RT-2 → BL-0553 (refuse a key file with an extended ACL on darwin).
 - **Info, no rows:** RT-4 (the exec-time environment block keeps the key, readable by the same account only; the AI app's own config holds it anyway). RT-5 (levels and `per_hour` are not enforced until K2, by plan, §12). RT-7 (the proof does not bind the port; a relay is ruled out by the loopback connect and the private run file; to weigh when the run-file trust or the port binding is next touched).
 - **Self-mutation** (fix lines only, IMP-0096; plan `s0331-r1-plan.toml` in the session scratchpad; `test_agent_keys.py`, `test_bridge.py`, `test_workspace_open.py`): 10 tried, 9 killed, 1 survived. Killed: `save_uses` without the store's lock (V-1's M1), `note_use` and `_publish` each without the uses lock, `_publish` keeping a removed key's uses and its `_asked` (M2/M20), the key file opened without `O_NONBLOCK`, and the scan accepting any `os.` flag, one side of a conditional, or one side of an `|`. Survived, equivalent: `R1-B2` (the descriptor's kind check dropped): the look already demands a regular file and the opened file must have the look's device and inode, and a file keeps its type for its inode's life, so a FIFO swapped in fails the identity check (the new test passes for that reason with the mutant).
+
+### Round 2 (verifier `S0331-verifier-r2.md`, head **`ca3dcbfe`**, fix range `f48592b4..ca3dcbfe`; PASS WITH FINDINGS, three Lows)
+The verifier's head is `ca3dcbfe`; this landing commit settles its three Lows (dispositions: the orchestrator's, PROCESS.md §3 step 7, Full row). No product code changes, so no fresh round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | e | `note_use` looks whether the key is listed before it takes `_noted`; a `remove` publishing in that gap leaves the removed key's use (and `_asked`) in memory until the next publish. No bytes affected (`_overlaid` lays uses over listed entries only), the INV-10 bound holds. Backlog **BL-0554** (fix: the listed look inside the lock; must-not-pass: the verifier's `test_v2_note_after_remove.py`). |
+| R2-2 | Low | c | The scan's rule for one call is factored out of `_file_writes` as `_writes` (test helper only, the scan unchanged) and `test_the_write_scan_counts_a_writing_os_open_and_lets_through_only_a_reading_one` (9 cases: a writing, creating, variable-flag or flagless `os.open` writes; a read-only one, the bridge's conditional form, `open(p)` do not; `os.replace`, `open(p, 'w')` write) runs it. Kills the verifier's S1 (every `os.open` exempt). |
+| R2-3 | Low | c | `test_a_fifo_or_a_device_at_the_key_files_name_is_never_opened[fifo, device]` (POSIX): a FIFO, and `/dev/null`, at the name answer `KEY_FILE_UNREADABLE` with `os.open` spied to fail if called; it is never called. Kills the verifier's B3 (the look's `S_ISREG` refusal removed). |
+
+- **Tests first:** both are class (c) coverage gaps on behaviour that already holds, so they pass on `ca3dcbfe` by design; each kills its named mutant instead (below).
+- **Mutants** (`scripts/mutants.py`, plan `s0331-r2-plan.toml` in the session scratchpad; the two new tests and the FIFO tests): 2 tried, 2 killed (S1, B3).
+- **Rows:** BL-0518 stays `in-progress` (K1c-K4 remain); CAP-MCP-KEYS stays `partial`, its backlog list gains BL-0552, BL-0553, BL-0554; CAP-MCP-SERVER's note was settled in round 1.
+- **CI:** the manual run on `ca3dcbfe` is the first to execute `read_key_file`'s Windows branch (`O_BINARY`); the landing waits for it.
+
+## Lands
+S0331 lands at the commit "S0331 lands", after two verifier rounds (r1 PASS WITH FINDINGS with a security red team, r2 PASS WITH FINDINGS at `ca3dcbfe`).
+
+## Retro
+- S0331's round-1 and round-2 findings were all about state shared between the loop and a worker (`_uses`, `_asked`) and about checks whose property had no direct test; cheaper gate: for every lock-free look followed by a locked change, write the "changed in the gap" test in the brief, and for every docstring "never X" add a spy test that X is never called.
