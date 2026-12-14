@@ -14,6 +14,7 @@ import math
 import random
 import struct
 import time
+import tracemalloc
 import warnings
 from collections.abc import Callable, Mapping
 from datetime import date
@@ -24,6 +25,7 @@ import pytest
 import xlrd
 import xlrd.book
 import xlrd.compdoc
+import xlwt
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -307,6 +309,22 @@ def test_a_stated_range_past_the_formats_last_row_or_column_refuses_the_file(rec
     assert time.monotonic() - started < 2
 
 
+def test_a_one_cell_stated_range_is_no_range() -> None:
+    """@regression-guard (passes on afb53f3b; kills the verifier's mutant `dims-one-cell`, S0332 V-6): a DIMENSIONS
+    of the one cell A1 over values from B3 states nothing, as an XLSX's one-cell range: the table is counted from the
+    values, as with no DIMENSIONS at all."""
+    data = xls(Sheet("S", [["02-03-2026", Fmt(-1.5, "0.00"), "TEA"]], offset=(2, 1)))
+
+    def drop(book: Book) -> None:
+        part = _part(book)
+        part[:] = [(kind, data) for kind, data in part if kind != f.DIMENSIONS]
+
+    one_cell = outcomes(rebuilt(data, _restate(f.dimensions(0, 1, 0, 1))))
+    assert one_cell == outcomes(rebuilt(data, drop))
+    assert [(o.row, o.amount) for o in one_cell if isinstance(o, Line)] == [(1, D("-1.50"))]  # the table starts at B3
+    assert not [o for o in one_cell if isinstance(o, NotTransaction)]
+
+
 def test_a_second_stated_range_or_one_after_the_cells_refuses_the_file() -> None:
     def twice(book: Book) -> None:
         part = _part(book)
@@ -363,6 +381,77 @@ def test_a_formula_of_a_sheet_saved_without_calculating_is_listed_in_a_money_col
     assert isinstance(out[0], Rejected)
     assert out[0].why == "formula_not_recalculated"
     assert amounts(data) == [(2, D("250.00"))]
+
+
+@pytest.mark.parametrize("opcode", [0x0206, 0x0406], ids=["0x0206", "0x0406"])
+def test_a_formula_record_of_another_code_is_a_formula_too(opcode: int) -> None:
+    """xlrd reads FORMULA records under three codes in any BIFF version (`XL_FORMULA_OPCODES`: 0x0006, 0x0206,
+    0x0406); the scan must know each, or a stale saved zero of an uncalculated sheet reads as an amount (S0332 V-3; the
+    verifier's `test_v_f2a`)."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        at, xf = _number_at(book, 0, 1)
+        part[at] = (opcode, f.formula(0, 1, xf, 0.0)[1])
+        part.insert(1, (f.UNCALCED, b"\x00\x00"))
+
+    out = outcomes(rebuilt(a_sheet(*ROWS), change))
+    assert isinstance(out[0], Rejected), out[0]
+    assert out[0].why == "formula_not_recalculated"
+
+
+def _embedded(bof: int, *inside: f.Record) -> list[f.Record]:
+    """An embedded part (a chart's, in a worksheet) opened by a BOF of code `bof`, holding `inside`, then its EOF."""
+    return [(bof, struct.pack("<HHHHII", 0x0600, 0x0020, 0, 0, 0, 0)), *inside, (f.EOF, b"")]
+
+
+@pytest.mark.parametrize("nested", [False, True], ids=["flat", "nested"])
+@pytest.mark.parametrize("bof", [0x0009, 0x0209, 0x0409, 0x0809], ids=["0x0009", "0x0209", "0x0409", "0x0809"])
+def test_an_embedded_part_ends_at_its_first_eof_as_xlrd_ends_it(bof: int, *, nested: bool) -> None:
+    """xlrd skips an embedded part opened by any of the four BOF codes to the first EOF, with no nesting; the scan
+    must end it there too, or a formula after it, which xlrd reads, escapes the uncalculated listing (S0332 V-3; the
+    flat 0x0009 case is the verifier's `test_v_f2b`). Nested, a second BOF inside the part would make a nesting scan
+    wait for two EOFs."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        at, xf = _number_at(book, 0, 1)
+        del part[at]
+        part.insert(1, (f.UNCALCED, b"\x00\x00"))
+        inside = _embedded(bof)[:1] if nested else []
+        part[len(part) - 1 : len(part) - 1] = [*_embedded(bof, *inside), f.formula(0, 1, xf, 0.0)]
+
+    out = outcomes(rebuilt(a_sheet(*ROWS), change))
+    first = next(o for o in out if o.row == 1)
+    assert isinstance(first, Rejected), first
+
+
+def test_records_inside_an_embedded_part_are_not_the_sheets() -> None:
+    """@regression-guard (passes on afb53f3b; kills the verifier's mutant `scan-depth-skip`, S0332 V-6): a chart
+    embedded in a worksheet has records of its own; a stated range inside it, after the sheet's cells, is the chart's,
+    so the sheet reads."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        part[len(part) - 1 : len(part) - 1] = _embedded(0x0809, f.dimensions(0, 9, 0, 9))
+
+    assert amounts(rebuilt(a_sheet(*ROWS), change)) == [(1, D("-1.50")), (2, D("250.00"))]
+
+
+def test_a_stated_range_under_biff2s_code_after_the_cells_refuses_the_file() -> None:
+    """xlrd takes a record of code 0x0000 holding data as a DIMENSIONS too (`XL_DIMENSION2`), and one after the cells
+    resets its row count; the scan counts it as a stated range (S0332 fix round 1). An empty one is skipped by both."""
+
+    def late(book: Book) -> None:
+        part = _part(book)
+        part.insert(len(part) - 1, (0x0000, f.dimensions(0, 9, 0, 9)[1]))
+
+    def empty(book: Book) -> None:
+        part = _part(book)
+        part.insert(len(part) - 1, (0x0000, b""))
+
+    assert refused(rebuilt(a_sheet(*ROWS), late)) == DAMAGED
+    assert amounts(rebuilt(a_sheet(*ROWS), empty)) == [(1, D("-1.50")), (2, D("250.00"))]
 
 
 def test_a_formula_outside_a_date_or_money_column_reads_even_uncalculated() -> None:
@@ -507,6 +596,22 @@ def test_a_part_that_does_not_begin_as_its_kind_refuses_the_file_before_xlrd_rea
     assert refused(data) == DAMAGED
 
 
+@pytest.mark.parametrize("name", ["Workbook", "Book"])
+def test_an_excel_95_workbook_is_refused_saying_so_before_xlrd_reads_it(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Excel 5.0/95 (BIFF5) is refused, saying so: no writer at hand makes one to test with (xlwt writes Excel 97-2003
+    only; LibreOffice no longer exports Excel 95, the verifier found), so its reading could never be tested (S0332 V-5;
+    the owner's refuse-first policy, IMP-0075)."""
+    data = rebuilt(a_sheet(*ROWS), _first((f.BOF, struct.pack("<HHHH", 0x0500, 0x0005, 0x0DBB, 0x07CD))))
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    stream = f.workbook_stream(data)
+    assert refused(compound([(name, stream)])) == (
+        "The file is an Excel 5.0/95 workbook, which Finzytrack does not read. Open it in a spreadsheet program and "
+        "save it as XLSX, or download the bank's CSV."
+    )
+
+
 def test_a_sheet_offset_past_the_stream_or_a_stream_cut_short_refuses_the_file() -> None:
     stream = f.layout(f.split(f.workbook_stream(a_sheet(*ROWS))))
     place = stream.index(struct.pack("<H", f.BOUNDSHEET))
@@ -577,6 +682,12 @@ def test_a_directory_whose_entries_name_one_sibling_twice_is_refused_at_once() -
         Breaks(header={76: struct.pack("<I", 10**6)}),  # a sector table past the file
         Breaks(extra=[("WORKBOOK", 2)]),  # one name twice, in two cases
         Breaks(kinds={1: 1}),  # the workbook's own entry marked a storage
+        Breaks(kinds={0: 1}),  # the first entry not a root (S0332 V-6)
+        Breaks(extra=[("Other", 3)]),  # a tree entry neither a storage nor a stream
+        Breaks(extra=[("Other", 5)]),  # a second root in the tree
+        Breaks(extra=[("Other", 2)], name_lengths={2: 66}),  # a name past 64 bytes
+        Breaks(extra=[("Other", 2)], name_lengths={2: 0}),  # no name
+        Breaks(extra=[("Other", 2)], name_lengths={2: 13}),  # an odd length
     ],
     ids=[
         "own-sibling",
@@ -591,9 +702,17 @@ def test_a_directory_whose_entries_name_one_sibling_twice_is_refused_at_once() -
         "table-past",
         "name-twice",
         "workbook-storage",
+        "root-not-root",
+        "tree-kind-3",
+        "tree-kind-root",
+        "name-too-long",
+        "name-empty",
+        "name-odd",
     ],
 )
 def test_a_damaged_compound_file_is_refused_quoting_nothing(breaks: Breaks) -> None:
+    """The cases from `root-not-root` on are @regression-guard (pass on afb53f3b; they kill the verifier's mutants
+    `root-not-root`, `tree-kind-any` and `name-len-any`, S0332 V-6)."""
     data = compound([("Workbook", _stream())], breaks)
     assert refused(data) == DAMAGED
 
@@ -613,6 +732,15 @@ def test_a_loop_in_the_master_table_or_the_directorys_chain_is_refused_at_once()
         started = time.monotonic()
         assert refused(data) == DAMAGED
         assert time.monotonic() - started < 2
+
+
+@pytest.mark.parametrize("cut", [1, 100, 511])
+def test_a_sector_table_cut_short_by_the_files_end_is_refused_never_a_struct_error(cut: int) -> None:
+    """@regression-guard (passes on afb53f3b; kills the verifier's mutant `take-no-len`, S0332 V-6): the writer puts
+    the sector table last, so a file ending inside it leaves a part sector, which refuses the file as damaged, never
+    escapes as a `struct.error` (EP-13)."""
+    data = compound([("Workbook", _stream())])
+    assert refused(data[:-cut]) == DAMAGED
 
 
 def test_a_password_protected_xlsx_or_another_document_is_refused_as_damaged() -> None:
@@ -698,3 +826,27 @@ def test_a_number_is_read_from_the_double_at_excels_15_significant_digits() -> N
     """0.1 + 0.2 is stored as 0.30000000000000004; Excel shows (and XLSX writes) 0.3."""
     assert amounts(a_sheet(["02-03-2026", 0.1 + 0.2])) == [(1, D("0.30"))]
     assert amounts(a_sheet(["02-03-2026", math.ldexp(1, 60)])) == [(1, D("1.15292150460685E+18"))]
+
+
+def test_a_sheet_of_one_cell_a_row_in_its_last_column_costs_at_most_16_bytes_a_cell() -> None:
+    """@regression-guard (passes on afb53f3b; a bound IR13 o states): xlrd's rows are as wide as each row's last
+    cell, so one number a row in column IV costs 256 cells a row from
+    about 35 bytes of file: about 100 times the file (S0332 V-1; IR13 o). Bounded by the format's 65,536 rows of 256
+    columns (about 210 MB); measured here on 8,192 rows: at most 16 bytes a cell (25 MiB measured)."""
+    rows = 8_192
+    book = xlwt.Workbook()
+    ws = book.add_sheet("S")
+    for r in range(rows):
+        ws.write(r, 255, 1)
+    out = io.BytesIO()
+    book.save(out)
+    data = out.getvalue()
+    r = rule(_base(), columns={"date": 1, "amount": 2, "payee": 256}, column_count=256)
+    tracemalloc.start()
+    try:
+        read = outcomes(data, r)
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert len(read) == rows
+    assert top < rows * 256 * 16

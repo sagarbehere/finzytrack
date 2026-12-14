@@ -16,7 +16,10 @@ Money (INV-06)
    `Decimal(...)` or `.create_decimal(...)` call whose argument is not visibly text or a whole number: a string or
    integer literal, an f-string, or `str(...)`. Pyright and ruff accept `Decimal(x)` for `x: float` and
    `Decimal(cents / 100)`; this rule cannot see a type, so any other argument needs the comment `# exact: <reason>`
-   on its line (an int, a Decimal).
+   on its line (an int, a Decimal). One function is allowed it by name, with no mark (INV-06's one named exception;
+   owner, 2026-12-14, S0332): `double_value` in `backend/src/app/importing/core/sheet_rows.py`, where a number a file
+   format stores as a binary double is converted exactly to the digits the application shows. Only its own body
+   (not a function, class or lambda inside it) and only this rule: every other rule holds there too.
 3. `json.load`, `json.loads` and `JSONDecoder` without a `parse_float=` argument: a JSON number with a fraction
    would come back a float (also through `import json as j`, `from json import loads`, `json.decoder`); and a class
    that subclasses `JSONDecoder` (its own `decode` would need the same argument).
@@ -52,6 +55,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TREES = ("backend/src", "engine/src")
 DATES_HOME = "backend/src/app/domain/dates.py"
+FILES_DOUBLE = ("backend/src/app/importing/core/sheet_rows.py", "double_value")  # INV-06's one named exception
 NOT_MONEY = re.compile(r"#.*\bnot money: \S")
 EXACT = re.compile(r"#.*\bexact: \S")
 FROM_FLOAT = frozenset({"from_float", "create_decimal_from_float"})
@@ -121,6 +125,27 @@ def _visibly_exact(arg: ast.expr) -> bool:
     return isinstance(arg, ast.Call) and isinstance(arg.func, ast.Name) and arg.func.id == "str"
 
 
+def _files_double_calls(tree: ast.Module, rel: str) -> set[int]:
+    """The ids of the calls in the body of INV-06's named function (`FILES_DOUBLE`): a top-level function of that name
+    in that file, its own body only (a nested function, class or lambda is not it)."""
+    home, name = FILES_DOUBLE
+    if rel != home:
+        return set()
+    out: set[int] = set()
+    for function in tree.body:
+        if not (isinstance(function, ast.FunctionDef) and function.name == name):
+            continue
+        stack: list[ast.AST] = list(function.body)
+        while stack:
+            node = stack.pop()
+            if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+                continue
+            if isinstance(node, ast.Call):
+                out.add(id(node))
+            stack.extend(ast.iter_child_nodes(node))
+    return out
+
+
 def _isoformat_call(node: ast.AST) -> bool:
     return isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "isoformat"
 
@@ -153,6 +178,7 @@ def problems_in(source: str, rel: str) -> list[str]:
     decimal_names = {alias for alias, name in _imported_from(tree, "decimal").items() if name == "Decimal"}
     math_mods = _module_aliases(tree, "math")
     home = rel == DATES_HOME
+    files_double = _files_double_calls(tree, rel)
 
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and any(
@@ -203,7 +229,12 @@ def problems_in(source: str, rel: str) -> list[str]:
                 or (isinstance(func, ast.Attribute) and func.attr == "create_decimal")
             )
             given = [*node.args, *(k.value for k in node.keywords if k.arg == "value")]
-            if decimal_call and any(not _visibly_exact(a) for a in given) and not marked(node, EXACT):
+            if (
+                decimal_call
+                and any(not _visibly_exact(a) for a in given)
+                and not marked(node, EXACT)
+                and id(node) not in files_double
+            ):
                 say(node, "INV-06: a Decimal from a value that may be a float; give it the written text, or say "
                           "`# exact: <reason>` when the value is an int or a Decimal")
             if not home and {a.attr for a in node.args if isinstance(a, ast.Attribute)} >= FIELDS:

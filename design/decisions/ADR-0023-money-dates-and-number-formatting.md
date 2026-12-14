@@ -2,7 +2,7 @@
 
 This record decides the types for money and dates, the rounding policy, and how numbers are formatted.
 
-- **Status:** Accepted. Amended 2026-12-01 (one fixed decimal mark and group separator; the setting cut; S0200).
+- **Status:** Accepted. Amended 2026-12-01 (one fixed decimal mark and group separator; the setting cut; S0200). Amended 2026-12-14 (a file's binary double converted exactly where it is read; S0332).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** domain kernel
@@ -43,6 +43,13 @@ Owner, 2026-12-01, in session, on `design/inbox/answered/20261201-number-groupin
 ## Note (2026-12-03, S0219): the first frontend formatter leaves one case for later
 
 Agent, recording a gap found by the technical review of the shared table's design (`design/specs/verticals/A-transactions.md` Part B, B.1.8; finding T10); the decision text is unchanged. The frontend's `format.ts` wraps `Intl.NumberFormat` once (`en-IN` for lakh grouping, `en-US` for thousands, both over `BigInt` of the integer part, so no float is involved). It groups a non-currency commodity by its price currency only when the caller passes that currency, and it does not apply the reporting-currency fallback: no read gives the commodity → price-currency map or the reporting currency yet. Until one does, a fund unit priced in INR is grouped by thousands. BL-0382 tracks it.
+
+## Amendment (2026-12-14): a number a file stores as a binary double
+
+Owner, 2026-12-14, in session, answering the orchestrator's options on S0332's verifier finding V-2 (the old binary XLS reader makes a `Decimal` from the double a number cell stores, which the money check refused): (a) the line's `# exact:` mark, Cheapest; (b) a narrow named exception in INV-06, Cleanest and Recommended. The owner: "b".
+- **Added to INV-06:** a number that a file format stores as a binary double is converted exactly where the file is read, to the digits the application shows, and is never computed with as a float. The old binary XLS (BIFF8) stores every number cell as an IEEE double; `Decimal(double)` is exact, and the reader rounds it once to Excel's 15 significant digits, half to even, which is what Excel shows and what an XLSX of the same sheet holds as text. For example, 0.1 + 0.2 is stored as 0.3000000000000000444…; it is read as 0.3, never as 0.30000000000000004.
+- **Where:** in one function only, `app.importing.core.sheet_rows.double_value`. `scripts/check_money_dates.py` allows the `Decimal` of a value there by the function's name and file, with no mark; the same conversion in any other function or file, a method or a nested function of that name, is refused (`scripts/tests/test_check_money_dates.py`, `FilesDouble`). Every other money rule holds inside it.
+- **Rejected:** the `# exact:` mark on the line. That mark says the value is an int or a Decimal; using it for a float would misstate it, and any line could then claim it.
 
 ## References
 

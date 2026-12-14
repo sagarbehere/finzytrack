@@ -1,4 +1,4 @@
-"""The old binary XLS of Excel 97-2003 (BIFF8, and Excel 5/95's BIFF5) as a sheet's rows for the tabular reader
+"""The old binary XLS of Excel 97-2003 (BIFF8) as a sheet's rows for the tabular reader
 (A-import slice I2, B.2 "Spreadsheets", B.6, B.3's security row, T9; BL-0512; CAP-IMP-XLS; S0332).
 
 `xls_sheet(data, rule)` answers what `spreadsheet._Workbook.sheet` answers for an XLSX: the rule's sheet's range and
@@ -13,9 +13,11 @@ Cr word names, the faults listed in a date or money column, Excel's limits) hold
   sheets in their order with their kinds (chart sheets counted, as v0.3's SheetJS counted them for `sheet_index`), the
   number formats the file writes itself, the sheet's stated range (`DIMENSIONS`: xlrd keeps only its last row and
   column), its formula cells, and whether the sheet says its formulas were not calculated before it was saved
-  (`UNCALCED`); it bounds what xlrd will build (below);
-- **xlrd 2.0.2** reads the records into cells (strings across `CONTINUE` records, the code pages of BIFF5, the shared
-  strings, RK numbers, each cell's format), on the bare stream, with formatting info, one sheet on demand, rows ragged,
+  (`UNCALCED`); it reads the records as xlrd reads them (a formula under any of xlrd's three FORMULA codes, a stated
+  range under either of its two DIMENSIONS codes, an embedded part opened by any of its four BOF codes and ended at
+  its first EOF), so the two never disagree on which cells a sheet has; it bounds what xlrd will build (below);
+- **xlrd 2.0.2** reads the records into cells (strings across `CONTINUE` records, the shared strings, RK numbers,
+  each cell's format), on the bare stream, with formatting info, one sheet on demand, rows ragged,
   its log discarded.
 
 **A cell is read as the XLSX reader reads it**: a number from the double the file stores, at Excel's 15 significant
@@ -39,7 +41,9 @@ in the workbook's global part (the old XLS numbers its cell formats, fonts, numb
 workbook needs more; xlrd builds about 1.2 KB for each 24-byte cell format and 1.8 KB for each defined name, so the
 kinds at their limit cost some 300 MB, measured in S0332; A-import IR13 o); a sheet has at most one stated range, before
 its first cell and within 65,536 rows of 256 columns (the record states rows in 32 bits). A sheet's rows are xlrd's
-(65,536 rows of 256 columns at most), each pass over them linear; what a spreadsheet cannot hold (a cell over 32,767
+(65,536 rows of 256 columns at most), each pass over them linear; xlrd makes each row as wide as its last cell, at
+about 13 bytes a cell, so one cell a row in the last column costs about 100 times the file, some 210 MB at the
+format's limit (IR13 o); what a spreadsheet cannot hold (a cell over 32,767
 characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
 
 **Silence and faults**: nothing is logged or printed (xlrd's log goes nowhere). xlrd raises anything on a damaged file
@@ -47,12 +51,13 @@ characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
 running out of memory, refuses the file with the generic reason, quoting nothing; Finzytrack's own code runs outside
 those steps, so a bug of its own is an internal error, never taken for the file's (EP-13).
 
-Stated limits (A-import IR13 o): a password-protected workbook (a BIFF `FILEPASS`, or an encrypted XLSX package in an
-OLE2 file) is refused as damaged, with no specific reason; BIFF2 to BIFF4 files (Excel 2 to 4, before 1995, not
-compound files) are refused as not a spreadsheet; a compound file of version 4 (4,096-byte sectors) is refused as
-damaged; a cell the file gives twice reads the second, as xlrd and SheetJS read it; a rule's `sheet_name` matches
-worksheets only (a chart sheet's name is reported as no sheet); a formula whose result is the empty text (what xlwt
-writes for every formula) reads as an empty cell, as v0.3 read it.
+Stated limits (A-import IR13 o): an Excel 5.0/95 workbook (BIFF5) is refused, saying so (refuse first, IMP-0075: no
+writer at hand makes one to test with, so its reading could never be tested); a password-protected workbook (a BIFF
+`FILEPASS`, or an encrypted XLSX package in an OLE2 file) is refused as damaged, with no specific reason; BIFF2 to BIFF4
+files (Excel 2 to 4, before 1995, not compound files) are refused as not a spreadsheet; a compound file of version 4
+(4,096-byte sectors) is refused as damaged; a cell the file gives twice reads the second, as xlrd and SheetJS read it; a
+rule's `sheet_name` matches worksheets only (a chart sheet's name is reported as no sheet); a formula whose result is
+the empty text (what xlwt writes for every formula) reads as an empty cell, as v0.3 read it.
 """
 
 from __future__ import annotations
@@ -94,18 +99,23 @@ __all__ = ["MAX_OF_A_KIND", "xls_sheet"]
 
 MAX_OF_A_KIND: Final = 65_536
 _BOF: Final = 0x0809
+_BOFS: Final = frozenset({0x0009, 0x0209, 0x0409, 0x0809})  # xlrd's `bofcodes`: an embedded part opens with any
 _EOF: Final = 0x000A
 _BOUNDSHEET: Final = 0x0085
 _FORMAT: Final = 0x041E
 _FILEPASS: Final = 0x002F
-_DIMENSIONS: Final = 0x0200
+_DIMENSIONS: Final = frozenset({0x0200, 0x0000})  # xlrd's `XL_DIMENSION` and `XL_DIMENSION2`, alike in any version
 _UNCALCED: Final = 0x005E
-_FORMULA: Final = 0x0006
-_CELLS: Final = frozenset({0x0006, 0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E})
+_FORMULAS: Final = frozenset({0x0006, 0x0206, 0x0406})  # xlrd's `XL_FORMULA_OPCODES`, read in any version
+_CELLS: Final = _FORMULAS | {0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
 _GLOBALS: Final = 0x0005
 _WORKSHEET: Final = 0x0010
 _BIFF8: Final = 0x0600
 _BIFF5: Final = 0x0500
+_EXCEL_95: Final = (
+    "The file is an Excel 5.0/95 workbook, which Finzytrack does not read. Open it in a spreadsheet program and save "
+    "it as XLSX, or download the bank's CSV."
+)
 _ROWS: Final = 65_536  # BIFF8's rows and columns (xlrd's own limits)
 _COLUMNS: Final = 256
 _TOO_MANY: Final = "The file is not a valid spreadsheet: it holds more formats, fonts or names than a workbook can."
@@ -124,10 +134,9 @@ class _SheetEntry:
 
 @dataclass(frozen=True, slots=True)
 class _Book:
-    """What the scan of the workbook's global part reads: its BIFF version, its sheets in order, and the numbers of the
-    formats it writes itself."""
+    """What the scan of the workbook's global part reads: its sheets in order, and the numbers of the formats it writes
+    itself."""
 
-    biff: int
     sheets: list[_SheetEntry]
     written_formats: frozenset[int]
 
@@ -160,7 +169,7 @@ def xls_sheet(data: bytes, rule: TabularRule) -> tuple[Range | None, _Rows]:
         )
     )
     position, worksheet = _choose(book_facts, _step(book.sheet_names), rule.sheet)
-    scan = _scan(stream, book_facts.sheets[position].offset, book_facts.biff)
+    scan = _scan(stream, book_facts.sheets[position].offset)
     sheet = _step(lambda: book.sheet_by_index(worksheet))
     formats = _formats(book, book_facts.written_formats)
     date1904 = book.datemode == 1
@@ -213,12 +222,14 @@ def _book(stream: bytes) -> _Book:
     biff, part = struct.unpack_from("<HH", stream, at)
     if biff not in (_BIFF8, _BIFF5) or part != _GLOBALS:
         raise UnreadableFile(DAMAGED)
+    if biff == _BIFF5:
+        raise UnreadableFile(_EXCEL_95)  # Excel 5.0/95: refused, stated (IR13 o)
     counts: dict[int, int] = {}
     sheets: list[_SheetEntry] = []
     written: set[int] = set()
     for kind, at, length in records:
         if kind == _EOF:
-            return _Book(biff, sheets, frozenset(written))
+            return _Book(sheets, frozenset(written))
         counts[kind] = counts.get(kind, 0) + 1
         if counts[kind] > MAX_OF_A_KIND:
             raise UnreadableFile(_TOO_MANY)
@@ -255,39 +266,39 @@ def _choose(book: _Book, names: Sequence[str], sheet: int | str) -> tuple[int, i
     return sheet, worksheets.index(sheet)
 
 
-def _scan(stream: bytes, offset: int, biff: int) -> _Scan:
-    """One worksheet's records from its BOF to its EOF (embedded parts, such as a chart's, skipped by their own BOF and
-    EOF): its one stated range, before any cell; its formula cells; whether it holds `UNCALCED`."""
+def _scan(stream: bytes, offset: int) -> _Scan:
+    """One worksheet's records from its BOF to its EOF, read as xlrd reads them: an embedded part (a chart's) opened by
+    any of xlrd's four BOF codes is skipped to its first EOF, with no nesting; a stated range is a `DIMENSIONS` of
+    either of xlrd's two codes holding data (an empty one is skipped); a formula a FORMULA record of any of xlrd's
+    three codes. What it reads: the one stated range, before any cell; the formula cells; whether the sheet holds
+    `UNCALCED`."""
     if offset + 8 > len(stream):
         raise UnreadableFile(DAMAGED)
     records = _records(stream, offset)
     kind, at, length = next(records)
     if kind != _BOF or length < 4 or struct.unpack_from("<H", stream, at + 2)[0] != _WORKSHEET:
         raise UnreadableFile(DAMAGED)
-    depth = 1
+    embedded = False
     stated: Range | None = None
     dimensions = cells = 0
     formulas: set[tuple[int, int]] = set()
     uncalced = False
     for kind, at, length in records:
-        if kind == _BOF:
-            depth += 1
+        if embedded:
+            embedded = kind != _EOF  # xlrd ends an embedded part at its first EOF
             continue
-        if kind == _EOF:
-            depth -= 1
-            if depth == 0:
-                return _Scan(stated, frozenset(formulas), uncalced)
-            continue
-        if depth != 1:
-            continue
-        if kind == _DIMENSIONS:
+        if kind in _BOFS:
+            embedded = True
+        elif kind == _EOF:
+            return _Scan(stated, frozenset(formulas), uncalced)
+        elif kind in _DIMENSIONS and length:
             dimensions += 1
             if dimensions > 1 or cells:
                 raise UnreadableFile(DAMAGED)  # a second stated range, or one after the cells: which holds is unstated
-            stated = _dimensions(stream, at, length, biff)
+            stated = _dimensions(stream, at, length)
         elif kind in _CELLS:
             cells += 1
-            if kind == _FORMULA:
+            if kind in _FORMULAS:
                 if length < 4:
                     raise UnreadableFile(DAMAGED)
                 formulas.add(struct.unpack_from("<HH", stream, at))
@@ -296,11 +307,11 @@ def _scan(stream: bytes, offset: int, biff: int) -> _Scan:
     raise UnreadableFile(DAMAGED)  # unreachable: `_records` refuses a stream that ends first
 
 
-def _dimensions(stream: bytes, at: int, length: int, biff: int) -> Range | None:
-    """The block a `DIMENSIONS` record states (first row, last row plus one, first column, last column plus one, from
-    0), in the sheet's own numbers from 1; None when it states no cell or one cell, as an XLSX's one-cell range is no
-    range (`sheet_rows.parse_range`), so a sheet reads alike in both formats."""
-    layout = "<IIHH" if biff == _BIFF8 else "<HHHH"
+def _dimensions(stream: bytes, at: int, length: int) -> Range | None:
+    """The block a BIFF8 `DIMENSIONS` record states (first row, last row plus one, first column, last column plus one,
+    from 0), in the sheet's own numbers from 1; None when it states no cell or one cell, as an XLSX's one-cell range is
+    no range (`sheet_rows.parse_range`), so a sheet reads alike in both formats."""
+    layout = "<IIHH"
     if length < struct.calcsize(layout):
         raise UnreadableFile(DAMAGED)
     first_row, past_row, first_column, past_column = struct.unpack_from(layout, stream, at)
@@ -396,7 +407,7 @@ def _number(value: float) -> Decimal:
     """The number a number cell stores: a whole number as it is (an RK record's), a double at Excel's 15 significant
     digits from its exact value (`double_value`); a NaN or an infinity refuses the file."""
     if isinstance(value, int):
-        return Decimal(value)
+        return Decimal(value)  # exact: an int (an RK record's whole number)
     number = double_value(value)
     if number is None:
         raise UnreadableFile(_NOT_A_NUMBER)

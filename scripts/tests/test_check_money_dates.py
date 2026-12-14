@@ -161,6 +161,56 @@ class Money(unittest.TestCase):
         self.assertTrue(found("x = float(v)  # money: a duration\n"))
 
 
+DOUBLE_HOME = "backend/src/app/importing/core/sheet_rows.py"
+DOUBLE = (
+    "import math\nfrom decimal import Decimal\n"
+    "def double_value(value: float) -> Decimal | None:\n"
+    "    if not math.isfinite(value):\n        return None\n    return Decimal(value)\n"
+)
+
+
+class FilesDouble(unittest.TestCase):
+    """INV-06's one named exception (owner, 2026-12-14: "b"; S0332 V-2): a number a file format stores as a binary
+    double is converted exactly where the file is read, in `sheet_rows.double_value` only, by name, never by a mark."""
+
+    def test_the_named_function_may_make_a_decimal_of_the_double(self) -> None:
+        self.assertEqual(found(DOUBLE, DOUBLE_HOME), [])
+
+    def test_the_same_conversion_anywhere_else_is_refused(self) -> None:
+        # Must not pass: the function in another file, another function of the file, a method or a nested function
+        # of that name, the file's module level, and a lambda inside the function.
+        elsewhere = (
+            (DOUBLE, PRODUCT),
+            (DOUBLE, "backend/src/app/importing/core/other_rows.py"),
+            (DOUBLE, "engine/src/ledger_engine/sheet_rows.py"),
+            (DOUBLE.replace("def double_value", "def number_of"), DOUBLE_HOME),
+            ("from decimal import Decimal\nclass C:\n    def double_value(self, v: float) -> Decimal:\n"
+             "        return Decimal(v)\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef outer(v: float) -> Decimal:\n    def double_value() -> Decimal:\n"
+             "        return Decimal(v)\n    return double_value()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef double_value(v: float) -> Decimal:\n    def inner() -> Decimal:\n"
+             "        return Decimal(v)\n    return inner()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\ndef double_value(v: float) -> Decimal:\n"
+             "    return (lambda: Decimal(v))()\n", DOUBLE_HOME),
+            ("from decimal import Decimal\nx = Decimal(value)\n", DOUBLE_HOME),
+        )
+        for source, rel in elsewhere:
+            with self.subTest(source=source, rel=rel):
+                self.assertTrue(any("a Decimal from a value" in p for p in found(source, rel)), found(source, rel))
+
+    def test_the_named_function_is_held_to_every_other_rule(self) -> None:
+        # Must not pass: only the Decimal of the double is allowed there; a float made, a Decimal from_float, and
+        # math beyond its checks are refused in it as anywhere.
+        for line, words in (
+            ("    return Decimal(float(value))\n", "float used as a value"),
+            ("    return Decimal.from_float(value)\n", "from_float"),
+            ("    return Decimal(math.floor(value))\n", "math.floor"),
+        ):
+            source = DOUBLE.replace("    return Decimal(value)\n", line)
+            with self.subTest(line=line):
+                self.assertTrue(any(words in p for p in found(source, DOUBLE_HOME)), found(source, DOUBLE_HOME))
+
+
 class Dates(unittest.TestCase):
     def test_a_date_without_a_zone_is_refused_outside_the_home(self) -> None:
         for source in ZONELESS:

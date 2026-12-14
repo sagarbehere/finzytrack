@@ -187,13 +187,16 @@ class Breaks:
     table: dict[int, int] = field(default_factory=lambda: {})
     header: dict[int, bytes] = field(default_factory=lambda: {})
     sizes: dict[int, int] = field(default_factory=lambda: {})  # entry -> a stated size to write instead
-    kinds: dict[int, int] = field(default_factory=lambda: {})  # entry -> a kind to write instead (1 a storage)
+    kinds: dict[int, int] = field(default_factory=lambda: {})  # entry -> a kind instead (1 a storage; 0 is the root)
+    name_lengths: dict[int, int] = field(default_factory=lambda: {})  # entry -> a name length to write instead
     appended: list[bytes] = field(default_factory=lambda: [])  # sectors after the last, in no chain
 
 
-def _entry(name: str, kind: int, left: int, right: int, child: int, start: int, size: int) -> bytes:
+def _entry(
+    name: str, kind: int, left: int, right: int, child: int, start: int, size: int, length: int | None = None
+) -> bytes:
     encoded = (name + "\x00").encode("utf-16-le") if name else b""
-    raw = encoded.ljust(64, b"\x00") + struct.pack("<HBB", len(encoded), kind, 1)
+    raw = encoded.ljust(64, b"\x00") + struct.pack("<HBB", len(encoded) if length is None else length, kind, 1)
     raw += struct.pack("<III", left, right, child) + bytes(16) + bytes(4) + bytes(16)
     raw += struct.pack("<II", start, size) + bytes(4)
     assert len(raw) == 128
@@ -239,9 +242,13 @@ def compound(streams: list[tuple[str, bytes]], breaks: Breaks | None = None) -> 
     for i, (name, kind) in enumerate(names, 1):
         start, size = starts[i - 1] if i - 1 < len(starts) else (END, 0)
         left, right, child = br.links.get(i, (FREE, i + 1 if i < count else FREE, FREE))
-        entries.append(_entry(name, br.kinds.get(i, kind), left, right, child, start, br.sizes.get(i, size)))
+        entries.append(
+            _entry(
+                name, br.kinds.get(i, kind), left, right, child, start, br.sizes.get(i, size), br.name_lengths.get(i)
+            )
+        )
     root_links = br.links.get(0, (FREE, FREE, 1 if count else FREE))
-    root = _entry("Root Entry", 5, *root_links, root_start, len(short_data))
+    root = _entry("Root Entry", br.kinds.get(0, 5), *root_links, root_start, len(short_data))
     directory_first = place(b"".join([root, *entries]))
     fat_count = 1
     while (len(sectors) + fat_count) > fat_count * 128:

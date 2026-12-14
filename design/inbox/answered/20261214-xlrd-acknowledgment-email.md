@@ -19,6 +19,4 @@ The pre-commit privacy scan refuses every email address that is not an example o
 Option 1: the address is a published author credit the licence makes us print, not personal data; one exact entry is the narrowest change and keeps the shipped notices honest. Review history: the privacy scan's allow lists were set in S0031 (verifier rounds on the history baseline, no High about the allow lists); nothing else changes. Until you answer, S0332's work stays uncommitted in the `lane/import` checkout.
 
 ## Answer (owner, verbatim, with date)
-
-## Answer (owner, verbatim, with date)
 "Add David Giffin's address" (owner, 2026-12-14, in session), after the orchestrator recommended option 1 (allow this one exact address in the privacy scan; Cheapest and Cleanest). Applied: `scripts/privacy_scan.py` `ALLOWED_EMAILS` gains the one address with its reason.

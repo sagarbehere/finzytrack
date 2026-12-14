@@ -1113,3 +1113,11 @@ Format:
 - Why: docs written once, from the accepted design and the built screens, while both are fresh; builders build what the owner reviewed.
 - Expected effect: every vertical's docs land with its closing slice; every screen slice cites its boards. Metric: verticals closed without docs (target 0); screen slices whose brief cites no board (target 0).
 - Status: new (the owner's own decisions, so allowed under the freeze to 2027-01-14, IMP-0107). Follow-ups: the Accounts mock-up waits for its staged-file guard exemption (inbox 20261212-accounts-mockup-guard-exemption, answered) and the merge of `lane/import` into `next`; Transactions' and the visual language's artifacts are snapshotted into `assets/` by a later records commit.
+
+## IMP-0126: INV-06 names its one exception, a file's binary double (owner, 2026-12-14)
+- Trigger: S0332's verifier round 1 (V-2): the old binary XLS reader makes a `Decimal` from the double a number cell stores (`sheet_rows.double_value`), and the money check refused it, so the meta-tests were red; the check's `# exact:` mark is for an int or a Decimal, so using it there would misstate the line, and widening INV-06 is the owner's.
+- What changed: invariant and check (a loosening, on the owner's words: "b", 2026-12-14, in session, choosing (b) a narrow named exception in INV-06, Cleanest and Recommended, over (a) the line's `# exact:` mark, Cheapest). INV-06 gains one sentence: a number a file format stores as a binary double is converted exactly where the file is read, to the digits the application shows, and never computed with as a float. `scripts/check_money_dates.py` allows that `Decimal` in `sheet_rows.double_value` only, by name and file, never by a mark; the same conversion anywhere else is refused (`FilesDouble` in its tests). ADR-0023 amendment of 2026-12-14.
+- PROCESS.md section: none (INVARIANTS.md INV-06; the check's docstring).
+- Why: the exception is stated where the rule is, and one function holds it, so a reader of INV-06 sees it and no other line can claim it.
+- Expected effect: no float reaches money outside that function. Metric: named exceptions in the money check (target: this one).
+- Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).

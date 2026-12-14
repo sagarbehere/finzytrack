@@ -336,7 +336,9 @@ def number_value(text: str) -> Decimal | None:
 def double_value(value: float) -> Decimal | None:
     """The number a double holds (an old XLS stores a number cell as one), at Excel's 15 significant digits, rounded
     from the double's exact binary value (half to even, as `number_value` rounds a cell's text); None for a NaN or an
-    infinity, which Excel never stores (S0332, BL-0512)."""
+    infinity, which Excel never stores (S0332, BL-0512). INV-06's one named exception (owner, 2026-12-14): the double
+    is converted here, exactly, where the file is read, and never computed with as a float; `check_money_dates.py`
+    allows the `Decimal` of it in this function only, by its name."""
     if not math.isfinite(value):
         return None
     return Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN).plus(Decimal(value)).normalize()  # a new context
