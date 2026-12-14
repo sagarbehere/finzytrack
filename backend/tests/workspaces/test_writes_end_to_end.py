@@ -690,8 +690,8 @@ def test_after_the_os_removed_the_mirror_previews_stay_warming_until_a_reopen(ri
 
 PRODUCER_HOME = "src/ledger_engine/ledger/preview.py"
 PRODUCER_HOME_LINES = (
-    "PRODUCERS: Final[dict[str, Producer]] = {",
-    "    producers: Mapping[str, Producer] = PRODUCERS,",
+    "PRODUCERS: Final[dict[str, Producer | Resolving]] = {",
+    "    producers: Mapping[str, Producer | Resolving] = PRODUCERS,",
 )
 
 
@@ -728,8 +728,8 @@ def test_the_producer_scan_finds_every_spelling_of_a_write(line: str) -> None:
 def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
     """Under the product's bootstrap (`EngineCommand.for_venv` / `for_packaged`: `ENGINE_RUN` after the path setup
     with the engine's site only), `preview.PRODUCERS` holds exactly the built mutators (S0235: `txn.add`; S0262:
-    `data.undo`; S0326: `account.edit`), never the test producer, and the engine's tests cannot be imported; no
-    module of the engine's source registers a producer outside its definition."""
+    `data.undo`; S0326: `account.edit`; S0330: `txn.batch`), never the test producer, and the engine's tests cannot be
+    imported; no module of the engine's source registers a producer outside its definition."""
     code = (
         "import importlib.util as u; from ledger_engine.ledger import preview; "
         "print(','.join(sorted(preview.PRODUCERS)), u.find_spec('tests') is None)"
@@ -743,7 +743,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert out.stdout.split() == ["account.edit,data.undo,txn.add", "True"], out
+    assert out.stdout.split() == ["account.edit,data.undo,txn.add,txn.batch", "True"], out
     product = EngineCommand.for_venv(ENGINE_VENV).argv
     assert "producer" not in " ".join(product)
     sources = {
@@ -772,7 +772,7 @@ def test_the_shipped_engine_has_no_producer(tmp_path: Path) -> None:
         cwd=tmp_path,
         env=engine_env(os.environ),
     )
-    assert (out.returncode, out.stdout.split()) == (0, ["account.edit,data.undo,txn.add"]), out.stderr[-2000:]
+    assert (out.returncode, out.stdout.split()) == (0, ["account.edit,data.undo,txn.add,txn.batch"]), out.stderr[-2000:]
 
 
 # -- S0120: no size limit on a ledger file (ADR-0008 amendment of 2026-11-15) ------------------------------------------

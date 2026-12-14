@@ -19,6 +19,7 @@ from typing import Any, cast
 from app.api.app import create_app
 from app.api.callers import TOKEN_HEADER, Callers
 from app.api.container import ApiContainer
+from app.mcp.jobs import describe
 from app.ops.registry import Registry
 
 HEADER = (
@@ -185,7 +186,7 @@ def operations_catalogue(ops: Registry) -> dict[str, Any]:
                 "input": op.input.model_json_schema(mode="validation"),
                 "output": op.output.model_json_schema(mode="serialization"),
                 "errors": sorted(op.all_errors()),
-                "description": op.summary,
+                "description": describe(op, ops.ops),  # the MCP tool's description (S0333, shared-layer §4.6)
             }
         )
     return {"$comment": OPERATIONS_HEADER, "operations": entries}

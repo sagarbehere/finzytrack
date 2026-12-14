@@ -19,7 +19,7 @@ layers =
     app.main
     app.api
     app.mcp
-    app.status | app.query | app.accounts | app.transactions | app.changes | app.metadata
+    app.status | app.query | app.accounts | app.transactions | app.changes | app.importing | app.metadata
     app.ops
     app.boot
     app.workspaces
@@ -41,6 +41,7 @@ forbidden_modules =
     app.accounts
     app.transactions
     app.changes
+    app.importing
     app.metadata
 
 [importlinter:contract:mcp-framework-free]

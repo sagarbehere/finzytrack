@@ -42,8 +42,9 @@ from app.api.envelope import Envelope
 from app.api.health import health_router
 from app.api.routes import declare
 from app.boot.core import AppConfigInvalid, app_phase
+from app.domain.dates import civil_date
 from app.main import REGISTRY
-from app.mcp.bridge import post_signed
+from app.mcp.bridge import KEY_ENV, post_signed
 from app.mcp.signing import (
     CHALLENGE_HEADER,
     PROOF_HEADER,
@@ -66,6 +67,7 @@ from app.platform.adapters.engine_client import (
     venv_site,
 )
 from app.platform.adapters.instance_lock import AlreadyRunning, take_instance_lock
+from app.platform.agent_keys import AgentKeys, Created
 from app.platform.clock import FrozenClock
 from app.platform.engine_jobs.recovery import Report, blocking_for
 from app.platform.engine_jobs.scheduler import Done, EngineJobs, JobTicket
@@ -2225,6 +2227,615 @@ def test_S0100_a_file_at_the_app_folders_path_is_refused(tmp_path: Path) -> None
     assert refusal.errno == errno.ENOTDIR
 
 
+@pytest.mark.parametrize("mode", [0o770, 0o720, 0o757, 0o702, 0o777, 0o773])
+def test_S0323_r2_the_users_app_folder_others_may_write_in_is_made_private_and_taken(tmp_path: Path, mode: int) -> None:
+    """S0323 round 2, V2-1 (owner, 2026-12-13: "Yes, option b"): the user's own folder that group or others may write
+    in is made private, keeping every other bit (who may read or search it), and the start goes on; nothing in it is
+    changed. Round 1 refused it (must not pass: a refusal, or a mode still open)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    (data / "kept.txt").write_bytes(b"ours")
+    data.chmod(mode)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        assert data.stat().st_mode & 0o777 == mode & ~0o022
+        assert (data / "kept.txt").read_bytes() == b"ours"
+    finally:
+        data.chmod(0o700)
+
+
+def test_S0323_r2_a_folder_the_linux_shell_made_under_umask_002_is_made_private_and_taken(tmp_path: Path) -> None:
+    """V2-1's case: on Linux the shell's webview makes the app folder with `create_dir_all` (0777 less the umask)
+    before the sidecar starts, and writes its own files in it; under the user-private-group umask 002 that is 0775.
+    The start makes it 0755 (a folder in it too) and goes on; the bridge then trusts the folder (its rule is stricter
+    than the start's on no folder)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.mcp.bridge import kept_privately
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "share" / "com.finzytrack.desktop"
+    old = os.umask(0o002)
+    try:
+        os.makedirs(data)
+        (data / "webkitgtk" / "cache").mkdir(parents=True)
+        (data / "webkitgtk" / "cache" / "entry").write_bytes(b"x")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (data / "webkitgtk" / "link").symlink_to(outside)
+    finally:
+        os.umask(old)
+    outside.chmod(0o777)
+    assert data.stat().st_mode & 0o777 == 0o775
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert data.stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk").stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk" / "cache").stat().st_mode & 0o777 == 0o755
+    assert (data / "webkitgtk" / "cache" / "entry").stat().st_mode & 0o777 == 0o664, "files are not judged"
+    assert outside.stat().st_mode & 0o777 == 0o777, "a link is never followed"
+    outside.chmod(0o755)
+    held = data.stat()
+    assert kept_privately(held.st_mode, held.st_uid, os.getuid(), folder=True)
+    assert isinstance(app_folder.prepare(data), AppFolder), "every later start: nothing left to change"
+
+
+def test_S0323_r2_an_entry_of_another_account_in_a_folder_that_was_open_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While the folder was open, another account may have put an entry in it (a key list, the agents' switch, a
+    bytecode file): the start refuses, with the text that says the folder or something in it is another account's.
+    A test cannot `chown`: the entry is told as another account's through `os.lstat`."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    planted = data / "logs" / "planted"
+    planted.write_bytes(b"x")
+    data.chmod(0o777)
+    real = os.lstat
+    me = os.geteuid()
+
+    def lstat(path: str | os.PathLike[str], **kw: Any) -> os.stat_result:
+        got = real(path, **kw)
+        if Path(path) == planted:
+            fields = list(got)
+            fields[4] = me + 1  # st_uid
+            return os.stat_result(fields)
+        return got
+
+    monkeypatch.setattr(os, "lstat", lstat)
+    refusal = app_folder.prepare(data)
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours", "logs/planted")
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert refusal.text == (  # V4-2: the entry named, relative to the folder, with advice that fits an entry
+        f'Finzytrack cannot start: "logs/planted" in its data folder {data} belongs to another user account on this '
+        "computer. If you put it there yourself, make your user account its owner; if not, remove it. Then open "
+        "Finzytrack again."
+    )
+    assert data.stat().st_mode & 0o777 == 0o755, "the folder itself was made private before the walk"
+    second = app_folder.prepare(data)  # V3-1: the next start, the folder left as the first one left it
+    assert second == app_folder.AppFolderRefusal(str(data), None, "not_ours", "logs/planted"), "every start"
+    monkeypatch.setattr(os, "lstat", real)
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
+
+
+def test_S0323_r2_a_folder_that_could_not_be_made_private_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The change of mode failed (the system's answer said) or did not hold (a drive whose modes are fixed): the start
+    is refused with the text that says so, never taken as private."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(0o777)
+
+    def refused(path: object, mode: int, **kw: Any) -> None:
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    def ignored(path: object, mode: int, **kw: Any) -> None:
+        return None
+
+    try:
+        monkeypatch.setattr(os, "chmod", refused)
+        refusal = app_folder.prepare(data)
+        assert refusal == app_folder.AppFolderRefusal(str(data), errno.EPERM, "not_private")
+        assert isinstance(refusal, app_folder.AppFolderRefusal)
+        assert refusal.text == (
+            f"Finzytrack cannot start: other user accounts on this computer may change its data folder {data}, and "
+            f"Finzytrack could not stop that ({os.strerror(errno.EPERM)}). Make sure only your user account may "
+            "write in it, then open Finzytrack again."
+        )
+        monkeypatch.setattr(os, "chmod", ignored)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private")
+    finally:
+        monkeypatch.undo()
+        assert data.stat().st_mode & 0o777 == 0o777
+        data.chmod(0o700)
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o750, 0o755, 0o711, 0o500])
+def test_S0323_an_app_folder_only_the_user_may_write_in_is_taken(tmp_path: Path, mode: int) -> None:
+    """Must pass beside the refusal: who may read or search the folder is not judged (each file of ours is 0600)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(mode)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+    finally:
+        data.chmod(0o700)
+
+
+def test_S0323_a_folder_finzytrack_made_is_taken_at_every_start_whatever_the_umask(tmp_path: Path) -> None:
+    """The start never refuses a folder it made itself (0700, the user's own): a umask can only take bits away."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    old = os.umask(0)
+    try:
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        assert isinstance(app_folder.prepare(data), AppFolder)
+    finally:
+        os.umask(old)
+    assert data.stat().st_mode & 0o777 == 0o700
+
+
+def test_S0323_an_app_folder_of_another_user_account_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A test cannot `chown`: the folder is ours, and Finzytrack is told it runs as another account."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    me = os.geteuid()
+    data.chmod(0o777)
+    monkeypatch.setattr(os, "geteuid", lambda: me + 1)
+    try:
+        refusal = app_folder.prepare(data)
+        assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours")
+        assert isinstance(refusal, app_folder.AppFolderRefusal)
+        assert refusal.text == (  # V4-2: the folder itself named, with the same advice
+            f"Finzytrack cannot start: its data folder {data} belongs to another user account on this computer. If "
+            "you put it there yourself, make your user account its owner; if not, remove it. Then open Finzytrack "
+            "again."
+        )
+        assert data.stat().st_mode & 0o777 == 0o777, "another account's folder is never changed"
+    finally:
+        monkeypatch.undo()
+        data.chmod(0o700)
+
+
+@pytest.mark.parametrize(
+    ("owner", "mode", "folder"),
+    [(o, m, f) for o in (501, 502) for m in (0o700, 0o755, 0o720, 0o702, 0o600, 0o644, 0o622) for f in (True, False)],
+)
+def test_S0323_the_app_folders_rule_is_the_bridges_folder_rule(owner: int, mode: int, folder: bool) -> None:
+    """One rule (`app_folder.others_may_change`) for the app folder at start and the key file; the bridge, which may
+    import nothing of the app's platform, keeps its own copy for the run file's folder (`kept_privately`): the two
+    agree on folders, and on files the bridge's is only stricter (a file of the token must not be readable)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.mcp.bridge import kept_privately
+    from app.platform.adapters import app_folder
+
+    me = os.geteuid()
+    who = me if owner == 501 else me + 1
+    ours = not app_folder.others_may_change(who, mode)
+    bridges = kept_privately(mode, who, me, folder=folder)
+    if folder:
+        assert ours is bridges
+    else:
+        assert not (bridges and not ours)
+
+
+def test_S0323_r2_a_folder_inside_that_could_not_be_made_private_or_looked_at_refuses_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The walk under a folder that was open: a folder in it whose change did not hold, or one that cannot be listed,
+    refuses the start (never taken as looked at)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "logs"
+    inner.mkdir(parents=True)
+    inner.chmod(0o777)
+    data.chmod(0o777)
+    real = os.chmod
+
+    def ignored_inside(path: str | os.PathLike[str], mode: int, **kw: Any) -> None:
+        if Path(path) != inner:
+            real(path, mode, **kw)
+
+    try:
+        monkeypatch.setattr(os, "chmod", ignored_inside)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private", "logs")
+        assert data.stat().st_mode & 0o777 == 0o755
+        # V3-1/V3-3: the next start, the folder left as the first one left it: the folder inside is still open
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_private", "logs")
+        monkeypatch.undo()
+        inner.chmod(0o000)
+        data.chmod(0o777)
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
+    finally:
+        monkeypatch.undo()
+        inner.chmod(0o700)
+        data.chmod(0o700)
+
+
+def _seen_as_another_accounts(monkeypatch: pytest.MonkeyPatch, *planted: Path) -> None:
+    """A test cannot `chown`: `os.lstat` tells these entries as another account's (the walk's one seam)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    real = os.lstat
+    me = os.geteuid()
+
+    def lstat(path: str | os.PathLike[str], **kw: Any) -> os.stat_result:
+        got = real(path, **kw)
+        if Path(path) in planted:
+            fields = list(got)
+            fields[4] = me + 1  # st_uid
+            return os.stat_result(fields)
+        return got
+
+    monkeypatch.setattr(os, "lstat", lstat)
+
+
+@pytest.mark.parametrize("where", ["workspaces.json", "logs/planted", "a/b/c/deep", "link"])
+def test_S0323_r3_an_entry_of_another_account_refuses_every_start_in_a_private_folder_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+) -> None:
+    """V3-1 (owner, 2026-12-14: "As recommended for all 5 open questions": the walk at every start): a folder that is
+    already private, or was made private by an earlier start, is still looked at; another account's entry anywhere
+    in it (a link judged by its own owner, never followed) refuses every start, and the start changes nothing."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    (data / "a" / "b" / "c").mkdir(parents=True)
+    planted = data / where
+    if where == "link":
+        planted.symlink_to(tmp_path)
+    else:
+        planted.write_bytes(b"{}")
+    data.chmod(0o700)
+    _seen_as_another_accounts(monkeypatch, planted)
+    for _ in range(2):
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), None, "not_ours", where)
+        assert data.stat().st_mode & 0o777 == 0o700
+    monkeypatch.undo()
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the same folder, every entry the user's"
+
+
+def test_S0323_r3_a_folder_inside_that_others_may_write_in_is_made_private_at_every_start(tmp_path: Path) -> None:
+    """The walk runs at every start, so a folder inside left open (by the shell's webview, BL-0095, after an earlier
+    start) is made private even when the app folder itself already is; nothing else is changed."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "webkitgtk" / "cache"
+    inner.mkdir(parents=True)
+    (inner / "entry").write_bytes(b"x")
+    (inner / "entry").chmod(0o666)
+    data.chmod(0o700)
+    inner.chmod(0o777)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert data.stat().st_mode & 0o777 == 0o700
+    assert inner.stat().st_mode & 0o777 == 0o755
+    assert (inner / "entry").stat().st_mode & 0o777 == 0o666, "files are not judged"
+
+
+def test_S0323_r3_a_folder_inside_that_cannot_be_looked_at_refuses_every_start_with_its_own_text(
+    tmp_path: Path,
+) -> None:
+    """Fail closed (INV-22): a folder of the user's inside the app folder that cannot be listed hides who owns what
+    is in it, so the start refuses, at every start, with a text that says what failed (V3-2's lesson: never "other
+    accounts may change it" when that is not what happened). Must pass once it can be listed again."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    inner = data / "logs"
+    inner.mkdir(parents=True)
+    data.chmod(0o700)
+    inner.chmod(0o000)
+    try:
+        for _ in range(2):
+            refusal = app_folder.prepare(data)
+            assert refusal == app_folder.AppFolderRefusal(str(data), errno.EACCES, "unchecked", "logs")
+            assert isinstance(refusal, app_folder.AppFolderRefusal)
+            assert refusal.text == (  # V4-4: the folder named, the advice fits a folder not opened and a long path
+                f'Finzytrack cannot start: it could not look inside "logs" in its data folder {data} '
+                f"({os.strerror(errno.EACCES)}), so it cannot check who owns what is in it. Make sure your user "
+                "account may open that folder; if its path is too long, move or remove it. Then open Finzytrack again."
+            )
+    finally:
+        inner.chmod(0o700)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch, name: str, at: Path, code: int, also_listed: str | None = None) -> None:
+    """`os.<name>` fails with `code` at `at` (an entry gone or changed between two calls of the walk), and, with
+    `also_listed`, `os.listdir` of `at.parent` names it though it is not there."""
+    real = getattr(os, name)
+
+    def failing(path: str | os.PathLike[str], *a: Any, **kw: Any) -> Any:
+        if Path(path) == at:
+            raise OSError(code, os.strerror(code), str(path))
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(os, name, failing)
+    if also_listed is not None:
+        listdir = os.listdir
+
+        def listed(path: str | os.PathLike[str]) -> list[str]:
+            got = listdir(path)
+            return [*got, also_listed] if Path(path) == at.parent else got
+
+        monkeypatch.setattr(os, "listdir", listed)
+
+
+@pytest.mark.parametrize("top_open", [False, True])
+@pytest.mark.parametrize(
+    ("call", "target", "code", "listed"),
+    [
+        ("lstat", "logs/ghost", errno.ENOENT, "ghost"),  # listed, then removed before its lstat
+        ("listdir", "logs", errno.ENOENT, None),  # a folder removed between its lstat and its listing
+        ("listdir", "logs", errno.ENOTDIR, None),  # a folder replaced by a file of the user's
+        ("chmod", "cache", errno.ENOENT, None),  # an open folder removed before it was made private
+    ],
+)
+def test_S0323_r3_an_entry_that_vanishes_during_the_walk_is_gone_never_a_refusal(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    top_open: bool,
+    call: str,
+    target: str,
+    code: int,
+    listed: str | None,
+) -> None:
+    """V3-2: the user's own processes write in the app folder while the sidecar starts (the Linux webview; another
+    instance of ours, since the start runs before the instance lock). Only the user may change the folder once it is
+    private, and every folder is made private before it is listed, so what vanished was the user's: it counts as
+    gone. Must not pass: the same calls failing with EACCES refuse (`unchecked`, or `not_private` for the change of
+    mode)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "logs").mkdir(parents=True)
+    (data / "cache").mkdir()
+    (data / "cache").chmod(0o775)
+    data.chmod(0o777 if top_open else 0o700)
+    try:
+        _failing(monkeypatch, call, data / target, code, listed)
+        assert isinstance(app_folder.prepare(data), AppFolder)
+        monkeypatch.undo()
+        (data / "cache").chmod(0o775)
+        _failing(monkeypatch, call, data / target, errno.EACCES, listed)
+        why = "not_private" if call == "chmod" else "unchecked"
+        named = str(Path(target).parent) if call == "lstat" else target  # V4-2: the folder looked inside, or changed
+        assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), errno.EACCES, why, named)
+    finally:
+        monkeypatch.undo()
+        data.chmod(0o700)
+
+
+@pytest.mark.parametrize("code", [errno.ENOENT, errno.ENOTDIR])
+def test_S0323_r3_the_app_folder_itself_that_cannot_be_listed_is_never_taken_as_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: int
+) -> None:
+    """Only what is inside the app folder may vanish as gone: the folder itself not listed (removed or replaced at
+    that instant) refuses the start, never taken as a folder with nothing in it."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    _failing(monkeypatch, "listdir", data, code)
+    assert app_folder.prepare(data) == app_folder.AppFolderRefusal(str(data), code, "unchecked")
+
+
+def test_S0323_r3_a_live_writer_in_the_folder_never_refuses_the_start(tmp_path: Path) -> None:
+    """V3-2's repro: a thread removes and makes files and folders in the app folder (the webview's cache) while the
+    start walks it, which the walk made private first (0775 again before each start, as the shell leaves it)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    cache = data / "webkitgtk" / "cache"
+    cache.mkdir(parents=True)
+    for i in range(2000):
+        (cache / f"e{i}").write_bytes(b"x")
+    stop = threading.Event()
+
+    def churn() -> None:
+        i = 0
+        while not stop.is_set():
+            entry, folder = cache / f"e{i % 2000}", cache / f"d{i % 50}"
+            try:
+                entry.unlink()
+            except FileNotFoundError:
+                entry.write_bytes(b"x")
+            try:
+                shutil.rmtree(folder)
+            except FileNotFoundError:
+                (folder / "inner").mkdir(parents=True, exist_ok=True)
+            i += 1
+
+    writer = threading.Thread(target=churn)
+    writer.start()
+    got: list[object] = []
+    try:
+        for _ in range(20):
+            for each in (data, data / "webkitgtk", cache):
+                each.chmod(0o775)
+            got.append(app_folder.prepare(data))
+    finally:
+        stop.set()
+        writer.join()
+        data.chmod(0o700)
+    assert [r for r in got if not isinstance(r, AppFolder)] == []
+
+
+def test_S0323_r3_a_deep_app_folder_is_walked_without_recursion(tmp_path: Path) -> None:
+    """The walk keeps its own list of folders to look at: a tree deeper than Python's recursion limit (V3 note 4: on
+    Linux, PATH_MAX 4096 lets a path go deeper than about 1000 levels) is walked, never a crash at start. Here the
+    limit is lowered instead of the tree made that deep."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    import inspect
+
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    deep = data.joinpath(*(["d"] * 200))
+    deep.mkdir(parents=True)
+    (deep / "last").write_bytes(b"x")
+    data.chmod(0o775)
+    limit = sys.getrecursionlimit()
+    sys.setrecursionlimit(len(inspect.stack(0)) + 100)
+    try:
+        got = app_folder.prepare(data)
+    finally:
+        sys.setrecursionlimit(limit)
+        data.chmod(0o700)
+    assert isinstance(got, AppFolder)
+
+
+def test_S0323_r4_every_folder_is_private_when_it_is_listed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """V4-3 (the verifier's test): the walk's safety rests on its order, a folder made private before it is listed,
+    so nothing can be added to it after its listing except by the user. Must not pass: a walk that lists a folder
+    first and tightens it after (the verifier's mutant passed every other test)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    import stat
+
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    (data / "a" / "b").mkdir(parents=True)
+    (data / "c").mkdir()
+    for d in (data / "a", data / "a" / "b", data / "c"):
+        d.chmod(0o777)
+    data.chmod(0o775)
+    real = os.listdir
+    listed: list[Path] = []
+    open_when_listed: list[Path] = []
+
+    def listdir(path: str | os.PathLike[str]) -> list[str]:
+        listed.append(Path(path))
+        if stat.S_IMODE(os.lstat(path).st_mode) & 0o022:
+            open_when_listed.append(Path(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "listdir", listdir)
+    assert isinstance(app_folder.prepare(data), AppFolder)
+    assert sorted(listed) == sorted([data, data / "a", data / "a" / "b", data / "c"]), "every folder was listed"
+    assert open_when_listed == []
+
+
+@pytest.mark.parametrize(("name", "shown"), [("x\nmsg", "x\\nmsg"), ("bad\u0007", "bad\\x07"), ("é ok", "é ok")])
+def test_S0323_r4_the_entry_named_in_a_refusal_never_breaks_its_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, shown: str
+) -> None:
+    """V4-2: the refusal names the entry of another account, whose name that account chose; the shell reads the
+    refusal as one line (`app.main: refused: <text>`, BL-0095), so a character that is not printable is written as
+    its escape, and a printable one (an accent, a space) as it is."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    planted = data / name
+    planted.write_bytes(b"x")
+    _seen_as_another_accounts(monkeypatch, planted)
+    refusal = app_folder.prepare(data)
+    assert refusal == app_folder.AppFolderRefusal(str(data), None, "not_ours", shown)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert "\n" not in refusal.text
+    assert refusal.text.isprintable()
+    assert f'"{shown}" in its data folder' in refusal.text
+
+
+def test_S0323_r4_a_path_too_long_to_look_at_refuses_with_the_folder_named(tmp_path: Path) -> None:
+    """V4-4: a tree deeper than the system's path limit cannot be looked at to its end: the start refuses with the
+    deepest folder it could not look inside named, and advice that fits a path too long. Must pass once it is
+    removed."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    from app.platform.adapters import app_folder
+
+    data = tmp_path / "app"
+    data.mkdir(mode=0o700)
+    fd = os.open(data, os.O_RDONLY)
+    depth = 0
+    try:  # made by descriptors, so each mkdir names one short entry and the tree may pass the path limit
+        while len(str(data)) + depth * 201 < 5000:
+            os.mkdir("x" * 200, dir_fd=fd)
+            nxt = os.open("x" * 200, os.O_RDONLY, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+            depth += 1
+    finally:
+        os.close(fd)
+    refusal = app_folder.prepare(data)
+    assert isinstance(refusal, app_folder.AppFolderRefusal)
+    assert refusal.why == "unchecked"
+    assert refusal.errno == errno.ENAMETOOLONG
+    assert refusal.entry is not None
+    assert refusal.entry.startswith("x" * 200)
+    assert "if its path is too long, move or remove it" in refusal.text
+    shutil.rmtree(data / ("x" * 200))
+    assert isinstance(app_folder.prepare(data), AppFolder), "must pass: the deep tree removed"
+
+
+def test_S0323_r2_the_users_open_app_folder_is_made_private_and_the_sidecar_starts(
+    tmp_path: Path, dirs: tuple[Path, Path]
+) -> None:
+    """V2-1 through the entry: round 1 exited with code 2 here."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
+    data = tmp_path / "app"
+    data.mkdir()
+    data.chmod(0o777)
+    sidecar = Sidecar((data, dirs[1]))
+    try:
+        sidecar.handshake()
+        assert data.stat().st_mode & 0o777 == 0o755
+    finally:
+        sidecar.stop()
+        data.chmod(0o700)
+
+
 def test_S0100_a_parent_that_cannot_be_read_refuses_the_start_with_the_text_before_the_handshake(
     tmp_path: Path, dirs: tuple[Path, Path]
 ) -> None:
@@ -2354,22 +2965,29 @@ def test_S0100_r1_another_full_sync_error_still_refuses_the_start(
 # -- the MCP server's run file and the agent token (S0232; shared-layer §4.2) ----------------------------------------
 
 
-def mcp_post(port: int, token: str, message: dict[str, object]) -> dict[str, object]:
+def mcp_post(port: int, token: str, message: dict[str, object], key: str | None = None) -> dict[str, object]:
     """One JSON-RPC message to `POST /mcp` through the signed exchange (S0248 round 1, `app.mcp.signing`; the tests'
-    own client, never a real MCP client)."""
-    answer = post_signed(port, token, json.dumps(message).encode())
+    own client, never a real MCP client), with the AI app's `key` (S0331)."""
+    answer = post_signed(port, token, json.dumps(message).encode(), key=key)
     assert answer is not None, "the signed exchange failed"
     return cast("dict[str, object]", json.loads(answer))
 
 
-def tool(port: int, token: str, name: str, arguments: dict[str, object]) -> dict[str, object]:
+def tool(port: int, token: str, name: str, arguments: dict[str, object], key: str | None = None) -> dict[str, object]:
     message: dict[str, object] = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
         "params": {"name": name, "arguments": arguments},
     }
-    return cast("dict[str, object]", mcp_post(port, token, message)["result"])
+    return cast("dict[str, object]", mcp_post(port, token, message, key)["result"])
+
+
+def a_key(data_dir: Path, name: str = "Tests") -> str:
+    """An AI app key made in the app folder before the start, through the store itself (S0331)."""
+    made = AgentKeys.load(AppFolder.of(data_dir), SystemClock()).create(name, "change")
+    assert isinstance(made, Created), made
+    return made.key
 
 
 def run_file(data_dir: Path) -> dict[str, object]:
@@ -2473,6 +3091,7 @@ def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is
     it about the ledger: the open workspace, the views, and a query whose text cells come wrapped."""
     data_dir = dirs[0]
     (data_dir / "agents.json").write_text('{"format": 1, "allowed": true}')
+    app_key = a_key(data_dir)  # S0331: an AI app's calls carry its key
     books = a_workspace(tmp_path)
     (books / "main.beancount").write_bytes(ERRORED)
     sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
@@ -2481,14 +3100,23 @@ def test_S0232_an_agent_reads_the_ledger_through_the_real_sidecar_once_access_is
         assert cast("dict[str, object]", boot_settled(port, DEADLINE)["workspace"])["phase"] == "READY"
         found = run_file(data_dir)
         token = str(found["token"])
-        init = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        init = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, app_key)
         assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
-        current = cast("dict[str, object]", tool(port, token, "workspaces_current", {})["structuredContent"])
+        # S0331: without the key, the app is told it has none, and nothing is read
+        assert tool_error_code(tool(port, token, "workspaces_current", {})) == "AGENT_NO_KEY"
+        assert tool_error_code(tool(port, token, "workspaces_current", {}, app_key[:-1] + "x")) == "AGENT_NO_KEY"
+        keyless = mcp_post(port, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
+        assert "no valid Finzytrack key" in str(cast("dict[str, object]", keyless["result"])["instructions"])
+        current = cast("dict[str, object]", tool(port, token, "workspaces_current", {}, app_key)["structuredContent"])
         key = str(current["workspace"])
-        schema = cast("dict[str, object]", tool(port, token, "query_schema", {})["structuredContent"])
+        schema = cast("dict[str, object]", tool(port, token, "query_schema", {}, app_key)["structuredContent"])
         assert any(t["name"] == "r_postings" for t in cast("list[dict[str, object]]", schema["tables"]))
         answer = tool(
-            port, token, "query_sql", {"workspace": key, "sql": "SELECT account, amount FROM r_postings ORDER BY 1"}
+            port,
+            token,
+            "query_sql",
+            {"workspace": key, "sql": "SELECT account, amount FROM r_postings ORDER BY 1"},
+            app_key,
         )
         data = cast("dict[str, object]", answer["structuredContent"])
         assert data["rows"] == [
@@ -2544,12 +3172,16 @@ class BridgeProcess:
     """`python -I -m app.mcp.bridge --app-local-data DIR` as Claude Desktop starts it: JSON-RPC lines on its stdin,
     its answers read from its stdout (the tests' own pipes; no real MCP client, INV-24)."""
 
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, key: str | None = None) -> None:
+        env = {k: v for k, v in os.environ.items() if k != KEY_ENV}
+        if key is not None:
+            env[KEY_ENV] = key  # S0331: as Claude Desktop's config gives it, in the server's environment
         self.proc = subprocess.Popen(  # noqa: S603 (fixed argv: this interpreter running the module under test)
             [sys.executable, "-I", "-m", "app.mcp.bridge", "--app-local-data", str(data_dir)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=env,
         )
         _STARTED.append(cast("subprocess.Popen[str]", self.proc))
         self.lines: queue.Queue[bytes] = queue.Queue()
@@ -2600,10 +3232,12 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     next read (§4.5); the app stopped: "not running"; started again: served with its new token, the bridge not
     restarted. Nothing it carries reaches its stderr or the app's log (INV-23)."""
     data_dir = dirs[0]
+    app_key = a_key(data_dir, "Tallyfox")  # S0331: the key Claude Desktop's config holds, in the bridge's environment
+    started_on = civil_date(SystemClock().now()).isoformat()
     books = a_workspace(tmp_path)
     (books / "main.beancount").write_bytes(ERRORED)
     sidecar = Sidecar(dirs, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV))
-    bridge = BridgeProcess(data_dir)
+    bridge = BridgeProcess(data_dir, app_key)
     tokens: list[str] = []
     sql = "SELECT account, amount FROM r_postings ORDER BY 1, 2"
     try:
@@ -2652,8 +3286,13 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
     assert err == b""
     assert tokens[0] != tokens[1]
     log = sidecar.log_path.read_text(encoding="utf-8")
-    for secret in (*tokens, "claude-ai", "Tea"):
+    for secret in (*tokens, "claude-ai", "Tea", app_key):
         assert secret not in log
+    # S0331: the key's last use and the name the app claimed were written (the day's first use), never the key
+    (entry,) = json.loads((data_dir / "agent_keys.json").read_text(encoding="utf-8"))["keys"]
+    assert (entry["name"], entry["last_seen_as"]) == ("Tallyfox", "claude-ai")
+    assert entry["last_used_on"] in {started_on, civil_date(SystemClock().now()).isoformat()}
+    assert app_key not in (data_dir / "agent_keys.json").read_text(encoding="utf-8")
 
 
 # -- S0299 (BL-0449): strangers' waiting connections are capped -------------------------------------------------------

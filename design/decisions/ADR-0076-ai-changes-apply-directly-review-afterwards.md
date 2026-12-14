@@ -49,6 +49,9 @@ Owner, 2026-12-12, on the Accounts design's mock-up v2 and its redraw (`design/s
 - The window shows nothing of an agent's work in progress beyond one plain line with "Discard it…" where the user would run into it (Reconcile on that account; the Import page). There is no time lapse.
 - Records changed with it: shared-layer §2.8 ("Owned by its caller", "The reconcile family"); conventions §1 and §6; S-U2 (JA-22's "saved by You" credit); CAP-RECON-MCP; on `lane/import`, A-import (J-D1's take-over, its live read-only view and `import.sessions.take_over`, which S0307 removes) and the CAP-IMP-* rows that name the take-over.
 
+## Note (2026-12-13): an AI may undo any change
+The owner, 2026-12-13, in session, asked by S0317 (U2-11) whether an agent may undo a change it did not save, since such an undo has no Undo of its own ("Undo once, no redo", ADR-0073 amendment of 2026-12-07), verbatim: "Any change". So an AI may undo any change, the user's or another app's. Stated limit beside decision 4: that one kind of AI change, an undo, is listed "Not reviewed" with no Undo; a change it took out comes back only by entering it again. Recorded in shared-layer §3.3 and `design/inbox/answered/20261213-agent-undo-of-others-changes.md`.
+
 ## References
 
 ADR-0033 (superseded in part), ADR-0067, ADR-0073 and its note and amendment; INV-13; shared-layer §2.4, §4.4, §6; S-U2 D2, D10, U2-11; BL-0476, BL-0495, BL-0498, BL-0499; CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-RECON-MCP, CAP-DOC-TXN, CAP-DOC-ACCOUNT.

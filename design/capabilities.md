@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 24, deferred 26, partial 26, planned 268; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
+**Totals:** built 13, cut 25, deferred 26, partial 32, planned 263; 359 rows; release-blocking 306; writes: config 67, ledger 99, none 193.
 
 ## Setup and workspaces
 
@@ -118,13 +118,13 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-IMP-OFX | OFX/QFX import: parsed in the browser, file summary (count, date range, balance), account and… | change | planned | L-A | yes | none |
+| CAP-IMP-OFX | OFX/QFX import: parsed in the browser, file summary (count, date range, balance), account and… | change | partial | L-A | yes | none |
 | CAP-IMP-OFX-DETECT | Detect the account from the OFX `ACCTID` via `ofx_mappings.yaml` | change | planned | L-A | yes | ledger |
 | CAP-IMP-OFX-CREATE-ACCT | "Learn account" offers to create a missing account (native confirm, opened today) | cut | cut | M6 | n/a | ledger |
 | CAP-IMP-OFX-MAPPINGS | Settings → Import Rules → OFX: raw YAML editor for `ofx_mappings.yaml` | cut | cut | M6 | n/a | config |
-| CAP-IMP-CSV | CSV import with a rule: rule picker, invalid-rule banner, Reload, 5-row preview, "account not in… | change | planned | L-A | yes | none |
-| CAP-IMP-XLS | XLS/XLSX import with a rule (sheet by index or name) | change | planned | L-A | yes | none |
-| CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | planned | L-A | yes | config |
+| CAP-IMP-CSV | CSV import with a rule: rule picker, invalid-rule banner, Reload, 5-row preview, "account not in… | change | partial | L-A | yes | none |
+| CAP-IMP-XLS | XLS/XLSX import with a rule (sheet by index or name) | change | partial | L-A | yes | none |
+| CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | partial | L-A | yes | config |
 | CAP-IMP-RULE-EDITOR | Settings → Import Rules: list per type (valid and invalid with reason), YAML editor, New from… | change | planned | L-A | yes | config |
 | CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | planned | L-A | yes | none |
 | CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, Reload, fetch with… | change | planned | L-A | yes | config |
@@ -140,7 +140,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-AUTOCAT | Autocategorize staged rows with the classifier or the AI engine | change | planned | L-A | yes | config |
 | CAP-IMP-DEDUPE | Duplicate detection (exact id/hash, then fuzzy) with a comparison dialog: Keep this / Remove as… | change | planned | L-A | yes | ledger |
 | CAP-IMP-TRANSFER-PAIR | Matching outcomes beyond "duplicate": an imported line that is the other side of a transfer already… | new | planned | L-A | yes | ledger |
-| CAP-IMP-BUCKETS | Every row of a file is accounted for: a line, rejected with a reason, or a recognised… | new | planned | L-A | yes | none |
+| CAP-IMP-BUCKETS | Every row of a file is accounted for: a line, rejected with a reason, or a recognised… | new | partial | L-A | yes | none |
 | CAP-IMP-ANCHOR-CHECK | The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows… | change | planned | L-A | yes | none |
 | CAP-IMP-FX-PENDING | Foreign-currency card lines (original amount in metadata, price on the expense leg if shown) and… | new | planned | L-A | yes | ledger |
 | CAP-IMP-COMMIT | Register: confirm when duplicates or unbalanced rows exist ("Register Anyway"), then write, routed… | change | planned | L-A | yes | ledger |
@@ -185,7 +185,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-SCHEMA | Recipe format v2 (`schemaVersion: 2`, steps/DAG), one JSON Schema with generated TS, enums and AI… | change | planned | L-B | yes | none |
 | CAP-DASH-OPTIONS-SAFE | ECharts `options` pass-through (silent allow-list: `calendar`, `visualMap`, `radar`, `graphic`… | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-FIX | Updated shipped dashboards: pristine copies refreshed | change | planned | L-B | yes | config |
-| CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | new | planned | L-B | yes | none |
+| CAP-DASH-WIDGET-LIBRARY | Dashboards reference shipped widgets by id and override only what changes, so fixes flow through | cut | cut | L-B | n/a | none |
 | CAP-DASH-LEDGER-STEP | Semantic `ledger` step: measures (balance, flow, value, cost, unrealized and realized gain, income… | new | planned | L-B | yes | none |
 | CAP-DASH-SQL-OVER-STEPS | SQL over the outputs of earlier steps (an in-memory `steps` schema) | new | planned | L-B | yes | none |
 | CAP-DASH-SQL-HELPERS | SQL helpers for exact, composable user SQL: `dsum` (REAL from an exact sum), `price_asof` | new | planned | L-B | yes | none |
@@ -382,6 +382,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-ANALYST | Financial questions answered with SQL and compute tools over the ledger | change | planned | L-Assistant | yes | none |
 | CAP-MCP-SERVER | Outside AI agents (Claude Desktop, any MCP client on this machine) read the ledger through… | new | built | M2 | yes | none |
 | CAP-MCP-AGENT-SWITCH | Settings: "Allow AI agents", off by default | new | built | M2 | yes | config |
+| CAP-MCP-KEYS | Each AI app connects with its own named key (Settings → AI apps): "Read only" or "Read and change"… | new | partial | S | yes | config |
+| CAP-MCP-UNDO-RECENT | Settings → AI apps: "Undo recent changes…" undoes an AI app's last N changes in the open workspace… | new | planned | S | yes | ledger |
 | CAP-AI-VALIDATION | Response validation warnings after an answer: unknown account, date out of range, amount mismatch… | change | planned | L-Assistant | yes | none |
 | CAP-AI-DASHBOARDS | Build dashboards and widgets: read the schema and examples, preview in the sidebar, save the recipe | change | planned | L-Assistant | yes | config |
 | CAP-AI-FILE-PREVIEW | Sidebar preview of an attached CSV/XLS with row and column numbers and sheet tabs | change | planned | L-Assistant | yes | none |

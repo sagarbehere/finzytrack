@@ -192,6 +192,8 @@ LIST = Op(
     output=Page[AccountItem],
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=list_page,
+    use_for=("accounts.names",),
+    not_for=("accounts.balance",),
 )
 
 
@@ -372,17 +374,17 @@ BALANCES = Op(
     kind="query",
     scope="ledger",
     summary=(
-        "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity"
-        " at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never"
-        " converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds"
-        " itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such"
-        " account with its close date, the roots' totals, each commodity's display precision and the ledger's"
-        " operating currencies."
+        "The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of;"
+        " Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all"
+        " sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with"
+        " close dates, the roots' totals, precision and operating currencies."
     ),
     input=BalancesInput,
     output=AccountBalances,
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=balances_page,
+    use_for=("accounts.balance",),
+    not_for=("txn.totals",),
 )
 
 # -- accounts.get ------------------------------------------------------------------------------------------------------
@@ -676,18 +678,17 @@ GET = Op(
     kind="query",
     scope="ledger",
     summary=(
-        "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its"
-        " reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with"
-        " Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and"
-        " the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment"
-        " keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new"
-        " check)."
-        " Reference checks, notes and documents by their target."
+        "One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of"
+        " lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails,"
+        " the ledger's balance minus the check), notes and documents (newest first, each list paged with its own"
+        " cursor), its investment keys and its newest pad."
     ),
     input=GetAccount,
     output=AccountDetails,
     errors=(ErrorCode.ACCOUNT_UNKNOWN, ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=get_account,
+    use_for=("accounts.detail",),
+    not_for=("accounts.balance",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, BALANCES, GET)

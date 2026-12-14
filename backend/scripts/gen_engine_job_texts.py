@@ -954,6 +954,28 @@ START: tuple[Row, ...] = (
         lambda: app_folder.refusal_text("<folder>/<app folder>", "<system's answer>"),
     ),
     (
+        "msg:start.app_folder_shared",
+        "the app folder, or an entry anywhere in it (looked at on every start), belongs to another user account "
+        "(S0323 round 1, red team RT-1; round 3, V3-1); the text names the entry, relative to the folder (round 4, "
+        'V4-2), or, for the folder itself, starts "its data folder"; it exits before its handshake, having changed '
+        "nothing of another account's",
+        lambda: app_folder.shared_text("<folder>/<app folder>", "<entry>"),
+    ),
+    (
+        "msg:start.app_folder_not_private",
+        "the app folder, or a folder in it, is the user's, but group or others may write in it, and taking that right "
+        "away failed or did not hold (S0323 round 2, V2-1); the text names the folder in it, as for "
+        "`msg:start.app_folder_shared` (round 4, V4-4); it exits before its handshake",
+        lambda: app_folder.not_private_text("<folder>/<app folder>", "<system's answer>", "<folder in it>"),
+    ),
+    (
+        "msg:start.app_folder_unchecked",
+        "the app folder, or a folder in it, could not be looked inside (not opened or listed, or a path too long), "
+        "so the start cannot tell who owns what is in it (S0323 round 3, V3-1: the walk at every start); the text "
+        "names the folder in it, as for `msg:start.app_folder_shared` (round 4, V4-4); it exits before its handshake",
+        lambda: app_folder.unchecked_text("<folder>/<app folder>", "<system's answer>", "<folder in it>"),
+    ),
+    (
         "msg:start.already_running",
         "another process holds the app-instance lock of the same app folder (S0176, BL-0100; ADR-0062 decision 3); "
         "the sidecar exits before its log and its handshake, having written nothing",

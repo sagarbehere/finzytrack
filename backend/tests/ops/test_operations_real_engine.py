@@ -29,7 +29,7 @@ from app.ops.dispatcher import Answered, Dispatcher
 from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.errors import ErrorCode
-from app.platform.observability import Event
+from app.platform.observability import Event, EventSink
 from tests.workspaces.test_diff_hunks import nl_lines, unified
 
 pytestmark = pytest.mark.needs_process_control  # the real engine, through an EngineClient the container holds
@@ -59,8 +59,11 @@ def demo_workspace(root: Path) -> Path:
     return folder
 
 
-def started(tmp_path: Path, root_bytes: Callable[[bytes], bytes] | None = None) -> main.UserContainer:
-    """The composition root's container booted on a demo copy (its root file's bytes changed by `root_bytes`)."""
+def started(
+    tmp_path: Path, root_bytes: Callable[[bytes], bytes] | None = None, log: EventSink | None = None
+) -> main.UserContainer:
+    """The composition root's container booted on a demo copy (its root file's bytes changed by `root_bytes`), its
+    events dropped or handed to `log` (S0317)."""
     data, cache = tmp_path / "local", tmp_path / "cache"
     data.mkdir()
     cache.mkdir()
@@ -70,7 +73,7 @@ def started(tmp_path: Path, root_bytes: Callable[[bytes], bytes] | None = None) 
         root.write_bytes(root_bytes(root.read_bytes()))
     folders = ["--app-local-data", str(data), "--app-cache", str(cache)]
     args = main.parse_args([*folders, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV)])
-    container = main.build_user_container(args, AppFolder.of(args.app_local_data), no_log, "9.9.9-test")
+    container = main.build_user_container(args, AppFolder.of(args.app_local_data), log or no_log, "9.9.9-test")
     container.boot.start(container.jobs.start(hold_window=True))
     end = time.monotonic() + DEADLINE
     tick = threading.Event()

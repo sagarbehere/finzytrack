@@ -71,6 +71,7 @@ describe('[S0046] the generated API types', () => {
       | 'CHANGE_NOT_SAVED'
       | 'ACK_REQUIRED'
       | 'ACCOUNT_UNKNOWN' // S0236 (INV-15): a propose naming an account the ledger does not declare
+      | 'EDIT_SENT_TO_ADD' // S0333: an add that names an existing transaction (the wrong tool)
       | 'ACK_UNEXPECTED'
       | 'WRITE_REFUSED_UNINTENDED_CHANGE'
       | 'WRITE_REFUSED_CHECK_FAILED'
@@ -111,12 +112,25 @@ describe('[S0046] the generated API types', () => {
       | 'CURSOR_MISMATCH'
       | 'QUERY_REFUSED' // S0228: query.sql's refusals (ADR-0016)
       | 'OPERATION_UNKNOWN' // S0230: a name no operation has, or one not offered to the caller
+      | 'SESSION_UNKNOWN' // S0307: Import's sessions (A-import B.2)
+      | 'SESSION_HELD'
+      | 'SESSION_UNREADABLE'
+      | 'REQUEST_ID_REUSED' // S0307 fix round 3 (RT2-3): a stage's request id sent again with another request
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'
       | 'AGENT_ACCESS_OFF' // S0232: the agents' caller policy (shared-layer §4.2)
-      | 'AGENT_APPLY_NOT_YET'
+      | 'AGENT_NO_KEY' // S0331: an AI app's call with no key the list admits
       | 'AGENT_SWITCH_NOT_SAVED' // S0248: the "Allow AI agents" switch could not be saved; agents are off
+      | 'AGENT_KEYS_UNAVAILABLE' // S0323: the AI app keys' list is damaged, newer, unreadable or shared
+      | 'AGENT_KEYS_FULL'
+      | 'AGENT_KEY_NAME_TAKEN'
+      | 'AGENT_KEY_UNKNOWN'
+      | 'AGENT_KEY_REVOKED'
+      | 'AGENT_KEY_NOT_REVOKED'
+      | 'AGENT_KEYS_NOT_SAVED'
+      | 'AGENT_KEY_BLOCKED' // S0323: a key's change could not be saved; the key is blocked until a restart
+      | 'AGENT_KEY_REVOKE_NOT_SAVED' // S0323 round 1: the same for a revoke, in a revoke's words
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'

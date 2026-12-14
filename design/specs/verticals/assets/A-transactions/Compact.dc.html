@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Compact density and columns</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+.cap{font-size:11px;border:1px solid #d6d9e0;border-radius:5px;padding:0 5px;color:#5b6372;background:#fff;font-weight:500}
+h1{font-size:24px;letter-spacing:-0.02em;margin:0;font-weight:700}
+.btn{height:32px;border-radius:8px;padding:0 11px;font:500 13px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.seg{display:inline-flex;background:#eff1f5;border-radius:8px;padding:3px}
+.seg button{border:0;background:transparent;font:500 12.5px Inter,sans-serif;color:#5b6372;padding:4px 9px;border-radius:6px}
+.seg button[aria-pressed=true]{background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.in{height:32px;border:1px solid #7d8492;border-radius:8px;background:#fff;display:inline-flex;align-items:center;gap:6px;padding:0 10px;font-size:13.5px;box-sizing:border-box}
+.chip{display:inline-flex;align-items:center;gap:6px;background:#eef0ff;color:#3730a3;border-radius:999px;padding:3px 4px 3px 10px;font-size:12.5px;font-weight:500}
+.chip button{border:0;background:transparent;color:#3730a3;width:18px;height:18px;border-radius:999px}
+.mute{color:#5b6372}.sm{font-size:12px}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);overflow:hidden}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{font-size:12px;font-weight:500;color:#5b6372;text-align:left;padding:7px 8px;white-space:nowrap;background:#fafbfc;border-bottom:1px solid #e4e7ec;border-right:1px solid #eceef2;position:relative}
+th .grip{position:absolute;right:-1px;top:6px;bottom:6px;width:3px;border-radius:2px;background:#d9dce3}
+td{padding:4px 8px;white-space:nowrap;vertical-align:top;border-right:1px solid #eceef2}
+tbody tr:first-child td{border-top:1px solid #d9dce3}
+tbody tr+tr td{border-top:1px solid #f1f2f5}
+.num{color:#5b6372;background:#fafbfc}
+.r{text-align:right}
+.pos{color:#15803d}.neg{color:#b91c1c}
+.tag{display:inline-block;font-size:11.5px;background:#eff1f5;border-radius:999px;padding:0 7px;margin-right:3px;color:#374151}
+.menu{position:absolute;top:118px;right:28px;width:340px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 12px 32px rgba(16,24,40,.16);padding:14px;font-size:13.5px;z-index:3}
+.menu h3{font-size:14px;margin:0}
+.opt{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:6px}
+.opt.on{background:#eef0ff}
+.cbx{width:15px;height:15px;border-radius:4px;border:1.5px solid #7d8492;display:inline-flex;align-items:center;justify-content:center;font-size:11px;color:#fff;flex:none}
+.cbx.y{background:#4338ca;border-color:#4338ca}
+.hint{font-size:12px;color:#5b6372}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;box-sizing:border-box;padding:24px 28px;display:flex;flex-direction:column;gap:10px;position:relative">
+<p class="mute sm" style="margin:0">Same page as board 1 (sidebar left out). Compact density, Flag, Memo and Tags turned on, sorted by amount. Same ledger grid and columns.</p>
+<div style="display:flex;align-items:center;gap:12px"><h1>Transactions</h1><span style="flex:1"></span><button class="btn">⋯ More</button><button class="btn" style="background:#4338ca;color:#fff;border-color:#4338ca">+ New transaction</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+<div class="seg" role="group" aria-label="Period"><button aria-pressed="false">All</button><button aria-pressed="true">Year</button><button aria-pressed="false">This month</button><button aria-pressed="false">More ▾</button></div>
+<span class="mute sm">2026-01-01 – 2026-12-31</span>
+<span class="in" style="width:250px"><span class="mute">Payee, narration, memo, metadata…</span></span>
+<span class="chip">Account: Expenses (and sub-accounts)<button aria-label="Remove this filter">×</button></span>
+<button class="btn">+ Filter</button>
+<span style="flex:1"></span>
+<span class="mute sm">Showing 100 of 2,906</span>
+<button class="btn" aria-expanded="true" aria-label="Columns and density" style="border-color:#4338ca;box-shadow:0 0 0 3px rgba(67,56,202,.18)">Columns ▾</button>
+</div>
+<div class="card">
+<table role="grid" aria-label="Transactions">
+<thead><tr><th style="width:14px;padding-left:12px"><span class="cbx"></span></th><th style="width:30px"><span style="position:absolute;left:-9999px">Status</span></th><th style="width:30px">#</th><th>Date<span class="grip"></span></th><th>Flag<span class="grip"></span></th><th>Payee<span class="grip"></span></th><th>Narration<span class="grip"></span></th><th>Memo<span class="grip"></span></th><th>Tags and links<span class="grip"></span></th><th>Account<span class="grip"></span></th><th class="r" aria-sort="descending" style="color:#111827">Amount ↓<span class="grip" style="background:#4338ca"></span></th><th>Currency</th><th style="width:26px"></th></tr></thead>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">1</td><td rowspan="2">2026-03-02</td><td rowspan="2">*</td><td rowspan="2">Garage Nord</td><td rowspan="2">Annual service</td><td rowspan="2" class="mute">invoice 4471</td><td rowspan="2"><span class="tag">#car</span></td><td>Expenses:Car:Service</td><td class="r pos">1,840.00</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−1,840.00</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">2</td><td rowspan="2">2026-01-15</td><td rowspan="2">*</td><td rowspan="2">Landlord</td><td rowspan="2">Rent, February</td><td rowspan="2"></td><td rowspan="2"><span class="tag">^lease-2026</span></td><td>Expenses:Home:Rent</td><td class="r pos">1,450.00</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−1,450.00</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">3</td><td rowspan="2">2026-02-15</td><td rowspan="2">*</td><td rowspan="2">Landlord</td><td rowspan="2">Rent, March</td><td rowspan="2"></td><td rowspan="2"><span class="tag">^lease-2026</span></td><td>Expenses:Home:Rent</td><td class="r pos">1,450.00</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−1,450.00</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="3" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="3"><b style="color:#7f5300">!</b></td><td rowspan="3" class="num">4</td><td rowspan="3">2026-07-09</td><td rowspan="3">!</td><td rowspan="3">Seaside Hotel</td><td rowspan="3">Two nights</td><td rowspan="3" class="mute">split with partner</td><td rowspan="3"><span class="tag">#trip</span><span class="tag">#summer</span></td><td>Expenses:Travel:Lodging</td><td class="r pos">612.00</td><td>EUR</td><td rowspan="3">⋯</td></tr><tr><td>Assets:Receivable:Partner</td><td class="r pos">306.00</td><td>EUR</td></tr><tr><td>Liabilities:Card:Visa</td><td class="r neg">−918.00</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">5</td><td rowspan="2">2026-09-30</td><td rowspan="2">*</td><td rowspan="2">City Insurance</td><td rowspan="2">Home contents, yearly</td><td rowspan="2"></td><td rowspan="2"></td><td>Expenses:Insurance:Home</td><td class="r pos">410.40</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−410.40</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">6</td><td rowspan="2">2026-05-04</td><td rowspan="2">*</td><td rowspan="2">Electronics Depot</td><td rowspan="2">Laptop bag</td><td rowspan="2"></td><td rowspan="2"></td><td>Expenses:Shopping:Electronics</td><td class="r pos">129.00</td><td>USD</td><td rowspan="2">⋯</td></tr><tr><td>Liabilities:Card:Visa</td><td class="r neg">−129.00</td><td>USD</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">7</td><td rowspan="2">2026-11-29</td><td rowspan="2">*</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td rowspan="2"></td><td rowspan="2"></td><td>Expenses:Food:Groceries</td><td class="r pos">84.30</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td></tr></tbody>
+<tbody><tr><td rowspan="2" style="padding-left:12px"><span class="cbx"></span></td><td rowspan="2"></td><td rowspan="2" class="num">8</td><td rowspan="2">2026-11-27</td><td rowspan="2">*</td><td rowspan="2">Northwind Telecom</td><td rowspan="2">Mobile plan, November</td><td rowspan="2"></td><td rowspan="2"></td><td>Expenses:Utilities:Phone</td><td class="r pos">29.99</td><td>EUR</td><td rowspan="2">⋯</td></tr><tr><td>Assets:Bank:Checking</td><td class="r neg">−29.99</td><td>EUR</td></tr></tbody>
+</table>
+<div style="border-top:1px solid #e4e7ec;background:#fafbfc;padding:8px 14px;font-size:13px;display:flex;gap:18px;flex-wrap:wrap"><span class="mute">Expenses and sub-accounts, matching postings, whole filter:</span><b class="pos">+38,912.45 EUR</b><b class="pos">+1,204.10 USD</b><span class="mute">2,906 transactions · 0 unbalanced</span></div>
+</div>
+<p class="hint" style="margin:2px 0 0">Sorting happens on the server for the whole filter (date, amount, payee). Click a header or press <span class="cap">Enter</span> on it; again reverses. Drag a header's right edge to resize; columns never go below their minimum width. Checkbox, status and # stay put when you scroll sideways.</p>
+
+<div class="menu" role="dialog" aria-label="Columns and density">
+<h3>Columns</h3>
+<p class="hint" style="margin:2px 0 8px">For the Transactions table in Home ledger. Import and Investments keep their own.</p>
+<div class="opt"><span class="cbx y">✓</span>#<span style="flex:1"></span><span class="hint">row number</span></div>
+<div class="opt"><span class="cbx y">✓</span>Date<span style="flex:1"></span><span class="hint">always</span></div>
+<div class="opt on"><span class="cbx y">✓</span>Flag<span style="flex:1"></span><span class="cap">⌥↑</span><span class="cap">⌥↓</span></div>
+<div class="opt"><span class="cbx y">✓</span>Payee</div>
+<div class="opt"><span class="cbx y">✓</span>Narration</div>
+<div class="opt"><span class="cbx y">✓</span>Memo</div>
+<div class="opt"><span class="cbx y">✓</span>Tags and links</div>
+<div class="opt"><span class="cbx y">✓</span>Account<span style="flex:1"></span><span class="hint">always</span></div>
+<div class="opt"><span class="cbx y">✓</span>Amount<span style="flex:1"></span><span class="hint">always; cost and price under it</span></div>
+<div class="opt"><span class="cbx y">✓</span>Currency</div>
+<div class="opt"><span class="cbx"></span>Cost and price as own columns</div>
+<div class="opt" style="color:#5b6372"><span class="cbx" style="border-color:#c4c8d0"></span>Balance<span style="flex:1"></span><span class="hint">when one account is filtered</span></div>
+<div style="border-top:1px solid #eef0f3;margin:8px 0 8px"></div>
+<div style="display:flex;align-items:center;gap:10px"><span>Density</span><span style="flex:1"></span><div class="seg" role="group" aria-label="Density"><button aria-pressed="false">Comfortable</button><button aria-pressed="true">Compact</button></div></div>
+<div style="display:flex;align-items:center;gap:8px;margin-top:12px"><button class="btn" style="height:30px">Reset this table</button><span style="flex:1"></span><span class="hint">↑↓ move · Space show/hide · ⌥↑↓ reorder</span></div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

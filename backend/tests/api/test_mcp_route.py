@@ -3,8 +3,8 @@
 Spec: §4.1 (the route hands the body to `app.mcp`; plain JSON answers), §4.2 ("Bounded in flight (T7): at most 4 agent
 calls run at once (a setting). More answer `BUSY` (retryable), with nothing started"; the client's name "as claimed",
 T6), the architecture read's overflow ("MCP offload must use the edge's anyio pool, never asyncio's default executor":
-a stop never waits for that pool, S0205 R2-1), §2.4 and T2 (`AGENT_APPLY_NOT_YET`), INV-23 (nothing an agent sends,
-and no token, is logged). Each refusal sits beside the call that must pass (EP-29).
+a stop never waits for that pool, S0205 R2-1), §2.4 (an agent's apply is served since S0317, ADR-0076), INV-23
+(nothing an agent sends, and no token, is logged). Each refusal sits beside the call that must pass (EP-29).
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import asyncio
 import json
 import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -36,8 +37,8 @@ from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
 from app.platform.errors import ErrorCode, QueryRefusedDetails, error
-from app.workspaces.access import Unknown
-from tests.api.support import AGENT_TOKEN, PORT, TOKEN, FakeContainer, FixedAccess, create_app
+from app.workspaces.access import Open, Unknown, WorkspaceKey
+from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT, TOKEN, FakeContainer, FakeKeys, FixedAccess, create_app
 from tests.mcp.support import Agent, SignedResponse, data_of, error_of, exchange
 
 
@@ -168,7 +169,8 @@ def handled(ops: Blocking, server: McpServer, tool: str, an_id: int) -> asyncio.
     (S0311 verifier V1: cancelling an in-process httpx request never reached the handler)."""
     container = FakeContainer(FixedAccess(Unknown()), agents=True)
     dispatcher = Dispatcher(ops.registry(), container, to_thread.run_sync, strict=True)
-    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test"))
+    key = FakeKeys().check(AGENT_KEY)  # S0331: a call with a valid key
+    return asyncio.create_task(server.handle(call_body(tool, an_id), Caller("agent"), dispatcher, "test", key=key))
 
 
 async def busy_until_freed(ops: Blocking, server: McpServer, tool: str) -> dict[str, Any]:
@@ -274,7 +276,8 @@ def test_two_claimed_names_are_none() -> None:
             challenge = check_proof(token, nonce, hi.headers.get(CHALLENGE_HEADER), hi.headers.get(PROOF_HEADER))
             assert challenge is not None
             body = call_body("test_quick", 1)
-            headers = [*call_headers(token, nonce, challenge, body).items(), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
+            named = call_headers(token, nonce, challenge, body, AGENT_KEY)
+            headers = [*named.items(), (CLIENT_HEADER, "a"), (CLIENT_HEADER, "b")]
             r = await c.post("/mcp", content=body, headers=headers)
             return open_answer(token, nonce, challenge, r.content)
 
@@ -284,16 +287,20 @@ def test_two_claimed_names_are_none() -> None:
     assert ops.callers[0].client is None
 
 
-@pytest.mark.error_code("AGENT_APPLY_NOT_YET")
-def test_an_agents_apply_is_refused_through_the_route() -> None:
+def test_an_agents_apply_runs_through_the_route_as_that_agent() -> None:
+    """S0317 (S-U2 U2-11; ADR-0076): an agent's apply is served through `POST /mcp` like any tool, with the agent as
+    the caller the operation sees (its claimed name kept); before S0317 it was `AGENT_APPLY_NOT_YET`, nothing run."""
+    k = WorkspaceKey("000000000000000c")
+
     class Limit(BaseModel, frozen=True):
         limit: int = 1
 
-    ran: list[int] = []
+    ran: list[Any] = []
 
     def run(ctx: Any, inp: Limit) -> Out:
-        ran.append(1)
-        return Out(n=1)
+        ran.append(ctx.caller)
+        ctx.answered("1/sha256:" + "1" * 64)
+        return Out(n=inp.limit)
 
     op = Op(
         name="test.apply",
@@ -306,13 +313,13 @@ def test_an_agents_apply_is_refused_through_the_route() -> None:
         errors=(),
         run=run,
     )
-    registry = object.__new__(Registry)  # the product's registry refuses an apply until S-W1: built around its check
+    registry = object.__new__(Registry)  # the product's registry holds one apply, `changes.apply`: built around it
     object.__setattr__(registry, "ops", (op,))
-    container = FakeContainer(FixedAccess(Unknown()), agents=True)
-    agent = Agent(create_app(lambda: container, routers=(), ops=registry))
-    error = error_of(agent.call("test_apply"))
-    assert error["code"] == "AGENT_APPLY_NOT_YET"
-    assert ran == []
+    container = FakeContainer(FixedAccess(Open(k)), agents=True)
+    container.containers[k] = SimpleNamespace(key=k)
+    agent = Agent(create_app(lambda: container, routers=(), ops=registry), client="Claude Desktop")
+    assert data_of(agent.call("test_apply", {"workspace": k, "limit": 3})) == {"n": 3}
+    assert [(c.kind, c.client) for c in ran] == [("agent", "Claude Desktop")]
     tool = next(t for t in agent.result("tools/list")["tools"] if t["name"] == "test_apply")
     assert tool["annotations"]["destructiveHint"] is True
 
@@ -421,7 +428,7 @@ def test_the_real_route_beats_through_a_real_server_so_the_bridge_waits_past_its
         releaser = threading.Timer(3.0, ops.release.set)  # 3 s of work: three times the bridge's silence
         releaser.start()
         began = time.monotonic()
-        answer = bridge.post_signed(port, AGENT_TOKEN, call_body("test_wait", 1))
+        answer = bridge.post_signed(port, AGENT_TOKEN, call_body("test_wait", 1), key=AGENT_KEY)
         assert answer is not None, "the bridge gave up on a working app"
         assert data_of(json.loads(answer)["result"]) == {"n": 1}
         assert time.monotonic() - began >= 2.5

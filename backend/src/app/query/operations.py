@@ -128,6 +128,7 @@ SCHEMA = Op(
     output=QuerySchema,
     errors=(),
     run=schema,
+    use_for=("query.views",),
 )
 
 
@@ -209,6 +210,8 @@ SQL = Op(
     run=sql,
     transport="post",
     agents_at_once=AGENT_QUERIES,
+    use_for=("query.custom",),
+    not_for=("accounts.balance", "txn.totals"),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (SCHEMA, SQL)

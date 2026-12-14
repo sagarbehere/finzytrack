@@ -18,7 +18,7 @@ import contextlib
 import decimal
 import json
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -26,7 +26,7 @@ from typing import Final
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
-from ledger_engine.ledger.core import effect
+from ledger_engine.ledger.core import effect, targets
 from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
@@ -148,6 +148,36 @@ class SqliteStore:
                     (json.dumps(sorted(digests)),),
                 )
                 return effect.booked_of_rows(cursor)
+            finally:
+                con.close()
+        except (sqlite3.Error, TypeError, ValueError):
+            return None
+
+    def referenced(
+        self, d: DirHandle, name: str, refs: Collection[targets.Ref]
+    ) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+        """The generation's transactions each reference names, with every other one standing at the written places
+        they name (`pb.BaselineStore`; S0330, the preview's resolver, `ledger.core.targets.found_of_rows`), opened
+        read-only as `meta` is, in one statement (one snapshot of the file): the rows whose content hash is one of the
+        references', and the rows that share a key digest with those (V2-1: a plugin's occurrences of the entry), then
+        matched by TransactionId and place by `found_of_rows`; None when it cannot be read. Two scans of `postings`
+        (no index, BL-0122)."""
+        if self.meta(d, name) is None:
+            return None
+        table = next(t for t in schema.TABLES if t.name == "postings")
+        columns = ", ".join(targets.COLUMNS)
+        try:
+            con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
+            try:
+                con.execute("PRAGMA query_only = 1")
+                cursor = con.execute(
+                    "WITH wanted AS (SELECT value FROM json_each(?)) "  # noqa: S608 (names from the schema)
+                    f"SELECT {columns} FROM {table.base} WHERE transaction_content_hash IN wanted "
+                    f"OR transaction_key_digest IN (SELECT transaction_key_digest FROM {table.base} "
+                    "WHERE transaction_content_hash IN wanted) ORDER BY posting_id",
+                    (json.dumps(sorted({r.content_hash for r in refs})),),
+                )
+                return targets.found_of_rows(cursor, refs)
             finally:
                 con.close()
         except (sqlite3.Error, TypeError, ValueError):

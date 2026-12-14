@@ -145,6 +145,7 @@ VOCABULARY = Op(
     output=Vocabulary,
     errors=(),
     run=vocabulary,
+    use_for=("metadata.keys",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (VOCABULARY,)

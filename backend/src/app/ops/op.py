@@ -9,7 +9,10 @@ composition root lists them in one explicit tuple (`app.main.REGISTRY`, checked 
 
 The fields are frozen (shared-layer §2.1): `name` (`area.verb[_object]`), `version`, `kind` (closed: `query`,
 `propose`, `stage`, `apply`), `scope` (`ledger`, `config`, `app`), `input`, `output`, `errors`, `agents`, `run`;
-`idempotent` follows from the kind. Two fields this file adds, each a policy the registry checks:
+`idempotent` follows from the kind. Five fields this file adds, each a policy the registry checks (the third,
+`queues`, S0307: the queue keys a stage on staged state runs in, `app.workspaces.queues`; the fourth, `own_answers`,
+S0307 fix round 1: a stage whose state keeps the answers its repeats get, else the kernel's answer book does,
+`app.workspaces.answers`; the fifth, `agents_at_once`, S0311: how many agent calls of it may run at once):
 
 - `transport`: a `query` is served as `GET` with its flat input in the query string, unless it carries free text that
   does not belong in a URL (`query.sql`), declared `"post"`: `POST` with `x-ft-writes: none` (§2.3);
@@ -43,9 +46,11 @@ __all__ = [
     "Op",
     "Scope",
     "Transport",
+    "WrongTool",
     "implied_errors",
     "propose",
     "query",
+    "stage",
 ]
 
 type Kind = Literal["query", "propose", "stage", "apply"]
@@ -93,6 +98,19 @@ class NoInput(BaseModel, frozen=True, extra="forbid"):
 
 
 @dataclass(frozen=True, slots=True)
+class WrongTool:
+    """A call that wanted another tool's job (S0333, BL-0625; shared-layer §4.6 item 2): when the raw input of a call
+    has a top-level key among `keys`, the dispatcher refuses it with `code` before validating it. `job` is the job the
+    caller wanted (a key of `app.mcp.jobs.JOBS`); `code`'s registry entry names that job's tool in `see` and its
+    `next_step` (held by `tests/mcp/test_tool_guidance.py`). Only a caller that sends a raw mapping reaches it (an
+    agent; the window's routes validate their body first)."""
+
+    keys: frozenset[str]
+    code: ErrorCode
+    job: str
+
+
+@dataclass(frozen=True, slots=True)
 class Op[I: BaseModel, O: BaseModel]:
     """One operation (the module's docstring)."""
 
@@ -108,10 +126,24 @@ class Op[I: BaseModel, O: BaseModel]:
     agents: bool = True
     transport: Transport = "get"
     joined: bool = False
+    queues: Callable[[Caller, I], tuple[str, ...]] | None = None
+    """A stage on staged state names the queue keys it runs in (`app.workspaces.queues`, S0307): its session's, and
+    its owner's creation key when it adds to the owner's count. None: the call takes no turn."""
+    own_answers: bool = False
+    """A stage whose state keeps the answer of each applied `request_id` (the session store's answer files, S0307):
+    its repeats are its own. False: the dispatcher answers a stage's repeats from the kernel's answer book."""
     agents_at_once: int | None = None
     """S0311 (BL-0395): at most this many agent calls of it run at once, inside the MCP server's bound of all agent
     calls (`app.mcp.server`); another is `BUSY` (retryable), nothing started. None: only the server's bound. The
     window's calls are never counted."""
+    use_for: tuple[str, ...] = ()
+    """S0333 (BL-0625; shared-layer §4.6 item 1): the jobs it does, keys of `app.mcp.jobs.JOBS`; each job has one
+    owning tool. The MCP tool's description is rendered from them (`app.mcp.jobs.describe`)."""
+    not_for: tuple[str, ...] = ()
+    """S0333: the jobs a caller might mistake it for, each owned by another tool (or planned), only for a real
+    confusion (conventions §7)."""
+    wrong_tool: tuple[WrongTool, ...] = ()
+    """S0333: the inputs that show the caller wanted another tool's job, refused before validation."""
 
     @property
     def idempotent(self) -> bool:
@@ -152,10 +184,28 @@ def query[I: BaseModel, O: BaseModel](
     transport: Transport = "get",
     joined: bool = False,
     agents_at_once: int | None = None,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(
-        name, version, "query", scope, summary, input, output, errors, run, agents, transport, joined, agents_at_once
+        name,
+        version,
+        "query",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        transport,
+        joined,
+        agents_at_once=agents_at_once,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
     )
 
 
@@ -170,8 +220,63 @@ def propose[I: BaseModel, O: BaseModel](
     errors: tuple[ErrorCode, ...],
     run: Callable[[OpContext, I], O],
     agents: bool = True,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
 ) -> Op[I, O]:
     """A `propose` operation: makes a plan and writes nothing (§2.1; S0236). It is served as `POST` with
     `x-ft-writes: none`, each call makes a new plan (not idempotent), and only `changes.apply` naming the plan may
     write (INV-13; S-W1b)."""
-    return Op(name, version, "propose", scope, summary, input, output, errors, run, agents)
+    return Op(
+        name,
+        version,
+        "propose",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
+    )
+
+
+def stage[I: BaseModel, O: BaseModel](
+    *,
+    name: str,
+    version: int,
+    scope: Scope,
+    summary: str,
+    input: type[I],
+    output: type[O],
+    errors: tuple[ErrorCode, ...],
+    run: Callable[[OpContext, I], O],
+    agents: bool = True,
+    queues: Callable[[Caller, I], tuple[str, ...]] | None = None,
+    own_answers: bool = False,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
+) -> Op[I, O]:
+    """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
+    B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
+    return Op(
+        name,
+        version,
+        "stage",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        queues=queues,
+        own_answers=own_answers,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
+    )

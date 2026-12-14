@@ -43,7 +43,14 @@ fallback), an `Origin` header (only a browser adds one, S0232 round 1), or no ag
   read (S0260, BL-0425: only a caller that signed a hello with the token can make the app read a body, INV-10). Then
   the body is read (within `MAX_BODY_BYTES`) and its signature checked in constant time (a wrong one has still used
   the challenge up: the bridge makes a fresh hello for every request); then the request goes on as the agent, with
-  its nonce and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with.
+  its nonce and challenge in the scope (`AGENT_EXCHANGE_KEY`), which the MCP route signs its answer with;
+- **the AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §3, §4.1): a call may also
+  carry `X-FT-Agent-Key`, unsigned, one of the exchange's headers (at most once, ASCII, else the call is refused like
+  any doubled exchange header); a hello never does (the key goes only after the app's proof). The gate leaves its
+  text in the scope (`AGENT_KEY_SCOPE`) only once the call's signature holds, and never looks it up: the MCP route
+  checks it against the AI app keys (`app.platform.agent_keys.AgentKeys.check`), so no key is looked up before the
+  signature holds (the technical review's T13). A call with no key, or one the list does not admit, is still
+  admitted: the bridge proved the launch token, so it is the user's own; the MCP server tells it it has no key.
 Every failure is `CALLER_NOT_ALLOWED`, the same text. The agent token's signatures are good on `POST /mcp` only: any
 other method or path takes the window's shell token as before. The caller the gate admitted is put in the request's
 ASGI scope (`CALLER_KEY`: `window` or `agent`; for a proved hello too, which reaches no route), so the MCP route can
@@ -66,6 +73,7 @@ from fastapi.responses import JSONResponse
 from app.api.errors import UNASSIGNED, error_body, status_for
 from app.mcp.signing import (
     CHALLENGE_HEADER,
+    KEY_HEADER,
     NONCE_HEADER,
     PROOF_HEADER,
     SIGNATURE_HEADER,
@@ -100,6 +108,9 @@ CALLER_KEY = "ft.caller"
 AGENT_EXCHANGE_KEY = "ft.agent_exchange"
 """The ASGI scope key where the gate leaves an admitted call's `(nonce, challenge)`, which its answer is signed with."""
 
+AGENT_KEY_SCOPE = "ft.agent_key"
+"""The ASGI scope key where the gate leaves an admitted call's `X-FT-Agent-Key` text, or None (S0331)."""
+
 MAX_BODY_BYTES = 1024 * 1024
 """The largest request body the edge reads (1 MiB). Today's largest body, Quit anyway's facts or a blocked screen's
 `{"confirm": …}`, is under 200 bytes; a route that takes a file (M5's import) raises it for its own path."""
@@ -128,6 +139,7 @@ class Claim:
     nonce: str
     challenge: str
     signature: str = field(repr=False)
+    key: str | None = field(default=None, repr=False)  # S0331: the AI app's key as sent, not looked up here
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,12 +199,12 @@ class Callers:
         alone, before any byte of its body is read (S0260, BL-0425); else None. Using it here, not after the body,
         makes the check and the use one step: two calls that name one challenge never both read a body."""
         named = _exchange_headers(headers)
-        if named is None or named.get(STEP_HEADER) != "call" or frozenset(named) != _CALL:
+        if named is None or named.get(STEP_HEADER) != "call" or frozenset(named) not in (_CALL, _KEYED_CALL):
             return None
         nonce, challenge = named[NONCE_HEADER], named[CHALLENGE_HEADER]
         if not self.challenges.use(challenge, nonce):  # only a well-formed challenge for a well-formed nonce is issued
             return None
-        return Claim(nonce, challenge, named[SIGNATURE_HEADER])
+        return Claim(nonce, challenge, named[SIGNATURE_HEADER], named.get(KEY_HEADER))
 
     def call(self, claim: Claim, body: bytes) -> bool:
         """Whether a claimed call's signature over its body holds."""
@@ -205,17 +217,20 @@ class Callers:
 
 _HELLO = frozenset({STEP_HEADER, NONCE_HEADER, SIGNATURE_HEADER})
 _CALL = frozenset({STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER})
+_KEYED_CALL = frozenset({STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER, KEY_HEADER})  # S0331
 EXCHANGE_HEADERS: Final = (  # each header as ASGI spells it (lower case), and its name (a test holds them equal)
     (b"x-ft-agent-step", STEP_HEADER),
     (b"x-ft-agent-nonce", NONCE_HEADER),
     (b"x-ft-agent-challenge", CHALLENGE_HEADER),
     (b"x-ft-agent-signature", SIGNATURE_HEADER),
+    (b"x-ft-agent-key", KEY_HEADER),  # S0331: at most once and ASCII, as every exchange header
 )
 
 
 def _step(headers: list[tuple[bytes, bytes]]) -> Literal["hello", "call"] | None:
     """The agent exchange's step its headers name, when they are its own and well formed (nothing read yet): a hello
-    with no body (no `Content-Length` but 0, no `Transfer-Encoding`), or a call with its four headers."""
+    with no body (no `Content-Length` but 0, no `Transfer-Encoding`) and no key, or a call with its four headers and
+    perhaps the AI app's key (S0331)."""
     named = _exchange_headers(headers)
     if named is None:
         return None
@@ -225,7 +240,7 @@ def _step(headers: list[tuple[bytes, bytes]]) -> Literal["hello", "call"] | None
         if lengths not in ([], [b"0"]) or any(k == _ENCODING for k, _ in headers):
             return None
         return "hello"
-    if step == "call" and frozenset(named) == _CALL and valid_nonce(named[NONCE_HEADER]):
+    if step == "call" and frozenset(named) in (_CALL, _KEYED_CALL) and valid_nonce(named[NONCE_HEADER]):
         return "call" if valid_nonce(named[CHALLENGE_HEADER]) else None
     return None
 
@@ -345,6 +360,7 @@ class CallerGate:
                 return
             scope[CALLER_KEY] = "agent"
             scope[AGENT_EXCHANGE_KEY] = (claimed.nonce, claimed.challenge)
+            scope[AGENT_KEY_SCOPE] = claimed.key  # S0331: only now that the signature holds (T13)
         else:
             scope[CALLER_KEY] = "window"
 

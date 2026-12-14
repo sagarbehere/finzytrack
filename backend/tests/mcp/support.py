@@ -25,7 +25,7 @@ from app.mcp.signing import (
     new_nonce,
     open_answer,
 )
-from tests.api.support import AGENT_TOKEN, PORT
+from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT
 
 MCP = "/mcp"
 
@@ -44,13 +44,21 @@ class SignedResponse:
 
 
 class Agent:
-    """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the signed exchange with the agent token, and a claimed
-    client name."""
+    """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the signed exchange with the agent token, a claimed
+    client name and an AI app key (S0331: `AGENT_KEY`, which the fake container's keys admit; None sends none)."""
 
-    def __init__(self, app: FastAPI, *, token: str = AGENT_TOKEN, client: str | None = "tests-agent") -> None:
+    def __init__(
+        self,
+        app: FastAPI,
+        *,
+        token: str = AGENT_TOKEN,
+        client: str | None = "tests-agent",
+        key: str | None = AGENT_KEY,
+    ) -> None:
         self.app = app
         self.token = token
         self.client = client
+        self.key = key
         self.next_id = 0
 
     def post(self, body: bytes, headers: Mapping[str, str] | None = None) -> SignedResponse:
@@ -59,7 +67,7 @@ class Agent:
         async def go() -> SignedResponse:
             transport = httpx.ASGITransport(app=self.app, raise_app_exceptions=True)
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
-                return await exchange(c, token, body, self.client, headers)
+                return await exchange(c, token, body, self.client, headers, self.key)
 
         return asyncio.run(go())
 
@@ -95,14 +103,16 @@ async def exchange(
     body: bytes,
     client: str | None = "tests-agent",
     headers: Mapping[str, str] | None = None,
+    key: str | None = AGENT_KEY,
 ) -> SignedResponse:
-    """One signed exchange on `c` (`app.mcp.signing`): the hello, then the call; the answer opened, or the refusal."""
+    """One signed exchange on `c` (`app.mcp.signing`): the hello, then the call with the AI app's `key` (S0331); the
+    answer opened, or the refusal."""
     nonce = new_nonce()
     hello = await c.post(MCP, content=b"", headers=hello_headers(token, nonce))
     challenge = check_proof(token, nonce, hello.headers.get(CHALLENGE_HEADER), hello.headers.get(PROOF_HEADER))
     if hello.status_code != 200 or challenge is None:
         return SignedResponse(hello.status_code, hello.content)
-    sent = {**call_headers(token, nonce, challenge, body), "content-type": "application/json"}
+    sent = {**call_headers(token, nonce, challenge, body, key), "content-type": "application/json"}
     if client is not None:
         sent[CLIENT_HEADER] = client
     sent.update(headers or {})

@@ -1,0 +1,92 @@
+"""Staged state's kernel rules: one owner, one bound per caller and family (`design/specs/shared-layer.md` §2.8;
+BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
+
+**A family** is one kind of staged state (`import`, `reconcile`) kept by the one session store
+(`app.platform.sessions`): its folder under `local/<key>/`, the count bound declared here, and its own statechart
+table (`Chart`), given by the slice that owns the family (Import's: `app.importing.core.session`). Every bound is
+declared once, in `BOUNDS`: a slice never states its own.
+
+**The owner** is the caller that made the session, the same `PlanCaller` (kind, claimed client, conversation) as a
+plan's proposer (S0286). **The count** is per family and per count key: the window counts as one, an AI caller per
+its kind and claimed client (the conversation is not counted apart: an agent's threads share its four). A call that
+would pass the bound is refused with the family's `…_FULL` code, never by evicting another's state.
+
+**Stated limit:** the client's name is as claimed (shared-layer §4.2, T6), so an agent that claims other names gets
+other counts, as with the plan quotas.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Final
+
+from app.platform.plans import PlanCaller
+
+__all__ = ["BOUNDS", "Chart", "FamilyBound", "Row", "bound_for", "count_key"]
+
+
+@dataclass(frozen=True, slots=True)
+class FamilyBound:
+    """How many open sessions of `family` one caller may hold: the window `window` (None: the family bounds it
+    otherwise, as Reconcile's one per account and commodity, RC2a), each AI caller `per_ai_client`."""
+
+    family: str
+    window: int | None
+    per_ai_client: int
+
+
+BOUNDS: Final = (
+    FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
+    FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
+)
+"""Every stage family's bound, declared once (shared-layer §2.8; B-J12)."""
+
+
+def bound_for(family: str, owner: PlanCaller) -> int | None:
+    """The most open sessions of `family` that `owner` may hold; None when no count bounds it."""
+    for b in BOUNDS:
+        if b.family == family:
+            return b.window if owner.kind == "window" else b.per_ai_client
+    msg = f"no bound is declared for the stage family {family!r}"
+    raise LookupError(msg)
+
+
+def count_key(owner: PlanCaller) -> tuple[str, str | None]:
+    """Whose count a session falls in: the window's, or an AI caller's kind and claimed client."""
+    return ("window", None) if owner.kind == "window" else (owner.kind, owner.client)
+
+
+@dataclass(frozen=True, slots=True)
+class Row:
+    """One transition: in `state`, `event` leads to `to`."""
+
+    state: str
+    event: str
+    to: str
+
+
+@dataclass(frozen=True, slots=True)
+class Chart:
+    """A family's statechart (one table, a test per row): its first state, its rows, and the states that end a
+    session (its folder is then removed) and those that refuse a discard (`held`)."""
+
+    first: str
+    rows: tuple[Row, ...]
+    ends: frozenset[str]
+    held: frozenset[str]
+
+    def __post_init__(self) -> None:
+        pairs = [(r.state, r.event) for r in self.rows]
+        if len(pairs) != len(set(pairs)):
+            msg = "a statechart has one row per state and event"
+            raise ValueError(msg)
+
+    def to(self, state: str, event: str) -> str | None:
+        """Where `event` leads from `state`; None when the table has no such row (the call is refused)."""
+        for r in self.rows:
+            if r.state == state and r.event == event:
+                return r.to
+        return None
+
+    def states(self) -> frozenset[str]:
+        return frozenset({self.first, *(r.state for r in self.rows), *(r.to for r in self.rows)})

@@ -24,6 +24,7 @@ from decimal import Decimal
 
 from ledger_engine.fs.port import DirHandle
 from ledger_engine.ledger.beancount_port import ParseResult
+from ledger_engine.ledger.core import targets
 from ledger_engine.ledger.core.effect import Booked
 from ledger_engine.ledger.core.ledger_set import Fingerprint, digest, encode
 from ledger_engine.mirror import publish as pb
@@ -109,6 +110,13 @@ class FakeStore:
     def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[Booked, ...]] | None:
         """No postings rows in a fake mirror: nothing booked; None where `meta` refuses the file (S0268). A preview
         over the fake that removes or changes an entry then lists its parsed values with no hash."""
+        return {} if self.meta(d, name) is not None else None
+
+    def referenced(
+        self, d: DirHandle, name: str, refs: Collection[targets.Ref]
+    ) -> dict[targets.Ref, tuple[targets.Found, ...]] | None:
+        """No postings rows in a fake mirror: no reference names a transaction; None where `meta` refuses the file
+        (S0330)."""
         return {} if self.meta(d, name) is not None else None
 
 

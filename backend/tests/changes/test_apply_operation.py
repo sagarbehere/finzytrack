@@ -35,7 +35,7 @@ from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, summ
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, client, create_app
-from tests.mcp.support import Agent, data_of
+from tests.mcp.support import Agent, data_of, error_of
 from tests.platform.test_trail import ENTRY, pending
 from tests.transactions.support import K, Rig, refusal
 
@@ -121,6 +121,66 @@ def test_an_apply_names_the_plan_its_hash_and_its_acknowledgements_and_answers_t
     ]
 
 
+def agent_apply(rig: ChangesRig, **args: Any) -> dict[str, Any]:
+    rig.container.agents = True
+    agent = Agent(create_app(lambda: rig.container, routers=()), client="Claude Desktop")
+    return agent.call("changes_apply", {"workspace": K, **args})
+
+
+def test_s0317_an_agents_apply_reaches_the_use_case_as_that_agent_and_answers_the_change(rig: ChangesRig) -> None:
+    """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."): an agent's `changes_apply` is the
+    use case's call with the agent as the applier (its claimed name kept, for S0286's proposer rule and the trail),
+    and answers `{change_id, status, link}`. Before S0317 the dispatcher refused it `AGENT_APPLY_NOT_YET`."""
+    data = data_of(agent_apply(rig, plan_id="plan-1", preview_hash=HASH, acknowledged_error_keys=["k1"]))
+    assert data == {"change_id": CID, "status": "applied", "link": None}
+    assert rig.applies.applied == [
+        (K, OpenedLedger(ROOT, "lineage-1"), "plan-1", HASH, frozenset({"k1"}), PlanCaller("agent", "Claude Desktop"))
+    ]
+
+
+def test_s0317_an_agents_apply_past_the_wait_answers_queued_with_its_link_and_changes_get_tells_the_outcome(
+    rig: ChangesRig,
+) -> None:
+    """Shared-layer §2.4 "MCP_WAIT" (S0253), now reachable: past the wait the agent is told `queued` (or `pending`)
+    with the change's id and link, never a refusal and never "applied"; it then polls `changes_get`."""
+    rig.applies.answer = Applied(CID, "queued")
+    rig.applies.ui_origin = "http://127.0.0.1:5173"
+    data = data_of(agent_apply(rig, plan_id="plan-1", preview_hash=HASH))
+    assert data == {"change_id": CID, "status": "queued", "link": f"http://127.0.0.1:5173/w/{K}/activity/{CID}"}
+    rig.applies.state = ChangeStatus(CID, "applied", None, pending())
+    got = data_of(
+        Agent(create_app(lambda: rig.container, routers=())).call("changes_get", {"workspace": K, "change_id": CID})
+    )
+    assert got["status"] == "applied"
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        error(ErrorCode.PLAN_NOT_PROPOSED_BY_CALLER),
+        error(ErrorCode.ACK_UNEXPECTED),
+        error(ErrorCode.PREVIEW_STALE),
+        error(ErrorCode.CHANGE_OUTCOME_UNKNOWN),
+    ],
+    ids=lambda e: e.code,
+)
+def test_s0317_an_agents_refused_apply_is_a_tool_error_with_the_registrys_words(
+    rig: ChangesRig, refused: DomainError
+) -> None:
+    """Every refusal reaches the agent as a tool error carrying the code, the registry's message and next step, and
+    whether its data is safe (the outcome told exactly, INV-22)."""
+    rig.applies.answer = refused
+    err = error_of(agent_apply(rig, plan_id="plan-1", preview_hash=HASH))
+    spec = spec_for(refused.code)
+    assert spec is not None
+    assert (err["code"], err["message"], err["next_step"], err["data_safe"]) == (
+        refused.code,
+        spec.message,
+        spec.next_step,
+        spec.data_safe,
+    )
+
+
 def test_no_acknowledgement_is_an_empty_set(rig: ChangesRig) -> None:
     assert rig.post({"plan_id": "plan-1", "preview_hash": HASH}).status_code == 200
     assert rig.applies.applied[0][4] == frozenset()
@@ -181,8 +241,8 @@ def test_the_refusal_of_a_plan_another_caller_proposed_is_declared_and_answered_
     """S0286 (BL-0476, D5): `changes.apply` declares `PLAN_NOT_PROPOSED_BY_CALLER` (the contract lists it, so the
     window's `applyOutcome` table classifies it) and answers it with the brief's words: forbidden (403), not
     retryable, nothing saved, no details (it never names who proposed the plan). The use case's rule is
-    `tests/workspaces/test_applies.py`; no AI caller reaches it through a route until U2-11 lifts
-    `AGENT_APPLY_NOT_YET`."""
+    `tests/workspaces/test_applies.py`; an agent meets it through MCP since S0317 (U2-11,
+    `tests/mcp/test_agent_applies_real_engine.py`)."""
     contract = json.loads((Path(__file__).resolve().parents[3] / "contracts" / "operations.json").read_text())
     [apply] = [op for op in contract["operations"] if op["name"] == "changes.apply"]
     assert "PLAN_NOT_PROPOSED_BY_CALLER" in apply["errors"]

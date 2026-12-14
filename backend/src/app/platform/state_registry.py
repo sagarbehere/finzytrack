@@ -124,6 +124,25 @@ REGISTRY: tuple[StateEntry, ...] = (
         "goes with its WorkspaceContainer at the close",
     ),
     StateEntry(
+        "app.workspaces.queues",
+        "SessionQueues",
+        "UserContainer",  # S0307 (A-import B.2 "Concurrency", JB-3); fix round 1 (RT-2): given to every open
+        "one entry (a lock and a count) per workspace and session or creation key with a call queued or running, and "
+        "one task per such call: bounded by the calls in flight, never by the sessions or the opens",
+        "an entry is removed when its last call ends and made again by the next; the map is kept for the app's run "
+        "and given to every open's container by the slot, so a re-open's call waits for the old open's running call "
+        "(a queued call of an ended open is refused at its turn)",
+    ),
+    StateEntry(
+        "app.workspaces.answers",
+        "StageAnswers",
+        "UserContainer",  # S0307 fix round 1 (F9): given to every open; the stages that keep no answers of their own
+        "at most MAX_ANSWERS (256) results, one per workspace, caller, operation and request_id, each an asyncio "
+        "future holding a small envelope",
+        "the oldest goes first past the bound; a call that failed leaves none; the book is kept for the app's run and "
+        "given to every open's container by the slot",
+    ),
+    StateEntry(
         "app.workspaces.containers",
         "GenerationFloors",
         "UserContainer",  # S0204 (BL-0126, publish.md §3): survives a switch, so A's numbers never go back in a session
@@ -147,6 +166,16 @@ REGISTRY: tuple[StateEntry, ...] = (
         "UserContainer",  # S0248: "Allow AI agents", asked by the dispatcher for every agent call, turned by the window
         "one boolean (the switch in force) and one lock",
         "none needed beyond the bound: each turn replaces the boolean",
+    ),
+    StateEntry(
+        "app.platform.agent_keys",
+        "AgentKeys",
+        "UserContainer",  # S0323 (BL-0518): the AI app keys, changed by the window, checked per agent call from K1b
+        "one published list of at most MAX_KEYS (50) entries read from agent_keys.json (at most MAX_BYTES, 64 KiB: the "
+        "read's bound and the format's), its id map, the set of keys blocked by a failed write (at most the list's "
+        "ids), and one lock",
+        "none needed beyond the bound: each change written replaces the list; a blocked key stays blocked until the "
+        "app restarts",
     ),
     StateEntry(
         "app.workspaces.registry",

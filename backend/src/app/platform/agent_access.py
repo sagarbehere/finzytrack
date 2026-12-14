@@ -9,7 +9,10 @@ switch in memory for every agent call (`app.ops.dispatcher`'s caller policy).
 whole file with `replace_app_file` (0600, synced) under the switch's own lock, and only once it is written is the
 switch on in memory. A failed write leaves agents **off** in both directions (INV-22): turning on keeps it off; turning
 off turns it off anyway (the file may still say on: the next start reads it). A call admitted before a switch-off
-finishes; every later call is refused (the dispatcher asks at each call).
+runs on; every later call is refused (the dispatcher asks at each call). Turning agents off also tells the
+composition root, which drops every agent plan no apply has claimed (S0317, security red team RT-4), so an apply
+admitted before the switch-off that had not claimed its plan answers `PLAN_EXPIRED`. Stated (BL-0529): not a barrier
+for a propose in flight at the switch-off, nor for a claimed plan whose job then never starts (`PlanStore`).
 
 **Off unless it says on** (INV-22, a safety check fails closed): no file, a file that cannot be read (a link, a folder,
 no permission, the app folder gone), more than `MAX_BYTES`, not UTF-8 JSON, a byte order mark, no object, a `format`
@@ -61,18 +64,28 @@ def agents_allowed(app: AppFolder) -> bool:
 class AgentSwitch:
     """ "Allow AI agents" for this app: read at the start, turned by the window (the module's docstring)."""
 
-    __slots__ = ("_app", "_lock", "_on", "_replace")
+    __slots__ = ("_app", "_lock", "_off", "_on", "_replace")
 
-    def __init__(self, app: AppFolder, on: bool, replace: Replace = replace_app_file) -> None:
+    def __init__(
+        self,
+        app: AppFolder,
+        on: bool,
+        replace: Replace = replace_app_file,
+        turned_off: Callable[[], None] = lambda: None,
+    ) -> None:
         self._app = app
         self._on = on
         self._replace = replace
+        self._off = turned_off
         self._lock = threading.Lock()
 
     @classmethod
-    def load(cls, app: AppFolder, replace: Replace = replace_app_file) -> AgentSwitch:
-        """The switch as `agents.json` says at the start (off unless it says on)."""
-        return cls(app, agents_allowed(app), replace)
+    def load(
+        cls, app: AppFolder, replace: Replace = replace_app_file, turned_off: Callable[[], None] = lambda: None
+    ) -> AgentSwitch:
+        """The switch as `agents.json` says at the start (off unless it says on); `turned_off` is told each time the
+        window turns agents off (S0317: the composition root drops the agents' plans)."""
+        return cls(app, agents_allowed(app), replace, turned_off)
 
     def allowed(self) -> bool:
         """Whether agents are allowed now: one read of memory, no wait (the dispatcher asks it on the event loop)."""
@@ -84,6 +97,7 @@ class AgentSwitch:
         with self._lock:
             if not on:
                 self._on = False  # off at once, whatever the write does
+                self._off()  # S0317 (security red team RT-4): the agents' plans go with it
             try:
                 self._replace(self._app, AGENTS_FILE, data)
             except ReplaceFailedError:

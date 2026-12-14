@@ -105,6 +105,20 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.callers:_proved", "PROOF_HEADER.lower().encode"): MEMORY,
     ("app.api.callers:_proved", "proof.encode"): MEMORY,
     ("app.api.mcp_route:mcp_router.mcp", "cast"): "a typing no-op",
+    # S0331 (BL-0518 K1b): the AI app's key, checked and its use noted in memory; the file write goes to a worker
+    ("app.api.mcp_route:mcp_router.mcp", "keys.check"): (
+        "`AgentKeys.check`: the key's pattern, one dict lookup and one SHA-256 of 70 characters compared with "
+        "`hmac.compare_digest`, in memory, no I/O"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "keys.note_use"): (
+        "`AgentKeys.note_use`: the clock read and two small dicts replaced (at most 50 keys), in memory, no I/O, under "
+        "a lock a worker's publish holds only to build those two dicts (S0331 round 1, V-2: microseconds)"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "run_in_threadpool"): (
+        "makes the coroutine that runs `save_uses` on the worker pool; scheduled as a task, never awaited here"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "saving.add"): MEMORY,
+    ("app.api.mcp_route:mcp_router.mcp", "save.add_done_callback"): MEMORY,
     ("app.api.mcp_route:mcp_router.mcp", "asyncio.ensure_future"): "schedules the call's coroutine as a task (no wait)",
     ("app.api.mcp_route:mcp_router.mcp", "server.handle"): (
         "makes the coroutine the task runs (`McpServer.handle`: its parsing and its run are on the worker pool)"
@@ -149,6 +163,37 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.ops.dispatcher:Dispatcher.call", "self.registry.get"): "a scan of the registry's tuple (memory)",
     ("app.ops.dispatcher:Dispatcher.call", "self.host.ids.new_id"): "a uuid7 from memory (`Uuid7Ids`)",
     ("app.ops.dispatcher:Dispatcher.call", "partial"): "builds a callable for the worker thread (memory)",
+    # S0307: a stage's queue keys, made from its input's ids (`app.importing.operations`: string formatting)
+    ("app.ops.dispatcher:Dispatcher.call", "op.queues"): "a stage's queue keys from its input's ids (memory)",
+    # S0307: the session queues (`app.workspaces.queues`): a dict, a list and an asyncio lock, all in memory
+    ("app.workspaces.queues:SessionQueues._turn", "self._entries.get"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues._turn", "counted.append"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues._turn", "acquired.append"): "the queue map's bookkeeping in memory (S0307)",
+    (
+        "app.workspaces.queues:SessionQueues._turn",
+        "entry.lock.release",
+    ): "an asyncio lock's release: wakes a waiter, no wait",
+    (
+        "app.workspaces.queues:SessionQueues.run",
+        "asyncio.ensure_future",
+    ): "schedules the call's task on this loop, no wait",
+    ("app.workspaces.queues:SessionQueues.run", "self._running.add"): "the queue map's bookkeeping in memory (S0307)",
+    ("app.workspaces.queues:SessionQueues.run", "task.add_done_callback"): "registers a callback in memory",
+    ("app.workspaces.queues:_Entry.__init__", "asyncio.Lock"): "makes an asyncio lock in memory",
+    # S0307 fix round 1 (RT-2): a queued stage's turn checks its open (two references compared) and asks the gate
+    ("app.ops.dispatcher:Dispatcher._in_turn", "ctx.stopped"): "compares the open's container with the slot's (memory)",
+    ("app.ops.dispatcher:Dispatcher._in_turn", "self.host.workspaces.access"): (
+        "the workspace gate, as `_admitted` asks it: `WorkspaceAccess.access` must not do I/O or wait (memory)"
+    ),
+    # S0307 fix round 1 (F9): the kernel's answer book (`app.workspaces.answers`): an ordered dict and asyncio futures
+    ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump"): "the validated input's one field, request_id (memory)",
+    ("app.ops.dispatcher:Dispatcher._once", "partial"): "builds a callable for the worker thread (memory)",
+    ("app.ops.dispatcher:Dispatcher._once", "inp.model_dump(include={'request_id'}).get"): "a dict's get (memory)",
+    ("app.workspaces.answers:StageAnswers.once", "self._entries.get"): "the answer book's bookkeeping in memory",
+    ("app.workspaces.answers:StageAnswers.once", "asyncio.ensure_future"): "schedules the call's task, no wait",
+    ("app.workspaces.answers:StageAnswers.once", "work"): "makes the call's coroutine (its run is offloaded)",
+    ("app.workspaces.answers:StageAnswers.once", "task.add_done_callback"): "registers a callback in memory",
+    ("app.workspaces.answers:StageAnswers.once", "self._entries.popitem"): "the answer book's bound, in memory",
     ("app.ops.dispatcher:Dispatcher._admitted", "self.host.workspaces.access"): (
         "the workspace gate, before and again when there is no container (S0204 V1): `WorkspaceAccess.access` must "
         "not do I/O or wait (memory)"
@@ -158,6 +203,9 @@ REVIEWED: dict[tuple[str, str], str] = {
         "no lock, no I/O)"
     ),
     ("app.ops.dispatcher:_validated", "cast"): "a typing no-op",
+    ("app.ops.dispatcher:_validated", "wrong.keys.isdisjoint"): (
+        "S0333: the input's top-level keys against a few names (memory)"
+    ),
     ("app.ops.dispatcher:_validated", "payload.model_dump"): "a model to a dict (memory; an input under the 1 MiB cap)",
     ("app.ops.dispatcher:_validated", "op.input.model_validate"): (
         "pydantic's validation of the input, in memory, as FastAPI's own on the loop; the body is under the caller "

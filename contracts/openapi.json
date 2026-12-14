@@ -1111,15 +1111,15 @@
         "title": "AgentAccessOffError",
         "type": "object"
       },
-      "AgentApplyNotYetError": {
+      "AgentKeyBlockedError": {
         "properties": {
           "class": {
-            "const": "forbidden",
+            "const": "unavailable",
             "title": "Class",
             "type": "string"
           },
           "code": {
-            "const": "AGENT_APPLY_NOT_YET",
+            "const": "AGENT_KEY_BLOCKED",
             "title": "Code",
             "type": "string"
           },
@@ -1178,7 +1178,791 @@
           "details",
           "correlation_id"
         ],
-        "title": "AgentApplyNotYetError",
+        "title": "AgentKeyBlockedError",
+        "type": "object"
+      },
+      "AgentKeyChange": {
+        "additionalProperties": false,
+        "description": "Any of the key's name, level and changes per hour.",
+        "properties": {
+          "may": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/May"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KeyName"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "per_hour": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PerHour"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AgentKeyChange",
+        "type": "object"
+      },
+      "AgentKeyNameTakenError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_NAME_TAKEN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyNameTakenError",
+        "type": "object"
+      },
+      "AgentKeyNotRevokedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_NOT_REVOKED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyNotRevokedError",
+        "type": "object"
+      },
+      "AgentKeyRevokeNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_REVOKE_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyRevokeNotSavedError",
+        "type": "object"
+      },
+      "AgentKeyRevokedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_REVOKED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyRevokedError",
+        "type": "object"
+      },
+      "AgentKeyUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEY_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeyUnknownError",
+        "type": "object"
+      },
+      "AgentKeyView": {
+        "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+        "properties": {
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen As"
+          },
+          "last_used_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used On"
+          },
+          "may": {
+            "$ref": "#/components/schemas/May"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "per_hour": {
+            "title": "Per Hour",
+            "type": "integer"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "may",
+          "per_hour",
+          "created_at",
+          "last_used_on",
+          "last_seen_as",
+          "revoked_at",
+          "blocked"
+        ],
+        "title": "AgentKeyView",
+        "type": "object"
+      },
+      "AgentKeysData": {
+        "description": "The list (`state` \"ok\"), or why there is none (then `keys` is empty and every change is refused).",
+        "properties": {
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/AgentKeyView"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ListState"
+          }
+        },
+        "required": [
+          "state",
+          "keys"
+        ],
+        "title": "AgentKeysData",
+        "type": "object"
+      },
+      "AgentKeysFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEYS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeysFullError",
+        "type": "object"
+      },
+      "AgentKeysNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEYS_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeysNotSavedError",
+        "type": "object"
+      },
+      "AgentKeysUnavailableDetails": {
+        "description": "Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),\n`newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next\nstart), `shared` (another user account may change the file: not the user's own, or its group or others may write\nit; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/AgentKeysUnavailableWhy"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "AgentKeysUnavailableDetails",
+        "type": "object"
+      },
+      "AgentKeysUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_KEYS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AgentKeysUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentKeysUnavailableError",
+        "type": "object"
+      },
+      "AgentKeysUnavailableWhy": {
+        "enum": [
+          "damaged",
+          "newer",
+          "unreadable",
+          "shared"
+        ],
+        "type": "string"
+      },
+      "AgentNoKeyError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_NO_KEY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentNoKeyError",
         "type": "object"
       },
       "AgentSwitchNotSavedError": {
@@ -3561,6 +4345,26 @@
         "title": "ChangeTouchedLaterUndoneError",
         "type": "object"
       },
+      "ChangedAgentKey": {
+        "description": "The key as the list holds it now; None after a remove.",
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentKeyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "ChangedAgentKey",
+        "type": "object"
+      },
       "ChangedFile": {
         "additionalProperties": false,
         "description": "A file the change writes, with the SHA-256 of its bytes before and after.",
@@ -4070,6 +4874,29 @@
         "title": "CostWritten",
         "type": "object"
       },
+      "CreatedAgentKey": {
+        "description": "The new key, told once: `key` and the config holding it are kept nowhere.",
+        "properties": {
+          "desktop_config": {
+            "title": "Desktop Config",
+            "type": "string"
+          },
+          "entry": {
+            "$ref": "#/components/schemas/AgentKeyView"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "key",
+          "desktop_config"
+        ],
+        "title": "CreatedAgentKey",
+        "type": "object"
+      },
       "CurrentData": {
         "description": "The open workspace: its key (`null`: none is open), and whether a switch is under way.",
         "properties": {
@@ -4286,6 +5113,12 @@
         "title": "DirectiveRef",
         "type": "object"
       },
+      "Discarded": {
+        "description": "Nothing: the session is gone (or was never the caller's).",
+        "properties": {},
+        "title": "Discarded",
+        "type": "object"
+      },
       "DriveNotice": {
         "description": "A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`\nits words (`app.platform.engine_jobs.save_text.drive_notices`).",
         "properties": {
@@ -4311,6 +5144,76 @@
           "save.best_effort_share"
         ],
         "type": "string"
+      },
+      "EditSentToAddError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "EDIT_SENT_TO_ADD",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "EditSentToAddError",
+        "type": "object"
       },
       "EncryptedFileDetails": {
         "description": "The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.",
@@ -4980,6 +5883,22 @@
         "title": "Envelope[ActivityPage]",
         "type": "object"
       },
+      "Envelope_AgentKeysData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/AgentKeysData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[AgentKeysData]",
+        "type": "object"
+      },
       "Envelope_AgentsData_": {
         "properties": {
           "data": {
@@ -5044,6 +5963,38 @@
         "title": "Envelope[ChangeAnswer]",
         "type": "object"
       },
+      "Envelope_ChangedAgentKey_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ChangedAgentKey"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ChangedAgentKey]",
+        "type": "object"
+      },
+      "Envelope_CreatedAgentKey_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CreatedAgentKey"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[CreatedAgentKey]",
+        "type": "object"
+      },
       "Envelope_CurrentData_": {
         "properties": {
           "data": {
@@ -5058,6 +6009,38 @@
           "meta"
         ],
         "title": "Envelope[CurrentData]",
+        "type": "object"
+      },
+      "Envelope_Discarded_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Discarded"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Discarded]",
+        "type": "object"
+      },
+      "Envelope_Guide_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Guide"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Guide]",
         "type": "object"
       },
       "Envelope_HealthData_": {
@@ -5204,6 +6187,38 @@
         "title": "Envelope[QuitData]",
         "type": "object"
       },
+      "Envelope_SessionInfo_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SessionInfo"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SessionInfo]",
+        "type": "object"
+      },
+      "Envelope_SessionList_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/SessionList"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[SessionList]",
+        "type": "object"
+      },
       "Envelope_SetAside_": {
         "properties": {
           "data": {
@@ -5341,7 +6356,16 @@
                 "ACK_REQUIRED": "#/components/schemas/AckRequiredError",
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
                 "AGENT_ACCESS_OFF": "#/components/schemas/AgentAccessOffError",
-                "AGENT_APPLY_NOT_YET": "#/components/schemas/AgentApplyNotYetError",
+                "AGENT_KEYS_FULL": "#/components/schemas/AgentKeysFullError",
+                "AGENT_KEYS_NOT_SAVED": "#/components/schemas/AgentKeysNotSavedError",
+                "AGENT_KEYS_UNAVAILABLE": "#/components/schemas/AgentKeysUnavailableError",
+                "AGENT_KEY_BLOCKED": "#/components/schemas/AgentKeyBlockedError",
+                "AGENT_KEY_NAME_TAKEN": "#/components/schemas/AgentKeyNameTakenError",
+                "AGENT_KEY_NOT_REVOKED": "#/components/schemas/AgentKeyNotRevokedError",
+                "AGENT_KEY_REVOKED": "#/components/schemas/AgentKeyRevokedError",
+                "AGENT_KEY_REVOKE_NOT_SAVED": "#/components/schemas/AgentKeyRevokeNotSavedError",
+                "AGENT_KEY_UNKNOWN": "#/components/schemas/AgentKeyUnknownError",
+                "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
@@ -5362,6 +6386,7 @@
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
+                "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
@@ -5385,8 +6410,12 @@
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
+                "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
+                "SESSION_HELD": "#/components/schemas/SessionHeldError",
+                "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
+                "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
@@ -5461,6 +6490,9 @@
               },
               {
                 "$ref": "#/components/schemas/AccountUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/EditSentToAddError"
               },
               {
                 "$ref": "#/components/schemas/AckUnexpectedError"
@@ -5583,6 +6615,18 @@
                 "$ref": "#/components/schemas/RequestTooLargeError"
               },
               {
+                "$ref": "#/components/schemas/SessionUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionHeldError"
+              },
+              {
+                "$ref": "#/components/schemas/RequestIdReusedError"
+              },
+              {
+                "$ref": "#/components/schemas/SessionUnreadableError"
+              },
+              {
                 "$ref": "#/components/schemas/CursorStaleError"
               },
               {
@@ -5598,10 +6642,37 @@
                 "$ref": "#/components/schemas/AgentAccessOffError"
               },
               {
-                "$ref": "#/components/schemas/AgentApplyNotYetError"
+                "$ref": "#/components/schemas/AgentNoKeyError"
               },
               {
                 "$ref": "#/components/schemas/AgentSwitchNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeysUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeysFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyNameTakenError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyRevokedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyNotRevokedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeysNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyBlockedError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentKeyRevokeNotSavedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -5817,6 +6888,86 @@
           "hunks"
         ],
         "title": "FileDiff",
+        "type": "object"
+      },
+      "Guide": {
+        "description": "Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).",
+        "properties": {
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuideRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipes": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeLine"
+            },
+            "title": "Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recipes",
+          "recipe"
+        ],
+        "title": "Guide",
+        "type": "object"
+      },
+      "GuideRecipe": {
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "pitfalls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pitfalls",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GuideStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "job",
+          "steps",
+          "pitfalls"
+        ],
+        "title": "GuideRecipe",
+        "type": "object"
+      },
+      "GuideStep": {
+        "properties": {
+          "does": {
+            "title": "Does",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "does"
+        ],
+        "title": "GuideStep",
         "type": "object"
       },
       "HealthData": {
@@ -6161,6 +7312,9 @@
         ],
         "title": "KeptCopy",
         "type": "object"
+      },
+      "KeyName": {
+        "type": "string"
       },
       "LastPad": {
         "description": "The account's newest `pad`: its date and the account it padded from.",
@@ -6677,6 +7831,16 @@
         ],
         "type": "string"
       },
+      "ListState": {
+        "enum": [
+          "ok",
+          "damaged",
+          "newer",
+          "unreadable",
+          "shared"
+        ],
+        "type": "string"
+      },
       "ListedChange": {
         "additionalProperties": false,
         "description": "A change as the Activity list shows it (the module's docstring): its status and the code that said \"not\napplied\", who proposed and applied it, why, the first lines of its net effect in the server's order and how many\nmore, how many reconciled balances it breaks (null: its plan was not checked), how many entries it lists (added,\nchanged and removed: an undo's removals count too; null: none listed), and whether a person reviewed it (null:\nits marker cannot be told). Every record of it was read (S0240 round 2: a trail\nwith a record that cannot be read is `TRAIL_UNREADABLE`).",
@@ -6869,7 +8033,7 @@
       },
       "MarkReviewed": {
         "additionalProperties": false,
-        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first\nresult).",
         "properties": {
           "account": {
             "anyOf": [
@@ -6940,6 +8104,7 @@
                 "type": "null"
               }
             ],
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "title": "Entry"
           },
           "flagged": {
@@ -6951,6 +8116,7 @@
                 "type": "null"
               }
             ],
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
           },
           "kind": {
@@ -6967,7 +8133,14 @@
                 "type": "null"
               }
             ],
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "title": "Kind"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           },
           "reviewed": {
             "anyOf": [
@@ -7029,6 +8202,9 @@
             "title": "Until"
           }
         },
+        "required": [
+          "request_id"
+        ],
         "title": "MarkReviewed",
         "type": "object"
       },
@@ -7056,6 +8232,13 @@
         ],
         "title": "MarkedReviewed",
         "type": "object"
+      },
+      "May": {
+        "enum": [
+          "read",
+          "change"
+        ],
+        "type": "string"
       },
       "Meta": {
         "properties": {
@@ -7366,6 +8549,28 @@
           "delta"
         ],
         "title": "NetEffect",
+        "type": "object"
+      },
+      "NewAgentKey": {
+        "additionalProperties": false,
+        "description": "The new key's name, level and changes per hour.",
+        "properties": {
+          "may": {
+            "$ref": "#/components/schemas/May"
+          },
+          "name": {
+            "$ref": "#/components/schemas/KeyName"
+          },
+          "per_hour": {
+            "$ref": "#/components/schemas/PerHour",
+            "default": 60
+          }
+        },
+        "required": [
+          "name",
+          "may"
+        ],
+        "title": "NewAgentKey",
         "type": "object"
       },
       "NewLedgerError": {
@@ -8399,6 +9604,11 @@
           "earlier_unfinished"
         ],
         "type": "string"
+      },
+      "PerHour": {
+        "maximum": 1000.0,
+        "minimum": 1.0,
+        "type": "integer"
       },
       "PlanAlreadyConfirmedError": {
         "properties": {
@@ -9487,6 +10697,24 @@
         "title": "QuitData",
         "type": "object"
       },
+      "RecipeLine": {
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "job"
+        ],
+        "title": "RecipeLine",
+        "type": "object"
+      },
       "RecognisedKey": {
         "description": "One of the account's own metadata keys that Finzytrack recognises (`key` in kebab case), the spelling the ledger\nwrote, and whether it applies to this account (false: kept, but not used for an account like this one).",
         "properties": {
@@ -10204,6 +11432,76 @@
         ],
         "type": "string"
       },
+      "RequestIdReusedError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "REQUEST_ID_REUSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RequestIdReusedError",
+        "type": "object"
+      },
       "RequestTooLargeError": {
         "properties": {
           "class": {
@@ -10474,6 +11772,330 @@
         "title": "SeenEntry",
         "type": "object"
       },
+      "SessionCall": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id"
+        ],
+        "title": "SessionCall",
+        "type": "object"
+      },
+      "SessionHeldError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_HELD",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionHeldError",
+        "type": "object"
+      },
+      "SessionInfo": {
+        "description": "One import session as a list shows it (no drafts).",
+        "properties": {
+          "client": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "last_change": {
+            "title": "Last Change",
+            "type": "string"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "revision",
+          "created",
+          "last_change",
+          "sources",
+          "drafts",
+          "files",
+          "client",
+          "read_only",
+          "damaged"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "SessionList": {
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionInfo"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList",
+        "type": "object"
+      },
+      "SessionUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionUnknownError",
+        "type": "object"
+      },
+      "SessionUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SESSION_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SessionUnreadableError",
+        "type": "object"
+      },
       "SetAside": {
         "additionalProperties": false,
         "description": "How many changes the call moved damaged records of out of the activity list (0: none was damaged).",
@@ -10487,6 +12109,23 @@
           "moved"
         ],
         "title": "SetAside",
+        "type": "object"
+      },
+      "SetAsideCall": {
+        "additionalProperties": false,
+        "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "SetAsideCall",
         "type": "object"
       },
       "SqlInput": {
@@ -12940,6 +14579,210 @@
         "x-ft-writes": "config"
       }
     },
+    "/api/app/agents/keys": {
+      "get": {
+        "operationId": "agent_keys_api_app_agents_keys_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentKeysData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Agent Keys",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      },
+      "post": {
+        "operationId": "create_agent_key_api_app_agents_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAgentKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CreatedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Create Agent Key",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/app/agents/keys/{key_id}": {
+      "post": {
+        "operationId": "change_agent_key_api_app_agents_keys__key_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{11}$",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Change Agent Key",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/app/agents/keys/{key_id}/remove": {
+      "post": {
+        "operationId": "remove_agent_key_api_app_agents_keys__key_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{11}$",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove Agent Key",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/app/agents/keys/{key_id}/revoke": {
+      "post": {
+        "operationId": "revoke_agent_key_api_app_agents_keys__key_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{11}$",
+              "title": "Key Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Revoke Agent Key",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
     "/api/app/quiesce": {
       "get": {
         "operationId": "quit_state_api_app_quiesce_get",
@@ -13064,6 +14907,60 @@
           }
         },
         "summary": "Boot",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/guide.get": {
+      "get": {
+        "operationId": "guide_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "add_transaction",
+                    "change_transaction",
+                    "undo_change",
+                    "check_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Guide_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.",
         "x-ft-scope": "app",
         "x-ft-writes": "none"
       }
@@ -13314,7 +15211,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such account with its close date, the roots' totals, each commodity's display precision and the ledger's operating currencies.",
+        "summary": "The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with close dates, the roots' totals, precision and operating currencies.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -13433,7 +15330,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target.",
+        "summary": "One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails, the ledger's balance minus the check), notes and documents (newest first, each list paged with its own cursor), its investment keys and its newest pad.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -13771,6 +15668,7 @@
             }
           },
           {
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "in": "query",
             "name": "entry",
             "required": false,
@@ -13784,10 +15682,12 @@
                   "type": "null"
                 }
               ],
+              "description": "An entry's content_hash or key_digest: every change that names it.",
               "title": "Entry"
             }
           },
           {
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -13805,10 +15705,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Who took part, as either party (who proposed it or who applied it).",
               "title": "Kind"
             }
           },
           {
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "in": "query",
             "name": "flagged",
             "required": false,
@@ -13821,15 +15723,18 @@
                   "type": "null"
                 }
               ],
+              "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
               "title": "Flagged"
             }
           },
           {
+            "description": "subtree: the account and every account below it; exact: that account only.",
             "in": "query",
             "name": "account_match",
             "required": false,
             "schema": {
               "default": "exact",
+              "description": "subtree: the account and every account below it; exact: that account only.",
               "enum": [
                 "exact",
                 "subtree"
@@ -13861,7 +15766,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
+        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -13982,6 +15887,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetAsideCall"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -14005,6 +15920,149 @@
           }
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.discard": {
+      "post": {
+        "operationId": "import_sessions_discard",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SessionCall"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Discarded_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Discard one of your open imports and the work in it. Your ledger is not changed. Refused while its save has no known outcome.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.get": {
+      "get": {
+        "operationId": "import_sessions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SessionInfo_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read one of your open imports: its state, revision, last change and counts.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.sessions.list": {
+      "get": {
+        "operationId": "import_sessions_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_SessionList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -14270,7 +16328,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions no check has confirmed since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing.",
+        "summary": "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

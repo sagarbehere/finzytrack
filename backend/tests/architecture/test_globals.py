@@ -18,10 +18,15 @@ import pytest
 
 from app.domain.account_keys import AccountKey, KnownValue, Requires
 from app.domain.booking import BookingMethod
-from app.ops.op import Caller, Op
+from app.domain.parse import Unreadable
+from app.mcp.guide import Recipe, RecipeStep
+from app.mcp.jobs import GuideJob
+from app.ops.op import Caller, Op, WrongTool
 from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
 from app.platform.plans import Binding, PlanCaller
+from app.platform.sessions import Family
+from app.platform.staged import Chart, FamilyBound, Row
 from app.platform.state_registry import REGISTRY, StateEntry
 from app.query.surface import SurfaceColumn, SurfaceTable
 
@@ -36,11 +41,20 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # S0228: the operations kernel's records: an operation (`Op`), the caller, the registry (its own check runs when it is
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
 # S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
+# S0282: the import parsers' reasons (`app.domain.parse.Unreadable`), frozen, slotted, of two texts.
+# S0333: tool guidance (`app.mcp.jobs.GuideJob`, `app.mcp.guide.Recipe` and `RecipeStep`, `app.ops.op.WrongTool`),
+# frozen, slotted, of texts, tuples, a frozenset of texts and an error code.
+# S0307: the staged-state kernel's records (`app.platform.staged.FamilyBound`, `Chart`, `Row`) and a stage family
+# (`app.platform.sessions.Family`: texts, a chart and pure functions), each frozen and slotted.
 # S0325: a recognised account key (`app.domain.account_keys.AccountKey`), frozen, slotted, of texts, tuples and a
 # frozenset of texts. S0327: its known values and conditions (`KnownValue`, `Requires`) and a booking method
 # (`app.domain.booking.BookingMethod`), frozen, slotted, of texts and tuples of texts.
 RECORD_CALLS = frozenset(
     {
+        "FamilyBound",
+        "Chart",
+        "Row",
+        "Family",
         "AccountKey",
         "KnownValue",
         "Requires",
@@ -55,6 +69,11 @@ RECORD_CALLS = frozenset(
         "SurfaceColumn",
         "PlanCaller",
         "Binding",
+        "Unreadable",
+        "GuideJob",
+        "Recipe",
+        "RecipeStep",
+        "WrongTool",
     }
 )
 # In a class body, a per-instance default is not class state.
@@ -401,6 +420,15 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "SurfaceColumn": SurfaceColumn,
         "PlanCaller": PlanCaller,
         "Binding": Binding,
+        "Unreadable": Unreadable,
+        "GuideJob": GuideJob,
+        "Recipe": Recipe,
+        "RecipeStep": RecipeStep,
+        "WrongTool": WrongTool,
+        "FamilyBound": FamilyBound,
+        "Chart": Chart,
+        "Row": Row,
+        "Family": Family,
     }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():

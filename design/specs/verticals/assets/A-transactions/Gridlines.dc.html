@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gridline variants</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+h2{font-size:17px;margin:0;font-weight:700}
+.sub{color:#5b6372;font-size:13px;margin:2px 0 10px}
+.card{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);overflow:hidden}
+table{border-collapse:collapse;width:100%}
+th{font-size:12.5px;font-weight:500;color:#5b6372;text-align:left;padding:9px 12px;background:#fafbfc;border-bottom:1px solid #e4e7ec;white-space:nowrap}
+td{padding:9px 12px;white-space:nowrap;vertical-align:top}
+.r{text-align:right}
+.mute{color:#5b6372}.pos{color:#15803d}.neg{color:#b91c1c}
+.num{color:#5b6372;background:#fafbfc}
+.st{width:34px;padding-left:10px;padding-right:4px}
+.st svg{width:15px;height:15px;vertical-align:-2px}
+.cb{width:34px;padding-right:0}
+.cb span{display:inline-block;width:14px;height:14px;border:1px solid #7d8492;border-radius:3px;vertical-align:-2px}
+/* A: horizontal hairlines only */
+.vA tr.t1 td{border-top:1px solid #e4e7ec}
+.vA tr.t2 td{border-top:1px solid #f1f2f5}
+/* B: full ledger grid */
+.vB th,.vB td{border-right:1px solid #eceef2}
+.vB th:last-child,.vB td:last-child{border-right:0}
+.vB tr.t1 td{border-top:1px solid #d9dce3}
+.vB tr.t2 td{border-top:1px solid #f1f2f5}
+/* C: ledger grid + mono figures */
+.vC th,.vC td{border-right:1px solid #eceef2}
+.vC th:last-child,.vC td:last-child{border-right:0}
+.vC tr.t1 td{border-top:1px solid #d9dce3}
+.vC tr.t2 td{border-top:1px solid #f1f2f5}
+.vC .m{font-family:'JetBrains Mono',ui-monospace,monospace;font-size:13px}
+/* D: lines only at structural boundaries */
+.vD tr.t1 td{border-top:1px solid #e4e7ec}
+.vD tr.t2 td{border-top:1px solid #f1f2f5}
+.vD .bR{border-right:1px solid #d9dce3}
+.vD th.bR{border-right:1px solid #d9dce3}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;box-sizing:border-box;padding:32px;display:flex;flex-direction:column;gap:28px">
+<p class="sub" style="font-size:14px;margin:0">The same three transactions four ways. Every variant has the <b>#</b> column (sticky with the checkbox and status column when you scroll sideways), <b>Narration</b> in its own column and <b>Currency</b> in its own column. Figures are invented.</p>
+
+<section>
+<h2>A · Horizontal lines only (boards 1-9 today)</h2>
+<p class="sub">A hairline between transactions, a fainter one between postings. Quietest; columns are held by alignment alone.</p>
+<div class="card"><table class="vA">
+<thead><tr><th class="cb"><span></span></th><th class="st"></th><th>#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th></th></tr></thead>
+<tbody>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"></td><td class="num" rowspan="2">1</td><td rowspan="2">2026-11-29</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td>Expenses:Food:Groceries</td><td class="r pos">84.30</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></td><td class="num" rowspan="2">2</td><td rowspan="2">2026-11-28</td><td rowspan="2">City Power</td><td rowspan="2">Electricity, November</td><td>Expenses:Utilities</td><td class="r pos">92.10</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg">−92.10</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"/></svg></td><td class="num" rowspan="2">3</td><td rowspan="2">2026-11-26</td><td rowspan="2">Savings Bank</td><td rowspan="2" class="mute"></td><td>Income:Interest</td><td class="r neg">−2.51</td><td>USD</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Savings</td><td class="r pos">2.51</td><td>USD</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>B · Ledger grid (Recommended if you like the v0.3 feel)</h2>
+<p class="sub">Hairline lines between every column, as v0.3 and the "Dense Pro" board had. A slightly stronger line between transactions.</p>
+<div class="card"><table class="vB">
+<thead><tr><th class="cb"><span></span></th><th class="st"></th><th>#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th></th></tr></thead>
+<tbody>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"></td><td class="num" rowspan="2">1</td><td rowspan="2">2026-11-29</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td>Expenses:Food:Groceries</td><td class="r pos">84.30</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></td><td class="num" rowspan="2">2</td><td rowspan="2">2026-11-28</td><td rowspan="2">City Power</td><td rowspan="2">Electricity, November</td><td>Expenses:Utilities</td><td class="r pos">92.10</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg">−92.10</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"/></svg></td><td class="num" rowspan="2">3</td><td rowspan="2">2026-11-26</td><td rowspan="2">Savings Bank</td><td rowspan="2" class="mute"></td><td>Income:Interest</td><td class="r neg">−2.51</td><td>USD</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Savings</td><td class="r pos">2.51</td><td>USD</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>C · Ledger grid with monospaced figures</h2>
+<p class="sub">As B, with dates, amounts and currency codes in a monospaced face, like the "Dense Pro" board. Most "ledger paper" of the four.</p>
+<div class="card"><table class="vC">
+<thead><tr><th class="cb"><span></span></th><th class="st"></th><th>#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th>Currency</th><th></th></tr></thead>
+<tbody>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"></td><td class="num m" rowspan="2">1</td><td class="m" rowspan="2">2026-11-29</td><td rowspan="2">Market Hall</td><td rowspan="2">Weekly shop</td><td>Expenses:Food:Groceries</td><td class="r pos m">84.30</td><td class="m">EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg m">−84.30</td><td class="m">EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></td><td class="num m" rowspan="2">2</td><td class="m" rowspan="2">2026-11-28</td><td rowspan="2">City Power</td><td rowspan="2">Electricity, November</td><td>Expenses:Utilities</td><td class="r pos m">92.10</td><td class="m">EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Checking</td><td class="r neg m">−92.10</td><td class="m">EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"/></svg></td><td class="num m" rowspan="2">3</td><td class="m" rowspan="2">2026-11-26</td><td rowspan="2">Savings Bank</td><td rowspan="2" class="mute"></td><td>Income:Interest</td><td class="r neg m">−2.51</td><td class="m">USD</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td>Assets:Bank:Savings</td><td class="r pos m">2.51</td><td class="m">USD</td><td></td></tr>
+</tbody></table></div>
+</section>
+
+<section>
+<h2>D · Lines only where the structure changes</h2>
+<p class="sub">A vertical line after "#", between the transaction's own cells and its postings, and before the amounts. Like an accounting pad: grouped, but lighter than a full grid.</p>
+<div class="card"><table class="vD">
+<thead><tr><th class="cb"><span></span></th><th class="st"></th><th class="bR">#</th><th>Date</th><th>Payee</th><th class="bR">Narration</th><th class="bR">Account</th><th class="r">Amount</th><th>Currency</th><th></th></tr></thead>
+<tbody>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"></td><td class="num bR" rowspan="2">1</td><td rowspan="2">2026-11-29</td><td rowspan="2">Market Hall</td><td class="bR" rowspan="2">Weekly shop</td><td class="bR">Expenses:Food:Groceries</td><td class="r pos">84.30</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td class="bR">Assets:Bank:Checking</td><td class="r neg">−84.30</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#4338ca" stroke-width="2" role="img" aria-label="1 document"><path d="M21 11l-8.5 8.5a5 5 0 0 1-7-7L14 4a3.5 3.5 0 0 1 5 5l-8.5 8.5a2 2 0 0 1-3-3L15 7"/></svg></td><td class="num bR" rowspan="2">2</td><td rowspan="2">2026-11-28</td><td rowspan="2">City Power</td><td class="bR" rowspan="2">Electricity, November</td><td class="bR">Expenses:Utilities</td><td class="r pos">92.10</td><td>EUR</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td class="bR">Assets:Bank:Checking</td><td class="r neg">−92.10</td><td>EUR</td><td></td></tr>
+<tr class="t1"><td class="cb" rowspan="2"><span></span></td><td class="st" rowspan="2"><svg viewBox="0 0 24 24" fill="none" stroke="#15803d" stroke-width="2.2" role="img" aria-label="Reconciled"><path d="M5 12l5 5 9-10"/></svg></td><td class="num bR" rowspan="2">3</td><td rowspan="2">2026-11-26</td><td rowspan="2">Savings Bank</td><td class="bR mute" rowspan="2"></td><td class="bR">Income:Interest</td><td class="r neg">−2.51</td><td>USD</td><td class="mute">⋯</td></tr>
+<tr class="t2"><td class="bR">Assets:Bank:Savings</td><td class="r pos">2.51</td><td>USD</td><td></td></tr>
+</tbody></table></div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1640}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

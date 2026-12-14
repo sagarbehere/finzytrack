@@ -23,7 +23,7 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import account_edit, entry_keys, txn_add, undo
+from ledger_engine.ledger.core import account_edit, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -870,9 +870,12 @@ def test_a_file_that_is_not_utf8_refuses_rather_than_hiding_a_second_open(tmp_pa
 
 def test_the_shipped_producers_include_account_edit() -> None:
     assert preview.PRODUCERS[account_edit.MUTATOR] is account_edit.produce
-    assert {"txn.add": txn_add.produce, "data.undo": undo.produce, "account.edit": account_edit.produce} == (
-        preview.PRODUCERS
-    )
+    assert {
+        "txn.add": txn_add.produce,
+        "data.undo": undo.produce,
+        "txn.batch": preview.Resolving(txn_batch.produce),
+        "account.edit": account_edit.produce,
+    } == preview.PRODUCERS
 
 
 def test_the_intent_names_the_open_by_its_old_and_new_keys(tmp_path: Path) -> None:

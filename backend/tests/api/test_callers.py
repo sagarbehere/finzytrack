@@ -34,6 +34,7 @@ from app.api.routes import declare
 from app.main import REGISTRY
 from app.mcp.signing import (
     CHALLENGE_HEADER,
+    KEY_HEADER,
     NONCE_HEADER,
     PROOF_HEADER,
     SIGNATURE_HEADER,
@@ -45,7 +46,7 @@ from app.mcp.signing import (
     new_nonce,
     open_answer,
 )
-from tests.api.support import Counted, FakeContainer, FixedAccess
+from tests.api.support import AGENT_KEY, Counted, FakeContainer, FakeKeys, FixedAccess
 
 PORT = 47_123
 TOKEN = "t0k3n-" + "A" * 40  # 46 characters of the allowed alphabet
@@ -53,6 +54,7 @@ OTHER = "t0k3n-" + "B" * 40
 AGENT = "ag3nt-" + "C" * 40  # the agent token (S0232): admitted on `POST /mcp` only
 HOST = f"127.0.0.1:{PORT}"
 CONFIRM = json.dumps({"confirm": "0" * 64}).encode()
+APP_KEY = AGENT_KEY  # S0331: the AI app key the fake container's keys admit
 
 
 @dataclass
@@ -508,6 +510,7 @@ def test_S0248_the_raw_agent_token_no_longer_reaches_the_agent_route() -> None:
         pytest.param({"extra": ((b"transfer-encoding", b"chunked"),)}, id="a hello with a chunked body"),
         pytest.param({"extra": ((b"x-ft-agent-challenge", new_nonce().encode()),)}, id="a hello with a challenge"),
         pytest.param({"extra": ((b"x-ft-agent-nonce", new_nonce().encode()),)}, id="two nonces"),
+        pytest.param({"extra": ((b"x-ft-agent-key", APP_KEY.encode()),)}, id="a hello with a key (S0331)"),
         pytest.param({"extra": ((b"x-ft-token", AGENT.encode()),)}, id="with the token too"),
         pytest.param({"extra": ((b"origin", b"https://evil.example"),)}, id="with an Origin"),
         pytest.param({"nonce": "short"}, id="a malformed nonce"),
@@ -694,7 +697,7 @@ def test_S0248_the_challenges_are_bounded_and_the_oldest_goes_first() -> None:
 
 
 def test_S0248_the_gates_exchange_headers_are_the_signings() -> None:
-    names = (STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER)
+    names = (STEP_HEADER, NONCE_HEADER, CHALLENGE_HEADER, SIGNATURE_HEADER, KEY_HEADER)  # S0331: the key is one
     exchange = callers_module.EXCHANGE_HEADERS
     assert exchange == tuple((n.lower().encode(), n) for n in names)
 
@@ -762,3 +765,115 @@ def test_S0232_the_windows_own_request_with_an_origin_is_served() -> None:
     answer = send(product(factory), "POST", "/api/switch/stay", headers=((b"origin", f"http://{HOST}".encode()),))
     assert answer.body.get("error", {}).get("code") != "CALLER_NOT_ALLOWED"
     assert factory.calls == 1
+
+
+# -- S0331 (BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §3 "When it is checked", §4.1 step 3; the
+# technical review's T11-T13): the AI app's key rides on the call, unsigned, one ASCII header of the exchange, and is
+# taken only once the call's signature holds ------------------------------------------------------------------------
+
+
+def keyed_call(app: FastAPI, nonce: str, challenge: str, *keys: bytes, signed_body: bytes | None = None) -> Exchange:
+    return call(app, nonce, challenge, PING, signed_body=signed_body, extra=tuple((b"x-ft-agent-key", k) for k in keys))
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_S0331_a_signed_call_hands_its_key_to_the_route_which_checks_it_once() -> None:
+    factory = Counting()
+    app = product(factory)
+    keys = factory.container.keys
+    assert isinstance(keys, FakeKeys)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    assert keyed_call(app, nonce, challenge, APP_KEY.encode()).status == 200
+    assert keys.checked == [APP_KEY]
+    assert keys.uses == [("testkey0001", None)]  # this raw call claims no client name
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+@pytest.mark.parametrize("case", ["another token", "a changed body"])
+def test_S0331_a_key_on_a_call_whose_signature_does_not_hold_is_never_looked_up(case: str) -> None:
+    """T13: the key is taken only after the signature holds: a refused call never reaches the keys."""
+    factory = Counting()
+    app = product(factory)
+    keys = factory.container.keys
+    assert isinstance(keys, FakeKeys)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    if case == "another token":
+        named = call_headers(OTHER.encode(), nonce, challenge, PING, APP_KEY)
+        headers = [(k.lower().encode(), v.encode()) for k, v in named.items()]
+        answer = send(app, "POST", "/mcp", tokens=(), chunks=(PING,), headers=headers)
+    else:
+        answer = keyed_call(app, nonce, challenge, APP_KEY.encode(), signed_body=PING + b" ")
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert factory.calls == 0
+    assert keys.checked == []
+    assert keys.uses == []
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.error_code("CALLER_NOT_ALLOWED")
+@pytest.mark.parametrize(
+    "sent",
+    [
+        pytest.param((APP_KEY.encode(), APP_KEY.encode()), id="the key twice"),
+        pytest.param((APP_KEY.encode(), b"ftk_other"), id="two keys"),
+        pytest.param(("ftk_caf\u00e9".encode(),), id="not ASCII"),
+    ],
+)
+def test_S0331_a_doubled_or_non_ascii_key_refuses_the_call_before_its_challenge_is_used(
+    sent: tuple[bytes, ...],
+) -> None:
+    """T12: the key is one of the exchange's single ASCII headers; a call that breaks that is refused at its headers,
+    its body never read and its challenge left for its own call (D1)."""
+    factory = Counting()
+    app = product(factory)
+    keys = factory.container.keys
+    assert isinstance(keys, FakeKeys)
+    hi, nonce = hello(app)
+    challenge = challenge_of(hi, nonce)
+    assert challenge is not None
+    answer = keyed_call(app, nonce, challenge, *sent)
+    assert answer.status == 403
+    assert answer.body["error"]["code"] == "CALLER_NOT_ALLOWED"
+    assert answer.received == 0
+    assert factory.calls == 0
+    assert keys.checked == []
+    assert keyed_call(app, nonce, challenge, APP_KEY.encode()).status == 200  # left for its own call
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_S0331_a_call_without_a_key_or_with_any_ascii_text_as_one_is_admitted_and_checked_by_the_route() -> None:
+    """A key the list does not admit is not the gate's business: the call is the user's own bridge's (it proved the
+    launch token), and the MCP server answers it as keyless (`tests/mcp/test_keys_gate.py`)."""
+    factory = Counting()
+    app = product(factory)
+    keys = factory.container.keys
+    assert isinstance(keys, FakeKeys)
+    for sent in ((), (b"not a key",), (b"",)):
+        hi, nonce = hello(app)
+        challenge = challenge_of(hi, nonce)
+        assert challenge is not None
+        assert keyed_call(app, nonce, challenge, *sent).status == 200
+    assert keys.checked == ["not a key", ""]
+    assert keys.uses == []
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_S0331_a_claim_carries_the_key_and_never_shows_it() -> None:
+    callers = Callers.loopback(PORT, TOKEN, AGENT)
+    nonce = new_nonce()
+    challenge = callers.challenges.issue(nonce)
+    named = [
+        (k.lower().encode(), v.encode())
+        for k, v in call_headers(AGENT.encode(), nonce, challenge, PING, APP_KEY).items()
+    ]
+    claimed = callers.claim(named)
+    assert claimed is not None
+    assert claimed.key == APP_KEY
+    assert APP_KEY not in repr(claimed)
+    assert callers.call(claimed, PING)  # the key is outside the signature (T11: `ft-mcp-call-1` kept)

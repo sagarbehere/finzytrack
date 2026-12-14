@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import functools
 import hashlib
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -328,7 +329,7 @@ def test_a_record_that_cannot_be_read_refuses_the_list_and_the_next_save_until_i
         call(copy, "changes.apply", key, {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash})
     assert applied.value.code == ErrorCode.TRAIL_RECORD_UNREADABLE
     assert ledger_bytes(folder) == before
-    assert call(copy, "changes.set_aside_damaged", key, {}).envelope.data.moved == 1
+    assert call(copy, "changes.set_aside_damaged", key, {"request_id": str(uuid.uuid4())}).envelope.data.moved == 1
     page = call(copy, "changes.list", key, {}).envelope.data
     assert (page.items, page.set_aside) == ([], 1)
     plan = call(copy, "transactions.add", key, dinner(copy, key, narration="Once more")).envelope.data

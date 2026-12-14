@@ -16,6 +16,7 @@ You review **Part A** of one vertical design in `design/specs/verticals/` (PROCE
 - Empty, loading, error and stale states: does each say what happened and what to do? Are outcomes ("saved", "not saved") truthful?
 - Is there a simpler design that does the same jobs with fewer screens, steps or concepts?
 - Phone-ready rules (EP-31) for every new interaction.
+- Every control (dropdown, toggle, radio, tab, segmented choice): list all its values and what each one does; a control whose values or effects are not specified is a finding. A default that imposes an account layout or a structure on the user's ledger, rather than following what the ledger already does, is a finding (owner, 2026-12-14, in session: "Do B2 also"; IMP-0124).
 
 **Joint mode** (PROCESS.md §3, the joint review; IMP-0118): when you are given two or more designs' Part As (a new vertical and its neighbours, those sharing a component, an operation family or a hand-off), report **seams only**: where they disagree (a word, a key, a colour, a name, a rule), overlap (two owners for one part) or leave a hand-off unowned, each with both sides cited, every finding ranked, no cap. Check each design against `design/specs/conventions.md` and name every departure (in a single design's review too). For the AI Assistant, read every design's operations and AI path.
 

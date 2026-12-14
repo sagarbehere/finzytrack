@@ -26,6 +26,7 @@ from ledger_engine.mirror.store import SqliteStore
 from ledger_engine.protocol.save import engine_build
 from tests.fresh_engine import fresh_engine
 from tests.ledger import producer
+from tests.ledger.lookup import mirror_of
 from tests.mirror.publish_support import current_in
 from tests.test_save_ops import Channel, engine, request
 
@@ -1013,3 +1014,59 @@ def test_the_list_bound_is_the_change_records() -> None:
     from ledger_engine.protocol import preview as op
 
     assert op.MAX_LIST_BYTES == 32 * 1024 * 1024 < messages.MAX_LINE_BYTES
+
+
+# ---- S0330: the resolver reads the generation the preview pins (`txn.batch`, BL-0059) --------------------------------
+
+
+def _ref(main: Path, narration: str) -> dict[str, str]:
+    """The window's reference to the transaction, as the mirror's rows name it (`tests/ledger/lookup.py`)."""
+    return mirror_of(str(main), {}).target(narration)
+
+
+def test_s0330_a_txn_batch_edit_resolves_its_target_through_the_published_generation(
+    ws: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    """The SQL read (`SqliteStore.referenced`) finds the buy by its id and content hash in the pinned generation; the
+    plan replaces only its narration."""
+    main, ald, params = ws
+    number = opened(ald, params)
+    before = tree(main.parent.parent)
+    req = {"edits": [{"target": _ref(main, "buy"), "narration": "bought"}]}
+    reply = call(ald, params, number, req, mutator="txn.batch")
+    assert reply["ok"], reply
+    result = reply["result"]
+    assert result["outcome"] == "prepared", result
+    [f] = result["files"]
+    assert f["text"] == MAIN.decode().replace('2024-01-02 * "buy"', '2024-01-02 * "bought"')
+    assert tree(main.parent.parent) == before
+
+
+def test_s0330_a_stale_base_is_refused_at_the_plan(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    main, ald, params = ws
+    number = opened(ald, params)
+    req = {"edits": [{"target": {**_ref(main, "buy"), "base": "0" * 64}, "narration": "bought"}]}
+    result = call(ald, params, number, req, mutator="txn.batch")["result"]
+    assert (result["outcome"], result["step"], result["reason"]) == ("refused", "plan", "target_changed")
+
+
+class RowsGone(SqliteStore):
+    """The generation is removed after the baseline was read and before the targets' read."""
+
+    @override
+    def referenced(self, d: Any, name: str, refs: Any) -> Any:
+        d.remove(name)
+        return super().referenced(d, name, refs)
+
+
+def test_s0330_a_generation_whose_rows_cannot_be_read_refuses_the_plan(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    """INV-22: never a plan from a guess."""
+    main, ald, params = ws
+    number = opened(ald, params)
+    req = {"edits": [{"target": _ref(main, "buy"), "narration": "bought"}]}
+    a = preview.run(
+        preview.Ports(store=RowsGone()), str(main), number, "txn.batch", req, where(ald, engine_build()), NoJob()
+    )
+    assert a.outcome == "refused", a
+    assert a.refused is not None
+    assert (a.refused.step, a.refused.reason) == ("plan", "targets_unread")

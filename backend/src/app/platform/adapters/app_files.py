@@ -68,7 +68,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Final
 
-from app.platform.adapters.app_folder import AppFolder, full_sync
+from app.platform.adapters.app_folder import AppFolder, full_sync, others_may_change
 from app.platform.adapters.windows_pending import NotOnWindowsError
 from app.platform.engine import AppFolderChangedError
 
@@ -82,6 +82,11 @@ def temp_name(name: str) -> str:
 
 class NotAFileError(OSError):
     """Something other than a regular file is at the name: a link, a folder, a FIFO, a device."""
+
+
+class SharedFileError(OSError):
+    """POSIX, a read with `private`: the file is not owned by the user running Finzytrack, or its group or others may
+    write it (`app_folder.others_may_change`; S0323 round 1, red team RT-1)."""
 
 
 class ReplaceFailedError(Exception):
@@ -125,9 +130,11 @@ def real_calls() -> Calls:
     return Calls(os.open, os.write, full_sync, os.close, os.rename, os.unlink)
 
 
-def read_app_file(app: AppFolder, name: str, most: int) -> bytes | None:
+def read_app_file(app: AppFolder, name: str, most: int, *, private: bool = False) -> bytes | None:
     """At most `most` bytes of the app folder's file `name`, or None when nothing is there. `NotAFileError` for
-    anything but a regular file; any other `OSError` (`AppFolderChangedError` included) is raised."""
+    anything but a regular file; with `private` (a file whose bytes decide who is admitted: the AI app keys), POSIX,
+    `SharedFileError` for one another user account may change, judged on the open descriptor; any other `OSError`
+    (`AppFolderChangedError` included) is raised. Windows: `private` checks nothing (no mode bits), a stated limit."""
     if sys.platform == "win32":
         from app.platform.adapters import windows_files  # Windows only
 
@@ -149,8 +156,11 @@ def read_app_file(app: AppFolder, name: str, most: int) -> bytes | None:
                 raise NotAFileError(e.errno, "a link is at the name", name) from None
             raise
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            held = os.fstat(fd)
+            if not stat.S_ISREG(held.st_mode):
                 raise NotAFileError(errno.EINVAL, "not a regular file", name)
+            if private and others_may_change(held.st_uid, held.st_mode):
+                raise SharedFileError(errno.EPERM, "another user account may change it", name)
             chunks: list[bytes] = []
             left = most
             while left > 0:

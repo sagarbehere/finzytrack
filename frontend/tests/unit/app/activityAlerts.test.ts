@@ -317,7 +317,7 @@ describe('the bell', () => {
     await server.respond(
       new Request(`http://127.0.0.1:9/api/w/${WS}/ops/changes.mark_reviewed`, {
         method: 'POST',
-        body: JSON.stringify({ change_ids: ['c10'] }),
+        body: JSON.stringify({ request_id: crypto.randomUUID(), change_ids: ['c10'] }),
       }),
     )
     server.changeLedger()

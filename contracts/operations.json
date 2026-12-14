@@ -357,7 +357,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such account with its close date, the roots' totals, each commodity's display precision and the ledger's operating currencies."
+      "description": "The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with close dates, the roots' totals, precision and operating currencies.\nUse for: see what an account holds or owes on a date, or what it earned or spent over a period.\nNot for: total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
       "name": "accounts.get",
@@ -1145,7 +1145,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target."
+      "description": "One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails, the ledger's balance minus the check), notes and documents (newest first, each list paged with its own cursor), its investment keys and its newest pad.\nUse for: see one account's settings, metadata, balance checks, notes and documents.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "accounts.list",
@@ -1403,7 +1403,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account."
+      "description": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.\nUse for: find an account's exact name, its type, and when it was opened or closed.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "changes.apply",
@@ -1492,7 +1492,6 @@
       "errors": [
         "ACK_REQUIRED",
         "ACK_UNEXPECTED",
-        "AGENT_APPLY_NOT_YET",
         "CHANGE_NOT_FOUND",
         "CHANGE_NOT_SAVED",
         "CHANGE_OUTCOME_UNKNOWN",
@@ -1518,7 +1517,7 @@
         "WRITES_PAUSED",
         "WRITE_REFUSED_CHECK_FAILED"
       ],
-      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles."
+      "description": "Apply a plan a propose tool made, naming its plan_id and preview_hash, and the keys of its new ledger errors to save anyway. Every applied change is recorded with its reason in Finzytrack's activity list. Answers the change's id, its status and a link to it in Finzytrack; a status of queued or pending means the save is still running: call changes_get until it settles.\nUse for: save a change that a propose tool planned."
     },
     {
       "name": "changes.get",
@@ -2472,7 +2471,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed."
+      "description": "What became of a change changes_apply answered: its status (queued, pending, applied, not_applied, unknown) and its record: who proposed and applied it, why, and what it changed.\nUse for: find out whether one change was saved, and what it changed.\nNot for: see what was changed in the ledger, when, by whom and why (use changes_list)."
     },
     {
       "name": "changes.list",
@@ -2589,6 +2588,7 @@
               }
             ],
             "default": null,
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "title": "Entry"
           },
           "kind": {
@@ -2606,6 +2606,7 @@
               }
             ],
             "default": null,
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "title": "Kind"
           },
           "flagged": {
@@ -2618,10 +2619,12 @@
               }
             ],
             "default": null,
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
           },
           "account_match": {
             "default": "exact",
+            "description": "subtree: the account and every account below it; exact: that account only.",
             "enum": [
               "exact",
               "subtree"
@@ -3094,7 +3097,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients)."
+      "description": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).\nUse for: see what was changed in the ledger, when, by whom and why.\nNot for: find out whether one change was saved, and what it changed (use changes_get)."
     },
     {
       "name": "changes.mark_reviewed",
@@ -3112,7 +3115,7 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`.",
+        "description": "Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's\nfilters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first\nresult).",
         "properties": {
           "account": {
             "anyOf": [
@@ -3191,6 +3194,7 @@
               }
             ],
             "default": null,
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "title": "Entry"
           },
           "kind": {
@@ -3208,6 +3212,7 @@
               }
             ],
             "default": null,
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "title": "Kind"
           },
           "flagged": {
@@ -3220,7 +3225,14 @@
               }
             ],
             "default": null,
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           },
           "change_ids": {
             "anyOf": [
@@ -3284,6 +3296,9 @@
             "title": "Skip Flagged"
           }
         },
+        "required": [
+          "request_id"
+        ],
         "title": "MarkReviewed",
         "type": "object"
       },
@@ -3316,6 +3331,7 @@
         "CHANGE_NOT_FOUND",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_RECORDS_DAMAGED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
@@ -3975,7 +3991,7 @@
         "WRITE_REFUSED_CHECK_FAILED",
         "WRITE_REFUSED_UNINTENDED_CHANGE"
       ],
-      "description": "Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash."
+      "description": "Propose undoing one change Finzytrack saved. Nothing is written: the answer is a plan with its diff and net effect. changes_apply applies it by naming plan_id and preview_hash.\nUse for: undo a change Finzytrack saved."
     },
     {
       "name": "changes.set_aside_damaged",
@@ -3993,9 +4009,19 @@
       },
       "input": {
         "additionalProperties": false,
-        "description": "The input of an operation that takes none (besides the workspace in its address).",
-        "properties": {},
-        "title": "NoInput",
+        "description": "A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "SetAsideCall",
         "type": "object"
       },
       "output": {
@@ -4016,13 +4042,456 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
         "TRAIL_SET_ASIDE_FAILED",
         "TRAIL_UNREADABLE",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved."
+      "description": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.\nUse for: move damaged change records aside so the activity list and saving work again."
+    },
+    {
+      "name": "guide.get",
+      "mcp_name": "guide_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/guide.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "No topic: the list of recipes. A topic: that recipe too. The topics are `RECIPES`' keys in their order, written\ninline so the query parameter's schema lists them (held equal by `tests/mcp/test_guide.py`).",
+        "properties": {
+          "topic": {
+            "anyOf": [
+              {
+                "enum": [
+                  "add_transaction",
+                  "change_transaction",
+                  "undo_change",
+                  "check_balance"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Topic"
+          }
+        },
+        "title": "GuideInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "GuideRecipe": {
+            "properties": {
+              "topic": {
+                "title": "Topic",
+                "type": "string"
+              },
+              "job": {
+                "title": "Job",
+                "type": "string"
+              },
+              "steps": {
+                "items": {
+                  "$ref": "#/$defs/GuideStep"
+                },
+                "title": "Steps",
+                "type": "array"
+              },
+              "pitfalls": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Pitfalls",
+                "type": "array"
+              }
+            },
+            "required": [
+              "topic",
+              "job",
+              "steps",
+              "pitfalls"
+            ],
+            "title": "GuideRecipe",
+            "type": "object"
+          },
+          "GuideStep": {
+            "properties": {
+              "tool": {
+                "title": "Tool",
+                "type": "string"
+              },
+              "does": {
+                "title": "Does",
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "does"
+            ],
+            "title": "GuideStep",
+            "type": "object"
+          },
+          "RecipeLine": {
+            "properties": {
+              "topic": {
+                "title": "Topic",
+                "type": "string"
+              },
+              "job": {
+                "title": "Job",
+                "type": "string"
+              }
+            },
+            "required": [
+              "topic",
+              "job"
+            ],
+            "title": "RecipeLine",
+            "type": "object"
+          }
+        },
+        "description": "Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).",
+        "properties": {
+          "recipes": {
+            "items": {
+              "$ref": "#/$defs/RecipeLine"
+            },
+            "title": "Recipes",
+            "type": "array"
+          },
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/GuideRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "recipes",
+          "recipe"
+        ],
+        "title": "Guide",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.\nUse for: learn the steps of a job that takes several tools."
+    },
+    {
+      "name": "import.sessions.discard",
+      "mcp_name": "import_sessions_discard",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.sessions.discard",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "session_id"
+        ],
+        "title": "SessionCall",
+        "type": "object"
+      },
+      "output": {
+        "description": "Nothing: the session is gone (or was never the caller's).",
+        "properties": {},
+        "title": "Discarded",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_HELD",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Discard one of your open imports and the work in it. Your ledger is not changed. Refused while its save has no known outcome.\nUse for: throw away an import in progress and the work in it.\nNot for: undo a change Finzytrack saved (use changes_propose_undo)."
+    },
+    {
+      "name": "import.sessions.get",
+      "mcp_name": "import_sessions_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.sessions.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "SessionRef",
+        "type": "object"
+      },
+      "output": {
+        "description": "One import session as a list shows it (no drafts).",
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "created": {
+            "title": "Created",
+            "type": "string"
+          },
+          "last_change": {
+            "title": "Last Change",
+            "type": "string"
+          },
+          "sources": {
+            "title": "Sources",
+            "type": "integer"
+          },
+          "drafts": {
+            "title": "Drafts",
+            "type": "integer"
+          },
+          "files": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "read_only": {
+            "title": "Read Only",
+            "type": "boolean"
+          },
+          "damaged": {
+            "title": "Damaged",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "revision",
+          "created",
+          "last_change",
+          "sources",
+          "drafts",
+          "files",
+          "client",
+          "read_only",
+          "damaged"
+        ],
+        "title": "SessionInfo",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read one of your open imports: its state, revision, last change and counts.\nUse for: look at one import in progress."
+    },
+    {
+      "name": "import.sessions.list",
+      "mcp_name": "import_sessions_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.sessions.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "SessionInfo": {
+            "description": "One import session as a list shows it (no drafts).",
+            "properties": {
+              "session_id": {
+                "title": "Session Id",
+                "type": "string"
+              },
+              "state": {
+                "title": "State",
+                "type": "string"
+              },
+              "revision": {
+                "title": "Revision",
+                "type": "integer"
+              },
+              "created": {
+                "title": "Created",
+                "type": "string"
+              },
+              "last_change": {
+                "title": "Last Change",
+                "type": "string"
+              },
+              "sources": {
+                "title": "Sources",
+                "type": "integer"
+              },
+              "drafts": {
+                "title": "Drafts",
+                "type": "integer"
+              },
+              "files": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Files",
+                "type": "array"
+              },
+              "client": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Client"
+              },
+              "read_only": {
+                "title": "Read Only",
+                "type": "boolean"
+              },
+              "damaged": {
+                "title": "Damaged",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "session_id",
+              "state",
+              "revision",
+              "created",
+              "last_change",
+              "sources",
+              "drafts",
+              "files",
+              "client",
+              "read_only",
+              "damaged"
+            ],
+            "title": "SessionInfo",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "sessions": {
+            "items": {
+              "$ref": "#/$defs/SessionInfo"
+            },
+            "title": "Sessions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "title": "SessionList",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded.\nUse for: see the imports in progress."
     },
     {
       "name": "ledger.errors",
@@ -4133,7 +4602,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "The ledger's load errors (parser, booking, validation, plugin), first ones first, and how many in all."
+      "description": "The ledger's load errors (parser, booking, validation, plugin), first ones first, and how many in all.\nUse for: see the problems Beancount found in the ledger files, such as a transaction that does not balance."
     },
     {
       "name": "metadata.vocabulary",
@@ -4401,7 +4870,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default."
+      "description": "The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default.\nUse for: learn which metadata keys an account may carry, the values they take, and the booking methods."
     },
     {
       "name": "query.schema",
@@ -4528,7 +4997,7 @@
         "INTERNAL",
         "VALIDATION_FAILED"
       ],
-      "description": "The ledger views query.sql can read, their columns and what each means, and how to read the values."
+      "description": "The ledger views query.sql can read, their columns and what each means, and how to read the values.\nUse for: learn which ledger views and columns a custom query can read, and how to read their values."
     },
     {
       "name": "query.sql",
@@ -4642,7 +5111,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters."
+      "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.\nUse for: answer a question no other tool answers, with one read-only SQL query.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances); total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
       "name": "reconcile.status",
@@ -5085,7 +5554,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions no check has confirmed since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing."
+      "description": "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check.\nUse for: find out up to which day each account is reconciled, and which balance checks fail.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
       "name": "transactions.add",
@@ -5725,6 +6194,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "EDIT_SENT_TO_ADD",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",
@@ -5742,7 +6212,7 @@
         "WRITE_REFUSED_CHECK_FAILED",
         "WRITE_REFUSED_UNINTENDED_CHANGE"
       ],
-      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash."
+      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.\nUse for: record a new transaction.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (no tool for this yet: ask the user to do it in Finzytrack)."
     },
     {
       "name": "transactions.list",
@@ -6647,7 +7117,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match."
+      "description": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match.\nUse for: find transactions by date, account, payee, text, tag, link or amount, with all their postings.\nNot for: total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
       "name": "transactions.totals",
@@ -7068,7 +7538,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Exact totals of the transactions that match the filters (the whole filter, not a page): per top-level account type and commodity, and for the filtered account alone when an account filter is set."
+      "description": "Exact totals of the transactions that match the filters (the whole filter, not a page): per top-level account type and commodity, and for the filtered account alone when an account filter is set.\nUse for: total the transactions that match a filter, such as everything paid to one payee last year.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances); find transactions by date, account, payee, text, tag, link or amount, with all their postings (use transactions_list)."
     },
     {
       "name": "workspace.version",
@@ -7120,7 +7590,7 @@
         "WORKSPACE_UNKNOWN",
         "WRITES_PAUSED"
       ],
-      "description": "Check whether the ledger changed on disk (an outside edit) and answer its version now."
+      "description": "Check whether the ledger changed on disk (an outside edit) and answer its version now.\nUse for: make sure Finzytrack has read edits just made to the ledger files in another program.\nNot for: find out which workspace (set of books) is open, to name it in every other call (use workspaces_current)."
     },
     {
       "name": "workspaces.current",
@@ -7174,7 +7644,7 @@
         "INTERNAL",
         "VALIDATION_FAILED"
       ],
-      "description": "The open workspace's key: call this first, then name that key in every workspace operation."
+      "description": "The open workspace's key: call this first, then name that key in every workspace operation.\nUse for: find out which workspace (set of books) is open, to name it in every other call."
     }
   ]
 }

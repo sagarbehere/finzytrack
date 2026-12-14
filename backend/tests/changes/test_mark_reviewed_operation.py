@@ -18,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import errno
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast, override
@@ -69,8 +70,10 @@ def rig(tmp_path: Path) -> ListRig:
 
 
 def post(rig: ListRig, payload: Any) -> Any:
+    """The call, with a fresh `request_id` unless the payload names one (S0307 fix round 1, F9)."""
     app = create_app(lambda: rig.container)
-    return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{NAME}", json=payload)
+    body = {"request_id": str(uuid.uuid4()), **payload}
+    return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{NAME}", json=body)
 
 
 def answer(rig: ListRig, payload: Any) -> dict[str, Any]:
@@ -129,10 +132,12 @@ def test_a_window_change_is_counted_by_rule_and_a_marked_one_goes_to_the_create(
 
 def test_the_ids_body_needs_no_field_but_change_ids(rig: ListRig) -> None:
     """Fix round 2 (V2-F1): the generated client's type makes a defaulted field required; every field but the shape's
-    own is null by default, so the window's ⌥R body is `{change_ids}` and nothing else."""
+    own is null by default, so the window's ⌥R body is `{request_id, change_ids}` and nothing else (the request id
+    since S0307 fix round 1, F9: required of every stage)."""
     schema = REGISTRY.get(NAME).input.model_json_schema()
-    assert schema.get("required", []) == []
-    assert all(f.default is None for f in REGISTRY.get(NAME).input.model_fields.values())
+    assert schema.get("required", []) == ["request_id"]
+    fields = REGISTRY.get(NAME).input.model_fields
+    assert all(f.default is None for name, f in fields.items() if name != "request_id")
     assert answer(rig, {"change_ids": [cid(2)]}) == {"marked": 1, "not_marked": 0, "left_flagged": 0}
 
 
@@ -352,6 +357,20 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
     (app.path / "local" / K / "activity" / marker_name(cid(2))).mkdir()  # another program's folder at the name
     assert answer(rig, {"change_ids": [cid(1), cid(2)]}) == {"marked": 1, "not_marked": 1, "left_flagged": 0}
     assert reviewed() == {cid(2): None, cid(1): True}
+
+
+@pytest.mark.error_code("REQUEST_ID_REUSED")
+def test_a_request_id_sent_again_with_another_body_is_refused_and_marks_nothing(rig: ListRig) -> None:
+    """RT2-3 (owner, 2026-12-13: "I agree with your recommended fix for RT2-3"): the book answers a repeat of the same
+    request only; the same id with other changes named is refused, never answered with the first call's count."""
+    rid = str(uuid.uuid4())
+    assert answer(rig, {"request_id": rid, "change_ids": [cid(2)]})["marked"] == 1
+    r = post(rig, {"request_id": rid, "change_ids": [cid(4)]})
+    err = body(r)["error"]
+    assert (r.status_code, err["code"], err["data_safe"], err["retryable"]) == (422, "REQUEST_ID_REUSED", True, False)
+    assert rig.applies.marks_asked == [(cid(2),)]
+    assert answer(rig, {"request_id": rid, "change_ids": [cid(2)]})["marked"] == 1  # the same body: its first answer
+    assert rig.applies.marks_asked == [(cid(2),)]
 
 
 def test_s0301_mark_all_marks_an_undone_flagged_change_and_leaves_one_whose_undo_cannot_be_told(rig: ListRig) -> None:

@@ -114,6 +114,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0117 (BL-0106; ARCHITECTURE §6.1): the write contract's refusals and its Save anyway, and the confirm's
         "ACK_REQUIRED": ErrorClass.CONTRACT_REFUSED,
         "ACCOUNT_UNKNOWN": ErrorClass.CONTRACT_REFUSED,  # S0236 (INV-15)
+        "EDIT_SENT_TO_ADD": ErrorClass.INVALID,  # S0333: the wrong tool, told before the input is read
         "ACK_UNEXPECTED": ErrorClass.CONTRACT_REFUSED,  # S0117 round 1 (verifier V2)
         "WRITE_REFUSED_UNINTENDED_CHANGE": ErrorClass.CONTRACT_REFUSED,
         "WRITE_REFUSED_CHECK_FAILED": ErrorClass.CONTRACT_REFUSED,
@@ -157,7 +158,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0232 (shared-layer §2.4, §4.2; ARCHITECTURE §6.1): the agents' caller policy is permission (Forbidden); the
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
-        "AGENT_APPLY_NOT_YET": ErrorClass.FORBIDDEN,
+        "AGENT_NO_KEY": ErrorClass.FORBIDDEN,  # S0331: an AI app's call with no key the list admits
         "PLAN_NOT_PROPOSED_BY_CALLER": ErrorClass.FORBIDDEN,  # S0286: an AI caller's apply of another's plan
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
@@ -166,6 +167,16 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TRAIL_RECORDS_DAMAGED": ErrorClass.UNAVAILABLE,  # S0240 round 3: a damaged change record refuses the list
         "TRAIL_SET_ASIDE_FAILED": ErrorClass.UNAVAILABLE,  # S0240 round 3: the set-aside could not move every record
         "AGENT_SWITCH_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0248: the switch's file could not be written just now
+        # S0323 (BL-0518, K1a): the AI app keys' routes
+        "AGENT_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # the list is damaged, newer, unreadable or shared (INV-22)
+        "AGENT_KEYS_FULL": ErrorClass.CONFLICT,
+        "AGENT_KEY_NAME_TAKEN": ErrorClass.CONFLICT,
+        "AGENT_KEY_UNKNOWN": ErrorClass.NOT_FOUND,
+        "AGENT_KEY_REVOKED": ErrorClass.CONFLICT,
+        "AGENT_KEY_NOT_REVOKED": ErrorClass.CONFLICT,
+        "AGENT_KEYS_NOT_SAVED": ErrorClass.UNAVAILABLE,  # the write failed before its rename: nothing changed
+        "AGENT_KEY_BLOCKED": ErrorClass.UNAVAILABLE,  # the same, for a change of a key: blocked until a restart
+        "AGENT_KEY_REVOKE_NOT_SAVED": ErrorClass.UNAVAILABLE,  # S0323 round 1 (RT-4): the same, in a revoke's words
         # S0267 (W2c, `changes.propose_undo`): the trail's or the file's state refuses an undo (`Conflict`)
         "CHANGE_NOT_APPLIED": ErrorClass.CONFLICT,
         "CHANGE_NOT_SETTLED": ErrorClass.CONFLICT,
@@ -177,6 +188,10 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "CHANGE_TOUCHED_LATER_UNDONE": ErrorClass.CONFLICT,
         "CHANGE_CHANGED_OUTSIDE": ErrorClass.CONFLICT,
         "UNDO_ORDER_UNKNOWN": ErrorClass.CONFLICT,
+        "SESSION_UNKNOWN": ErrorClass.NOT_FOUND,  # S0307: another caller's session is not told
+        "SESSION_HELD": ErrorClass.CONFLICT,  # S0307: its save has no known outcome yet
+        "REQUEST_ID_REUSED": ErrorClass.INVALID,  # S0307 fix round 3 (RT2-3): the caller's id, sent for another call
+        "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -194,7 +209,7 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "CALLER_NOT_ALLOWED",  # S0194: the caller gate runs before the container or the body is touched
         "REQUEST_TOO_LARGE",
         "AGENT_ACCESS_OFF",  # S0232: refused before the operation is looked up
-        "AGENT_APPLY_NOT_YET",  # S0232: refused before the operation runs
+        "AGENT_NO_KEY",  # S0331: refused before the operation is looked up
         "BUSY",  # S0232: refused before anything starts
     ):
         spec = spec_for(code)
@@ -227,6 +242,10 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "TRAIL_UNREADABLE",  # S0240: a read of the activity folder that failed just now (a descriptor, an I/O error)
         "TRAIL_SET_ASIDE_FAILED",  # S0240 round 3: a move that failed just now may pass
         "AGENT_SWITCH_NOT_SAVED",  # S0248: a write of the switch that failed just now may pass
+        "AGENT_KEYS_NOT_SAVED",  # S0323: a write of the keys' list that failed just now may pass
+        "AGENT_KEY_BLOCKED",  # S0323: the same; the key stays blocked until the restart either way
+        "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
+        "SESSION_HELD",  # S0307: once the save's outcome is known
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable
@@ -302,3 +321,14 @@ def test_a_registry_that_breaks_a_rule_is_refused(registry: tuple[ErrorSpec, ...
 
 def test_a_good_registry_passes() -> None:
     assert registry_problems((GOOD, dataclasses.replace(GOOD, code="OTHER_CODE", details=SomeDetails))) == []
+
+
+def test_s0317_ack_requireds_next_step_names_no_window_control_since_agents_relay_it() -> None:
+    """S0317 verifier V1-F2 (ADR-0076 decision 3: advice "in Finzytrack's own words for it to relay"): agents now meet
+    `ACK_REQUIRED` and relay its next step to the user (the MCP instructions' item 6), so the one text per code must be
+    true for both callers: it names no window button ("Save anyway", "Cancel"), and says how to save it anyway."""
+    spec = spec_for("ACK_REQUIRED")
+    assert spec is not None
+    for button in ("Save anyway", "Cancel", "button", "press"):
+        assert button not in spec.next_step, button
+    assert "accept them and save it again" in spec.next_step

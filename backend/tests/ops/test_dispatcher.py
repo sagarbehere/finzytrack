@@ -14,6 +14,7 @@ route tests. Each refusal sits beside the call that must pass (EP-29).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -494,8 +495,9 @@ def test_S0232_an_agent_is_served_once_access_is_on(rig: Rig) -> None:
 
 
 def apply_registry(rig: Rig) -> Registry:
-    """A registry holding an `apply` operation, which the product's registry refuses until S-W1 (built around its
-    check, as the dispatcher sees any registry: the policy must hold whatever the registry lets through)."""
+    """A registry holding an `apply` operation named `test.apply` (the product's registry refuses any apply but
+    `changes.apply`; built around its check, as the dispatcher sees any registry: the policy must hold whatever the
+    registry lets through)."""
     op = Op(
         name="test.apply",
         version=1,
@@ -513,13 +515,14 @@ def apply_registry(rig: Rig) -> Registry:
 
 
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
-def test_S0232_an_ai_caller_never_reaches_an_apply_and_nothing_runs(rig: Rig, kind: Any) -> None:
-    """INV-13 and T2: no agent apply until S-W2 and S-U2 have landed (S-W1b narrows it to real ledgers)."""
-    with pytest.raises(DomainError) as e:
-        rig.call({"limit": 2}, caller=Caller(kind), registry=apply_registry(rig), name="test.apply")
-    assert e.value.code == ErrorCode.AGENT_APPLY_NOT_YET
-    assert rig.ran == []
-    assert rig.gate.asked == []
+def test_S0317_an_ai_caller_reaches_an_apply_and_it_runs(rig: Rig, kind: Any) -> None:
+    """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."): an AI caller's apply is no longer
+    refused at step 1; it is served as the window's is, and the operation's own rules decide (S0286: only its own
+    plan). Before S0317 it was `AGENT_APPLY_NOT_YET` with nothing run."""
+    answered = rig.call({"limit": 2}, caller=Caller(kind), registry=apply_registry(rig), name="test.apply")
+    assert answered.envelope.data == Out(n=2)
+    assert len(rig.ran) == 1
+    assert rig.gate.asked == [K]
 
 
 def test_S0232_the_window_reaches_an_apply(rig: Rig) -> None:
@@ -527,11 +530,26 @@ def test_S0232_the_window_reaches_an_apply(rig: Rig) -> None:
     assert answered.envelope.data == Out(n=2)
 
 
-def test_S0232_an_agent_whose_access_is_off_is_told_so_before_the_apply_rule(rig: Rig) -> None:
+def test_S0232_an_agent_whose_access_is_off_is_refused_an_apply_before_anything_runs(rig: Rig) -> None:
     rig.host.agents = False
     with pytest.raises(DomainError) as e:
         rig.call({"limit": 2}, caller=Caller("agent"), registry=apply_registry(rig), name="test.apply")
     assert e.value.code == ErrorCode.AGENT_ACCESS_OFF
+    assert rig.ran == []
+    assert rig.gate.asked == []
+
+
+def test_S0317_an_apply_not_offered_to_agents_stays_unknown_to_every_ai_caller(rig: Rig) -> None:
+    """Step 1 keeps the offer rule for every kind, an apply included: an operation declared `agents=False` is unknown
+    to an agent and the assistant (as `changes.mark_reviewed` is, INV-13), and nothing runs."""
+    registry = apply_registry(rig)
+    hidden = dataclasses.replace(registry.ops[0], agents=False)
+    object.__setattr__(registry, "ops", (hidden,))
+    for kind in ("agent", "assistant"):
+        with pytest.raises(DomainError) as e:
+            rig.call({"limit": 2}, caller=Caller(kind), registry=registry, name="test.apply")
+        assert e.value.code == ErrorCode.OPERATION_UNKNOWN
+    assert rig.ran == []
 
 
 # -- a ledger answer without its version (S0230; the architecture read's T10) ------------------------------------------

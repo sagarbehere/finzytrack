@@ -24,6 +24,14 @@ import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import { ActivityPage } from '../../../../src/features/activity'
 
 const WS = HARNESS_WORKSPACE
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+/** A stage call's body without its `request_id`, which must be a lower-case UUID (S0307 fix round 1, F9). */
+function withoutRequestId(body: unknown): Record<string, unknown> {
+  const { request_id: id, ...rest } = (body ?? {}) as Readonly<Record<string, unknown>>
+  expect(id).toMatch(UUID)
+  return rest
+}
 
 // happy-dom lays nothing out: the table's region is 600 px high and 1000 px wide (the table, not the cards), and each
 // block 44 px per row, as in the DataTable's own tests
@@ -407,7 +415,8 @@ describe('Set aside damaged records (INV-16)', () => {
     await pressSetAside(w)
     dialogButton('Set aside')?.click()
     await settle()
-    expect(server.reads.filter((r) => r.path === 'changes.set_aside_damaged')).toHaveLength(1)
+    const asides = server.reads.filter((r) => r.path === 'changes.set_aside_damaged')
+    expect(asides.map((r) => Object.keys(withoutRequestId(r.body)))).toEqual([[]]) // its request id alone (S0307, F9)
     expect(toastEntries.value.map((t) => t.title)).toContain('Set aside 2 damaged changes.')
     expect(text(w)).toContain('Claude Desktop')
     expect(text(w)).toContain('2 changes have damaged records set aside.')
@@ -489,7 +498,8 @@ describe('[BL-0442] F5: a trail damaged while rows are on screen', () => {
       .find((x) => x.textContent.trim() === 'Set aside')
       ?.click()
     await settle()
-    expect(server.reads.filter((r) => r.path === 'changes.set_aside_damaged')).toHaveLength(1)
+    const asides = server.reads.filter((r) => r.path === 'changes.set_aside_damaged')
+    expect(asides.map((r) => Object.keys(withoutRequestId(r.body)))).toEqual([[]]) // its request id alone (S0307, F9)
     expect(toastEntries.value.map((t) => t.title)).toContain('Set aside 2 damaged changes.')
     expect(text(w)).not.toContain('Could not update the activity list.')
   })
@@ -637,12 +647,32 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     expect(rowOf(w, 'c0').text()).toContain('Not reviewed')
     await focusRow(w, 'c0')
     await press(w, 'KeyR', '®')
-    expect(marks(server).map((r) => r.body)).toEqual([{ change_ids: ['c0'] }])
+    expect(marks(server).map((r) => withoutRequestId(r.body))).toEqual([{ change_ids: ['c0'] }])
     expect(rowOf(w, 'c0').text()).not.toContain('Not reviewed')
     expect(activeRowId()).toBe('c0')
     // no toast for a mark that worked; the live line says it
     expect(toastEntries.value).toHaveLength(0)
     expect(bodyText()).toContain('Marked as reviewed.')
+  })
+
+  it('two presses send two different request ids (one per press; S0307 fix round 3, Q2)', async () => {
+    const server = createActivityServer({ count: 12 })
+    const { w } = await page(server)
+    const open = w
+      .findAll('tbody[id*="-b-"]')
+      .filter((b) => b.text().includes('Not reviewed'))
+      .map((b) => b.attributes('id')?.replace(/^.*-b-/, '') ?? '')
+    expect(open.length).toBeGreaterThanOrEqual(2)
+    for (const id of open.slice(0, 2)) {
+      await focusRow(w, id)
+      await press(w, 'KeyR', '®')
+      await settle()
+    }
+    const ids = marks(server).map((r) => (r.body as Readonly<Record<string, unknown>>)['request_id'])
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).toMatch(UUID)
+    expect(ids[1]).toMatch(UUID)
+    expect(ids[0]).not.toEqual(ids[1])
   })
 
   it('a mark that could not be made says so, and the pill stays', async () => {
@@ -705,7 +735,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     expect(item?.textContent).toContain('⌥R')
     ;(item as HTMLElement).click()
     await settle()
-    expect(marks(server).map((r) => r.body)).toEqual([{ change_ids: ['c0'] }])
+    expect(marks(server).map((r) => withoutRequestId(r.body))).toEqual([{ change_ids: ['c0'] }])
   })
 
   // S0294 (BL-0507; conventions §5, JA-3): "next needing you" is ⌥J on every page; a Mac's ⌥J types ∆, so the key is
@@ -776,7 +806,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     const before = listReads(server).length
     await button(w)?.trigger('click')
     await settle()
-    const sent = server.reads.filter((r) => r.path === 'changes.mark_reviewed').map((r) => r.body)
+    const sent = server.reads.filter((r) => r.path === 'changes.mark_reviewed').map((r) => withoutRequestId(r.body))
     expect(sent).toEqual([{ reviewed: false, through: 'c0', skip_flagged: true }])
     expect(toastEntries.value.map((t) => [t.title, t.body])).toEqual([
       ['Marked 3 changes as reviewed.', '2 that broke a reconciled balance were left: review each one.'],
@@ -1153,7 +1183,9 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(live()).toBe('Still marking. Try again in a moment.')
     hold.releaseAll()
     await settle()
-    expect(marks(server).map((m) => m.body)).toEqual([{ reviewed: false, through: 'c0', skip_flagged: true }])
+    expect(marks(server).map((m) => withoutRequestId(m.body))).toEqual([
+      { reviewed: false, through: 'c0', skip_flagged: true },
+    ])
   })
 
   it('F2: the button is never natively disabled (focus would fall to the page) while blocked @regression-guard', async () => {

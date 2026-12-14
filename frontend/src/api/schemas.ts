@@ -30,6 +30,9 @@ export type AccountItem = Schemas['AccountItem']
 export type AccountBalance = Schemas['AccountBalance']
 /** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
 export type AgentsData = Schemas['AgentsData']
+/** The body of `POST /api/app/agents/keys` and its answer: a new AI app key, told once (S0323, BL-0518). */
+export type NewAgentKey = Schemas['NewAgentKey']
+export type CreatedAgentKey = Schemas['CreatedAgentKey']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */
 export type ActivityRow = Schemas['ActivityRow']
 export type ListedChange = Schemas['ListedChange']

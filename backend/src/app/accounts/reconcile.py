@@ -293,20 +293,17 @@ STATUS = Op(
     kind="query",
     scope="ledger",
     summary=(
-        "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks:"
-        " the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the"
-        " account its check is on; a padded check counts, with the amount padded), the newest failing"
-        " check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail,"
-        " and the transactions no check has confirmed since (how many pending; Beancount's padding not counted)."
-        " An account is reconciled"
-        " only when every commodity it or an account below it holds is covered by a passing check on the holder or"
-        " above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed;"
-        " as_of reads the marks at the end of that day. Writes nothing."
+        "How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last"
+        " day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the"
+        " transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a"
+        " passing check (Beancount's subtree rule). Lists only accounts with a check."
     ),
     input=StatusInput,
     output=Page[AccountMark],
     errors=(ErrorCode.ACCOUNT_UNKNOWN, ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=status_page,
+    use_for=("reconcile.status",),
+    not_for=("accounts.balance",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (STATUS,)

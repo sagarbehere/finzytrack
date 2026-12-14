@@ -18,6 +18,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/agents/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Keys */
+        get: operations["agent_keys_api_app_agents_keys_get"];
+        put?: never;
+        /** Create Agent Key */
+        post: operations["create_agent_key_api_app_agents_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Agent Key */
+        post: operations["change_agent_key_api_app_agents_keys__key_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Agent Key */
+        post: operations["remove_agent_key_api_app_agents_keys__key_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Agent Key */
+        post: operations["revoke_agent_key_api_app_agents_keys__key_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/quiesce": {
         parameters: {
             query?: never;
@@ -62,6 +131,23 @@ export interface paths {
         };
         /** Boot */
         get: operations["boot_api_boot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/guide.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's. */
+        get: operations["guide_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -162,7 +248,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, each such account with its close date, the roots' totals, each commodity's display precision and the ledger's operating currencies. */
+        /** The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with close dates, the roots' totals, precision and operating currencies. */
         get: operations["accounts_balances"];
         put?: never;
         post?: never;
@@ -179,7 +265,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target. */
+        /** One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails, the ledger's balance minus the check), notes and documents (newest first, each list paged with its own cursor), its investment keys and its newest pad. */
         get: operations["accounts_get"];
         put?: never;
         post?: never;
@@ -247,7 +333,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
         get: operations["changes_list"];
         put?: never;
         post?: never;
@@ -302,6 +388,57 @@ export interface paths {
         put?: never;
         /** Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved. */
         post: operations["changes_set_aside_damaged"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.sessions.discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard one of your open imports and the work in it. Your ledger is not changed. Refused while its save has no known outcome. */
+        post: operations["import_sessions_discard"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.sessions.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one of your open imports: its state, revision, last change and counts. */
+        get: operations["import_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/import.sessions.list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List your open imports in Finzytrack, oldest first, with their state, revision, last change and counts. An import stays until it is saved or discarded. */
+        get: operations["import_sessions_list"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -366,7 +503,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions no check has confirmed since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
+        /** How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check. */
         get: operations["reconcile_status"];
         put?: never;
         post?: never;
@@ -916,8 +1053,321 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** AgentApplyNotYetError */
-        AgentApplyNotYetError: {
+        /** AgentKeyBlockedError */
+        AgentKeyBlockedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_BLOCKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeyChange
+         * @description Any of the key's name, level and changes per hour.
+         */
+        AgentKeyChange: {
+            may?: components["schemas"]["May"] | null;
+            name?: components["schemas"]["KeyName"] | null;
+            per_hour?: components["schemas"]["PerHour"] | null;
+        };
+        /** AgentKeyNameTakenError */
+        AgentKeyNameTakenError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_NAME_TAKEN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyNotRevokedError */
+        AgentKeyNotRevokedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_NOT_REVOKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyRevokeNotSavedError */
+        AgentKeyRevokeNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_REVOKE_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyRevokedError */
+        AgentKeyRevokedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_REVOKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyUnknownError */
+        AgentKeyUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeyView
+         * @description One AI app's key as the window shows it: never the key, never its fingerprint.
+         */
+        AgentKeyView: {
+            /** Blocked */
+            blocked: boolean;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Last Seen As */
+            last_seen_as: string | null;
+            /** Last Used On */
+            last_used_on: string | null;
+            may: components["schemas"]["May"];
+            /** Name */
+            name: string;
+            /** Per Hour */
+            per_hour: number;
+            /** Revoked At */
+            revoked_at: string | null;
+        };
+        /**
+         * AgentKeysData
+         * @description The list (`state` "ok"), or why there is none (then `keys` is empty and every change is refused).
+         */
+        AgentKeysData: {
+            /** Keys */
+            keys: components["schemas"]["AgentKeyView"][];
+            state: components["schemas"]["ListState"];
+        };
+        /** AgentKeysFullError */
+        AgentKeysFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeysNotSavedError */
+        AgentKeysNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeysUnavailableDetails
+         * @description Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),
+         *     `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next
+         *     start), `shared` (another user account may change the file: not the user's own, or its group or others may write
+         *     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22).
+         */
+        AgentKeysUnavailableDetails: {
+            why: components["schemas"]["AgentKeysUnavailableWhy"];
+        };
+        /** AgentKeysUnavailableError */
+        AgentKeysUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AgentKeysUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        AgentKeysUnavailableWhy: "damaged" | "newer" | "unreadable" | "shared";
+        /** AgentNoKeyError */
+        AgentNoKeyError: {
             /**
              * Class
              * @constant
@@ -927,7 +1377,7 @@ export interface components {
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "AGENT_APPLY_NOT_YET";
+            code: "AGENT_NO_KEY";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */
@@ -1897,6 +2347,13 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * ChangedAgentKey
+         * @description The key as the list holds it now; None after a remove.
+         */
+        ChangedAgentKey: {
+            entry: components["schemas"]["AgentKeyView"] | null;
+        };
+        /**
          * ChangedFile
          * @description A file the change writes, with the SHA-256 of its bytes before and after.
          */
@@ -2124,6 +2581,17 @@ export interface components {
             }) | null;
         };
         /**
+         * CreatedAgentKey
+         * @description The new key, told once: `key` and the config holding it are kept nowhere.
+         */
+        CreatedAgentKey: {
+            /** Desktop Config */
+            desktop_config: string;
+            entry: components["schemas"]["AgentKeyView"];
+            /** Key */
+            key: string;
+        };
+        /**
          * CurrentData
          * @description The open workspace: its key (`null`: none is open), and whether a switch is under way.
          */
@@ -2224,6 +2692,11 @@ export interface components {
             kind: "balance" | "note" | "document";
         };
         /**
+         * Discarded
+         * @description Nothing: the session is gone (or was never the caller's).
+         */
+        Discarded: Record<string, never>;
+        /**
          * DriveNotice
          * @description A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`
          *     its words (`app.platform.engine_jobs.save_text.drive_notices`).
@@ -2235,6 +2708,35 @@ export interface components {
         };
         /** @enum {string} */
         DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
+        /** EditSentToAddError */
+        EditSentToAddError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "EDIT_SENT_TO_ADD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * EncryptedFileDetails
          * @description The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.
@@ -2501,6 +3003,11 @@ export interface components {
             data: components["schemas"]["ActivityPage"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[AgentKeysData] */
+        Envelope_AgentKeysData_: {
+            data: components["schemas"]["AgentKeysData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[AgentsData] */
         Envelope_AgentsData_: {
             data: components["schemas"]["AgentsData"];
@@ -2521,9 +3028,29 @@ export interface components {
             data: components["schemas"]["ChangeAnswer"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ChangedAgentKey] */
+        Envelope_ChangedAgentKey_: {
+            data: components["schemas"]["ChangedAgentKey"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[CreatedAgentKey] */
+        Envelope_CreatedAgentKey_: {
+            data: components["schemas"]["CreatedAgentKey"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[CurrentData] */
         Envelope_CurrentData_: {
             data: components["schemas"]["CurrentData"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Discarded] */
+        Envelope_Discarded_: {
+            data: components["schemas"]["Discarded"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Guide] */
+        Envelope_Guide_: {
+            data: components["schemas"]["Guide"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[HealthData] */
@@ -2571,6 +3098,16 @@ export interface components {
             data: components["schemas"]["QuitData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[SessionInfo] */
+        Envelope_SessionInfo_: {
+            data: components["schemas"]["SessionInfo"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[SessionList] */
+        Envelope_SessionList_: {
+            data: components["schemas"]["SessionList"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[SetAside] */
         Envelope_SetAside_: {
             data: components["schemas"]["SetAside"];
@@ -2614,7 +3151,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -2699,6 +3236,33 @@ export interface components {
             path: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /**
+         * Guide
+         * @description Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).
+         */
+        Guide: {
+            recipe: components["schemas"]["GuideRecipe"] | null;
+            /** Recipes */
+            recipes: components["schemas"]["RecipeLine"][];
+        };
+        /** GuideRecipe */
+        GuideRecipe: {
+            /** Job */
+            job: string;
+            /** Pitfalls */
+            pitfalls: string[];
+            /** Steps */
+            steps: components["schemas"]["GuideStep"][];
+            /** Topic */
+            topic: string;
+        };
+        /** GuideStep */
+        GuideStep: {
+            /** Does */
+            does: string;
+            /** Tool */
+            tool: string;
         };
         /** HealthData */
         HealthData: {
@@ -2848,6 +3412,7 @@ export interface components {
             /** Path */
             path: string;
         };
+        KeyName: string;
         /**
          * LastPad
          * @description The account's newest `pad`: its date and the account it padded from.
@@ -3062,6 +3627,8 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /** @enum {string} */
+        ListState: "ok" | "damaged" | "newer" | "unreadable" | "shared";
         /**
          * ListedChange
          * @description A change as the Activity list shows it (the module's docstring): its status and the code that said "not
@@ -3132,7 +3699,8 @@ export interface components {
         /**
          * MarkReviewed
          * @description Which changes to mark reviewed (the module's docstring): `change_ids` alone, or `through` with the list's
-         *     filters and `skip_flagged`.
+         *     filters and `skip_flagged`; and the call's `request_id` (S0307 fix round 1, F9: a repeat answers the first
+         *     result).
          */
         MarkReviewed: {
             /** Account */
@@ -3146,12 +3714,26 @@ export interface components {
             change_ids?: string[] | null;
             /** Client */
             client?: string | null;
-            /** Entry */
+            /**
+             * Entry
+             * @description An entry's content_hash or key_digest: every change that names it.
+             */
             entry?: string | null;
-            /** Flagged */
+            /**
+             * Flagged
+             * @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.
+             */
             flagged?: boolean | null;
-            /** Kind */
+            /**
+             * Kind
+             * @description Who took part, as either party (who proposed it or who applied it).
+             */
             kind?: ("window" | "agent" | "assistant") | null;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
             /** Reviewed */
             reviewed?: boolean | null;
             /** Since */
@@ -3180,6 +3762,8 @@ export interface components {
             /** Not Marked */
             not_marked: number;
         };
+        /** @enum {string} */
+        May: "read" | "change";
         /** Meta */
         Meta: {
             /** Config Version */
@@ -3312,6 +3896,16 @@ export interface components {
             delta: string & {
                 readonly __ftBrand: 'Money';
             };
+        };
+        /**
+         * NewAgentKey
+         * @description The new key's name, level and changes per hour.
+         */
+        NewAgentKey: {
+            may: components["schemas"]["May"];
+            name: components["schemas"]["KeyName"];
+            /** @default 60 */
+            per_hour: components["schemas"]["PerHour"];
         };
         /**
          * NewLedgerError
@@ -3680,6 +4274,7 @@ export interface components {
         };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
+        PerHour: number;
         /** PlanAlreadyConfirmedError */
         PlanAlreadyConfirmedError: {
             /**
@@ -4095,6 +4690,13 @@ export interface components {
             /** Waiting */
             waiting: number;
         };
+        /** RecipeLine */
+        RecipeLine: {
+            /** Job */
+            job: string;
+            /** Topic */
+            topic: string;
+        };
         /**
          * RecognisedKey
          * @description One of the account's own metadata keys that Finzytrack recognises (`key` in kebab case), the spelling the ledger
@@ -4383,6 +4985,35 @@ export interface components {
         };
         /** @enum {string} */
         Refused: "not_applied" | "not_settled" | "newer" | "an_undo" | "undone" | "newer_after" | "cannot_tell";
+        /** RequestIdReusedError */
+        RequestIdReusedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "REQUEST_ID_REUSED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** RequestTooLargeError */
         RequestTooLargeError: {
             /**
@@ -4493,6 +5124,140 @@ export interface components {
             /** Size */
             size: number | null;
         };
+        /** SessionCall */
+        SessionCall: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
+            /** Session Id */
+            session_id: string;
+        };
+        /** SessionHeldError */
+        SessionHeldError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SESSION_HELD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * SessionInfo
+         * @description One import session as a list shows it (no drafts).
+         */
+        SessionInfo: {
+            /** Client */
+            client: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Created */
+            created: string;
+            /** Damaged */
+            damaged: boolean;
+            /** Drafts */
+            drafts: number;
+            /** Files */
+            files: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Last Change */
+            last_change: string;
+            /** Read Only */
+            read_only: boolean;
+            /** Revision */
+            revision: number;
+            /** Session Id */
+            session_id: string;
+            /** Sources */
+            sources: number;
+            /** State */
+            state: string;
+        };
+        /** SessionList */
+        SessionList: {
+            /** Sessions */
+            sessions: components["schemas"]["SessionInfo"][];
+        };
+        /** SessionUnknownError */
+        SessionUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SESSION_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** SessionUnreadableError */
+        SessionUnreadableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "SESSION_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * SetAside
          * @description How many changes the call moved damaged records of out of the activity list (0: none was damaged).
@@ -4500,6 +5265,17 @@ export interface components {
         SetAside: {
             /** Moved */
             moved: number;
+        };
+        /**
+         * SetAsideCall
+         * @description A set-aside call: its `request_id` only (S0307 fix round 1, F9: a repeat answers the first result).
+         */
+        SetAsideCall: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
+             */
+            request_id: string;
         };
         /** SqlInput */
         SqlInput: {
@@ -5480,6 +6256,165 @@ export interface operations {
             };
         };
     };
+    agent_keys_api_app_agents_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AgentKeysData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_agent_key_api_app_agents_keys_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CreatedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    change_agent_key_api_app_agents_keys__key_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentKeyChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_agent_key_api_app_agents_keys__key_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revoke_agent_key_api_app_agents_keys__key_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     quit_state_api_app_quiesce_get: {
         parameters: {
             query?: never;
@@ -5587,6 +6522,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_BootData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    guide_get: {
+        parameters: {
+            query?: {
+                topic?: ("add_transaction" | "change_transaction" | "undo_change" | "check_balance") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Guide_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */
@@ -5937,9 +6903,13 @@ export interface operations {
                 until?: string | null;
                 client?: string | null;
                 reviewed?: boolean | null;
+                /** @description An entry's content_hash or key_digest: every change that names it. */
                 entry?: string | null;
+                /** @description Who took part, as either party (who proposed it or who applied it). */
                 kind?: ("window" | "agent" | "assistant") | null;
+                /** @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back. */
                 flagged?: boolean | null;
+                /** @description subtree: the account and every account below it; exact: that account only. */
                 account_match?: "exact" | "subtree";
             };
             header?: never;
@@ -6049,7 +7019,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAsideCall"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6058,6 +7032,105 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SetAside_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_sessions_discard: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SessionCall"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Discarded_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_sessions_get: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SessionInfo_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    import_sessions_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_SessionList_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

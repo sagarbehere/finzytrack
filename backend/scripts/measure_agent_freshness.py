@@ -38,6 +38,9 @@ from typing import cast
 
 from app.api.callers import TOKEN_HEADER
 from app.mcp.bridge import post_signed
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.adapters.clock import SystemClock
+from app.platform.agent_keys import AgentKeys, Created
 
 BACKEND = Path(__file__).resolve().parents[1]
 ENGINE_VENV = BACKEND.parent / "engine" / ".venv"
@@ -56,9 +59,9 @@ def request(port: int, method: str, path: str, token: str, body: bytes | None = 
         conn.close()
 
 
-def signed(port: int, token: str, body: bytes) -> tuple[int, bytes]:
+def signed(port: int, token: str, body: bytes, app_key: str) -> tuple[int, bytes]:
     """An agent's call through the signed exchange (S0248 round 1): 200 and the answer, or 0 when it failed."""
-    answer = post_signed(port, token, body)
+    answer = post_signed(port, token, body, key=app_key)  # S0331: an AI app's calls carry its key
     return (0, b"") if answer is None else (200, answer)
 
 
@@ -126,6 +129,10 @@ def main(argv: list[str] | None = None) -> int:
             encoding="utf-8",
         )
         (local / "agents.json").write_text('{"format": 1, "allowed": true}', encoding="utf-8")
+        made = AgentKeys.load(AppFolder.of(local), SystemClock()).create("Measure", "read")  # S0331: a key
+        if not isinstance(made, Created):
+            msg = f"no AI app key could be made: {made}"
+            raise RuntimeError(msg)  # noqa: TRY004 (a refused outcome, not a wrong type)
         token = secrets.token_urlsafe(32)  # this run's shell token, in the sidecar's environment only (S0194)
         sidecar = subprocess.Popen(  # noqa: S603 (fixed argv: the sidecar under measurement)
             [sys.executable, "-m", "app.main", "--app-local-data", str(local), "--app-cache", str(cache),
@@ -146,8 +153,8 @@ def main(argv: list[str] | None = None) -> int:
         report: dict[str, object] = {"size": args.size}
         for label, run in (
             ("check_alone_ms", lambda: request(port, "GET", version, token)),
-            ("agent_ledger_read_ms", lambda: signed(port, agent, errors)),
-            ("agent_app_read_ms", lambda: signed(port, agent, current)),
+            ("agent_ledger_read_ms", lambda: signed(port, agent, errors, made.key)),
+            ("agent_app_read_ms", lambda: signed(port, agent, current, made.key)),
         ):
             timed(3, run)  # warm-up
             report[label] = summary(timed(args.calls, run))

@@ -48,7 +48,6 @@ const serverError = (code: ErrorCode, details: unknown = null, retryable = false
 const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   ACK_REQUIRED: 'not-saved', // the confirm's check, before the queue
   ACK_UNEXPECTED: 'not-saved',
-  AGENT_APPLY_NOT_YET: 'not-saved', // the dispatcher, before the operation
   CHANGE_NOT_FOUND: 'unknown', // never answered to a first apply: not proof of anything
   CHANGE_NOT_SAVED: 'not-saved', // the save's own NotDone
   CHANGE_OUTCOME_UNKNOWN: 'unknown',

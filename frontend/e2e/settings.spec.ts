@@ -164,3 +164,125 @@ test.describe('[INV-33] [CAP-MCP-AGENT-SWITCH] Allow AI agents by keyboard alone
     expect((copy?.x ?? 0) + (copy?.width ?? 0)).toBeLessThanOrEqual(360)
   })
 })
+
+// [INV-33] [CAP-MCP-KEYS] "Connect an AI app" by the keyboard alone (S0323, BL-0518 K1a;
+// `design/specs/verticals/S-K-ai-app-keys.md` §3, §9 boards 4 and 5): the form makes a key through the real sidecar
+// (`POST /api/app/agents/keys`), the key is shown once with Claude Desktop's config holding it in `env`, Copy key
+// copies exactly it, Esc closes and drops it (the form opens empty again), and the list the sidecar answers never
+// holds the key. The run's sidecar is shared by the worker's tests, so each test names its key uniquely.
+test.describe('[INV-33] [CAP-MCP-KEYS] Connect an AI app by keyboard alone', () => {
+  test('Tab to Connect, fill the form, Enter creates; the key is shown once and Copy key copies it', async ({
+    page,
+    request,
+    run,
+  }, info) => {
+    const name = `Tallyfox ${String(info.workerIndex)}-${String(info.repeatEachIndex)}-${info.project.name}`
+    await stubClipboard(page, true)
+    await openSettings(page)
+    await tabToBox(page)
+    await page.keyboard.press('Tab')
+    const connect = page.getByRole('button', { name: 'Connect an AI app…' })
+    await expect(connect).toBeFocused()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Connect an AI app' })
+    await expect(dialog).toBeVisible()
+    const field = dialog.getByRole('textbox', { name: 'Name' })
+    await expect(field).toBeFocused()
+    await page.keyboard.type(name)
+    await page.keyboard.press('Tab')
+    const may = dialog.getByRole('checkbox', { name: 'It may also save changes' })
+    await expect(may).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(may).toBeChecked()
+    await expect(dialog.getByText('Read and change: It can also save changes')).toBeVisible()
+    await page.keyboard.press('Tab')
+    const limit = dialog.getByRole('textbox', { name: 'Changes per hour' })
+    await expect(limit).toBeFocused()
+    await expect(limit).toHaveValue('60')
+    await checkA11y(page)
+    await page.keyboard.press('Enter')
+    const shown = page.getByRole('dialog', { name: `Key for ${name}` })
+    await expect(shown).toBeVisible()
+    const copyKey = shown.getByRole('button', { name: 'Copy key' })
+    await expect(copyKey).toBeFocused()
+    const key = ((await shown.getByRole('region', { name: 'The key', exact: true }).textContent()) ?? '').trim()
+    expect(key).toMatch(/^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$/)
+    const config = (await shown.getByRole('region', { name: 'Claude Desktop config with the key' }).textContent()) ?? ''
+    const server = (JSON.parse(config) as { mcpServers: { finzytrack: { args: string[]; env: object } } }).mcpServers
+      .finzytrack
+    expect(server.env).toEqual({ FINZYTRACK_KEY: key })
+    expect(server.args.join(' ')).not.toContain(key)
+    await page.keyboard.press('Enter')
+    await expect(shown.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible()
+    expect(await copied(page)).toEqual([key])
+    await checkA11y(page)
+    const listed = await request.get(`${run.backend}/api/app/agents/keys`)
+    const text = await listed.text()
+    expect(text).not.toContain(key)
+    const keys = (JSON.parse(text) as { data: { keys: { name: string; may: string; per_hour: number }[] } }).data.keys
+    expect(keys.filter((k) => k.name === name).map((k) => [k.may, k.per_hour])).toEqual([['change', 60]])
+    await page.keyboard.press('Escape')
+    await expect(shown).toHaveCount(0)
+    await expect(connect).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Connect an AI app' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+    await expect(page.getByText(key)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  })
+
+  test('Done closes the shown key by the keyboard and drops it; the form opens empty again', async ({ page }, info) => {
+    // S0323 round 1 (verifier V-1, red team RT-2): Done, not only Esc, takes the dialog's one close path.
+    const name = `Donefox ${String(info.workerIndex)}-${String(info.repeatEachIndex)}-${info.project.name}`
+    await openSettings(page)
+    const connect = page.getByRole('button', { name: 'Connect an AI app…' })
+    await connect.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: 'Connect an AI app' })
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.type(name)
+    await page.keyboard.press('Enter')
+    const shown = page.getByRole('dialog', { name: `Key for ${name}` })
+    await expect(shown.getByRole('button', { name: 'Copy key' })).toBeFocused()
+    const key = ((await shown.getByRole('region', { name: 'The key', exact: true }).textContent()) ?? '').trim()
+    expect(key).toMatch(/^ftk_/)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+    const done = shown.getByRole('button', { name: 'Done' })
+    await expect(done).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(shown).toHaveCount(0)
+    await expect(connect).toBeFocused()
+    await expect(page.getByText(key)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('dialog', { name: 'Connect an AI app' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+    await expect(page.getByText(key)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+  })
+
+  test("a name already taken shows the server's words and keeps the form", async ({
+    page,
+    request,
+    run,
+    problems,
+  }, info) => {
+    const name = `Taken ${String(info.workerIndex)}-${String(info.repeatEachIndex)}-${info.project.name}`
+    const first = await request.post(`${run.backend}/api/app/agents/keys`, { data: { name, may: 'read' } })
+    expect(first.status()).toBe(200)
+    await openSettings(page)
+    await page.getByRole('button', { name: 'Connect an AI app…' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Connect an AI app' })
+    await dialog.getByRole('textbox', { name: 'Name' }).fill(name.toUpperCase())
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    const field = dialog.getByRole('textbox', { name: 'Name' })
+    await expect(dialog.getByText('Another AI app key already has this name.')).toBeVisible()
+    await expect(field).toHaveValue(name.toUpperCase())
+    await expect(field).toHaveAttribute('aria-invalid', 'true')
+    await expect(page.getByText(/ftk_/)).toHaveCount(0)
+    // the refused create's own 409, and nothing else
+    expect(problems.filter((p) => !p.includes('/api/app/agents/keys') && !p.includes('409'))).toEqual([])
+    problems.length = 0
+  })
+})

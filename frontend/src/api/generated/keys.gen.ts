@@ -5,6 +5,19 @@ export const operations = {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/app/agents/keys': {
+    get: { scope: 'app', writes: 'none' },
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/remove': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/revoke': {
+    post: { scope: 'app', writes: 'config' },
+  },
   '/api/app/quiesce': {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'none' },
@@ -13,6 +26,9 @@ export const operations = {
     post: { scope: 'app', writes: 'none' },
   },
   '/api/boot': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },
   '/api/ops/query.schema': {
@@ -56,6 +72,15 @@ export const operations = {
   },
   '/api/w/{ws}/ops/changes.set_aside_damaged': {
     post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.sessions.discard': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.sessions.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/import.sessions.list': {
+    get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },

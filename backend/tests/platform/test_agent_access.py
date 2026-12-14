@@ -230,3 +230,17 @@ def test_turning_off_is_in_force_before_the_file_is_written(folder: Path) -> Non
     assert switch.allowed() is True
     assert switch.turn(on=False) is True
     assert seen == [False]
+
+
+def test_s0317_turning_agents_off_tells_the_composition_root_and_turning_on_does_not(folder: Path) -> None:
+    """S0317 (security red team RT-4): the switch-off is told (the composition root drops the agents' plans,
+    `PlanStore.drop_agent_plans`), even when its write fails (agents are off anyway); turning on tells nothing."""
+    told: list[str] = []
+    switch = AgentSwitch.load(AppFolder.of(folder), turned_off=lambda: told.append("off"))
+    assert switch.turn(on=True) is True
+    assert told == []
+    assert switch.turn(on=False) is True
+    assert told == ["off"]
+    failing = AgentSwitch.load(AppFolder.of(folder), replace=replace_fails(False), turned_off=lambda: told.append("x"))
+    assert failing.turn(on=False) is False
+    assert told == ["off", "x"]

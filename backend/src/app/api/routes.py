@@ -19,6 +19,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, RouteContext, iter_route_contexts
 
+from app.api.agent_keys import agent_keys_router
 from app.api.agents import agents_router
 from app.api.boot import boot_router
 from app.api.health import health_router
@@ -46,6 +47,7 @@ def product_routers() -> tuple[APIRouter, ...]:
         quit_router(),
         workspaces_router(),
         agents_router(),  # S0248: the "Allow AI agents" switch
+        agent_keys_router(),  # S0323: the AI app keys
     )
 
 

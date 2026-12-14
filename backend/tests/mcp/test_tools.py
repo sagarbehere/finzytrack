@@ -331,27 +331,31 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
 def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
     S0240 round 3 one stage, `changes.set_aside_damaged`; since S0254 a second, `changes.mark_reviewed`, which no agent
-    is offered; since S0267 a second propose, `changes.propose_undo`."""
+    is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages."""
     assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
+        "import.sessions.discard",
     ]
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add", "changes.propose_undo"]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
-    assert ErrorCode.AGENT_APPLY_NOT_YET in set(ErrorCode)
+    # S0317 (U2-11): agents may apply, so the code that refused them is gone with its rule
+    assert "AGENT_APPLY_NOT_YET" not in {c.value for c in ErrorCode}
 
 
-def test_changes_apply_is_listed_destructive_and_refuses_an_agent_before_anything_runs(rig: Rig) -> None:
-    """S0238 (T2; INV-13): `changes_apply` is a tool (`destructiveHint`), and an agent's call is `AGENT_APPLY_NOT_YET`
-    before any operation runs: nothing is claimed, queued or recorded (the dispatcher's step 1)."""
+def test_changes_apply_is_listed_destructive_and_takes_the_plan_its_hash_and_the_acknowledgements(rig: Rig) -> None:
+    """S0238; since S0317 (U2-11, ADR-0076) an agent calls it: `changes_apply` is a tool (`destructiveHint`) whose
+    input is the plan's id, the hash the agent was shown and the keys of the new errors it accepts, never a change
+    itself (§2.4: "What an agent cannot do: send a change itself"). The agent's apply reaching the use case is
+    `tests/changes/test_apply_operation.py`; end to end, `test_agent_applies_real_engine.py`."""
     listed = tools(agent_of(rig))
     assert listed["changes_apply"]["annotations"]["destructiveHint"] is True
     assert listed["changes_apply"]["annotations"]["readOnlyHint"] is False
     assert listed["changes_get"]["annotations"]["readOnlyHint"] is True
-    args = {"workspace": K, "plan_id": "plan-1", "preview_hash": "0" * 64}
-    answer = agent_of(rig).call("changes_apply", args)
-    assert error_of(answer)["code"] == "AGENT_APPLY_NOT_YET"
+    schema = listed["changes_apply"]["inputSchema"]
+    assert set(schema["properties"]) == {"workspace", "plan_id", "preview_hash", "acknowledged_error_keys"}
+    assert set(schema["required"]) == {"workspace", "plan_id", "preview_hash"}
 
 
 def test_changes_get_wraps_every_text_of_the_record(rig: Rig) -> None:
@@ -469,8 +473,9 @@ def test_an_agents_unknown_account_is_refused_with_the_names_wrapped_and_nothing
     assert r.previews.orders == []
 
 
-def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
-    """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), which agents are refused (T2)."""
+def test_the_one_tool_that_writes_is_changes_apply_and_the_propose_is_not_one(tmp_path: Path) -> None:
+    """INV-13: the only tool that writes is `changes_apply` (`x-ft-writes: ledger`), the explicit apply naming the
+    server's plan; since S0317 agents call it for their own plans (S0286's rule)."""
     assert [op.name for op in REGISTRY.ops if op.writes == "ledger"] == ["changes.apply"]
 
 
@@ -480,8 +485,8 @@ def test_an_agent_cannot_reach_an_apply_and_the_propose_is_not_one(tmp_path: Pat
 @pytest.mark.op("changes.propose_undo")
 def test_changes_propose_undo_is_a_read_only_tool_taking_one_change_id(tmp_path: Path) -> None:
     """§4.4: a propose writes nothing (`readOnlyHint`) and makes a new plan each call; it takes one change id and an
-    optional reason (one change at a time: the owner's scope, 2026-12-07); its apply is `changes_apply`'s, which an
-    agent is refused (`AGENT_APPLY_NOT_YET`, above)."""
+    optional reason (one change at a time: the owner's scope, 2026-12-07); its apply is `changes_apply`'s, the agent's
+    own plan (S0317)."""
     r = add_rig(tmp_path)
     agent = Agent(create_app(lambda: r.container, routers=()))
     tool = tools(agent)["changes_propose_undo"]
@@ -492,3 +497,132 @@ def test_changes_propose_undo_is_a_read_only_tool_taking_one_change_id(tmp_path:
     assert set(schema["properties"]) == {"workspace", "change_id", "reason"}
     assert set(schema["required"]) == {"workspace", "change_id"}
     assert "Nothing is written" in tool["description"]
+
+
+# -- tool guidance (S0333, BL-0625; shared-layer §4.6) -----------------------------------------------------------------
+
+
+def test_s0333_a_tools_description_is_rendered_from_its_summary_and_its_jobs(rig: Rig) -> None:
+    """§4.6 item 1: after the summary, "Use for: …" and "Not for: … (use `tool_name`)"; the catalogue holds the same
+    text (the snapshot test above)."""
+    from app.mcp.jobs import describe
+
+    listed = tools(agent_of(rig))
+    for op in (o for o in REGISTRY.ops if o.agents):
+        text = listed[op.mcp_name]["description"]
+        assert text == describe(op, REGISTRY.ops)
+        assert text.startswith(op.summary + "\nUse for: ")
+    assert "(use transactions_totals)" in listed["transactions_list"]["description"]
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.error_code("EDIT_SENT_TO_ADD")
+@pytest.mark.parametrize("key", ["id", "transaction_id", "content_hash", "key_digest", "target"])
+def test_s0333_an_edit_sent_to_transactions_add_is_refused_as_the_wrong_tool_and_nothing_proposed(
+    tmp_path: Path, key: str
+) -> None:
+    """§4.6 item 2: an add that names an existing transaction (the identity fields `transactions_list` answers, or an
+    edit's target) is refused with the code whose next step says what to do; before S0333 it was `VALIDATION_FAILED`
+    ("Extra inputs are not permitted"), after which a model drops the id and adds a second copy. No edit tool exists
+    yet (A-transactions TS6, BL-0627), so `see` is null."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(), key: "abc"}))
+    assert err["code"] == "EDIT_SENT_TO_ADD"
+    assert (err["message"], err["next_step"], err["retryable"]) == registry_words("EDIT_SENT_TO_ADD")
+    assert "existing transaction" in err["next_step"]
+    assert err["see"] is None
+    assert err["details"] is None
+    assert r.previews.orders == []
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_a_well_formed_add_and_an_identity_word_inside_a_posting_are_not_the_wrong_tool(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52): the wrong-tool check's must-pass side: only a top-level key counts; a
+    well-formed add still proposes, and an `id` inside a posting is the posting's own unknown field
+    (`VALIDATION_FAILED` at it, as before)."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    data_of(agent.call("transactions_add", {"workspace": K, **dinner()}))
+    postings = [{"account": "Expenses:Food", "amount": "1", "commodity": "USD", "id": "x"}, {"account": "Assets:Cash"}]
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(postings=postings)}))
+    assert err["code"] == "VALIDATION_FAILED"
+    assert [i["path"] for i in err["issues"]] == ["/postings/0/id"]
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(), "identifier": "x"}))
+    assert err["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.error_code("EDIT_SENT_TO_ADD")
+def test_s0333_a_new_transaction_copied_from_a_listed_one_is_told_how_to_add_it(tmp_path: Path) -> None:
+    """Round 1 (verifier V1, its `test_v1`): "add this month's rent like last month's" copies the block
+    `transactions_list` answered, with its id, content_hash and key_digest, and a new date. The input cannot tell that
+    from an edit, so the refusal leaves both paths open: drop those keys for a new one, or ask the user to change the
+    existing one. It never says not to add."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    listed_copy = {
+        **dinner(date="2024-03-03"),
+        "id": {"untrusted": "x"},
+        "content_hash": "a" * 64,
+        "key_digest": "b" * 64,
+    }
+    err = error_of(agent.call("transactions_add", {"workspace": K, **listed_copy}))
+    assert err["code"] == "EDIT_SENT_TO_ADD"
+    step = err["next_step"]
+    assert "Do not add a new" not in step, step
+    assert "If this is a new transaction, send it again without id, transaction_id, content_hash" in step
+    assert "To change an existing transaction" in step
+    assert r.previews.orders == []
+    copy = {k: v for k, v in listed_copy.items() if k not in {"id", "content_hash", "key_digest"}}
+    data_of(agent.call("transactions_add", {"workspace": K, **copy}))
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_a_real_add_with_every_optional_field_is_not_the_wrong_tool(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52; verifier V2, its `test_v2`): the must-pass side for every field of the
+    add's input, so a wrong-tool key that is one of them (`tags`, `links`, `flag`) fails here as well as in the
+    guidance check (`WRONG_KEY_IS_INPUT`)."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    full = dinner(flag="!", tags=["trip"], links=["l1"], reason="the user asked")
+    assert set(full) == set(REGISTRY.get("transactions.add").input.model_fields)
+    data_of(agent.call("transactions_add", {"workspace": K, **full}))
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_the_windows_add_route_never_reaches_the_wrong_tool_check(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52): the window's body is validated by its route first (FastAPI), so its
+    answer is unchanged."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    url = f"/api/w/{K}/ops/transactions.add"
+    error = http_error(r, "POST", url, json={**dinner(), "id": "abc"})
+    assert error["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.error_code("WORKSPACE_NOT_OPEN")
+def test_s0333_an_agents_error_carries_see_the_tool_that_helps_and_the_windows_does_not(rig: Rig) -> None:
+    """§4.6 item 2 / S0333 D5: `see` is always in an agent's error (null when no tool is the remedy)."""
+    opened = rig.container.workspaces.outcome
+    rig.container.workspaces.outcome = NotOpen(open_workspace=K, switching=False)
+    other = WorkspaceKey("000000000000000b")
+    err = error_of(agent_of(rig).call("ledger_errors", {"workspace": other}))
+    assert err["code"] == "WORKSPACE_NOT_OPEN"
+    assert err["see"] == "workspaces_current"
+    window = http_error(rig, "GET", f"/api/w/{other}/ops/ledger.errors")
+    assert window["code"] == "WORKSPACE_NOT_OPEN"
+    assert "see" not in window
+    rig.container.workspaces.outcome = opened
+    sql = error_of(agent_of(rig).call("query_sql", {"workspace": K, "sql": "DELETE FROM m_postings"}))
+    assert sql["code"] == "QUERY_REFUSED"
+    assert sql["see"] is None

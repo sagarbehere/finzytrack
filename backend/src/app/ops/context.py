@@ -67,6 +67,8 @@ class OpContext:
     ws_container: WorkspaceContainer | None
     current: Callable[[], CurrentWorkspace]
     on_started: Callable[[], None] = field(default=lambda: None)
+    stopped: Callable[[], bool] = field(default=lambda: False)
+    """The run's stop check (S0307, T7): true once the workspace's open it was admitted in has ended."""
     ledger_version: str | None = None
     pinned: PinnedRead | None = None
 

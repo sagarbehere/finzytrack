@@ -7,8 +7,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    agent while the user has not allowed agents is `AGENT_ACCESS_OFF`, before its operation is even looked up, so a
    refused agent learns nothing (shared-layer §4.2; the switch is `app.platform.agent_access`, asked through the
    host); then **the operation** by name (`OPERATION_UNKNOWN`); an operation declared `agents=False` is unknown to every
-   caller but the window; an `apply` asked by any caller but the window is `AGENT_APPLY_NOT_YET` (T2, INV-13: until
-   S-W2 and S-U2 land; S-W1b narrows it to real ledgers); then **the address** (an app operation takes no
+   caller but the window. An AI caller's `apply` is served like any operation offered to it (S0317, S-U2 U2-11;
+   ADR-0076: AI changes apply directly, reviewed afterwards); the operation's own rules decide (`changes.apply`: an AI
+   caller applies only a plan it proposed, S0286; INV-13). Then **the address** (an app operation takes no
    workspace, a workspace operation needs one: else `VALIDATION_FAILED` at `/workspace`) and the **input** validated
    against its model (`VALIDATION_FAILED` with located issues). Nothing of the operation has run, and no gate was
    asked;
@@ -16,7 +17,13 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    open workspace's container** (`OpsHost.workspace`); a container missing for a key the gate serves is asked of the
    gate again (a switch's close since: the gate's refusal) and is otherwise a wiring bug (`INTERNAL`);
 3. **the run, on a worker thread** (EP-25: the event loop only awaits), through the edge's `offload`; a joined
-   operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1);
+   operation's concurrent calls share one run until it marks itself started (`CheckJoin`, S0205 V1); a stage that
+   names queue keys first awaits its turn in the app's session queues (one map for every open, keyed by workspace),
+   holding no thread, and is refused as its gate refuses a call of an ended open (`MIRROR_UNAVAILABLE` "busy", or the
+   gate's own refusal) when its turn comes after its open ended, applying nothing; its run's stop check
+   (`OpContext.stopped`) is true once its open has ended (S0307; fix round 1, RT-2); a stage whose state keeps no
+   answers of its own (`Op.own_answers` false) is run once per `request_id` and caller, a repeat answered from the
+   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`);
 4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
    only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
    a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
@@ -57,6 +64,7 @@ from app.domain.errors import DomainError, Issue
 from app.ops.context import OpContext, ReadUnavailable
 from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
+from app.ops.fields import request_digest
 from app.ops.gate import served
 from app.ops.op import Caller, Op
 from app.ops.registry import Registry
@@ -65,6 +73,7 @@ from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Current, WorkspaceAccess
+from app.workspaces.answers import ReusedKey
 from app.workspaces.containers import WorkspaceContainer, same_open
 
 __all__ = [
@@ -86,6 +95,11 @@ pool, which a stop never waits for, S0205 R2-1)."""
 
 type Encoder = Callable[[Envelope[Any]], bytes]
 """Turns an answer's envelope into the bytes the caller sends, on the worker thread (step 6)."""
+
+
+def _bare(_envelope: Envelope[Any]) -> bytes:
+    """No bytes: the answer book keeps an envelope, which each caller of it encodes for itself."""
+    return b""
 
 
 def http_json(envelope: Envelope[Any]) -> bytes:
@@ -191,11 +205,56 @@ class Dispatcher:
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
-        ctx = OpContext(caller, admitted, self.host.current_workspace)
+        ctx = OpContext(caller, admitted, self.host.current_workspace, stopped=partial(self._stopped, admitted))
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))
-        return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
+        run = partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode)
+        if op.queues is not None and admitted is not None:
+            # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
+            # runs to its end even when its caller leaves (`app.workspaces.queues`)
+            return await admitted.in_turn(op.queues(caller, inp), partial(self._in_turn, admitted, ctx, run))
+        if op.kind == "stage" and not op.own_answers and admitted is not None:
+            # S0307 fix round 1 (F9): a repeated request_id answers the first result from the kernel's answer book
+            return await self._once(op, admitted, ctx, inp, rid, encode)
+        return await self.offload(run)
+
+    async def _once(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer, ctx: OpContext, inp: BaseModel, rid: str, encode: Encoder
+    ) -> Answered:
+        """A stage whose state keeps no answers, run once per caller and `request_id` (`app.workspaces.answers`)."""
+        request = inp.model_dump(include={"request_id"}).get("request_id")  # every registered stage has one
+        if not isinstance(request, str):  # pragma: no cover (a test's unchecked registry): run as any call
+            return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
+        caller = ctx.caller
+        key = (caller.kind, caller.client or "", caller.conversation or "", op.name, request)
+        work = partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid))
+        try:
+            body = await self.offload(partial(request_digest, inp))  # a sha256 of the input: a worker thread's
+            first = await admitted.once(key, body, work)
+        except ReusedKey:
+            raise error(ErrorCode.REQUEST_ID_REUSED) from None
+        return Answered(first, await self.offload(partial(encode, first)))
+
+    async def _in_turn(self, admitted: WorkspaceContainer, ctx: OpContext, run: Callable[[], Answered]) -> Answered:
+        """A queued stage's turn (S0307 fix round 1, RT-2): a call whose open ended while it waited is refused as the
+        gate refuses a call of an ended open, before it reads or writes anything, so no call of an old open runs beside
+        the next open's."""
+        if ctx.stopped():
+            served(self.host.workspaces.access(admitted.key), admitted.key)
+            raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+        return await self.offload(run)
+
+    def _envelope(
+        self, op: Op[Any, Any], admitted: WorkspaceContainer, ctx: OpContext, inp: BaseModel, rid: str
+    ) -> Envelope[Any]:
+        """A run's envelope, encoded by each caller of the answer book for itself."""
+        return self._finish(op, admitted, _run(op, ctx, inp), rid, _bare).envelope
+
+    def _stopped(self, admitted: WorkspaceContainer | None) -> bool:
+        """The run's stop check (S0307, T7): its workspace's open has ended (a switch or a close) since it was
+        admitted."""
+        return admitted is not None and not same_open(self.host.workspace, admitted)
 
     def check_caller(self, caller: Caller) -> None:
         """Step 1's first rule: an outside agent is served only while the user allows agents (`AGENT_ACCESS_OFF`).
@@ -281,14 +340,10 @@ class Dispatcher:
 
 
 def _offered(op: Op[Any, Any], caller: Caller) -> None:
-    """Step 1's rules on the operation (the module's docstring): not offered to this caller, so not there for it (T7);
-    no AI caller reaches an apply (T2)."""
-    if caller.kind == "window":
-        return
-    if not op.agents:
+    """Step 1's rule on the operation (the module's docstring): not offered to this caller, so not there for it (T7).
+    An AI caller's apply is offered since S0317 (ADR-0076)."""
+    if caller.kind != "window" and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
-    if op.kind == "apply":
-        raise error(ErrorCode.AGENT_APPLY_NOT_YET)
 
 
 def _addressed(op: Op[Any, Any], ws: str | None) -> None:
@@ -303,6 +358,10 @@ def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> B
     if isinstance(payload, op.input):
         return cast("BaseModel", payload)
     raw = payload.model_dump() if isinstance(payload, BaseModel) else dict(payload)
+    if not isinstance(payload, BaseModel):
+        for wrong in op.wrong_tool:  # S0333 (shared-layer §4.6 item 2): another tool's job, told before validation
+            if not wrong.keys.isdisjoint(raw):
+                raise error(wrong.code)
     try:
         return op.input.model_validate(raw)
     except ValidationError as e:

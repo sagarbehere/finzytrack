@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-53 mutators: 28 decided, 25 draft; kinds 14 add, 17 change-one, 22 many; 18 with no old-app counterpart.
+54 mutators: 28 decided, 26 draft; kinds 14 add, 17 change-one, 23 many; 18 with no old-app counterpart.
 
 ## Summary
 
@@ -51,6 +51,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `settings.operating-currencies` | change-one | PUT /api/commodities/operating-currencies | option_line | decided | M10 |
 | `meta.cleanup` | many | n/a | replace; replace_token | decided | M10 |
 | `txn.delete-many` | many | DELETE /api/ledger/transactions (several) | delete | decided | M5 |
+| `txn.batch` | many | PUT and DELETE /api/ledger/transactions (through txn.edit, txn.bulk-edit, txn.delete and txn.delete-many) | replace | draft | M5 |
 | `data.undo` | many | n/a | restore | draft | M2 |
 | `inv.buy` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `inv.reinvest` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
@@ -722,9 +723,25 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Milestone:** M5
 - **ADRs:** ADR-0009; ADR-0026
 
+### `txn.batch`
+
+- **Capabilities:** CAP-TXN-INLINE-EDIT; CAP-TXN-METADATA; CAP-TXN-SAVE; CAP-AI-LEDGER-WRITES
+- **Kind of edit:** many
+- **Old endpoint:** PUT and DELETE /api/ledger/transactions (through txn.edit, txn.bulk-edit, txn.delete and txn.delete-many)
+- **Edits:** replace
+- **Files:** every file holding a targeted entry
+- **Intended change:** the union of the intents of txn.edit, txn.bulk-edit, txn.delete, txn.delete-many, doc.txn-attach and txn.add (as an intent), applied in step order, each edit a whole-entry Replace, Delete or Insert (never a token or narrowed splice; A-transactions R2-T15, BL-0471); every target addressed by (TransactionId, content hash) through the published generation and held to the key digest the caller read (BL-0059, R2-T1). Built (S0330, TS2): the transaction's own fields (date, flag, payee, narration, tags, links, its typed metadata) spliced into a whole-entry Replace, every token and line not asked kept byte for byte (ADR-0009 amendment 2026-11-28); posting edits (TS3), deletes and adds (TS4) and attach (TS29) come with their slices
+- **Metadata written:** memo; note; user keys typed in the drawer
+- **The preview may list (never a refusal, ADR-0067):** as txn.edit
+- **Refused when:** target: the reference names no transaction of the published generation, or one whose key digest is not the one the caller read (it changed since: TARGET_CHANGED); target: the reference names two written transactions (a copied legacy id with the same content; TARGET_AMBIGUOUS, BL-0059); not-editable: a transaction no written entry stands for (a plugin's or a pad's), an entry in a file Finzytrack does not edit (encrypted), a tag, link or key to remove given only by pushtag or pushmeta or written on a line of its own, mixed line endings in the entry; identity: a step that sets or removes a read-forever identity key (`id`, `transaction_id`, `import-key`, `external_id`, `external_id_type`, `ofx_id`, `source_account`; INV-21 a, B-J19); grammar: a date, flag, text, tag, link or typed value Beancount does not read back as the request; policy: the invisible-character rule of txn.add in a payee, narration or text value; an account value under a root the ledger renamed (BL-0402)
+- **v0.3 oracle expectation:** as txn.edit
+- **Status:** draft
+- **Milestone:** M5
+- **ADRs:** ADR-0009; ADR-0026; ADR-0008; ADR-0074
+
 ### `data.undo`
 
-- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG
+- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG; CAP-MCP-UNDO-RECENT
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** restore
