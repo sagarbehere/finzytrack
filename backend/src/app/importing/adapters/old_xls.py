@@ -42,9 +42,9 @@ workbook needs more; xlrd builds about 1.2 KB for each 24-byte cell format and 1
 kinds at their limit cost some 300 MB, measured in S0332; A-import IR13 o); a sheet has at most one stated range, before
 its first cell and within 65,536 rows of 256 columns (the record states rows in 32 bits). A sheet's rows are xlrd's
 (65,536 rows of 256 columns at most), each pass over them linear; xlrd makes each row as wide as its last cell, at
-about 13 bytes a cell, so one cell a row in the last column costs about 100 times the file, some 210 MB at the
-format's limit (IR13 o); what a spreadsheet cannot hold (a cell over 32,767
-characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
+about 13 bytes a cell, so one cell a row in the last column costs up to about 300 times the file (a crafted sheet of
+one 10-byte record a row), at most about 210 MB at the format's limit (IR13 o); what a spreadsheet cannot hold (a
+cell over 32,767 characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
 
 **Silence and faults**: nothing is logged or printed (xlrd's log goes nowhere). xlrd raises anything on a damaged file
 (an assertion, an index, a struct error), so each call into it is one step (`_step`): any exception it raises, but
@@ -406,10 +406,12 @@ def _cell(
 
 
 def _number(value: float) -> Decimal:
-    """The number a number cell stores: a whole number as it is (an RK record's), a double at Excel's 15 significant
-    digits from its exact value (`double_value`); a NaN or an infinity refuses the file."""
+    """The number a number cell stores: a double at Excel's 15 significant digits from its exact value (`double_value`);
+    a NaN or an infinity refuses the file. xlrd 2.0.2 gives every number cell as a float, an RK record's too
+    (`unpack_RK` returns `float(i)` or `i / 100.0`), so the int branch is never reached through it; it is kept for an
+    int, converted as it is."""
     if isinstance(value, int):
-        return Decimal(value)  # exact: an int (an RK record's whole number)
+        return Decimal(value)  # exact: an int (never given by xlrd 2.0.2, which gives every number as a float)
     number = double_value(value)
     if number is None:
         raise UnreadableFile(_NOT_A_NUMBER)

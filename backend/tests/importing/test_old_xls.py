@@ -424,6 +424,7 @@ def test_an_embedded_part_ends_at_its_first_eof_as_xlrd_ends_it(bof: int, *, nes
     out = outcomes(rebuilt(a_sheet(*ROWS), change))
     first = next(o for o in out if o.row == 1)
     assert isinstance(first, Rejected), first
+    assert first.why == "formula_not_recalculated", first
 
 
 def test_records_inside_an_embedded_part_are_not_the_sheets() -> None:
@@ -830,9 +831,10 @@ def test_a_number_is_read_from_the_double_at_excels_15_significant_digits() -> N
 
 def test_a_sheet_of_one_cell_a_row_in_its_last_column_costs_at_most_16_bytes_a_cell() -> None:
     """@regression-guard (passes on afb53f3b; a bound IR13 o states): xlrd's rows are as wide as each row's last
-    cell, so one number a row in column IV costs 256 cells a row from
-    about 35 bytes of file: about 100 times the file (S0332 V-1; IR13 o). Bounded by the format's 65,536 rows of 256
-    columns (about 210 MB); measured here on 8,192 rows: at most 16 bytes a cell (25 MiB measured)."""
+    cell, so one number a row in column IV costs 256 cells a row. The bound held here is per cell, not per file: a
+    crafted sheet of one 10-byte record a row costs about 300 times its file (S0332 V-1, V2-2; IR13 o), and the
+    format's 65,536 rows of 256 columns cap it at about 210 MB; measured here on 8,192 rows: at most 16 bytes a cell
+    (25 MiB measured)."""
     rows = 8_192
     book = xlwt.Workbook()
     ws = book.add_sheet("S")

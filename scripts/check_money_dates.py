@@ -18,8 +18,10 @@ Money (INV-06)
    `Decimal(cents / 100)`; this rule cannot see a type, so any other argument needs the comment `# exact: <reason>`
    on its line (an int, a Decimal). One function is allowed it by name, with no mark (INV-06's one named exception;
    owner, 2026-12-14, S0332): `double_value` in `backend/src/app/importing/core/sheet_rows.py`, where a number a file
-   format stores as a binary double is converted exactly to the digits the application shows. Only its own body
-   (not a function, class or lambda inside it) and only this rule: every other rule holds there too.
+   format stores as a binary double is converted exactly to the digits the application shows. Only a top-level `def`
+   of that name, only its own body (not a function, class or lambda inside it), only a call whose one argument is the
+   function's first parameter, bare and never rebound there (the double as the file stored it, never computed with
+   as a float), and only this rule: every other rule holds there too.
 3. `json.load`, `json.loads` and `JSONDecoder` without a `parse_float=` argument: a JSON number with a fraction
    would come back a float (also through `import json as j`, `from json import loads`, `json.decoder`); and a class
    that subclasses `JSONDecoder` (its own `decode` would need the same argument).
@@ -39,8 +41,9 @@ Civil dates (INV-07)
 Stated limits (review covers them): an alias of a bound method (`f = d.today; f()`), `getattr` with a computed name,
 `datetime.now` reached through an alias of the class (`D = datetime; D.now(UTC)`: a clock read the port rule and
 review catch, never a UTC "today" by itself), `Decimal` passed as a function (`map(Decimal, xs)`), a JSON
-`object_hook` or `object_pairs_hook` that makes floats itself, a slice of `str(instant)`, and the fields taken one
-by one into separate calls. A file that does not parse fails closed.
+`object_hook` or `object_pairs_hook` that makes floats itself, a slice of `str(instant)`, the fields taken one
+by one into separate calls, and what a caller passes `double_value` (float arithmetic before the call, which
+pyright does not see either; its one caller passes xlrd's value as given). A file that does not parse fails closed.
 Usage: python3 scripts/check_money_dates.py [DIR ...]   (default: backend/src engine/src; exit 0 = clean, 1 = not)
 """
 
@@ -126,8 +129,11 @@ def _visibly_exact(arg: ast.expr) -> bool:
 
 
 def _files_double_calls(tree: ast.Module, rel: str) -> set[int]:
-    """The ids of the calls in the body of INV-06's named function (`FILES_DOUBLE`): a top-level function of that name
-    in that file, its own body only (a nested function, class or lambda is not it)."""
+    """The ids of the calls INV-06's named function (`FILES_DOUBLE`) may make without a mark: in that file, a top-level
+    `def` of that name (not an `async def`), in its own body only (a nested function, class or lambda is not it), a
+    `Decimal(...)` or `.create_decimal(...)` whose one argument is the function's first parameter, bare, never rebound
+    in the function. Anything computed from the double first (`Decimal(value * 100)`, a local, `value *= 1.1`) is not
+    the double as the file stored it, so the rule holds for it as anywhere (S0332 V2-1)."""
     home, name = FILES_DOUBLE
     if rel != home:
         return set()
@@ -135,12 +141,28 @@ def _files_double_calls(tree: ast.Module, rel: str) -> set[int]:
     for function in tree.body:
         if not (isinstance(function, ast.FunctionDef) and function.name == name):
             continue
+        given = [*function.args.posonlyargs, *function.args.args]
+        if not given:
+            continue
+        param = given[0].arg
+        if any(
+            isinstance(n, ast.Name) and n.id == param and not isinstance(n.ctx, ast.Load)
+            for statement in function.body
+            for n in ast.walk(statement)
+        ):
+            continue
         stack: list[ast.AST] = list(function.body)
         while stack:
             node = stack.pop()
             if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
                 continue
-            if isinstance(node, ast.Call):
+            if (
+                isinstance(node, ast.Call)
+                and not node.keywords
+                and len(node.args) == 1
+                and isinstance(node.args[0], ast.Name)
+                and node.args[0].id == param
+            ):
                 out.add(id(node))
             stack.extend(ast.iter_child_nodes(node))
     return out
