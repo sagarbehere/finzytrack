@@ -471,6 +471,120 @@ def test_a_formula_outside_a_date_or_money_column_reads_even_uncalculated() -> N
     assert out[0].payee.text == "7.00"
 
 
+RECALCID = 0x01C1  # MS-XLS 2.4.215 RecalcId: the record's own kind, 2 reserved bytes, the engine's id (`dwBuild`)
+
+
+def _recalc_id(engine: int, *, body: bytes | None = None, times: int = 1) -> Change:
+    """The global part given a `RECALCID` naming calculation engine `engine` (or holding `body`), `times` times."""
+
+    def change(book: Book) -> None:
+        data = struct.pack("<HHI", RECALCID, 0, engine) if body is None else body
+        book.globals_[-1:-1] = [(RECALCID, data)] * times
+
+    return change
+
+
+def _both(*changes: Change) -> Change:
+    def change(book: Book) -> None:
+        for one in changes:
+            one(book)
+
+    return change
+
+
+def test_a_formula_of_a_workbook_that_asks_for_every_formula_to_be_calculated_again_is_listed_in_a_money_column() -> (
+    None
+):
+    """S0332 security red team run 2, RT2-1 (adopted from its probe `p5_recalcid.py`): Apache POI's
+    `HSSFWorkbook.setForceFormulaRecalculation(true)` writes a `RECALCID` with engine id 0 in the global part (MS-XLS:
+    the application recalculates every formula on open when the id is below its own engine's), and POI saves 0 for a
+    formula it did not evaluate. Excel shows the recalculated amount, so the saved 0.00 must never read as one: every
+    formula of such a workbook is listed in a date or money column, as a sheet's `UNCALCED` and an XLSX's
+    `fullCalcOnLoad` are (failed on 1a627ef8: row 1 read as a Line of 0.00)."""
+    data = rebuilt(a_sheet(*ROWS), _both(_amount_as_formula(0.0, uncalced=False), _recalc_id(0)))
+    out = outcomes(data)
+    assert isinstance(out[0], Rejected), out[0]
+    assert out[0].why == "formula_not_recalculated"
+    assert amounts(data) == [(2, D("250.00"))]
+
+
+@pytest.mark.parametrize("engine", [0x18D54, 1, 0xFFFFFFFF], ids=["libreoffice", "one", "highest"])
+def test_a_formula_of_a_workbook_naming_a_calculation_engine_reads_its_saved_result(engine: int) -> None:
+    """@regression-guard (passes on 1a627ef8; must-not-change for RT2-1): only engine id 0 asks for every formula to be
+    calculated again; LibreOffice writes its own engine's id (0x18D54), and a workbook with no `RECALCID` (xlwt's)
+    reads its saved results (`test_a_formula_reads_its_saved_result`)."""
+    data = rebuilt(a_sheet(*ROWS), _both(_amount_as_formula(312.416666666667, uncalced=False), _recalc_id(engine)))
+    assert amounts(data) == [(1, D("312.42")), (2, D("250.00"))]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _recalc_id(0, times=2),
+        _recalc_id(0x18D54, times=2),
+        _both(_recalc_id(0x18D54), _recalc_id(0)),
+        _recalc_id(0, body=struct.pack("<HHH", RECALCID, 0, 0)),
+        _recalc_id(0, body=struct.pack("<HHIH", RECALCID, 0, 0, 0)),
+        _recalc_id(0, body=b""),
+    ],
+    ids=["twice-engine-0", "twice-alike", "twice-differing", "short", "long", "empty"],
+)
+def test_a_calculation_engine_stated_twice_or_in_another_length_refuses_the_file_before_xlrd_reads_it(
+    change: Change, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT2-1: whether every formula is to be calculated again hangs on the one `RECALCID` (8 bytes in MS-XLS); a second
+    one, or one of another length, is no record a writer makes, so which holds is not stated: refused as damaged, as a
+    second epoch is (RT-4). Every case failed on 1a627ef8 (read)."""
+    data = rebuilt(a_sheet(*ROWS), _both(_amount_as_formula(0.0, uncalced=False), change))
+    monkeypatch.setattr(xlrd, "open_workbook", _never)
+    assert refused(data) == DAMAGED
+
+
+def test_a_formula_in_a_later_row_is_listed_and_the_cell_above_it_reads() -> None:
+    """RT2-2 (the formula cells kept a bit a cell, by row and column): row 2's amount made a formula of a workbook
+    asking for recalculation is listed, and row 1's amount in the same column, a number, reads (kills the fix round 5
+    mutant `bit-row-ignored`, which every row-0 case let survive)."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        at, xf = _number_at(book, 1, 1)
+        part[at] = f.formula(1, 1, xf, 0.0)
+
+    data = rebuilt(a_sheet(*ROWS), _both(change, _recalc_id(0)))
+    out = outcomes(data)
+    assert isinstance(out[1], Rejected), out[1]
+    assert out[1].why == "formula_not_recalculated"
+    assert amounts(data) == [(1, D("-1.50"))]
+
+
+@pytest.mark.parametrize("column", [256, 0xFFFF], ids=["256", "65535"])
+def test_a_formula_past_the_last_column_refuses_the_file_before_xlrd_reads_the_sheet(
+    column: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT2-2: a sheet has 256 columns (xlrd refuses a cell past them only when it reads the sheet); the scan, which
+    notes every formula cell, refuses a FORMULA past them first (failed on 1a627ef8: xlrd read the sheet to refuse
+    it)."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    data = rebuilt(a_sheet(*ROWS), _add_cells(f.formula(0, column, 15, 1.0)))
+    assert refused(data) == DAMAGED
+
+
+def test_a_formula_in_the_last_column_is_one_the_scan_knows() -> None:
+    """@regression-guard (passes on 1a627ef8; must-not-change for RT2-2): column 255 (IV) is the sheet's last, so a
+    formula there of a sheet holding `UNCALCED`, in a money column, is listed."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        _, xf = _number_at(book, 0, 1)
+        part.insert(len(part) - 1, f.formula(0, 255, xf, 0.0))
+        part.insert(1, (f.UNCALCED, b"\x00\x00"))
+
+    r = rule(_base(), columns={"date": 1, "amount": 256, "payee": 3}, column_count=256)
+    out = outcomes(rebuilt(a_sheet(["02-03-2026", Fmt(-1.5, "0.00"), "TEA"]), change), r)
+    assert isinstance(out[0], Rejected), out[0]
+    assert out[0].why == "formula_not_recalculated"
+
+
 @pytest.mark.parametrize(
     "bits", [0x7FF8000000000000, 0x7FF0000000000000, 0xFFF0000000000000], ids=["nan", "+inf", "-inf"]
 )
@@ -602,6 +716,63 @@ def test_a_shared_string_cell_of_another_length_refuses_the_file_before_xlrd_rea
     07293c04: xlrd read the sheet to refuse it)."""
     monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
     assert refused(rebuilt(a_sheet(*_PAYEES), _payee_at(0, length=length))) == DAMAGED
+
+
+MULRK = 0x00BD
+
+
+def _rk(value: int) -> bytes:
+    """An RK value holding the whole number `value`."""
+    return struct.pack("<I", (value << 2) | 2)
+
+
+def _amount_as_mulrk(body: bytes) -> Change:
+    """Row 1's amount cell (row 0, column 1) given as a MULRK record of `body` after its row and first column."""
+
+    def change(book: Book) -> None:
+        at, _ = _number_at(book, 0, 1)
+        _part(book)[at] = (MULRK, struct.pack("<HH", 0, 1) + body)
+
+    return change
+
+
+_OVERLAP = struct.pack("<H", 15) + struct.pack("<I", (1 << 16) | (123 << 2) | 2)  # p6: no last column of its own
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        _OVERLAP,
+        struct.pack("<H", 15) + _rk(7) + struct.pack("<H", 2),
+        struct.pack("<H", 15) + _rk(7) + struct.pack("<H", 15) + _rk(8) + struct.pack("<H", 1),
+        struct.pack("<H", 15) + _rk(7) + struct.pack("<H", 0),
+        struct.pack("<H", 0),
+        struct.pack("<H", 15) + _rk(7) + b"\x00" + struct.pack("<H", 1),
+        b"",
+    ],
+    ids=["last-column-in-the-value", "fewer-values", "more-values", "last-before-first", "no-value", "odd", "empty"],
+)
+def test_a_mulrk_record_whose_length_disagrees_with_its_columns_refuses_the_file_before_xlrd_reads_the_sheet(
+    body: bytes, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0332 security red team run 2, RT2-3 (adopted from its probe `p6_shapes.py`): a MULRK holds its row, its first
+    column, one cell format and RK value (6 bytes) for each column, and its last column: 6 + 6 x n bytes for n >= 1
+    columns from the first to the last. xlrd reads the last column from the record's last two bytes and the values
+    from the front, so a record 6 bytes short read its last value's top bytes as the last column and the rest as a
+    number (`last-column-in-the-value`: row 1's amount read 16507.00 on 1a627ef8). Any other length is no record a
+    writer makes: refused as damaged before xlrd reads the sheet (each case failed on 1a627ef8: read, or refused only
+    inside xlrd's sheet reader)."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    assert refused(rebuilt(a_sheet(*ROWS), _amount_as_mulrk(body))) == DAMAGED
+
+
+@pytest.mark.parametrize("values", [1, 2], ids=["one", "two"])
+def test_a_mulrk_record_of_its_stated_columns_reads_its_values(values: int) -> None:
+    """@regression-guard (passes on 1a627ef8; must-not-change for RT2-3): a MULRK of 6 + 6 x n bytes reads its n
+    values (`numbers` in the dense test holds 256)."""
+    body = b"".join(struct.pack("<H", 15) + _rk(7 + k) for k in range(values)) + struct.pack("<H", values)
+    out = outcomes(rebuilt(a_sheet(*ROWS), _amount_as_mulrk(body)))
+    assert [(o.row, o.amount) for o in out if isinstance(o, Line)] == [(1, D("7")), (2, D("250.00"))]
 
 
 # --- the workbook's records -------------------------------------------------------------------------------------------
@@ -1444,6 +1615,54 @@ def test_a_dense_sheet_costs_a_bounded_number_of_bytes_a_cell(cells: str, per_ce
         tracemalloc.stop()
     assert count == rows * 256 + 6
     assert top < count * per_cell
+
+
+def _formula_cells(count: int, *, wide: bool, uncalced: bool) -> bytes:
+    """The red team's formula shapes (RT2-2, `p4_formula_set.py`): `count` FORMULA cells after the two rows of `ROWS`,
+    256 a row (`inside`), or 65,536 a row, past the sheet's 256 columns (`wide`); with `UNCALCED` when asked."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        width = 65_536 if wide else 256
+        part[-1:-1] = [f.formula(2 + k // width, k % width, 15, k + 0.5) for k in range(count)]
+        if uncalced:
+            part.insert(1, (f.UNCALCED, b"\x00\x00"))
+
+    return rebuilt(a_sheet(*ROWS), change)
+
+
+@pytest.mark.parametrize("uncalced", [True, False], ids=["recalculation-asked", "not-asked"])
+def test_a_sheet_of_formula_cells_costs_a_bounded_number_of_bytes_a_cell(*, uncalced: bool) -> None:
+    """S0332 security red team run 2, RT2-2 (its `inside` shape): the scan noted every formula cell in a set, about
+    175 bytes a cell (8.8 times the file) whether or not the sheet asked for its formulas to be calculated again; it
+    now notes them in a map of a bit a cell (at most 2 MiB, the sheet's 65,536 rows of 256 columns), kept only when
+    asked. A formula cell then costs about 96 bytes, the copies of its 30-byte record included (about 3.3 times the
+    file; IR13 o). Measured here on 256 full rows: failed on 1a627ef8 (214 bytes a cell)."""
+    rows = 256
+    data = _formula_cells(rows * 256, wide=False, uncalced=uncalced)
+    tracemalloc.start()
+    try:
+        _, read = old_xls.xls_sheet(data, RULE)
+        count = sum(len(row_cells) for _, row_cells in read())
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert count == rows * 256 + 6
+    assert top < count * 112
+
+
+def test_formula_cells_past_the_last_column_are_refused_at_the_first_before_the_sheet_costs_anything() -> None:
+    """RT2-2 (its `wide` shape): 65,536 FORMULA cells a row past the sheet's 256 columns cost the scan's set about 175
+    bytes each before xlrd refused them; the scan now refuses the first one, so the read costs no more than the file's
+    copies (measured 3.0 times the file; failed on 1a627ef8 at 8.2 times)."""
+    data = _formula_cells(65_536, wide=True, uncalced=True)
+    tracemalloc.start()
+    try:
+        assert refused(data) == DAMAGED
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert top < 6 * len(data)
 
 
 def test_texts_with_their_own_rich_text_runs_cost_at_most_40_times_their_file() -> None:

@@ -12,8 +12,9 @@ Cr word names, the faults listed in a date or money column, Excel's limits) hold
 - a scan of the stream's records (`_book`, `_scan`) reads the few facts xlrd keeps no record of or reads loosely: the
   sheets in their order with their kinds (chart sheets counted, as v0.3's SheetJS counted them for `sheet_index`), the
   number formats the file writes itself, the sheet's stated range (`DIMENSIONS`: xlrd keeps only its last row and
-  column), its formula cells, and whether the sheet says its formulas were not calculated before it was saved
-  (`UNCALCED`); it reads the records as xlrd reads them (a formula under any of xlrd's three FORMULA codes, a stated
+  column), its formula cells, whether the sheet says its formulas were not calculated before it was saved
+  (`UNCALCED`), and whether the workbook asks for every formula to be calculated again when it is opened (`RECALCID`
+  naming engine 0); it reads the records as xlrd reads them (a formula under any of xlrd's three FORMULA codes, a stated
   range under either of its two DIMENSIONS codes, an embedded part opened by any of its four BOF codes and ended at
   its first EOF), so the two never disagree on which cells a sheet has; it bounds what xlrd will build (below);
 - **xlrd 2.0.2** reads the records into cells (strings across `CONTINUE` records, the shared strings, RK numbers,
@@ -40,7 +41,11 @@ dropped it there). A sheet with no stated range is counted from its values.
 
 **Cells the file cannot vouch for are listed** in a date or money column: every formula of a sheet holding `UNCALCED`
 (MS-XLS: its formulas were not calculated before it was saved; Apache POI writes it when asked to have Excel
-recalculate), as an XLSX's `fullCalcOnLoad`.
+recalculate a sheet), and every formula of a workbook whose `RECALCID` names engine 0 (MS-XLS: the application
+recalculates every formula on open when the id is below its own engine's; Apache POI writes 0 when asked to have Excel
+recalculate the workbook, and saves 0 for each formula it did not evaluate; security red team run 2, RT2-1), as an
+XLSX's `fullCalcOnLoad`. A real engine's id (LibreOffice writes its own, 0x18D54) or no `RECALCID` (xlwt) reads the
+saved results.
 
 **A hostile file never exhausts the sidecar** (A-import B.3; shared-layer §4.3): the container is read as
 `compound_file` says (each sector once, linear in the file); every record must lie inside the stream and hold at most
@@ -49,37 +54,46 @@ file again; no record kind appears more than 65,536 times in the workbook's glob
 formats, fonts, number formats and names with 16 bits, so no workbook needs more; xlrd builds about 1.2 KB for each
 24-byte cell format: every kind at its limit costs about 100 MB from a 6 MB file, measured in fix round 3, names and
 fonts no longer reaching xlrd; A-import IR13 o); the shared strings (SST), the epoch (DATEMODE) and a number format's
-number stand once (xlrd keeps the last), and a number format holds at most Excel's 255 characters (xlrd tests every
-format's text with a pattern quadratic in its length); the shared strings are walked forward as xlrd walks them before
-it reads them (`_shared_strings`): a negative stated count, a negative phonetic size (RT-2) or a string past the bytes
-refuses the file, so xlrd reads each string at least three bytes after the last, and a text cell must name a string
-below the table's count (V3-3: xlrd reads the index signed); the worksheets' parts lie after the global part and apart,
-so each record is rewritten once; a sheet has at most one stated range, before its first cell and within 65,536 rows of
-256 columns (the record states rows in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at most), each
-pass over them linear. A cell holding a value costs about 40 to 90 bytes (a shared text 42, a number 49 to 75, a short
-text of its own 87, the copies of the file included), so a full sheet about 0.7 to 1.4 GiB, up to about 8 times its
-file; the shared strings' rich-text runs, which the reader never reads, are emptied from xlrd's book before the sheet
-is read, so a text cell naming one costs no more (V3-1: xlrd kept about 200 bytes a cell for them); xlrd makes each row
-as wide as its last cell, at about 13 bytes a padding cell, so one cell a row in the last column costs up to about 300
-times the file (a crafted sheet of one 10-byte record a row), at most about 210 MB; with no cap on a file's size
-(A-import IC16) these multiples of the file are the bound (IR13 o); what a spreadsheet cannot hold (a cell over 32,767
-characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
+number stand once (xlrd keeps the last), and so does the `RECALCID`, of MS-XLS's 8 bytes (RT2-1), and a number format
+holds at most Excel's 255 characters (xlrd tests every format's text with a pattern quadratic in its length); the shared
+strings are walked forward as xlrd walks them before it reads them (`_shared_strings`): a negative stated count, a
+negative phonetic size (RT-2) or a string past the bytes refuses the file, so xlrd reads each string at least three
+bytes after the last, and a text cell must name a string below the table's count (V3-3: xlrd reads the index signed); a
+`MULRK` must be 6 + 6 x n bytes for the n >= 1 columns it states (RT2-3: xlrd reads its last column from its end and its
+values from its front, so a short one read part of a value as the last column), and a formula must lie within the
+sheet's 256 columns (RT2-2); the worksheets' parts lie after the global part and apart, so each record is rewritten
+once; a sheet has at most one stated range, before its first cell and within 65,536 rows of 256 columns (the record
+states rows in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at most), each pass over them linear. A
+cell holding a value costs about 40 to 90 bytes (a shared text 42, a number 49 to 75, a short text of its own 87, the
+copies of the file included), a formula cell about 96 (its 30-byte record's copies), so a full sheet about 0.7 to 1.6
+GiB, up to about 8 times its file; the scan notes formula cells a bit each (at most 2 MiB a sheet; RT2-2: a set of them
+cost about 175 bytes a cell), kept only when the sheet or the workbook asks for them to be calculated again; the shared
+strings' rich-text runs, which the reader never reads, are emptied from xlrd's book before the sheet is read, so a text
+cell naming one costs no more (V3-1: xlrd kept about 200 bytes a cell for them); xlrd makes each row as wide as its last
+cell, at about 13 bytes a padding cell, so one cell a row in the last column costs up to about 300 times the file (a
+crafted sheet of one 10-byte record a row), at most about 210 MB; with no cap on a file's size (A-import IC16) these
+multiples of the file are the bound (IR13 o); what a spreadsheet cannot hold (a cell over 32,767 characters, a row over
+131,072) refuses the file as for an XLSX (`sheet_rows`).
 
 **Silence and faults**: nothing is logged or printed (xlrd's log goes nowhere). xlrd raises anything on a damaged file
 (an assertion, an index, a struct error), so each call into it is one step (`_step`): any exception it raises, but
 running out of memory, refuses the file with the generic reason, quoting nothing; Finzytrack's own code runs outside
 those steps, so a bug of its own is an internal error, never taken for the file's (EP-13).
 
-Stated limits (A-import IR13 o): nothing bounds xlrd's time or memory but these shapes (no child process; S0332
-Decisions); the shared strings cost xlrd up to about 35 times their bytes while it opens the book (rich-text runs kept
-for each string; 2 MB measured at 70 MB); a text with runs in its own RSTRING record keeps them, about 34 times the
-record; an Excel 5.0/95 workbook (BIFF5) is refused, saying so (refuse first, IMP-0075: no writer at hand
-makes one to test with, so its reading could never be tested); a password-protected workbook (a BIFF
-`FILEPASS`, or an encrypted XLSX package in an OLE2 file) is refused as damaged, with no specific reason; BIFF2 to BIFF4
-files (Excel 2 to 4, before 1995, not compound files) are refused as not a spreadsheet; a compound file of version 4
-(4,096-byte sectors) is refused as damaged; a cell the file gives twice reads the second, as xlrd and SheetJS read it; a
-rule's `sheet_name` matches worksheets only (a chart sheet's name is reported as no sheet); a formula whose result is
-the empty text (what xlwt writes for every formula) reads as an empty cell, as v0.3 read it.
+Stated limits (A-import IR13 o): a formula's saved result is read when nothing in the file says it was not calculated:
+Apache POI saves 0 for every formula it did not evaluate, and a workbook it writes with neither `UNCALCED` nor a
+`RECALCID` of engine 0 reads those zeros as values, where Excel (which recalculates an old XLS on open) shows the real
+ones; no marker in the format tells such a zero from a real one (RT2-1; the XLSX reader lists a formula with no saved
+result, which POI's XLSX writer leaves out); nothing bounds xlrd's time or memory but these shapes (no child process;
+S0332 Decisions); the shared strings cost xlrd up to about 35 times their bytes while it opens the book (rich-text runs
+kept for each string; 2 MB measured at 70 MB); a text with runs in its own RSTRING record keeps them, about 34 times the
+record; an Excel 5.0/95 workbook (BIFF5) is refused, saying so (refuse first, IMP-0075: no writer at hand makes one to
+test with, so its reading could never be tested); a password-protected workbook (a BIFF `FILEPASS`, or an encrypted XLSX
+package in an OLE2 file) is refused as damaged, with no specific reason; BIFF2 to BIFF4 files (Excel 2 to 4, before
+1995, not compound files) are refused as not a spreadsheet; a compound file of version 4 (4,096-byte sectors) is refused
+as damaged; a cell the file gives twice reads the second, as xlrd and SheetJS read it; a rule's `sheet_name` matches
+worksheets only (a chart sheet's name is reported as no sheet); a formula whose result is the empty text (what xlwt
+writes for every formula) reads as an empty cell, as v0.3 read it.
 """
 
 from __future__ import annotations
@@ -130,14 +144,16 @@ _FORMAT: Final = 0x041E
 _FILEPASS: Final = 0x002F
 _DIMENSIONS: Final = frozenset({0x0200, 0x0000})  # xlrd's `XL_DIMENSION` and `XL_DIMENSION2`, alike in any version
 _UNCALCED: Final = 0x005E
+_RECALCID: Final = 0x01C1  # MS-XLS 2.4.215: the engine that last calculated the workbook (`dwBuild`; 8 bytes)
 _FORMULAS: Final = frozenset({0x0006, 0x0206, 0x0406})  # xlrd's `XL_FORMULA_OPCODES`, read in any version
 _CELLS: Final = frozenset(  # the formulas and every other cell record
     {0x0006, 0x0206, 0x0406, 0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
 )
 _SST: Final = 0x00FC
 _LABELSST: Final = 0x00FD
+_MULRK: Final = 0x00BD
 _CONTINUE: Final = 0x003C
-_ONCE: Final = frozenset({0x00FC, 0x0022})  # the shared strings and the epoch (DATEMODE): xlrd keeps the last
+_ONCE: Final = frozenset({0x00FC, 0x0022, 0x01C1})  # SST, DATEMODE (xlrd keeps the last) and RECALCID: once
 _MAX_RECORD: Final = 8_224  # MS-XLS 2.1.4: a record's data; xlrd takes up to 65,535
 # The record kinds xlrd is given (module docstring; A-import IR13 o). The global part: EOF, BOUNDSHEET, SST, XF, FORMAT
 # and DATEMODE. A worksheet: EOF, xlrd's four BOF codes (an embedded part, which xlrd skips), the cell records, and
@@ -210,21 +226,28 @@ class _SheetEntry:
 @dataclass(frozen=True, slots=True)
 class _Book:
     """What the scan of the workbook's global part reads: its sheets in order, the numbers of the formats it writes
-    itself, and how many shared strings its table holds (the count the walk read; 0 with no table)."""
+    itself, how many shared strings its table holds (the count the walk read; 0 with no table), and whether it asks
+    for every formula to be calculated again when it is opened (a `RECALCID` naming engine 0: RT2-1)."""
 
     sheets: list[_SheetEntry]
     written_formats: frozenset[int]
     strings: int
+    recalculate: bool
 
 
 @dataclass(frozen=True, slots=True)
 class _Scan:
-    """What the scan of one sheet reads: its stated range, its formula cells (row, column from 0), and whether it says
-    its formulas were not calculated before it was saved."""
+    """What the scan of one sheet reads: its stated range, and its formula cells when its saved results cannot be
+    vouched for (the sheet holds `UNCALCED`, or the workbook asks for every formula to be calculated again): a bit a
+    cell, row by row of 256 columns (at most 2 MiB; RT2-2), empty otherwise."""
 
     stated: Range | None
-    formulas: frozenset[tuple[int, int]]
-    uncalced: bool
+    stale: bytearray
+
+    def is_stale(self, row: int, column: int) -> bool:
+        """Whether the cell at (row, column), from 0, is a formula whose saved result cannot be vouched for."""
+        bit = row * _COLUMNS + column
+        return bit >> 3 < len(self.stale) and bool(self.stale[bit >> 3] >> (bit & 7) & 1)
 
 
 def xls_sheet(data: bytes, rule: TabularRule) -> tuple[Range | None, _Rows]:
@@ -250,7 +273,7 @@ def xls_sheet(data: bytes, rule: TabularRule) -> tuple[Range | None, _Rows]:
     # the texts are xlrd's `_sharedstrings`, untouched. Not in xlrd's stubs, so set through the instance's own dict.
     vars(book)["_rich_text_runlist_map"] = {}
     position, worksheet = _choose(book_facts, _step(book.sheet_names), rule.sheet)
-    scan = _scan(stream, book_facts.sheets[position].offset, book_facts.strings)
+    scan = _scan(stream, book_facts.sheets[position].offset, book_facts.strings, recalculate=book_facts.recalculate)
     sheet = _step(lambda: book.sheet_by_index(worksheet))
     formats = _formats(book, book_facts.written_formats)
     date1904 = book.datemode == 1
@@ -309,12 +332,13 @@ def _book(stream: bytes) -> _Book:
     counts: dict[int, int] = {}
     sheets: list[_SheetEntry] = []
     written: set[int] = set()
+    recalculate = False
     shared: list[memoryview] = []  # the SST's data and its CONTINUE records', as xlrd joins them
     continuing = False
     view = memoryview(stream)
     for kind, at, length in records:
         if kind == _EOF:
-            return _Book(sheets, frozenset(written), _shared_strings(shared))
+            return _Book(sheets, frozenset(written), _shared_strings(shared), recalculate)
         counts[kind] = counts.get(kind, 0) + 1
         if counts[kind] > MAX_OF_A_KIND:
             raise UnreadableFile(_TOO_MANY)
@@ -332,6 +356,10 @@ def _book(stream: bytes) -> _Book:
             sheets.append(_SheetEntry(offset, sheet_kind))
         elif kind == _FORMAT:
             written.add(_format_number(stream, at, length, written))
+        elif kind == _RECALCID:
+            if length != 8:
+                raise UnreadableFile(DAMAGED)  # MS-XLS's RecalcId is 8 bytes: its kind, 2 reserved, the engine's id
+            recalculate = struct.unpack_from("<I", stream, at + 4)[0] == 0  # engine 0: Apache POI's "recalculate all"
     raise UnreadableFile(DAMAGED)  # unreachable: `_records` refuses a stream that ends first
 
 
@@ -480,14 +508,18 @@ def _choose(book: _Book, names: Sequence[str], sheet: int | str) -> tuple[int, i
     return sheet, worksheets.index(sheet)
 
 
-def _scan(stream: bytes, offset: int, strings: int) -> _Scan:
+def _scan(stream: bytes, offset: int, strings: int, *, recalculate: bool) -> _Scan:
     """One worksheet's records from its BOF to its EOF, read as xlrd reads them: an embedded part (a chart's) opened by
     any of xlrd's four BOF codes is skipped to its first EOF, with no nesting; a stated range is a `DIMENSIONS` of
     either of xlrd's two codes holding data (an empty one is skipped); a formula a FORMULA record of any of xlrd's
-    three codes. What it reads: the one stated range, before any cell; the formula cells; whether the sheet holds
-    `UNCALCED`. A text cell naming a shared string (`LABELSST`) at or past the table's `strings` refuses the file as
-    damaged (V3-3: xlrd reads the index signed, so 0xFFFFFFFF would take the table's last string), as does one that is
-    not xlrd's 10 bytes."""
+    three codes. What it reads: the one stated range, before any cell; the formula cells, kept only when the sheet
+    holds `UNCALCED` or the workbook asks for every formula to be calculated again (`recalculate`), as a bit a cell
+    (RT2-2: at most 2 MiB, where a set cost about 175 bytes a formula). Refused as damaged before xlrd reads the sheet:
+    a text cell naming a shared string (`LABELSST`) at or past the table's `strings` (V3-3: xlrd reads the index
+    signed, so 0xFFFFFFFF would take the table's last string), or one that is not xlrd's 10 bytes; a formula past the
+    sheet's 256 columns (RT2-2: xlrd refuses it only when it reads the sheet); a `MULRK` that is not 6 + 6 x n bytes
+    for the n >= 1 columns it states (RT2-3: xlrd reads its last column from its last two bytes and its values from the
+    front, so a short one reads part of a value as the last column)."""
     if offset + 8 > len(stream):
         raise UnreadableFile(DAMAGED)
     records = _records(stream, offset)
@@ -497,7 +529,7 @@ def _scan(stream: bytes, offset: int, strings: int) -> _Scan:
     embedded = False
     stated: Range | None = None
     dimensions = cells = 0
-    formulas: set[tuple[int, int]] = set()
+    formulas = bytearray()  # a bit a cell, rows of 256 columns, grown to the last formula's row
     uncalced = False
     for kind, at, length in records:
         if embedded:
@@ -506,7 +538,7 @@ def _scan(stream: bytes, offset: int, strings: int) -> _Scan:
         if kind in _BOFS:
             embedded = True
         elif kind == _EOF:
-            return _Scan(stated, frozenset(formulas), uncalced)
+            return _Scan(stated, formulas if uncalced or recalculate else bytearray())
         elif kind in _DIMENSIONS and length:
             dimensions += 1
             if dimensions > 1 or cells:
@@ -514,15 +546,32 @@ def _scan(stream: bytes, offset: int, strings: int) -> _Scan:
             stated = _dimensions(stream, at, length)
         elif kind in _CELLS:
             cells += 1
-            if kind == _LABELSST and (length != 10 or struct.unpack_from("<I", stream, at + 6)[0] >= strings):
-                raise UnreadableFile(DAMAGED)
-            if kind in _FORMULAS:
-                if length < 4:
-                    raise UnreadableFile(DAMAGED)
-                formulas.add(struct.unpack_from("<HH", stream, at))
+            _cell_record(stream, kind, at, length, strings, formulas)
         elif kind == _UNCALCED:
             uncalced = True
     raise UnreadableFile(DAMAGED)  # unreachable: `_records` refuses a stream that ends first
+
+
+def _cell_record(stream: bytes, kind: int, at: int, length: int, strings: int, formulas: bytearray) -> None:
+    """`_scan`'s checks of one cell record (its docstring), a formula's cell noted in `formulas`."""
+    if kind == _LABELSST and (length != 10 or struct.unpack_from("<I", stream, at + 6)[0] >= strings):
+        raise UnreadableFile(DAMAGED)
+    if kind == _MULRK:
+        if length < 12 or (length - 6) % 6:
+            raise UnreadableFile(DAMAGED)
+        first, last = struct.unpack_from("<H", stream, at + 2)[0], struct.unpack_from("<H", stream, at + length - 2)[0]
+        if last - first + 1 != (length - 6) // 6:
+            raise UnreadableFile(DAMAGED)
+    if kind in _FORMULAS:
+        if length < 4:
+            raise UnreadableFile(DAMAGED)
+        row, column = struct.unpack_from("<HH", stream, at)
+        if column >= _COLUMNS:
+            raise UnreadableFile(DAMAGED)
+        bit = row * _COLUMNS + column
+        if len(formulas) <= bit >> 3:
+            formulas.extend(bytes((row + 1) * _COLUMNS // 8 - len(formulas)))
+        formulas[bit >> 3] |= 1 << (bit & 7)
 
 
 def _dimensions(stream: bytes, at: int, length: int) -> Range | None:
@@ -587,7 +636,7 @@ def _rows(
                 continue
             xf = sheet.cell_xf_index(r, c)
             fmt = formats[xf] if 0 <= xf < len(formats) else general
-            fault = FORMULA_NOT_RECALCULATED if scan.uncalced and (r, c) in scan.formulas else None
+            fault = FORMULA_NOT_RECALCULATED if scan.is_stale(r, c) else None
             cell = _cell(kind, value, (fmt, general), date1904, c + 1, fault, rule)
             if cell is not None:
                 cells.append(cell)
