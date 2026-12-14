@@ -772,6 +772,8 @@ def test_any_money_amount_under_a_whole_number_format_reads_half_up_at_the_curre
         ('[>0]#,##0.00;[<0]#,##0.00;0.00" Db"', True),  # a word in any section
         ('#,##0.00" Cr";[<0]#,##0.00" Dr"', True),  # a condition in a later section only
         ('[>0]#,##0.00" Debit Card";#,##0.00', True),  # a side word among others: still unchecked
+        ('[Red][<0]#,##0.00" Dr";#,##0.00" Cr"', True),  # verifier V4-2: a colour before the condition, Excel's order
+        ('[Color10][>=0]#,##0.00" Cr";#,##0.00" Dr"', True),
         ("[>=100000]##\\,##\\,##0.00;##,##0.00", False),  # the lakh format: no word
         ('[>0]#,##0.00" Rs";#,##0.00', False),  # a word that names no side
         ('[>0]#,##0.00" Crate";#,##0.00', False),  # a word holding "cr" is no Cr

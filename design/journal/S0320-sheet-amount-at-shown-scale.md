@@ -70,7 +70,10 @@ Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0320's findings:
 |---|---|---|
 | V2-1 | Medium (b) | Fixed as the orchestrator directed (Decisions, fix round 2): rounded at 2 shown decimals or more; BL-0535's wording, IR13 (n) |
 
+Rounds 3 and 4 (`reviews/S0320-S0321-verifier-r3.md`, `-r4.md`; round 4 at head **415ba91f**, PASS WITH FINDINGS): their findings (V3-1, V4-1, V4-2) and dispositions are in S0321's journal (the Dr/Cr side mechanism); none touches the shown-scale rounding. V4-1 is BL-0539; V4-2 fixed with tests only.
+
 ## Retro
+- See S0321's journal (one build and one review series for both slices). S0320's own share: the shown-scale rule took three owner-guided passes (the shown scale, the currency floor, no currency at 2 decimals or more), and BL-0535 (the floor from the import account's currency) stays open for I4b.
 
 ## Open questions (parked 2026-12-13)
 - `design/inbox/20261213-conditional-format-side-word.md` (verifier round 3, V3-1 High (b)): a number format with conditions showing Dr/Cr reads by its stored sign. Landing parked until the owner answers.

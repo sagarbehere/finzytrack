@@ -2387,6 +2387,7 @@ CONDITIONED_WORDS = [
     ('[<0]#,##0.00" Dr";#,##0.00" Cr"', "-500"),  # shown `500.00 Dr`
     ('[>=0]#,##0.00" Debit";#,##0.00" Credit"', "500"),  # a Debit or Credit word, as a Dr or Cr
     ('[>0]#,##0.00;[<0]#,##0.00" Cr"', "500"),  # a word in one section only
+    ('[Red][<0]#,##0.00" Dr";#,##0.00" Cr"', "-500"),  # verifier V4-2: a colour before the condition, Excel's order
 ]
 UNCHECKED = "format_side_unchecked"
 
@@ -2445,6 +2446,42 @@ def test_a_conditioned_format_without_a_side_word_reads_as_before(code: str, val
     """@regression-guard (verifier V3-1): only a side word in a format with conditions lists a cell."""
     out = outcomes(styled(dated(1, num_cell("B1", 1, value)), [code]), rule(DATED))
     assert [str(o.amount) if isinstance(o, Line) else getattr(o, "why", None) for o in out] == [expected]
+
+
+@pytest.mark.parametrize("layout", ["single", "split", "indicator"])
+def test_a_zero_under_a_conditioned_side_word_is_listed(layout: str) -> None:
+    """Verifier V4-2 (the journal's agent choice, fix round 3: "a zero is listed too"): the word is the format's, not
+    the value's, so a stored 0 shown `0.00 Cr` is listed in an amount, debit or credit column like any other value."""
+    code = '[<0]#,##0.00" Dr";#,##0.00" Cr"'
+    if layout == "single":
+        rows, r = dated(1, num_cell("B1", 1, "0")), rule(DATED)
+    elif layout == "split":
+        rows, r = dated(1, num_cell("B1", 1, "0"), num_cell("C1", 1, "0")), rule(DC)
+    else:
+        rows, r = dated(1, num_cell("B1", 1, "0"), text_cell("C1", "Dr")), rule(DR_CR)
+    out = outcomes(styled(rows, [code]), r)
+    assert not [o for o in out if isinstance(o, Line)], out
+    assert UNCHECKED in [getattr(o, "why", None) for o in out]
+
+
+@pytest.mark.parametrize(
+    ("columns", "amounts"),
+    [
+        ({"date": 1, "amount_debit": 2, "amount_credit": 3, "balance": 4}, ('<c r="B1"><v>5</v></c>', '<c r="C1"/>')),
+        ({"date": 1, "amount": 2, "dr_cr": 3, "balance": 4}, ('<c r="B1"><v>5</v></c>', text_cell("C1", "Dr"))),
+    ],
+    ids=["split", "indicator"],
+)
+def test_a_conditioned_side_word_in_a_balance_reads_in_every_layout(
+    columns: dict[str, int], amounts: tuple[str, str]
+) -> None:
+    """@regression-guard (verifier V4-2; A-import IR13 c, stated): in the split and indicator layouts too, a Balance
+    under a format with conditions and a side word reads its stored value (an overdraft's Dr), never listed."""
+    code = '[<0]#,##0.00" Dr";#,##0.00" Cr"'
+    extra: dict[str, object] = {"dr_cr_values": {"debit": "Dr", "credit": "Cr"}} if "dr_cr" in columns else {}
+    rows = dated(1, *amounts, num_cell("D1", 1, "-75"))
+    out = outcomes(styled(rows, [code]), rule({**DATED, "columns": columns, "column_count": 4, **extra}))
+    assert [(o.amount, o.balance) for o in out if isinstance(o, Line)] == [(D("-5"), D("-75.00"))]
 
 
 def test_a_conditioned_side_word_outside_the_amount_columns_reads() -> None:

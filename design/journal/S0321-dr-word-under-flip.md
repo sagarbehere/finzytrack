@@ -87,7 +87,26 @@ Round 2 (`reviews/S0320-S0321-verifier-r2.md`; head 7af3c274), S0321's findings:
 | V2-3 | Low (d) | Fixed by the owner's Option B: an indicator rule never flips (BL-0538 in-progress, closed when the slice lands) |
 | V2-4 | Low (e) | Docs fixed to the code (Decisions, fix round 2); `@regression-guard` on the CSV side |
 
+Round 3 (`reviews/S0320-S0321-verifier-r3.md`; head ee5fcea7), both slices' findings:
+
+| ID | Sev | Disposition |
+|---|---|---|
+| V3-1 | High (b) | Parked for the owner (`design/inbox/answered/20261213-conditional-format-side-word.md`), then fixed by the owner's option 1 (Decisions, fix round 3) |
+
+Round 4 (`reviews/S0320-S0321-verifier-r4.md`, repros `reviews/s0320-v4/`; head **415ba91f**): PASS WITH FINDINGS. V3-1 closed in every layout, sign and section position tried. Dispositions are the orchestrator's (PROCESS.md §3 step 7; no further product-code round on this mechanism without the owner):
+
+| ID | Sev | Disposition |
+|---|---|---|
+| V4-1 | Medium (b), predates S0320 (`_pieces`, S0296) | Recorded: BL-0539 (a side word split across quoted or escaped pieces, or written in the `[$…]` currency slot, is not seen, so the stored sign is read; the cheap fix joins adjacent pieces and reads `[$text-…]` as shown text; due before Import ships, with BL-0535); stated in A-import IR13 (c) until then |
+| V4-2 | Low (c) | Fixed, tests only: `[Red][<0]…" Dr"` and `[Color10][>=0]…` in the format-fact test and `[Red][<0]` through an XLSX in one amount column (kills the verifier's `anchored` mutant: 4 failed); `test_a_zero_under_a_conditioned_side_word_is_listed` in the single, split and indicator layouts (kills `zero`: 3 failed); `test_a_conditioned_side_word_in_a_balance_reads_in_every_layout` (`@regression-guard`, split and indicator Balance, -75.00). Mutants run with the verifier's `mutants_r4.py`, in memory |
+| open point (conditional parentheses, no word) | n/a | Kept as IR13 (c)'s stated limit, on the verifier's judgement (no real format shows a sign against its value's); the narrower list rule it sketched is not built |
+
+## Hand-off, round 4 (tests and docs only)
+- No check added or changed; the new tests guard fix round 3's `format_side_unchecked` (above). The 626 targeted tests plus 9 new: 635 passed at the landing head under the load rule.
+
 ## Retro
+- Build and fix times were not clocked (agent); S0320 and S0321 built and reviewed together: one build, 3 fix rounds and a tests-only landing round over 4 verifier rounds and a finance red-team run; findings 1 High (V3-1, a format with conditions read Dr/Cr by its stored sign) / 6 Medium / 8 Low after merging the verifier's and the red team's twins, every High fixed, 5 owner questions (two of them, the Dr word and flip on a split layout, changed the design mid-slice), backlog rows BL-0535 to BL-0539 opened, BL-0537 and BL-0538 closed here. Cheaper gate: before building a reader of a display format, inventory every way the format can show a sign or a side word (sections, conditions, colours, quoted and escaped pieces, the currency slot) and test the reader against each in every layout and sign; three rounds each found one more way.
+- Daily batch: BL-0539 (a Dr/Cr word Excel shows but the reader does not see; hand-written formats only, stated in IR13 c) is due before Import ships, with BL-0535.
 
 ## Open questions (parked 2026-12-13)
 - `design/inbox/20261213-conditional-format-side-word.md` (verifier round 3, V3-1 High (b)): a number format with conditions showing Dr/Cr reads by its stored sign. Landing parked until the owner answers.
