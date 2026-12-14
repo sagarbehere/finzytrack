@@ -60,16 +60,16 @@ not, so no process the bridge might ever start inherits it. The value, its surro
 only when it is 1 to `MAX_KEY` characters of `A-Z a-z 0-9 - _` (the only characters a key has); anything else is no
 key, and the app answers every tool call "no valid key". It is sent as `X-FT-Agent-Key` on the call only, after the
 peer's proof (`app.mcp.signing`), never on a hello: a stranger on the port never sees it. **The key file** is judged
-as the run file is (`read_key_file`): looked at first (a FIFO is never opened, so it never holds the bridge), then
-opened, and the file opened must be the one looked at (its device and inode); judged on what was opened: a regular
+as the run file is (`read_key_file`): looked at first (a FIFO or a device is never opened), then opened without
+waiting (`O_NONBLOCK`: a FIFO put at the name after the look never holds the bridge), and the file opened must be the
+one looked at (its device and inode); judged on what was opened: a regular
 file of at most `MAX_KEY_FILE` bytes, on POSIX owned by this user with no bit for group or others
 (`kept_privately`: nobody else may read the key or change it). A link at the name is followed and its target judged
 (dotfile managers link such files). A file that fails these is never read for a key: every request is answered by
 the bridge itself with `KEY_FILE_SHARED` or `KEY_FILE_UNREADABLE` (a tool error for `tools/call`, -32000 otherwise),
 and nothing is posted. Stated limits: the key file's folder is not judged (an account that may write it can swap in a
-file of its own, which gains it nothing without the launch token, or a FIFO between the look and the open, which
-holds the bridge at its start); on Windows the owner and the bits are not checked,
-as for the run file.
+file of its own, which gains it nothing without the launch token); on macOS an ACL on the key file is not judged
+(BL-0553); on Windows the owner and the bits are not checked, as for the run file.
 
 **Numbers** (INV-06): the bridge forwards each request line's bytes and each answer's bytes as they came (only line
 breaks, JSON whitespace, are removed from an answer); it parses them only to look at the id and the method, with
@@ -334,8 +334,13 @@ def read_key_file(path: Path, *, uid: int | None = None) -> str | KeyProblem | N
     try:
         named = os.stat(path)  # a link followed: its target is judged (the module's docstring)
         if not stat.S_ISREG(named.st_mode):
-            return KeyProblem(KEY_FILE_UNREADABLE)  # a folder, a FIFO (never opened: it would wait), a device
-        with path.open("rb") as f:
+            return KeyProblem(KEY_FILE_UNREADABLE)  # a folder, a FIFO, a device: never opened
+        # opened without waiting (S0331 round 1, V-4): a FIFO put at the name after the look opens at once and is
+        # refused below; on a regular file O_NONBLOCK changes nothing. Read only: nothing is created or changed
+        opened = os.open(
+            path, os.O_RDONLY | os.O_BINARY if sys.platform == "win32" else os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC
+        )
+        with os.fdopen(opened, "rb") as f:
             info = os.fstat(f.fileno())
             if (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino) or not stat.S_ISREG(info.st_mode):
                 return KeyProblem(KEY_FILE_UNREADABLE)  # another file put at the name between the look and the open

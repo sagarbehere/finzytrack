@@ -111,7 +111,8 @@ REVIEWED: dict[tuple[str, str], str] = {
         "`hmac.compare_digest`, in memory, no I/O"
     ),
     ("app.api.mcp_route:mcp_router.mcp", "keys.note_use"): (
-        "`AgentKeys.note_use`: the clock read and two small dicts replaced (at most 50 keys), in memory, no I/O"
+        "`AgentKeys.note_use`: the clock read and two small dicts replaced (at most 50 keys), in memory, no I/O, under "
+        "a lock a worker's publish holds only to build those two dicts (S0331 round 1, V-2: microseconds)"
     ),
     ("app.api.mcp_route:mcp_router.mcp", "run_in_threadpool"): (
         "makes the coroutine that runs `save_uses` on the worker pool; scheduled as a task, never awaited here"

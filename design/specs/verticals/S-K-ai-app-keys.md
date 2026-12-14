@@ -115,8 +115,9 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   (§10). **Rename** changes the list; Activity keeps the name recorded with each change; "Undo recent changes" finds
   changes by id, so also those made under an old name.
 - **Revoke, level and limit changes** work like the "Allow AI apps" switch (`AgentSwitch.turn`): they hold in memory at
-  once (the next call is checked against them; a call already admitted finishes), then the file is written. A failed
-  write: the change's words (`AGENT_KEY_BLOCKED`): "Not saved: Finzytrack could not save the change to this AI app's
+  once (the next call is checked against them; a call already admitted finishes; until K1c "admitted" means past the
+  MCP route's key check, BL-0552), then the file is written. A failed write:
+  the change's words (`AGENT_KEY_BLOCKED`): "Not saved: Finzytrack could not save the change to this AI app's
   key. The app is blocked until Finzytrack restarts. It may then connect again, as before the change. Try again."; a
   revoke's own words (`AGENT_KEY_REVOKE_NOT_SAVED`, S0323 round 1, RT-4): "Not revoked: Finzytrack could not save the
   revoke. The app is blocked until Finzytrack restarts, but then its key works again. Revoke the key again now." The
@@ -316,7 +317,7 @@ Copy key; Done never disabled.
 |---|---|---|---|
 | K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
 | K1b (S0331) | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file). Identity (Activity's "who", the proposer rule) stays the claimed name until K1c | K1a | Full + security red team. Hand-off: S0331 |
-| K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended | K1b | Full + data-safety red team |
+| K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended. The admitted key's id on `Caller`, checked again in `Dispatcher.check_caller` beside "Allow AI apps", so a revoke stops a call not yet dispatched (S0331 red team RT-1, BL-0552) | K1b | Full + data-safety red team |
 | K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
 | K3b | "Undo recent changes": a start into S0280's chain, `chainOf` by key, the workspace named | K1c, K3a | Full + data-safety red team (the new start and filter) |

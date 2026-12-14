@@ -950,3 +950,83 @@ def test_a_use_write_waiting_for_a_revokes_write_writes_the_revoke_too(folder: P
     (row_,) = on_disk(folder)
     assert (row_["revoked_at"] is not None, row_["hash"]) == (True, None)
     assert cast("tuple[KeyEntry, ...]", keys.state())[0].revoked
+
+
+def test_a_use_write_that_read_the_list_before_a_revoke_never_undoes_it(folder: Path) -> None:
+    """S0331 round 1 (V-1): the use write takes the store's lock before it reads the list, so a revoke asked while it
+    writes waits for it and is written last. Without the lock the use write would read the list before the revoke
+    published and write it after, putting the revoked key's fingerprint back in the file and in memory."""
+    use_read = threading.Event()
+    revoked = threading.Event()
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if threading.current_thread().name == "uses":
+            use_read.set()  # the use write has its list
+            revoked.wait(1)  # without the lock the revoke publishes here; with it, the revoke waits for this write
+        replace_app_file(app, name, data)
+
+    keys = AgentKeys.load(AppFolder.of(folder), Moving(datetime(2026, 12, 14, 5, 0, tzinfo=UTC)), replace)
+    made = created(keys.create("Tallyfox", "change"))
+    key_id = made.entry.id
+    assert keys.check(made.key) is not None
+    keys.note_use(key_id, "App")
+    uses = threading.Thread(target=keys.save_uses, name="uses")
+    uses.start()
+    assert use_read.wait(10)
+
+    def revoke() -> None:
+        assert isinstance(keys.revoke(key_id), Made)
+        revoked.set()
+
+    revoking = threading.Thread(target=revoke)
+    revoking.start()
+    uses.join(30)
+    revoking.join(30)
+    (entry,) = cast("tuple[KeyEntry, ...]", decode_keys((folder / KEYS_FILE).read_bytes()))
+    assert (entry.revoked, entry.hash) == (True, None), "the use write put the revoked key back"
+    assert cast("tuple[KeyEntry, ...]", keys.state())[0].revoked
+    assert keys.check(made.key) is None
+
+
+def test_a_use_noted_while_a_write_publishes_is_kept(folder: Path) -> None:
+    """S0331 round 1 (V-2, RT-6): the event loop may note a use while a worker publishes a write (which prunes the uses
+    to the listed keys); the use is kept. The thread switch is made at the exact point a GIL switch can fall: a key id
+    whose hash, read while the publish walks the uses, has the loop note another key's use and waits for it a while."""
+    keys, _, a = used_store(folder)
+    b = created(keys.create("Second", "read")).entry.id
+    noted = threading.Event()
+    loop: list[threading.Thread] = []
+
+    class Switch(str):
+        __slots__ = ()
+
+        def __hash__(self) -> int:
+            if not loop and threading.current_thread().name == "worker":
+                loop.append(threading.Thread(target=lambda: (keys.note_use(b, "B app"), noted.set())))
+                loop[0].start()
+                noted.wait(0.5)  # unlocked: the loop's note lands inside the publish; locked: it waits for it
+            return str.__hash__(self)
+
+        def __eq__(self, other: object) -> bool:
+            return str.__eq__(self, other)
+
+    assert keys.note_use(Switch(a), "A app") is True
+    worker = threading.Thread(target=keys.save_uses, name="worker")
+    worker.start()
+    worker.join(30)
+    assert loop
+    loop[0].join(30)
+    by_id = {e.id: e for e in cast("tuple[KeyEntry, ...]", keys.state())}
+    assert by_id[b].last_used_on == "2026-12-13", "B's use, noted during the publish, was lost"
+
+
+def test_the_uses_in_memory_hold_only_listed_keys(folder: Path) -> None:
+    """S0331 round 1 (V-3; INV-10): the uses noted in memory are bounded by the list; a removed key's are dropped."""
+    keys, _, key_id = used_store(folder)
+    other = created(keys.create("Second", "read")).entry.id
+    assert keys.note_use(key_id, "App") is True
+    assert keys.note_use(other, "Other") is True
+    assert isinstance(keys.revoke(key_id), Made)
+    assert isinstance(keys.remove(key_id), Made)
+    assert set(keys._uses) == {other}  # pyright: ignore[reportPrivateUsage] (the bound is on the memory itself)
+    assert set(keys._asked) == {other}  # pyright: ignore[reportPrivateUsage]

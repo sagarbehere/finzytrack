@@ -1498,3 +1498,33 @@ def test_a_key_file_swapped_in_between_the_look_and_the_open_is_not_read(
 
     monkeypatch.setattr(os, "stat", swapped)
     assert bridge.read_key_file(path) == bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_fifo_swapped_in_between_the_look_and_the_open_never_holds_the_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0331 round 1 (V-4, RT-3; brief D8): the key file is opened without waiting, so a FIFO put at the name after the
+    look (a regular file then) is opened at once, seen for what it is on the descriptor and never read."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    path = key_file(tmp_path)
+    real = os.stat
+
+    def stat_then_swap(p: str | os.PathLike[str], *args: Any, **kwargs: Any) -> os.stat_result:
+        looked = real(p, *args, **kwargs)
+        if Path(p) == path:
+            path.unlink()
+            os.mkfifo(path, 0o600)  # the swap, between the look and the open
+        return looked
+
+    monkeypatch.setattr(os, "stat", stat_then_swap)
+    answers: list[object] = []
+    opener = threading.Thread(target=lambda: answers.append(bridge.read_key_file(path)), daemon=True)
+    opener.start()
+    opener.join(5.0)  # an open that does not wait returns at once
+    if opener.is_alive():  # release the held open (a writer pairs with it) so the thread ends, then fail
+        os.close(os.open(path, os.O_WRONLY))
+        opener.join(WAIT)
+        pytest.fail("the bridge waited on a FIFO swapped in after the look")
+    assert answers == [bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)]
