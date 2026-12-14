@@ -314,6 +314,8 @@ def _entries_ours(path: Path) -> AppFolderRefusal | None:
     `not_private` for a change of mode). The folders to look at are kept in a list, never by recursion, so no depth
     is too deep for the walk (the system's path limit refuses first, `unchecked`). Cost: one `lstat` per entry,
     about 5 ms per 1,000 entries (journal S0323 round 3). POSIX only; macOS ACLs are not judged, a stated limit."""
+    if sys.platform == "win32":  # never called there: no mode bits, no owner (`prepare`)
+        return None
     folder = str(path)
     me = os.geteuid()
     todo = [path]

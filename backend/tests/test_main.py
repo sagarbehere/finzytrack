@@ -2476,6 +2476,8 @@ def test_S0323_r2_a_folder_inside_that_could_not_be_made_private_or_looked_at_re
 
 def _seen_as_another_accounts(monkeypatch: pytest.MonkeyPatch, *planted: Path) -> None:
     """A test cannot `chown`: `os.lstat` tells these entries as another account's (the walk's one seam)."""
+    if sys.platform == "win32":
+        pytest.skip(NO_MODE_BITS)
     real = os.lstat
     me = os.geteuid()
 
