@@ -403,6 +403,73 @@ EDGES = """option "operating_currency" "EUR"
 2026-12-01 balance Assets:BrokerQ:A 10 VTI
 2026-12-01 balance Assets:BrokerR:A 0 VTI
 
+; S0334 fix round 4 (verifier r4): SameDay1/SameDay2 differ only in the order of two checks of one day on two accounts
+; (Sub's failing check written before or after Old's zero check over it); DeepFail: a failing check on Old:Mid, which
+; Old's zero check above it settles otherwise; Fallback: a zero check on an unopened name with no line, newer than Old's
+2020-01-01 open Assets:SameDay1
+2020-01-01 open Assets:SameDay1:A VTI
+2020-01-01 open Assets:SameDay1:Old
+2020-01-01 open Assets:SameDay1:Old:Sub VTI
+2020-01-01 open Assets:SameDay2
+2020-01-01 open Assets:SameDay2:A VTI
+2020-01-01 open Assets:SameDay2:Old
+2020-01-01 open Assets:SameDay2:Old:Sub VTI
+2020-01-01 open Assets:DeepFail
+2020-01-01 open Assets:DeepFail:A VTI
+2020-01-01 open Assets:DeepFail:Old
+2020-01-01 open Assets:DeepFail:Old:Mid
+2020-01-01 open Assets:DeepFail:Old:Mid:Leaf VTI
+2020-01-01 open Assets:Fallback
+2020-01-01 open Assets:Fallback:Old VTI
+2020-01-01 open Assets:Fallback:Z VTI
+2020-06-01 * "cash, fix round 4"
+  Assets:SameDay1  40.00 USD
+  Assets:SameDay2  40.00 USD
+  Assets:DeepFail  40.00 USD
+  Assets:Fallback  40.00 USD
+  Equity:Opening  -160.00 USD
+2020-12-01 * "fix round 4: buy"
+  Assets:SameDay1:Old:Sub  5 VTI
+  Assets:SameDay2:Old:Sub  5 VTI
+  Assets:DeepFail:Old:Mid:Leaf  5 VTI
+  Assets:Fallback:Old  5 VTI
+  Equity:Opening  -20 VTI
+2021-01-01 balance Assets:SameDay1:Old:Sub 5 VTI
+2021-01-01 balance Assets:SameDay2:Old:Sub 5 VTI
+2021-01-01 balance Assets:DeepFail:Old:Mid:Leaf 5 VTI
+2021-05-01 * "fix round 4: sell"
+  Assets:SameDay1:Old:Sub  -5 VTI
+  Assets:SameDay2:Old:Sub  -5 VTI
+  Assets:DeepFail:Old:Mid:Leaf  -5 VTI
+  Assets:Fallback:Old  -5 VTI
+  Equity:Opening  20 VTI
+2021-06-01 * "fix round 4: A buys"
+  Assets:SameDay1:A  10 VTI
+  Assets:SameDay2:A  10 VTI
+  Assets:DeepFail:A  10 VTI
+  Equity:Opening  -30 VTI
+2021-06-01 balance Assets:Fallback:Old 0 VTI
+2022-01-01 balance Assets:SameDay1:Old:Sub 5 VTI
+2022-01-01 balance Assets:SameDay1:Old 0 VTI
+2022-01-01 balance Assets:SameDay2:Old 0 VTI
+2022-01-01 balance Assets:SameDay2:Old:Sub 5 VTI
+2022-01-01 balance Assets:DeepFail:Old 0 VTI
+2023-01-01 * "Fallback: Z buys"
+  Assets:Fallback:Z  3 VTI
+  Equity:Opening  -3 VTI
+2023-06-01 * "Fallback: Z sells"
+  Assets:Fallback:Z  -3 VTI
+  Equity:Opening  3 VTI
+2024-01-01 balance Assets:DeepFail:Old:Mid 5 VTI
+2026-11-01 balance Assets:SameDay1 40.00 USD
+2026-11-01 balance Assets:SameDay2 40.00 USD
+2026-11-01 balance Assets:DeepFail 40.00 USD
+2026-11-01 balance Assets:Fallback 40.00 USD
+2026-12-01 balance Assets:SameDay1:A 10 VTI
+2026-12-01 balance Assets:SameDay2:A 10 VTI
+2026-12-01 balance Assets:DeepFail:A 10 VTI
+2026-12-01 balance Assets:Fallback:Typo 0 VTI
+
 2026-10-05 * "ghost spend"
   Assets:Ghost  -20.00 EUR
   Expenses:Food
@@ -626,3 +693,23 @@ def test_fix_round_3_on_the_built_mirror(edges: main.UserContainer) -> None:
         "Assets:BrokerS:Old2",
     )
     assert marks["Assets:BrokerS"].state == "reconciled"
+
+
+def test_fix_round_4_on_the_built_mirror(edges: main.UserContainer) -> None:
+    # S0334 fix round 4 (verifier r4; owner, 2026-12-14: "Fix and land now"), on Beancount's own verdicts:
+    # V4-1: Sub's failing check and Old's zero check over it share 2022-01-01; written in either order, the broker
+    #   fails through 2021-12-31 on Old (must-not-pass: SameDay1 through 2026-11-30 on A, as at 99542bec);
+    # V4-2: Old:Mid's own failing check of 2024 is newer than Old's zero check over it: Mid is a part, so DeepFail
+    #   fails through 2021-12-31 on Old (must-not-pass: 2026-11-30 on A);
+    # V4-3: the unopened Typo's zero check (no line) does not outrank Old's settled one: Z's 2023 trade follows Old's
+    #   date with no check over Z, so ○, one unchecked, no date (must-not-pass: ✓ through 2026-11-30 on Typo).
+    marks = edge_marks(edges, "2026-12-13")
+    vti = {
+        name: {c.commodity: c for c in marks[name].commodities}["VTI"]
+        for name in ("Assets:SameDay1", "Assets:SameDay2", "Assets:DeepFail", "Assets:Fallback")
+    }
+    for name in ("Assets:SameDay1", "Assets:SameDay2", "Assets:DeepFail"):
+        got = vti[name]
+        assert (got.state, got.reconciled_through, got.through_account) == ("fails", "2021-12-31", f"{name}:Old"), name
+    f = vti["Assets:Fallback"]
+    assert (f.state, f.unchecked_holders, f.reconciled_through, f.through_account) == ("never_checked", 1, None, None)

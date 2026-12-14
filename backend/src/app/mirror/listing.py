@@ -1533,10 +1533,10 @@ class Subtree:
       cover is not older, or covers a left-out account, whose zero cover follows it; so the date stays, or is None
       when the posting has no cover). Left out, unless no other part is left: an account below holding none of it
       whose cover (`_best`, S0334 fix round 3, RT2-2) says zero and follows every posting on it or below it, with no
-      failing check of its own newer than that cover (RT2-1; one newer above it keeps that account a part, `_settled`)
-      (RT-3: nothing left to confirm), and an account no `open` names with no posting in it (its check is listed
-      nowhere, S0334 verifier r1 V1-1; with postings it counts, r2 V2-1). When nothing else is left, the one of those
-      whose cover is newest is the part (fix round 3, V3-1, RT2-4: `_newest`)."""
+      failing check of its own on or after that cover's day (RT2-1, V4-1: `_settled`) (RT-3: nothing left to confirm),
+      and an account no `open` names with no posting in it (its check is listed nowhere, S0334 verifier r1 V1-1; with
+      postings it counts, r2 V2-1). When nothing else is left, the one of those whose cover is newest is the part (fix
+      round 3, V3-1, RT2-4: `_newest`), a settled one before an unopened one (fix round 4, V4-3)."""
 
     failing: int
     unchecked: int
@@ -1763,17 +1763,23 @@ def _subtree(
         unchecked = sum(not _checked_over(holder, account, covering, up) for holder in held)
         # the last posting in the commodity on each account or below it, up to the end cut
         lines = {name: sums[name][commodity].posting_id for name in inside if commodity in sums[name]}
-        # accounts below with a check and nothing for it to confirm: settled at zero (RT-3, RT2-1, RT2-2), or a check
-        # on a name no `open` declares with no line in the commodity (S0334 verifier r1 V1-1, r2 V2-1); when nothing
-        # else is a part, the newest of their covers dates it (V3-1, RT2-4)
+        # accounts below with a check and nothing for it to confirm: a check on a name no `open` declares with no line
+        # in the commodity (`empty`: S0334 verifier r1 V1-1, r2 V2-1), or settled at zero (RT-3, RT2-1, RT2-2, V4-1);
+        # when nothing else is a part, the newest of their covers dates it (V3-1, RT2-4), the settled ones first (V4-3)
         fails = failed.get(commodity, {})
+        empty = {name for name in covering - {account} - set(held) if name in unknown and name not in lines}
         settled = {
             name
-            for name in covering - {account} - set(held)
-            if (name in unknown and name not in lines)
-            or _settled(name, account, (mine, fails, up), lines.get(name), (dates, lasts))
+            for name in covering - {account} - set(held) - empty
+            if _settled(name, account, (mine, fails, up), lines.get(name), (dates, lasts))
         }
-        parts = sorted((covering | set(held)) - settled) or _newest(account, sorted(settled), mine, up)
+        # an unopened name with no line confirms nothing in the ledger: it dates the commodity only when no settled
+        # account is left (S0334 verifier r4 V4-3)
+        parts = (
+            sorted((covering | set(held)) - settled - empty)
+            or _newest(account, sorted(settled), mine, up)
+            or _newest(account, sorted(empty), mine, up)
+        )
         through = _cover(account, parts, mine, up)
         if through is not None:
             start = _last_by(dates, lasts, through.check.date, inclusive=False)
@@ -1805,13 +1811,23 @@ def _settled(
     last: int | None,
     days: tuple[list[str], list[int]],
 ) -> bool:
-    """RT-3 (S0334 fix round 2, fix round 3): an account below holding none of the commodity of its own is settled when
-    its cover (`_best`: the newest passing check on it or above it up to `account`, RT2-2) says zero, no posting on it
-    or below it comes on or after that check's day, and its own newest failing check, if any, is older (date, then the
-    load's order; RT2-1): nothing there is left for a check to confirm, so it holds no date back (a closed, sold-out
-    account needs no new check, nor do its sub-accounts once a zero check above them follows them). A newer failing
-    check on an account above it needs no look here: that account is then no settled one itself (its cover is not
-    newer than this one's), so it is a part whose cover is not newer, and holds the date at least as far back.
+    """RT-3 (S0334 fix rounds 2 to 4): an account below holding none of the commodity of its own is settled when its
+    cover (`_best`: the newest passing check on it or above it up to `account`, RT2-2) says zero, no posting on it or
+    below it comes on or after that check's day, and its own newest failing check, if any, is older (RT2-1): nothing
+    there is left for a check to confirm, so it holds no date back (a closed, sold-out account needs no new check, nor
+    do its sub-accounts once a zero check above them follows them). "Older": by date, then the load's order when the
+    cover is its own check (as S0328 orders one account's checks); by date alone when the cover is on an account above
+    it, so a failing check on the cover's own day keeps it a part (Beancount checks both at the start of the day; the
+    order of two lines on two accounts means nothing: verifier r4 V4-1).
+
+    A failing check on an account above it is not read (the proof, made exact on same-day ties in fix round 4, V4-4):
+    one dated on or after this cover's day that no passing check of its own account follows on that day makes that
+    account no settled one (its cover is on its own path, so not newer than this one's, and a settled account's
+    failing check is before its cover), so it is a part, its cover not newer, and on a tie of dates on this cover's
+    account or above it, first in name order: this account changes neither the date nor the account named. One that a
+    passing check of its own account follows on its day is superseded there, and that check, of the same day on this
+    account's path, covers this account at that date too (`_best` takes the nearer check of a tie, so this cover may
+    be a check below it of that day).
     `checks`: each account's newest passing check, each account's newest failing check (date, row), the parents."""
     newest, fails, up = checks
     cover = _best(name, account, newest, up)
@@ -1820,13 +1836,18 @@ def _settled(
     if last is not None and last > _last_by(*days, cover.check.date, inclusive=False):
         return False
     failing = fails.get(name)
-    return failing is None or failing < (cover.check.date, cover.check.row)
+    if failing is None:
+        return True
+    if cover.account == name:  # its own checks: on one day, the load's order (as S0328 orders them)
+        return failing < (cover.check.date, cover.check.row)
+    return failing[0] < cover.check.date  # a cover on another account: on its day, the order says nothing (V4-1)
 
 
 def _newest(account: str, settled: list[str], newest: dict[str, CheckRow], up: dict[str, str | None]) -> list[str]:
     """The part that dates a commodity only settled accounts are left in (S0334 fix round 3, V3-1, RT2-4): the one whose
     cover is newest, the first in name order on a tie (each has had no posting since its cover, so the newest is the
-    truest day); none when none has a cover (a failing-only check on a name no `open` declares)."""
+    truest day); none when none has a cover (a failing-only check on a name no `open` declares). `_subtree` asks it
+    first for the accounts settled at zero, then for the unopened names with no posting (fix round 4, V4-3)."""
     chosen: tuple[str, Through] | None = None
     for name in settled:
         best = _best(name, account, newest, up)
