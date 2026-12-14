@@ -10,10 +10,13 @@ built mirror's `passed`, Beancount's own (T8).
 from __future__ import annotations
 
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from app import main
+from app.domain.errors import DomainError
+from app.platform.errors import ErrorCode
 from tests.ops.test_operations_real_engine import LINEAGE
 from tests.transactions.test_totals_oracle import call, running
 
@@ -109,10 +112,12 @@ def test_the_built_mirror_gives_every_mark(user: main.UserContainer) -> None:
     assert (eur.transactions_since, eur.pending_after_through) == (7, 1)
 
     (bank,) = marks["Assets:Bank"].commodities
-    assert (marks["Assets:Bank"].state, bank.reconciled_through, bank.transactions_since) == (
-        "reconciled",
+    # Beancount's subtree rule (owner, 2026-12-14): Checking's failing check fails its parent too
+    assert (marks["Assets:Bank"].state, bank.reconciled_through, bank.transactions_since, bank.failing_below) == (
+        "fails",
         "2026-10-31",
         7,
+        1,
     )
 
     broker = marks["Assets:Broker"]
@@ -132,3 +137,163 @@ def test_before_the_failing_check_the_account_reads_reconciled(user: main.UserCo
         ("Assets:Bank", "reconciled"),
         ("Assets:Bank:Checking", "reconciled"),
     ]
+
+
+# Fix round 1 (S0328): the red team's and the verifier's cases on the built mirror (RF-1, RF-2, RF-8, V-2).
+EDGES = """option "operating_currency" "EUR"
+
+2020-01-01 open Assets:Multi
+2020-01-01 open Assets:Tol EUR
+2020-01-01 open Assets:PadMulti
+2020-01-01 open Assets:PadZero EUR
+2020-01-01 open Assets:PadBank EUR
+2020-01-01 open Assets:BrokerA
+2020-01-01 open Assets:BrokerA:VTI VTI
+2020-01-01 open Assets:BrokerB
+2020-01-01 open Assets:BrokerB:VTI VTI
+2020-01-01 open Assets:BrokerC
+2020-01-01 open Assets:BrokerC:VTI VTI
+2020-01-01 open Assets:BrokerC:VOO VOO
+2020-01-01 open Equity:Opening
+2020-01-01 open Expenses:Food
+
+2026-10-01 * "multi"
+  Assets:Multi  100.00 EUR
+  Assets:Multi  50.00 USD
+  Equity:Opening  -100.00 EUR
+  Equity:Opening  -50.00 USD
+2026-11-01 balance Assets:Multi 100.00 EUR
+2026-11-01 balance Assets:Multi 60.00 USD
+
+2026-10-01 * "tol"
+  Assets:Tol  100.30 EUR
+  Equity:Opening
+2026-11-01 balance Assets:Tol 100.00 ~ 0.50 EUR
+2026-11-02 balance Assets:Tol 100 EUR
+
+2026-09-30 pad Assets:PadMulti Equity:Opening
+2026-10-01 balance Assets:PadMulti 12.00 EUR
+2026-10-01 balance Assets:PadMulti 5.00 USD
+
+2026-09-01 * "pz"
+  Assets:PadZero  7.00 EUR
+  Equity:Opening
+2026-09-30 pad Assets:PadZero Equity:Opening
+2026-10-01 balance Assets:PadZero 7.00 EUR
+
+2026-10-01 * "o"
+  Assets:PadBank  100.00 EUR
+  Equity:Opening
+2026-10-02 balance Assets:PadBank 100.00 EUR
+2026-10-15 pad Assets:PadBank Equity:Opening
+2026-12-01 balance Assets:PadBank 130.00 EUR
+
+2026-10-05 * "buy"
+  Assets:BrokerA  40.00 USD
+  Assets:BrokerA:VTI  10 VTI
+  Assets:BrokerB  40.00 USD
+  Assets:BrokerB:VTI  10 VTI
+  Assets:BrokerC  40.00 USD
+  Assets:BrokerC:VTI  10 VTI
+  Assets:BrokerC:VOO  5 VOO
+  Equity:Opening  -120.00 USD
+  Equity:Opening  -20 VTI
+  Equity:Opening  -10 VTI
+  Equity:Opening  -5 VOO
+2026-11-01 balance Assets:BrokerA 40.00 USD
+2026-11-01 balance Assets:BrokerA:VTI 10 VTI
+2026-11-01 balance Assets:BrokerB 40.00 USD
+2026-11-01 balance Assets:BrokerB:VTI 12 VTI
+2026-11-01 balance Assets:BrokerC 40.00 USD
+2026-11-01 balance Assets:BrokerC:VOO 5 VOO
+
+2026-10-05 * "ghost spend"
+  Assets:Ghost  -20.00 EUR
+  Expenses:Food
+2026-11-01 balance Assets:Ghost -20.00 EUR
+"""
+
+
+@pytest.fixture(scope="module")
+def edges(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+    root = tmp_path_factory.mktemp("reconcile-edges")
+    books = root / "Books"
+    books.mkdir()
+    (books / "main.beancount").write_text(EDGES, encoding="utf-8")
+    (books / ".finzytrack").mkdir()
+    (books / ".finzytrack" / "workspace.json").write_text(
+        f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}'
+    )
+    with running(books, root) as container:
+        yield container
+
+
+def edge_marks(user: main.UserContainer, as_of: str) -> dict[str, Any]:
+    return {a.account: a for a in call(user, "reconcile.status", {"as_of": as_of, "limit": 100}).data.items}
+
+
+def test_the_subtree_rule_on_the_built_mirror(edges: main.UserContainer) -> None:
+    # RF-1 (owner, 2026-12-14: "For RC1, APply Beancount's own subtree rule"): cash on the parent and VTI on a child
+    # with its own passing check: ✓; a failing child check: ✕; a holder with no check on itself or above it: ○
+    marks = edge_marks(edges, "2026-11-30")
+    a = {c.commodity: c for c in marks["Assets:BrokerA"].commodities}
+    assert (marks["Assets:BrokerA"].state, a["VTI"].state, a["VTI"].unchecked_holders) == (
+        "reconciled",
+        "reconciled",
+        0,
+    )
+    b = {c.commodity: c for c in marks["Assets:BrokerB"].commodities}
+    assert (marks["Assets:BrokerB"].state, b["VTI"].state, b["VTI"].failing_below) == ("fails", "fails", 1)
+    c = {m.commodity: m for m in marks["Assets:BrokerC"].commodities}
+    assert marks["Assets:BrokerC"].state == "not_reconciled"
+    assert [(k, m.state, m.unchecked_holders) for k, m in sorted(c.items())] == [
+        ("USD", "reconciled", 0),
+        ("VOO", "reconciled", 0),
+        ("VTI", "never_checked", 1),
+    ]
+
+
+def test_two_commodities_on_one_day_and_an_explicit_tolerance(edges: main.UserContainer) -> None:
+    # RF-8: EUR passes and USD fails on one day; `~ 0.50` passes 0.30 off, the integer check the next day fails
+    marks = edge_marks(edges, "2026-11-30")
+    multi = marks["Assets:Multi"]
+    assert (multi.state, [(c.commodity, c.state) for c in multi.commodities]) == (
+        "fails",
+        [("EUR", "reconciled"), ("USD", "fails")],
+    )
+    (tol,) = marks["Assets:Tol"].commodities
+    assert (tol.state, tol.reconciled_through) == ("fails", "2026-10-31")
+    assert tol.newest_failing is not None
+    assert (tol.newest_failing.day_end, tol.newest_failing.off_by) == ("2026-11-01", "0.30")
+    (before,) = edge_marks(edges, "2026-10-31")["Assets:Tol"].commodities
+    assert (before.state, before.reconciled_through) == ("reconciled", "2026-10-31")
+
+
+def test_a_pad_filling_two_commodities_and_a_pad_that_filled_nothing(edges: main.UserContainer) -> None:
+    # RF-8: one pad feeds both checks, each with its own amount; a pad whose check already agreed names no pad
+    marks = edge_marks(edges, "2026-11-30")
+    pads = {c.commodity: c.through_check.pad for c in marks["Assets:PadMulti"].commodities if c.through_check}
+    assert {k: (p.date, p.units) for k, p in pads.items() if p is not None} == {
+        "EUR": ("2026-09-30", "12.00"),
+        "USD": ("2026-09-30", "5.00"),
+    }
+    (zero,) = marks["Assets:PadZero"].commodities
+    assert zero.state == "reconciled"
+    assert zero.through_check is not None
+    assert zero.through_check.pad is None
+
+
+def test_beancounts_padding_is_no_transaction_since(edges: main.UserContainer) -> None:
+    # RF-2: the pad of 2026-10-15 makes a padding transaction after the check of 2026-10-02; read before the check it
+    # feeds, nothing the user wrote follows the reconciled day
+    (eur,) = edge_marks(edges, "2026-11-15")["Assets:PadBank"].commodities
+    assert (eur.reconciled_through, eur.transactions_since, eur.pending_after_through) == ("2026-10-01", 0, 0)
+
+
+@pytest.mark.error_code("ACCOUNT_UNKNOWN")
+def test_a_check_on_an_account_no_open_names_is_neither_listed_nor_asked(edges: main.UserContainer) -> None:
+    # V-2: Beancount keeps the check (and reports the account unknown); one answer for one name
+    assert "Assets:Ghost" not in edge_marks(edges, "2026-11-30")
+    with pytest.raises(DomainError) as refused:
+        call(edges, "reconcile.status", {"account": "Assets:Ghost"})
+    assert refused.value.code == ErrorCode.ACCOUNT_UNKNOWN

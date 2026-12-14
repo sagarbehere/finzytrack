@@ -178,6 +178,8 @@ def test_the_worked_example_a_failing_check_after_a_passing_one(tmp_path: Path) 
                 "older_failing": 0,
                 "transactions_since": 7,  # salary, rent, bakery, two Market Hall, coffee, the gym
                 "pending_after_through": 1,  # the gym (!)
+                "failing_below": 0,
+                "unchecked_holders": 0,
             }
         ],
     }
@@ -218,15 +220,19 @@ def test_a_padded_check_counts_as_reconciled_with_the_amount_padded(tmp_path: Pa
 
 def test_a_parents_check_covers_its_sub_accounts_and_only_its_own_checks_count(tmp_path: Path) -> None:
     rig = rig_of(tmp_path)
-    parent = marks(rig, as_of="2026-11-30")["Assets:Bank"]
+    parent = marks(rig, as_of="2026-11-29")["Assets:Bank"]
     (eur,) = parent["commodities"]
     assert (parent["state"], eur["reconciled_through"]) == ("reconciled", "2026-10-31")
     # the sub-accounts' November lines count after the parent's check: Checking's 7 and Savings' interest
     assert (eur["transactions_since"], eur["pending_after_through"]) == (8, 1)
-    # Checking's failing check is Checking's, never the parent's (the window rolls a collapsed parent up)
-    assert eur["newest_failing"] is None
     # Savings has no check of its own: it is not listed
     assert SAVINGS not in marks(rig, as_of="2026-11-30")
+    # Beancount's subtree rule (owner, 2026-12-14): Checking's failing check of 2026-12-01 fails the parent too; the
+    # parent's own newest failing check stays its own (none), the failing account below it is counted
+    failing = marks(rig, as_of="2026-11-30")["Assets:Bank"]
+    (eur,) = failing["commodities"]
+    assert (failing["state"], eur["state"], eur["newest_failing"]) == ("fails", "fails", None)
+    assert (eur["failing_below"], eur["unchecked_holders"], eur["reconciled_through"]) == (1, 0, "2026-10-31")
 
 
 def test_a_held_commodity_with_no_check_is_never_reconciled(tmp_path: Path) -> None:
@@ -243,6 +249,8 @@ def test_a_held_commodity_with_no_check_is_never_reconciled(tmp_path: Path) -> N
         "older_failing": 0,
         "transactions_since": None,
         "pending_after_through": None,
+        "failing_below": 0,
+        "unchecked_holders": 1,  # the broker itself holds the 10 VTI
     }
 
 
@@ -399,13 +407,23 @@ def test_a_sound_mirror_is_answered(tmp_path: Path) -> None:
 
 def test_what_follows_a_check_counts_transactions_from_its_own_day(tmp_path: Path) -> None:
     # A check dated 2026-11-01 confirms the end of 2026-10-31, so a line dated 2026-11-01 follows it; a transfer
-    # between two accounts under the checked parent is one transaction (two postings); Beancount's padding (`P`) is
-    # no pending line; the `!` one is. A name that only starts alike (`Assets:BankX`) is no sub-account.
+    # between two accounts under the checked parent is one transaction (two postings); Beancount's padding (`P` at no
+    # parsed transaction's place) is no transaction since (RF-2: the user never wrote it), a transaction the user wrote
+    # with the flag `P` is one; the `!` one is pending. A name that only starts alike (`Assets:BankX`) is no
+    # sub-account.
     txns = [
         T("2026-10-01", "Opening", "", (P(CHECKING, "100.00"), P("Equity:Opening", "-100.00"))),
         T("2026-11-01", "Shop", "on the check's day", (P(CHECKING, "-1.00"), P("Expenses:Food", "1.00"))),
         T("2026-11-02", None, "transfer", (P(CHECKING, "-10.00"), P(SAVINGS, "10.00"))),
-        T("2026-11-03", None, "(Padding inserted)", (P(CHECKING, "2.00"), P("Equity:Adjustments", "-2.00")), flag="P"),
+        T(
+            "2026-11-03",
+            None,
+            "(Padding inserted)",
+            (P(CHECKING, "2.00"), P("Equity:Adjustments", "-2.00")),
+            flag="P",
+            key=None,
+        ),
+        T("2026-11-03", "Written", "flag P", (P(CHECKING, "-0.50"), P("Expenses:Food", "0.50")), flag="P"),
         T("2026-11-04", "Gym", "", (P(CHECKING, "-3.00"), P("Expenses:Food", "3.00")), flag="!"),
         T("2026-11-05", "Other", "", (P("Assets:BankX", "5.00"), P("Equity:Opening", "-5.00"))),
     ]
@@ -425,3 +443,202 @@ def test_what_follows_a_check_counts_transactions_from_its_own_day(tmp_path: Pat
 def test_the_last_day_of_the_calendar_reads_every_check(tmp_path: Path) -> None:
     # as_of 9999-12-31 has no next day: every check is read, never an overflow
     assert marks(rig_of(tmp_path), as_of="9999-12-31")[CHECKING]["state"] == "fails"
+
+
+# -- fix round 1 (S0328: V-1, V-2, V-4, RF-1, RF-8) --------------------------------------------------------------------
+
+BANK_TXNS = [
+    T("2026-10-01", "Opening", "", (P(CHECKING, "100.00"), P("Equity:Opening", "-100.00"))),
+    T("2026-10-10", "Shop", "", (P(CHECKING, "-10.00"), P("Expenses:Food", "10.00"))),
+    T("2026-10-25", "Coffee", "", (P(CHECKING, "-1.00"), P("Expenses:Food", "1.00"))),
+]
+
+
+def test_of_two_passing_checks_the_newest_gives_the_date_and_what_follows(tmp_path: Path) -> None:
+    # V-1 (Finance meaning 7: "Reconciled through" is the newest check that agrees): 100.00 agrees at the end of
+    # 2026-10-04, 90.00 at the end of 2026-10-19; only the coffee follows the newer one
+    checks = [check(1, "2026-10-05", CHECKING, "100.00"), check(2, "2026-10-20", CHECKING, "90.00")]
+    (eur,) = marks(rig_of(tmp_path, checks, BANK_TXNS), as_of="2026-10-31")[CHECKING]["commodities"]
+    assert (eur["state"], eur["reconciled_through"], eur["through_check"]["amount"]) == (
+        "reconciled",
+        "2026-10-19",
+        "90.00",
+    )
+    assert (eur["transactions_since"], eur["pending_after_through"]) == (1, 0)
+
+
+def test_two_checks_on_one_day_the_later_in_the_ledger_is_the_newest(tmp_path: Path) -> None:
+    # V-4: same day, same commodity: the load's later check (Beancount's order: the later line) is the one named
+    passing = [check(1, "2026-10-20", CHECKING, "90.0"), check(2, "2026-10-20", CHECKING, "90.00")]
+    (eur,) = marks(rig_of(tmp_path, passing, BANK_TXNS), as_of="2026-10-31")[CHECKING]["commodities"]
+    assert (eur["through_check"]["amount"], eur["through_check"]["target"]["key_digest"]) == ("90.00", "b-2")
+    failing = [
+        check(1, "2026-10-20", CHECKING, "95.00", passed=False, diff="-5.00"),
+        check(2, "2026-10-20", CHECKING, "96.00", passed=False, diff="-6.00"),
+    ]
+    (eur,) = marks(rig_of(tmp_path / "failing", failing, BANK_TXNS), as_of="2026-10-31")[CHECKING]["commodities"]
+    assert (eur["newest_failing"]["off_by"], eur["older_failing"]) == ("-6.00", 1)
+
+
+def test_two_commodities_checked_on_one_day_one_passing_one_failing(tmp_path: Path) -> None:
+    # RF-8 (Assets:Multi): the account fails, each commodity keeps its own state
+    txns = [
+        T(
+            "2026-10-01",
+            "multi",
+            "",
+            (
+                P(CHECKING, "100.00"),
+                P(CHECKING, "50.00", commodity="USD"),
+                P("Equity:Opening", "-100.00"),
+                P("Equity:Opening", "-50.00", commodity="USD"),
+            ),
+        )
+    ]
+    checks = [
+        check(1, "2026-11-01", CHECKING, "100.00"),
+        check(2, "2026-11-01", CHECKING, "60.00", commodity="USD", passed=False, diff="-10.00"),
+    ]
+    mark = marks(rig_of(tmp_path, checks, txns), as_of="2026-11-30")[CHECKING]
+    assert mark["state"] == "fails"
+    assert [(c["commodity"], c["state"]) for c in mark["commodities"]] == [("EUR", "reconciled"), ("USD", "fails")]
+
+
+BROKER_VTI = "Assets:Broker:VTI"
+BROKER_VOO = "Assets:Broker:VOO"
+BROKER_ACCOUNTS = [*ACCOUNTS, account(BROKER_VTI, "Assets"), account(BROKER_VOO, "Assets")]
+BROKER_TXNS = [
+    T(
+        "2026-10-05",
+        "buy",
+        "",
+        (
+            P("Assets:Broker", "40.00", commodity="USD"),
+            P(BROKER_VTI, "10", commodity="VTI"),
+            P("Equity:Opening", "-40.00", commodity="USD"),
+            P("Equity:Opening", "-10", commodity="VTI"),
+        ),
+    ),
+    T("2026-10-06", "buy", "", (P(BROKER_VOO, "5", commodity="VOO"), P("Equity:Opening", "-5", commodity="VOO"))),
+    T("2026-11-10", "buy", "", (P(BROKER_VTI, "1", commodity="VTI"), P("Equity:Opening", "-1", commodity="VTI"))),
+]
+
+
+def broker(tmp: Path, checks: list[dict[str, Any]], txns: list[T] | None = None) -> dict[str, dict[str, Any]]:
+    rig = Rig(
+        tmp,
+        sorted(BROKER_TXNS if txns is None else txns, key=lambda t: t.date),
+        parents=PARENTS,
+        extra={"m_accounts": BROKER_ACCOUNTS, "m_balance_assertions": checks},
+    )
+    return marks(rig, as_of="2026-11-30")
+
+
+def by_commodity(mark: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return {c["commodity"]: c for c in mark["commodities"]}
+
+
+def test_a_parents_units_checked_on_the_sub_accounts_that_hold_them_are_reconciled(tmp_path: Path) -> None:
+    # RF-1 (owner, 2026-12-14: "For RC1, APply Beancount's own subtree rule"): cash checked on the broker, each
+    # security on the sub-account that holds it: the broker is ✓, though it has no VTI or VOO check of its own
+    checks = [
+        check(1, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+        check(2, "2026-11-01", BROKER_VTI, "10", commodity="VTI"),
+        check(3, "2026-11-01", BROKER_VOO, "5", commodity="VOO"),
+    ]
+    found = broker(tmp_path, checks)
+    mark = found["Assets:Broker"]
+    assert mark["state"] == "reconciled"
+    vti = by_commodity(mark)["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_check"], vti["transactions_since"]) == (
+        "reconciled",
+        None,  # the broker's own checks give its dates; VTI's is on the sub-account's own mark
+        None,
+        None,
+    )
+    assert (vti["failing_below"], vti["unchecked_holders"]) == (0, 0)
+    assert found[BROKER_VTI]["state"] == "reconciled"
+
+
+def test_a_failing_check_on_a_sub_account_fails_the_parent(tmp_path: Path) -> None:
+    # RF-1: the VTI account holds 11 at the end of 2026-11-30 and its 2026-12-01 check says 12: ✕ on the broker too
+    checks = [
+        check(1, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+        check(2, "2026-11-01", BROKER_VTI, "10", commodity="VTI"),
+        check(3, "2026-12-01", BROKER_VTI, "12", commodity="VTI", passed=False, diff="-1"),
+        check(4, "2026-11-01", BROKER_VOO, "5", commodity="VOO"),
+    ]
+    mark = broker(tmp_path, checks)["Assets:Broker"]
+    assert mark["state"] == "fails"
+    vti = by_commodity(mark)["VTI"]
+    assert (vti["state"], vti["failing_below"], vti["unchecked_holders"], vti["newest_failing"]) == (
+        "fails",
+        1,
+        0,
+        None,
+    )
+    assert by_commodity(mark)["USD"]["state"] == "reconciled"
+
+
+def test_a_failing_check_below_fails_the_parent_even_where_nothing_is_held(tmp_path: Path) -> None:
+    # a check that says 3 VTI on an account that holds none is a difference all the same
+    checks = [
+        check(1, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+        check(2, "2026-11-01", BROKER_VTI, "10", commodity="VTI"),
+        check(3, "2026-11-01", BROKER_VOO, "5", commodity="VOO"),
+        check(4, "2026-11-01", BROKER_VOO, "3", commodity="VTI", passed=False, diff="-3"),
+    ]
+    vti = by_commodity(broker(tmp_path, checks)["Assets:Broker"])["VTI"]
+    assert (vti["state"], vti["failing_below"]) == ("fails", 1)
+
+
+def test_a_holder_with_no_check_on_itself_or_above_it_leaves_the_parent_not_reconciled(tmp_path: Path) -> None:
+    # RF-1: VOO is checked below, VTI is held below with no check on the VTI account nor on the broker: ○
+    checks = [
+        check(1, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+        check(2, "2026-11-01", BROKER_VOO, "5", commodity="VOO"),
+    ]
+    mark = broker(tmp_path, checks)["Assets:Broker"]
+    assert mark["state"] == "not_reconciled"
+    states = {c: (m["state"], m["unchecked_holders"]) for c, m in by_commodity(mark).items()}
+    assert states == {"USD": ("reconciled", 0), "VOO": ("reconciled", 0), "VTI": ("never_checked", 1)}
+
+
+def test_a_check_on_the_parent_covers_every_holder_below_it(tmp_path: Path) -> None:
+    # the near miss of the test above: the broker's own VTI check covers the VTI account (Beancount sums the subtree)
+    checks = [
+        check(1, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+        check(2, "2026-11-01", "Assets:Broker", "10", commodity="VTI"),
+        check(3, "2026-11-01", BROKER_VOO, "5", commodity="VOO"),
+    ]
+    mark = broker(tmp_path, checks)["Assets:Broker"]
+    assert mark["state"] == "reconciled"
+    vti = by_commodity(mark)["VTI"]
+    assert (vti["reconciled_through"], vti["transactions_since"], vti["unchecked_holders"]) == ("2026-10-31", 1, 0)
+
+
+def test_holders_are_each_account_with_its_own_amount_not_the_parents_sum(tmp_path: Path) -> None:
+    # two sub-accounts holding +5 and -5 VTI sum to 0 on the broker, yet each holds VTI with no check: ○
+    txns = [
+        T(
+            "2026-10-05",
+            "move",
+            "",
+            (P(BROKER_VTI, "5", commodity="VTI"), P(BROKER_VOO, "-5", commodity="VTI")),
+        )
+    ]
+    checks = [check(1, "2026-11-01", "Assets:Broker", "0.00", commodity="USD")]
+    vti = by_commodity(broker(tmp_path, checks, txns)["Assets:Broker"])["VTI"]
+    assert (vti["state"], vti["unchecked_holders"]) == ("never_checked", 2)
+
+
+def test_a_check_on_an_account_no_open_names_is_neither_listed_nor_asked(tmp_path: Path) -> None:
+    # V-2: Beancount keeps a `balance` on an undeclared account (it reports the account unknown); the Accounts page has
+    # no row for it, so reconcile.status lists it nowhere and answers its name as every other read does
+    checks = [*CHECKS, check(9, "2026-11-01", "Assets:Ghost", "0")]
+    rig = rig_of(tmp_path, checks)
+    assert "Assets:Ghost" not in marks(rig)
+    assert refusal(rig.request("reconcile.status", account="Assets:Ghost"))[1] == ErrorCode.ACCOUNT_UNKNOWN
+    # its near miss: an undeclared parent of a declared account is a name of the ledger, listed with its check
+    parent = [*CHECKS, check(9, "2026-11-01", "Assets", "5100.00")]
+    assert "Assets" in marks(rig_of(tmp_path / "p", parent))

@@ -366,7 +366,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending). An account is reconciled only when every commodity it holds has a passing check and none fails. Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
+        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
         get: operations["reconcile_status"];
         put?: never;
         post?: never;
@@ -1989,6 +1989,11 @@ export interface components {
         CommodityMark: {
             /** Commodity */
             commodity: string;
+            /**
+             * Failing Below
+             * @description How many accounts below this one have a failing check in it (each makes it fail here too).
+             */
+            failing_below: number;
             newest_failing: components["schemas"]["FailingCheck"] | null;
             /**
              * Older Failing
@@ -2014,6 +2019,11 @@ export interface components {
              * @description Transactions after reconciled_through, up to as_of, in this account or below it and commodity.
              */
             transactions_since: number | null;
+            /**
+             * Unchecked Holders
+             * @description How many accounts, this one or below it, hold it with no check in it on themselves or on an account above them up to this one (each leaves it never_checked).
+             */
+            unchecked_holders: number;
         };
         /**
          * CommodityPrecision

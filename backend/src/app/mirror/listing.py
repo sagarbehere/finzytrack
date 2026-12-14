@@ -52,7 +52,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Final, Literal, cast
 
-from app.domain.money import PLAIN_NOTATION
+from app.domain.money import PLAIN_NOTATION, exact_context
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
 
@@ -86,6 +86,7 @@ __all__ = [
     "Since",
     "Sort",
     "Step",
+    "Subtree",
     "Sums",
     "TransactionRow",
     "TxnFilter",
@@ -1504,21 +1505,34 @@ class Since:
 
 
 @dataclass(frozen=True, slots=True)
+class Subtree:
+    """One commodity across an account's subtree (Beancount's subtree rule, owner 2026-12-14; S0328 fix round 1):
+    - `failing`: how many accounts below it have a failing check in the commodity dated on or before the cut;
+    - `unchecked`: how many accounts, it or below it, hold a non-zero amount of the commodity of their own at the end
+      cut (their own postings, not their sub-accounts') with no check in it, dated on or before the cut, on themselves
+      or on an account above them up to it."""
+
+    failing: int
+    unchecked: int
+
+
+@dataclass(frozen=True, slots=True)
 class MarkPage:
     """What `reconcile.status` reads for one page, on one connection to one generation (S0328):
-    - `accounts`: the page's accounts, each holding a `balance` check dated on or before the cut, in order (the first
-      `NAME_KEY_CHARS` characters of the name, then the load's row of its first such check), each with that key and
-      row (its cursor);
+    - `accounts`: the page's accounts that the ledger names (declared, or a parent of a declared one: `_NAMES`), each
+      holding a `balance` check dated on or before the cut, in order (the first `NAME_KEY_CHARS` characters of the
+      name, then the load's row of its first such check), each with that key and row (its cursor);
     - `before`, `after`: whether such accounts come before the first and after the last;
     - `checks`: each account's own checks dated on or before the cut, newest first (date, then the load's order);
-    - `held`: the commodities each account holds, with its sub-accounts, a non-zero amount of at the end cut;
-    - `since`: per account and commodity, what follows its newest passing check (`Since`)."""
+    - `subtree`: per account, each commodity it or an account below it holds or has a check in (`Subtree`);
+    - `since`: per account and commodity, what follows its newest passing check (`Since`), Beancount's padding left
+      out."""
 
     accounts: tuple[tuple[str, str, int], ...]
     before: bool
     after: bool
     checks: dict[str, tuple[CheckRow, ...]]
-    held: dict[str, tuple[str, ...]]
+    subtree: dict[str, dict[str, Subtree]]
     since: dict[tuple[str, str], Since]
 
 
@@ -1533,9 +1547,21 @@ _AFTER_CHECK: Final = (
 """The postings in an account or below it, in one commodity, between two cuts: one range of the running balances'
 index `(account, commodity, posting_id)`."""
 _TXN_OF: Final = (
-    "SELECT posting_id, transaction_ordinal, transaction_flag FROM m_postings"
+    "SELECT posting_id, transaction_ordinal, transaction_flag, transaction_key_digest FROM m_postings"
     " WHERE posting_id IN (SELECT value FROM json_each(?))"
 )
+_PADDING_FLAG: Final = "P"
+"""Beancount's flag on the padding transaction it makes for a `pad` (`flags.FLAG_PADDING`); such a transaction stands at
+the `pad`'s place, where no parsed transaction stands (`transaction_key_digest` NULL). A transaction the user writes
+with the flag `'P` has a key of its own and is the user's (S0328 fix round 1, RF-2)."""
+_DECLARED: Final = "account IN (SELECT name FROM m_accounts UNION ALL SELECT name FROM m_account_parents)"
+"""A check's account is a name of the ledger (`_NAMES`): a `balance` on an account no `open` names, which Beancount
+keeps and reports, is listed nowhere, as `account=` answers that name `ACCOUNT_UNKNOWN` (S0328 fix round 1, V-2)."""
+_BELOW_CHECKS: Final = (
+    "SELECT account, amount_currency, MIN(passed), MAX(passed) FROM m_balance_assertions WHERE {under}"
+    " AND account <> ?{cut} GROUP BY account, amount_currency"
+)
+"""Per account strictly below one and commodity, whether a check fails (`MIN(passed)` 0) and whether one is there."""
 
 
 def mark_page(
@@ -1562,7 +1588,7 @@ def mark_page(
         require_table(con, table)
     if account is not None and not _run(con, f"SELECT 1 FROM {_NAMES} n WHERE n.name = ?", (account,)):  # noqa: S608 (fixed fragments, every value bound)
         return None
-    where: list[str] = []
+    where: list[str] = [_DECLARED]
     params: list[object] = []
     if cut is not None:
         where.append("date <= ?")
@@ -1572,7 +1598,8 @@ def mark_page(
         params.extend((account, account, account) if subtree else (account,))
     groups = (
         f"SELECT account, substr(account, 1, {NAME_KEY_CHARS}) AS k, MIN(id) AS r FROM m_balance_assertions"  # noqa: S608 (fixed fragments, every value bound)
-        + (" WHERE " + " AND ".join(where) if where else "")
+        + " WHERE "
+        + " AND ".join(where)
         + " GROUP BY account"
     )
     forward = step is None or step.forward
@@ -1597,8 +1624,9 @@ def mark_page(
     dates, lasts = _day_cuts(con)
     end_cut = (lasts[-1] if lasts else 0) if end is None else _last_by(dates, lasts, end, inclusive=True)
     checks: dict[str, tuple[CheckRow, ...]] = {}
-    held: dict[str, tuple[str, ...]] = {}
+    below: dict[str, dict[str, Subtree]] = {}
     wanted: dict[tuple[str, str], list[int]] = {}
+    holding = _holding_accounts(con) if found else frozenset[str]()
     for name, _, _ in found:
         sql = f"SELECT id, date, key_digest, {_CHECK_COLUMNS} FROM m_balance_assertions WHERE account = ?"  # noqa: S608 (fixed fragments, every value bound)
         bound: list[object] = [name]
@@ -1610,11 +1638,7 @@ def mark_page(
             for i, d, kd, *rest in _run(con, f"{sql} ORDER BY date DESC, id DESC", bound)
         ]
         checks[name] = _checks(con, Listing(tuple(raw), before=False, after=False)).rows
-        held[name] = tuple(
-            h.commodity
-            for h in _held(con, name, end_cut, None)
-            if Decimal(h.end.units) != 0  # exact: the mirror's plain decimal text, checked by `_sums_at`
-        )
+        below[name] = _subtree(con, name, checks[name], holding, cut, end_cut)
         newest: dict[str, CheckRow] = {}
         for c in checks[name]:
             if c.passed and c.commodity not in newest:
@@ -1623,7 +1647,63 @@ def mark_page(
             start = _last_by(dates, lasts, c.date, inclusive=False)
             ids = _run(con, _AFTER_CHECK, (name, commodity, start, end_cut))
             wanted[(name, commodity)] = [_int(i) for (i,) in ids]
-    return MarkPage(tuple(found), before, after, checks, held, _since(con, wanted))
+    return MarkPage(tuple(found), before, after, checks, below, _since(con, wanted))
+
+
+def _subtree(
+    con: sqlite3.Connection,
+    account: str,
+    own: tuple[CheckRow, ...],
+    holding: frozenset[str],
+    cut: str | None,
+    end_cut: int,
+) -> dict[str, Subtree]:
+    """`Subtree` of each commodity `account` or an account below it holds or has a check in. An account's own amount
+    is its running sum with its sub-accounts less its direct sub-accounts' (exact: a context that never rounds), since
+    the running balances hold every account above a posting's (`_parents` then finds the direct one); an account above
+    a holder is found by walking those parents up to `account`."""
+    sql = _BELOW_CHECKS.format(under=_under("account"), cut="" if cut is None else " AND date <= ?")
+    bound: list[object] = [account, account, account, account]
+    if cut is not None:
+        bound.append(cut)
+    checked: dict[str, set[str]] = {}
+    failing: dict[str, int] = {}
+    for name, commodity, low, high in _run(con, sql, bound):
+        if _int(low) not in (0, 1) or _int(high) not in (0, 1):
+            raise _bad(low if _int(low) not in (0, 1) else high)
+        checked.setdefault(_text(commodity), set()).add(_text(name))
+        if _int(low) == 0:
+            failing[_text(commodity)] = failing.get(_text(commodity), 0) + 1
+    for c in own:
+        checked.setdefault(c.commodity, set()).add(account)
+    inside = sorted(in_subtree(con, account, sorted(holding)))
+    up = _parents(con, inside) if inside else {}
+    sums = {name: {h.commodity: h.end.units for h in _held(con, name, end_cut, None)} for name in inside}
+    children: dict[str, list[str]] = {}
+    for child, parent in up.items():
+        if parent is not None:
+            children.setdefault(parent, []).append(child)
+    exact = exact_context()
+    holders: dict[str, list[str]] = {}
+    for name in inside:
+        for commodity, units in sums[name].items():
+            mine = exact.create_decimal(units)  # exact: the mirror's plain decimal text, checked by `_sums_at`
+            for child in children.get(name, []):
+                if commodity in sums[child]:
+                    mine = exact.subtract(mine, exact.create_decimal(sums[child][commodity]))
+            if mine != 0:
+                holders.setdefault(commodity, []).append(name)
+    out: dict[str, Subtree] = {}
+    for commodity in sorted(checked.keys() | holders.keys()):
+        covering = checked.get(commodity, set())
+        unchecked = 0
+        for holder in holders.get(commodity, []):
+            at: str | None = holder
+            while at is not None and at not in covering:
+                at = None if at == account else up.get(at)
+            unchecked += at is None
+        out[commodity] = Subtree(failing.get(commodity, 0), unchecked)
+    return out
 
 
 def _day_cuts(con: sqlite3.Connection) -> tuple[list[str], list[int]]:
@@ -1649,16 +1729,17 @@ def _last_by(dates: list[str], lasts: list[int], date: str, *, inclusive: bool) 
 
 def _since(con: sqlite3.Connection, wanted: dict[tuple[str, str], list[int]]) -> dict[tuple[str, str], Since]:
     every = sorted({i for ids in wanted.values() for i in ids})
-    txn: dict[int, tuple[int, bool]] = {}
+    txn: dict[int, tuple[int, bool, bool]] = {}
     if every:
-        for posting, ordinal, flag in _run(con, _TXN_OF, (json.dumps(every),)):
-            txn[_int(posting)] = (_int(ordinal), flag == "!")
+        for posting, ordinal, flag, key in _run(con, _TXN_OF, (json.dumps(every),)):
+            txn[_int(posting)] = (_int(ordinal), flag == "!", flag == _PADDING_FLAG and key is None)
     out: dict[tuple[str, str], Since] = {}
     for key, ids in wanted.items():
         if any(i not in txn for i in ids):
             msg = "a running balance names a posting the postings table does not hold"
             raise NotAMirrorError(msg)
-        out[key] = Since(len({txn[i][0] for i in ids}), len({txn[i][0] for i in ids if txn[i][1]}))
+        written = [txn[i] for i in ids if not txn[i][2]]  # Beancount's padding is no transaction the user wrote
+        out[key] = Since(len({t[0] for t in written}), len({t[0] for t in written if t[1]}))
     return out
 
 
