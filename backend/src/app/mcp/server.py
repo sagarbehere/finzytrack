@@ -9,8 +9,8 @@ common denominator):
 - `initialize`: the revision the client asked for when `mcp-types` negotiates it through this handshake (2024-11-05 to
   2025-11-25), else the newest of those; the `tools` capability only; `serverInfo`; and `INSTRUCTIONS` (call
   `workspaces_current` first; untrusted text; writes are propose then `changes_apply`, applied at once when the user
-  asked for the change, S0317). No session is kept: every request stands alone, so a call needs no earlier
-  `initialize`;
+  asked for the change, S0317; `guide_get` for a job of several steps, S0333). No session is kept: every request
+  stands alone, so a call needs no earlier `initialize`;
 - `ping`; `tools/list`: one tool per operation offered to agents (`Op.agents`), built once with the server;
 - `tools/call`: the tool's operation through `Dispatcher.call` in process, with the agent caller and this server's
   encoder (`app.mcp.encoding.tool_result`, run on the worker thread), at most `AGENT_CALLS` at once;
@@ -27,7 +27,8 @@ and `initialize`, whose instructions are then `KEYLESS_INSTRUCTIONS` (tell the u
 `tools/call` answers one tool error, `AGENT_NO_KEY`, after the agent switch (so a switched-off app is told that first,
 design §11) and before the tool's name is looked up (a keyless app learns no more than a switched-off one).
 
-**The tool** of an operation: `name` its MCP name (`area_verb`), `description` its summary, `inputSchema` its input
+**The tool** of an operation: `name` its MCP name (`area_verb`), `description` its summary followed by the jobs it is
+for and not for (S0333, `app.mcp.jobs.describe`; shared-layer §4.6), `inputSchema` its input
 plus a required `workspace` text for a workspace operation (the registry refuses an input field of that name),
 `outputSchema` its output with the untrusted texts wrapped (`Wrapping.schema`), and the hints of §4.4
 (`readOnlyHint` for a query or a propose, `destructiveHint` for an apply or a stage (S0240 round 4, SEC R7: the
@@ -77,6 +78,7 @@ from pydantic_core import to_json
 
 from app.domain.errors import DomainError, Issue
 from app.mcp.encoding import Wrapping, tool_error, tool_result
+from app.mcp.jobs import describe
 from app.ops.dispatcher import Dispatcher
 from app.ops.envelope import Envelope
 from app.ops.op import Caller, Op
@@ -120,12 +122,12 @@ Use these tools to answer the user's questions about their money from the ledger
    again meanwhile. If it settles unknown, it may or may not be saved: tell the user to check Activity, and do not
    apply it again. A change you were told was queued that is later not found was not saved.
    Use only accounts the ledger has (accounts_list; parents marked declared false are filters, never a posting's
-   account). On CHANGE_TOUCHED_LATER, undo the named changes first, newest first. changes_list shows what was changed,
-   when, by whom and why; changes_get gives one change (a large change's entries a part at a time, from entries_next).
+   account). On CHANGE_TOUCHED_LATER, undo the named changes first, newest first. changes_list shows past changes.
    On TRAIL_RECORDS_DAMAGED, tell the user; with their agreement, call changes_set_aside_damaged (deletes nothing).
    A stage tool changes only working state that is yours: send a new request_id with each call, the same one to retry.
 6. A tool error carries code, message and next_step: tell the user the message and the next step. AGENT_ACCESS_OFF:
    the user must turn on "Allow AI agents" in Finzytrack's Settings. BUSY or LEDGER_CHANGING: try again soon.
+7. For a job of several steps, call guide_get first; it lists the recipes.
 """
 
 KEYLESS_INSTRUCTIONS: Final = """Finzytrack keeps the user's personal finances in a plain-text Beancount ledger.
@@ -151,7 +153,7 @@ class Tool:
     wrapping: Wrapping
 
 
-def _tool(op: Op[Any, Any]) -> Tool:
+def _tool(op: Op[Any, Any], ops: tuple[Op[Any, Any], ...]) -> Tool:
     wrapping = Wrapping.of(op.output)
     schema: dict[str, Any] = op.input.model_json_schema(mode="validation")
     if op.scope != "app":
@@ -165,7 +167,7 @@ def _tool(op: Op[Any, Any]) -> Tool:
         schema["required"] = [*schema.get("required", []), "workspace"]
     listing = {
         "name": op.mcp_name,
-        "description": op.summary,
+        "description": describe(op, ops),  # S0333: the summary, what it is for and not for (§4.6 item 1)
         "inputSchema": schema,
         "outputSchema": wrapping.schema,
         "annotations": {
@@ -218,7 +220,7 @@ class McpServer:
     encoding: threading.Lock = field(init=False, default_factory=threading.Lock)
 
     def __post_init__(self) -> None:
-        tools = {op.mcp_name: _tool(op) for op in self.registry.ops if op.agents}
+        tools = {op.mcp_name: _tool(op, self.registry.ops) for op in self.registry.ops if op.agents}
         self.tools = tools
         self.listed = to_json({"tools": [t.listing for t in tools.values()]})
         self.busy = tool_error(error(ErrorCode.BUSY))

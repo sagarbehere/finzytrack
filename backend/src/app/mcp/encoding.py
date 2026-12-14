@@ -26,7 +26,8 @@ encoded on the event loop): `structuredContent` holds the wrapped data (no envel
 and one text block holds the same JSON, for clients that read only text. Both are written in pieces (BL-0384:
 `app.ops.encoding.plain` for the data, `json_pieces` for the JSON), so no one call holds the GIL for long. A refusal is
 `tool_error`: `isError: true` and a text block with `{code, message, data_safe, next_step, retryable, details,
-issues}`, the words the window's error envelope carries (ARCHITECTURE.md §6), and no `structuredContent` (it would
+issues, see}`, the words the window's error envelope carries (ARCHITECTURE.md §6) and the tool that helps (`see`,
+S0333; null when none), and no `structuredContent` (it would
 not conform to the success schema). **A refusal's details are marked too** (S0232 round 1, RT-F1; `error_fields`): a
 detail that is not one of our closed words, a number or a value of ours the agent passes back (`TRUSTED_DETAILS`) is
 wrapped (SQLite's message, which can quote ledger text; a ledger file's path), and then the message and next step
@@ -312,9 +313,10 @@ TRUSTED_DETAILS: Final = frozenset(
 
 def error_fields(err: DomainError) -> dict[str, Any]:
     """The refusal's words for an agent (S0232 round 1, RT-F1): the window's error envelope's fields
-    (`app.api.errors.error_body`), with every text of the details that is not ours wrapped `{"untrusted": …}`: a
-    detail is plain only when its type is a closed set of our words (a `Literal`), a number, a boolean, or a value of
-    ours the agent passes back (`TRUSTED_DETAILS`); anything else (SQLite's message, which can quote ledger text; a
+    (`app.api.errors.error_body`) and `see` (S0333: the registry's tool for it, or null), with every text of the
+    details that is not ours wrapped `{"untrusted": …}`: a detail is plain only when its type is a closed set of our
+    words (a `Literal`), a number, a boolean, or a value of ours the agent passes back (`TRUSTED_DETAILS`); anything
+    else (SQLite's message, which can quote ledger text; a
     ledger file's path) is wrapped. When a detail was wrapped, the message and next step are the registry's own, not
     the words composed from the details for the window (`envelope_words`, which can quote the same path)."""
     spec = spec_for(err.code)
@@ -333,6 +335,7 @@ def error_fields(err: DomainError) -> dict[str, Any]:
         "retryable": words.retryable,
         "details": details,
         "issues": [dataclasses.asdict(i) for i in err.issues],
+        "see": spec.see,  # S0333: the tool that helps, or null (shared-layer §4.6 item 2)
     }
 
 

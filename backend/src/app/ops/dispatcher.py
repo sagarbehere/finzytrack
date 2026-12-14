@@ -358,6 +358,10 @@ def _validated(op: Op[Any, Any], payload: BaseModel | Mapping[str, object]) -> B
     if isinstance(payload, op.input):
         return cast("BaseModel", payload)
     raw = payload.model_dump() if isinstance(payload, BaseModel) else dict(payload)
+    if not isinstance(payload, BaseModel):
+        for wrong in op.wrong_tool:  # S0333 (shared-layer §4.6 item 2): another tool's job, told before validation
+            if not wrong.keys.isdisjoint(raw):
+                raise error(wrong.code)
     try:
         return op.input.model_validate(raw)
     except ValidationError as e:

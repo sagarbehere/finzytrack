@@ -28,6 +28,9 @@ export const operations = {
   '/api/boot': {
     get: { scope: 'app', writes: 'none' },
   },
+  '/api/ops/guide.get': {
+    get: { scope: 'app', writes: 'none' },
+  },
   '/api/ops/query.schema': {
     get: { scope: 'app', writes: 'none' },
   },

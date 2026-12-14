@@ -139,6 +139,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ops/guide.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's. */
+        get: operations["guide_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ops/query.schema": {
         parameters: {
             query?: never;
@@ -231,7 +248,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision. */
+        /** The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also money in accounts closed now, the roots' totals and display precision. */
         get: operations["accounts_balances"];
         put?: never;
         post?: never;
@@ -299,7 +316,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
         get: operations["changes_list"];
         put?: never;
         post?: never;
@@ -2335,6 +2352,35 @@ export interface components {
         };
         /** @enum {string} */
         DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
+        /** EditSentToAddError */
+        EditSentToAddError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "EDIT_SENT_TO_ADD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * EncryptedFileDetails
          * @description The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.
@@ -2641,6 +2687,11 @@ export interface components {
             data: components["schemas"]["Discarded"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Guide] */
+        Envelope_Guide_: {
+            data: components["schemas"]["Guide"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[HealthData] */
         Envelope_HealthData_: {
             data: components["schemas"]["HealthData"];
@@ -2729,7 +2780,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -2746,6 +2797,33 @@ export interface components {
             path: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /**
+         * Guide
+         * @description Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).
+         */
+        Guide: {
+            recipe: components["schemas"]["GuideRecipe"] | null;
+            /** Recipes */
+            recipes: components["schemas"]["RecipeLine"][];
+        };
+        /** GuideRecipe */
+        GuideRecipe: {
+            /** Job */
+            job: string;
+            /** Pitfalls */
+            pitfalls: string[];
+            /** Steps */
+            steps: components["schemas"]["GuideStep"][];
+            /** Topic */
+            topic: string;
+        };
+        /** GuideStep */
+        GuideStep: {
+            /** Does */
+            does: string;
+            /** Tool */
+            tool: string;
         };
         /** HealthData */
         HealthData: {
@@ -3180,11 +3258,20 @@ export interface components {
             change_ids?: string[] | null;
             /** Client */
             client?: string | null;
-            /** Entry */
+            /**
+             * Entry
+             * @description An entry's content_hash or key_digest: every change that names it.
+             */
             entry?: string | null;
-            /** Flagged */
+            /**
+             * Flagged
+             * @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.
+             */
             flagged?: boolean | null;
-            /** Kind */
+            /**
+             * Kind
+             * @description Who took part, as either party (who proposed it or who applied it).
+             */
             kind?: ("window" | "agent" | "assistant") | null;
             /**
              * Request Id
@@ -4049,6 +4136,13 @@ export interface components {
             text: string | null;
             /** Waiting */
             waiting: number;
+        };
+        /** RecipeLine */
+        RecipeLine: {
+            /** Job */
+            job: string;
+            /** Topic */
+            topic: string;
         };
         /**
          * RecordedBreak
@@ -5847,6 +5941,37 @@ export interface operations {
             };
         };
     };
+    guide_get: {
+        parameters: {
+            query?: {
+                topic?: ("add_transaction" | "change_transaction" | "undo_change" | "check_balance") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Guide_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     query_schema: {
         parameters: {
             query?: never;
@@ -6143,9 +6268,13 @@ export interface operations {
                 until?: string | null;
                 client?: string | null;
                 reviewed?: boolean | null;
+                /** @description An entry's content_hash or key_digest: every change that names it. */
                 entry?: string | null;
+                /** @description Who took part, as either party (who proposed it or who applied it). */
                 kind?: ("window" | "agent" | "assistant") | null;
+                /** @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back. */
                 flagged?: boolean | null;
+                /** @description subtree: the account and every account below it; exact: that account only. */
                 account_match?: "exact" | "subtree";
             };
             header?: never;

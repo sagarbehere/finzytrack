@@ -116,6 +116,7 @@ from app.boot.switching import Switcher
 from app.changes import operations as changes
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.ops.registry import Registry
@@ -239,6 +240,7 @@ REGISTRY = Registry(
     + transactions.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
+    + guide.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""

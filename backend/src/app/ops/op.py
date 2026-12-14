@@ -46,6 +46,7 @@ __all__ = [
     "Op",
     "Scope",
     "Transport",
+    "WrongTool",
     "implied_errors",
     "propose",
     "query",
@@ -97,6 +98,19 @@ class NoInput(BaseModel, frozen=True, extra="forbid"):
 
 
 @dataclass(frozen=True, slots=True)
+class WrongTool:
+    """A call that wanted another tool's job (S0333, BL-0625; shared-layer §4.6 item 2): when the raw input of a call
+    has a top-level key among `keys`, the dispatcher refuses it with `code` before validating it. `job` is the job the
+    caller wanted (a key of `app.mcp.jobs.JOBS`); `code`'s registry entry names that job's tool in `see` and its
+    `next_step` (held by `tests/mcp/test_tool_guidance.py`). Only a caller that sends a raw mapping reaches it (an
+    agent; the window's routes validate their body first)."""
+
+    keys: frozenset[str]
+    code: ErrorCode
+    job: str
+
+
+@dataclass(frozen=True, slots=True)
 class Op[I: BaseModel, O: BaseModel]:
     """One operation (the module's docstring)."""
 
@@ -122,6 +136,14 @@ class Op[I: BaseModel, O: BaseModel]:
     """S0311 (BL-0395): at most this many agent calls of it run at once, inside the MCP server's bound of all agent
     calls (`app.mcp.server`); another is `BUSY` (retryable), nothing started. None: only the server's bound. The
     window's calls are never counted."""
+    use_for: tuple[str, ...] = ()
+    """S0333 (BL-0625; shared-layer §4.6 item 1): the jobs it does, keys of `app.mcp.jobs.JOBS`; each job has one
+    owning tool. The MCP tool's description is rendered from them (`app.mcp.jobs.describe`)."""
+    not_for: tuple[str, ...] = ()
+    """S0333: the jobs a caller might mistake it for, each owned by another tool (or planned), only for a real
+    confusion (conventions §7)."""
+    wrong_tool: tuple[WrongTool, ...] = ()
+    """S0333: the inputs that show the caller wanted another tool's job, refused before validation."""
 
     @property
     def idempotent(self) -> bool:
@@ -162,6 +184,9 @@ def query[I: BaseModel, O: BaseModel](
     transport: Transport = "get",
     joined: bool = False,
     agents_at_once: int | None = None,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
 ) -> Op[I, O]:
     """A `query` operation: reads the mirror or config, no effect (§2.1)."""
     return Op(
@@ -178,6 +203,9 @@ def query[I: BaseModel, O: BaseModel](
         transport,
         joined,
         agents_at_once=agents_at_once,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
     )
 
 
@@ -192,11 +220,28 @@ def propose[I: BaseModel, O: BaseModel](
     errors: tuple[ErrorCode, ...],
     run: Callable[[OpContext, I], O],
     agents: bool = True,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
 ) -> Op[I, O]:
     """A `propose` operation: makes a plan and writes nothing (§2.1; S0236). It is served as `POST` with
     `x-ft-writes: none`, each call makes a new plan (not idempotent), and only `changes.apply` naming the plan may
     write (INV-13; S-W1b)."""
-    return Op(name, version, "propose", scope, summary, input, output, errors, run, agents)
+    return Op(
+        name,
+        version,
+        "propose",
+        scope,
+        summary,
+        input,
+        output,
+        errors,
+        run,
+        agents,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
+    )
 
 
 def stage[I: BaseModel, O: BaseModel](
@@ -212,6 +257,9 @@ def stage[I: BaseModel, O: BaseModel](
     agents: bool = True,
     queues: Callable[[Caller, I], tuple[str, ...]] | None = None,
     own_answers: bool = False,
+    use_for: tuple[str, ...] = (),
+    not_for: tuple[str, ...] = (),
+    wrong_tool: tuple[WrongTool, ...] = (),
 ) -> Op[I, O]:
     """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
     B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
@@ -228,4 +276,7 @@ def stage[I: BaseModel, O: BaseModel](
         agents,
         queues=queues,
         own_answers=own_answers,
+        use_for=use_for,
+        not_for=not_for,
+        wrong_tool=wrong_tool,
     )

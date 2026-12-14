@@ -403,6 +403,8 @@ LIST = Op(
     output=Page[TransactionBlock],
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=list_page,
+    use_for=("txn.find",),
+    not_for=("txn.totals",),
 )
 
 
@@ -435,6 +437,8 @@ TOTALS = Op(
     output=TransactionTotals,
     errors=(),
     run=totals_of,
+    use_for=("txn.totals",),
+    not_for=("accounts.balance", "txn.find"),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS, ADD)

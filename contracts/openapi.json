@@ -4442,6 +4442,76 @@
         ],
         "type": "string"
       },
+      "EditSentToAddError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "EDIT_SENT_TO_ADD",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "EditSentToAddError",
+        "type": "object"
+      },
       "EncryptedFileDetails": {
         "description": "The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.",
         "properties": {
@@ -5238,6 +5308,22 @@
         "title": "Envelope[Discarded]",
         "type": "object"
       },
+      "Envelope_Guide_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Guide"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Guide]",
+        "type": "object"
+      },
       "Envelope_HealthData_": {
         "properties": {
           "data": {
@@ -5549,6 +5635,7 @@
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
+                "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
@@ -5652,6 +5739,9 @@
               },
               {
                 "$ref": "#/components/schemas/AccountUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/EditSentToAddError"
               },
               {
                 "$ref": "#/components/schemas/AckUnexpectedError"
@@ -5876,6 +5966,86 @@
           "hunks"
         ],
         "title": "FileDiff",
+        "type": "object"
+      },
+      "Guide": {
+        "description": "Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).",
+        "properties": {
+          "recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GuideRecipe"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipes": {
+            "items": {
+              "$ref": "#/components/schemas/RecipeLine"
+            },
+            "title": "Recipes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recipes",
+          "recipe"
+        ],
+        "title": "Guide",
+        "type": "object"
+      },
+      "GuideRecipe": {
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "pitfalls": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pitfalls",
+            "type": "array"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/GuideStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "job",
+          "steps",
+          "pitfalls"
+        ],
+        "title": "GuideRecipe",
+        "type": "object"
+      },
+      "GuideStep": {
+        "properties": {
+          "does": {
+            "title": "Does",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool",
+          "does"
+        ],
+        "title": "GuideStep",
         "type": "object"
       },
       "HealthData": {
@@ -6983,6 +7153,7 @@
                 "type": "null"
               }
             ],
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "title": "Entry"
           },
           "flagged": {
@@ -6994,6 +7165,7 @@
                 "type": "null"
               }
             ],
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
           },
           "kind": {
@@ -7010,6 +7182,7 @@
                 "type": "null"
               }
             ],
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "title": "Kind"
           },
           "request_id": {
@@ -9239,6 +9412,24 @@
           "making"
         ],
         "title": "QuitData",
+        "type": "object"
+      },
+      "RecipeLine": {
+        "properties": {
+          "job": {
+            "title": "Job",
+            "type": "string"
+          },
+          "topic": {
+            "title": "Topic",
+            "type": "string"
+          }
+        },
+        "required": [
+          "topic",
+          "job"
+        ],
+        "title": "RecipeLine",
         "type": "object"
       },
       "RecordedBreak": {
@@ -13345,6 +13536,60 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/ops/guide.get": {
+      "get": {
+        "operationId": "guide_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "topic",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "add_transaction",
+                    "change_transaction",
+                    "undo_change",
+                    "check_balance"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Topic"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Guide_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/ops/query.schema": {
       "get": {
         "operationId": "query_schema",
@@ -13591,7 +13836,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots' totals and each commodity's display precision.",
+        "summary": "The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also money in accounts closed now, the roots' totals and display precision.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }
@@ -13909,6 +14154,7 @@
             }
           },
           {
+            "description": "An entry's content_hash or key_digest: every change that names it.",
             "in": "query",
             "name": "entry",
             "required": false,
@@ -13922,10 +14168,12 @@
                   "type": "null"
                 }
               ],
+              "description": "An entry's content_hash or key_digest: every change that names it.",
               "title": "Entry"
             }
           },
           {
+            "description": "Who took part, as either party (who proposed it or who applied it).",
             "in": "query",
             "name": "kind",
             "required": false,
@@ -13943,10 +14191,12 @@
                   "type": "null"
                 }
               ],
+              "description": "Who took part, as either party (who proposed it or who applied it).",
               "title": "Kind"
             }
           },
           {
+            "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "in": "query",
             "name": "flagged",
             "required": false,
@@ -13959,15 +14209,18 @@
                   "type": "null"
                 }
               ],
+              "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
               "title": "Flagged"
             }
           },
           {
+            "description": "subtree: the account and every account below it; exact: that account only.",
             "in": "query",
             "name": "account_match",
             "required": false,
             "schema": {
               "default": "exact",
+              "description": "subtree: the account and every account below it; exact: that account only.",
               "enum": [
                 "exact",
                 "subtree"
@@ -13999,7 +14252,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
+        "summary": "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients).",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

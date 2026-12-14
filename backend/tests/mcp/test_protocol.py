@@ -241,3 +241,14 @@ def test_the_instructions_say_a_stage_tool_takes_a_new_request_id_per_call_and_t
     assert "A stage tool changes only working state that is yours" in flat
     assert "send a new request_id with each call, the same one to retry" in flat
     assert "with their agreement, call changes_set_aside_damaged" in flat
+
+
+def test_s0333_the_instructions_send_a_job_of_several_steps_to_guide_get_and_the_keyless_ones_do_not() -> None:
+    """§4.6 item 3: `INSTRUCTIONS` gains "For a job of several steps, call `guide_get` first; it lists the recipes."
+    The keyless instructions do not name it (S0333 D8): a keyless app's `guide_get` answers `AGENT_NO_KEY`."""
+    from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
+
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "For a job of several steps, call guide_get first; it lists the recipes." in flat
+    assert len(INSTRUCTIONS.splitlines()) <= 25
+    assert "guide_get" not in KEYLESS_INSTRUCTIONS

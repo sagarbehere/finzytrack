@@ -203,6 +203,9 @@ REVIEWED: dict[tuple[str, str], str] = {
         "no lock, no I/O)"
     ),
     ("app.ops.dispatcher:_validated", "cast"): "a typing no-op",
+    ("app.ops.dispatcher:_validated", "wrong.keys.isdisjoint"): (
+        "S0333: the input's top-level keys against a few names (memory)"
+    ),
     ("app.ops.dispatcher:_validated", "payload.model_dump"): "a model to a dict (memory; an input under the 1 MiB cap)",
     ("app.ops.dispatcher:_validated", "op.input.model_validate"): (
         "pydantic's validation of the input, in memory, as FastAPI's own on the loop; the body is under the caller "

@@ -271,4 +271,5 @@ PROPOSE_UNDO: Final[Op[Any, Any]] = Op(
         ErrorCode.BUSY,
     ),
     run=_propose_undo,
+    use_for=("change.undo",),
 )

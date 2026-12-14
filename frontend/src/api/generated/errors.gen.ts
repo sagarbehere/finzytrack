@@ -36,6 +36,7 @@ export const serverErrorClasses = {
   CONFIRMATION_CHANGED: 'conflict',
   CURSOR_MISMATCH: 'invalid',
   CURSOR_STALE: 'conflict',
+  EDIT_SENT_TO_ADD: 'invalid',
   ENCRYPTED_FILE_NOT_EDITABLE: 'contract_refused',
   ENGINE_QUEUE_FULL: 'unavailable',
   ENGINE_STOPPED: 'unavailable',

@@ -127,6 +127,8 @@ LIST = Op(
     output=Page[AccountItem],
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=list_page,
+    use_for=("accounts.names",),
+    not_for=("accounts.balance",),
 )
 
 
@@ -283,16 +285,17 @@ BALANCES = Op(
     kind="query",
     scope="ledger",
     summary=(
-        "The accounts with their balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity"
-        " at the end of as_of; Income and Expenses totalled from period_from to as_of. Per commodity, in units (never"
-        " converted): the figure with all sub-accounts, its cleared and pending (!) parts, and what a parent holds"
-        " itself; also money in accounts closed now (a close at any date, also after as_of) below it, the roots'"
-        " totals and each commodity's display precision."
+        "The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity"
+        " at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never"
+        " converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also"
+        " money in accounts closed now, the roots' totals and display precision."
     ),
     input=BalancesInput,
     output=AccountBalances,
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=balances_page,
+    use_for=("accounts.balance",),
+    not_for=("txn.totals",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, BALANCES)

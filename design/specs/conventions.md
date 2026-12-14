@@ -118,5 +118,6 @@ The keys every page shares. A page's design lists its own keys and may not give 
 - **A job is a user's intent in plain words**, not the tool's mechanism: "change a transaction's payee", never "call `txn.batch` with a field edit". One sentence, no tool names, no internal IDs.
 - **A `not_for` line names the right tool**, and is written only for a real confusion (a shared noun, a read and its propose, a list and its totals), never to list every other tool.
 - **A refusal that sees the wrong tool says which is right**: its registry entry carries `see` and its `next_step` names the tool.
+- **A job whose tool is not built yet** but which a tool is mistaken for is planned (`app.mcp.jobs.PLANNED`, with the backlog row that builds the tool): `not_for` may name it, and the tool's description tells the AI app to ask the user (S0333). The slice that builds the tool removes the plan.
 - **A job of two or more tools has a recipe** in `guide.get`, written by the vertical that adds the last of its tools; its steps name tools and what each passes on.
 - **Each vertical's exit has a hand smoke test** through Claude Desktop: 6-10 plain requests from the design's jobs, with the tools expected; misses become backlog rows.

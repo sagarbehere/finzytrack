@@ -577,9 +577,21 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
     until: Instant | None = None
     client: str | None = Field(default=None, min_length=1, max_length=MAX_FILTER_TEXT)
     reviewed: bool | None = None
-    entry: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
-    kind: Literal["window", "agent", "assistant"] | None = None  # `CallerKind`, inline for the query string
-    flagged: bool | None = None
+    entry: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{64}$",
+        description="An entry's content_hash or key_digest: every change that names it.",
+    )
+    kind: Literal["window", "agent", "assistant"] | None = Field(
+        default=None,  # `CallerKind`, inline for the query string
+        description="Who took part, as either party (who proposed it or who applied it).",
+    )
+    flagged: bool | None = Field(
+        default=None,
+        description="true: it broke a reconciled balance when it was made and no person has looked yet. A change not "
+        "saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the "
+        "balance back.",
+    )
 
     def filtering(self) -> bool:
         """Whether any filter is set (`account_match`, a filter's mode, is each model's own: fix round 2)."""
@@ -605,7 +617,9 @@ class ChangeFilters(BaseModel, frozen=True, extra="forbid"):
 class ListChanges(ChangeFilters, PageInput, frozen=True, extra="forbid"):
     """The filters (the module's docstring) and the page."""
 
-    account_match: Literal["exact", "subtree"] = "exact"
+    account_match: Literal["exact", "subtree"] = Field(
+        default="exact", description="subtree: the account and every account below it; exact: that account only."
+    )
 
     @override
     def subtree(self) -> bool:
@@ -944,6 +958,7 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.CHANGE_NOT_FOUND,
     ),
     run=_apply,
+    use_for=("change.save",),
 )
 
 GET: Final[Op[Any, Any]] = Op(
@@ -959,6 +974,8 @@ GET: Final[Op[Any, Any]] = Op(
     output=ChangeAnswer,
     errors=(ErrorCode.CHANGE_NOT_FOUND,),
     run=_get,
+    use_for=("change.status",),
+    not_for=("change.history",),
 )
 
 LIST: Final[Op[Any, Any]] = Op(
@@ -968,13 +985,9 @@ LIST: Final[Op[Any, Any]] = Op(
     scope="ledger",
     summary=(
         "List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed "
-        "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account "
-        "(account_match subtree: the account and every account below it), time, client, kind (window, agent or "
-        "assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person "
-        "has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays "
-        "flagged though its undo put the balance back), reviewed, or an entry's "
-        "content_hash or key_digest (every change that names it). total counts rows, total_changes the changes "
-        "among them. The first page also lists the client names in the whole trail (clients)."
+        "and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, "
+        "time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the "
+        "changes among them. The first page also lists the client names in the whole trail (clients)."
     ),
     input=ListChanges,
     output=ActivityPage,
@@ -985,6 +998,8 @@ LIST: Final[Op[Any, Any]] = Op(
         ErrorCode.CURSOR_MISMATCH,
     ),
     run=_list,
+    use_for=("change.history",),
+    not_for=("change.status",),
 )
 
 SET_ASIDE: Final[Op[Any, Any]] = Op(
@@ -1001,6 +1016,7 @@ SET_ASIDE: Final[Op[Any, Any]] = Op(
     output=SetAside,
     errors=(ErrorCode.TRAIL_UNREADABLE, ErrorCode.TRAIL_SET_ASIDE_FAILED, ErrorCode.REQUEST_ID_REUSED),
     run=_set_aside,
+    use_for=("change.records_damaged",),
 )
 
 MARK_REVIEWED: Final[Op[Any, Any]] = Op(

@@ -59,6 +59,7 @@ class ErrorCode(StrEnum):
     CHANGE_NOT_SAVED = "CHANGE_NOT_SAVED"
     ACK_REQUIRED = "ACK_REQUIRED"
     ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
+    EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -523,6 +524,10 @@ class ErrorSpec:
     data_safe: bool
     next_step: str
     details: type | None
+    see: str | None = None
+    """S0333 (BL-0625; shared-layer §4.6 item 2): the MCP tool that is the plain remedy, which an AI app's error
+    carries as `see` (the window's envelope does not); None: no one tool. A wrong-tool refusal's `next_step` names it
+    (`tests/mcp/test_tool_guidance.py`)."""
 
 
 def specs() -> tuple[ErrorSpec, ...]:
@@ -553,6 +558,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Open a workspace from the workspace list.",
             details=None,
+            see="workspaces_current",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_OPEN,
@@ -562,6 +568,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Switch back to this workspace, or continue in the open one.",
             details=WorkspaceNotOpenDetails,
+            see="workspaces_current",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_READY,
@@ -710,6 +717,19 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Use one of your ledger's accounts, or open the new account first.",
             details=AccountUnknownDetails,
+            see="accounts_list",
+        ),
+        ErrorSpec(
+            ErrorCode.EDIT_SENT_TO_ADD,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This tool only adds a new transaction, and the request names an existing one.",
+            data_safe=True,  # refused before the input was read: nothing was prepared or written
+            next_step="To change an existing transaction, ask the user to change it in Finzytrack. Do not add a new "
+            "one in its place.",
+            details=None,
+            # S0333: no AI tool changes a transaction yet; A-transactions TS6's transactions_propose_edit (BL-0627)
+            see=None,
         ),
         ErrorSpec(
             ErrorCode.ACK_UNEXPECTED,
@@ -906,6 +926,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a refusal before planning: nothing was written
             next_step="Try again in a moment. If it keeps happening, undo the change by hand.",
             details=ChangeNotSettledDetails,
+            see="changes_get",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_RECORDED_BY_NEWER,
@@ -953,6 +974,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Undo it first.",
             details=ChangeTouchedLaterDetails,
+            see="changes_propose_undo",
         ),
         # policy 6 (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): a later change the engine names
         # cannot itself be undone (already undone, or an undo), so "undo it first" would be a dead end (BL-0467)

@@ -47,7 +47,7 @@ from app.mirror.files import MirrorUnavailable
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
-from app.ops.op import Op
+from app.ops.op import Op, WrongTool
 from app.ops.proposal import Proposal, proposal_from
 from app.platform.errors import AccountUnknownDetails, ErrorCode, error
 from app.platform.plans import Binding
@@ -175,6 +175,12 @@ def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     return proposal_of(kept, inp)
 
 
+EDITS: Final = frozenset({"id", "transaction_id", "content_hash", "key_digest", "target"})
+"""S0333 (shared-layer §4.6 item 2): an add whose input has one of these keys names an existing transaction (the
+identity fields `transactions.list` answers, or an edit's target), so the caller wanted to change one:
+`EDIT_SENT_TO_ADD`, whose next step says what to do, before the input is validated."""
+
+
 ADD = Op(
     name=NAME,
     version=VERSION,
@@ -200,6 +206,10 @@ ADD = Op(
         ErrorCode.ENGINE_UNAVAILABLE,
         ErrorCode.JOB_CANCELLED,
         ErrorCode.BUSY,
+        ErrorCode.EDIT_SENT_TO_ADD,
     ),
     run=add,
+    use_for=("txn.add",),
+    not_for=("txn.change",),
+    wrong_tool=(WrongTool(EDITS, ErrorCode.EDIT_SENT_TO_ADD, "txn.change"),),
 )

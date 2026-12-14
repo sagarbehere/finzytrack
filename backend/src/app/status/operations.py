@@ -82,6 +82,7 @@ CURRENT = Op(
     output=CurrentData,
     errors=(),
     run=current,
+    use_for=("workspace.which",),
 )
 
 
@@ -144,6 +145,7 @@ ERRORS = Op(
     output=LedgerErrorsData,
     errors=(ErrorCode.MIRROR_UNAVAILABLE,),
     run=ledger_errors,
+    use_for=("ledger.errors",),
 )
 
 
@@ -190,6 +192,8 @@ VERSION = Op(
     ),
     run=version,
     joined=True,
+    use_for=("ledger.outside_edits",),
+    not_for=("workspace.which",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (CURRENT, ERRORS, VERSION)

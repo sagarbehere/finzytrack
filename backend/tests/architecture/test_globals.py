@@ -17,7 +17,9 @@ from pathlib import Path
 import pytest
 
 from app.domain.parse import Unreadable
-from app.ops.op import Caller, Op
+from app.mcp.guide import Recipe, RecipeStep
+from app.mcp.jobs import GuideJob
+from app.ops.op import Caller, Op, WrongTool
 from app.ops.registry import Registry
 from app.platform.observability.events import Event, Field
 from app.platform.plans import Binding, PlanCaller
@@ -38,6 +40,8 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # made) and the generated mirror surface's tables and columns, each a frozen, slotted dataclass.
 # S0238: a plan's caller and binding (`app.platform.plans.PlanCaller`, `Binding`), frozen, slotted, of texts and tuples.
 # S0282: the import parsers' reasons (`app.domain.parse.Unreadable`), frozen, slotted, of two texts.
+# S0333: tool guidance (`app.mcp.jobs.GuideJob`, `app.mcp.guide.Recipe` and `RecipeStep`, `app.ops.op.WrongTool`),
+# frozen, slotted, of texts, tuples, a frozenset of texts and an error code.
 # S0307: the staged-state kernel's records (`app.platform.staged.FamilyBound`, `Chart`, `Row`) and a stage family
 # (`app.platform.sessions.Family`: texts, a chart and pure functions), each frozen and slotted.
 RECORD_CALLS = frozenset(
@@ -57,6 +61,10 @@ RECORD_CALLS = frozenset(
         "PlanCaller",
         "Binding",
         "Unreadable",
+        "GuideJob",
+        "Recipe",
+        "RecipeStep",
+        "WrongTool",
     }
 )
 # In a class body, a per-instance default is not class state.
@@ -400,6 +408,10 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "PlanCaller": PlanCaller,
         "Binding": Binding,
         "Unreadable": Unreadable,
+        "GuideJob": GuideJob,
+        "Recipe": Recipe,
+        "RecipeStep": RecipeStep,
+        "WrongTool": WrongTool,
         "FamilyBound": FamilyBound,
         "Chart": Chart,
         "Row": Row,

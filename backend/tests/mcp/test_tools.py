@@ -497,3 +497,90 @@ def test_changes_propose_undo_is_a_read_only_tool_taking_one_change_id(tmp_path:
     assert set(schema["properties"]) == {"workspace", "change_id", "reason"}
     assert set(schema["required"]) == {"workspace", "change_id"}
     assert "Nothing is written" in tool["description"]
+
+
+# -- tool guidance (S0333, BL-0625; shared-layer §4.6) -----------------------------------------------------------------
+
+
+def test_s0333_a_tools_description_is_rendered_from_its_summary_and_its_jobs(rig: Rig) -> None:
+    """§4.6 item 1: after the summary, "Use for: …" and "Not for: … (use `tool_name`)"; the catalogue holds the same
+    text (the snapshot test above)."""
+    from app.mcp.jobs import describe
+
+    listed = tools(agent_of(rig))
+    for op in (o for o in REGISTRY.ops if o.agents):
+        text = listed[op.mcp_name]["description"]
+        assert text == describe(op, REGISTRY.ops)
+        assert text.startswith(op.summary + "\nUse for: ")
+    assert "(use transactions_totals)" in listed["transactions_list"]["description"]
+
+
+@pytest.mark.op("transactions.add")
+@pytest.mark.error_code("EDIT_SENT_TO_ADD")
+@pytest.mark.parametrize("key", ["id", "transaction_id", "content_hash", "key_digest", "target"])
+def test_s0333_an_edit_sent_to_transactions_add_is_refused_as_the_wrong_tool_and_nothing_proposed(
+    tmp_path: Path, key: str
+) -> None:
+    """§4.6 item 2: an add that names an existing transaction (the identity fields `transactions_list` answers, or an
+    edit's target) is refused with the code whose next step says what to do; before S0333 it was `VALIDATION_FAILED`
+    ("Extra inputs are not permitted"), after which a model drops the id and adds a second copy. No edit tool exists
+    yet (A-transactions TS6, BL-0627), so `see` is null."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(), key: "abc"}))
+    assert err["code"] == "EDIT_SENT_TO_ADD"
+    assert (err["message"], err["next_step"], err["retryable"]) == registry_words("EDIT_SENT_TO_ADD")
+    assert "existing transaction" in err["next_step"]
+    assert err["see"] is None
+    assert err["details"] is None
+    assert r.previews.orders == []
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_a_well_formed_add_and_an_identity_word_inside_a_posting_are_not_the_wrong_tool(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52): the wrong-tool check's must-pass side: only a top-level key counts; a
+    well-formed add still proposes, and an `id` inside a posting is the posting's own unknown field
+    (`VALIDATION_FAILED` at it, as before)."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    agent = Agent(create_app(lambda: r.container, routers=()))
+    data_of(agent.call("transactions_add", {"workspace": K, **dinner()}))
+    postings = [{"account": "Expenses:Food", "amount": "1", "commodity": "USD", "id": "x"}, {"account": "Assets:Cash"}]
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(postings=postings)}))
+    assert err["code"] == "VALIDATION_FAILED"
+    assert [i["path"] for i in err["issues"]] == ["/postings/0/id"]
+    err = error_of(agent.call("transactions_add", {"workspace": K, **dinner(), "identifier": "x"}))
+    assert err["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.op("transactions.add")
+def test_s0333_the_windows_add_route_never_reaches_the_wrong_tool_check(tmp_path: Path) -> None:
+    """@regression-guard (passes on 05c85c52): the window's body is validated by its route first (FastAPI), so its
+    answer is unchanged."""
+    from tests.transactions.test_add_operation import dinner
+
+    r = add_rig(tmp_path)
+    url = f"/api/w/{K}/ops/transactions.add"
+    error = http_error(r, "POST", url, json={**dinner(), "id": "abc"})
+    assert error["code"] == "VALIDATION_FAILED"
+
+
+@pytest.mark.error_code("WORKSPACE_NOT_OPEN")
+def test_s0333_an_agents_error_carries_see_the_tool_that_helps_and_the_windows_does_not(rig: Rig) -> None:
+    """§4.6 item 2 / S0333 D5: `see` is always in an agent's error (null when no tool is the remedy)."""
+    opened = rig.container.workspaces.outcome
+    rig.container.workspaces.outcome = NotOpen(open_workspace=K, switching=False)
+    other = WorkspaceKey("000000000000000b")
+    err = error_of(agent_of(rig).call("ledger_errors", {"workspace": other}))
+    assert err["code"] == "WORKSPACE_NOT_OPEN"
+    assert err["see"] == "workspaces_current"
+    window = http_error(rig, "GET", f"/api/w/{other}/ops/ledger.errors")
+    assert window["code"] == "WORKSPACE_NOT_OPEN"
+    assert "see" not in window
+    rig.container.workspaces.outcome = opened
+    sql = error_of(agent_of(rig).call("query_sql", {"workspace": K, "sql": "DELETE FROM m_postings"}))
+    assert sql["code"] == "QUERY_REFUSED"
+    assert sql["see"] is None
