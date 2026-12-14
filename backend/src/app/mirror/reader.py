@@ -181,6 +181,16 @@ class Reader:
         `end` and before `start` (`listing.balance_page`; S0324), read on one connection to this one file."""
         return self._read(lambda m: listing.balance_page(m.con, step, limit, end, start))
 
+    def mark_page(
+        self, step: Step | None, limit: int, *, account: str | None, subtree: bool, cut: str | None, end: str | None
+    ) -> listing.MarkPage | MirrorUnavailable | None:
+        """A page of the accounts with balance checks, with what `reconcile.status` makes their marks from
+        (`listing.mark_page`; S0328), read on one connection to this one file; None when `account` names no account
+        of the ledger."""
+        return self._read(
+            lambda m: listing.mark_page(m.con, step, limit, account=account, subtree=subtree, cut=cut, end=end)
+        )
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))

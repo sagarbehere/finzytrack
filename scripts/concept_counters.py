@@ -27,7 +27,9 @@ that home per side. The check fails when:
     (`"Assets"`, …, or `"Assets:"`, written or through a name) compared, matched in a `case`, given to
     `startswith`/`endswith`/`removeprefix`; a root name listed in a tuple, list or set, a key or a value of a dict
     literal, a member of an `Enum`, or in a regex.
-  - `tolerance` (`beancount_port`: `check_transaction`, `balance_tolerance`, `quantize_fill`): a number made from a
+  - `tolerance` (`beancount_port`: `check_transaction`, `balance_tolerance`, `quantize_fill`; in the main sidecar,
+    `app.domain.tolerance.balance_tolerance`, ADR-0024's amendment of 2026-12-14, pinned by the `balance` vectors and
+    Beancount's own function, S0328): a number made from a
     scale: `scaleb` with an argument that is not a whole-number literal, `10 ** e` or `pow(10, e)` (with `10`,
     `Decimal(10)` or `Decimal("10")`) unless `e` is a non-negative literal, `Decimal((sign, digits, exponent))`,
     `Decimal(f"1e{e}")`, `Decimal("1e%d" % e)`, `Decimal("1e{}".format(e))`; a number's `.as_tuple().exponent`
@@ -61,8 +63,9 @@ markers only (`//`, `/* */` or `<!-- -->` comments in every script and `.vue` su
 (`frontend/eslint.config.js`, `[EP-23]` in `tests/unit/gates.test.ts`). The frontend's homes are the wire's Money
 grammar (`src/domain/money.ts`, `number-parsing`) and the display formatter (`src/domain/format.ts`, `number-format`;
 S0222), each let off its own concept's lint bans; for the other concepts the frontend asks the backend (ADR-0024)
-and the main sidecar asks the engine (ADR-0054); a planned port (the frontend tolerance indicator, L3-09) adds its
-home here and its exemption there.
+and the main sidecar asks the engine (ADR-0054), save the main sidecar's balance-check tolerance port
+(`app.domain.tolerance`, S0328); a planned port (the frontend tolerance indicator, L3-09) adds its home here and its
+exemption there.
 
 Other EP-23 concepts have their own checks: "today" (`scripts/check_money_dates.py`, the frontend's lint), the SQL
 runner (`backend/tests/architecture/test_one_query_runner.py`); `EP23_COVERAGE` maps each.
@@ -122,7 +125,10 @@ CONCEPTS: dict[str, Concept] = {
         "an account's canonical kind from its root (the mirror computes it; ADR-0024)",
         {"engine": "ledger_engine.mirror.core.rows"},
     ),
-    "tolerance": Concept("the tolerance Beancount infers or allows", {"engine": "ledger_engine.ledger.beancount_port"}),
+    "tolerance": Concept(
+        "the tolerance Beancount infers or allows; in the main sidecar, a balance check's (`get_balance_tolerance`)",
+        {"engine": "ledger_engine.ledger.beancount_port", "backend": "app.domain.tolerance"},
+    ),
     "balance-check": Concept(
         "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.ledger.grammar"}
     ),

@@ -4,7 +4,8 @@ The synthetic suites (`test_account_get.py`, `test_accounts_list.py`) write rows
 checks those assumptions against the build itself, on one small synthetic ledger (INV-23): a written check's and
 note's digest is present and a folder document's absent (S0322), Beancount's padding for a check is found at the
 check's place with its amount (the pad plugin puts the check's location on the padding posting), a failing check
-carries Beancount's own difference (ledger minus check), metadata reads as written (a date, a Decimal, a quoted
+carries Beancount's own difference (ledger minus check), a check's tolerance is Beancount's from the built profile and
+its own `~` (S0328), metadata reads as written (a date, a Decimal, a quoted
 text), and the bank ids and the last line are the build's.
 """
 
@@ -46,7 +47,7 @@ option "documents" "documents"
 
 2026-09-30 pad Assets:Bank:Checking Equity:Adjustments
 2026-10-01 balance Assets:Bank:Checking 50.00 EUR
-2026-11-01 balance Assets:Bank:Checking 100.00 EUR
+2026-11-01 balance Assets:Bank:Checking 100.00 ~ 0.5 EUR
 2026-11-02 note Assets:Bank:Checking "card replaced"
 2026-11-03 document Assets:Bank:Checking "statement.pdf"
 """
@@ -86,9 +87,9 @@ def test_the_built_mirror_answers_the_panels_facts(user: main.UserContainer) -> 
     assert (data.counts.lines, data.counts.transactions) == (2, 2)  # the groceries and Beancount's padding
     assert (data.counts.first, data.counts.last) == ("2020-02-01", "2026-09-30")
     checks = data.checks.items
-    assert [(c.day_end, c.amount, c.passes, c.off_by) for c in checks] == [
-        ("2026-10-31", "100.00", False, "-50.00"),  # the ledger has 50.00, the check says 100.00
-        ("2026-09-30", "50.00", True, None),
+    assert [(c.day_end, c.amount, c.passes, c.off_by, c.tolerance) for c in checks] == [
+        ("2026-10-31", "100.00", False, "-50.00", "0.5"),  # the ledger has 50.00, the check says 100.00; its own ~
+        ("2026-09-30", "50.00", True, None, "0.010"),  # the built profile's multiplier 0.5 (S0328, BL-0570)
     ]
     assert all(c.target is not None and is_digest(c.target.key_digest) for c in checks)
     padded = checks[1].pad

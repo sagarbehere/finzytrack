@@ -39,6 +39,13 @@ export const queryLimits = {
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
   },
+  '/api/w/{ws}/ops/reconcile.status': {
+    account: {"maxLength":1000,"minLength":1},
+    as_of: {"pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"},
+    cursor: {"maxLength":4096},
+    limit: {"minimum":1,"maximum":1000},
+    subtree: {},
+  },
   '/api/w/{ws}/ops/transactions.list': {
     account: {"maxLength":1000,"minLength":1},
     account_contains: {"maxLength":500,"minLength":1},

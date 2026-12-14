@@ -179,7 +179,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target. */
+        /** One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target. */
         get: operations["accounts_get"];
         put?: never;
         post?: never;
@@ -353,6 +353,23 @@ export interface paths {
         put?: never;
         /** Run one read-only SELECT over the ledger's views (see query.schema) with named parameters. */
         post: operations["query_sql"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/reconcile.status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending). An account is reconciled only when every commodity it holds has a passing check and none fails. Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing. */
+        get: operations["reconcile_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -639,6 +656,20 @@ export interface components {
         };
         /** @enum {string} */
         AccountKind: "Assets" | "Liabilities" | "Equity" | "Income" | "Expenses";
+        /**
+         * AccountMark
+         * @description One account with a balance check: `fails` when a commodity fails, `reconciled` when every commodity listed is,
+         *     else `not_reconciled` (a commodity it holds has no check).
+         */
+        AccountMark: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Commodities */
+            commodities: components["schemas"]["CommodityMark"][];
+            state: components["schemas"]["AccountState"];
+        };
         /** AccountNote */
         AccountNote: {
             /** Comment */
@@ -651,6 +682,8 @@ export interface components {
             };
             target: components["schemas"]["DirectiveRef"] | null;
         };
+        /** @enum {string} */
+        AccountState: "fails" | "reconciled" | "not_reconciled";
         /**
          * AccountUnknownDetails
          * @description The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
@@ -1151,8 +1184,8 @@ export interface components {
          * BalanceCheck
          * @description A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as
          *     written, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus
-         *     the check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it. `target` null: no
-         *     file holds it (a plugin's), so nothing can edit it.
+         *     the check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it, `tolerance` how far
+         *     the ledger may be off and still pass. `target` null: no file holds it (a plugin's), so nothing can edit it.
          */
         BalanceCheck: {
             /** Amount */
@@ -1173,6 +1206,13 @@ export interface components {
             /** Passes */
             passes: boolean;
             target: components["schemas"]["DirectiveRef"] | null;
+            /**
+             * Tolerance
+             * @description How far the ledger may be off and still pass, as Beancount computes it: the check's own ~ tolerance, else 2 x the ledger's tolerance_multiplier x one unit of the amount's last written decimal (6992.00 EUR: 0.010), else 0 for an amount written with no decimals; null when the multiplier is no number (S0328).
+             */
+            tolerance: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
         };
         /**
          * BankId
@@ -1943,6 +1983,39 @@ export interface components {
             };
         };
         /**
+         * CommodityMark
+         * @description One commodity of an account: its state and what the marker's detail says.
+         */
+        CommodityMark: {
+            /** Commodity */
+            commodity: string;
+            newest_failing: components["schemas"]["FailingCheck"] | null;
+            /**
+             * Older Failing
+             * @description How many older checks also fail.
+             */
+            older_failing: number;
+            /**
+             * Pending After Through
+             * @description How many of those are pending (!).
+             */
+            pending_after_through: number | null;
+            /**
+             * Reconciled Through
+             * @description The last day the ledger agrees with a passing check (the day before the check's date).
+             */
+            reconciled_through: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            state: components["schemas"]["CommodityState"];
+            through_check: components["schemas"]["ThroughCheck"] | null;
+            /**
+             * Transactions Since
+             * @description Transactions after reconciled_through, up to as_of, in this account or below it and commodity.
+             */
+            transactions_since: number | null;
+        };
+        /**
          * CommodityPrecision
          * @description How many decimals to show a commodity with: the ledger's display precision, else 2.
          */
@@ -1952,6 +2025,8 @@ export interface components {
             /** Digits */
             digits: number;
         };
+        /** @enum {string} */
+        CommodityState: "fails" | "reconciled" | "never_checked";
         /** CommodityTotal */
         CommodityTotal: {
             /** Commodity */
@@ -2454,6 +2529,11 @@ export interface components {
             data: components["schemas"]["Page_AccountItem_"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Page[AccountMark]] */
+        Envelope_Page_AccountMark__: {
+            data: components["schemas"]["Page_AccountMark_"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[TransactionBlock]] */
         Envelope_Page_TransactionBlock__: {
             data: components["schemas"]["Page_TransactionBlock_"];
@@ -2519,6 +2599,26 @@ export interface components {
             /** Error */
             error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * FailingCheck
+         * @description The newest failing check: the day whose end it checks, its amount (`expected`) and Beancount's difference
+         *     (`off_by`, the ledger's balance minus the check: -157.00 means the ledger needs +157.00).
+         */
+        FailingCheck: {
+            /** Day End */
+            day_end: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Expected */
+            expected: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Off By */
+            off_by: string & {
+                readonly __ftBrand: 'Money';
+            };
+            target: components["schemas"]["DirectiveRef"] | null;
         };
         /**
          * FieldItem
@@ -3490,6 +3590,17 @@ export interface components {
         Page_AccountItem_: {
             /** Items */
             items: components["schemas"]["AccountItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[AccountMark] */
+        Page_AccountMark_: {
+            /** Items */
+            items: components["schemas"]["AccountMark"][];
             /** Next Cursor */
             next_cursor: string | null;
             /** Prev Cursor */
@@ -4488,6 +4599,19 @@ export interface components {
             name: string;
             /** Path */
             path: string;
+        };
+        /**
+         * ThroughCheck
+         * @description The newest passing check: its reference (null: no file holds it), its amount as written and the padding that
+         *     fed it (a padded check counts as reconciled; the amount padded is shown).
+         */
+        ThroughCheck: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            pad: components["schemas"]["PadFill"] | null;
+            target: components["schemas"]["DirectiveRef"] | null;
         };
         /** TrailRecordUnreadableError */
         TrailRecordUnreadableError: {
@@ -6016,6 +6140,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_status: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Only this account (its full name). */
+                account?: string | null;
+                /** @description With account: also the accounts below it. */
+                subtree?: boolean;
+                /** @description Read the marks at the end of this day (YYYY-MM-DD): checks dated after the next day are ignored; none: every check. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_AccountMark__"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

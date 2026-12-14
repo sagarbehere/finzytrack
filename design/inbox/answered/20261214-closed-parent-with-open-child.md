@@ -38,3 +38,5 @@ The "Show closed accounts (N)" count still counts `A` (it is a closed account), 
 Option 1. The others either re-parent rows in the window (forbidden by B.5) or hide open money. It is a rare setup, and option 1 shows the ledger as it is. Built and verified in S0329 (fix round 1, V1; verifier round 2 PASS, no High).
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-12-14, in session (relayed by the orchestrator; one answer to the five open questions of that day): "As recommended for all 5 open questions."
+For this note: **option 1**, keep as built: a closed account stays drawn, marked "Closed <date>", while an open account sits under it. Recorded in `design/journal/S0329-accounts-page.md`, the CAP-ACCT-TREE note and A-accounts §1 (in S0328's records).

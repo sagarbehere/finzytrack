@@ -29,3 +29,5 @@ So building T7 as designed changes ADR-0024 and INV-02's enforcement line, which
 If you pick option 1, S0328 records it as an ADR-0024 amendment quoting your words, updates INV-02's "Enforced by" line and the concept counters' home table in the same slice.
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-12-14, in session (relayed by the orchestrator; one answer to the five open questions of that day): "As recommended for all 5 open questions."
+For this note: **option 1**, a second pinned port. `app.domain.tolerance.balance_tolerance` is the main sidecar's one tolerance home (its own entry in `scripts/concept_counters.py`), reproducing every vector of the Beancount-generated `balance` family; INV-02's rule unchanged, its "Enforced by" line names the port. Recorded as ADR-0024's amendment of 2026-12-14 and built in S0328 (A-accounts RC1).

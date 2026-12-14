@@ -423,6 +423,28 @@ class Markers(unittest.TestCase):
             self.assertIn("backend/src/app/names.py:1: EP-23: account-grammar:", out.getvalue())
 
 
+class SidecarTolerance(unittest.TestCase):
+    """S0328: the main sidecar's one tolerance home lets off its own module only (must not pass: a second copy)."""
+
+    SHAPE = "from decimal import Decimal\ndef t(n, m):\n    return Decimal(1).scaleb(n.as_tuple().exponent) * m\n"
+
+    def test_a_second_copy_in_the_sidecar_is_refused_beside_the_home(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _tree(
+                root,
+                {
+                    "engine/src/ledger_engine/ledger/beancount_port.py": "# @concept tolerance\nX = 1\n",
+                    "backend/src/app/domain/tolerance.py": "# @concept tolerance\n" + self.SHAPE,
+                    "backend/src/app/accounts/reconcile.py": self.SHAPE,
+                },
+            )
+            concepts = {"tolerance": cc.CONCEPTS["tolerance"]}
+            got = cc.check(root, concepts, {})
+        self.assertTrue(any(p.startswith("backend/src/app/accounts/reconcile.py") for p in got), got)
+        self.assertFalse(any(p.startswith("backend/src/app/domain/tolerance.py") for p in got), got)
+
+
 class RealTrees(unittest.TestCase):
     def test_the_product_code_has_one_home_per_concept(self) -> None:
         # EP-23, INV-02: the check holds on the real engine, backend and frontend trees.
@@ -440,7 +462,9 @@ class RealTrees(unittest.TestCase):
                 "currency-grammar": {"engine": "ledger_engine.ledger.grammar"},
                 "account-roots": {"engine": "ledger_engine.ledger.grammar"},
                 "account-kinds": {"engine": "ledger_engine.mirror.core.rows"},
-                "tolerance": {"engine": "ledger_engine.ledger.beancount_port"},
+                # S0328 (ADR-0024's amendment of 2026-12-14): the main sidecar's balance-check tolerance port, pinned
+                # by the `balance` vectors and Beancount's own function
+                "tolerance": {"engine": "ledger_engine.ledger.beancount_port", "backend": "app.domain.tolerance"},
                 "balance-check": {"engine": "ledger_engine.ledger.grammar"},
                 # S0222 (BL-0250; A-transactions.md B.1.8): the frontend reads the wire's Money in `domain/money.ts`
                 # and writes every number for display in `domain/format.ts`; S0231: the sidecar writes the wire's

@@ -161,7 +161,8 @@ def write_mirror(
     """`parents` are `m_account_parents` rows (name, kind), written as given: the build derives them (S0243).
     `documents` are `m_documents` rows (account, date); `commodities` are `m_commodities` rows (code,
     display_precision) (S0324). `extra` holds more rows by table, each a mapping of its columns (S0325: the rows
-    `accounts.get` reads, as the build writes them)."""
+    `accounts.get` reads, as the build writes them). `m_ledger_profile` holds the build's one row at the default
+    multiplier 0.5 unless `extra` gives its rows (S0328)."""
     make_mirror(path, meta=[(k, version if k == "ledger_version" else v) for k, v in META])
     con = sqlite3.connect(path)
     try:
@@ -177,6 +178,8 @@ def write_mirror(
         con.executemany("INSERT INTO m_running_balances VALUES (?, ?, ?, ?, ?, ?)", running_of(txns))
         con.executemany("INSERT INTO m_documents (account, date) VALUES (?, ?)", documents)
         con.executemany("INSERT INTO m_commodities (code, display_precision) VALUES (?, ?)", commodities)
+        if "m_ledger_profile" not in (extra or {}):  # the build writes its one row on every load (S0322)
+            con.execute("INSERT INTO m_ledger_profile (tolerance_multiplier) VALUES ('0.5')")
         for table, rows in (extra or {}).items():
             for row in rows:
                 columns = ", ".join(row)

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import datetime as dt
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
@@ -37,8 +38,9 @@ from app.domain import account_keys
 from app.domain.accounts import KINDS
 from app.domain.money import plain
 from app.domain.text import UntrustedText
+from app.domain.tolerance import balance_tolerance
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import AccountRow, BalancePage, DirectiveList, Listing, MetaEntry, Step
+from app.mirror.listing import AccountRow, BalancePage, CheckRow, DirectiveList, Listing, MetaEntry, Step
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
@@ -456,8 +458,8 @@ class PadFill(BaseModel, frozen=True):
 class BalanceCheck(BaseModel, frozen=True):
     """A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as
     written, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus
-    the check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it. `target` null: no
-    file holds it (a plugin's), so nothing can edit it."""
+    the check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it, `tolerance` how far
+    the ledger may be off and still pass. `target` null: no file holds it (a plugin's), so nothing can edit it."""
 
     target: DirectiveRef | None
     day_end: CivilDate
@@ -466,6 +468,14 @@ class BalanceCheck(BaseModel, frozen=True):
     passes: bool
     off_by: Money | None
     pad: PadFill | None
+    tolerance: Money | None = Field(
+        description=(
+            "How far the ledger may be off and still pass, as Beancount computes it: the check's own ~ tolerance,"
+            " else 2 x the ledger's tolerance_multiplier x one unit of the amount's last written decimal (6992.00"
+            " EUR: 0.010), else 0 for an amount written with no decimals; null when the multiplier is no number"
+            " (S0328)."
+        )
+    )
 
 
 class AccountNote(BaseModel, frozen=True):
@@ -559,6 +569,16 @@ def _day_before(date: str) -> str:
     return (dt.date.fromisoformat(date) - dt.timedelta(days=1)).isoformat()
 
 
+def check_tolerance(check: CheckRow, multiplier: str | None) -> str | None:
+    """The check's tolerance as Beancount computes it (`app.domain.tolerance`; S0328, BL-0570), from the amount as
+    written, its own `~` tolerance and the ledger's multiplier, in plain notation; None when it cannot be told."""
+    amount = Decimal(check.amount)  # exact: the mirror's plain decimal text, as written (`_amount`)
+    written = None if check.tolerance is None else Decimal(check.tolerance)  # exact: the mirror's plain decimal text
+    factor = None if multiplier is None else Decimal(multiplier)  # exact: the mirror's plain decimal text
+    tolerance = balance_tolerance(amount, factor, written)
+    return None if tolerance is None else plain(tolerance)
+
+
 def _meta(entries: tuple[MetaEntry, ...]) -> list[MetaItem]:
     return [MetaItem(key=e.key.text, value=None if e.value is None else e.value.text) for e in entries]
 
@@ -615,6 +635,7 @@ def get_account(ctx: OpContext, inp: GetAccount) -> AccountDetails:
                 pad=None
                 if c.padding is None
                 else PadFill(date=c.padding.date, source=c.padding.source.text, units=c.padding.units),
+                tolerance=check_tolerance(c, read.multiplier),
             ),
             lambda c: (c.date, c.row),
             _list_digest(name, "checks"),
@@ -657,9 +678,10 @@ GET = Op(
     summary=(
         "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its"
         " reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with"
-        " Beancount's verdict, its difference when it fails: the ledger's balance minus the check, and the pad that"
-        " fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it"
-        " carries with whether each applies to it, and its newest pad (the source to suggest for a new check)."
+        " Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and"
+        " the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment"
+        " keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new"
+        " check)."
         " Reference checks, notes and documents by their target."
     ),
     input=GetAccount,

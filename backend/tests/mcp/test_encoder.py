@@ -71,6 +71,7 @@ LIVE_TXNS: dict[str, dict[str, Any]] = {
     "transactions_list": {"workspace": K},
     "transactions_totals": {"workspace": K, "account": "Expenses:Food"},
     "metadata_vocabulary": {"workspace": K},
+    "reconcile_status": {"workspace": K},
 }
 """The tools answered live on the transactions tests' mirror; `workspace_version` needs an engine: its answer is
 built."""
@@ -101,7 +102,23 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         tmp_path / "t",
         HOSTILE_TXNS,
         accounts=[("Expenses:Food", "Expenses", "2026-01-01", None)],
-        extra={"m_ledger_options": [{"key": "booking_method", "value_json": '"Booking.STRICT"'}]},  # S0327
+        extra={
+            "m_ledger_options": [{"key": "booking_method", "value_json": '"Booking.STRICT"'}],  # S0327
+            "m_balance_assertions": [  # S0328: a failing check, so reconcile_status answers a mark
+                {
+                    "id": 1,
+                    "date": "2026-01-03",
+                    "account": "Assets:Bank",
+                    "amount_number": "0.00",
+                    "amount_currency": "EUR",
+                    "passed": 0,
+                    "diff_number": "-10.50",
+                    "diff_currency": "EUR",
+                    "metadata_json": '{"filename": "/books/main.beancount", "lineno": 99}',
+                    "key_digest": "b-1",
+                }
+            ],
+        },
     )
     txns.container.agents = True
     agents = (
@@ -119,7 +136,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         "changes_set_aside_damaged",
         "changes_propose_undo",
     }
-    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 17 in, 0 out
+    assert set(LIVE) | set(LIVE_TXNS) | built == offered  # the population: every tool, 18 in, 0 out
     answers: dict[str, Any] = {}
     for agent, calls in agents:
         for name, arguments in calls.items():
@@ -567,8 +584,8 @@ def test_initialize_and_tools_list_are_mcp_models() -> None:
     m.InitializeResult.model_validate_json(_initialize({"protocolVersion": "2025-11-25"}, "1.0"))
     listed = m.ListToolsResult.model_validate_json(McpServer(REGISTRY).listed)
     # S0238: changes_apply, changes_get; S0240: changes_list, changes_set_aside_damaged; S0267: changes_propose_undo;
-    # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary
-    assert len(listed.tools) == 17
+    # S0324: accounts_balances; S0325: accounts_get; S0327: metadata_vocabulary; S0328: reconcile_status
+    assert len(listed.tools) == 18
 
 
 def test_tool_results_are_mcp_models() -> None:

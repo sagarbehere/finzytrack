@@ -1,0 +1,427 @@
+"""`reconcile.status` (S0328; A-accounts RC1, B.2's row, Finance meaning 7 and 10, the marker table of §1; T8, JB-6,
+MR3-4, MR5-1, MR2-5, MR2-10, D20).
+
+Spec: per account holding a `balance` check dated on or before `as_of + 1`, and per commodity it has a check in or
+holds (with its sub-accounts) a non-zero amount of at the end of `as_of`: the day the newest passing check confirms
+(`reconciled_through`, its date less one day) with that check (target, amount, the pad that fed it: a padded check
+counts, MR5-1); the newest failing check with Beancount's difference and how many older ones fail (any failing check
+makes the commodity `fails`, MR2-5); the transactions after the through day up to `as_of`, and the pending ones
+(MR2-10, D20); the commodity's state; the account's state (`reconciled` only when every listed commodity is, MR3-4).
+Every verdict is the mirror's `passed`, never recomputed (T8). The mirror is synthetic, its rows as the build writes
+them; `test_reconcile_status_engine.py` reads a mirror the real engine builds.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.platform.errors import ErrorCode
+from tests.transactions.support import GEN1, GEN2, P, Rig, T, refusal
+
+pytestmark = [pytest.mark.op("reconcile.status"), pytest.mark.cap("CAP-RECON-THROUGH")]
+
+FILE = "/books/main.beancount"
+CHECKING = "Assets:Bank:Checking"
+SAVINGS = "Assets:Bank:Savings"
+
+
+def meta(line: int) -> str:
+    return json.dumps({"filename": FILE, "lineno": line})
+
+
+def account(name: str, kind: str) -> dict[str, Any]:
+    return {"name": name, "account_kind": kind, "open_date": "2020-01-01", "currencies_json": "[]"}
+
+
+ACCOUNTS = [
+    account(CHECKING, "Assets"),
+    account(SAVINGS, "Assets"),
+    account("Assets:Cash", "Assets"),
+    account("Assets:Broker", "Assets"),
+    account("Assets:Old", "Assets"),
+    account("Equity:Opening", "Equity"),
+    account("Equity:Adjustments", "Equity"),
+    account("Income:Salary", "Income"),
+    account("Expenses:Food", "Expenses"),
+]
+PARENTS = [
+    ("Assets", "Assets"),
+    ("Assets:Bank", "Assets"),
+    ("Equity", "Equity"),
+    ("Income", "Income"),
+    ("Expenses", "Expenses"),
+]
+
+# Finance meaning 10's worked example: Checking agreed 5,000.00 at the end of 2026-10-31; November brings seven
+# transactions (one pending), 6,835.00 at the end of 2026-11-30; the statement says 6,992.00.
+TXNS = [
+    T("2026-10-01", "Opening", "", (P(CHECKING, "5000.00"), P("Equity:Opening", "-5000.00"))),
+    T("2026-10-02", "Savings", "", (P(SAVINGS, "100.00"), P("Equity:Opening", "-100.00"))),
+    T(
+        "2026-09-30",
+        None,
+        "(Padding inserted)",
+        (P("Assets:Cash", "12.00", meta={"lineno": 90}), P("Equity:Adjustments", "-12.00")),
+        flag="P",
+        key=None,
+    ),
+    T(
+        "2026-10-05",
+        "Broker",
+        "",
+        (P("Assets:Broker", "40.00", commodity="USD"), P("Equity:Opening", "-40.00", commodity="USD")),
+    ),
+    T(
+        "2026-10-06",
+        "Broker",
+        "buy",
+        (P("Assets:Broker", "10", commodity="VTI"), P("Equity:Opening", "-10", commodity="VTI")),
+    ),
+    T("2026-10-07", "Old", "", (P("Assets:Old", "3", commodity="VTI"), P("Equity:Opening", "-3", commodity="VTI"))),
+    T("2026-10-08", "Old", "sold", (P("Assets:Old", "-3", commodity="VTI"), P("Equity:Opening", "3", commodity="VTI"))),
+    T("2026-11-03", "Employer", "Salary", (P(CHECKING, "3200.00"), P("Income:Salary", "-3200.00"))),
+    T("2026-11-05", "Landlord", "Rent", (P(CHECKING, "-1200.00"), P("Expenses:Food", "1200.00"))),
+    T("2026-11-08", "Corner Bakery", "", (P(CHECKING, "-38.00"), P("Expenses:Food", "38.00"))),
+    T("2026-11-14", "Market Hall", "", (P(CHECKING, "-30.00"), P("Expenses:Food", "30.00"))),
+    T("2026-11-14", "Market Hall", "", (P(CHECKING, "-30.00"), P("Expenses:Food", "30.00"))),
+    T("2026-11-20", "Savings", "interest", (P(SAVINGS, "1.00"), P("Income:Salary", "-1.00"))),
+    T("2026-11-27", "Coffee", "", (P(CHECKING, "-22.00"), P("Expenses:Food", "22.00"))),
+    T("2026-11-29", "City Gym", "", (P(CHECKING, "-45.00"), P("Expenses:Food", "45.00")), flag="!"),
+    T("2026-12-02", "Coffee", "", (P(CHECKING, "-5.00"), P("Expenses:Food", "5.00"))),
+]
+TXNS.sort(key=lambda t: t.date)  # the load's order is date first (`posting_id` grows with the date)
+
+
+def check(
+    row: int,
+    day: str,
+    name: str,
+    amount: str,
+    *,
+    passed: bool = True,
+    diff: str | None = None,
+    commodity: str = "EUR",
+    digest: str | None = "own",
+    pad: tuple[str, str] | None = None,
+    line: int | None = None,
+) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": row,
+        "date": day,
+        "account": name,
+        "amount_number": amount,
+        "amount_currency": commodity,
+        "passed": 1 if passed else 0,
+        "diff_number": diff,
+        "diff_currency": None if diff is None else commodity,
+        "metadata_json": meta(line or 200 + row),
+        "key_digest": f"b-{row}" if digest == "own" else digest,
+    }
+    if pad is not None:
+        out["pad_date"], out["pad_source_account"] = pad
+    return out
+
+
+CHECKS = [
+    check(1, "2026-10-01", "Assets:Cash", "12.00", pad=("2026-09-30", "Equity:Adjustments"), line=90),
+    check(2, "2026-11-01", CHECKING, "5000.00"),
+    check(3, "2026-11-01", "Assets:Bank", "5100.00"),  # the parent's own check, of Checking and Savings together
+    check(4, "2026-11-01", "Assets:Broker", "40.00", commodity="USD"),
+    check(5, "2026-11-01", "Assets:Old", "0", commodity="USD"),
+    check(6, "2026-12-01", CHECKING, "6992.00", passed=False, diff="-157.00"),
+]
+
+
+def rig_of(tmp: Path, checks: list[dict[str, Any]] | None = None, txns: list[T] | None = None) -> Rig:
+    return Rig(
+        tmp,
+        TXNS if txns is None else txns,
+        parents=PARENTS,
+        extra={"m_accounts": ACCOUNTS, "m_balance_assertions": CHECKS if checks is None else checks},
+    )
+
+
+def status(rig: Rig, **params: Any) -> dict[str, Any]:
+    return rig.get("reconcile.status", **params)["data"]
+
+
+def marks(rig: Rig, **params: Any) -> dict[str, dict[str, Any]]:
+    return {a["account"]: a for a in status(rig, **params)["items"]}
+
+
+def ref(name: str, day: str, digest: str) -> dict[str, Any]:
+    return {"kind": "balance", "account": name, "date": day, "key_digest": digest}
+
+
+def test_the_worked_example_a_failing_check_after_a_passing_one(tmp_path: Path) -> None:
+    mark = marks(rig_of(tmp_path), as_of="2026-11-30")[CHECKING]
+    assert mark == {
+        "account": CHECKING,
+        "state": "fails",
+        "commodities": [
+            {
+                "commodity": "EUR",
+                "state": "fails",
+                "reconciled_through": "2026-10-31",  # the 2026-11-01 check confirms the end of 2026-10-31
+                "through_check": {"target": ref(CHECKING, "2026-11-01", "b-2"), "amount": "5000.00", "pad": None},
+                "newest_failing": {
+                    "target": ref(CHECKING, "2026-12-01", "b-6"),
+                    "day_end": "2026-11-30",
+                    "expected": "6992.00",
+                    "off_by": "-157.00",  # Beancount's: the ledger needs +157.00
+                },
+                "older_failing": 0,
+                "transactions_since": 7,  # salary, rent, bakery, two Market Hall, coffee, the gym
+                "pending_after_through": 1,  # the gym (!)
+            }
+        ],
+    }
+
+
+def test_as_of_reads_the_checks_up_to_the_next_day_only(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    # the 2026-12-01 check confirms the end of 2026-11-30: read at as_of 2026-11-30, ignored at 2026-11-29
+    before = marks(rig, as_of="2026-11-29")[CHECKING]
+    assert before["state"] == "reconciled"
+    (eur,) = before["commodities"]
+    assert (eur["reconciled_through"], eur["newest_failing"]) == ("2026-10-31", None)
+    assert (eur["transactions_since"], eur["pending_after_through"]) == (7, 1)
+    early = marks(rig, as_of="2026-11-10")[CHECKING]["commodities"][0]
+    assert (early["transactions_since"], early["pending_after_through"]) == (3, 0)  # salary, rent, bakery
+    # without as_of every check and every line counts: the 2026-12-02 coffee too
+    late = marks(rig)[CHECKING]["commodities"][0]
+    assert (late["state"], late["transactions_since"], late["pending_after_through"]) == ("fails", 8, 1)
+
+
+def test_as_of_before_the_newest_check_reads_the_older_one_and_before_every_check_lists_nothing(
+    tmp_path: Path,
+) -> None:
+    rig = rig_of(tmp_path)
+    assert CHECKING in marks(rig, as_of="2026-10-31")
+    assert list(marks(rig, as_of="2026-10-30")) == ["Assets:Cash"]  # the only check dated on or before 2026-10-31
+    assert status(rig, as_of="2026-09-29")["items"] == []
+
+
+def test_a_padded_check_counts_as_reconciled_with_the_amount_padded(tmp_path: Path) -> None:
+    mark = marks(rig_of(tmp_path), as_of="2026-11-30")["Assets:Cash"]
+    assert mark["state"] == "reconciled"
+    (eur,) = mark["commodities"]
+    assert eur["reconciled_through"] == "2026-09-30"
+    assert eur["through_check"]["pad"] == {"date": "2026-09-30", "source": "Equity:Adjustments", "units": "12.00"}
+    assert (eur["transactions_since"], eur["pending_after_through"]) == (0, 0)
+
+
+def test_a_parents_check_covers_its_sub_accounts_and_only_its_own_checks_count(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    parent = marks(rig, as_of="2026-11-30")["Assets:Bank"]
+    (eur,) = parent["commodities"]
+    assert (parent["state"], eur["reconciled_through"]) == ("reconciled", "2026-10-31")
+    # the sub-accounts' November lines count after the parent's check: Checking's 7 and Savings' interest
+    assert (eur["transactions_since"], eur["pending_after_through"]) == (8, 1)
+    # Checking's failing check is Checking's, never the parent's (the window rolls a collapsed parent up)
+    assert eur["newest_failing"] is None
+    # Savings has no check of its own: it is not listed
+    assert SAVINGS not in marks(rig, as_of="2026-11-30")
+
+
+def test_a_held_commodity_with_no_check_is_never_reconciled(tmp_path: Path) -> None:
+    mark = marks(rig_of(tmp_path), as_of="2026-11-30")["Assets:Broker"]
+    assert mark["state"] == "not_reconciled"  # MR3-4: USD agrees, VTI has no check: ○, never ✓
+    usd, vti = mark["commodities"]
+    assert (usd["commodity"], usd["state"], usd["reconciled_through"]) == ("USD", "reconciled", "2026-10-31")
+    assert vti == {
+        "commodity": "VTI",
+        "state": "never_checked",
+        "reconciled_through": None,
+        "through_check": None,
+        "newest_failing": None,
+        "older_failing": 0,
+        "transactions_since": None,
+        "pending_after_through": None,
+    }
+
+
+def test_a_commodity_sold_out_and_never_checked_does_not_block(tmp_path: Path) -> None:
+    mark = marks(rig_of(tmp_path), as_of="2026-11-30")["Assets:Old"]
+    # 3 VTI bought and sold read 0: not held; the USD check passes
+    assert (mark["state"], [c["commodity"] for c in mark["commodities"]]) == ("reconciled", ["USD"])
+
+
+def test_a_held_commodity_is_read_at_as_of(tmp_path: Path) -> None:
+    # the broker sells its 10 VTI on 2026-12-03: held at the end of 2026-11-30, not after the sale
+    sold = [
+        *TXNS,
+        T(
+            "2026-12-03",
+            "Broker",
+            "sell",
+            (P("Assets:Broker", "-10", commodity="VTI"), P("Equity:Opening", "10", commodity="VTI")),
+        ),
+    ]
+    rig = rig_of(tmp_path, txns=sold)
+    assert marks(rig, as_of="2026-11-30")["Assets:Broker"]["state"] == "not_reconciled"
+    after = marks(rig)["Assets:Broker"]
+    assert (after["state"], [c["commodity"] for c in after["commodities"]]) == ("reconciled", ["USD"])
+
+
+def test_any_failing_check_fails_even_one_older_than_the_newest_passing(tmp_path: Path) -> None:
+    checks = [
+        check(1, "2026-10-15", CHECKING, "4000.00", passed=False, diff="1000.00"),
+        check(2, "2026-10-20", CHECKING, "4900.00", passed=False, diff="100.00"),
+        check(3, "2026-11-01", CHECKING, "5000.00"),
+    ]
+    (eur,) = marks(rig_of(tmp_path, checks), as_of="2026-11-30")[CHECKING]["commodities"]
+    assert eur["state"] == "fails"
+    assert eur["reconciled_through"] == "2026-10-31"  # MR2-5: the older failure keeps the date
+    assert eur["newest_failing"]["day_end"] == "2026-10-19"
+    assert eur["older_failing"] == 1
+
+
+def test_must_not_pass_the_verdict_is_beancounts_never_recomputed(tmp_path: Path) -> None:
+    # A plugin may change a check, and Beancount's verdict is what counts: a check the running balance does not
+    # match that Beancount passed reads reconciled; one it matches that Beancount failed reads fails.
+    checks = [
+        check(1, "2026-11-01", CHECKING, "1.00"),
+        check(2, "2026-11-01", SAVINGS, "100.00", passed=False, diff="0.00"),
+    ]
+    found = marks(rig_of(tmp_path, checks), as_of="2026-11-30")
+    assert found[CHECKING]["state"] == "reconciled"
+    assert found[SAVINGS]["state"] == "fails"
+    assert found[SAVINGS]["commodities"][0]["newest_failing"]["off_by"] == "0.00"
+
+
+def test_a_check_no_file_holds_has_no_target(tmp_path: Path) -> None:
+    checks = [check(1, "2026-11-01", CHECKING, "5000.00", digest=None)]
+    (eur,) = marks(rig_of(tmp_path, checks))[CHECKING]["commodities"]
+    assert eur["through_check"]["target"] is None
+
+
+def test_one_account_and_its_subtree(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    assert list(marks(rig, account=CHECKING)) == [CHECKING]
+    assert list(marks(rig, account="Assets:Bank", subtree="true")) == ["Assets:Bank", CHECKING]
+    assert list(marks(rig, account="Assets:Bank")) == ["Assets:Bank"]
+    assert list(marks(rig, account="Expenses:Food")) == []  # a known account with no check
+
+
+@pytest.mark.error_code("ACCOUNT_UNKNOWN")
+@pytest.mark.parametrize("name", ["Assets:Nope", "assets:bank:checking", "Assets:Ban"])
+def test_a_name_the_ledger_does_not_have_is_unknown(tmp_path: Path, name: str) -> None:
+    status_code, code, details = refusal(rig_of(tmp_path).request("reconcile.status", account=name))
+    assert (status_code, code, details) == (422, ErrorCode.ACCOUNT_UNKNOWN, {"accounts": [name]})
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+@pytest.mark.parametrize(
+    "params",
+    [{"subtree": "true"}, {"as_of": "2026-13-01"}, {"account": ""}, {"limit": 0}, {"other": "x"}],
+)
+def test_an_input_out_of_its_shape_is_refused(tmp_path: Path, params: dict[str, Any]) -> None:
+    assert refusal(rig_of(tmp_path).request("reconcile.status", **params))[1] == ErrorCode.VALIDATION_FAILED
+
+
+def test_pages_both_ways_in_name_order(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    seen: list[str] = []
+    cursors: list[str] = []
+    params: dict[str, Any] = {"limit": 2}
+    while True:
+        page = status(rig, **params)
+        seen += [a["account"] for a in page["items"]]
+        if page["next_cursor"] is None:
+            break
+        cursors.append(page["next_cursor"])
+        params = {"limit": 2, "cursor": page["next_cursor"]}
+    assert seen == ["Assets:Bank", CHECKING, "Assets:Broker", "Assets:Cash", "Assets:Old"]
+    last = status(rig, limit=2, cursor=cursors[-1])
+    back = status(rig, limit=2, cursor=last["prev_cursor"])
+    assert [a["account"] for a in back["items"]] == ["Assets:Broker", "Assets:Cash"]
+    assert back["prev_cursor"] is not None
+    assert status(rig)["prev_cursor"] is None
+
+
+@pytest.mark.error_code("CURSOR_MISMATCH")
+def test_a_cursor_read_with_other_filters_is_a_mismatch(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    cursor = status(rig, limit=1, as_of="2026-11-30")["next_cursor"]
+    assert status(rig, limit=1, as_of="2026-11-30", cursor=cursor)["items"]  # its near miss: the same filters
+    for other in ({"as_of": "2026-11-29"}, {}, {"account": "Assets:Bank", "subtree": "true", "as_of": "2026-11-30"}):
+        refused = rig.request("reconcile.status", limit=1, cursor=cursor, **other)
+        assert refusal(refused)[1] == ErrorCode.CURSOR_MISMATCH
+
+
+@pytest.mark.error_code("CURSOR_STALE")
+def test_a_cursor_of_another_generation_is_stale(tmp_path: Path) -> None:
+    rig = rig_of(tmp_path)
+    cursor = status(rig, limit=1)["next_cursor"]
+    rig.swap(GEN2)
+    assert refusal(rig.request("reconcile.status", limit=1, cursor=cursor))[1] == ErrorCode.CURSOR_STALE
+
+
+def corrupt(rig: Rig, sql: str) -> None:
+    for name in (GEN1, GEN2):
+        con = sqlite3.connect(rig.folder / name)
+        con.execute(sql)
+        con.commit()
+        con.close()
+
+
+@pytest.mark.error_code("MIRROR_UNAVAILABLE")
+@pytest.mark.parametrize(
+    "sql",
+    [
+        # a posting dated before an earlier-numbered one: no day cut can be read
+        "UPDATE m_postings SET transaction_date = '2026-01-01' WHERE transaction_payee = 'Coffee'"
+        " AND transaction_date = '2026-12-02'",
+        "UPDATE m_balance_assertions SET passed = 2 WHERE id = 2",
+        "UPDATE m_balance_assertions SET diff_number = NULL WHERE id = 6",
+        "UPDATE m_balance_assertions SET amount_number = '5E+3' WHERE id = 2",
+        "UPDATE m_running_balances SET units = '1e3' WHERE account = 'Assets:Broker'",
+        "DELETE FROM m_postings WHERE transaction_payee = 'Coffee'",
+    ],
+)
+def test_a_mirror_not_of_the_builds_shape_is_never_answered(tmp_path: Path, sql: str) -> None:
+    rig = rig_of(tmp_path)
+    corrupt(rig, sql)
+    status_code, code, _ = refusal(rig.request("reconcile.status", as_of="2026-11-30"))
+    assert (status_code, code) == (503, ErrorCode.MIRROR_UNAVAILABLE)
+
+
+def test_a_sound_mirror_is_answered(tmp_path: Path) -> None:
+    # the near miss of the test above
+    assert len(status(rig_of(tmp_path), as_of="2026-11-30")["items"]) == 5
+
+
+def test_what_follows_a_check_counts_transactions_from_its_own_day(tmp_path: Path) -> None:
+    # A check dated 2026-11-01 confirms the end of 2026-10-31, so a line dated 2026-11-01 follows it; a transfer
+    # between two accounts under the checked parent is one transaction (two postings); Beancount's padding (`P`) is
+    # no pending line; the `!` one is. A name that only starts alike (`Assets:BankX`) is no sub-account.
+    txns = [
+        T("2026-10-01", "Opening", "", (P(CHECKING, "100.00"), P("Equity:Opening", "-100.00"))),
+        T("2026-11-01", "Shop", "on the check's day", (P(CHECKING, "-1.00"), P("Expenses:Food", "1.00"))),
+        T("2026-11-02", None, "transfer", (P(CHECKING, "-10.00"), P(SAVINGS, "10.00"))),
+        T("2026-11-03", None, "(Padding inserted)", (P(CHECKING, "2.00"), P("Equity:Adjustments", "-2.00")), flag="P"),
+        T("2026-11-04", "Gym", "", (P(CHECKING, "-3.00"), P("Expenses:Food", "3.00")), flag="!"),
+        T("2026-11-05", "Other", "", (P("Assets:BankX", "5.00"), P("Equity:Opening", "-5.00"))),
+    ]
+    checks = [
+        check(1, "2026-11-01", "Assets:Bank", "100.00"),
+        check(2, "2026-11-01", CHECKING, "100.00"),
+        check(3, "2026-11-01", "Assets:BankX", "0"),
+    ]
+    rig = rig_of(tmp_path, checks, txns)
+    found = marks(rig, account="Assets:Bank", subtree="true", as_of="2026-11-30")
+    assert list(found) == ["Assets:Bank", CHECKING]
+    for name in found:
+        (eur,) = found[name]["commodities"]
+        assert (eur["transactions_since"], eur["pending_after_through"]) == (4, 1), name
+
+
+def test_the_last_day_of_the_calendar_reads_every_check(tmp_path: Path) -> None:
+    # as_of 9999-12-31 has no next day: every check is read, never an overflow
+    assert marks(rig_of(tmp_path), as_of="9999-12-31")[CHECKING]["state"] == "fails"

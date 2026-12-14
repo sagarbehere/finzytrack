@@ -43,6 +43,7 @@ significant digits a bound may compare inexactly); a total is summed by the call
 
 from __future__ import annotations
 
+import bisect
 import json
 import re
 import sqlite3
@@ -74,6 +75,7 @@ __all__ = [
     "Holding",
     "Listed",
     "Listing",
+    "MarkPage",
     "MetaEntry",
     "NoteRow",
     "Off",
@@ -81,6 +83,7 @@ __all__ = [
     "Padding",
     "PostingAmount",
     "PostingRow",
+    "Since",
     "Sort",
     "Step",
     "Sums",
@@ -96,8 +99,10 @@ __all__ = [
     "balances_after",
     "in_subtree",
     "listed",
+    "mark_page",
     "passed_assertions",
     "posting_amounts",
+    "tolerance_multiplier",
     "transaction_count",
     "transactions_page",
     "unbalanced_count",
@@ -1191,8 +1196,8 @@ class Padding:
 @dataclass(frozen=True, slots=True)
 class CheckRow:
     """A `balance` on the account: its row, date (it checks the end of the day before), key digest, amount and
-    commodity as written, Beancount's verdict and, when it fails, Beancount's difference (ledger minus check), and the
-    padding that fed it."""
+    commodity as written, Beancount's verdict and, when it fails, Beancount's difference (ledger minus check), the
+    padding that fed it, and the tolerance written on it (`~`; None: none written, Beancount infers one; S0328)."""
 
     row: int
     date: str
@@ -1202,6 +1207,7 @@ class CheckRow:
     passed: bool
     off_by: str | None
     padding: Padding | None
+    tolerance: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1246,7 +1252,9 @@ class AccountDetail:
     - `checks`, `notes`, `documents`: a page of each, newest first;
     - `commodities`: every commodity its `open` names or its own postings hold, and `is_currency` the mirror's mark
       for each of them the mirror has a row for (the recognised keys' scope, `app.domain.account_keys`);
-    - `last_pad`: its newest `pad`'s date and source (MR17; None: none)."""
+    - `last_pad`: its newest `pad`'s date and source (MR17; None: none);
+    - `multiplier`: the ledger's `tolerance_multiplier` (`ledger_profile`, plain decimal text; None: the option holds
+      no number), what a check's tolerance is computed with (S0328, BL-0570)."""
 
     row: AccountRow
     open: OpenFacts | None
@@ -1258,6 +1266,7 @@ class AccountDetail:
     commodities: tuple[str, ...]
     is_currency: dict[str, bool]
     last_pad: tuple[str, UntrustedText] | None
+    multiplier: str | None
 
 
 _ACCOUNT: Final = (
@@ -1269,12 +1278,10 @@ _CURRENCY_MARKS: Final = "SELECT code, is_currency FROM m_commodities WHERE code
 _LAST_PAD: Final = (
     "SELECT date, source_account FROM m_pad_directives WHERE account = ? ORDER BY date DESC, id DESC LIMIT 1"
 )
+_CHECK_COLUMNS: Final = "amount_number, amount_currency, passed, diff_number, pad_date, pad_source_account, tolerance"
+"""A check's columns after `id, date, key_digest`, as `_checks` reads them (`accounts.get`, `reconcile.status`)."""
 _LIST_TABLES: Final[tuple[tuple[DirectiveList, str, str], ...]] = (
-    (
-        "checks",
-        "m_balance_assertions",
-        "amount_number, amount_currency, passed, diff_number, pad_date, pad_source_account",
-    ),
+    ("checks", "m_balance_assertions", _CHECK_COLUMNS),
     ("notes", "m_notes", "comment"),
     ("documents", "m_documents", "filename, source"),
 )
@@ -1336,7 +1343,24 @@ def account_detail(
         codes,
         _is_currency(con, codes),
         None if not pad else (_text(pad[0][0]), UntrustedText(_text(pad[0][1]))),
+        tolerance_multiplier(con),
     )
+
+
+_PROFILE: Final = "SELECT tolerance_multiplier FROM m_ledger_profile"
+
+
+def tolerance_multiplier(con: sqlite3.Connection) -> str | None:
+    """The ledger's `option "tolerance_multiplier"` as the build typed it (`ledger_profile`, AC1a, S0322): plain decimal
+    text, or None when the option holds no number (only a plugin can put one there). The build writes exactly one row:
+    none, two, or a value that is not plain decimal text is no mirror of the build's, never a guessed 0.5 (S0328)."""
+    require_table(con, "m_ledger_profile")
+    rows = _run(con, _PROFILE, ())
+    if len(rows) != 1:
+        msg = f"ledger_profile holds {len(rows)} rows, not one"
+        raise NotAMirrorError(msg)
+    (value,) = rows[0]
+    return None if value is None else _amount(value)
 
 
 def _open_close(con: sqlite3.Connection, name: str) -> tuple[OpenFacts | None, CloseFacts | None]:
@@ -1411,7 +1435,7 @@ def _checks(con: sqlite3.Connection, page: Listing[Raw]) -> Listing[CheckRow]:
         for check, amount in _run(con, _PADDING, (json.dumps(padded),)):
             units.setdefault(_int(check), []).append(_amount(amount))
     out: list[CheckRow] = []
-    for i, date, digest, (amount, commodity, passed, diff, pad_date, pad_source) in page.rows:
+    for i, date, digest, (amount, commodity, passed, diff, pad_date, pad_source, tolerance) in page.rows:
         if _int(passed) not in (0, 1) or (passed == 1) != (diff is None):  # Beancount sets the difference iff it fails
             raise _bad(passed)
         padding = None
@@ -1428,6 +1452,7 @@ def _checks(con: sqlite3.Connection, page: Listing[Raw]) -> Listing[CheckRow]:
                 passed == 1,
                 None if diff is None else _amount(diff),
                 padding,
+                None if tolerance is None else _amount(tolerance),
             )
         )
     return Listing(tuple(out), page.before, page.after)
@@ -1463,6 +1488,178 @@ def _amount(value: object) -> str:
     if _AMOUNT.fullmatch(_text(value)) is None:
         raise _bad(value)
     return _text(value)
+
+
+# -- the reconciled-through marks (reconcile.status, S0328) ------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class Since:
+    """What follows a check: the transactions with a posting in its account or below it, in its commodity, dated on or
+    after the check's date (after the day it confirms) and up to the end cut, and how many of them are pending (`!`,
+    the transaction's flag, S0319)."""
+
+    transactions: int
+    pending: int
+
+
+@dataclass(frozen=True, slots=True)
+class MarkPage:
+    """What `reconcile.status` reads for one page, on one connection to one generation (S0328):
+    - `accounts`: the page's accounts, each holding a `balance` check dated on or before the cut, in order (the first
+      `NAME_KEY_CHARS` characters of the name, then the load's row of its first such check), each with that key and
+      row (its cursor);
+    - `before`, `after`: whether such accounts come before the first and after the last;
+    - `checks`: each account's own checks dated on or before the cut, newest first (date, then the load's order);
+    - `held`: the commodities each account holds, with its sub-accounts, a non-zero amount of at the end cut;
+    - `since`: per account and commodity, what follows its newest passing check (`Since`)."""
+
+    accounts: tuple[tuple[str, str, int], ...]
+    before: bool
+    after: bool
+    checks: dict[str, tuple[CheckRow, ...]]
+    held: dict[str, tuple[str, ...]]
+    since: dict[tuple[str, str], Since]
+
+
+_DAYS: Final = (
+    "SELECT transaction_date, MIN(posting_id), MAX(posting_id) FROM m_postings GROUP BY transaction_date"
+    " ORDER BY transaction_date"
+)
+_AFTER_CHECK: Final = (
+    "SELECT posting_id FROM m_running_balances WHERE account = ? AND commodity = ? AND posting_id > ?"
+    " AND posting_id <= ?"
+)
+"""The postings in an account or below it, in one commodity, between two cuts: one range of the running balances'
+index `(account, commodity, posting_id)`."""
+_TXN_OF: Final = (
+    "SELECT posting_id, transaction_ordinal, transaction_flag FROM m_postings"
+    " WHERE posting_id IN (SELECT value FROM json_each(?))"
+)
+
+
+def mark_page(
+    con: sqlite3.Connection,
+    step: Step | None,
+    limit: int,
+    *,
+    account: str | None,
+    subtree: bool,
+    cut: str | None,
+    end: str | None,
+) -> MarkPage | None:
+    """`MarkPage` of the accounts holding a check dated on or before `cut` (None: every check), only `account` (and,
+    with `subtree`, the accounts below it, `_under`) when it is given, `limit` accounts after or before `step`; the
+    held commodities and what follows a check up to the end of `end` (None: every posting). None when `account` is
+    given and the ledger has no such name, declared or a parent (`_NAMES`, compared exactly).
+
+    The day cuts rely on the load's order being date first (`posting_id` grows with the date, as `balance_page`'s):
+    one scan of the postings by date finds every cut and checks that order, so a mirror out of it is
+    `NotAMirrorError`, never a count cut at the wrong posting. Its cost: that scan, a scan of the checks for the page,
+    one query per account for its checks, index steps for what it holds, one index range per account and commodity
+    after its newest passing check, and one look-up of those postings' transactions."""
+    for table in ("m_accounts", "m_account_parents", "m_postings", "m_running_balances", "m_balance_assertions"):
+        require_table(con, table)
+    if account is not None and not _run(con, f"SELECT 1 FROM {_NAMES} n WHERE n.name = ?", (account,)):  # noqa: S608 (fixed fragments, every value bound)
+        return None
+    where: list[str] = []
+    params: list[object] = []
+    if cut is not None:
+        where.append("date <= ?")
+        params.append(cut)
+    if account is not None:
+        where.append(_under("account") if subtree else "account = ?")
+        params.extend((account, account, account) if subtree else (account,))
+    groups = (
+        f"SELECT account, substr(account, 1, {NAME_KEY_CHARS}) AS k, MIN(id) AS r FROM m_balance_assertions"  # noqa: S608 (fixed fragments, every value bound)
+        + (" WHERE " + " AND ".join(where) if where else "")
+        + " GROUP BY account"
+    )
+    forward = step is None or step.forward
+    op, order = (">", "ASC") if forward else ("<", "DESC")
+    sql = f"SELECT account, k, r FROM ({groups})"  # noqa: S608 (fixed fragments, every value bound)
+    asked = list(params)
+    if step is not None:
+        sql += f" WHERE (k, r) {op} (?, ?)"
+        asked.extend((step.key, step.row_id))
+    rows = _run(con, f"{sql} ORDER BY k {order}, r {order} LIMIT ?", [*asked, limit + 1])
+    more = len(rows) > limit
+    found = [(_text(a), _text(k), _int(r)) for a, k, r in rows[:limit]]
+    if not forward:
+        found.reverse()
+    if step is None:
+        before, after = False, more
+    else:
+        edge = (found[0] if forward else found[-1]) if found else None
+        beyond = f"SELECT 1 FROM ({groups}) WHERE (k, r) {'<' if forward else '>'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
+        other = edge is not None and bool(_run(con, beyond, [*params, edge[1], edge[2]]))
+        before, after = (other, more) if forward else (more, other)
+    dates, lasts = _day_cuts(con)
+    end_cut = (lasts[-1] if lasts else 0) if end is None else _last_by(dates, lasts, end, inclusive=True)
+    checks: dict[str, tuple[CheckRow, ...]] = {}
+    held: dict[str, tuple[str, ...]] = {}
+    wanted: dict[tuple[str, str], list[int]] = {}
+    for name, _, _ in found:
+        sql = f"SELECT id, date, key_digest, {_CHECK_COLUMNS} FROM m_balance_assertions WHERE account = ?"  # noqa: S608 (fixed fragments, every value bound)
+        bound: list[object] = [name]
+        if cut is not None:
+            sql += " AND date <= ?"
+            bound.append(cut)
+        raw = [
+            (_int(i), _text(d), _opt_text(kd), tuple(rest))
+            for i, d, kd, *rest in _run(con, f"{sql} ORDER BY date DESC, id DESC", bound)
+        ]
+        checks[name] = _checks(con, Listing(tuple(raw), before=False, after=False)).rows
+        held[name] = tuple(
+            h.commodity
+            for h in _held(con, name, end_cut, None)
+            if Decimal(h.end.units) != 0  # exact: the mirror's plain decimal text, checked by `_sums_at`
+        )
+        newest: dict[str, CheckRow] = {}
+        for c in checks[name]:
+            if c.passed and c.commodity not in newest:
+                newest[c.commodity] = c
+        for commodity, c in newest.items():
+            start = _last_by(dates, lasts, c.date, inclusive=False)
+            ids = _run(con, _AFTER_CHECK, (name, commodity, start, end_cut))
+            wanted[(name, commodity)] = [_int(i) for (i,) in ids]
+    return MarkPage(tuple(found), before, after, checks, held, _since(con, wanted))
+
+
+def _day_cuts(con: sqlite3.Connection) -> tuple[list[str], list[int]]:
+    """Each posting date in order, with the last `posting_id` dated on it; a date whose first posting comes before an
+    earlier date's last breaks the load's date order (`mark_page`)."""
+    dates: list[str] = []
+    lasts: list[int] = []
+    for date, first, last in _run(con, _DAYS, ()):
+        if lasts and _int(first) <= lasts[-1]:
+            msg = "the postings are not in date order: no day cut can be read"
+            raise NotAMirrorError(msg)
+        dates.append(_text(date))
+        lasts.append(_int(last))
+    return dates, lasts
+
+
+def _last_by(dates: list[str], lasts: list[int], date: str, *, inclusive: bool) -> int:
+    """The last `posting_id` dated on or before `date` (`inclusive`), or before it; 0 when none is (ISO dates compare
+    as text)."""
+    at = bisect.bisect_right(dates, date) if inclusive else bisect.bisect_left(dates, date)
+    return lasts[at - 1] if at else 0
+
+
+def _since(con: sqlite3.Connection, wanted: dict[tuple[str, str], list[int]]) -> dict[tuple[str, str], Since]:
+    every = sorted({i for ids in wanted.values() for i in ids})
+    txn: dict[int, tuple[int, bool]] = {}
+    if every:
+        for posting, ordinal, flag in _run(con, _TXN_OF, (json.dumps(every),)):
+            txn[_int(posting)] = (_int(ordinal), flag == "!")
+    out: dict[tuple[str, str], Since] = {}
+    for key, ids in wanted.items():
+        if any(i not in txn for i in ids):
+            msg = "a running balance names a posting the postings table does not hold"
+            raise NotAMirrorError(msg)
+        out[key] = Since(len({txn[i][0] for i in ids}), len({txn[i][0] for i in ids if txn[i][1]}))
+    return out
 
 
 # -- the kinds of a row's values ---------------------------------------------------------------------------------------

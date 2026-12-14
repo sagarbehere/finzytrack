@@ -532,6 +532,88 @@ setup = """
 account = "Assets:Bank"
 amount = "0 EUR"
 
+# S0328 (A-accounts T7, RC1): the main sidecar's tolerance port (`app.domain.tolerance`) reproduces every case.
+
+[[balance]]
+id = "balance/two-decimals-0.008-agrees"
+polarity = "positive"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance", "ADR-0024"]
+about = "A check written 6992.00 tolerates 0.010: a ledger 0.008 over agrees (A-accounts T7's must-not-pass: never reported as a difference)."
+setup = """
+2020-01-01 * "deposit"
+  Assets:Bank  6992.008 EUR
+  Income:Salary  -6992.008 EUR
+"""
+account = "Assets:Bank"
+amount = "6992.00 EUR"
+
+[[balance]]
+id = "balance/two-decimals-0.02-differs"
+polarity = "negative"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance", "ADR-0024"]
+about = "A check written 6992.00 tolerates 0.010: a ledger 0.02 over fails (A-accounts T7's must-not-pass: never reported as agreeing)."
+setup = """
+2020-01-01 * "deposit"
+  Assets:Bank  6992.02 EUR
+  Income:Salary  -6992.02 EUR
+"""
+account = "Assets:Bank"
+amount = "6992.00 EUR"
+
+[[balance]]
+id = "balance/one-decimal-tolerates-0.1"
+polarity = "positive"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance", "review:L3 §1.5.2"]
+about = "A check written 6992.5 tolerates 0.1 (one unit of its last decimal), so 0.05 over agrees (A-accounts L3-05)."
+setup = """
+2020-01-01 * "deposit"
+  Assets:Bank  6992.55 EUR
+  Income:Salary  -6992.55 EUR
+"""
+account = "Assets:Bank"
+amount = "6992.5 EUR"
+
+[[balance]]
+id = "balance/negative-amount"
+polarity = "negative"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance"]
+about = "A card's balance written -1212.65 tolerates 0.010 like any other: -1152.65 fails by 60.00."
+setup = """
+2020-01-01 * "card"
+  Liabilities:Card  -1152.65 EUR
+  Expenses:Food  1152.65 EUR
+"""
+account = "Liabilities:Card"
+amount = "-1212.65 EUR"
+
+[[balance]]
+id = "balance/explicit-on-an-integer"
+polarity = "positive"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance", "ADR-0024"]
+about = "An explicit ~ 0.5 on an amount written with no decimals replaces its zero tolerance."
+setup = """
+2020-01-01 * "deposit"
+  Assets:Bank  100.3 USD
+  Income:Salary  -100.3 USD
+"""
+account = "Assets:Bank"
+amount = "100 USD"
+tolerance = "0.5"
+
+[[balance]]
+id = "balance/negative-multiplier-kept"
+polarity = "negative"
+spec = ["beancount:beancount.ops.balance.get_balance_tolerance", "ADR-0024"]
+about = "Beancount keeps a negative tolerance_multiplier: 100.00 then tolerates -0.010, so even an exact balance fails."
+options = [["tolerance_multiplier", "-0.5"]]
+setup = """
+2020-01-01 * "deposit"
+  Assets:Bank  100.00 USD
+  Income:Salary  -100.00 USD
+"""
+account = "Assets:Bank"
+amount = "100.00 USD"
+
 # ---- account: account-name grammar (lexer + valid_account_regexp(options), not account.is_valid) ------------
 
 [[account]]

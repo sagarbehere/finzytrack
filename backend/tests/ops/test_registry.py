@@ -316,6 +316,7 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.status",
         "transactions.add",
         "transactions.list",
         "transactions.totals",

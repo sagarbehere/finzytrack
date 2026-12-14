@@ -565,7 +565,7 @@
             "type": "object"
           },
           "BalanceCheck": {
-            "description": "A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as\nwritten, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus\nthe check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it. `target` null: no\nfile holds it (a plugin's), so nothing can edit it.",
+            "description": "A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as\nwritten, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus\nthe check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it, `tolerance` how far\nthe ledger may be off and still pass. `target` null: no file holds it (a plugin's), so nothing can edit it.",
             "properties": {
               "target": {
                 "anyOf": [
@@ -616,6 +616,19 @@
                     "type": "null"
                   }
                 ]
+              },
+              "tolerance": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How far the ledger may be off and still pass, as Beancount computes it: the check's own ~ tolerance, else 2 x the ledger's tolerance_multiplier x one unit of the amount's last written decimal (6992.00 EUR: 0.010), else 0 for an amount written with no decimals; null when the multiplier is no number (S0328).",
+                "title": "Tolerance"
               }
             },
             "required": [
@@ -625,7 +638,8 @@
               "amount",
               "passes",
               "off_by",
-              "pad"
+              "pad",
+              "tolerance"
             ],
             "title": "BalanceCheck",
             "type": "object"
@@ -1131,7 +1145,7 @@
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target."
+      "description": "One account in detail: its open (currencies, booking, every metadata key as written) and close (with its reason), all-time counts of lines and transactions with its sub-accounts, its balance checks (each with Beancount's verdict, its difference when it fails: the ledger's balance minus the check, its tolerance and the pad that fed it), notes and documents, newest first and each paged with its own cursor, the investment keys it carries with whether each applies to it, and its newest pad (the source to suggest for a new check). Reference checks, notes and documents by their target."
     },
     {
       "name": "accounts.list",
@@ -4629,6 +4643,423 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters."
+    },
+    {
+      "name": "reconcile.status",
+      "mcp_name": "reconcile_status",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/reconcile.status",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "Which accounts (every account with a check, or one account, with `subtree` also those below it) and the day\nwhose end the marks are read at (none: every check and every line).",
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "account": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Only this account (its full name).",
+            "title": "Account"
+          },
+          "subtree": {
+            "default": false,
+            "description": "With account: also the accounts below it.",
+            "title": "Subtree",
+            "type": "boolean"
+          },
+          "as_of": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Read the marks at the end of this day (YYYY-MM-DD): checks dated after the next day are ignored; none: every check.",
+            "title": "As Of"
+          }
+        },
+        "title": "StatusInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AccountMark": {
+            "description": "One account with a balance check: `fails` when a commodity fails, `reconciled` when every commodity listed is,\nelse `not_reconciled` (a commodity it holds has no check).",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "state": {
+                "$ref": "#/$defs/AccountState"
+              },
+              "commodities": {
+                "items": {
+                  "$ref": "#/$defs/CommodityMark"
+                },
+                "title": "Commodities",
+                "type": "array"
+              }
+            },
+            "required": [
+              "account",
+              "state",
+              "commodities"
+            ],
+            "title": "AccountMark",
+            "type": "object"
+          },
+          "AccountState": {
+            "enum": [
+              "fails",
+              "reconciled",
+              "not_reconciled"
+            ],
+            "type": "string"
+          },
+          "CommodityMark": {
+            "description": "One commodity of an account: its state and what the marker's detail says.",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "state": {
+                "$ref": "#/$defs/CommodityState"
+              },
+              "reconciled_through": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "The last day the ledger agrees with a passing check (the day before the check's date).",
+                "title": "Reconciled Through"
+              },
+              "through_check": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/ThroughCheck"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "newest_failing": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/FailingCheck"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "older_failing": {
+                "description": "How many older checks also fail.",
+                "title": "Older Failing",
+                "type": "integer"
+              },
+              "transactions_since": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Transactions after reconciled_through, up to as_of, in this account or below it and commodity.",
+                "title": "Transactions Since"
+              },
+              "pending_after_through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "How many of those are pending (!).",
+                "title": "Pending After Through"
+              }
+            },
+            "required": [
+              "commodity",
+              "state",
+              "reconciled_through",
+              "through_check",
+              "newest_failing",
+              "older_failing",
+              "transactions_since",
+              "pending_after_through"
+            ],
+            "title": "CommodityMark",
+            "type": "object"
+          },
+          "CommodityState": {
+            "enum": [
+              "fails",
+              "reconciled",
+              "never_checked"
+            ],
+            "type": "string"
+          },
+          "DirectiveRef": {
+            "description": "A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "balance",
+                  "note",
+                  "document"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "account",
+              "date",
+              "key_digest"
+            ],
+            "title": "DirectiveRef",
+            "type": "object"
+          },
+          "FailingCheck": {
+            "description": "The newest failing check: the day whose end it checks, its amount (`expected`) and Beancount's difference\n(`off_by`, the ledger's balance minus the check: -157.00 means the ledger needs +157.00).",
+            "properties": {
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DirectiveRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "day_end": {
+                "title": "Day End",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "expected": {
+                "title": "Expected",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "off_by": {
+                "title": "Off By",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "target",
+              "day_end",
+              "expected",
+              "off_by"
+            ],
+            "title": "FailingCheck",
+            "type": "object"
+          },
+          "PadFill": {
+            "description": "The padding Beancount made for a check: the `pad`'s date and source account, and the amount it padded into\nthis account (null when it cannot be told).",
+            "properties": {
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "source": {
+                "title": "Source",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "units": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Units"
+              }
+            },
+            "required": [
+              "date",
+              "source",
+              "units"
+            ],
+            "title": "PadFill",
+            "type": "object"
+          },
+          "ThroughCheck": {
+            "description": "The newest passing check: its reference (null: no file holds it), its amount as written and the padding that\nfed it (a padded check counts as reconciled; the amount padded is shown).",
+            "properties": {
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DirectiveRef"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "pad": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PadFill"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "target",
+              "amount",
+              "pad"
+            ],
+            "title": "ThroughCheck",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/AccountMark"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[AccountMark]",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "CURSOR_MISMATCH",
+        "CURSOR_STALE",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending). An account is reconciled only when every commodity it holds has a passing check and none fails. Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing."
     },
     {
       "name": "transactions.add",

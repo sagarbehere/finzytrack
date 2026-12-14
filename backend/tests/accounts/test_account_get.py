@@ -378,6 +378,7 @@ def test_checks_newest_first_with_beancounts_verdict_difference_and_padding(tmp_
             "passes": False,
             "off_by": "-157.00",  # Beancount's: the ledger has 157.00 less than the check says
             "pad": None,
+            "tolerance": "0.010",  # 2 x 0.5 x 0.01, Beancount's number with its scale (S0328, BL-0570)
         },
         {
             "target": None,  # a plugin's check: no file holds it, nothing can target it
@@ -387,6 +388,7 @@ def test_checks_newest_first_with_beancounts_verdict_difference_and_padding(tmp_
             "passes": True,
             "off_by": None,
             "pad": None,
+            "tolerance": "0.010",
         },
         {
             "target": ref("balance", CHECKING, "2026-11-01", "b-2"),
@@ -396,6 +398,7 @@ def test_checks_newest_first_with_beancounts_verdict_difference_and_padding(tmp_
             "passes": True,
             "off_by": None,
             "pad": None,
+            "tolerance": "0.010",
         },
         {
             "target": ref("balance", CHECKING, "2026-10-01", "b-1"),
@@ -405,6 +408,7 @@ def test_checks_newest_first_with_beancounts_verdict_difference_and_padding(tmp_
             "passes": True,
             "off_by": None,
             "pad": {"date": "2026-09-30", "source": "Equity:Adjustments", "units": "12.00"},
+            "tolerance": "0.010",
         },
     ]
     assert (checks["next_cursor"], checks["prev_cursor"], checks["total"]) == (None, None, None)
@@ -793,6 +797,11 @@ def corrupt(rig: Rig, sql: str) -> None:
         "UPDATE m_accounts SET currencies_json = NULL WHERE name = 'Assets:Bank:Checking'",
         "UPDATE m_documents SET source = 'disk' WHERE id = 1",
         "UPDATE m_notes SET comment = NULL WHERE id = 1",
+        "UPDATE m_balance_assertions SET tolerance = '1e-1' WHERE id = 2",
+        "UPDATE m_ledger_profile SET tolerance_multiplier = '5E-1'",
+        "UPDATE m_ledger_profile SET tolerance_multiplier = 'half'",
+        "DELETE FROM m_ledger_profile",
+        "INSERT INTO m_ledger_profile (tolerance_multiplier) VALUES ('0.5')",
     ],
 )
 def test_a_row_not_of_its_columns_kind_is_never_answered(tmp_path: Path, sql: str) -> None:
@@ -805,3 +814,53 @@ def test_a_row_not_of_its_columns_kind_is_never_answered(tmp_path: Path, sql: st
 def test_a_sound_mirror_reads_the_same_account(tmp_path: Path) -> None:
     # the near miss of the test above: the same rows untouched are answered
     assert get(household(tmp_path), CHECKING)["checks"]["items"][0]["off_by"] == "-157.00"
+
+
+# -- the check's tolerance (S0328, BL-0570; A-accounts T7, ADR-0024 as amended 2026-12-14) -----------------------------
+
+
+def check_at(day: str, amount: str, *, tolerance: str | None = None, row: int = 1) -> dict[str, Any]:
+    return {
+        "id": row,
+        "date": day,
+        "account": CHECKING,
+        "amount_number": amount,
+        "amount_currency": "EUR",
+        "tolerance": tolerance,
+        "passed": 1,
+        "metadata_json": meta(100 + row),
+        "key_digest": f"t-{row}",
+    }
+
+
+def tolerances(tmp: Path, checks: list[dict[str, Any]], multiplier: str | None) -> list[str | None]:
+    rig = household(tmp, m_balance_assertions=checks, m_ledger_profile=[{"tolerance_multiplier": multiplier}])
+    return [c["tolerance"] for c in get(rig, CHECKING)["checks"]["items"]]
+
+
+def test_a_checks_tolerance_is_beancounts_from_the_amount_as_written(tmp_path: Path) -> None:
+    checks = [
+        check_at("2026-12-05", "6992.00", row=1),
+        check_at("2026-12-04", "6992.5", row=2),
+        check_at("2026-12-03", "6992", row=3),
+        check_at("2026-12-02", "6992.00", tolerance="0.1", row=4),
+        check_at("2026-12-01", "-1212.65", row=5),
+    ]
+    # newest first: two decimals 0.010, one decimal 0.10, none 0, the written ~ as written, a card's like any other
+    assert tolerances(tmp_path, checks, "0.5") == ["0.010", "0.10", "0", "0.1", "0.010"]
+
+
+def test_the_ledgers_multiplier_is_used_and_a_negative_one_kept(tmp_path: Path) -> None:
+    checks = [check_at("2026-12-01", "100.00")]
+    assert tolerances(tmp_path / "a", checks, "0.6") == ["0.012"]
+    assert tolerances(tmp_path / "b", checks, "-0.5") == ["-0.010"]
+
+
+def test_must_not_pass_an_unknown_multiplier_is_never_a_guessed_half(tmp_path: Path) -> None:
+    checks = [
+        check_at("2026-12-03", "6992.00", row=1),
+        check_at("2026-12-02", "6992", row=2),
+        check_at("2026-12-01", "6992.00", tolerance="0.1", row=3),
+    ]
+    # decimals with no ~: cannot be told (null); no decimals: 0; a written ~: itself, as Beancount needs no multiplier
+    assert tolerances(tmp_path, checks, None) == [None, "0", "0.1"]

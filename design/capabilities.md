@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 24, deferred 26, partial 25, planned 269; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
+**Totals:** built 13, cut 24, deferred 26, partial 26, planned 268; 357 rows; release-blocking 305; writes: config 66, ledger 98, none 193.
 
 ## Setup and workspaces
 
@@ -152,7 +152,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-RECON-STATEMENT | "My balance doesn't match": give a statement (PDF, CSV/XLS, OFX, a pasted list or screenshot) and… | new | planned | L-A | yes | ledger |
 | CAP-RECON-IMPORT-CHECK | During import, opening balance + lines = closing balance is checked, and a `balance` assertion is… | new | planned | L-A | yes | ledger |
 | CAP-RECON-AUTO-ACCEPT | The offered assertion is accepted by default only when the internal check passed, the day is fully… | new | planned | L-A | yes | ledger |
-| CAP-RECON-THROUGH | Per account and currency: "reconciled through <date>" and the difference, derived from `balance`… | new | planned | L-A | yes | none |
+| CAP-RECON-THROUGH | Per account and currency: "reconciled through <date>" and the difference, derived from `balance`… | new | partial | L-A | yes | none |
 | CAP-RECON-ASSISTANT | The assistant can parse a pasted statement and explain a residual, using the same matcher | new | planned | L-Assistant | yes | none |
 | CAP-RECON-TICKOFF | Manual: the statement's date and closing balance (start and opening optional) | new | planned | L-A | yes | ledger |
 | CAP-RECON-AGREEMENT | Where the ledger and the statement agree: the newest passing check | new | planned | L-A | yes | none |

@@ -110,6 +110,7 @@ SHOWN_BY = {
     'balance': {
         'an explicit ~ tolerance': [
             'balance/explicit-tolerance',
+            'balance/explicit-on-an-integer',
         ],
         'an integer assertion has zero tolerance': [
             'balance/integer-zero-tolerance',
@@ -127,6 +128,7 @@ SHOWN_BY = {
         ],
         'tolerance_multiplier option': [
             'balance/multiplier-option',
+            'balance/negative-multiplier-kept',
         ],
     },
     'account': {
@@ -328,7 +330,7 @@ class RealVectors(unittest.TestCase):
                       sum(i["polarity"] == "negative" for _, i in vectors.units(doc, f)))
                   for f in vectors.FAMILIES}
         self.assertEqual(counts, {
-            "tolerance": (32, 19, 13), "balance": (10, 6, 4), "account": (4, 15, 16), "currency": (1, 12, 9),
+            "tolerance": (32, 19, 13), "balance": (16, 9, 7), "account": (4, 15, 16), "currency": (1, 12, 9),
             "price": (13, 21, 5), "precision": (2, 5, 2), "booking": (13, 9, 4),
         })
 
