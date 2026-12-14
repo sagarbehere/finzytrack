@@ -534,6 +534,76 @@ def test_a_true_false_or_error_cell_no_writer_makes_refuses_the_file(value: int,
     assert refused(rebuilt(a_sheet(*ROWS), _add_cells(cell))) == DAMAGED
 
 
+_PAYEES = (["02-03-2026", Fmt(-1.5, "0.00"), "TEA"], ["03-03-2026", Fmt(2.0, "0.00"), "LAST STRING"])
+
+
+def _payee_at(index: int, *, length: int = 10) -> Change:
+    """Row 1's payee cell given again as a LABELSST naming shared string `index` (read unsigned), `length` bytes."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        body = struct.pack("<HHHI", 0, 2, 15, index)
+        part[-1:-1] = [(f.LABELSST, (body + bytes(length))[:length])]
+
+    return change
+
+
+@pytest.mark.parametrize(
+    "index", [0xFFFFFFFF, 0xFFFFFFFE, 0x80000000, 4, 5], ids=["-1", "-2", "-2^31", "count", "past"]
+)
+def test_a_shared_string_index_past_the_table_refuses_the_file_before_xlrd_reads_the_sheet(
+    index: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0332 verifier round 3, V3-3 (adopted from its probe): a LABELSST naming a string at or past the table's count
+    is no cell a writer makes, so the file is damaged, as the XLSX reader refuses an index that is no string of its
+    table (`spreadsheet._Sheet._cell`). xlrd reads the index signed, so 0xFFFFFFFF took the table's last string (row 1's
+    payee "TEA" read as "LAST STRING"); the scan checks the index against the count the shared-strings walk read,
+    before xlrd reads the sheet. The table here holds 4 strings (the two dates, "TEA", "LAST STRING"). Every case
+    failed on 07293c04 (`-1` and `-2` read, the others refused only inside xlrd's sheet reader)."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    data = rebuilt(a_sheet(*_PAYEES), _payee_at(index))
+    assert refused(data) == DAMAGED
+
+
+def test_a_shared_string_cell_in_a_book_with_no_table_refuses_the_file_before_xlrd_reads_the_sheet(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """V3-3: with no shared strings, no index names a string (failed on 07293c04: xlrd read the sheet to refuse it)."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    data = rebuilt(a_sheet(*_PAYEES), lambda book: f.with_sst(book, []))
+    assert refused(data) == DAMAGED
+
+
+def test_a_shared_string_index_inside_the_table_reads_its_string() -> None:
+    """@regression-guard (passes on 07293c04; must-not-change for V3-3): the table's last string, named by its own
+    index, reads."""
+    data = rebuilt(a_sheet(*_PAYEES), _payee_at(3))
+    assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["LAST STRING", "LAST STRING"]
+
+
+def test_a_table_with_bytes_after_its_last_string_still_names_its_strings() -> None:
+    """@regression-guard (passes on 07293c04; must-not-change for V3-3): bytes after the last stated string are not
+    read, and the count the walk read still bounds the index (kills the mutant that loses the count there)."""
+
+    def change(book: Book) -> None:
+        records = f.sst([f.Shared(s) for s in f.shared_strings(book)])
+        kind, data = records[-1]
+        f.with_sst(book, [*records[:-1], (kind, data + bytes(7))])
+
+    data = rebuilt(a_sheet(*_PAYEES), change)
+    assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["TEA", "LAST STRING"]
+
+
+@pytest.mark.parametrize("length", [9, 11])
+def test_a_shared_string_cell_of_another_length_refuses_the_file_before_xlrd_reads_the_sheet(
+    length: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V3-3: a LABELSST is 10 bytes (xlrd unpacks exactly 10); the scan reads its index only from one (failed on
+    07293c04: xlrd read the sheet to refuse it)."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    assert refused(rebuilt(a_sheet(*_PAYEES), _payee_at(0, length=length))) == DAMAGED
+
+
 # --- the workbook's records -------------------------------------------------------------------------------------------
 
 
@@ -1057,6 +1127,58 @@ def test_a_text_formula_followed_by_a_shared_formula_reads_its_text() -> None:
     assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["SHOPS"]
 
 
+_TOKENS = b"\x1e\x01\x00"  # tInt 1
+
+
+@pytest.mark.parametrize(
+    ("between", "string"),
+    [
+        ((0x0221, struct.pack("<HHBBBxxxxxH", 0, 0, 2, 2, 0, len(_TOKENS)) + _TOKENS), f.STRING),
+        ((0x0236, bytes(16)), f.STRING),
+        ((0x0037, bytes(16)), f.STRING),
+        ((0x0021, bytes(16)), f.STRING),
+        ((0x0036, bytes(16)), f.STRING),
+        (None, 0x0007),
+    ],
+    ids=["ARRAY", "TABLEOP", "TABLEOP2", "ARRAY2", "TABLEOP-biff2", "STRING-biff2"],
+)
+def test_a_text_formula_with_what_xlrds_formula_reader_takes_reads_its_text(
+    between: f.Record | None, string: int
+) -> None:
+    """@regression-guard (passes on 07293c04; kills the verifier's mutants that strip ARRAY or TABLEOP, S0332 verifier
+    round 3, V3-2; its probe for ARRAY adopted, the other kinds added): between a text formula and
+    its STRING xlrd's FORMULA reader takes an ARRAY or a TABLEOP of any of its codes (an array or a data-table
+    formula), and the STRING under either of its codes; it refuses any other record there. So the allow-list keeps
+    each of them: stripping one would refuse a real file (kills the mutants that strip ARRAY or TABLEOP)."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        _, xf = _number_at(book, 0, 1)
+        text_result = struct.pack("<HHH", 0, 2, xf) + b"\x00" + bytes(5) + b"\xff\xff" + struct.pack("<HI", 0, 0)
+        records = [(f.FORMULA, text_result + struct.pack("<H", len(_TOKENS)) + _TOKENS)]
+        records += [between] if between else []
+        records += [(string, struct.pack("<HB", 5, 0) + b"SHOPS")]
+        part[-1:-1] = records
+
+    data = rebuilt(a_sheet(["02-03-2026", Fmt(-1.5, "0.00")]), change)
+    assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["SHOPS"]
+
+
+def test_an_rstring_cell_reads_its_text() -> None:
+    """@regression-guard (passes on 07293c04; S0332 verifier round 3, V3-2, adopted from its probe): RSTRING is a
+    cell record (a text with rich-text runs) the scan counts as a cell; the allow-list keeps it (kills the mutant that
+    strips it: xlrd would then never build the cell, and the payee would be dropped silently)."""
+
+    def change(book: Book) -> None:
+        text = b"RICH PAYEE"
+        body = struct.pack("<HHHHB", 0, 2, 15, len(text), 0) + text + struct.pack("<HHH", 1, 0, 0)
+        part = _part(book)
+        part[-1:-1] = [(0x00D6, body)]
+
+    data = rebuilt(a_sheet(["02-03-2026", Fmt(-1.5, "0.00")]), change)
+    assert [o.payee.text for o in outcomes(data) if isinstance(o, Line)] == ["RICH PAYEE"]
+
+
 # --- the compound file ------------------------------------------------------------------------------------------------
 
 
@@ -1271,3 +1393,79 @@ def test_a_sheet_of_one_cell_a_row_in_its_last_column_costs_at_most_16_bytes_a_c
         tracemalloc.stop()
     assert len(read) == rows
     assert top < rows * 256 * 16
+
+
+def _dense(rows: int, cells: str) -> bytes:
+    """A sheet of `rows` full rows (256 cells each) after the two of `ROWS`: numbers in one MULRK record a row, a
+    two-letter text of its own a cell (LABEL), or the one shared string `X`, plain or with a rich-text run, a cell
+    (LABELSST)."""
+
+    def change(book: Book) -> None:
+        if cells == "numbers":
+            run = b"".join(struct.pack("<HI", 15, ((c + 1) << 2) | 2) for c in range(256))
+            dense = [(0x00BD, struct.pack("<HH", r, 0) + run + struct.pack("<H", 255)) for r in range(2, 2 + rows)]
+        elif cells == "own-texts":
+            dense = [
+                (0x0204, struct.pack("<HHHHB", r, c, 15, 2, 0) + bytes([65 + r % 26, 65 + c % 26]))
+                for r in range(2, 2 + rows)
+                for c in range(256)
+            ]
+        else:
+            strings = f.shared_strings(book)
+            runs = 1 if cells == "rich-shared-text" else 0
+            f.with_sst(book, f.sst([*(f.Shared(s) for s in strings), f.Shared("X", runs=runs)]))
+            dense = [f.label_sst(r, c, 15, len(strings)) for r in range(2, 2 + rows) for c in range(256)]
+        part = _part(book)
+        part[-1:-1] = dense
+
+    return rebuilt(a_sheet(*ROWS), change)
+
+
+@pytest.mark.parametrize(
+    ("cells", "per_cell"),
+    [("numbers", 64), ("plain-shared-text", 64), ("rich-shared-text", 64), ("own-texts", 96)],
+)
+def test_a_dense_sheet_costs_a_bounded_number_of_bytes_a_cell(cells: str, per_cell: int) -> None:
+    """S0332 verifier round 3, V3-1 (IR13 o states the bound): a full sheet costs xlrd about 50 bytes a number cell
+    (measured 49 to 51, the reader's copies of the file included) and about 90 bytes a short text of its own (87), so
+    the format's 65,536 rows of 256 columns cost about 800 MiB of numbers, about 1.4 GiB of short texts: up to about
+    8 times the file. A shared string's rich-text runs cost a cell nothing more: xlrd kept a map entry for each such
+    cell under `formatting_info` (about 200 bytes; 14 times the file), which the reader never reads, so the book's
+    map is emptied before the sheet is read (`old_xls.xls_sheet`). Measured here on 256 full rows, one pass over them;
+    "rich-shared-text" failed on 07293c04, the other three are @regression-guard (they hold the stated bound)."""
+    rows = 256
+    data = _dense(rows, cells)
+    tracemalloc.start()
+    try:
+        _, read = old_xls.xls_sheet(data, RULE)
+        count = sum(len(row_cells) for _, row_cells in read())
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert count == rows * 256 + 6
+    assert top < count * per_cell
+
+
+def test_texts_with_their_own_rich_text_runs_cost_at_most_40_times_their_file() -> None:
+    """@regression-guard (passes on 07293c04; a bound IR13 o states, S0332 fix round 4): an RSTRING cell (a text with
+    rich-text runs in its own record) keeps its runs in xlrd's sheet-level map, which the reader cannot empty before
+    the sheet is read; about 34 times the record (measured: 2 MB of RSTRING records of 2,000 runs each at 67 MB).
+    Below the 300 times of a sheet of padding. Measured here on 64 such records."""
+    runs = 2_000
+    body = b"".join(struct.pack("<HH", k % 300 + 300, 300) for k in range(runs))
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        head = struct.pack("<HHB", 15, 1, 0) + b"A" + struct.pack("<H", runs)
+        part[-1:-1] = [(0x00D6, struct.pack("<HH", r, 0) + head + body) for r in range(2, 66)]
+
+    data = rebuilt(a_sheet(*ROWS), change)
+    tracemalloc.start()
+    try:
+        _, read = old_xls.xls_sheet(data, RULE)
+        count = sum(len(row_cells) for _, row_cells in read())
+        _, top = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert count == 64 + 6
+    assert top < 40 * len(data)

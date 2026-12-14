@@ -52,14 +52,18 @@ fonts no longer reaching xlrd; A-import IR13 o); the shared strings (SST), the e
 number stand once (xlrd keeps the last), and a number format holds at most Excel's 255 characters (xlrd tests every
 format's text with a pattern quadratic in its length); the shared strings are walked forward as xlrd walks them before
 it reads them (`_shared_strings`): a negative stated count, a negative phonetic size (RT-2) or a string past the bytes
-refuses the file, so xlrd reads each string at least three
-bytes after the last; the worksheets' parts lie after the global part and apart, so each record is rewritten once; a
-sheet has at most one stated range, before its first cell and within 65,536 rows of 256 columns (the record states rows
-in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at most), each pass over them linear; xlrd makes each
-row as wide as its last cell, at about 13 bytes a cell, so one cell a row in the last column costs up to about 300 times
-the file (a crafted sheet of one 10-byte record a row), at most about 210 MB at the format's limit (IR13 o); what a
-spreadsheet cannot hold (a cell over 32,767 characters, a row over 131,072) refuses the file as for an XLSX
-(`sheet_rows`).
+refuses the file, so xlrd reads each string at least three bytes after the last, and a text cell must name a string
+below the table's count (V3-3: xlrd reads the index signed); the worksheets' parts lie after the global part and apart,
+so each record is rewritten once; a sheet has at most one stated range, before its first cell and within 65,536 rows of
+256 columns (the record states rows in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at most), each
+pass over them linear. A cell holding a value costs about 40 to 90 bytes (a shared text 42, a number 49 to 75, a short
+text of its own 87, the copies of the file included), so a full sheet about 0.7 to 1.4 GiB, up to about 8 times its
+file; the shared strings' rich-text runs, which the reader never reads, are emptied from xlrd's book before the sheet
+is read, so a text cell naming one costs no more (V3-1: xlrd kept about 200 bytes a cell for them); xlrd makes each row
+as wide as its last cell, at about 13 bytes a padding cell, so one cell a row in the last column costs up to about 300
+times the file (a crafted sheet of one 10-byte record a row), at most about 210 MB; with no cap on a file's size
+(A-import IC16) these multiples of the file are the bound (IR13 o); what a spreadsheet cannot hold (a cell over 32,767
+characters, a row over 131,072) refuses the file as for an XLSX (`sheet_rows`).
 
 **Silence and faults**: nothing is logged or printed (xlrd's log goes nowhere). xlrd raises anything on a damaged file
 (an assertion, an index, a struct error), so each call into it is one step (`_step`): any exception it raises, but
@@ -67,8 +71,9 @@ running out of memory, refuses the file with the generic reason, quoting nothing
 those steps, so a bug of its own is an internal error, never taken for the file's (EP-13).
 
 Stated limits (A-import IR13 o): nothing bounds xlrd's time or memory but these shapes (no child process; S0332
-Decisions); the shared strings cost xlrd up to about 35 times their bytes (rich-text runs kept for each string; 2 MB
-measured at 70 MB); an Excel 5.0/95 workbook (BIFF5) is refused, saying so (refuse first, IMP-0075: no writer at hand
+Decisions); the shared strings cost xlrd up to about 35 times their bytes while it opens the book (rich-text runs kept
+for each string; 2 MB measured at 70 MB); a text with runs in its own RSTRING record keeps them, about 34 times the
+record; an Excel 5.0/95 workbook (BIFF5) is refused, saying so (refuse first, IMP-0075: no writer at hand
 makes one to test with, so its reading could never be tested); a password-protected workbook (a BIFF
 `FILEPASS`, or an encrypted XLSX package in an OLE2 file) is refused as damaged, with no specific reason; BIFF2 to BIFF4
 files (Excel 2 to 4, before 1995, not compound files) are refused as not a spreadsheet; a compound file of version 4
@@ -130,6 +135,7 @@ _CELLS: Final = frozenset(  # the formulas and every other cell record
     {0x0006, 0x0206, 0x0406, 0x00BD, 0x00BE, 0x00D6, 0x00FD, 0x0201, 0x0203, 0x0204, 0x0205, 0x027E}
 )
 _SST: Final = 0x00FC
+_LABELSST: Final = 0x00FD
 _CONTINUE: Final = 0x003C
 _ONCE: Final = frozenset({0x00FC, 0x0022})  # the shared strings and the epoch (DATEMODE): xlrd keeps the last
 _MAX_RECORD: Final = 8_224  # MS-XLS 2.1.4: a record's data; xlrd takes up to 65,535
@@ -203,11 +209,12 @@ class _SheetEntry:
 
 @dataclass(frozen=True, slots=True)
 class _Book:
-    """What the scan of the workbook's global part reads: its sheets in order, and the numbers of the formats it writes
-    itself."""
+    """What the scan of the workbook's global part reads: its sheets in order, the numbers of the formats it writes
+    itself, and how many shared strings its table holds (the count the walk read; 0 with no table)."""
 
     sheets: list[_SheetEntry]
     written_formats: frozenset[int]
+    strings: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,8 +245,12 @@ def xls_sheet(data: bytes, rule: TabularRule) -> tuple[Range | None, _Rows]:
             verbosity=0,
         )
     )
+    # The book's rich-text runs of its shared strings, emptied before the sheet is read: xlrd would otherwise keep an
+    # entry for every text cell naming such a string (V3-1, about 200 bytes a cell), and the reader never reads runs;
+    # the texts are xlrd's `_sharedstrings`, untouched. Not in xlrd's stubs, so set through the instance's own dict.
+    vars(book)["_rich_text_runlist_map"] = {}
     position, worksheet = _choose(book_facts, _step(book.sheet_names), rule.sheet)
-    scan = _scan(stream, book_facts.sheets[position].offset)
+    scan = _scan(stream, book_facts.sheets[position].offset, book_facts.strings)
     sheet = _step(lambda: book.sheet_by_index(worksheet))
     formats = _formats(book, book_facts.written_formats)
     date1904 = book.datemode == 1
@@ -303,8 +314,7 @@ def _book(stream: bytes) -> _Book:
     view = memoryview(stream)
     for kind, at, length in records:
         if kind == _EOF:
-            _shared_strings(shared)
-            return _Book(sheets, frozenset(written))
+            return _Book(sheets, frozenset(written), _shared_strings(shared))
         counts[kind] = counts.get(kind, 0) + 1
         if counts[kind] > MAX_OF_A_KIND:
             raise UnreadableFile(_TOO_MANY)
@@ -339,7 +349,7 @@ def _format_number(stream: bytes, at: int, length: int, written: set[int]) -> in
     return number
 
 
-def _shared_strings(parts: Sequence[memoryview]) -> None:
+def _shared_strings(parts: Sequence[memoryview]) -> int:
     """Refuses a table of shared strings (the SST's data, then each of its CONTINUE records') that xlrd would read
     outside its bytes or step back in (RT-2): walked forward as xlrd 2.0.2's `unpack_SST_table` walks it, each string's
     length, option byte, runs and phonetic block where xlrd reads them, a string's characters continued after an
@@ -347,9 +357,10 @@ def _shared_strings(parts: Sequence[memoryview]) -> None:
     below 0 (which sends xlrd back to the same string as many times as the count states), refuses the file; each
     stated string must fit the bytes, so xlrd reads the stated count of strings forward, each at least three bytes on
     from the last, and stops (bytes after the last are not read). The walk is as long as the bytes: a count past them
-    is refused when they run out."""
+    is refused when they run out. Returns the stated count (0 with no table), which a text cell's index must stay
+    below (`_scan`)."""
     if not parts:
-        return
+        return 0
     if len(parts[0]) < 8:
         raise UnreadableFile(DAMAGED)
     count = struct.unpack_from("<i", parts[0], 4)[0]
@@ -404,10 +415,11 @@ def _shared_strings(parts: Sequence[memoryview]) -> None:
             if index == len(parts):
                 if left or position:
                     raise UnreadableFile(DAMAGED)  # strings stated past the bytes, or a phonetic block past them
-                return
+                return count
             data = parts[index]
             if position > len(data):
                 raise UnreadableFile(DAMAGED)  # a phonetic block past the next record: xlrd would skip only one
+    return count  # bytes after the last stated string are not read
 
 
 def _for_xlrd(stream: bytes, book: _Book) -> bytes:
@@ -468,12 +480,14 @@ def _choose(book: _Book, names: Sequence[str], sheet: int | str) -> tuple[int, i
     return sheet, worksheets.index(sheet)
 
 
-def _scan(stream: bytes, offset: int) -> _Scan:
+def _scan(stream: bytes, offset: int, strings: int) -> _Scan:
     """One worksheet's records from its BOF to its EOF, read as xlrd reads them: an embedded part (a chart's) opened by
     any of xlrd's four BOF codes is skipped to its first EOF, with no nesting; a stated range is a `DIMENSIONS` of
     either of xlrd's two codes holding data (an empty one is skipped); a formula a FORMULA record of any of xlrd's
     three codes. What it reads: the one stated range, before any cell; the formula cells; whether the sheet holds
-    `UNCALCED`."""
+    `UNCALCED`. A text cell naming a shared string (`LABELSST`) at or past the table's `strings` refuses the file as
+    damaged (V3-3: xlrd reads the index signed, so 0xFFFFFFFF would take the table's last string), as does one that is
+    not xlrd's 10 bytes."""
     if offset + 8 > len(stream):
         raise UnreadableFile(DAMAGED)
     records = _records(stream, offset)
@@ -500,6 +514,8 @@ def _scan(stream: bytes, offset: int) -> _Scan:
             stated = _dimensions(stream, at, length)
         elif kind in _CELLS:
             cells += 1
+            if kind == _LABELSST and (length != 10 or struct.unpack_from("<I", stream, at + 6)[0] >= strings):
+                raise UnreadableFile(DAMAGED)
             if kind in _FORMULAS:
                 if length < 4:
                     raise UnreadableFile(DAMAGED)
