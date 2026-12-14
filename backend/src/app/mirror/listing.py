@@ -1690,7 +1690,8 @@ def _subtree(
             mine = exact.create_decimal(units)  # exact: the mirror's plain decimal text, checked by `_sums_at`
             for child in children.get(name, []):
                 if commodity in sums[child]:
-                    mine = exact.subtract(mine, exact.create_decimal(sums[child][commodity]))
+                    theirs = exact.create_decimal(sums[child][commodity])  # exact: the mirror's text, as above
+                    mine = exact.subtract(mine, theirs)
             if mine != 0:
                 holders.setdefault(commodity, []).append(name)
     out: dict[str, Subtree] = {}
