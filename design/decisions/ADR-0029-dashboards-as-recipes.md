@@ -39,6 +39,15 @@ Dashboards are a non-negotiable product principle: users author them. v0.3 inter
 - Only 1 of 74 seed widgets loses a purely client-side refresh.
 - The partial-run and SQL-over-steps capabilities are release-blocking (ADR-0043).
 
+## Amendment (2026-12-14): self-contained dashboards, format 3, strict checks, budget goals
+
+Owner, 2026-12-14, in session, during Lane B's design (`design/specs/verticals/` B-core, drafted in the private design archive; v0.3 inventory and compatibility map there):
+- **No widget library** (owner: "amend ADR-0029 to drop the widget library and keep dashboards self-contained as in v0.3 (option A)"). Decision item 3 is withdrawn: a dashboard holds its widgets inline, as v0.3 has since its "dashboards-only collapse" (June 2026: "Widgets are never stored or referenced standalone"). Shared finance meaning lives in the catalogs and the `ledger` step, so a copied widget copies layout and labels, not logic. Full copy-and-edit stays. CAP-DASH-WIDGET-LIBRARY is cut.
+- **Format 3** (owner, on "keep version 2 and v0.3's step names" vs "version 3 with renamed kinds": "I'd actually go with (b) the cleaner version… (a) would leave "cruft" in the recipes, just for compatibility's sake"): one step kind per engine (names settled in the B-core design), the cruft v0.3's format carries removed, each item listed with its reason. A version 2 recipe is read forever and upgraded on load, losslessly, written as version 3 only on its next save (ADR-0019: nothing is written on open).
+- **Strict from the start** (owner: "as recommended" for Q4 (b)): format 3 refuses unknown keys and arguments with located issues; the "warn-first period" of the Decision is withdrawn for format 3. A version 2 file's mechanical cases are carried by the upgrader.
+- **Seeds** (owner: Q2 (a), Q3 "as recommended"): the shipped dashboards keep their layouts, titles and visualizations; wrong or dropped steps are rewritten. An edited copy that uses a dropped item fails with a message naming its replacement, and the newer-version notice offers the shipped one.
+- **Budgets state their goal** (owner: "I think we should support Income budgets properly. I myself won't even set an Income budget, but why impose my views on the users, unless we really need to?"). The Budgets bullet's "Income budgets are supported and sign-normalized (over target is good…)" is replaced: a `custom "budget"` line may state whether it is a limit or a target and how its postings count (as stored or negated), as metadata; neither is ever read from the account's kind (conventions §3); lines already in a ledger are never rewritten, the facts are added only on the user's answer; totals are split by stated goal, never one mixed figure. Nested budgets still count each pot once.
+
 ## References
 
 review:14 §0, §0a, §1, §2, §3; review:15 §2 (content packs); ADR-0016, ADR-0025, ADR-0043, ADR-0048; INV-08, INV-09; CAP-DASH-SQL-OVER-STEPS, CAP-DASH-GUI-BUILDER.
