@@ -17,7 +17,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, cast, override
 
 import pytest
 
@@ -1000,6 +1000,7 @@ def test_a_use_noted_while_a_write_publishes_is_kept(folder: Path) -> None:
     class Switch(str):
         __slots__ = ()
 
+        @override
         def __hash__(self) -> int:
             if not loop and threading.current_thread().name == "worker":
                 loop.append(threading.Thread(target=lambda: (keys.note_use(b, "B app"), noted.set())))
@@ -1007,6 +1008,7 @@ def test_a_use_noted_while_a_write_publishes_is_kept(folder: Path) -> None:
                 noted.wait(0.5)  # unlocked: the loop's note lands inside the publish; locked: it waits for it
             return str.__hash__(self)
 
+        @override
         def __eq__(self, other: object) -> bool:
             return str.__eq__(self, other)
 
