@@ -88,6 +88,10 @@ SYNTHETIC_ASSETS = (
 # have spent so much time reviewing the mock ups, make sure that the UI implementing agents can see the mock ups.. it'd
 # be a pity of they end up creating UIs that look different from the mock ups I spent time reviewing." Only the two
 # files the sniff refused: board 6's invented register rows, and the canvas notes' inventory ranges ("1.11-1.15").
+# The standing rule for accepted mock-ups (owner, 2026-12-14, in session, answering "approve these two and accepted
+# mock-ups generally": "a"; IMP-0127, PROCESS.md §3): a file of an owner-accepted mock-up under
+# design/specs/verticals/assets/<vertical>/ may be added here by its exact path, after a by-eye check that its data is
+# invented, recorded in the commit's journal; never by folder or pattern, and the privacy scan always still runs.
 STATEMENT_SNIFF_EXEMPT = (
     "design/specs/verticals/assets/A-import/mockup.html",
     "design/specs/verticals/assets/A-accounts/mockup.html",
