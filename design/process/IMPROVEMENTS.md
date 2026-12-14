@@ -1120,3 +1120,10 @@ Format:
 - Why: lanes land several slices a day, so a week keeps each batch slice small and a skipped check blind for at most a week (BL-0521's quarantine, S0320/S0321, used 7 days pending the owner's number).
 - Expected effect: every quarantine is fixed within 7 days. Metric: quarantines past 7 days (target 0). Stated limit: nothing enforces the date in code; the orchestrator checks open quarantines at each lane's landing.
 - Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
+
+## IMP-0124: every control's values reviewed; a technical re-read of what changed before a design is committed (owner, 2026-12-14)
+- What changed: process. (1) `.claude/agents/design-reviewer.md` (also used for mock-up UX reviews): every control's values and effects are listed; unspecified values, and a default that imposes an account layout, are findings (tightening, agent-approved). (2) `.claude/agents/tech-reviewer.md`: every Part A choice has its Part B behaviour; a re-read mode. (3) PROCESS.md §3 "Vertical design review": before a design is committed, a technical reviewer re-reads only what changed since the reviews (owner, 2026-12-14, in session, answering "Shall I add the diff re-read before each design commit (B2), or keep A only?": "Do B2 also").
+- PROCESS.md section: §3 "Vertical design review".
+- Why: the Investments mock-up's "One account per fund ▾" was added after the reviews (applying the joint review), its other values were never specified, and its default imposed a layout; no step re-read text added after the one review round, and no brief asked for a control's values (the owner's review of v4, 2026-12-14).
+- Expected effect: no design reaches the owner with an unspecified control or an un-reviewed mechanism. Metric: owner-found gaps of these two kinds per vertical (target 0).
+- Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
