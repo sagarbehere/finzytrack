@@ -12,22 +12,36 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
 - the rows (`Found`, one per loaded transaction with postings: its `transaction_ordinal`, `transaction_key_digest`
   and the place its metadata names) of every transaction whose `transaction_id` and `transaction_content_hash` are
   the reference's. None: `target_changed` (the entry was edited, removed, or never had that reference);
-- they must name one written entry: a key digest and a place, the same on every row; a plugin's copy that keeps its
-  entry's metadata stands at that entry's place with its digest, so it names the same entry (editing it edits the
-  entry it came from). Two places: `target_ambiguous` (a legacy `id` copied with the same content; BL-0059). A
+- they must name one written entry: a key digest and a place, the same on every row (a plugin's copy that keeps its
+  entry's metadata stands at that entry's place with its digest; the last rule decides whether it may be edited).
+  Two places: `target_ambiguous` (a legacy `id` copied with the same content; BL-0059). A
   transaction no written transaction stands at (a padding transaction, one a plugin made, a place two parsed
   transactions claim): `target_not_editable`;
-- the digest must be the caller's `base`, else `target_changed` (the entry changed since it was read: tags,
-  metadata, another posting, a cost or a price, which the content hash does not cover; R2-T1);
+- the digest must be the caller's `base` (None when the row the caller read had none), else `target_changed` (the
+  entry changed since it was read: tags, metadata, another posting, a cost or a price, which the content hash does
+  not cover; R2-T1);
 - the place must be a file of the snapshot that Finzytrack edits (else `target_not_editable`: a file the snapshot
   does not hold, an encrypted one) and a line Beancount's parse of that file keeps a transaction at, whose `lineno`
   is Beancount's own (an `int`: a user's `lineno:` key is a `Decimal`) and whose key digest is `base`; else
   `target_changed` (the text and the rows disagree) or `target_not_editable` (the line is claimed by a `lineno:`
   key).
+- **a plugin-generated target is refused** (A-transactions B.2.4 the `txn.batch` row; B.2.2 `TARGET_NOT_EDITABLE
+  {why: plugin}`; S0330 round 1, V1): every loaded transaction the reference names must show the written entry's
+  date, flag, payee and narration (`Shown`, read from the rows and computed from the written entry by the mirror's
+  own functions, so the two sides are compared in one form). A transaction a plugin made from the entry (an
+  occurrence of a recurrence or forecast, which keeps the entry's `filename` and `lineno`) or rewrote is refused
+  `target_not_editable` (`PLUGIN`): its edit would land on the written entry and move or end the whole series. An
+  exact copy shows the same fields, so it still edits its source (the user sees the same transaction twice). Why
+  these four and not "any difference": a plugin that only adds a tag, link or key (Fava's `link_documents`, an
+  auto-tagger) touches every transaction; refusing it would block editing whole ledgers. The tags, links and
+  metadata each loaded transaction shows are returned with the target (`Located.shown`), and the producer refuses
+  an edit of a name or key whose loaded state differs from the written one (`txn_batch`, F1). Postings are not
+  compared: no `txn.batch` field of TS2 changes one (TS3, which edits postings, adds them).
 
 **Stated limits:** a transaction with no postings has no `postings` row, so no reference finds it (`target_changed`).
 A generation's row whose metadata cannot be read as JSON with a text `filename` and an integer `lineno` has no place
-(`target_not_editable`).
+(`target_not_editable`); a row whose shown fields cannot be read refuses (`targets_unread`). A value a plugin
+changes only in type (a number to the same text) reads as the same value, so it is not seen as the plugin's.
 """
 
 from __future__ import annotations
@@ -41,6 +55,7 @@ from typing import Final, cast
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.mirror.core import rows
 
 COLUMNS: Final = (
     "transaction_id",
@@ -48,6 +63,12 @@ COLUMNS: Final = (
     "transaction_ordinal",
     "transaction_key_digest",
     "transaction_metadata_json",
+    "transaction_date",
+    "transaction_flag",
+    "transaction_payee",
+    "transaction_narration",
+    "transaction_tags",
+    "transaction_links",
 )
 """The `postings` columns `found_of_rows` reads, in its order."""
 
@@ -61,14 +82,52 @@ class Ref:
     content_hash: str
 
 
+PLUGIN: Final = "a plugin made or changed this transaction (why: plugin)"
+
+
+@dataclass(frozen=True, slots=True)
+class Shown:
+    """A transaction's own fields as the mirror's rows show them (`rows.posting_rows`): the date's ISO text, the flag,
+    the payee, the narration (`""` for none), the tags and links, and the metadata as `rows.meta_json` writes it
+    (read back from JSON; location keys included)."""
+
+    date: str
+    flag: str | None
+    payee: str | None
+    narration: str
+    tags: frozenset[str]
+    links: frozenset[str]
+    meta: Mapping[str, object]
+
+    @classmethod
+    def of(cls, e: port.Transaction) -> Shown:
+        """The written entry `e` shown as the rows show a loaded one (the mirror's own functions)."""
+        meta = rows.meta_json(e.meta)
+        return cls(
+            e.date.isoformat(),
+            e.flag,
+            e.payee,
+            e.narration or "",
+            frozenset(e.tags or ()),
+            frozenset(e.links or ()),
+            {} if meta is None else cast("dict[str, object]", json.loads(meta)),
+        )
+
+    def head(self) -> tuple[str, str | None, str | None, str]:
+        """The fields a plugin's occurrence or rewrite differs in (the module's rules)."""
+        return self.date, self.flag, self.payee, self.narration
+
+
 @dataclass(frozen=True, slots=True)
 class Found:
     """One loaded transaction a reference names: its place in the load (`ordinal`), the key digest of the written
-    transaction at its place (None: none, or two), and that place (`filename`, `lineno`; None: unreadable)."""
+    transaction at its place (None: none, or two), that place (`filename`, `lineno`; None: unreadable), and its own
+    fields as shown (None: unreadable)."""
 
     ordinal: int
     key_digest: str | None
     place: tuple[str, int] | None
+    shown: Shown | None
 
 
 type Lookup = Callable[[Collection[Ref]], Mapping[Ref, tuple[Found, ...]] | None]
@@ -77,10 +136,12 @@ type Lookup = Callable[[Collection[Ref]], Mapping[Ref, tuple[Found, ...]] | None
 
 @dataclass(frozen=True, slots=True)
 class Located:
-    """A resolved reference: the target of its written entry and that entry as Beancount parses its file."""
+    """A resolved reference: the target of its written entry, that entry as Beancount parses its file, and each
+    loaded transaction the reference names as shown (`Shown`; equal to the entry in `Shown.head`)."""
 
     target: se.Target
     entry: port.Transaction
+    shown: tuple[Shown, ...]
 
 
 def _place(meta_json: object) -> tuple[str, int] | None:
@@ -99,19 +160,57 @@ def _place(meta_json: object) -> tuple[str, int] | None:
     return filename, lineno
 
 
+def _names(value: object) -> frozenset[str] | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        items = json.loads(value)
+    except ValueError:
+        return None
+    if not isinstance(items, list) or not all(isinstance(i, str) for i in cast("list[object]", items)):
+        return None
+    return frozenset(cast("list[str]", items))
+
+
+def _shown(
+    meta_json: object, date: object, flag: object, payee: object, narration: object, tags: object, links: object
+) -> Shown | None:
+    meta: object = {}
+    if meta_json is not None:
+        if not isinstance(meta_json, str):
+            return None
+        try:
+            meta = json.loads(meta_json)
+        except ValueError:
+            return None
+    t, ln = _names(tags), _names(links)
+    if (
+        not isinstance(meta, dict)
+        or not isinstance(date, str)
+        or not (flag is None or isinstance(flag, str))
+        or not (payee is None or isinstance(payee, str))
+        or not isinstance(narration, str)
+        or t is None
+        or ln is None
+    ):
+        return None
+    return Shown(date, flag, payee, narration, t, ln, cast("dict[str, object]", meta))
+
+
 def found_of_rows(rows: Iterable[tuple[object, ...]], wanted: Collection[Ref]) -> dict[Ref, tuple[Found, ...]]:
     """The `postings` rows (`COLUMNS`) of the wanted references, one `Found` per transaction (by ordinal), in the
     load's order. A row of another shape is skipped (it names no wanted reference)."""
     want = set(wanted)
     by_ref: dict[Ref, dict[int, Found]] = {}
     for row in rows:
-        tid, chash, ordinal, digest, meta_json = row
+        tid, chash, ordinal, digest, meta_json, *fields = row
         if not isinstance(tid, str) or not isinstance(chash, str) or type(ordinal) is not int:
             continue
         ref = Ref(tid, chash)
         if ref not in want:
             continue
-        found = Found(ordinal, digest if isinstance(digest, str) else None, _place(meta_json))
+        shown = _shown(meta_json, *fields) if len(fields) == len(COLUMNS) - 5 else None
+        found = Found(ordinal, digest if isinstance(digest, str) else None, _place(meta_json), shown)
         by_ref.setdefault(ref, {}).setdefault(ordinal, found)
     return {ref: tuple(f for _, f in sorted(seen.items())) for ref, seen in by_ref.items()}
 
@@ -120,7 +219,7 @@ def _refused(reason: se.Reason, path: str | None, detail: str) -> se.Refusal:
     return se.Refusal(reason, path, detail)
 
 
-def resolve(snapshot: se.Snapshot, base: str, found: tuple[Found, ...]) -> Located | se.Refusal:
+def resolve(snapshot: se.Snapshot, base: str | None, found: tuple[Found, ...]) -> Located | se.Refusal:
     """The written entry `found` (a reference's rows) names, held to `base` (the module's rules)."""
     if not found:
         return _refused(se.Reason.TARGET_CHANGED, None, "no transaction has that id and content hash")
@@ -143,4 +242,10 @@ def resolve(snapshot: se.Snapshot, base: str, found: tuple[Found, ...]) -> Locat
         return _refused(se.Reason.NOT_EDITABLE, path, f"line {lineno} is claimed by a lineno key")
     if entry_keys.digest(entry_keys.entry_key(entry)) != base:
         return _refused(se.Reason.TARGET_CHANGED, path, f"the transaction at line {lineno} is not the one read")
-    return Located(se.Target(path, lineno, entry.date, "txn"), entry)
+    shown = tuple(f.shown for f in found if f.shown is not None)
+    if len(shown) != len(found):
+        return _refused(se.Reason.TARGETS_UNREAD, path, "a loaded transaction's fields could not be read")
+    written = Shown.of(entry).head()
+    if any(s.head() != written for s in shown):
+        return _refused(se.Reason.NOT_EDITABLE, path, PLUGIN)
+    return Located(se.Target(path, lineno, entry.date, "txn"), entry, shown)

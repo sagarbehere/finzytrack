@@ -15,12 +15,14 @@ import datetime
 import shutil
 from collections import Counter
 from collections.abc import Mapping
+from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from beancount import loader
 from beancount.core import data
+from beancount.core.amount import Amount
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract, preview
@@ -189,23 +191,31 @@ def test_a_new_key_takes_the_postings_indent_when_the_entry_has_no_metadata(tmp_
 
 
 @pytest.mark.parametrize(
-    ("kind", "value", "written"),
+    ("kind", "value", "written", "read"),
     [
-        ("text", 'a "q" \\ b', '"a \\"q\\" \\\\ b"'),
-        ("date", "2024-02-29", "2024-02-29"),
-        ("number", "-0.0100", "-0.0100"),
-        ("bool", "TRUE", "TRUE"),
-        ("account", "Expenses:Food", "Expenses:Food"),
-        ("commodity", "EUR", "EUR"),
-        ("amount", "10.50 EUR", "10.50 EUR"),
+        ("text", 'a "q" \\ b', '"a \\"q\\" \\\\ b"', 'a "q" \\ b'),
+        ("date", "2024-02-29", "2024-02-29", datetime.date(2024, 2, 29)),
+        ("number", "-0.0100", "-0.0100", Decimal("-0.0100")),
+        ("bool", "TRUE", "TRUE", True),
+        ("account", "Expenses:Food", "Expenses:Food", "Expenses:Food"),
+        ("commodity", "EUR", "EUR", "EUR"),
+        ("amount", "10.50 EUR", "10.50 EUR", Amount(Decimal("10.50"), "EUR")),
     ],
 )
-def test_typed_values_are_written_and_read_back_by_type(tmp_path: Path, kind: str, value: str, written: str) -> None:
+def test_typed_values_are_written_and_read_back_by_type(
+    tmp_path: Path, kind: str, value: str, written: str, read: object
+) -> None:
+    """The value each kind defines (V9: independent of the producer's own probe), its type and scale included."""
     lg = Ledger.make(tmp_path)
     new = lg.after(edit(lg, "dinner", meta=[{"set": "kk", "kind": kind, "value": value}]))
     assert f"  kk: {written}\n" in new
     got = parsed(new, "dinner").meta["kk"]
-    assert repr(got) == repr(txn_batch._read(written))  # pyright: ignore[reportPrivateUsage]
+    assert type(got) is type(read)
+    assert got == read
+    if isinstance(read, Decimal):
+        assert cast("Decimal", got).as_tuple() == read.as_tuple()
+    if isinstance(read, Amount):
+        assert cast("Amount", got).number.as_tuple() == read.number.as_tuple()  # pyright: ignore[reportOptionalMemberAccess]
 
 
 def test_postings_costs_prices_and_comments_stay_byte_for_byte(tmp_path: Path) -> None:
@@ -372,8 +382,50 @@ PLUGIN_COPY = """from beancount.core import data
 __plugins__ = ["copy"]
 def copy(entries, options):
     t = next(e for e in entries if isinstance(e, data.Transaction))
-    return entries + [t._replace(narration="copied")], []
+    return entries + [t], []
 """
+PLUGIN_RECUR = """from beancount.core import data
+import datetime
+__plugins__ = ["recur"]
+def recur(entries, options):
+    out = list(entries)
+    t = next(e for e in entries if isinstance(e, data.Transaction))
+    for k in (1, 2):
+        out.append(t._replace(date=t.date + datetime.timedelta(days=31 * k), narration=f"lunch month {k}"))
+    return out, []
+"""
+"""The verifier's V1 repro: a recurrence or forecast plugin's occurrences keep the source entry's `filename` and
+`lineno`, so their rows name the written lunch's place and digest."""
+PLUGIN_SHIFT = """from beancount.core import data
+import datetime
+__plugins__ = ["shift"]
+def shift(entries, options):
+    t = next(e for e in entries if isinstance(e, data.Transaction))
+    return entries + [t._replace(date=t.date + datetime.timedelta(days=31))], []
+"""
+"""The red team's series shift (F3): an occurrence that keeps the source's narration and differs only by date."""
+PLUGIN_REWRITE = """from beancount.core import data
+__plugins__ = ["rewrite"]
+def rewrite(entries, options):
+    return [e._replace({field}) if isinstance(e, data.Transaction) and e.payee == "Shop" else e
+            for e in entries], []
+"""
+"""A plugin that rewrites one field of the lunch in place (`field`: a `_replace` argument)."""
+PLUGIN_DECORATE = """from beancount.core import data
+__plugins__ = ["decorate"]
+def decorate(entries, options):
+    out = []
+    for e in entries:
+        if isinstance(e, data.Transaction):
+            meta = {**e.meta, "auto": "k"}
+            if "memo" in meta:
+                meta["memo"] = "changed"
+            e = e._replace(tags=(e.tags | {"auto"}) - {"food"}, links=e.links | {"doc1"}, meta=meta)
+        out.append(e)
+    return out, []
+"""
+"""The red team's F1 shape: a plugin that adds a tag, a link and a key to every transaction (keeping its place), and
+also takes the lunch's written `#food` and changes its `memo`."""
 
 
 def with_plugin(tmp_path: Path, name: str, source: str) -> Ledger:
@@ -386,21 +438,172 @@ def with_plugin(tmp_path: Path, name: str, source: str) -> Ledger:
 
 
 def test_a_transaction_a_plugin_made_is_refused_not_editable(tmp_path: Path) -> None:
+    """V3: the window's reference carries the row's own key digest, which is null for a transaction no written entry
+    stands at; refused `target_not_editable`, as with any other base."""
     lg = with_plugin(tmp_path, "s0330add", PLUGIN_ADD)
     m = lg.mirror()
-    t = {**m.target("made"), "base": "0" * 64}  # no written transaction stands at its place: no key digest
+    t = m.target("made")
+    assert t["base"] is None  # the row's real base
+    refusal(lg.produce({"target": t, "narration": "x"}, lookup=m.lookup), se.Reason.NOT_EDITABLE)
+    made = lg.produce({"target": {**t, "base": "0" * 64}, "narration": "x"}, lookup=m.lookup)
+    refusal(made, se.Reason.NOT_EDITABLE)
+
+
+def test_a_pads_transaction_with_its_null_base_is_refused_not_editable(tmp_path: Path) -> None:
+    text = HEAD + "2024-01-02 pad Assets:Cash Equity:Opening\n2024-01-03 balance Assets:Cash 5 USD\n"
+    text = text.replace(
+        "2024-01-01 open Assets:Broker\n", "2024-01-01 open Assets:Broker\n2024-01-01 open Equity:Opening\n"
+    )
+    lg = Ledger.make(tmp_path, {"main.beancount": text})
+    m = lg.mirror()
+    (pad,) = {r["transaction_ordinal"]: r for r in m.rows if r["transaction_flag"] == "P"}.values()
+    t = {"id": pad["transaction_id"], "content_hash": pad["transaction_content_hash"], "base": None}
+    assert pad["transaction_key_digest"] is None
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=m.lookup), se.Reason.NOT_EDITABLE)
 
 
-def test_a_plugins_copy_at_its_entrys_place_edits_the_written_entry(tmp_path: Path) -> None:
+def test_a_null_base_for_a_written_transaction_is_refused_target_changed(tmp_path: Path) -> None:
+    lg = Ledger.make(tmp_path)
+    refusal(lg.produce({"target": {**lg.target("lunch"), "base": None}, "narration": "x"}), se.Reason.TARGET_CHANGED)
+
+
+def test_an_exact_copy_a_plugin_made_edits_its_source(tmp_path: Path) -> None:
+    """The near miss of V1: an exact copy shows the written entry's fields, so it names that entry."""
     lg = with_plugin(tmp_path, "s0330copy", PLUGIN_COPY)
     m = lg.mirror()
-    t = m.target("copied")
-    made = lg.produce({"target": t, "tags": {"add": ["seen"]}}, lookup=m.lookup)
+    copy = m.target("lunch", 1)
+    assert copy["id"] == m.target("lunch", 0)["id"] + "-1"
+    made = lg.produce({"target": copy, "tags": {"add": ["seen"]}}, lookup=m.lookup)
     assert isinstance(made, sd.Produced), made
     ((r,),) = (made.plan.edits,)
     assert isinstance(r, se.Replace)
     assert r.text.startswith('2024-01-05 * "Shop"   "lunch" #food ^r1 #seen ; paid cash\n')
+
+
+@pytest.mark.parametrize("field", [{"date": "2024-03-10"}, {"narration": "x"}, {"tags": {"add": ["t"]}}])
+def test_editing_an_occurrence_a_plugin_made_never_edits_the_source_entry(
+    tmp_path: Path, field: dict[str, Any]
+) -> None:
+    """V1 (the verifier's repro): B.2.4 "a plugin-generated target is refused"; editing "lunch month 2" must not move
+    the written lunch (and so the whole series)."""
+    lg = with_plugin(tmp_path, "s0330recur", PLUGIN_RECUR)
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch month 2"), **field}, lookup=m.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
+    assert isinstance(lg.produce({"target": m.target("lunch"), **field}, lookup=m.lookup), sd.Produced)
+
+
+def test_an_occurrence_that_differs_only_by_date_is_refused_for_any_field(tmp_path: Path) -> None:
+    """F3 (the red team's series shift): the occurrence keeps the narration, so a narration edit would pass a
+    field-by-field rule and rename the whole series; the transaction is refused whole."""
+    lg = with_plugin(tmp_path, "s0330shift", PLUGIN_SHIFT)
+    m = lg.mirror()
+    later = m.target("lunch", 1)
+    for field in (
+        {"narration": "Feb only"},
+        {"date": "2024-02-20"},
+        {"meta": [{"set": "kk", "kind": "text", "value": "v"}]},
+    ):
+        made = lg.produce({"target": later, **field}, lookup=m.lookup)
+        assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN, field
+    assert isinstance(lg.produce({"target": m.target("lunch", 0), "narration": "n"}, lookup=m.lookup), sd.Produced)
+
+
+@pytest.mark.parametrize(
+    ("field", "shown"),
+    [
+        ('payee="SHOP INC"', "lunch"),
+        ('narration="LUNCH"', "LUNCH"),
+        ('flag="!"', "lunch"),
+        ("date=e.date.replace(day=4)", "lunch"),
+    ],
+    ids=["payee", "narration", "flag", "date"],
+)
+def test_a_transaction_a_plugin_rewrote_in_place_is_refused(tmp_path: Path, field: str, shown: str) -> None:
+    lg = with_plugin(tmp_path, "s0330rewrite", PLUGIN_REWRITE.replace("{field}", field))
+    m = lg.mirror()
+    made = lg.produce({"target": m.target(shown), "tags": {"add": ["t"]}}, lookup=m.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
+    assert isinstance(lg.produce({"target": m.target("dinner"), "narration": "n"}, lookup=m.lookup), sd.Produced)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"tags": {"remove": ["auto"]}},
+        {"links": {"remove": ["doc1"]}},
+        {"meta": [{"remove": "auto"}]},
+        {"meta": [{"set": "auto", "kind": "text", "value": "v"}]},
+        {"meta": [{"set": "memo", "kind": "text", "value": "x"}]},
+        {"meta": [{"remove": "memo"}]},
+        {"tags": {"add": ["food"]}},
+        {"tags": {"set": ["x"]}},
+        {"links": {"set": ["r1"]}},
+        {"narration": "n", "tags": {"remove": ["auto"]}},
+    ],
+    ids=[
+        "a tag it adds removed",
+        "a link it adds removed",
+        "a key it adds removed",
+        "a key it adds set",
+        "a key it changes set back",
+        "a key it changes removed",
+        "a tag it takes added",
+        "tags set without its tag",
+        "links set without its link",
+        "with another field",
+    ],
+)
+def test_a_change_of_what_a_plugin_gives_is_refused_never_answered_already_as_asked(
+    tmp_path: Path, fields: dict[str, Any]
+) -> None:
+    """F1: the user sees the loaded transaction; a change of a tag, link or key whose loaded state differs from the
+    written one is refused (never `nothing_to_change`, never planned to be undone by the plugin)."""
+    lg = with_plugin(tmp_path, "s0330decorate", PLUGIN_DECORATE)
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch"), **fields}, lookup=m.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == txn_batch.GIVEN
+
+
+@pytest.mark.parametrize(
+    ("fields", "head"),
+    [
+        ({"narration": "n"}, '"Shop"   "n" #food ^r1 ;'),
+        ({"narration": "n", "tags": {"add": ["auto"]}}, '"Shop"   "n" #food ^r1 ;'),
+        ({"narration": "n", "tags": {"remove": ["food"]}}, '"Shop"   "n" #food ^r1 ;'),
+        ({"tags": {"set": ["auto", "x"]}}, '"Shop"   "lunch" #food ^r1 #x ;'),
+        ({"links": {"set": ["doc1", "r1", "r2"]}}, '"Shop"   "lunch" #food ^r1 ^r2 ;'),
+        ({"narration": "n", "meta": [{"remove": "gone"}]}, '"Shop"   "n" #food ^r1 ;'),
+    ],
+    ids=[
+        "another field",
+        "a tag it shows added",
+        "a tag it hides removed",
+        "a set keeping it",
+        "links set",
+        "absent key",
+    ],
+)
+def test_a_change_that_leaves_what_a_plugin_gives_as_shown_edits_only_the_rest(
+    tmp_path: Path, fields: dict[str, Any], head: str
+) -> None:
+    """F1's near misses: the plugin's tag, link and key stay unwritten, the written `#food` it hides stays written."""
+    lg = with_plugin(tmp_path, "s0330decorate", PLUGIN_DECORATE)
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch"), **fields}, lookup=m.lookup)
+    assert isinstance(made, sd.Produced), made
+    ((r,),) = (made.plan.edits,)
+    assert isinstance(r, se.Replace)
+    assert r.text.startswith(f"2024-01-05 * {head} paid cash\n"), r.text
+    assert "auto" not in r.text
+    assert "doc1" not in r.text
+
+
+def test_a_change_that_leaves_what_a_plugin_gives_as_shown_and_nothing_else_is_no_change(tmp_path: Path) -> None:
+    lg = with_plugin(tmp_path, "s0330decorate", PLUGIN_DECORATE)
+    m = lg.mirror()
+    made = lg.produce({"target": m.target("lunch"), "tags": {"add": ["auto"], "remove": ["food"]}}, lookup=m.lookup)
+    refusal(made, se.Reason.NOTHING_TO_CHANGE)
 
 
 def test_a_lineno_key_never_moves_the_edit_to_another_entry(tmp_path: Path) -> None:
@@ -429,7 +632,7 @@ def test_rows_that_cannot_be_read_refuse_and_plan_nothing(tmp_path: Path) -> Non
 def test_a_place_in_a_file_the_snapshot_does_not_hold_is_not_editable(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
-    found = targets.Found(1, t["base"], (str(tmp_path / "elsewhere.beancount"), 7))
+    found = targets.Found(1, t["base"], (str(tmp_path / "elsewhere.beancount"), 7), SHOWN)
     ref = targets.Ref(t["id"], t["content_hash"])
     made = lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {ref: (found,)})
     refusal(made, se.Reason.NOT_EDITABLE)
@@ -440,9 +643,13 @@ def test_an_entry_in_an_encrypted_file_is_not_editable(tmp_path: Path) -> None:
     t = lg.target("lunch")
     gpg = str(tmp_path / "L" / "secret.beancount.gpg")
     lg.files[gpg] = b"not read"
-    found = targets.Found(1, t["base"], (gpg, 7))
+    found = targets.Found(1, t["base"], (gpg, 7), SHOWN)
     ref = targets.Ref(t["id"], t["content_hash"])
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {ref: (found,)}), se.Reason.NOT_EDITABLE)
+
+
+SHOWN = targets.Shown("2024-01-05", "*", "Shop", "lunch", frozenset({"food"}), frozenset({"r1"}), {"memo": "x"})
+"""The lunch as the rows show it (the fakes' rows below are refused before it is compared)."""
 
 
 def _fake(ref: dict[str, str], found: targets.Found) -> targets.Lookup:
@@ -455,7 +662,7 @@ def test_rows_whose_digest_is_not_the_base_refuse_even_when_the_text_is_the_base
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
-    found = targets.Found(1, "f" * 64, (lg.root, line))
+    found = targets.Found(1, "f" * 64, (lg.root, line), SHOWN)
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGET_CHANGED)
 
 
@@ -464,7 +671,7 @@ def test_rows_that_name_the_base_refuse_when_the_text_at_their_place_is_another_
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     dinner = MAIN.split("\n").index('2024-01-06 * "dinner"') + 1
-    found = targets.Found(1, t["base"], (lg.root, dinner))
+    found = targets.Found(1, t["base"], (lg.root, dinner), SHOWN)
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGET_CHANGED)
 
 
@@ -476,7 +683,7 @@ def test_a_line_only_a_lineno_key_claims_is_not_editable(tmp_path: Path) -> None
     lunch = next(e for e in entries if isinstance(e, data.Transaction) and e.narration == "lunch")
     digest = entry_keys.digest(entry_keys.entry_key(lunch))
     ref = {"id": "x", "content_hash": "a" * 64, "base": digest}
-    found = targets.Found(1, digest, (lg.root, 999))
+    found = targets.Found(1, digest, (lg.root, 999), SHOWN)
     refusal(lg.produce({"target": ref, "narration": "y"}, lookup=_fake(ref, found)), se.Reason.NOT_EDITABLE)
 
 
@@ -488,21 +695,44 @@ def test_a_key_written_twice_on_one_entry_is_beancounts_error_and_refused(tmp_pa
 
 def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
     ref = targets.Ref("i", "h" * 64)
+    f = ("2024-01-05", "*", None, "n", '["t"]', "[]")
+    meta = '{"filename": "/f", "lineno": 3, "k": 1}'
     rows = [
-        ("i", "h" * 64, 2, "d", '{"filename": "/f", "lineno": 3}'),
-        ("i", "h" * 64, 2, "d", '{"filename": "/f", "lineno": 3}'),
-        ("i", "h" * 64, 1, None, None),
-        ("j", "h" * 64, 5, "d", '{"filename": "/f", "lineno": 3}'),
-        ("i", "h" * 64, "x", "d", "{}"),
-        ("i", "h" * 64, 4, "d", '{"filename": "/f", "lineno": "3"}'),
+        ("i", "h" * 64, 2, "d", meta, *f),
+        ("i", "h" * 64, 2, "d", meta, *f),
+        ("i", "h" * 64, 1, None, None, *f),
+        ("j", "h" * 64, 5, "d", meta, *f),
+        ("i", "h" * 64, "x", "d", "{}", *f),
+        ("i", "h" * 64, 4, "d", '{"filename": "/f", "lineno": "3"}', *f),
+        ("i", "h" * 64, 6, "d", meta, "2024-01-05", "*", None, None, '["t"]', "[]"),
+        ("i", "h" * 64, 7, "d", meta, "2024-01-05", "*", None, "n", '["t", 1]', "[]"),
+        ("i", "h" * 64, 8, "d", "[1]", *f),
+        ("i", "h" * 64, 9, "d", meta, "2024-01-05", "*", None, "n", "[", "[]"),
+        ("i", "h" * 64, 10, "d", meta, *f[:-1]),
     ]
+    shown = targets.Shown(
+        "2024-01-05", "*", None, "n", frozenset({"t"}), frozenset(), {"filename": "/f", "lineno": 3, "k": 1}
+    )
     assert targets.found_of_rows(rows, [ref]) == {
         ref: (
-            targets.Found(1, None, None),
-            targets.Found(2, "d", ("/f", 3)),
-            targets.Found(4, "d", None),
+            targets.Found(1, None, None, dataclasses.replace(shown, meta={})),
+            targets.Found(2, "d", ("/f", 3), shown),
+            targets.Found(4, "d", None, dataclasses.replace(shown, meta={"filename": "/f", "lineno": "3"})),
+            targets.Found(6, "d", ("/f", 3), None),
+            targets.Found(7, "d", ("/f", 3), None),
+            targets.Found(8, "d", None, None),
+            targets.Found(9, "d", ("/f", 3), None),
+            targets.Found(10, "d", ("/f", 3), None),
         )
     }
+
+
+def test_a_row_whose_shown_fields_cannot_be_read_refuses_and_plans_nothing(tmp_path: Path) -> None:
+    lg = Ledger.make(tmp_path)
+    t = lg.target("lunch")
+    line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
+    found = targets.Found(1, t["base"], (lg.root, line), None)
+    refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGETS_UNREAD)
 
 
 # ---- refusals -----------------------------------------------------------------------------------------------------
@@ -572,6 +802,8 @@ def test_a_request_that_is_not_an_edit_is_refused_and_nothing_planned(
         {"edits": [{"target": {"id": "1", "content_hash": "a" * 64}, "narration": "x"}]},
         {"edits": [{"target": {"id": 1, "content_hash": "a" * 64, "base": "b" * 64}, "narration": "x"}]},
         {"edits": [{"target": {"id": "1", "content_hash": "A" * 64, "base": "b" * 64}, "narration": "x"}]},
+        {"edits": [{"target": {"id": "1", "content_hash": "a" * 64, "base": "zz"}, "narration": "x"}]},
+        {"edits": [{"target": {"id": "1", "content_hash": "a" * 64, "base": 5}, "narration": "x"}]},
         {"edits": [{"narration": "x"}]},
         {"edits": [], "more": 1},
     ],
@@ -596,6 +828,39 @@ def test_a_name_or_key_not_written_where_the_splice_reaches_is_refused_first(
 ) -> None:
     lg = Ledger.make(tmp_path, {"main.beancount": text})
     refusal(lg.produce(edit(lg, **fields)), se.Reason.NOT_EDITABLE)
+
+
+@pytest.mark.parametrize(
+    ("text", "fields"),
+    [
+        ("pushtag #food\n" + MAIN + "poptag #food\n", {"tags": {"remove": ["food"]}}),
+        ('pushmeta memo: "pushed"\n' + MAIN + "popmeta memo:\n", {"meta": [{"remove": "memo"}]}),
+        ("pushtag #food\n" + MAIN + "poptag #food\n", {"tags": {"set": ["x"]}}),
+    ],
+    ids=["a tag", "a key", "a tag by a whole set"],
+)
+def test_a_name_or_key_written_and_also_pushed_is_refused_first_when_removed(
+    tmp_path: Path, text: str, fields: dict[str, Any]
+) -> None:
+    """V4 (F4): the push would keep it; refused before planning, never left to the contract's diff."""
+    lg = Ledger.make(tmp_path, {"main.beancount": text})
+    assert refusal(lg.produce(edit(lg, **fields)), se.Reason.NOT_EDITABLE).detail.endswith(txn_batch.PUSHED_TOO)
+
+
+def test_a_written_name_is_removed_when_a_push_elsewhere_does_not_cover_it(tmp_path: Path) -> None:
+    text = "pushtag #food\n" + HEAD + "poptag #food\n" + MAIN.removeprefix(HEAD)
+    lg = Ledger.make(tmp_path, {"main.beancount": text})
+    new = lg.after(edit(lg, tags={"remove": ["food"]}, meta=[{"remove": "memo"}]))
+    assert new == text.replace(" #food ^r1", " ^r1").replace('  memo: "x"\n', "")
+
+
+@pytest.mark.parametrize("key", ["document", "document1", "documents"])
+def test_a_document_key_is_never_set_or_removed_here(tmp_path: Path, key: str) -> None:
+    """Q1: a `document*` key is an attach or a detach, `doc.txn-attach`'s (TS29), with its own gate."""
+    lg = Ledger.make(tmp_path)
+    for op in ({"set": key, "kind": "text", "value": "a.pdf"}, {"remove": key}):
+        made = lg.produce(edit(lg, "dinner", meta=[op]))
+        assert refusal(made, se.Reason.BAD_REQUEST).detail == txn_batch.DOCUMENT_RULE
 
 
 def test_inside_a_pushtag_region_other_fields_are_edited_and_the_pushed_tag_stays_unwritten(tmp_path: Path) -> None:

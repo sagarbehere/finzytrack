@@ -538,20 +538,40 @@ def _push_region(snapshot: Snapshot, text: _Text, line: int | None) -> Refusal |
     the parser (rule 2)."""
     key = (text.path, line)
     if key not in snapshot._regions:  # pyright: ignore[reportPrivateUsage]
-        prefix = text.text[: text.offsets[line] if line is not None else len(text.text)]
-        if prefix and not prefix.endswith("\n"):
-            prefix += "\n"
-        lineno = prefix.count("\n") + 1
-        entries, _, _ = port.parse_string((prefix + _PROBE).encode(), text.path)
-        probe = [e for e in entries if isinstance(e, port.Transaction) and e.meta["lineno"] == lineno]
+        probe = _probe(text, line)
         where = "the end" if line is None else f"line {line + 1}"
         refusal = None
-        if len(probe) != 1:
+        if probe is None:
             refusal = Refusal(Reason.PUSH_REGION, text.path, f"the parser cannot place an entry at {where}")
-        elif probe[0].tags or set(probe[0].meta) - {"filename", "lineno"}:
+        elif probe.tags or set(probe.meta) - {"filename", "lineno"}:
             refusal = Refusal(Reason.PUSH_REGION, text.path, f"{where} is inside a pushtag or pushmeta region")
         snapshot._regions[key] = refusal  # pyright: ignore[reportPrivateUsage]
     return snapshot._regions[key]  # pyright: ignore[reportPrivateUsage]
+
+
+def _probe(text: _Text, line: int | None) -> port.Transaction | None:
+    """The parser's reading of a probe entry placed before `line` (0-based; None: at the end), or None when the
+    parser does not read it there as one transaction."""
+    prefix = text.text[: text.offsets[line] if line is not None else len(text.text)]
+    if prefix and not prefix.endswith("\n"):
+        prefix += "\n"
+    lineno = prefix.count("\n") + 1
+    entries, _, _ = port.parse_string((prefix + _PROBE).encode(), text.path)
+    probe = [e for e in entries if isinstance(e, port.Transaction) and e.meta["lineno"] == lineno]
+    return probe[0] if len(probe) == 1 else None
+
+
+def pushed(snapshot: Snapshot, path: str, lineno: int) -> tuple[frozenset[str], frozenset[str]] | Refusal:
+    """The tags `pushtag` and the metadata keys `pushmeta` give an entry whose first line is line `lineno` (from 1) of
+    `path`, asked of the parser as rule 2 asks it (a probe entry placed before that line). S0330: a producer that
+    removes a tag or key written on an entry refuses when the push gives it too (it would stay)."""
+    text = snapshot.text(path)
+    if isinstance(text, Refusal):
+        return text
+    probe = _probe(text, lineno - 1)
+    if probe is None:
+        return Refusal(Reason.PUSH_REGION, path, f"the parser cannot place an entry at line {lineno}")
+    return frozenset(probe.tags or ()), frozenset(set(probe.meta) - {"filename", "lineno"})
 
 
 def _route(entry: port.Directive, options: Sequence[_Option]) -> _Option | None:

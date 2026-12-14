@@ -9,9 +9,14 @@ generator in its own slice (lane/accounts' `account.edit` adds its own when it m
 **The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
 test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
 file with an optional Fava `insert-entry` option; each file LF or CRLF, with or without a final newline; transactions
-with or without a payee (quotes, backslashes and non-ASCII among them), tags, links, a comment on the first line,
-typed metadata, comment lines, postings with an amount left out, posting metadata, inline comments; column-0
-comments, org headings and blank lines between them; an optional `pushtag` region.
+with or without a payee (quotes, backslashes and non-ASCII among them), a narration over two lines, tags, links, a
+comment on the first line, a line of tags of its own, typed metadata, comment lines, postings with an amount left out,
+a total cost with a date and a label and a total price (`{{...}} @@`), a price per unit (`@`), posting metadata, inline
+comments; column-0 comments, org headings and blank lines between them; an optional `pushtag` and an optional
+`pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7).
+
+**Two tiers** (as `test_write_sequence_model.py`'s): 40 examples per producer at every push and in T1;
+`FT_PRODUCERS_PROPERTY=deep` runs 400 per producer (about 3 s each) for T2 and the owner's long runs.
 
 **The properties**, per generated ledger and request, on the plan `contract.prepare` accepts (the save writes exactly
 its texts):
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import os
 import tempfile
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -45,7 +51,7 @@ from ledger_engine.ledger.core import entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
-from tests.ledger.lookup import mirror_of
+from tests.ledger.lookup import Mirror, mirror_of
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22")]
 
@@ -53,6 +59,9 @@ ACCOUNTS = ("Assets:Cash", "Assets:Bank:Checking", "Expenses:Food", "Expenses:Co
 PAYEES = ("Shop", "Café Zürich", "日本の店", 'Say "hi" \\ there', "")
 TAGS = ("food", "trip", "work", "x-1")
 LINKS = ("r1", "inv/2")
+BROKER = "Assets:Broker"
+"""Opened with no currency: it holds the costs' and prices' commodities."""
+EXAMPLES = 400 if os.environ.get("FT_PRODUCERS_PROPERTY") == "deep" else 40
 OPTION = '2000-01-01 custom "fava-option" "insert-entry" "Expenses:Food"'
 ROOT = "main.beancount"
 MORE = "more.beancount"
@@ -67,7 +76,7 @@ class Block:
     start: int
     end: int
     narration: str
-    tags: tuple[str, ...]
+    tags: tuple[str, ...]  # on the first line (a line of tags of its own holds `cont`, never removed here)
     links: tuple[str, ...]
     keys: tuple[str, ...]
     pushed: bool
@@ -92,12 +101,15 @@ def txn_lines(
     head = [date.isoformat(), flag]
     if draw(st.booleans()):
         head.append(q(draw(st.sampled_from(PAYEES))))
-    head.append(q(narration))
+    two_lines = draw(st.booleans())
+    head.append(q(f"{narration}\n  more") if two_lines else q(narration))
     tags = tuple(sorted(draw(st.sets(st.sampled_from([t for t in TAGS if t != "trip"]), max_size=2))))
     links = tuple(sorted(draw(st.sets(st.sampled_from(LINKS), max_size=1))))
     head += [f"#{t}" for t in tags] + [f"^{link}" for link in links]
     line = " ".join(head) + (" ; about it" if draw(st.booleans()) else "")
-    lines = [line]
+    lines = line.split("\n")
+    if draw(st.booleans()):
+        lines.append(f"{indent}#cont")
     keys: list[str] = []
     for key, value in draw(
         st.lists(st.sampled_from([("memo", q("m")), ("amt", "4.50"), ("due", "2024-03-01")]), max_size=2, unique=True)
@@ -108,10 +120,19 @@ def txn_lines(
         lines.append(f"{indent}; a comment line")
     first, second = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
     amount = f"{draw(st.integers(1, 999))}.{draw(st.integers(0, 99)):02d}"
-    lines.append(f"{indent}{first}  -{amount} USD" + (" ; inline" if draw(st.booleans()) else ""))
+    shape = draw(st.sampled_from(["plain", "cost", "price"]))
+    if shape == "cost":
+        first = f'{BROKER}  10 HOO {{{{{amount} USD, 2024-01-02, "lot"}}}} @@ 101 USD'
+    elif shape == "price":
+        first = f"{BROKER}  5 EUR @ 1.10 USD"
+    else:
+        first = f"{first}  -{amount} USD"
+    if shape != "plain":
+        second = "Assets:Cash"  # its amount left out: Beancount fills the cost or the price in
+    lines.append(f"{indent}{first}" + (" ; inline" if draw(st.booleans()) else ""))
     if draw(st.booleans()):
         lines.append(f'{indent}{indent}pm: "p"')
-    lines.append(f"{indent}{second}" + ("" if draw(st.booleans()) else f"  {amount} USD"))
+    lines.append(f"{indent}{second}" + ("" if shape != "plain" or draw(st.booleans()) else f"  {amount} USD"))
     return lines, tags, links, tuple(keys)
 
 
@@ -138,13 +159,14 @@ def ledgers(draw: st.DrawFn) -> Gen:
             put('option "operating_currency" "USD"')
             for a in ACCOUNTS:
                 put(f"2020-01-01 open {a} USD")
+            put(f"2020-01-01 open {BROKER}")
             if two:
                 put(f'include "{MORE}"')
         elif draw(st.booleans()):
             put(OPTION)
-        pushing = False
+        pushing = pushing_meta = False
         for _ in range(draw(st.integers(1, 4))):
-            sep = draw(st.sampled_from(["blank", "comment", "heading", "push", "none"]))
+            sep = draw(st.sampled_from(["blank", "comment", "heading", "push", "pushmeta", "none"]))
             if sep == "blank":
                 put("")
             elif sep == "comment":
@@ -154,6 +176,9 @@ def ledgers(draw: st.DrawFn) -> Gen:
             elif sep == "push" and not pushing:
                 put("pushtag #trip")
                 pushing = True
+            elif sep == "pushmeta" and not pushing_meta:
+                put('pushmeta src: "bank"')
+                pushing_meta = True
             else:
                 put("")
             indent = draw(st.sampled_from(["  ", "\t", "    "]))
@@ -166,6 +191,8 @@ def ledgers(draw: st.DrawFn) -> Gen:
             blocks.append(Block(name, start, offset, narration, tags, links, keys, pushing))
         if pushing:
             put("poptag #trip")
+        if pushing_meta:
+            put("popmeta src:")
         text = "".join(parts)
         if not draw(st.booleans()):
             text = text.removesuffix(nl)
@@ -219,6 +246,16 @@ def gen_add(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     return txn_add.produce(se.Snapshot(files), request, w.root), "insert"
 
 
+def target_of(m: Mirror, narration: str) -> dict[str, str | None]:
+    """The window's reference to the generated transaction whose narration (its first line) is `narration`."""
+    r = next(r for r in m.rows if r["transaction_narration"].split("\n")[0].rstrip("\r") == narration)
+    return {
+        "id": r["transaction_id"],
+        "content_hash": r["transaction_content_hash"],
+        "base": r["transaction_key_digest"],
+    }
+
+
 def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     m = mirror_of(w.root, files)
     chosen = draw(st.lists(st.sampled_from(w.gen.blocks), min_size=1, max_size=2, unique_by=lambda b: b.narration))
@@ -253,7 +290,9 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
             fields["meta"] = meta
         if not fields:
             fields["narration"] = f"{b.narration} edited"
-        edits.append({"target": m.target(b.narration), **fields})
+        if draw(st.booleans()):
+            fields["meta"] = [*fields.get("meta", []), {"set": "src", "kind": "text", "value": "mine"}]
+        edits.append({"target": target_of(m, b.narration), **fields})
     return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
 
 
@@ -370,7 +409,9 @@ def undone(w: World, out: contract.Prepared, after: dict[str, bytes]) -> dict[st
 
 
 @pytest.mark.parametrize("mutator", sorted(GENERATORS))
-@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much])
+@settings(
+    max_examples=EXAMPLES, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much]
+)
 @given(data=st.data())
 def test_every_producer_keeps_the_four_properties(mutator: str, data: st.DataObject) -> None:
     gen = data.draw(ledgers())
