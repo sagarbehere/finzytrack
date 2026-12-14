@@ -13,6 +13,7 @@ them; `test_reconcile_status_engine.py` reads a mirror the real engine builds.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import sqlite3
 from pathlib import Path
@@ -168,6 +169,7 @@ def test_the_worked_example_a_failing_check_after_a_passing_one(tmp_path: Path) 
                 "commodity": "EUR",
                 "state": "fails",
                 "reconciled_through": "2026-10-31",  # the 2026-11-01 check confirms the end of 2026-10-31
+                "through_account": CHECKING,  # S0334: the account the check is on, its own
                 "through_check": {"target": ref(CHECKING, "2026-11-01", "b-2"), "amount": "5000.00", "pad": None},
                 "newest_failing": {
                     "target": ref(CHECKING, "2026-12-01", "b-6"),
@@ -244,6 +246,7 @@ def test_a_held_commodity_with_no_check_is_never_reconciled(tmp_path: Path) -> N
         "commodity": "VTI",
         "state": "never_checked",
         "reconciled_through": None,
+        "through_account": None,
         "through_check": None,
         "newest_failing": None,
         "older_failing": 0,
@@ -550,12 +553,15 @@ def test_a_parents_units_checked_on_the_sub_accounts_that_hold_them_are_reconcil
     mark = found["Assets:Broker"]
     assert mark["state"] == "reconciled"
     vti = by_commodity(mark)["VTI"]
-    assert (vti["state"], vti["reconciled_through"], vti["through_check"], vti["transactions_since"]) == (
+    # S0334 (owner, 2026-12-14, option 3): the VTI check that covers the holder dates the broker's ✓, named with the
+    # account it is on, and what follows is that check's (the buy of 2026-11-10)
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
         "reconciled",
-        None,  # the broker's own checks give its dates; VTI's is on the sub-account's own mark
-        None,
-        None,
+        "2026-10-31",
+        BROKER_VTI,
+        1,
     )
+    assert vti["through_check"] == {"target": ref(BROKER_VTI, "2026-11-01", "b-2"), "amount": "10", "pad": None}
     assert (vti["failing_below"], vti["unchecked_holders"]) == (0, 0)
     assert found[BROKER_VTI]["state"] == "reconciled"
 
@@ -577,6 +583,12 @@ def test_a_failing_check_on_a_sub_account_fails_the_parent(tmp_path: Path) -> No
         0,
         None,
     )
+    # S0334: a failing state keeps the date rule: the passing check covering the holder dates it
+    assert (vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "2026-10-31",
+        BROKER_VTI,
+        1,
+    )
     assert by_commodity(mark)["USD"]["state"] == "reconciled"
 
 
@@ -590,6 +602,13 @@ def test_a_failing_check_below_fails_the_parent_even_where_nothing_is_held(tmp_p
     ]
     vti = by_commodity(broker(tmp_path, checks)["Assets:Broker"])["VTI"]
     assert (vti["state"], vti["failing_below"]) == ("fails", 1)
+    # S0334: the VOO account has a check in VTI, so it counts, and no passing VTI check covers it: no date
+    assert (vti["reconciled_through"], vti["through_account"], vti["through_check"], vti["transactions_since"]) == (
+        None,
+        None,
+        None,
+        None,
+    )
 
 
 def test_a_holder_with_no_check_on_itself_or_above_it_leaves_the_parent_not_reconciled(tmp_path: Path) -> None:
@@ -602,6 +621,13 @@ def test_a_holder_with_no_check_on_itself_or_above_it_leaves_the_parent_not_reco
     assert mark["state"] == "not_reconciled"
     states = {c: (m["state"], m["unchecked_holders"]) for c, m in by_commodity(mark).items()}
     assert states == {"USD": ("reconciled", 0), "VOO": ("reconciled", 0), "VTI": ("never_checked", 1)}
+    # S0334: a part never checked gives no date; VOO is dated by its own account's check
+    dates = {c: (m["reconciled_through"], m["through_account"]) for c, m in by_commodity(mark).items()}
+    assert dates == {
+        "USD": ("2026-10-31", "Assets:Broker"),
+        "VOO": ("2026-10-31", BROKER_VOO),
+        "VTI": (None, None),
+    }
 
 
 def test_a_check_on_the_parent_covers_every_holder_below_it(tmp_path: Path) -> None:
@@ -615,6 +641,7 @@ def test_a_check_on_the_parent_covers_every_holder_below_it(tmp_path: Path) -> N
     assert mark["state"] == "reconciled"
     vti = by_commodity(mark)["VTI"]
     assert (vti["reconciled_through"], vti["transactions_since"], vti["unchecked_holders"]) == ("2026-10-31", 1, 0)
+    assert vti["through_account"] == "Assets:Broker"
 
 
 def test_holders_are_each_account_with_its_own_amount_not_the_parents_sum(tmp_path: Path) -> None:
@@ -680,3 +707,291 @@ def test_a_transaction_at_no_parsed_place_without_the_padding_flag_counts(tmp_pa
     )
     (eur,) = marks(rig, as_of="2026-11-30")[CHECKING]["commodities"]
     assert eur["transactions_since"] == 1
+
+
+# -- S0334 (BL-0603): which check dates a commodity covered below the account ---------------------------------------
+# Owner, 2026-12-14 (option 3 of the inbox note, "I am tending to accept all ten as recommended", then "Yes, A."):
+# "reconciled through" is the oldest, over the accounts (the listed one or below it) that hold the commodity or have a
+# check in it, of the newest passing check on that account or on an account above it up to the listed one;
+# `through_account` names the account that check is on, and what follows is that check's own.
+
+BROKER = "Assets:Broker"
+JOINT, ALICE, BOB = "Assets:Broker:Joint", "Assets:Broker:Joint:Alice", "Assets:Broker:Joint:Bob"
+SOLD_A, SOLD_OLD = "Assets:Broker:A", "Assets:Broker:Old"
+
+
+def vti_buy(day: str, name: str, units: str) -> T:
+    return T(
+        day, "trade", "", (P(name, units, commodity="VTI"), P("Equity:Opening", f"{-int(units)}", commodity="VTI"))
+    )
+
+
+def cash(day: str = "2020-06-01") -> T:
+    return T(day, "cash", "", (P(BROKER, "40.00", commodity="USD"), P("Equity:Opening", "-40.00", commodity="USD")))
+
+
+def tree(
+    tmp: Path, names: list[str], txns: list[T], checks: list[dict[str, Any]], **params: Any
+) -> dict[str, dict[str, Any]]:
+    rig = Rig(
+        tmp,
+        sorted(txns, key=lambda t: t.date),
+        parents=PARENTS,
+        extra={"m_accounts": [*ACCOUNTS, *(account(n, "Assets") for n in names)], "m_balance_assertions": checks},
+    )
+    return marks(rig, **params)
+
+
+JOINT_TXNS = [
+    cash(),
+    vti_buy("2020-12-15", ALICE, "6"),
+    vti_buy("2022-03-01", ALICE, "1"),
+    vti_buy("2023-03-01", ALICE, "-1"),
+    vti_buy("2024-05-01", BOB, "4"),
+]
+JOINT_CHECKS = [
+    check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+    check(2, "2021-01-01", ALICE, "6", commodity="VTI"),
+    check(3, "2026-12-01", JOINT, "10", commodity="VTI"),
+]
+
+
+def test_an_account_covered_by_two_checks_is_dated_by_the_newer(tmp_path: Path) -> None:
+    # the inbox note's question 1: Alice is covered by her own 2021 check and by Joint's of 2026-12-01; Joint's
+    # confirms the 10 VTI that make all of the broker's VTI, so the broker reads through 2026-11-30 on Joint, 0 since
+    # (must-not-pass: the nearest check, Alice's, would read through 2020-12-31 on Alice with 2 since)
+    found = tree(tmp_path, [JOINT, ALICE, BOB], JOINT_TXNS, JOINT_CHECKS, as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2026-11-30",
+        JOINT,
+        0,
+    )
+    assert vti["through_check"] == {"target": ref(JOINT, "2026-12-01", "b-3"), "amount": "10", "pad": None}
+    # Alice's own row keeps her own old date and what followed it (a check above her is not hers)
+    alice = by_commodity(found[ALICE])["VTI"]
+    assert (alice["reconciled_through"], alice["through_account"], alice["transactions_since"]) == (
+        "2020-12-31",
+        ALICE,
+        2,
+    )
+
+
+def test_a_check_after_the_cut_dates_nothing(tmp_path: Path) -> None:
+    # as_of 2026-11-29 ignores Joint's check of 2026-12-01: Bob is then covered by nothing, so no date
+    vti = by_commodity(tree(tmp_path, [JOINT, ALICE, BOB], JOINT_TXNS, JOINT_CHECKS, as_of="2026-11-29")[BROKER])
+    assert (vti["VTI"]["state"], vti["VTI"]["reconciled_through"], vti["VTI"]["through_account"]) == (
+        "never_checked",
+        None,
+        None,
+    )
+
+
+SOLD_TXNS = [
+    cash(),
+    vti_buy("2020-12-01", SOLD_OLD, "5"),
+    vti_buy("2022-02-01", SOLD_OLD, "-5"),
+    vti_buy("2025-01-10", SOLD_A, "4"),
+    vti_buy("2025-06-10", SOLD_A, "6"),
+]
+SOLD_CHECKS = [
+    check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+    check(2, "2026-12-01", SOLD_A, "10", commodity="VTI"),
+    check(3, "2021-01-01", SOLD_OLD, "5", commodity="VTI"),
+]
+
+
+def test_a_sold_out_account_with_a_check_counts_and_what_follows_is_its_checks(tmp_path: Path) -> None:
+    # the inbox note's question 2: Old holds none now; its 2021 check is the oldest part, so the broker reads through
+    # 2020-12-31 on Old with 1 transaction since (the 2022 sale; must-not-pass: Old ignored would read through
+    # 2026-11-30 on A; counting on the broker instead of Old would also count A's two buys: 3)
+    found = tree(tmp_path, [SOLD_A, SOLD_OLD], SOLD_TXNS, SOLD_CHECKS, as_of="2026-11-30")
+    vti = by_commodity(found[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2020-12-31",
+        SOLD_OLD,
+        1,
+    )
+    assert vti["through_check"]["target"] == ref(SOLD_OLD, "2021-01-01", "b-3")
+
+
+def test_a_zero_check_on_the_sold_out_account_brings_the_date_forward_up_to_the_cut(tmp_path: Path) -> None:
+    # one zero check on Old of 2026-12-01 (and A checked on 2026-11-01 too): A and Old are both through 2026-11-30,
+    # and the tie names the account first in name order (A); read at 2026-11-29 both 2026-12-01 checks are after the
+    # cut, so A's 2026-11-01 and Old's 2021 checks count, and Old's dates the broker again
+    checks = [
+        *SOLD_CHECKS,
+        check(4, "2026-12-01", SOLD_OLD, "0", commodity="VTI"),
+        check(5, "2026-11-01", SOLD_A, "10", commodity="VTI"),
+    ]
+    now = by_commodity(tree(tmp_path, [SOLD_A, SOLD_OLD], SOLD_TXNS, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (now["reconciled_through"], now["through_account"], now["transactions_since"]) == ("2026-11-30", SOLD_A, 0)
+    assert now["through_check"]["target"] == ref(SOLD_A, "2026-12-01", "b-2")
+    found = tree(tmp_path / "b", [SOLD_A, SOLD_OLD], SOLD_TXNS, checks, as_of="2026-11-29")
+    before = by_commodity(found[BROKER])["VTI"]
+    assert (before["reconciled_through"], before["through_account"], before["transactions_since"]) == (
+        "2020-12-31",
+        SOLD_OLD,
+        1,
+    )
+
+
+def test_a_stale_check_below_reads_old_with_every_buy_since(tmp_path: Path) -> None:
+    # BL-0603's case: the broker's ✓ on VTI rests on a 2020-12-31 check below it with 12 buys since: it says so
+    stale = "Assets:Broker:Stale"
+    txns = [cash(), vti_buy("2020-12-01", stale, "1")] + [vti_buy(f"2021-{m:02d}-15", stale, "1") for m in range(1, 13)]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2021-01-01", stale, "1", commodity="VTI"),
+    ]
+    vti = by_commodity(tree(tmp_path, [stale], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["reconciled_through"], vti["through_account"], vti["transactions_since"]) == (
+        "reconciled",
+        "2020-12-31",
+        stale,
+        12,
+    )
+
+
+TOP, MID, LEAF, SIDE = "Assets:Top", "Assets:Top:Mid", "Assets:Top:Mid:Leaf", "Assets:Top:Side"
+
+
+def three_levels(tmp: Path, checks: list[dict[str, Any]], **params: Any) -> dict[str, dict[str, Any]]:
+    txns = [
+        T("2026-01-01", "cash", "", (P(TOP, "10.00"), P("Equity:Opening", "-10.00"))),
+        T("2026-01-01", "cash", "", (P(MID, "5.00"), P("Equity:Opening", "-5.00"))),
+        vti_buy("2026-02-01", LEAF, "3"),
+        vti_buy("2026-02-02", SIDE, "2"),
+        vti_buy("2026-07-01", LEAF, "1"),
+        vti_buy("2026-08-01", SIDE, "1"),
+    ]
+    return tree(tmp, [TOP, MID, LEAF, SIDE], txns, checks, as_of="2026-11-30", **params)
+
+
+def test_three_levels_the_oldest_part_dates_the_top(tmp_path: Path) -> None:
+    # Leaf is covered by Mid's check (06-01) and its own newer one (09-01): the newer, 09-01; Mid by its own (06-01);
+    # Side by its own (05-01): the oldest of the three parts is Side's (must-not-pass: the newest part, Leaf's)
+    checks = [
+        check(1, "2026-11-01", TOP, "10.00"),
+        check(2, "2026-11-01", MID, "5.00"),
+        check(3, "2026-06-01", MID, "3", commodity="VTI"),
+        check(4, "2026-09-01", LEAF, "4", commodity="VTI"),
+        check(5, "2026-05-01", SIDE, "2", commodity="VTI"),
+    ]
+    found = three_levels(tmp_path, checks)
+    top = by_commodity(found[TOP])["VTI"]
+    assert (top["reconciled_through"], top["through_account"], top["transactions_since"]) == ("2026-04-30", SIDE, 1)
+    # Mid's own VTI check dates Mid (nothing below it is older than what covers it there)
+    mid = by_commodity(found[MID])["VTI"]
+    assert (mid["reconciled_through"], mid["through_account"], mid["transactions_since"]) == ("2026-05-31", MID, 1)
+
+
+def test_the_walk_up_stops_at_the_listed_account(tmp_path: Path) -> None:
+    # Top's own VTI check (10-01) covers Leaf on Top's row only: on Mid's row (EUR checked, no VTI check of its own),
+    # Leaf is dated by its own check (03-01), never by the check above Mid
+    checks = [
+        check(1, "2026-11-01", TOP, "10.00"),
+        check(2, "2026-10-01", TOP, "7", commodity="VTI"),
+        check(3, "2026-11-01", MID, "5.00"),
+        check(4, "2026-03-01", LEAF, "3", commodity="VTI"),
+    ]
+    found = three_levels(tmp_path, checks)
+    mid = by_commodity(found[MID])["VTI"]
+    assert (mid["reconciled_through"], mid["through_account"], mid["transactions_since"]) == ("2026-02-28", LEAF, 1)
+    top = by_commodity(found[TOP])["VTI"]
+    assert (top["reconciled_through"], top["through_account"], top["transactions_since"]) == ("2026-09-30", TOP, 0)
+
+
+def test_one_part_never_checked_gives_no_date_though_another_is_checked(tmp_path: Path) -> None:
+    # Leaf's VTI is checked, Side's is not: ○, and no date (must-not-pass: the oldest of the checked parts only)
+    checks = [
+        check(1, "2026-11-01", TOP, "10.00"),
+        check(2, "2026-09-01", LEAF, "4", commodity="VTI"),
+    ]
+    top = by_commodity(three_levels(tmp_path, checks)[TOP])["VTI"]
+    assert (top["state"], top["unchecked_holders"], top["reconciled_through"], top["through_account"]) == (
+        "never_checked",
+        1,
+        None,
+        None,
+    )
+    assert (top["through_check"], top["transactions_since"], top["pending_after_through"]) == (None, None, None)
+
+
+def test_an_own_check_dates_its_account_even_when_a_check_below_shares_its_day(tmp_path: Path) -> None:
+    # an account with a passing check of its own is dated by it, as before S0334: here Top's own VTI check and Side's
+    # share 2026-06-01, the tie names Top (first in name order), and what follows is Top's (Leaf's buy and Side's: 2)
+    checks = [
+        check(1, "2026-11-01", TOP, "10.00"),
+        check(2, "2026-06-01", TOP, "5", commodity="VTI"),
+        check(3, "2026-06-01", SIDE, "2", commodity="VTI"),
+        check(4, "2026-09-01", LEAF, "4", commodity="VTI"),
+    ]
+    top = by_commodity(three_levels(tmp_path, checks)[TOP])["VTI"]
+    assert (top["reconciled_through"], top["through_account"], top["transactions_since"]) == ("2026-05-31", TOP, 2)
+    assert top["through_check"]["target"] == ref(TOP, "2026-06-01", "b-2")
+
+
+def test_a_checked_account_that_never_held_anything_is_covered_from_above(tmp_path: Path) -> None:
+    # an account below with checks but no posting ever (no running balance): the broker's own VTI check still covers
+    # it, so the broker keeps its own date though Empty's zero check is older and Bad's check only fails
+    empty, bad = "Assets:Broker:Empty", "Assets:Broker:Bad"
+    txns = [cash(), vti_buy("2025-01-10", SOLD_A, "10")]
+    checks = [
+        check(1, "2026-11-01", BROKER, "40.00", commodity="USD"),
+        check(2, "2026-11-01", BROKER, "10", commodity="VTI"),
+        check(3, "2025-01-01", empty, "0", commodity="VTI"),
+        check(4, "2025-01-01", bad, "3", commodity="VTI", passed=False, diff="-3"),
+    ]
+    vti = by_commodity(tree(tmp_path, [SOLD_A, empty, bad], txns, checks, as_of="2026-11-30")[BROKER])["VTI"]
+    assert (vti["state"], vti["failing_below"], vti["reconciled_through"], vti["through_account"]) == (
+        "fails",
+        1,
+        "2026-10-31",
+        BROKER,
+    )
+
+
+def own_newest(checks: list[dict[str, Any]], name: str, commodity: str, cut: str | None) -> dict[str, Any] | None:
+    mine = [
+        c
+        for c in checks
+        if c["account"] == name
+        and c["amount_currency"] == commodity
+        and c["passed"] == 1
+        and (cut is None or c["date"] <= cut)
+    ]
+    return max(mine, key=lambda c: (c["date"], c["id"]), default=None)
+
+
+def test_every_own_passing_check_still_dates_its_own_account(tmp_path: Path) -> None:
+    # the rule's claim (S0334): where an account has a passing check of its own in a commodity, its date, check, account
+    # are that check's, as S0328 served, over every listed account and commodity of the suite's trees
+    cases = [
+        (
+            tree(tmp_path / "j", [JOINT, ALICE, BOB], JOINT_TXNS, JOINT_CHECKS, as_of="2026-11-30"),
+            JOINT_CHECKS,
+            "2026-12-01",
+        ),
+        (
+            tree(tmp_path / "s", [SOLD_A, SOLD_OLD], SOLD_TXNS, SOLD_CHECKS, as_of="2026-11-30"),
+            SOLD_CHECKS,
+            "2026-12-01",
+        ),
+        (marks(rig_of(tmp_path / "w"), as_of="2026-11-30"), CHECKS, "2026-12-01"),
+        (marks(rig_of(tmp_path / "a")), CHECKS, None),
+    ]
+    seen = 0
+    for found, checks, cut in cases:
+        for name, mark in found.items():
+            for c in mark["commodities"]:
+                own = own_newest(checks, name, c["commodity"], cut)
+                if own is None:
+                    continue
+                seen += 1
+                day = dt.date.fromisoformat(own["date"]) - dt.timedelta(days=1)
+                assert (c["reconciled_through"], c["through_account"]) == (day.isoformat(), name)
+                assert c["through_check"]["target"] == ref(name, own["date"], own["key_digest"])
+    assert seen == 16  # 3 in Joint's tree, 3 in the sold-out one, 5 each in the worked example's two reads

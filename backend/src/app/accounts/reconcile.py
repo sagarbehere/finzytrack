@@ -13,17 +13,28 @@ Per account the ledger names (declared, or a parent of a declared one; a check o
 listed nowhere, as `account=` answers it ACCOUNT_UNKNOWN) holding a `balance` check dated on or before `as_of + 1` (a
 check dated 2026-12-01 confirms the end of 2026-11-30, so `as_of` 2026-11-30 reads it; later ones are ignored), and per
 commodity it or an account below it has a check in or holds a non-zero amount of (of its own) at the end of `as_of`:
-- `reconciled_through`: the day the newest passing check confirms (its date less one day); `through_check` names it;
+- `reconciled_through`: the day the covering check confirms (its date less one day), "as reconciled as its least
+  recently checked part" (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-
+  through-date.md`): over the accounts, it or below it, that hold the commodity or have a check in it, the oldest of
+  the newest passing check on each or on an account above it up to it (`listing.Subtree.through`); null when one of
+  them has none. An account with a passing check of its own is always dated by its newest (it covers every part, so
+  none is older; a tie names the account first in name order, itself). `through_check` names that check and
+  `through_account` the account it is on;
 - `newest_failing`: the newest failing check, `older_failing` how many older ones also fail (any failing check makes
   the commodity `fails`, MR2-5, even one older than the newest passing check, which keeps its date);
 - `transactions_since`, `pending_after_through`: the transactions dated after `reconciled_through` up to `as_of` with
-  a posting in the account or below it in that commodity, and how many of them are pending (`!`; MR2-10, D20);
+  a posting in `through_account` or below it in that commodity, and how many of them are pending (`!`; MR2-10, D20);
   Beancount's padding transactions are not counted (the user never wrote them; RF-2);
 - `state`, by Beancount's subtree rule (owner, 2026-12-14: "For RC1, APply Beancount's own subtree rule"): `fails`
   when a check of it fails on the account or below it (`failing_below` counts the accounts below), `never_checked`
   when an account, it or below it, holds it with no check on itself or above it up to the account
-  (`unchecked_holders`: "VTI: no check"), else `reconciled`. The dates and checks named are the account's own: a
-  commodity checked only on sub-accounts reads `reconciled` with no date here (the sub-account's mark has it).
+  (`unchecked_holders`: "VTI: no check"), else `reconciled`. The failing checks named are the account's own.
+
+Example (S0334, the inbox note's): `Broker:Joint:Alice` holds 6 VTI with her own check of 2021-01-01, `Broker:Joint:Bob`
+4 VTI with none, and `Broker:Joint` has a passing check of 2026-12-01 for 10 VTI: `Broker` (with a check of its own in
+USD, so it is listed) reads VTI `reconciled` through 2026-11-30 on `Broker:Joint`, 0 transactions since; Alice's own
+mark keeps 2020-12-31 and what followed it. A sold-out `Broker:Old` whose last VTI check is of 2021 dates `Broker`'s
+VTI at 2020-12-31 on `Broker:Old`, its sale the transaction since, until a zero check there.
 The account's `state` (MR3-4, owner: "✓ only if all checked"): `fails` when one commodity fails, `reconciled` when
 every listed commodity is, else `not_reconciled` (the marker's ○ naming the unchecked ones). An account with no check
 is not listed: the window shows ○ for it when it has bank ids (the marker table) and nothing otherwise.
@@ -46,7 +57,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.accounts.operations import NAME_MAX, DirectiveRef, PadFill
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import CheckRow, MarkPage, Step, Subtree
+from app.mirror.listing import CheckRow, MarkPage, Step, Subtree, Through
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
@@ -110,13 +121,22 @@ class CommodityMark(BaseModel, frozen=True):
     commodity: str
     state: CommodityState
     reconciled_through: CivilDate | None = Field(
-        description="The last day the ledger agrees with a passing check (the day before the check's date)."
+        description=(
+            "The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over"
+            " the accounts (this one or below it) that hold it or have a check in it, of the newest passing check on"
+            " each or above it up to this one; null when one of them has none."
+        )
+    )
+    through_account: Untrusted | None = Field(
+        description="The account that check is on: this one, or one below it (null with reconciled_through)."
     )
     through_check: ThroughCheck | None
     newest_failing: FailingCheck | None
     older_failing: int = Field(description="How many older checks also fail.")
     transactions_since: int | None = Field(
-        description="Transactions after reconciled_through, up to as_of, in this account or below it and commodity."
+        description=(
+            "Transactions after reconciled_through, up to as_of, in through_account or below it and this commodity."
+        )
     )
     pending_after_through: int | None = Field(description="How many of those are pending (!).")
     failing_below: int = Field(
@@ -154,34 +174,37 @@ def _ref(account: str, check: CheckRow) -> DirectiveRef | None:
     return DirectiveRef(kind="balance", account=account, date=check.date, key_digest=check.key_digest)
 
 
+def _through_check(through: Through) -> ThroughCheck:
+    check = through.check
+    pad = check.padding
+    return ThroughCheck(
+        target=_ref(through.account, check),
+        amount=check.amount,
+        pad=None if pad is None else PadFill(date=pad.date, source=pad.source.text, units=pad.units),
+    )
+
+
 def commodity_mark(account: str, commodity: str, checks: tuple[CheckRow, ...], page: MarkPage) -> CommodityMark:
     """The mark of one commodity from the account's checks (newest first) and its subtree, each verdict Beancount's:
     Beancount's subtree rule (owner, 2026-12-14: "For RC1, APply Beancount's own subtree rule"): `fails` when a check
     of it fails on the account or below it, `never_checked` when an account here or below holds it with no check on
-    itself or above it up to the account, else `reconciled`. The dates, the checks named and what follows are the
-    account's own checks' (a sub-account's are on its own mark)."""
-    mine = [c for c in checks if c.commodity == commodity]
-    passing = next((c for c in mine if c.passed), None)
-    failing = [c for c in mine if not c.passed]
-    below = page.subtree[account].get(commodity, Subtree(0, 0))
+    itself or above it up to the account, else `reconciled`. The date, the passing check named and what follows are
+    the covering check's (`Subtree.through`, S0334: the account's own newest passing check whenever it has one); the
+    failing checks named are the account's own (a sub-account's are on its own mark, `failing_below` counts them)."""
+    failing = [c for c in checks if c.commodity == commodity and not c.passed]
+    below = page.subtree[account].get(commodity, Subtree(0, 0, None))
     state: CommodityState = (
         "fails" if failing or below.failing else "never_checked" if below.unchecked else "reconciled"
     )
-    since = None if passing is None else page.since[(account, commodity)]
+    through = below.through
+    since = None if through is None else page.since[(through.account, commodity)]
     newest = failing[0] if failing else None
     return CommodityMark(
         commodity=commodity,
         state=state,
-        reconciled_through=None if passing is None else _day_before(passing.date),
-        through_check=None
-        if passing is None
-        else ThroughCheck(
-            target=_ref(account, passing),
-            amount=passing.amount,
-            pad=None
-            if passing.padding is None
-            else PadFill(date=passing.padding.date, source=passing.padding.source.text, units=passing.padding.units),
-        ),
+        reconciled_through=None if through is None else _day_before(through.check.date),
+        through_account=None if through is None else through.account,
+        through_check=None if through is None else _through_check(through),
         newest_failing=None
         if newest is None or newest.off_by is None
         else FailingCheck(
@@ -255,7 +278,8 @@ STATUS = Op(
     scope="ledger",
     summary=(
         "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks:"
-        " the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing"
+        " the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the"
+        " account its check is on; a padded check counts, with the amount padded), the newest failing"
         " check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail,"
         " and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled"
         " only when every commodity it or an account below it holds is covered by a passing check on the holder or"

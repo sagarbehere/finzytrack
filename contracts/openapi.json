@@ -3771,11 +3771,24 @@
                 "type": "null"
               }
             ],
-            "description": "The last day the ledger agrees with a passing check (the day before the check's date).",
+            "description": "The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over the accounts (this one or below it) that hold it or have a check in it, of the newest passing check on each or above it up to this one; null when one of them has none.",
             "title": "Reconciled Through"
           },
           "state": {
             "$ref": "#/components/schemas/CommodityState"
+          },
+          "through_account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The account that check is on: this one, or one below it (null with reconciled_through).",
+            "title": "Through Account"
           },
           "through_check": {
             "anyOf": [
@@ -3796,7 +3809,7 @@
                 "type": "null"
               }
             ],
-            "description": "Transactions after reconciled_through, up to as_of, in this account or below it and commodity.",
+            "description": "Transactions after reconciled_through, up to as_of, in through_account or below it and this commodity.",
             "title": "Transactions Since"
           },
           "unchecked_holders": {
@@ -3809,6 +3822,7 @@
           "commodity",
           "state",
           "reconciled_through",
+          "through_account",
           "through_check",
           "newest_failing",
           "older_failing",
@@ -14256,7 +14270,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing.",
+        "summary": "How far each account is reconciled, per commodity, from Beancount's own verdicts on its balance checks: the last day a passing check confirms (where checks below it cover a commodity, the oldest part's, with the account its check is on; a padded check counts, with the amount padded), the newest failing check with Beancount's difference (the ledger's balance minus the check) and how many older ones fail, and the transactions since (how many pending; Beancount's padding not counted). An account is reconciled only when every commodity it or an account below it holds is covered by a passing check on the holder or above it, and no check in it fails there (Beancount's subtree rule). Only accounts with a check are listed; as_of reads the marks at the end of that day. Writes nothing.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

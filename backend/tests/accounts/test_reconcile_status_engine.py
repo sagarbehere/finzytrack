@@ -207,6 +207,38 @@ EDGES = """option "operating_currency" "EUR"
 2026-11-01 balance Assets:BrokerC 40.00 USD
 2026-11-01 balance Assets:BrokerC:VOO 5 VOO
 
+2020-01-01 open Assets:BrokerD
+2020-01-01 open Assets:BrokerD:Joint
+2020-01-01 open Assets:BrokerD:Joint:Alice VTI
+2020-01-01 open Assets:BrokerD:Joint:Bob VTI
+2020-01-01 open Assets:BrokerE
+2020-01-01 open Assets:BrokerE:A VTI
+2020-01-01 open Assets:BrokerE:Old VTI
+
+2020-06-01 * "cash"
+  Assets:BrokerD  40.00 USD
+  Assets:BrokerE  40.00 USD
+  Equity:Opening  -80.00 USD
+2020-12-01 * "buy"
+  Assets:BrokerD:Joint:Alice  6 VTI
+  Assets:BrokerE:Old  5 VTI
+  Equity:Opening  -11 VTI
+2021-01-01 balance Assets:BrokerD:Joint:Alice 6 VTI
+2021-01-01 balance Assets:BrokerE:Old 5 VTI
+2022-02-01 * "trade"
+  Assets:BrokerD:Joint:Alice  1 VTI
+  Assets:BrokerE:Old  -5 VTI
+  Equity:Opening  4 VTI
+2024-05-01 * "buy"
+  Assets:BrokerD:Joint:Alice  -1 VTI
+  Assets:BrokerD:Joint:Bob  4 VTI
+  Assets:BrokerE:A  10 VTI
+  Equity:Opening  -13 VTI
+2026-11-01 balance Assets:BrokerD 40.00 USD
+2026-11-01 balance Assets:BrokerE 40.00 USD
+2026-11-01 balance Assets:BrokerD:Joint 10 VTI
+2026-11-01 balance Assets:BrokerE:A 10 VTI
+
 2026-10-05 * "ghost spend"
   Assets:Ghost  -20.00 EUR
   Expenses:Food
@@ -297,3 +329,33 @@ def test_a_check_on_an_account_no_open_names_is_neither_listed_nor_asked(edges: 
     with pytest.raises(DomainError) as refused:
         call(edges, "reconcile.status", {"account": "Assets:Ghost"})
     assert refused.value.code == ErrorCode.ACCOUNT_UNKNOWN
+
+
+def test_a_commodity_covered_below_is_dated_by_its_oldest_part(edges: main.UserContainer) -> None:
+    # S0334 (BL-0603; owner, 2026-12-14, option 3): on the built mirror, Alice is covered by her own 2021 check and by
+    # Joint's newer one, so BrokerD is dated by Joint's; Old sold out in 2022 and its 2021 check is BrokerE's oldest
+    # part, the sale the one transaction since. BrokerA (VTI checked on its sub-account) gets that check's date.
+    marks = edge_marks(edges, "2026-11-30")
+    d = {c.commodity: c for c in marks["Assets:BrokerD"].commodities}["VTI"]
+    assert (d.state, d.reconciled_through, d.through_account, d.transactions_since) == (
+        "reconciled",
+        "2026-10-31",
+        "Assets:BrokerD:Joint",
+        0,
+    )
+    e = {c.commodity: c for c in marks["Assets:BrokerE"].commodities}["VTI"]
+    assert (e.state, e.reconciled_through, e.through_account, e.transactions_since) == (
+        "reconciled",
+        "2020-12-31",
+        "Assets:BrokerE:Old",
+        1,
+    )
+    a = {c.commodity: c for c in marks["Assets:BrokerA"].commodities}
+    assert (a["VTI"].reconciled_through, a["VTI"].through_account) == ("2026-10-31", "Assets:BrokerA:VTI")
+    assert (a["USD"].reconciled_through, a["USD"].through_account) == ("2026-10-31", "Assets:BrokerA")
+    alice = {c.commodity: c for c in marks["Assets:BrokerD:Joint:Alice"].commodities}["VTI"]
+    assert (alice.reconciled_through, alice.through_account, alice.transactions_since) == (
+        "2020-12-31",
+        "Assets:BrokerD:Joint:Alice",
+        2,
+    )

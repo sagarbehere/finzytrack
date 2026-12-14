@@ -88,6 +88,7 @@ __all__ = [
     "Step",
     "Subtree",
     "Sums",
+    "Through",
     "TransactionRow",
     "TxnFilter",
     "TxnPage",
@@ -1505,15 +1506,31 @@ class Since:
 
 
 @dataclass(frozen=True, slots=True)
+class Through:
+    """The passing check that dates a commodity of an account (S0334) and the account it is on."""
+
+    account: str
+    check: CheckRow
+
+
+@dataclass(frozen=True, slots=True)
 class Subtree:
     """One commodity across an account's subtree (Beancount's subtree rule, owner 2026-12-14; S0328 fix round 1):
     - `failing`: how many accounts below it have a failing check in the commodity dated on or before the cut;
     - `unchecked`: how many accounts, it or below it, hold a non-zero amount of the commodity of their own at the end
       cut (their own postings, not their sub-accounts') with no check in it, dated on or before the cut, on themselves
-      or on an account above them up to it."""
+      or on an account above them up to it;
+    - `through` (S0334, BL-0603; owner, 2026-12-14, option 3 of `inbox/answered/20261214-parent-reconciled-through-
+      date.md`): the check that dates it, "as reconciled as its least recently checked part": over the accounts, it or
+      below it, that hold it (as `unchecked` counts) or have a check in it dated on or before the cut, the oldest of
+      the newest passing check on each or on an account above it up to it; of two of one date, the one on the account
+      first in name order (so an account's own check dates it whenever it has one: it covers every part, so none is
+      older). None when one of those accounts has no passing check on itself or above it up to it (its part was never
+      confirmed)."""
 
     failing: int
     unchecked: int
+    through: Through | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1525,8 +1542,8 @@ class MarkPage:
     - `before`, `after`: whether such accounts come before the first and after the last;
     - `checks`: each account's own checks dated on or before the cut, newest first (date, then the load's order);
     - `subtree`: per account, each commodity it or an account below it holds or has a check in (`Subtree`);
-    - `since`: per account and commodity, what follows its newest passing check (`Since`), Beancount's padding left
-      out."""
+    - `since`: per account and commodity of a check that dates a commodity (`Subtree.through`, which is always its
+      account's newest passing check in it), what follows that check (`Since`), Beancount's padding left out."""
 
     accounts: tuple[tuple[str, str, int], ...]
     before: bool
@@ -1563,6 +1580,13 @@ _BELOW_CHECKS: Final = (
     " AND account <> ?{cut} GROUP BY account, amount_currency"
 )
 """Per account strictly below one and commodity, whether a check fails (`MIN(passed)` 0) and whether one is there."""
+_BELOW_NEWEST: Final = (
+    "SELECT id, date, key_digest, {columns}, account FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY account,"
+    " amount_currency ORDER BY date DESC, id DESC) AS n FROM m_balance_assertions WHERE {under} AND account <> ?"
+    " AND passed = 1{cut}) WHERE n = 1"
+)
+"""Per account strictly below one and commodity, its newest passing check (date, then the load's order: as an account's
+own checks are ordered in `mark_page`)."""
 
 
 def mark_page(
@@ -1640,14 +1664,12 @@ def mark_page(
         ]
         checks[name] = _checks(con, Listing(tuple(raw), before=False, after=False)).rows
         below[name] = _subtree(con, name, checks[name], holding, cut, end_cut)
-        newest: dict[str, CheckRow] = {}
-        for c in checks[name]:
-            if c.passed and c.commodity not in newest:
-                newest[c.commodity] = c
-        for commodity, c in newest.items():
-            start = _last_by(dates, lasts, c.date, inclusive=False)
-            ids = _run(con, _AFTER_CHECK, (name, commodity, start, end_cut))
-            wanted[(name, commodity)] = [_int(i) for (i,) in ids]
+        for commodity, part in below[name].items():
+            if part.through is None or (part.through.account, commodity) in wanted:
+                continue
+            start = _last_by(dates, lasts, part.through.check.date, inclusive=False)
+            ids = _run(con, _AFTER_CHECK, (part.through.account, commodity, start, end_cut))
+            wanted[(part.through.account, commodity)] = [_int(i) for (i,) in ids]
     return MarkPage(tuple(found), before, after, checks, below, _since(con, wanted))
 
 
@@ -1662,7 +1684,7 @@ def _subtree(
     """`Subtree` of each commodity `account` or an account below it holds or has a check in. An account's own amount
     is its running sum with its sub-accounts less its direct sub-accounts' (exact: a context that never rounds), since
     the running balances hold every account above a posting's (`_parents` then finds the direct one); an account above
-    a holder is found by walking those parents up to `account`."""
+    a holder or a checked account is found by walking those parents up to `account` (`_cover`)."""
     sql = _BELOW_CHECKS.format(under=_under("account"), cut="" if cut is None else " AND date <= ?")
     bound: list[object] = [account, account, account, account]
     if cut is not None:
@@ -1675,14 +1697,25 @@ def _subtree(
         checked.setdefault(_text(commodity), set()).add(_text(name))
         if _int(low) == 0:
             failing[_text(commodity)] = failing.get(_text(commodity), 0) + 1
+    newest: dict[str, dict[str, CheckRow]] = {}
     for c in own:
         checked.setdefault(c.commodity, set()).add(account)
+        if c.passed:
+            newest.setdefault(c.commodity, {}).setdefault(account, c)  # `own` is newest first
+    sql = _BELOW_NEWEST.format(
+        columns=_CHECK_COLUMNS, under=_under("account"), cut="" if cut is None else " AND date <= ?"
+    )
+    found = _run(con, sql, bound)
+    raw = tuple((_int(i), _text(d), _opt_text(kd), tuple(rest)) for i, d, kd, *rest, _ in found)
+    for (*_, name), c in zip(found, _checks(con, Listing(raw, before=False, after=False)).rows, strict=True):
+        newest.setdefault(c.commodity, {})[_text(name)] = c
     inside = sorted(in_subtree(con, account, sorted(holding)))
-    up = _parents(con, inside) if inside else {}
     sums = {name: {h.commodity: h.end.units for h in _held(con, name, end_cut, None)} for name in inside}
+    # a checked account below that never held anything has no running balance: placed among the others for the walk
+    up = _parents(con, sorted({*inside, account, *(n for names in checked.values() for n in names)}))
     children: dict[str, list[str]] = {}
     for child, parent in up.items():
-        if parent is not None:
+        if parent is not None and child in sums:
             children.setdefault(parent, []).append(child)
     exact = exact_context()
     holders: dict[str, list[str]] = {}
@@ -1704,8 +1737,30 @@ def _subtree(
             while at is not None and at not in covering:
                 at = None if at == account else up.get(at)
             unchecked += at is None
-        out[commodity] = Subtree(failing.get(commodity, 0), unchecked)
+        parts = sorted(covering | set(holders.get(commodity, [])))
+        through = _cover(account, parts, newest.get(commodity, {}), up)
+        out[commodity] = Subtree(failing.get(commodity, 0), unchecked, through)
     return out
+
+
+def _cover(account: str, parts: list[str], newest: dict[str, CheckRow], up: dict[str, str | None]) -> Through | None:
+    """`Subtree.through`: for each part (an account holding the commodity or with a check in it), the newest of the
+    passing checks (`newest`: each account's newest) on it or above it up to `account`; the oldest of those, the
+    account first in name order on a tie; None when a part has none."""
+    oldest: Through | None = None
+    for part in parts:
+        best: Through | None = None
+        at: str | None = part
+        while at is not None:
+            found = newest.get(at)
+            if found is not None and (best is None or found.date > best.check.date):
+                best = Through(at, found)
+            at = None if at == account else up.get(at)
+        if best is None:
+            return None
+        if oldest is None or (best.check.date, best.account) < (oldest.check.date, oldest.account):
+            oldest = best
+    return oldest
 
 
 def _day_cuts(con: sqlite3.Connection) -> tuple[list[str], list[int]]:
