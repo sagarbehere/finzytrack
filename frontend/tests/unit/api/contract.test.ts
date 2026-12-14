@@ -119,6 +119,7 @@ describe('[S0046] the generated API types', () => {
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'
       | 'AGENT_ACCESS_OFF' // S0232: the agents' caller policy (shared-layer §4.2)
+      | 'AGENT_NO_KEY' // S0331: an AI app's call with no key the list admits
       | 'AGENT_SWITCH_NOT_SAVED' // S0248: the "Allow AI agents" switch could not be saved; agents are off
       | 'AGENT_KEYS_UNAVAILABLE' // S0323: the AI app keys' list is damaged, newer, unreadable or shared
       | 'AGENT_KEYS_FULL'
