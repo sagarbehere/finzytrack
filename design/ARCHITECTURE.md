@@ -298,6 +298,9 @@ backend/src/app/
                  `core/sheet_rows.py` (a sheet's typed cells as text, the sheet's table; S0296),
                  `adapters/spreadsheet.py` (XLSX: the expansion-ratio guard, the parts it needs streamed
                  through defusedxml, the rule's sheet, rows to `grid_rows`; S0296),
+                 `adapters/old_xls.py` (the old binary XLS: its records scanned for the sheets, the stated
+                 range and the formulas, then read by xlrd on the bare stream; S0332, BL-0512),
+                 `adapters/compound_file.py` (one stream of an OLE2 compound file, each sector read once),
                  `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
                  the kernel's (`domain/parse.py`)
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step
@@ -1135,7 +1138,7 @@ The versions below are the newest stable releases published on or before **2026-
 | tzdata | 2026.5 | Windows `zoneinfo`; a test dependency (the `dev` group, `sys_platform == 'win32'`) until product code names a zone: the sidecar's "today" reads the machine's zone through the C runtime (S0131) |
 | casparser | 1.4.1 | CAS adapter (ports) |
 | ofxtools | 1.0.1 | OFX parsing moves to the backend (ADR-0027); 1.1.x is under 14 days old |
-| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 as a **test** dependency only (it writes the fixtures; the reader reads XLSX's parts itself, fix round 1); xlrd **not added**: its licence's advertising and acknowledgment clauses are the owner's (`design/inbox/20261211-xlrd-licence-old-xls.md`, BL-0512) |
+| openpyxl / xlrd | 3.1.5 / 2.0.2 | tabular reader (XLS semantics characterized first, review:12 M5); openpyxl since S0296 as a **test** dependency only (it writes the fixtures; the reader reads XLSX's parts itself, fix round 1); xlrd since S0332 (the old binary .xls; BL-0512), on the main sidecar's reviewed list pending legal advice (`[backend.reviewed]` in `licences.allow.toml`, David Giffin's acknowledgment in `THIRD_PARTY_NOTICES`; owner, 2026-12-12: "Bundle xlrd, ask lawyer (Recommended)"; the question is in BL-0085; fallback python-calamine), given only the bare record stream (its own compound-file reader never runs); xlwt 1.3.0 a **test** dependency (it writes the .xls fixtures) |
 | defusedxml | 0.7.1 | since S0296: every XLSX part is parsed with its `iterparse`, no DTD allowed (A-import T9) |
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |

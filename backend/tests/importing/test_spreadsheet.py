@@ -2,10 +2,10 @@
 A-import slice I2, B.2 "Readers", B.6, B.3's security row, T9; CAP-IMP-XLS; S0296).
 
 The reader reads an XLSX's parts itself, each streamed through defusedxml, after the zip-bomb guard reads the archive's
-directory (the old binary XLS waits for BL-0512); it hands the sheet's rows to the same reader as CSV (`read_rows`,
-`grid_rows`), so every bucket rule of I1 holds for sheets. The memory tests measure the reader's peak with tracemalloc,
-against a bound stated in each (fix round 1: V1, RT-1 to RT-3). Every file here is invented and built by
-`tests/importing/sheets.py`.
+directory (the old binary XLS: `test_old_xls.py`, S0332); it hands the sheet's rows to the same reader as CSV
+(`read_rows`, `grid_rows`), so every bucket rule of I1 holds for sheets. The memory tests measure the reader's peak
+with tracemalloc, against a bound stated in each (fix round 1: V1, RT-1 to RT-3). Every file here is invented and
+built by `tests/importing/sheets.py`.
 """
 
 from __future__ import annotations
@@ -40,7 +40,6 @@ from app.importing.adapters import spreadsheet
 from app.importing.adapters.spreadsheet import (
     EXPANSION_RATIO,
     NOT_A_SPREADSHEET,
-    OLD_XLS,
     STRICT,
     expands_too_far,
     open_spreadsheet,
@@ -233,9 +232,9 @@ def test_a_file_that_is_no_spreadsheet_is_refused_by_its_bytes_whatever_its_name
 OLE2 = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"  # an OLE2 compound file: the old binary XLS, or a password-protected one
 
 
-def test_an_old_xls_or_a_password_protected_workbook_is_refused_with_what_to_do() -> None:
-    """BL-0512: the old binary XLS waits for the owner's answer on xlrd's licence (S0296)."""
-    assert refused(OLE2 + bytes(504)) == OLD_XLS
+def test_an_ole2_file_is_read_as_an_old_xls_and_one_holding_nothing_is_refused_as_damaged() -> None:
+    """BL-0512 (S0332): an OLE2 file goes to the old-XLS reader (`test_old_xls.py`), never refused by its signature."""
+    assert refused(OLE2 + bytes(504)) == DAMAGED
 
 
 def test_a_zip_that_is_no_workbook_or_a_damaged_one_is_refused_quoting_nothing() -> None:
@@ -603,12 +602,12 @@ def test_a_fault_inside_the_xml_parser_refuses_the_file_never_a_partial_read(mon
 def test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files(monkeypatch: pytest.MonkeyPatch) -> None:
     """EP-13: only the libraries' calls are caught; a bug of the reader's own is an internal error, never a refusal."""
 
-    def bug(*args: object) -> str:
-        del args
+    def bug(*args: object, **kwargs: object) -> str:
+        del args, kwargs
         msg = "a bug"
         raise TypeError(msg)
 
-    monkeypatch.setattr(spreadsheet, "cell_text", bug)
+    monkeypatch.setattr(spreadsheet, "sheet_cell", bug)  # the cell builder both formats share (S0332)
     with pytest.raises(TypeError, match="a bug"):
         open_spreadsheet(io.BytesIO(xlsx(Sheet("S", [["x"]]))), MINIMAL)
 

@@ -5,10 +5,10 @@ row, T9; CAP-IMP-XLS; S0296).
 `import.parse_file` reads by path through the platform's read port) and answers `OpenRows` for
 `app.importing.core.tabular.read_rows`: the rule's sheet's table, each cell as text (`app.importing.core.sheet_rows`),
 cut by the skip counts (`grid_rows`). What the file is comes from its bytes, never its name: a zip archive is read as
-XLSX. An OLE2 compound file (the old binary XLS of Excel 97-2003, or a password-protected workbook) is refused with
-its own reason for now: B.6's reader for it, xlrd, carries a licence clause that is the owner's to accept
-(`design/inbox/20261211-xlrd-licence-old-xls.md`, BL-0512). Anything else, a web page or a text file under an `.xls`
-name among them, is refused (`design/inbox/20261211-html-or-text-under-xls-name.md`).
+XLSX (below); an OLE2 compound file as the old binary XLS of Excel 97-2003 (`old_xls`, on xlrd 2.0.2: the owner,
+2026-12-12, "Bundle xlrd, ask lawyer (Recommended)", `design/inbox/answered/20261211-xlrd-licence-old-xls.md`;
+BL-0512, S0332). Anything else, a web page or a text file under an `.xls` name among them, is refused
+(`design/inbox/20261211-html-or-text-under-xls-name.md`).
 
 **The reader reads the few parts of the workbook it needs itself** (S0296 fix round 1, V1 and RT-1 to RT-3; it
 replaces openpyxl, whose reader builds a whole `<row>` element and every cell of it, holds `styles.xml` and the sheet's
@@ -70,8 +70,8 @@ The sheet is the rule's `sheet_name`, else its `sheet_index` from 0, among every
 very hidden ones included (as v0.3's SheetJS counted them; hidden rows are read too). A chart sheet chosen is refused,
 and so is a sheet whose part is missing or external. A Strict Open XML workbook is refused with what to do.
 
-Stated limits (A-import IR13): the old binary XLS (BL-0512); a password-protected workbook is refused with the old
-XLS's reason (both are OLE2 files); a number format's conditional sections (`[>=100000]`) are not judged for a sign; an
+Stated limits (A-import IR13): a password-protected workbook (an OLE2 file) is refused as damaged (`old_xls`); a number
+format's conditional sections (`[>=100000]`) are not judged for a sign; an
 XLSX that names a sheet's part with percent-escapes is read by its unescaped name.
 """
 
@@ -86,7 +86,6 @@ from array import array
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal
 from typing import IO, BinaryIO, Final
 from urllib.parse import unquote
 from xml.etree.ElementTree import Element, ParseError
@@ -94,9 +93,13 @@ from xml.etree.ElementTree import Element, ParseError
 import defusedxml
 import defusedxml.ElementTree
 
+from app.importing.adapters.compound_file import SIGNATURE
+from app.importing.adapters.old_xls import xls_sheet
 from app.importing.core.buckets import UnreadableFile
 from app.importing.core.rows import OpenRows, SourceRow, grid_rows
 from app.importing.core.sheet_rows import (
+    CHART,
+    DAMAGED,
     FORMULA_NOT_RECALCULATED,
     FORMULA_NOT_SAVED,
     MAX_CELL,
@@ -108,41 +111,32 @@ from app.importing.core.sheet_rows import (
     Range,
     SheetCell,
     SheetRow,
-    cell_text,
+    builtin_formats,
     extent,
+    no_such_sheet,
     number_format,
+    number_held,
     number_value,
     parse_range,
-    serial_datetime,
-    shown_by_word,
-    shown_sign,
-    shows_two_signs,
-    shows_unchecked_side,
+    sheet_cell,
+    sheet_named_twice,
     table,
 )
 from app.importing.rules.model import TabularRule
 
-__all__ = ["EXPANSION_RATIO", "NOT_A_SPREADSHEET", "OLD_XLS", "STRICT", "expands_too_far", "open_spreadsheet"]
+__all__ = ["EXPANSION_RATIO", "NOT_A_SPREADSHEET", "STRICT", "expands_too_far", "open_spreadsheet"]
 
 EXPANSION_RATIO: Final = 100
 MAX_FORMATS: Final = 64_000
 _MAX_DEPTH: Final = 64
 _ZIP: Final = b"PK\x03\x04"
-_OLE2: Final = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
 NOT_A_SPREADSHEET: Final = (
     "The file is not an XLS or XLSX spreadsheet. If your bank's file is a web page or text, open it in a spreadsheet "
     "program and save it as XLSX, or download the bank's CSV."
 )
-OLD_XLS: Final = (
-    "Finzytrack cannot read this kind of spreadsheet yet: an old .xls file (Excel 97-2003) or a password-protected "
-    "one. Open it in a spreadsheet program and save it as XLSX without a password, or download the bank's CSV."
-)
 STRICT: Final = (
     "Finzytrack cannot read a Strict Open XML spreadsheet. Open it in a spreadsheet program and save it as an Excel "
     "Workbook (XLSX)."
-)
-_DAMAGED: Final = (
-    "The file is not a spreadsheet Finzytrack can read: it is damaged, protected, or uses parts it does not read."
 )
 _EXPANDS: Final = "The file would unpack to far more than its own size."
 _NOT_VALID: Final = (
@@ -155,7 +149,6 @@ _ROW_TOO_LONG: Final = "The file has a row holding more than 131,072 characters 
 _TOO_MANY_FORMATS: Final = "The file is not a valid spreadsheet: it has more than 64,000 cell or number formats."
 _TOO_DEEP: Final = "The file is not a valid spreadsheet: its parts nest deeper than a spreadsheet's do."
 _NO_CHARACTER: Final = "The file is not a valid spreadsheet: a cell holds a character that is no text."
-_CHART: Final = "The rule's sheet holds a chart, not a table."
 _PACKING: Final = "The file is not a valid spreadsheet: a part is packed in a way spreadsheets never are."
 _FILE_FAULTS: Final = (
     zipfile.BadZipFile,
@@ -190,8 +183,8 @@ def open_spreadsheet(file: BinaryIO, rule: TabularRule) -> OpenRows:
     file.seek(0)
     if head.startswith(_ZIP):
         stated, rows = _Workbook(file).sheet(rule)
-    elif head == _OLE2:
-        raise UnreadableFile(OLD_XLS)
+    elif head == SIGNATURE:
+        stated, rows = xls_sheet(file.read(), rule)  # the old binary XLS, read whole (no compression; BL-0512)
     else:
         raise UnreadableFile(NOT_A_SPREADSHEET)
     where = extent(rows(), stated)
@@ -213,7 +206,7 @@ def _step[T](call: Callable[[], T]) -> T:
     try:
         return call()
     except _FILE_FAULTS:
-        raise UnreadableFile(_DAMAGED) from None
+        raise UnreadableFile(DAMAGED) from None
 
 
 def _parse_step[T](call: Callable[[], T]) -> T:
@@ -222,7 +215,7 @@ def _parse_step[T](call: Callable[[], T]) -> T:
     try:
         return call()
     except (*_FILE_FAULTS, LookupError):
-        raise UnreadableFile(_DAMAGED) from None
+        raise UnreadableFile(DAMAGED) from None
 
 
 def _events(stream: IO[bytes]) -> Iterator[tuple[str, Element, list[Element]]]:
@@ -271,7 +264,7 @@ class _SharedStrings:
 
     def __getitem__(self, index: int) -> str:
         if not 0 <= index < len(self._offsets) - 1:
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         return self._text[self._offsets[index] : self._offsets[index + 1]]
 
 
@@ -290,7 +283,7 @@ class _Workbook:
         for info in infos:
             key = info.filename.casefold()
             if key in self._parts:
-                raise UnreadableFile(_DAMAGED)  # one part name twice: which one a reader takes is not stated
+                raise UnreadableFile(DAMAGED)  # one part name twice: which one a reader takes is not stated
             self._parts[key] = info
 
     def sheet(self, rule: TabularRule) -> tuple[Range | None, _Rows]:
@@ -300,12 +293,12 @@ class _Workbook:
         rels, kinds = self._relationships(workbook)
         target = rels.get(rel_id)
         if target is None or target[2]:
-            raise UnreadableFile(_DAMAGED)  # no part, or an external one
+            raise UnreadableFile(DAMAGED)  # no part, or an external one
         kind, path, _ = target
         if kind == "chartsheet":
-            raise UnreadableFile(_CHART)
+            raise UnreadableFile(CHART)
         if kind != "worksheet" or path.casefold() not in self._parts:
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         formats = self._styles(kinds.get("styles"))
         strings = self._shared_strings(kinds.get("sharedStrings"))
         sheet = _Sheet(self, path, formats, strings, date1904, stale)
@@ -314,7 +307,7 @@ class _Workbook:
     def open(self, path: str) -> IO[bytes]:
         info = self._parts.get(path.casefold())
         if info is None:
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         return _step(lambda: self._archive.open(info))
 
     def _relations(self, path: str) -> list[tuple[str, str, str, bool]]:
@@ -329,11 +322,11 @@ class _Workbook:
         with self.open(path) as stream:
             for event, element, open_ in _events(stream):
                 if event == "start" and len(open_) == 1 and _local(element.tag) != (_PKG_RELS, "Relationships"):
-                    raise UnreadableFile(_DAMAGED)
+                    raise UnreadableFile(DAMAGED)
                 if event == "end" and len(open_) == 2 and _local(element.tag) == (_PKG_RELS, "Relationship"):
                     a = element.attrib
                     if a.get("Id", "") in ids:
-                        raise UnreadableFile(_DAMAGED)
+                        raise UnreadableFile(DAMAGED)
                     ids.add(a.get("Id", ""))
                     entries.append(
                         (
@@ -355,7 +348,7 @@ class _Workbook:
             if kind == f"{_DOC_RELS}/officeDocument" and not external:
                 found.append(_resolve("", target))
         if len(found) != 1:
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         return found[0]
 
     def _workbook(self, path: str, sheet: int | str) -> tuple[bool, bool, str]:
@@ -381,17 +374,9 @@ class _Workbook:
                         chosen = element.get(f"{{{_DOC_RELS}}}id", "")
                     count += 1
         if named > 1:
-            msg = (
-                f'The spreadsheet has more than one sheet named "{sheet}". '
-                "Rename one of them, or choose the sheet by its number (sheet_index)."
-            )
-            raise UnreadableFile(msg)
+            raise UnreadableFile(sheet_named_twice(str(sheet)))  # only a name matches twice
         if chosen is None:
-            if isinstance(sheet, str):
-                msg = f'The spreadsheet has no sheet named "{sheet}".'
-            else:
-                msg = f"The spreadsheet has no sheet at the rule's sheet_index {sheet} (the first sheet is 0)."
-            raise UnreadableFile(msg)
+            raise UnreadableFile(no_such_sheet(sheet))
         return date1904, stale, chosen
 
     def _relationships(
@@ -408,7 +393,7 @@ class _Workbook:
             entry = (short, _resolve(folder, target), external)
             if short in ("styles", "sharedStrings"):
                 if short in by_kind:
-                    raise UnreadableFile(_DAMAGED)
+                    raise UnreadableFile(DAMAGED)
                 by_kind[short] = entry
             by_id.setdefault(rel_id, entry)
         return by_id, by_kind
@@ -430,14 +415,14 @@ class _Workbook:
                     number = element.get("numFmtId", "")
                     if _DIGITS_ONLY.fullmatch(number):
                         if int(number) in custom:
-                            raise UnreadableFile(_DAMAGED)  # one id, two formats: which is meant is unstated (R6-1)
+                            raise UnreadableFile(DAMAGED)  # one id, two formats: which is meant is unstated (R6-1)
                         custom[int(number)] = element.get("formatCode", "General")
                 elif where == ("styleSheet", "cellXfs", "xf"):
                     if len(ids) >= MAX_FORMATS:
                         raise UnreadableFile(_TOO_MANY_FORMATS)
                     number = element.get("numFmtId", "0")
                     ids.append(int(number) if _DIGITS_ONLY.fullmatch(number) else 0)
-        builtin = _builtin_formats()
+        builtin = builtin_formats()
         facts = {i: number_format(code) for i, code in custom.items()}  # every custom code checked, used or not
         shared = {i: number_format(builtin.get(i, "General")) for i in set(ids) - set(facts)}
         return [facts[i] if i in facts else shared[i] for i in ids]
@@ -467,55 +452,12 @@ class _Workbook:
         return _SharedStrings(text.getvalue(), offsets)
 
 
-def _builtin_formats() -> dict[int, str]:
-    """The built-in number formats by number (ECMA-376 Part 1, 18.8.30; the East Asian dates as one date)."""
-    return {
-        0: "General",
-        1: "0",
-        2: "0.00",
-        3: "#,##0",
-        4: "#,##0.00",
-        5: '"$"#,##0_);("$"#,##0)',
-        6: '"$"#,##0_);[Red]("$"#,##0)',
-        7: '"$"#,##0.00_);("$"#,##0.00)',
-        8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
-        9: "0%",
-        10: "0.00%",
-        11: "0.00E+00",
-        12: "# ?/?",
-        13: "# ??/??",
-        14: "mm-dd-yy",
-        15: "d-mmm-yy",
-        16: "d-mmm",
-        17: "mmm-yy",
-        18: "h:mm AM/PM",
-        19: "h:mm:ss AM/PM",
-        20: "h:mm",
-        21: "h:mm:ss",
-        22: "m/d/yy h:mm",
-        37: "#,##0 ;(#,##0)",
-        38: "#,##0 ;[Red](#,##0)",
-        39: "#,##0.00;(#,##0.00)",
-        40: "#,##0.00;[Red](#,##0.00)",
-        41: '_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)',
-        42: '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',
-        43: '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',
-        44: '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
-        45: "mm:ss",
-        46: "[h]:mm:ss",
-        47: "mmss.0",
-        48: "##0.0E+0",
-        49: "@",
-        **dict.fromkeys((*range(27, 37), *range(50, 59)), "yyyy-mm-dd"),  # the East Asian built-in dates
-    }
-
-
 def _resolve(folder: str, target: str) -> str:
     """A relationship's target as a part name: from the package's root when it starts with `/`, else from `folder`."""
     target = unquote(target)
     path = posixpath.normpath(target.lstrip("/") if target.startswith("/") else posixpath.join(folder, target))
     if path.startswith("..") or path.startswith("/"):
-        raise UnreadableFile(_DAMAGED)
+        raise UnreadableFile(DAMAGED)
     return path
 
 
@@ -610,14 +552,12 @@ class _Sheet:
             fault = FORMULA_NOT_RECALCULATED
         held: CellValue = None
         fmt = self._general
-        shown: int | None = None
-        value_sign = 0
-        word = two_signs = unchecked = False
+        signs = False
         match kind:
             case "s":
                 if value:
                     if not _DIGITS_ONLY.fullmatch(value):
-                        raise UnreadableFile(_DAMAGED)
+                        raise UnreadableFile(DAMAGED)
                     held = self._strings[int(value)]
             case "inlineStr":
                 held = _unescaped("".join(inline))
@@ -626,7 +566,7 @@ class _Sheet:
             case "b":
                 if value:
                     if value not in ("0", "1"):
-                        raise UnreadableFile(_DAMAGED)
+                        raise UnreadableFile(DAMAGED)
                     held = value == "1"
             case "d":
                 if value:
@@ -635,33 +575,11 @@ class _Sheet:
                 if value:
                     number = number_value(value.strip())
                     if number is None:
-                        raise UnreadableFile(_DAMAGED)
-                    fmt = self._format(style)
-                    when = serial_datetime(number, self._date1904) if fmt.is_date else None
-                    if when is not None:
-                        held = when
-                    elif fmt.is_date:
-                        held, fmt = (
-                            number,
-                            self._general,
-                        )  # a serial that names no day: a number, listed in a date column
-                    else:
-                        held = number
-                        shown = shown_sign(fmt, number)  # judged against the column's side by the table
-                        word = shown_by_word(fmt, number)
-                        two_signs = shows_two_signs(fmt, number)
-                        unchecked = shows_unchecked_side(fmt)
-                        value_sign = 0 if number.is_zero() else (1 if number > 0 else -1)
+                        raise UnreadableFile(DAMAGED)
+                    held, fmt, signs = number_held(number, self._format(style), self._date1904)
             case _:
-                raise UnreadableFile(_DAMAGED)
-        text = cell_text(held, fmt, rule)
-        if len(text) > MAX_CELL:
-            raise UnreadableFile(_NOT_VALID)
-        if not text and fault is None:
-            return None
-        money = cell_text(held, fmt, rule, money=True) if isinstance(held, Decimal) else text
-        money_text = money if money != text else None
-        return SheetCell(column, text, fault, shown, value_sign, word, money_text, two_signs, unchecked)
+                raise UnreadableFile(DAMAGED)
+        return sheet_cell(column, held, fmt, rule, fault, signs=signs)
 
     def _format(self, style: str | None) -> NumberFormat:
         if style is None or not _DIGITS_ONLY.fullmatch(style) or int(style) >= len(self._formats):
@@ -759,7 +677,7 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
             if namespace == _STRICT_MAIN:
                 raise UnreadableFile(STRICT)
             if label != part.root:
-                raise UnreadableFile(_DAMAGED)
+                raise UnreadableFile(DAMAGED)
         parent = path[-1] if path else ""
         if seen:
             _one_of_each(parent, label, seen[-1])
@@ -768,21 +686,21 @@ def _owned(stream: IO[bytes], part: _Part) -> Iterator[tuple[str, Element, tuple
         here = tuple(path)
         if here in part.once:
             if here in once_seen:
-                raise UnreadableFile(_DAMAGED)  # a second where the schema has one: which is meant is unstated
+                raise UnreadableFile(DAMAGED)  # a second where the schema has one: which is meant is unstated
             once_seen.add(here)
         if part.region is None:
             pass
         elif here == part.region:
             regions += 1
             if regions > 1:
-                raise UnreadableFile(_DAMAGED)  # two regions: which one holds the rows is not stated
+                raise UnreadableFile(DAMAGED)  # two regions: which one holds the rows is not stated
         elif here[: len(part.region)] == part.region:
             if namespace != _MAIN:
-                raise UnreadableFile(_DAMAGED)
+                raise UnreadableFile(DAMAGED)
             if parent != "rPr" and label not in _children(parent):  # a run property holds nothing: no children
-                raise UnreadableFile(_DAMAGED)
+                raise UnreadableFile(DAMAGED)
         elif label in part.elsewhere:
-            raise UnreadableFile(_DAMAGED)  # a row, a cell or a second sheetData where no row stands
+            raise UnreadableFile(DAMAGED)  # a row, a cell or a second sheetData where no row stands
         if label == "extLst":
             skip_at = depth  # checked where it stands (above), then never read
             continue
@@ -795,11 +713,11 @@ def _one_of_each(parent: str, name: str, seen: set[str]) -> None:
     if parent == "c" and name in ("v", "is", "f"):
         kind = "f" if name == "f" else "value"
         if kind in seen:
-            raise UnreadableFile(_DAMAGED)  # two values in one cell: which one is meant is not stated
+            raise UnreadableFile(DAMAGED)  # two values in one cell: which one is meant is not stated
         seen.add(kind)
     elif parent in ("si", "is") and name in ("t", "r"):
         if "t" in seen or (name == "t" and "r" in seen):
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         seen.add(name)
 
 
@@ -809,7 +727,7 @@ def _row_number(given: str | None, last: int) -> int:
     elif _DIGITS_ONLY.fullmatch(given):
         number = int(given)
     else:
-        raise UnreadableFile(_DAMAGED)
+        raise UnreadableFile(DAMAGED)
     if number > MAX_ROWS:
         raise UnreadableFile(_NOT_VALID)
     if number <= last:
@@ -823,7 +741,7 @@ def _column(reference: str | None, row: int, last: int) -> int:
     else:
         match = _CELL_REF.fullmatch(reference.upper())
         if match is None:
-            raise UnreadableFile(_DAMAGED)
+            raise UnreadableFile(DAMAGED)
         if int(match[2]) != row:
             raise UnreadableFile(_OUT_OF_ORDER)
         column = 0
@@ -842,5 +760,5 @@ def _iso_datetime(text: str) -> datetime:
     try:
         when = datetime.fromisoformat(text.strip().removesuffix("Z").removesuffix("z"))
     except ValueError:
-        raise UnreadableFile(_DAMAGED) from None
+        raise UnreadableFile(DAMAGED) from None
     return when.replace(tzinfo=None)

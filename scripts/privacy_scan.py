@@ -64,7 +64,12 @@ ALLOWED_EMAIL_DOMAINS = re.compile(
 )
 # "icon@2x.png", "chunk@1.js": file names, not addresses
 FILE_TLD = re.compile(r"\.(png|jpe?g|gif|webp|svg|ico|icns|js|mjs|cjs|ts|tsx|css|map|json|md|txt|py|wasm|woff2?)$", re.I)
-ALLOWED_EMAILS = {"noreply@anthropic.com"}
+ALLOWED_EMAILS = {
+    "noreply@anthropic.com",
+    # xlrd's licence requires this acknowledgment, address included, in every redistribution (BL-0512);
+    # owner, 2026-12-14, in session: "Add David Giffin's address" (inbox 20261214-xlrd-acknowledgment-email)
+    "david@giffin.org",
+}
 # Obviously fake numbers that docs and tests may use (see the public-scrub rules).
 ALLOWED_NUMBERS = {
     "000012345678",

@@ -24,6 +24,19 @@ allowed = [
 also_allowed = ["GPL-3.0-only"]
 not_allowed = ["GPL-2.0-only"]
 
+[backend.reviewed]
+# The main sidecar's reviewed packages, pending legal advice, judged as [engine.reviewed]'s are: each passes with a
+# warning only while its licence is exactly the reviewed expression; a change is refused, and so is the package in any
+# other program. xlrd 2.0.2 reads the old binary .xls statements v0.3 opened (BL-0512, S0332). Owner (2026-12-12, in
+# session, design/inbox/answered/20261211-xlrd-licence-old-xls.md): "Bundle xlrd, ask lawyer (Recommended)". Its
+# licence is the 3-clause BSD of Stephen John Machin and Lingfo Pty Ltd plus, for "some earlier work", David Giffin's
+# BSD text with clause 3 (all advertising materials mentioning features or use of the software must display "This
+# product includes software developed by David Giffin <david@giffin.org>.") and clause 4 (every redistribution must
+# retain that acknowledgment). The FSF calls such an advertising clause GPL-incompatible, and the main sidecar is
+# distributed under GPLv3, so the question goes to the bundle review (BL-0085); if the lawyer says no, python-calamine
+# (MIT) replaces it (the owner's fallback).
+"xlrd" = "BSD-3-Clause AND LicenseRef-Giffin-BSD-Advertising"
+
 [pending_legal_advice]
 "Apache-2.0" = "echarts, the openai SDK, several Rust crates; the FSF considers Apache-2.0 incompatible with GPL-2.0"
 "Apache-2.0 WITH LLVM-exception" = "Rust toolchain-adjacent crates"
@@ -87,12 +100,22 @@ version = "5.16.0"
 spdx = "BSD-3-Clause-Attribution"
 source = "tatsu_lts-5.16.0.dist-info/licenses/LICENSE: the 3-clause BSD text plus clause 4 'Redistributions of any form whatsoever must retain the following acknowledgment', which is SPDX BSD-3-Clause-Attribution; METADATA classifier BSD License; read 2026-10-26 (S0037)"
 
+[mapping.xlrd]
+version = "2.0.2"
+spdx = "BSD-3-Clause AND LicenseRef-Giffin-BSD-Advertising"
+source = "xlrd-2.0.2.dist-info/LICENSE: 'There are two licenses associated with xlrd': the 3-clause BSD text ('Portions copyright (c) 2005-2009, Stephen John Machin, Lingfo Pty Ltd'), and for 'some earlier work' David Giffin's text ('Copyright (c) 2001 David Giffin', 'Based on the the Java version: Andrew Khan Copyright (c) 2000') with clauses 1-2 of BSD, clause 3 'All advertising materials mentioning features or use of this software must display the following acknowledgment' and clause 4 'Redistributions of any form whatsoever must retain the following acknowledgment', no SPDX id for that text, so a LicenseRef; METADATA License: BSD, classifier BSD License; read 2026-12-14 (S0332)"
+
 # Acknowledgments a licence requires every redistribution to keep (S0037). THIRD_PARTY_NOTICES carries the text under
 # the package's line. One exact version each; the text must equal the sentence the licence quotes.
 [acknowledgment.tatsu-lts]
 version = "5.16.0"
 text = 'This product includes software developed by "Juancarlo Añez" (https://apalala.bitbucket.io).'
 source = "tatsu_lts-5.16.0.dist-info/licenses/LICENSE, clause 4; read 2026-10-26 (S0037)"
+
+[acknowledgment.xlrd]
+version = "2.0.2"
+text = "This product includes software developed by David Giffin <david@giffin.org>."
+source = "xlrd-2.0.2.dist-info/LICENSE, David Giffin's clauses 3 and 4 (one sentence, required twice); read 2026-12-14 (S0332)"
 
 # Bundled Python packages whose distribution ships no licence or notice file (verifier S0037 F1). The check reads every
 # licence file a distribution declares or lists; one with none fails unless named here for its exact version, with

@@ -50,6 +50,13 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
+    ("app.importing.adapters.old_xls", "_step", "swallow"): (
+        1,
+        "one call into xlrd on an old XLS's records (S0332, BL-0512): xlrd raises anything on a damaged or hostile "
+        "file (an assertion, an index, a struct or codec error), so any exception but MemoryError refuses the file as "
+        "damaged; only xlrd runs inside (a lambda per call), so a bug of Finzytrack's own is never taken for the "
+        "file's (test_old_xls.py::test_a_fault_in_finzytracks_own_code_is_never_taken_for_the_files)",
+    ),
     ("app.api.errors", "Edge.__call__", "swallow"): (
         1,
         "the API edge (§6.3): any exception logged with the request id and answered INTERNAL (re-raised when the "

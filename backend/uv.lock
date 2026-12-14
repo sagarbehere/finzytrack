@@ -179,6 +179,7 @@ dependencies = [
     { name = "structlog" },
     { name = "uuid-utils" },
     { name = "uvicorn" },
+    { name = "xlrd" },
 ]
 
 [package.dev-dependencies]
@@ -197,7 +198,9 @@ dev = [
     { name = "ruff" },
     { name = "types-defusedxml" },
     { name = "types-openpyxl" },
+    { name = "types-xlrd" },
     { name = "tzdata", marker = "sys_platform == 'win32'" },
+    { name = "xlwt" },
 ]
 
 [package.metadata]
@@ -212,6 +215,7 @@ requires-dist = [
     { name = "structlog", specifier = "==26.1.0" },
     { name = "uuid-utils", specifier = "==0.17.1" },
     { name = "uvicorn", specifier = "==0.54.0" },
+    { name = "xlrd", specifier = "==2.0.2" },
 ]
 
 [package.metadata.requires-dev]
@@ -230,7 +234,9 @@ dev = [
     { name = "ruff", specifier = "==0.17.0" },
     { name = "types-defusedxml", specifier = "==0.7.0.20260504" },
     { name = "types-openpyxl", specifier = "==3.1.5.20261122" },
+    { name = "types-xlrd", specifier = "==2.0.0.20261122" },
     { name = "tzdata", marker = "sys_platform == 'win32'", specifier = "==2026.5" },
+    { name = "xlwt", specifier = "==1.3.0" },
 ]
 
 [[package]]
@@ -770,6 +776,15 @@ wheels = [
 ]
 
 [[package]]
+name = "types-xlrd"
+version = "2.0.0.20261122"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/50/06/cfd3d3422d553e4ccad8955e6aa8072fd1c6c0807f96665252d3efb2ee9d/types_xlrd-2.0.0.20261122.tar.gz", hash = "sha256:0f6549c257ad5045d7fcbd7c864c24b628e5dfa4e2a5c4aa0ddc832857aa0dde", size = 14211, upload-time = "2026-11-22T08:57:33.327Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/50/95/e434674131d10e70dde8ee5adb3786ce4eac97dc671d166056c5f9007754/types_xlrd-2.0.0.20261122-py3-none-any.whl", hash = "sha256:17967e851c4bc22a167dbc95d19525b2e5c1908e87c9252190aa45170160fdc4", size = 16970, upload-time = "2026-11-22T08:57:32.379Z" },
+]
+
+[[package]]
 name = "typing-extensions"
 version = "4.16.0"
 source = { registry = "https://pypi.org/simple" }
@@ -853,4 +868,22 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5a/d6/b0690f55ea0483530a18bac917fbadbf54f35122510446fc370f5f1c2453/wcwidth-0.9.2-cp310-abi3-win_amd64.whl", hash = "sha256:2a9746de704242bd4fdaabb31dd46b82f694a56a8d21081ad89b679a89da9fec", size = 597827, upload-time = "2026-10-05T00:23:57.489Z" },
     { url = "https://files.pythonhosted.org/packages/e5/11/6ecf4e9e268ab1a4ec617ffcccc2ee4a71301625f5490912dbaba462fa9c/wcwidth-0.9.2-cp310-abi3-win_arm64.whl", hash = "sha256:b9c6ab615e03723b7f8760ea2f27758d656e7e13b51515c9dca5c3e8b04612fa", size = 598415, upload-time = "2026-10-05T00:23:51.517Z" },
     { url = "https://files.pythonhosted.org/packages/9c/b4/0bfa065af506540d9d558e3e5548cff00bc1f9b24e6e2a8512498e8628de/wcwidth-0.9.2-py3-none-any.whl", hash = "sha256:89ca642c5bf0101157a09366be69fad0379db1f700ae39a920e103234573670e", size = 301667, upload-time = "2026-10-05T00:23:21.097Z" },
+]
+
+[[package]]
+name = "xlrd"
+version = "2.0.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/07/5a/377161c2d3538d1990d7af382c79f3b2372e880b65de21b01b1a2b78691e/xlrd-2.0.2.tar.gz", hash = "sha256:08b5e25de58f21ce71dc7db3b3b8106c1fa776f3024c54e45b45b374e89234c9", size = 100167, upload-time = "2025-06-14T08:46:39.039Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1a/62/c8d562e7766786ba6587d09c5a8ba9f718ed3fa8af7f4553e8f91c36f302/xlrd-2.0.2-py2.py3-none-any.whl", hash = "sha256:ea762c3d29f4cca48d82df517b6d89fbce4db3107f9d78713e48cd321d5c9aa9", size = 96555, upload-time = "2025-06-14T08:46:37.766Z" },
+]
+
+[[package]]
+name = "xlwt"
+version = "1.3.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/06/97/56a6f56ce44578a69343449aa5a0d98eefe04085d69da539f3034e2cd5c1/xlwt-1.3.0.tar.gz", hash = "sha256:c59912717a9b28f1a3c2a98fd60741014b06b043936dcecbc113eaaada156c88", size = 153929, upload-time = "2017-08-22T06:47:16.498Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/44/48/def306413b25c3d01753603b1a222a011b8621aed27cd7f89cbc27e6b0f4/xlwt-1.3.0-py2.py3-none-any.whl", hash = "sha256:a082260524678ba48a297d922cc385f58278b8aa68741596a87de01a9c628b2e", size = 99981, upload-time = "2017-08-22T06:47:15.281Z" },
 ]

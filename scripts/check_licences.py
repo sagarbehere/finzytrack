@@ -11,7 +11,9 @@ whose tool is missing fails closed. Licences listed under [pending_legal_advice]
 warning until the owner's legal advice settles them.
 Two lists (ADR-0054 decision 5): the ledger engine is a GPL-2.0-only program and is judged by `[engine]` (GPL-2.0-
 compatible licences, plus the reviewed Beancount dependencies in `[engine.reviewed]`, each passing with a warning
-only while its licence is the reviewed expression); everything else by the shared list. pip-licenses reports
+only while its licence is the reviewed expression); everything else by the shared list, the main sidecar with
+`[backend]`'s changes and its own reviewed packages in `[backend.reviewed]` (xlrd, S0332, BL-0512), judged as the
+engine's are. pip-licenses reports
 trove-classifier names for some packages; `[mapping.<package>]` gives the reviewed SPDX id for one exact version
 (BL-0050).
 Acknowledgments (S0037): a licence may require every redistribution to keep an acknowledgment sentence (TatSu-LTS's
@@ -432,6 +434,8 @@ class Config:
 
 ENGINE_GROUP = "Python (ledger engine)"
 BACKEND_GROUP = "Python (backend sidecar)"
+REVIEWED = {ENGINE_GROUP: "reviewed engine dependency, ADR-0054",
+            BACKEND_GROUP: "reviewed main-sidecar dependency, BL-0512"}
 
 
 def load_config(path: Path) -> Config:
@@ -465,7 +469,8 @@ def load_config(path: Path) -> Config:
     allowed = frozenset(cfg["allowed"])
     return Config(
         backend=Policy((allowed | frozenset(backend.get("also_allowed", []))) - frozenset(backend.get("not_allowed", [])),
-                       frozenset(cfg.get("pending_legal_advice", {}))),
+                       frozenset(cfg.get("pending_legal_advice", {})),
+                       {norm(n): e for n, e in backend.get("reviewed", {}).items()}),
         allowed=allowed,
         pending=frozenset(cfg.get("pending_legal_advice", {})),
         engine=Policy(frozenset(engine.get("allowed", [])), frozenset(),
@@ -509,9 +514,15 @@ def squash(text: str) -> str:
     return " ".join(text.split())
 
 
+# A C comment box's line start (` * `, as xlrd quotes David Giffin's licence; S0332): the star is the box, not text.
+COMMENT_BOX = re.compile(r"^[ \t]*\*(?!/)[ \t]?", re.MULTILINE)
+
+
 def required_acknowledgments(text: str) -> list[str | None]:
     """The sentences a licence text requires to be kept, one per clause; None for a clause whose sentence cannot be
-    read (refused: nobody can say what the notices must carry)."""
+    read (refused: nobody can say what the notices must carry). A star that starts a line is a comment box's or a
+    bullet's and is read past, so a sentence quoted across a box's lines is read whole (S0332)."""
+    text = COMMENT_BOX.sub("", text)
     out: list[str | None] = []
     for clause in ACK_CLAUSE.finditer(text):
         rest = text[clause.end():]
@@ -603,7 +614,8 @@ def evaluate(
             lines.append("(no bundled dependencies)\n")
         for name, version, lic in sorted(deps):
             if policy.reviewed.get(norm(name)) == lic:
-                warnings.append(f"{name} {version}: {lic} (reviewed engine dependency, ADR-0054; pending legal advice)")
+                kind = REVIEWED.get(title, "reviewed dependency")
+                warnings.append(f"{name} {version}: {lic} ({kind}; pending legal advice)")
             else:
                 verdict = judge(lic, set(policy.allowed), set(policy.pending))
                 if verdict == PENDING:

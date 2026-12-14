@@ -104,6 +104,7 @@ before it is checked. Each pass is linear in the rows the table spans.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
@@ -120,6 +121,8 @@ from app.importing.core.rows import GridRow
 from app.importing.rules.model import DebitCredit, TabularRule
 
 __all__ = [
+    "CHART",
+    "DAMAGED",
     "FORMAT_SIDE_UNCHECKED",
     "FORMULA_NOT_RECALCULATED",
     "FORMULA_NOT_SAVED",
@@ -128,19 +131,26 @@ __all__ = [
     "MAX_FORMAT",
     "MAX_ROWS",
     "MAX_ROW_TEXT",
+    "NOT_VALID",
     "SIGN_SHOWN_DIFFERS",
     "CellValue",
     "NumberFormat",
     "Range",
     "SheetCell",
     "SheetRow",
+    "builtin_formats",
     "cell_text",
+    "double_value",
     "extent",
     "is_date_format",
+    "no_such_sheet",
     "number_format",
+    "number_held",
     "number_value",
     "parse_range",
     "serial_datetime",
+    "sheet_cell",
+    "sheet_named_twice",
     "shown_by_word",
     "shown_scale",
     "shown_sign",
@@ -149,6 +159,52 @@ __all__ = [
     "table",
 ]
 
+
+def builtin_formats() -> dict[int, str]:
+    """The built-in number formats by number, which a workbook uses without writing them (ECMA-376 Part 1, 18.8.30;
+    the old binary XLS numbers its built-in formats alike; the East Asian dates as one date). A fresh table each call
+    (no module-level mutable state)."""
+    return {
+        0: "General",
+        1: "0",
+        2: "0.00",
+        3: "#,##0",
+        4: "#,##0.00",
+        5: '"$"#,##0_);("$"#,##0)',
+        6: '"$"#,##0_);[Red]("$"#,##0)',
+        7: '"$"#,##0.00_);("$"#,##0.00)',
+        8: '"$"#,##0.00_);[Red]("$"#,##0.00)',
+        9: "0%",
+        10: "0.00%",
+        11: "0.00E+00",
+        12: "# ?/?",
+        13: "# ??/??",
+        14: "mm-dd-yy",
+        15: "d-mmm-yy",
+        16: "d-mmm",
+        17: "mmm-yy",
+        18: "h:mm AM/PM",
+        19: "h:mm:ss AM/PM",
+        20: "h:mm",
+        21: "h:mm:ss",
+        22: "m/d/yy h:mm",
+        37: "#,##0 ;(#,##0)",
+        38: "#,##0 ;[Red](#,##0)",
+        39: "#,##0.00;(#,##0.00)",
+        40: "#,##0.00;[Red](#,##0.00)",
+        41: '_(* #,##0_);_(* \\(#,##0\\);_(* "-"_);_(@_)',
+        42: '_("$"* #,##0_);_("$"* \\(#,##0\\);_("$"* "-"_);_(@_)',
+        43: '_(* #,##0.00_);_(* \\(#,##0.00\\);_(* "-"??_);_(@_)',
+        44: '_("$"* #,##0.00_);_("$"* \\(#,##0.00\\);_("$"* "-"??_);_(@_)',
+        45: "mm:ss",
+        46: "[h]:mm:ss",
+        47: "mmss.0",
+        48: "##0.0E+0",
+        49: "@",
+        **dict.fromkeys((*range(27, 37), *range(50, 59)), "yyyy-mm-dd"),  # the East Asian built-in dates
+    }
+
+
 type CellValue = str | bool | Decimal | date | None
 """What a sheet's cell holds, as the adapter reads it (a `datetime` is a `date`)."""
 
@@ -156,7 +212,7 @@ MAX_ROWS: Final = 1_048_576
 MAX_COLUMNS: Final = 16_384
 MAX_CELL: Final = 32_767
 MAX_ROW_TEXT: Final = 128 * 1024
-_NOT_VALID: Final = (
+NOT_VALID: Final = (
     "The file is not a valid spreadsheet: a row or a column lies beyond the last a spreadsheet has, or a cell holds "
     "more than 32,767 characters."
 )
@@ -167,6 +223,27 @@ _OUTSIDE_RANGE: Final = (
 )
 _CHANGED: Final = "The file changed while it was read."
 _FORMAT_TOO_LONG: Final = "The file is not a valid spreadsheet: a number format is longer than 255 characters."
+
+DAMAGED: Final = (
+    "The file is not a spreadsheet Finzytrack can read: it is damaged, protected, or uses parts it does not read."
+)
+CHART: Final = "The rule's sheet holds a chart, not a table."
+
+
+def no_such_sheet(sheet: int | str) -> str:
+    """Why a workbook with no sheet the rule names cannot be read (both spreadsheet formats)."""
+    if isinstance(sheet, str):
+        return f'The spreadsheet has no sheet named "{sheet}".'
+    return f"The spreadsheet has no sheet at the rule's sheet_index {sheet} (the first sheet is 0)."
+
+
+def sheet_named_twice(sheet: str) -> str:
+    """Why a workbook with two sheets named exactly as the rule's `sheet_name` cannot be read (R7-3)."""
+    return (
+        f'The spreadsheet has more than one sheet named "{sheet}". '
+        "Rename one of them, or choose the sheet by its number (sheet_index)."
+    )
+
 
 FORMULA_NOT_SAVED: Final = Unreadable(
     "formula_no_saved_value", "The cell is a formula whose result the file did not save."
@@ -256,6 +333,15 @@ def number_value(text: str) -> Decimal | None:
     return number
 
 
+def double_value(value: float) -> Decimal | None:
+    """The number a double holds (an old XLS stores a number cell as one), at Excel's 15 significant digits, rounded
+    from the double's exact binary value (half to even, as `number_value` rounds a cell's text); None for a NaN or an
+    infinity, which Excel never stores (S0332, BL-0512)."""
+    if not math.isfinite(value):
+        return None
+    return Context(prec=_PRECISION, rounding=ROUND_HALF_EVEN).plus(Decimal(value)).normalize()  # a new context
+
+
 def _within_a_double(number: Decimal) -> bool:
     """Whether a non-zero number's size lies in a double's range: 4.9406564584124654E-324 (the smallest subnormal) to
     1.7976931348623157E+308 (the largest), compared exactly as decimals (V3-8)."""
@@ -326,6 +412,42 @@ def _shown(value: Decimal, most: int) -> Decimal:
     for the value's own digits and a carry, so no quantize ever runs out of digits."""
     context = Context(prec=len(value.as_tuple().digits) + 1, rounding=ROUND_HALF_UP)
     return value.quantize(Decimal(1).scaleb(-most), context=context)
+
+
+def number_held(number: Decimal, fmt: NumberFormat, date1904: bool) -> tuple[CellValue, NumberFormat, bool]:
+    """What a number cell holds as the reader reads it, the format it is written through, and whether the sign its
+    format shows is judged (`sheet_cell`): under a date format its day on the workbook's epoch (`serial_datetime`), or,
+    when the serial names no day, the number through General, so a date column lists it; else the number through its
+    own format, its sign judged. One rule for both spreadsheet formats (XLSX and the old binary XLS, BL-0512)."""
+    if not fmt.is_date:
+        return number, fmt, True
+    when = serial_datetime(number, date1904)
+    return (when, fmt, False) if when is not None else (number, number_format("General"), False)
+
+
+def sheet_cell(
+    column: int, held: CellValue, fmt: NumberFormat, rule: TabularRule, fault: Unreadable | None, *, signs: bool
+) -> SheetCell | None:
+    """A cell as the text the reader reads, with its fault and, for a number whose sign is judged (`signs`), the sign
+    facts of its format's section (module docstring); None for a cell holding nothing. Raises `UnreadableFile` for a
+    cell over 32,767 characters."""
+    text = cell_text(held, fmt, rule)
+    if len(text) > MAX_CELL:
+        raise UnreadableFile(NOT_VALID)
+    if not text and fault is None:
+        return None
+    shown: int | None = None
+    value_sign = 0
+    word = two_signs = unchecked = False
+    if signs and isinstance(held, Decimal):
+        shown = shown_sign(fmt, held)  # judged against the column's side by the table
+        word = shown_by_word(fmt, held)
+        two_signs = shows_two_signs(fmt, held)
+        unchecked = shows_unchecked_side(fmt)
+        value_sign = 0 if held.is_zero() else (1 if held > 0 else -1)
+    money = cell_text(held, fmt, rule, money=True) if isinstance(held, Decimal) else text
+    money_text = money if money != text else None
+    return SheetCell(column, text, fault, shown, value_sign, word, money_text, two_signs, unchecked)
 
 
 type Scale = tuple[int, int]
@@ -612,7 +734,7 @@ def parse_range(ref: str) -> Range | None:
     if (first_row, first_column) == (last_row, last_column):
         return None
     if last_row > MAX_ROWS or last_column > MAX_COLUMNS:
-        raise UnreadableFile(_NOT_VALID)
+        raise UnreadableFile(NOT_VALID)
     return Range(first_row, first_column, last_row, last_column)
 
 
@@ -766,14 +888,14 @@ def _checked(rows: Iterable[SheetRow]) -> Iterator[SheetRow]:
     last = 0
     for number, cells in rows:
         if number > MAX_ROWS:
-            raise UnreadableFile(_NOT_VALID)
+            raise UnreadableFile(NOT_VALID)
         if number <= last:
             raise UnreadableFile(_OUT_OF_ORDER)
         last = number
         column = total = 0
         for cell in cells:
             if cell.column > MAX_COLUMNS or len(cell.text) > MAX_CELL:
-                raise UnreadableFile(_NOT_VALID)
+                raise UnreadableFile(NOT_VALID)
             if cell.column <= column:
                 raise UnreadableFile(_OUT_OF_ORDER)
             column = cell.column

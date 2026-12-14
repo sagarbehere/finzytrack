@@ -23,6 +23,8 @@ typing-inspection 0.4.4  MIT
 typing_extensions 4.16.0  PSF-2.0
 uuid_utils 0.17.1  BSD-3-Clause
 uvicorn 0.54.0  BSD-3-Clause
+xlrd 2.0.2  BSD-3-Clause AND LicenseRef-Giffin-BSD-Advertising
+  Acknowledgment: This product includes software developed by David Giffin <david@giffin.org>.
 
 == Python (ledger engine) ==
 TatSu-LTS 5.16.0  BSD-3-Clause-Attribution

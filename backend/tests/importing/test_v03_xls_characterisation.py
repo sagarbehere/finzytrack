@@ -6,7 +6,7 @@ verbatim with the TypeScript types removed) and `utils/money.ts` (`toMoney`, `ne
 24.21 with the legacy worktree's xlsx (SheetJS) 0.18.5 and decimal.js 10.6.0 (legacy HEAD 0b2f855d, read only) on the
 files `tests/importing/sheets.py` builds (S0296, 2026-12-11). v0.3 wrote amounts without their scale, so they are
 compared by value. Its readings of the same sheets saved as XLSX and as the old binary XLS (BIFF8, written with xlwt
-1.3.0) were identical on every file; v0.4 reads XLSX only for now (BL-0512), so the files here are XLSX.
+1.3.0) were identical on every file, so each file here is read in both formats (the old XLS since S0332, BL-0512).
 
 v0.4 gives the same date, amount, payee and memo for every row v0.3 read right. Each other row is a listed difference:
 v0.3 read a cell as the sheet showed it (SheetJS `raw: false`), so it dropped a typed date its format showed in
@@ -29,6 +29,7 @@ from app.importing.core.buckets import Line, Rejected, RowOutcome
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows
 from app.importing.rules.model import RuleRead, read_rule
 from tests.importing import sheets
+from tests.importing.old_xls_files import xls
 from tests.importing.sheets import Sheet, xlsx
 
 pytestmark = [pytest.mark.cap("CAP-IMP-XLS"), pytest.mark.closes("L4.M5")]
@@ -98,11 +99,14 @@ DIFFERENCES: dict[tuple[str, str], tuple[tuple[str, str, str] | str, str]] = {
 }
 
 
-def read(name: str) -> list[RowOutcome]:
+BUILDERS = {"xlsx": xlsx, "xls": xls}
+
+
+def read(name: str, kind: str) -> list[RowOutcome]:
     book, base, columns = FILES[name]
     rule = read_rule({**base, "column_count": columns})
     assert isinstance(rule, RuleRead), rule
-    result = read_rows(open_spreadsheet(io.BytesIO(xlsx(*book)), rule.rule), rule.rule)
+    result = read_rows(open_spreadsheet(io.BytesIO(BUILDERS[kind](*book)), rule.rule), rule.rule)
     assert not isinstance(result, ColumnsNotConfirmed)
     return list(result)
 
@@ -114,9 +118,10 @@ def payee_of(outcome: RowOutcome) -> str:
     return outcome.raw_line.text.split(",")[1]
 
 
+@pytest.mark.parametrize("kind", sorted(BUILDERS))
 @pytest.mark.parametrize("name", sorted(FILES))
-def test_v04_reads_what_v03_read_right_and_each_difference_is_listed(name: str) -> None:
-    out = read(name)
+def test_v04_reads_what_v03_read_right_and_each_difference_is_listed(name: str, kind: str) -> None:
+    out = read(name, kind)
     v04 = {o.payee.text: o for o in out if isinstance(o, Line)}
     rejected = {payee_of(o): o for o in out if isinstance(o, Rejected)}
     v03 = {payee: (when, amount, memo) for when, amount, payee, _narration, memo in V03[name]}
