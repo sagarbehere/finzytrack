@@ -642,3 +642,41 @@ def test_a_check_on_an_account_no_open_names_is_neither_listed_nor_asked(tmp_pat
     # its near miss: an undeclared parent of a declared account is a name of the ledger, listed with its check
     parent = [*CHECKS, check(9, "2026-11-01", "Assets", "5100.00")]
     assert "Assets" in marks(rig_of(tmp_path / "p", parent))
+
+
+def test_a_holder_two_levels_down_is_its_own_holder_not_its_grandparents(tmp_path: Path) -> None:
+    # S0328 verifier r2 V2-1: an account's own amount is its sum less its DIRECT sub-accounts' sums. Top holds 0 VTI
+    # of its own, Mid 0, Leaf 7; only Leaf holds VTI and its own check covers it, so Top is reconciled (subtracting
+    # every account below, not only the direct ones, would give Top -7 VTI of its own: ○)
+    leaf, mid, top = "Assets:Top:Mid:Leaf", "Assets:Top:Mid", "Assets:Top"
+    rig = Rig(
+        tmp_path,
+        [T("2026-10-05", "buy", "", (P(leaf, "7", commodity="VTI"), P("Equity:Opening", "-7", commodity="VTI")))],
+        parents=[*PARENTS, (top, "Assets"), (mid, "Assets")],
+        extra={
+            "m_accounts": [*ACCOUNTS, account(leaf, "Assets")],
+            "m_balance_assertions": [
+                check(1, "2026-11-01", top, "0.00"),
+                check(2, "2026-11-01", leaf, "7", commodity="VTI"),
+            ],
+        },
+    )
+    vti = by_commodity(marks(rig, as_of="2026-11-30")[top])["VTI"]
+    assert (vti["state"], vti["unchecked_holders"]) == ("reconciled", 0)
+
+
+def test_a_transaction_at_no_parsed_place_without_the_padding_flag_counts(tmp_path: Path) -> None:
+    # S0328 verifier r2 V2-2: RF-2 leaves out only Beancount's padding (flag P at no parsed place); a plugin's
+    # transaction (no parsed place, flag *) is still a transaction since
+    txns = [
+        T("2026-10-01", "Opening", "", (P(CHECKING, "100.00"), P("Equity:Opening", "-100.00"))),
+        T("2026-11-03", "Plugin", "made by a plugin", (P(CHECKING, "-1.00"), P("Expenses:Food", "1.00")), key=None),
+    ]
+    rig = Rig(
+        tmp_path,
+        txns,
+        parents=PARENTS,
+        extra={"m_accounts": ACCOUNTS, "m_balance_assertions": [check(1, "2026-11-01", CHECKING, "100.00")]},
+    )
+    (eur,) = marks(rig, as_of="2026-11-30")[CHECKING]["commodities"]
+    assert eur["transactions_since"] == 1

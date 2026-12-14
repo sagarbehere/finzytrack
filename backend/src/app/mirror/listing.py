@@ -1553,7 +1553,8 @@ _TXN_OF: Final = (
 _PADDING_FLAG: Final = "P"
 """Beancount's flag on the padding transaction it makes for a `pad` (`flags.FLAG_PADDING`); such a transaction stands at
 the `pad`'s place, where no parsed transaction stands (`transaction_key_digest` NULL). A transaction the user writes
-with the flag `'P` has a key of its own and is the user's (S0328 fix round 1, RF-2)."""
+with the bare flag `P` (`2026-10-11 P "Shop"`; Beancount refuses `'P`) has a key of its own and is the user's (S0328
+fix round 1, RF-2; verifier r2 V2-4)."""
 _DECLARED: Final = "account IN (SELECT name FROM m_accounts UNION ALL SELECT name FROM m_account_parents)"
 """A check's account is a name of the ledger (`_NAMES`): a `balance` on an account no `open` names, which Beancount
 keeps and reports, is listed nowhere, as `account=` answers that name `ACCOUNT_UNKNOWN` (S0328 fix round 1, V-2)."""
