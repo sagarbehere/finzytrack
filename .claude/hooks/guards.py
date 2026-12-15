@@ -372,7 +372,7 @@ def _skip_options(args: list[str]) -> list[str]:
 
 def _program(toks: list[str]) -> tuple[str, list[str]]:
     """The program a simple command runs and its arguments, through `uv run`, `npx`, `pnpm exec` and `python`
-    (`python -m pytest` is `pytest`; `python scripts/x.py` is `x.py`)."""
+    (pytest run as a module is `pytest`; `python scripts/x.py` is `x.py`)."""
     while toks:
         name = os.path.basename(toks[0])
         rest = toks[1:]

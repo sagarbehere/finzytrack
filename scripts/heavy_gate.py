@@ -31,6 +31,9 @@ every checkout and lane, so the number of agents stops mattering:
 - **Re-entrancy.** A holder gives its command `FT_HEAVY_SLOT=<slot>:<token>`. A gate called with the token of a live
   lease shares that slot at once, without the load rule (which would count its own parent), and its release frees
   nothing; so a push run inside a gated command, or a gated tool inside the pre-push hook, never deadlocks.
+- **Git's repository-locating variables** (`scripts/git_env.py`, S0229) are cleared at the start, as every gate
+  runner clears them: the pre-push hook calls the gate outside its check timer, and a gated command started from a
+  linked worktree's hook must not write into another repository.
 - **No time budget** (the owner's rule): the gate waits for as long as it takes. `--max-wait S` only ends the wait
   (exit 75, nothing started) for a caller that cannot wait longer, such as a tool call with its own limit.
 
@@ -66,6 +69,9 @@ from typing import IO
 if sys.platform == "win32":  # pragma: no cover
     raise SystemExit("heavy_gate: Windows is not supported (POSIX only; S1000)")
 import fcntl  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import git_env  # noqa: E402
 
 SLOTS = 2
 MAX_LOAD = 12.0  # the 1-minute load must be below this
@@ -409,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("load").add_argument("--max-wait", type=float, default=None)
     sub.add_parser("status")
     args = ap.parse_args(argv)
+    git_env.scrub()  # S0229: nothing the gate starts (`ps`, a gated command) sees git's repository-locating variables
     cfg = config(os.environ)
     gate = Gate(cfg.folder, read=file_reader(cfg.readings) if cfg.readings else read_machine,
                 interval=cfg.interval, spacing=cfg.spacing, claim_delay=cfg.claim_delay)

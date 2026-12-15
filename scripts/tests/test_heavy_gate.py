@@ -388,6 +388,16 @@ class Reentrancy(Rig):
         self.assertNotIn("shares", r.stderr)  # it claimed the freed slot, it did not share a dead one
 
 
+class GitsEnvironment(Rig):
+    def test_a_gated_command_does_not_see_gits_repository_variables(self) -> None:
+        """S0229: a gate runner clears them (the pre-push hook calls the gate outside its check timer)."""
+        env = {**self.env, "GIT_DIR": str(self.base / "elsewhere.git"), "GIT_WORK_TREE": str(self.base)}
+        r = self.gate("run", "--label", "g", "--", PY, "-c",
+                      "import os; print(sorted(k for k in os.environ if k in ('GIT_DIR', 'GIT_WORK_TREE')))", env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "[]")
+
+
 class Status(Rig):
     def test_status_names_the_holders(self) -> None:
         _a, _ = self.hold("backend suite")

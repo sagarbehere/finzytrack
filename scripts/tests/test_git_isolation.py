@@ -145,7 +145,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for a in (["init", "-q"], ["config", "user.email", "t@example.invalid"], ["config", "user.name", "t"]):
         subprocess.run(["git", "-C", tmp, *a], capture_output=True)
 """
-REAL = ("check_push.py", "gate_timer.py", "git_env.py")
+REAL = ("check_push.py", "gate_timer.py", "git_env.py", "heavy_gate.py")  # the gate: S1000, in its own folder below
 
 
 class TheHookClearsGitsEnvironment(SharedRepo):
@@ -185,8 +185,11 @@ class TheHookClearsGitsEnvironment(SharedRepo):
         (shim / "uv").write_text(f'#!/bin/sh\nshift 5\nexec "{sys.executable}" "$@"\n')
         for name in ("mktemp", "uv"):
             (shim / name).chmod(0o755)
+        (self.base / "readings").write_text("1 80\n")  # S1000: the heavy-run gate in a folder of its own, quiet
         self.hook_env = {**self.env, "FT_TEST_GATE_LOG": str(self.log), "PATH": f"{shim}:{self.env['PATH']}",
-                         "FT_GATE_RUN": "s0229"}
+                         "FT_GATE_RUN": "s0229", "FT_HEAVY_GATE_DIR": str(self.base / "heavy-gate"),
+                         "FT_HEAVY_GATE_READINGS": str(self.base / "readings"), "FT_HEAVY_GATE_INTERVAL_S": "0",
+                         "FT_HEAVY_GATE_SPACING_S": "0"}
 
     def run_hook(self, cwd: Path, git_dir: Path) -> subprocess.CompletedProcess[str]:
         head = self.run_git(self.lane, "rev-parse", "HEAD").strip()
