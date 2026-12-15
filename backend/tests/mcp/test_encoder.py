@@ -463,6 +463,7 @@ def test_BL0384_a_page_of_model_rows_encodes_as_one_call() -> None:
             AccountItem(
                 name=f"Assets:A{i}",
                 account_kind=None,
+                reconciled_kind=False,
                 declared=True,
                 open_date="2026-01-01",
                 close_date=None,
