@@ -1160,3 +1160,11 @@ Format:
 - Expected effect: no ID clash or renumber. Metric: renumbers (target 0).
 - Status: new (the owner's own request, allowed under the freeze, IMP-0107).
 
+
+## IMP-0130: heavy runs go through a machine-wide gate (owner, 2026-12-15)
+- Trigger: on 2026-12-15 three full push gates (agents on `next`, `lane/accounts` and `lane/import`) started after each had checked the load rule, then overlapped and drove the 1-minute load to 126. The rule (IMP-0097, IMP-0113) was checked once, before a run, and nothing held a place during it; "at most two heavy agents" was a count the orchestrator kept by hand. BL-0626 (owner, 2026-12-14: "Yes"; moved to the front of next's queue, 2026-12-15: "Yes").
+- What changed: tooling and process (S1000). `scripts/heavy_gate.py`: two slots machine-wide (lease files under `~/.cache/finzytrack/heavy-gate/`, claimed under an flock), the load rule and a minute between starts checked inside the gate before each start, a waiting run says why, a dead holder's slot freed by liveness, a holder's child sharing its slot. The pre-push hook's full and docs modes hold a slot; the guard hook refuses a bare heavy command; PROCESS.md §8's load rule, §6's T0 row, the implementer and verifier files and shared-layer §7.2 point to the gate, and the shell loop became `heavy_gate.py load`.
+- PROCESS.md section: §8 (the load rule), §6 (T0 pre-push).
+- Why: a place held for the run's whole life, checked at the moment of the start, is what a check at the start cannot give; the agent count stops mattering.
+- Expected effect: no load spike from overlapping heavy runs. Metric: the 1-minute load seen by the gate's waiting messages and by the owner (target: no freeze or WindowServer restart from our runs); time waited per heavy run, from the waiting messages.
+- Status: new (the owner's own request, allowed under the freeze, IMP-0107). The red-team briefs' standard load text lives in the orchestrator's prompts, not in the repository: the orchestrator updates it.

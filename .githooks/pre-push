@@ -88,6 +88,15 @@ run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/
 # package checks do not. Anything but exactly `docs` runs the package checks.
 if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
 if [[ "$mode" != "mid-slice" ]]; then
+  # S1000 (BL-0626): the heavy part holds one of the machine's two heavy-run slots (scripts/heavy_gate.py), taken when
+  # the load rule holds and outside `run`, whose hang detector would read a long wait as a hang. The lease names this
+  # shell ($$); it is released below, or freed by the next claimer once this shell is gone. A push run inside a gated
+  # command shares that command's slot (FT_HEAVY_SLOT), so it never waits for itself.
+  if ! slot="$(python3 scripts/heavy_gate.py acquire --pid $$ --label pre-push-$mode)"; then
+    echo "pre-push: refused: no heavy-run slot (scripts/heavy_gate.py)" >&2
+    exit 1
+  fi
+  export FT_HEAVY_SLOT="$slot"
   # In parallel, one process per test class; the same tests as `unittest discover -s scripts/tests` (S0034).
   run "check-script meta-tests" python3 scripts/run_meta_tests.py --junit "$reports/scripts.xml"
   run "capability map" python3 scripts/check_capabilities.py
@@ -142,6 +151,7 @@ if [[ "$mode" != "mid-slice" ]]; then
     # After the last test runner (S0105, BL-0078): the enforcement tests ran and skipped none.
     run "enforcement tests ran" python3 scripts/check_invariants.py --ran "$reports"
   fi
+  if ! python3 scripts/heavy_gate.py release --pid $$; then echo "pre-push: the heavy-run slot was not released; the next claimer frees it" >&2; fi
 fi
 # Last (S0031 verifier F3): HEAD and the tree are still what the checks started on; a process that changed the
 # tree during the checks changed what they tested, and the repository's git config is what it was (S0229). With the

@@ -54,6 +54,14 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while 
   (`git config --worktree --remove-section core`, `--rename-section core x`, `git config -f <gitdir>/config.worktree
   --remove-section core`): not refused (S0217 verifier V1; the gates' self-defence is frozen, PROCESS.md §9, IMP-0045).
 - The clobber redirect `>|` is not read as a write (S0217 verifier V3), like the shapes the parser cannot see above.
+- Heavy runs (S1000, BL-0626): a heavy command is refused unless the command runs the machine-wide gate
+  (`scripts/heavy_gate.py run -- <command>`, at most two heavy runs at once, each started when the load rule holds).
+  Heavy is read from the program in command position (`HEAVY_SCRIPTS`, `heavy_run`): pytest with xdist or over a whole
+  suite, Playwright test, screenshot and pdf runs and the `e2e`/`perf` package scripts, the multi-platform pyright, the
+  mutants runner, the legacy app and the oracle harness, a headless browser. Coarse on purpose: a command in which any
+  word is the gate script counts as routed (the split cuts inside quotes, so `heavy_gate.py run -- bash -c "cd x &&
+  pytest"` must pass), so a heavy run chained after a gated one passes too; code given to `bash -c` or `eval` is not
+  read (PROCESS.md §11); the meta-tests, one pyright and vitest are not heavy.
 - Deleting or changing a folder that holds a protected one (`rm -rf ~`, `rm -rf ~/experiments`, `chmod -R 000 ~`) is
   not refused: the live-data and read-only rules check "under", never "ancestor of"; only `find` checks ancestors
   (S0217 verifier V2, pre-existing; BL-0381).
@@ -348,6 +356,74 @@ def _without_heredoc_bodies(command: str) -> str:
     return HEREDOC.sub(body, command)
 
 
+HEAVY_SCRIPTS = {"pyright_platforms.py": "the type check on every platform", "mutants.py": "the mutants runner",
+                 "launch_legacy.py": "the legacy app"}
+PY_PROGRAM = re.compile(r"^python(?:\d+(?:\.\d+)?)?$")
+# Options of a runner that take a value in the next word (`uv run --project DIR python ...`).
+RUNNER_VALUE_OPTS = {"--project", "--directory", "--with", "--python", "--package", "--extra", "--group", "--env-file",
+                     "--index", "-p", "--dir", "-C", "--filter", "--prefix", "-X", "-W"}
+
+
+def _skip_options(args: list[str]) -> list[str]:
+    while args and args[0].startswith("-"):
+        args = args[2:] if args[0] in RUNNER_VALUE_OPTS else args[1:]
+    return args
+
+
+def _program(toks: list[str]) -> tuple[str, list[str]]:
+    """The program a simple command runs and its arguments, through `uv run`, `npx`, `pnpm exec` and `python`
+    (`python -m pytest` is `pytest`; `python scripts/x.py` is `x.py`)."""
+    while toks:
+        name = os.path.basename(toks[0])
+        rest = toks[1:]
+        if name == "uv" and rest[:1] == ["run"]:
+            toks = _skip_options(rest[1:])
+        elif name in ("npx", "bunx"):
+            toks = _skip_options(rest)
+        elif name in ("pnpm", "yarn", "npm") and _skip_options(rest)[:1] in (["exec"], ["dlx"], ["x"]):
+            toks = _skip_options(_skip_options(rest)[1:])
+        elif PY_PROGRAM.match(name):
+            args = rest
+            while args and args[0].startswith("-") and args[0] not in ("-m", "-c"):
+                args = args[2:] if args[0] in ("-X", "-W") else args[1:]
+            if args[:1] == ["-m"] and len(args) > 1:
+                return args[1], args[2:]
+            if not args or args[0] == "-c":
+                return name, args
+            return args[0], args[1:]
+        else:
+            return toks[0], rest
+    return "", []
+
+
+def heavy_run(toks: list[str]) -> str | None:
+    """What makes this simple command a heavy run (S1000), or None if it is light."""
+    if any(a.startswith("--headless") for a in toks) or os.path.basename(toks[0]) == "chrome-headless-shell":
+        return "a headless browser"
+    prog, args = _program(toks)
+    name = os.path.basename(prog)
+    if name in HEAVY_SCRIPTS:
+        return HEAVY_SCRIPTS[name]
+    if name == "harness.py" and "oracle" in prog:
+        return "the oracle harness (the legacy app)"
+    if name in ("pytest", "py.test"):
+        if any(a in ("-n", "--numprocesses") or re.match(r"^-n\S|^--numprocesses=", a) for a in args):
+            return "pytest with parallel workers"
+        if not any(not a.startswith("-") and (".py" in a or "::" in a or re.search(r"(?:^|/)tests?/[^/]", a))
+                   for a in args):
+            return "a whole pytest suite"
+        return None
+    if name == "playwright" and args[:1] in (["test"], ["screenshot"], ["pdf"]):
+        return "a Playwright run"
+    if name in ("pnpm", "npm", "yarn"):
+        words = _skip_options(args)
+        if words[:1] in (["run"], ["run-script"]):
+            words = words[1:]
+        if words[:1] in (["e2e"], ["perf"]):
+            return "a Playwright run"
+    return None
+
+
 def bash_problem(command: str, cwd: Path) -> str | None:
     """Why this shell command is refused, or None if it may run. S0054: the guard refuses acts aimed at the owner's
     data, the read-only worktrees and the git gates; text that only mentions them passes (the live data folder
@@ -355,7 +431,9 @@ def bash_problem(command: str, cwd: Path) -> str | None:
     if LIVE_NAME.search(command) or any(str(r).lower() in command.lower() for r in live_data_roots()):
         return "the owner's live data folder is off-limits to agents (INV-24)"
     here = cwd
-    for toks in _split(command):
+    segments = _split(command)
+    gated = any(os.path.basename(t) == "heavy_gate.py" for toks in segments for t in toks)
+    for toks in segments:
         cmd = os.path.basename(toks[0])
         args = toks[1:]
         plain = [a for a in args if not a.startswith("-")]
@@ -410,4 +488,8 @@ def bash_problem(command: str, cwd: Path) -> str | None:
                 return p
         if (name := readonly_name(here)) and cmd not in READONLY_CMDS and cmd not in ("sed", "find"):
             return f"running {cmd} inside the {name} is refused (it may write); read it from outside"
+        if not gated and (what := heavy_run(toks)):
+            return (f"{what} is a heavy run: start it through the machine-wide gate, `python3 "
+                    f"<repo>/scripts/heavy_gate.py run -- <command>` (at most two heavy runs at once, each started "
+                    f"when the load rule holds; S1000, PROCESS.md §8)")
     return None

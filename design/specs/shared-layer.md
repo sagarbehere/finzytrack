@@ -680,7 +680,7 @@ Changing an existing shared file is a shared slice.
   2. It pushes `lane/<x>` after each landed slice, as a backup. That push is always a fast-forward, and it passes `check_push.py`, since the lane's HEAD is the pushed ref.
   3. The integrator, in the main checkout, runs `git merge --ff-only lane/<x>` on `next` and pushes `next`.
   4. Remote lane branches are never deleted by agents.
-- **Load across lanes.** Agents run only the small tier. Heavy runs are scheduled by the integrator, one at a time across all lanes: mutants, the 54k tier, the full e2e suite.
+- **Load across lanes.** Agents run only the small tier. Heavy runs are scheduled by the integrator, one at a time across all lanes: mutants, the 54k tier, the full e2e suite. Every heavy run, in any lane, also goes through the machine-wide gate (`scripts/heavy_gate.py`, S1000, BL-0626): at most two at once on the machine, each started when the load rule holds, the pre-push hook's full gate included (PROCESS.md §8).
 
 ### 7.3 Worktrees and the git hooks
 
