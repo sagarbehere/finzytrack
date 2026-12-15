@@ -41,13 +41,13 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0023](ADR-0023-money-dates-and-number-formatting.md) | Money, dates and number formatting | Accepted | 2026-10-24 | domain kernel |
 | [ADR-0024](ADR-0024-beancount-oracle-and-ledger-profile.md) | Beancount is the oracle; one Ledger Profile serves ledger facts | Accepted | 2026-10-24 | domain kernel, ledger |
 | [ADR-0025](ADR-0025-finance-semantics-defaults.md) | Finance semantics defaults | Accepted | 2026-10-24 | domain kernel, finance |
-| [ADR-0026](ADR-0026-ledger-metadata-contract.md) | The ledger metadata contract; one import identity key; optional cleanup | Accepted; amended 2026-12-11 (several OFX ids on one account) | 2026-10-24 | ledger format, import |
+| [ADR-0026](ADR-0026-ledger-metadata-contract.md) | The ledger metadata contract; one import identity key; optional cleanup | Accepted; amended 2026-12-11 (several OFX ids on one account) and 2026-12-15 (the Investments design's keys, S0339) | 2026-10-24 | ledger format, import |
 | [ADR-0027](ADR-0027-import-pipeline-and-categorization.md) | Import pipeline on the backend, anchored on postings; tiered categorization | Accepted | 2026-10-24 | import |
-| [ADR-0028](ADR-0028-statement-reconciliation.md) | Statement reconciliation is a first-class use of the matcher | Accepted; amended 2026-12-10 (where reconciliation starts) and 2026-12-11 (the reconcile operations live in Import's slice) | 2026-10-24 | import, reconciliation |
+| [ADR-0028](ADR-0028-statement-reconciliation.md) | Statement reconciliation is a first-class use of the matcher | Accepted; amended 2026-12-10 (where reconciliation starts) 2026-12-11 (the reconcile operations live in Import's slice) and 2026-12-15 (brokerage reconciliation lives in Investments, S0339) | 2026-10-24 | import, reconciliation |
 | [ADR-0029](ADR-0029-dashboards-as-recipes.md) | Dashboards are user-authored recipes, run on the backend; budgets as measures | Accepted; amended twice 2026-12-14 (Lane B's design; S0335) | 2026-10-24 | recipes, dashboards, budgets |
-| [ADR-0030](ADR-0030-investment-scope-reset-and-prices.md) | Investment scope reset; prices | Accepted | 2026-10-24 | investments, prices |
+| [ADR-0030](ADR-0030-investment-scope-reset-and-prices.md) | Investment scope reset; prices | Accepted; amended 2026-10-25 (conversions whose cost does not divide exactly) and 2026-12-15 (the Investments design: no conversion, XIRR all time, the CAS reader back, atoms in `app/domain`, S0339) | 2026-10-24 | investments, prices |
 | [ADR-0031](ADR-0031-every-beancount-booking-method.md) | Every booking method Beancount books is supported | Accepted | 2026-10-24 | investments, ledger |
-| [ADR-0032](ADR-0032-broker-sanity-check-and-one-upload-sync.md) | Broker sanity check, holdings reconciliation and one-upload sync | Accepted | 2026-10-24 | investments, import |
+| [ADR-0032](ADR-0032-broker-sanity-check-and-one-upload-sync.md) | Broker sanity check, holdings reconciliation and one-upload sync | Accepted; amended 2026-12-15 (no values on Holdings, units-and-cash comparison, the CAS reader Investments', the slice edges, S0339) | 2026-10-24 | investments, import |
 | [ADR-0033](ADR-0033-ai-assistant-capabilities-and-proposals.md) | One AI assistant over shared capabilities; changes are proposals, never auto-applied | Accepted; amended by ADR-0073; the trust-level line and waiting for the window superseded by ADR-0076 | 2026-10-24 | AI |
 | [ADR-0034](ADR-0034-ai-stack.md) | AI stack: Pydantic AI, AI SDK v7, markdown-it + DOMPurify, our own components | Accepted; amended by S0056 (Vue 3) | 2026-10-24 | AI, stack |
 | [ADR-0035](ADR-0035-ui-layers-and-design-system.md) | UI layers and design system: shadcn/ui on Radix plus our own domain primitives | Accepted; amended by S0056 (Vue 3), S0169 (recorded type-gate patches) | 2026-10-24 | frontend, UI, accessibility |
@@ -62,7 +62,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0044](ADR-0044-process-lanes-and-review-cadences.md) | Process lanes and review cadences | Accepted | 2026-10-24 | process |
 | [ADR-0045](ADR-0045-local-agents-deterministic-ci-direct-commits.md) | Agents run locally; CI runs deterministic gates only; direct commits on `next` | Accepted; amended by ADR-0058 | 2026-10-24 | process, CI, repository |
 | [ADR-0046](ADR-0046-g1-checkpoint-and-pilot.md) | The G1 go/no-go checkpoint, the pilot, and the M1a/M1b split | Accepted | 2026-10-24 | process, planning |
-| [ADR-0047](ADR-0047-product-defaults.md) | Product defaults for v0.4.0 | Accepted | 2026-10-24 | product |
+| [ADR-0047](ADR-0047-product-defaults.md) | Product defaults for v0.4.0 | Accepted; amended 2026-12-15 (prices only on request, S0339) | 2026-10-24 | product |
 | [ADR-0048](ADR-0048-v0-2-2-names-kept-through-0-4-x.md) | v0.2.2 mirror tables and compute functions keep their names through 0.4.x | Accepted; the `lots` part awaits the owner's re-confirmation | 2026-10-24 | mirror, recipes, compatibility |
 | [ADR-0049](ADR-0049-account-move-merge-delete.md) | Account rename, merge and delete are built on one move-postings primitive | Accepted; amended 2026-12-12 (merge offers the budget move and close; rename moves a folder on request; S0309) | 2026-10-24 | accounts, write path |
 | [ADR-0050](ADR-0050-agent-level-architecture-and-toolchain-choices.md) | Agent-level architecture and toolchain choices | Accepted; amended by S0056 (Vue 3) | 2026-10-24 | architecture, stack, verification |
@@ -92,7 +92,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
 | [ADR-0075](ADR-0075-keys-through-one-registry.md) | Every key goes through one registry; remapping comes later | Accepted (owner, 2026-12-11) | 2026-12-11 | frontend, keyboard |
 | [ADR-0076](ADR-0076-ai-changes-apply-directly-review-afterwards.md) | AI changes apply directly; review moves after the fact | Accepted (owner, 2026-12-12); amended 2026-12-12 (no take-over; the user may discard an agent's staged state; S0309) | 2026-12-12 | AI, MCP |
-| [ADR-0077](ADR-0077-domain-calculations-live-in-their-domain.md) | Domain calculations live in their domain; dashboards, screens and AI tools only compose and present | Accepted (owner, 2026-12-15); amended 2026-12-15 (canonical atoms for what the app states; user recipes free) | 2026-12-15 | architecture, dashboards, investments |
+| [ADR-0077](ADR-0077-domain-calculations-live-in-their-domain.md) | Domain calculations live in their domain; dashboards, screens and AI tools only compose and present | Accepted (owner, 2026-12-15); amended 2026-12-15 (canonical atoms for what the app states; user recipes free); note 2026-12-15 (applied with the Investments design, S0339) | 2026-12-15 | architecture, dashboards, investments |
 
 ## Template
 

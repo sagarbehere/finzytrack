@@ -47,3 +47,6 @@ Decision 3 is replaced by:
    - **User-authored recipes keep their full power**: any SQL (the `price_asof` helper stays), any transformation, their own formulas. The canonical functions are offered to them as building blocks, never as a constraint. The checker refuses nothing a user writes on these grounds; only shipped seeds are held to the atoms.
 
 Consequence for A-4: no `net_worth` domain function (net worth is a composition); no checker rule against arithmetic in user SQL; the seeds' net worth and holdings widgets use the canonical `value` and `balance`.
+
+## Note (2026-12-15, S0339): applied with the Investments design
+The Consequences' "B-core is amended (applied with the Investments design's commit, R0)" is applied by S0339 to `design/specs/verticals/B-dashboards-core.md` (its status line, edits 1-16; edit 17, BC13 after BC11 and BC12a only, is lane B's call). The Investments design (`I-investments.md` B.2a) defines the investment atoms with their rules, stated limits and oracles, names the slice that builds each (BL-0651-BL-0659) and lists the compositions; the audit BL-0637 records the investment calculations as answered by it (its finding A-2).
