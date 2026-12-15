@@ -60,20 +60,23 @@ strings are walked forward as xlrd walks them before it reads them (`_shared_str
 negative phonetic size (RT-2) or a string past the bytes refuses the file, so xlrd reads each string at least three
 bytes after the last, and a text cell must name a string below the table's count (V3-3: xlrd reads the index signed); a
 `MULRK` must be 6 + 6 x n bytes for the n >= 1 columns it states (RT2-3: xlrd reads its last column from its end and its
-values from its front, so a short one read part of a value as the last column), and a formula must lie within the
-sheet's 256 columns (RT2-2); the worksheets' parts lie after the global part and apart, so each record is rewritten
-once; a sheet has at most one stated range, before its first cell and within 65,536 rows of 256 columns (the record
-states rows in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at most), each pass over them linear. A
-cell holding a value costs about 40 to 90 bytes (a shared text 42, a number 49 to 75, a short text of its own 87, the
-copies of the file included), a formula cell about 96 (its 30-byte record's copies), so a full sheet about 0.7 to 1.6
-GiB, up to about 8 times its file; the scan notes formula cells a bit each (at most 2 MiB a sheet; RT2-2: a set of them
-cost about 175 bytes a cell), kept only when the sheet or the workbook asks for them to be calculated again; the shared
-strings' rich-text runs, which the reader never reads, are emptied from xlrd's book before the sheet is read, so a text
-cell naming one costs no more (V3-1: xlrd kept about 200 bytes a cell for them); xlrd makes each row as wide as its last
-cell, at about 13 bytes a padding cell, so one cell a row in the last column costs up to about 300 times the file (a
-crafted sheet of one 10-byte record a row), at most about 210 MB; with no cap on a file's size (A-import IC16) these
-multiples of the file are the bound (IR13 o); what a spreadsheet cannot hold (a cell over 32,767 characters, a row over
-131,072) refuses the file as for an XLSX (`sheet_rows`).
+values from its front, so a short one read part of a value as the last column), a text cell of its own (`LABEL`) must be
+exactly as long as the characters it states (V4-1: xlrd reads them from what it finds, so a cut record read a cut
+amount), and a formula must lie within the sheet's 256 columns (RT2-2); the worksheets' parts lie after the global part
+and apart, so each record is rewritten once; a sheet has at most one stated range, before its first cell and within
+65,536 rows of 256 columns (the record states rows in 32 bits). A sheet's rows are xlrd's (65,536 rows of 256 columns at
+most), each pass over them linear. A cell holding a value costs about 40 to 90 bytes (a shared text 42, a number 49 to
+75, a short text of its own 87, the copies of the file included; a longer text of its own costs about three times its
+bytes more, 1,655 bytes at 255 characters of two bytes each, verifier V4-3, still about 3 times its file), a formula
+cell about 96 (its 30-byte record's copies), so a full sheet about 0.7 to 1.6 GiB, up to about 8 times its file; the
+scan notes formula cells a bit each (at most 2 MiB a sheet; RT2-2: a set of them cost about 175 bytes a cell), kept only
+when the sheet or the workbook asks for them to be calculated again; the shared strings' rich-text runs, which the
+reader never reads, are emptied from xlrd's book before the sheet is read, so a text cell naming one costs no more
+(V3-1: xlrd kept about 200 bytes a cell for them); xlrd makes each row as wide as its last cell, at about 13 bytes a
+padding cell, so one cell a row in the last column costs up to about 300 times the file (a crafted sheet of one 10-byte
+record a row), at most about 210 MB; with no cap on a file's size (A-import IC16) these multiples of the file are the
+bound (IR13 o); what a spreadsheet cannot hold (a cell over 32,767 characters, a row over 131,072) refuses the file as
+for an XLSX (`sheet_rows`).
 
 **Silence and faults**: nothing is logged or printed (xlrd's log goes nowhere). xlrd raises anything on a damaged file
 (an assertion, an index, a struct error), so each call into it is one step (`_step`): any exception it raises, but
@@ -152,6 +155,7 @@ _CELLS: Final = frozenset(  # the formulas and every other cell record
 _SST: Final = 0x00FC
 _LABELSST: Final = 0x00FD
 _MULRK: Final = 0x00BD
+_LABEL: Final = 0x0204
 _CONTINUE: Final = 0x003C
 _ONCE: Final = frozenset({0x00FC, 0x0022, 0x01C1})  # SST, DATEMODE (xlrd keeps the last) and RECALCID: once
 _MAX_RECORD: Final = 8_224  # MS-XLS 2.1.4: a record's data; xlrd takes up to 65,535
@@ -519,7 +523,8 @@ def _scan(stream: bytes, offset: int, strings: int, *, recalculate: bool) -> _Sc
     signed, so 0xFFFFFFFF would take the table's last string), or one that is not xlrd's 10 bytes; a formula past the
     sheet's 256 columns (RT2-2: xlrd refuses it only when it reads the sheet); a `MULRK` that is not 6 + 6 x n bytes
     for the n >= 1 columns it states (RT2-3: xlrd reads its last column from its last two bytes and its values from the
-    front, so a short one reads part of a value as the last column)."""
+    front, so a short one reads part of a value as the last column); a `LABEL` that is not 9 + n or 9 + 2 x n bytes for
+    the n characters it states, by its flag, or that flags rich text or phonetics (V4-1, `_label_whole`)."""
     if offset + 8 > len(stream):
         raise UnreadableFile(DAMAGED)
     records = _records(stream, offset)
@@ -556,6 +561,8 @@ def _cell_record(stream: bytes, kind: int, at: int, length: int, strings: int, f
     """`_scan`'s checks of one cell record (its docstring), a formula's cell noted in `formulas`."""
     if kind == _LABELSST and (length != 10 or struct.unpack_from("<I", stream, at + 6)[0] >= strings):
         raise UnreadableFile(DAMAGED)
+    if kind == _LABEL and not _label_whole(stream, at, length):
+        raise UnreadableFile(DAMAGED)
     if kind == _MULRK:
         if length < 12 or (length - 6) % 6:
             raise UnreadableFile(DAMAGED)
@@ -572,6 +579,22 @@ def _cell_record(stream: bytes, kind: int, at: int, length: int, strings: int, f
         if len(formulas) <= bit >> 3:
             formulas.extend(bytes((row + 1) * _COLUMNS // 8 - len(formulas)))
         formulas[bit >> 3] |= 1 << (bit & 7)
+
+
+def _label_whole(stream: bytes, at: int, length: int) -> bool:
+    """Whether a BIFF8 `LABEL` holds exactly the text it states (verifier V4-1): its cell (6 bytes), then MS-XLS's
+    XLUnicodeString: the character count (2 bytes), a flag byte (bit 0: two bytes a character) and the characters, so
+    9 + count x (1 or 2) bytes, with neither the rich-text bit (0x08) nor the phonetic bit (0x04), which that string
+    does not carry and past whose sizes xlrd would read. xlrd reads the stated count from the bytes it finds (it slices
+    them), so a shorter record read its text cut short and a longer one read only its stated part: an amount 1234.56
+    read 1234.50. An empty text may come without its flag byte (8 bytes), as xlrd reads it."""
+    if length < 8:  # no whole count: never read the count from the next record's bytes
+        return False
+    count = struct.unpack_from("<H", stream, at + 6)[0]
+    if length == 8:
+        return count == 0
+    flags = stream[at + 8]
+    return not flags & 0x0C and length == 9 + count * (2 if flags & 0x01 else 1)
 
 
 def _dimensions(stream: bytes, at: int, length: int) -> Range | None:

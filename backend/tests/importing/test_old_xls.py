@@ -386,6 +386,24 @@ def test_a_formula_of_a_sheet_saved_without_calculating_is_listed_in_a_money_col
     assert amounts(data) == [(2, D("250.00"))]
 
 
+def test_uncalced_after_the_cells_still_lists_the_formula() -> None:
+    """@regression-guard (passes on aa0b9410; S0332 verifier round 4, V4-2, its test adopted; kills its mutant
+    `uncalced-late`): MS-XLS puts `UNCALCED` after the sheet's BOF, but the scan does not refuse it later, so it notes
+    every formula cell in its one pass and decides at the sheet's EOF (fix round 5); one standing after the formula
+    cells still lists them."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        at, xf = _number_at(book, 0, 1)
+        part[at] = f.formula(0, 1, xf, 0.0)
+        part.insert(len(part) - 1, (f.UNCALCED, b"\x00\x00"))
+
+    out = outcomes(rebuilt(a_sheet(*ROWS), change))
+    assert isinstance(out[0], Rejected), out[0]
+    assert out[0].why == "formula_not_recalculated"
+    assert amounts(rebuilt(a_sheet(*ROWS), change)) == [(2, D("250.00"))]
+
+
 @pytest.mark.parametrize("opcode", [0x0206, 0x0406], ids=["0x0206", "0x0406"])
 def test_a_formula_record_of_another_code_is_a_formula_too(opcode: int) -> None:
     """xlrd reads FORMULA records under three codes in any BIFF version (`XL_FORMULA_OPCODES`: 0x0006, 0x0206,
@@ -773,6 +791,139 @@ def test_a_mulrk_record_of_its_stated_columns_reads_its_values(values: int) -> N
     body = b"".join(struct.pack("<H", 15) + _rk(7 + k) for k in range(values)) + struct.pack("<H", values)
     out = outcomes(rebuilt(a_sheet(*ROWS), _amount_as_mulrk(body)))
     assert [(o.row, o.amount) for o in out if isinstance(o, Line)] == [(1, D("7")), (2, D("250.00"))]
+
+
+LABEL = 0x0204
+
+
+def _amount_as_label(stated: int, text: bytes, *, flags: int = 0) -> Change:
+    """Row 1's amount cell (row 0, column 1) given as a LABEL stating `stated` characters, of flag byte `flags`,
+    holding the bytes `text`."""
+
+    def change(book: Book) -> None:
+        at, xf = _number_at(book, 0, 1)
+        _part(book)[at] = (LABEL, struct.pack("<HHHHB", 0, 1, xf, stated, flags) + text)
+
+    return change
+
+
+@pytest.mark.parametrize(
+    ("stated", "text", "flags"),
+    [
+        (7, b"1234.5", 0),
+        (7, b"-1234", 0),
+        (3, b"-1", 0),
+        (6, b"1234.56", 0),
+        (7, "1234.5".encode("utf-16-le"), 1),
+        (7, "1234.56".encode("utf-16-le") + b"\x00", 1),
+        (7, "1234.56".encode("utf-16-le"), 0),
+        (7, b"1234.56", 1),
+        (7, b"\x00\x00" + b"1234.56", 0x08),
+        (7, b"\x00\x00\x00\x00" + b"1234.56", 0x04),
+        (5, b"12345", 0x08),
+        (5, b"12345", 0x04),
+    ],
+    ids=[
+        "one-short",
+        "decimals-cut",
+        "sign-only-number",
+        "one-long",
+        "wide-one-short",
+        "wide-odd-byte-more",
+        "wide-text-flagged-narrow",
+        "narrow-text-flagged-wide",
+        "rich-text-flag",
+        "phonetic-flag",
+        "rich-text-flag-exact",
+        "phonetic-flag-exact",
+    ],
+)
+def test_a_label_whose_length_disagrees_with_its_text_refuses_the_file_before_xlrd_reads_the_sheet(
+    stated: int, text: bytes, flags: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0332 verifier round 4, V4-1 (its `one-short`, `decimals-cut`, `sign-only-number` and `one-long` cases adopted):
+    a LABEL holds its cell (6 bytes) and MS-XLS's XLUnicodeString, a character count, a flag byte (bit 0: two bytes a
+    character) and the characters, so 9 + n or 9 + 2 x n bytes, with no rich-text (0x08) or phonetic (0x04) flag, which
+    that string does not carry. xlrd reads the stated count from the bytes it finds, so on aa0b9410 a record one byte
+    short read row 1's amount 1234.56 as 1234.50 with no fault, `-1234` stated as 7 read -1234, one byte long read
+    1234.5, and the flags made xlrd skip two or four bytes of the text. Refused as damaged before xlrd reads the
+    sheet."""
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    assert refused(rebuilt(a_sheet(*ROWS), _amount_as_label(stated, text, flags=flags))) == DAMAGED
+
+
+@pytest.mark.parametrize(
+    ("length", "count"), [(6, 0), (7, 0), (8, 7)], ids=["no-count", "count-cut", "count-with-no-flag-byte"]
+)
+def test_a_label_too_short_for_its_count_refuses_the_file_before_xlrd_reads_the_sheet(
+    length: int, count: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V4-1: a LABEL with no whole character count, or stating characters with no flag byte (8 bytes, which only an
+    empty text may be), is no record a writer makes."""
+
+    def change(book: Book) -> None:
+        at, xf = _number_at(book, 0, 1)
+        _part(book)[at] = (LABEL, (struct.pack("<HHHH", 0, 1, xf, count))[:length])
+
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    assert refused(rebuilt(a_sheet(*ROWS), change)) == DAMAGED
+
+
+@pytest.mark.parametrize("length", [6, 7], ids=["no-count", "count-cut"])
+def test_a_label_cut_by_the_end_of_the_stream_refuses_the_file(length: int) -> None:
+    """@regression-guard (passes on aa0b9410). V4-1: a LABEL too short for its count that is the stream's last record
+    (its sheet's EOF gone) is refused as damaged: every worksheet's part is walked to its EOF before the scan, so the
+    scan never reads a LABEL's count past the stream's end (why the mutant `label-short-allowed` is equivalent)."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        _, xf = _number_at(book, 0, 1)
+        part[-1:] = [(LABEL, (struct.pack("<HHHH", 0, 2, xf, 0))[:length])]
+
+    assert refused(rebuilt(a_sheet(*ROWS), change)) == DAMAGED
+
+
+@pytest.mark.parametrize(
+    ("stated", "text", "flags"),
+    [(7, b"1234.56", 0), (7, "1234.56".encode("utf-16-le"), 1), (7, b"1234.56", 0x02)],
+    ids=["narrow", "wide", "reserved-bit"],
+)
+def test_a_label_of_its_stated_length_reads_its_text(stated: int, text: bytes, flags: int) -> None:
+    """@regression-guard (passes on aa0b9410; must-not-change for V4-1): a LABEL of exactly its stated characters,
+    one or two bytes each by its flag, reads its text as the amount; a reserved bit of the flag byte, which xlrd
+    ignores and which moves no byte, reads too (refusing it could refuse a writer's file for nothing)."""
+    data = rebuilt(a_sheet(*ROWS), _amount_as_label(stated, text, flags=flags))
+    assert amounts(data) == [(1, D("1234.56")), (2, D("250.00"))]
+
+
+@pytest.mark.parametrize("body", [b"", b"\x00", b"\x01"], ids=["no-flag-byte", "narrow", "wide"])
+def test_an_empty_label_reads_as_an_empty_text(body: bytes) -> None:
+    """@regression-guard (passes on aa0b9410; must-not-change for V4-1): an empty LABEL, 8 bytes with no flag byte
+    (xlrd reads it so) or 9 with one, gives the payee cell, given again after row 1's text, an empty text."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        part[-1:-1] = [(LABEL, struct.pack("<HHHH", 0, 2, 15, 0) + body)]
+
+    out = outcomes(rebuilt(a_sheet(*ROWS), change))
+    assert isinstance(out[0], Line), out[0]
+    assert out[0].payee.text == ""
+    assert isinstance(out[1], Line), out[1]
+    assert out[1].payee.text == "REFUND"
+
+
+@pytest.mark.parametrize("flags", [0x04, 0x08, 0x0C])
+def test_an_empty_label_flagging_rich_text_or_phonetics_refuses_the_file(
+    flags: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """V4-1: the flag byte of an empty LABEL is held to the same rule (its string carries no runs or phonetics)."""
+
+    def change(book: Book) -> None:
+        part = _part(book)
+        part[-1:-1] = [(LABEL, struct.pack("<HHHHB", 0, 2, 15, 0, flags))]
+
+    monkeypatch.setattr(xlrd.book.Book, "get_sheet", _never)
+    assert refused(rebuilt(a_sheet(*ROWS), change)) == DAMAGED
 
 
 # --- the workbook's records -------------------------------------------------------------------------------------------
