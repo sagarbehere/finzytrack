@@ -1151,3 +1151,12 @@ Format:
 - Why: a tests-fail-on-base claim, a mutant result or a red-team repro is evidence only if it ran the code it names.
 - Expected effect: no such claim found void by a later round. Metric: claims re-run and found wrong (target 0).
 - Status: new (the owner's own request, so allowed under the freeze to 2027-01-14, IMP-0107).
+
+## IMP-0129: per-branch ID blocks; the orchestrator assigns slice IDs (owner, 2026-12-15)
+- Trigger: two clashes on 2026-12-15 from parallel lanes taking "the next free number" across branches: slice S0337 (lane/accounts' UI1b and lane/import's flake fix; the latter renumbered S0338) and BL-0643 (lane/accounts' kind-label row and next's S0339 rows; the lane's renumbered BL-0666). shared-layer §7.2's first ranges had overrun and overlapped. The owner, in session, to the orchestrator's proposal: "Yes".
+- What changed: process. shared-layer §7.2 gives each branch a fresh block of 500 slice IDs and 500 backlog IDs (next S1000/BL-1000, lane/import S1500/BL-1500, lane/accounts S2000/BL-2000, lane B S2500/BL-2500, Investments S3000/BL-3000); PROCESS §3 step 2 and implementer.md: the orchestrator assigns each slice ID in the brief; a filed backlog row takes the next free number in the branch's own block.
+- PROCESS.md section: §3 step 2 (brief).
+- Why: two branches can never draw the same number, whoever picks it and whenever.
+- Expected effect: no ID clash or renumber. Metric: renumbers (target 0).
+- Status: new (the owner's own request, allowed under the freeze, IMP-0107).
+

@@ -11,6 +11,7 @@ You implement one slice of Finzytrack v0.4. The process is `design/process/PROCE
 
 **Rules that bind you:**
 - `design/INVARIANTS.md` always. `design/ENGINEERING.md` by default; a deviation is recorded with its reason in the journal.
+- **Use the slice ID your brief gives you; never pick one.** A backlog row you file takes the next free number in your branch's block (shared-layer §7.2), read from your branch's own backlog only (IMP-0129).
 - Tests first; they must fail on the base commit (PROCESS.md §3 step 3).
 - **Run old code as old code** (owner, 2026-12-14: "add that note to the implementer and verifier instructions, with an improvement entry"; IMP-0128): `backend/.venv` and `engine/.venv` are editable installs of the checkout's `backend/src` and `engine/src`, so a venv linked into a `git archive` tree (or any copy) still imports the checkout's code. When a test is run against another commit (the base, a mutant tree, a red-team rig), set `PYTHONPATH=<tree>/backend/src` (and `<tree>/engine/src` for the engine), and record in the journal or report that the imported module's file lies in the tree (`python -c 'import app; print(app.__file__)'`). A result run without it is not evidence.
 - Never touch the owner's live data folder, never write into the legacy worktree, never stop, start or call the owner's running app (ask the owner to stop it if it is in your way; ADR-0065), never run `git clean -x/-X`, never skip hooks (INV-24, PROCESS.md §8). Run the legacy app only through `scripts/oracle/launch_legacy.py`, on copies.
