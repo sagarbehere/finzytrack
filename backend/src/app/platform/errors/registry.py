@@ -119,6 +119,11 @@ class ErrorCode(StrEnum):
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
+    FILE_UNREADABLE = "FILE_UNREADABLE"
+    IMPORT_SESSIONS_FULL = "IMPORT_SESSIONS_FULL"
+    ANCHOR_NEEDED = "ANCHOR_NEEDED"
+    ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
+    ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -338,6 +343,41 @@ class AccountUnknownDetails:
     the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+type FileUnreadableWhy = Literal[
+    "not_absolute", "missing", "not_a_file", "link_out", "extension", "unreadable", "changed"
+]
+
+
+@dataclass(frozen=True, slots=True)
+class FileUnreadableDetails:
+    """Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):
+    `why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote
+    nothing of the file."""
+
+    why: FileUnreadableWhy
+    reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongKindDetails:
+    """The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500)."""
+
+    account: str
+    kind: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorNotOpenDetails:
+    """The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and
+    last dates and the account's `open` and `close` dates (`close_date` None while open)."""
+
+    account: str
+    first: str
+    last: str
+    open_date: str | None
+    close_date: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1179,6 +1219,60 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Send this request again with a new request id.",
             details=None,
+        ),
+        # S1500 (shared-layer §4.3, B-J15; BL-0498 part 4): the one code of the read-by-path port
+        ErrorSpec(
+            ErrorCode.FILE_UNREADABLE,
+            ErrorClass.INVALID,
+            retryable=False,  # the same path is refused the same way until the file changes
+            message="Finzytrack could not read this file.",
+            data_safe=True,  # nothing was read into an import and nothing was written beside the file
+            next_step="Check that the full path names a statement file (OFX or QFX) you can open, then try again.",
+            details=FileUnreadableDetails,
+        ),
+        # S1500 (A-import B.2, shared-layer §2.8): the caller holds as many open imports as its bound allows
+        ErrorSpec(
+            ErrorCode.IMPORT_SESSIONS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until one of them is saved or discarded
+            message="You have as many open imports as Finzytrack keeps for you.",
+            data_safe=True,  # nothing was changed
+            next_step="Finish or discard one of your open imports first.",
+            details=None,
+        ),
+        # S1500 (A-import Flow 1 step 2; CAP-IMP-OFX-DETECT): no account was given and none holds the file's id
+        ErrorSpec(
+            ErrorCode.ANCHOR_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell which account this statement is for.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's account (an Assets or Liabilities account) and read the file again. A "
+            "file of several statements is read only when each one's account is found by its id.",
+            details=None,
+            see="accounts_list",
+        ),
+        # S1500 (A-import F8; CAP-IMP-ANCHOR-CHECK): a statement belongs to an account of the balance sheet
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_KIND,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="A statement's account must be an Assets or Liabilities account.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the bank or card account this statement is for.",
+            details=AnchorWrongKindDetails,
+            see="accounts_list",
+        ),
+        # S1500 (CAP-IMP-ANCHOR-CHECK): Beancount refuses a posting outside the account's open and close dates
+        ErrorSpec(
+            ErrorCode.ANCHOR_NOT_OPEN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account is not open on every date of the statement's lines.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose another account, or change this account's open or close date first.",
+            details=AnchorNotOpenDetails,
+            see="accounts_list",
         ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
         ErrorSpec(

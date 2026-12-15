@@ -66,6 +66,11 @@ JOBS: Final = (
     GuideJob("change.history", "see what was changed in the ledger, when, by whom and why"),
     GuideJob("change.undo", "undo a change Finzytrack saved"),
     GuideJob("change.records_damaged", "move damaged change records aside so the activity list and saving work again"),
+    GuideJob(
+        "import.read_file",
+        "read a bank or card statement file into an import, to see its lines and its balance check before saving",
+    ),
+    GuideJob("import.lines", "see the lines of an import in progress, a page at a time"),
     GuideJob("import.list", "see the imports in progress"),
     GuideJob("import.inspect", "look at one import in progress"),
     GuideJob("import.discard", "throw away an import in progress and the work in it"),

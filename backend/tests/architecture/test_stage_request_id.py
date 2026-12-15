@@ -75,7 +75,21 @@ def _mark_reviewed(tmp: Path) -> Case:
     )
 
 
+def _parse_file(tmp: Path) -> Case:
+    from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx
+
+    rig = SessionRig(tmp, LEDGER, ACCOUNTS, META)
+    path = tmp / "march.ofx"
+    path.write_bytes(ofx(*LINES))
+
+    def between() -> None:  # the file is gone: a fresh call answers FILE_UNREADABLE
+        path.unlink()
+
+    return Case(_post(rig.container, "import.parse_file"), {"file": {"path": str(path)}}, between, rig.files)
+
+
 CASES: dict[str, Callable[[Path], Case]] = {
+    "import.parse_file": _parse_file,  # S1500
     "import.sessions.discard": _discard,
     "changes.set_aside_damaged": _set_aside,
     "changes.mark_reviewed": _mark_reviewed,
@@ -83,7 +97,7 @@ CASES: dict[str, Callable[[Path], Case]] = {
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
 STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
-LISTED = ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"]
+LISTED = ["changes.mark_reviewed", "changes.set_aside_damaged", "import.parse_file", "import.sessions.discard"]
 
 
 def test_every_stage_has_a_case() -> None:
@@ -93,7 +107,7 @@ def test_every_stage_has_a_case() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"],
+    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.parse_file", "import.sessions.discard"],
 )
 def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name: str, tmp_path: Path) -> None:
     case = CASES[name](tmp_path)

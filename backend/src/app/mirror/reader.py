@@ -166,6 +166,18 @@ class Reader:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
 
+    def anchor_facts(self, name: str) -> listing.AnchorFacts | MirrorUnavailable | None:
+        """The declared account `name` as an import's anchor check reads it (`listing.anchor_facts`; S1500)."""
+        return self._read(lambda m: listing.anchor_facts(m.con, name))
+
+    def accounts_holding_ofx_id(self, account_id: str) -> tuple[str, ...] | MirrorUnavailable:
+        """The declared accounts whose `ofx-bank-id` holds `account_id` (`listing.accounts_holding_ofx_id`; S1500)."""
+        return self._read(lambda m: listing.accounts_holding_ofx_id(m.con, account_id))
+
+    def last_posting_date(self, account: str) -> str | MirrorUnavailable | None:
+        """The latest date of a posting on exactly `account` (`listing.last_posting_date`; A-import D3; S1500)."""
+        return self._read(lambda m: listing.last_posting_date(m.con, account))
+
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)
         if isinstance(mirror, MirrorUnavailable):

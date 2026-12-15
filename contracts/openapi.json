@@ -1755,6 +1755,313 @@
         "title": "AgentsData",
         "type": "object"
       },
+      "AnchorNeededError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_NEEDED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AnchorNeededError",
+        "type": "object"
+      },
+      "AnchorNotOpenDetails": {
+        "description": "The statement's account is not open on every line's date (CAP-IMP-ANCHOR-CHECK; S1500): the lines' first and\nlast dates and the account's `open` and `close` dates (`close_date` None while open).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "close_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Date"
+          },
+          "first": {
+            "title": "First",
+            "type": "string"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string"
+          },
+          "open_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Open Date"
+          }
+        },
+        "required": [
+          "account",
+          "first",
+          "last",
+          "open_date",
+          "close_date"
+        ],
+        "title": "AnchorNotOpenDetails",
+        "type": "object"
+      },
+      "AnchorNotOpenError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_NOT_OPEN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorNotOpenDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AnchorNotOpenError",
+        "type": "object"
+      },
+      "AnchorPosting": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "amount",
+          "currency"
+        ],
+        "title": "AnchorPosting",
+        "type": "object"
+      },
+      "AnchorWrongKindDetails": {
+        "description": "The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          }
+        },
+        "required": [
+          "account",
+          "kind"
+        ],
+        "title": "AnchorWrongKindDetails",
+        "type": "object"
+      },
+      "AnchorWrongKindError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_WRONG_KIND",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorWrongKindDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AnchorWrongKindError",
+        "type": "object"
+      },
       "AppBoot": {
         "description": "The app's phase (ADR-0019 `assess_app`), its version, and its own problem when the phase is one (S0183: a\nrefused workspace registry; no workspace is assessed then).",
         "properties": {
@@ -2444,6 +2751,41 @@
           "off_by"
         ],
         "title": "BrokenBalanceItem",
+        "type": "object"
+      },
+      "Buckets": {
+        "description": "Every row of the file in one bucket (INV-14): `rows = lines + not_transactions + rejected`.",
+        "properties": {
+          "lines": {
+            "title": "Lines",
+            "type": "integer"
+          },
+          "not_transactions": {
+            "items": {
+              "$ref": "#/components/schemas/NotTransactionRow"
+            },
+            "title": "Not Transactions",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedRow"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "lines",
+          "not_transactions",
+          "rejected"
+        ],
+        "title": "Buckets",
         "type": "object"
       },
       "BusyError": {
@@ -4410,10 +4752,157 @@
         "title": "CursorStaleError",
         "type": "object"
       },
+      "Dates": {
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "last": {
+            "title": "Last",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          }
+        },
+        "required": [
+          "first",
+          "last"
+        ],
+        "title": "Dates",
+        "type": "object"
+      },
       "Discarded": {
         "description": "Nothing: the session is gone (or was never the caller's).",
         "properties": {},
         "title": "Discarded",
+        "type": "object"
+      },
+      "Draft": {
+        "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+        "properties": {
+          "anchor": {
+            "$ref": "#/components/schemas/AnchorPosting"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "draft_id": {
+            "title": "Draft Id",
+            "type": "string"
+          },
+          "flag": {
+            "title": "Flag",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "memo": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memo"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "other": {
+            "items": {
+              "$ref": "#/components/schemas/OtherPosting"
+            },
+            "title": "Other",
+            "type": "array"
+          },
+          "payee": {
+            "title": "Payee",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DraftStatus"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Tags",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft_id",
+          "source_id",
+          "row",
+          "date",
+          "payee",
+          "narration",
+          "memo",
+          "reference",
+          "anchor",
+          "other",
+          "tags",
+          "links",
+          "flag",
+          "status"
+        ],
+        "title": "Draft",
+        "type": "object"
+      },
+      "DraftStatus": {
+        "properties": {
+          "needs": {
+            "items": {
+              "enum": [
+                "category",
+                "review"
+              ],
+              "type": "string"
+            },
+            "title": "Needs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "needs"
+        ],
+        "title": "DraftStatus",
         "type": "object"
       },
       "DriveNotice": {
@@ -5388,6 +5877,22 @@
         "title": "Envelope[Page[AccountItem]]",
         "type": "object"
       },
+      "Envelope_Page_Draft__": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Page_Draft_"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Page[Draft]]",
+        "type": "object"
+      },
       "Envelope_Page_TransactionBlock__": {
         "properties": {
           "data": {
@@ -5402,6 +5907,22 @@
           "meta"
         ],
         "title": "Envelope[Page[TransactionBlock]]",
+        "type": "object"
+      },
+      "Envelope_Parsed_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Parsed"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[Parsed]",
         "type": "object"
       },
       "Envelope_Proposal_": {
@@ -5616,6 +6137,9 @@
                 "AGENT_KEY_UNKNOWN": "#/components/schemas/AgentKeyUnknownError",
                 "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
+                "ANCHOR_NEEDED": "#/components/schemas/AnchorNeededError",
+                "ANCHOR_NOT_OPEN": "#/components/schemas/AnchorNotOpenError",
+                "ANCHOR_WRONG_KIND": "#/components/schemas/AnchorWrongKindError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
                 "BUSY": "#/components/schemas/BusyError",
@@ -5640,6 +6164,8 @@
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
                 "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableError",
+                "FILE_UNREADABLE": "#/components/schemas/FileUnreadableError",
+                "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
                 "INTERNAL": "#/components/schemas/InternalError",
                 "JOB_CANCELLED": "#/components/schemas/JobCancelledError",
                 "LEDGER_CHANGING": "#/components/schemas/LedgerChangingError",
@@ -5873,6 +6399,21 @@
                 "$ref": "#/components/schemas/RequestIdReusedError"
               },
               {
+                "$ref": "#/components/schemas/FileUnreadableError"
+              },
+              {
+                "$ref": "#/components/schemas/ImportSessionsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorNeededError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorWrongKindError"
+              },
+              {
+                "$ref": "#/components/schemas/AnchorNotOpenError"
+              },
+              {
                 "$ref": "#/components/schemas/SessionUnreadableError"
               },
               {
@@ -5967,6 +6508,129 @@
         ],
         "title": "FileDiff",
         "type": "object"
+      },
+      "FileRef": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "FileRef",
+        "type": "object"
+      },
+      "FileUnreadableDetails": {
+        "description": "Why a file named by its path was not read (shared-layer §4.3's one code; `app.platform.file_read`; S1500):\n`why` one word; `reason` the reader's own words when it read the file and refused it (`unreadable`), which quote\nnothing of the file.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "why": {
+            "$ref": "#/components/schemas/FileUnreadableWhy"
+          }
+        },
+        "required": [
+          "why",
+          "reason"
+        ],
+        "title": "FileUnreadableDetails",
+        "type": "object"
+      },
+      "FileUnreadableError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "FILE_UNREADABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/FileUnreadableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "FileUnreadableError",
+        "type": "object"
+      },
+      "FileUnreadableWhy": {
+        "enum": [
+          "not_absolute",
+          "missing",
+          "not_a_file",
+          "link_out",
+          "extension",
+          "unreadable",
+          "changed"
+        ],
+        "type": "string"
       },
       "Guide": {
         "description": "Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).",
@@ -6069,6 +6733,76 @@
           "engine"
         ],
         "title": "HealthData",
+        "type": "object"
+      },
+      "ImportSessionsFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IMPORT_SESSIONS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ImportSessionsFullError",
         "type": "object"
       },
       "InClosedAccounts": {
@@ -7927,6 +8661,28 @@
         "title": "NewerWorkspaceProblem",
         "type": "object"
       },
+      "NotCheckedRow": {
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "opening",
+              "after_last_balance"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "why"
+        ],
+        "title": "NotCheckedRow",
+        "type": "object"
+      },
       "NotReadyPhase": {
         "const": "WARMING",
         "type": "string"
@@ -7956,6 +8712,30 @@
           "unsafe_app_folder"
         ],
         "type": "string"
+      },
+      "NotTransactionRow": {
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "why": {
+            "enum": [
+              "header",
+              "footer",
+              "blank",
+              "no_amount"
+            ],
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "why"
+        ],
+        "title": "NotTransactionRow",
+        "type": "object"
       },
       "OpenRequest": {
         "description": "`retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry\nwith that action first (the module's docstring). No path and no hash: the action is the server's own report's.",
@@ -8121,6 +8901,38 @@
         "title": "OperationUnknownError",
         "type": "object"
       },
+      "OtherPosting": {
+        "properties": {
+          "account": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account"
+          },
+          "amount": {
+            "title": "Amount",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "amount",
+          "currency"
+        ],
+        "title": "OtherPosting",
+        "type": "object"
+      },
       "OutsideChange": {
         "additionalProperties": false,
         "description": "An \"Outside change, no Undo\" row (derived from the sha chain, never written): the files, and the change it was\nfound at.",
@@ -8217,6 +9029,58 @@
         "title": "Page[AccountItem]",
         "type": "object"
       },
+      "Page_Draft_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[Draft]",
+        "type": "object"
+      },
       "Page_TransactionBlock_": {
         "properties": {
           "items": {
@@ -8267,6 +9131,79 @@
           "total"
         ],
         "title": "Page[TransactionBlock]",
+        "type": "object"
+      },
+      "ParseFile": {
+        "additionalProperties": false,
+        "properties": {
+          "anchor_account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id.",
+            "title": "Anchor Account"
+          },
+          "file": {
+            "$ref": "#/components/schemas/FileRef"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Your open import to add the file to; leave it out to start a new import.",
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "request_id",
+          "file"
+        ],
+        "title": "ParseFile",
+        "type": "object"
+      },
+      "Parsed": {
+        "properties": {
+          "drafts_page": {
+            "$ref": "#/components/schemas/Page_Draft_"
+          },
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceFacts"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page"
+        ],
+        "title": "Parsed",
         "type": "object"
       },
       "Party": {
@@ -10124,6 +11061,34 @@
         ],
         "type": "string"
       },
+      "RejectedRow": {
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "why",
+          "message"
+        ],
+        "title": "RejectedRow",
+        "type": "object"
+      },
       "RequestIdReusedError": {
         "properties": {
           "class": {
@@ -10820,6 +11785,97 @@
         "title": "SetAsideCall",
         "type": "object"
       },
+      "SourceFacts": {
+        "description": "One statement read into an import (`app.importing.reading`).",
+        "properties": {
+          "anchor_account": {
+            "title": "Anchor Account",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "anchor_from": {
+            "enum": [
+              "detected",
+              "given"
+            ],
+            "title": "Anchor From",
+            "type": "string"
+          },
+          "buckets": {
+            "$ref": "#/components/schemas/Buckets"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "dates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Dates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "const": "ofx",
+            "title": "Kind",
+            "type": "string"
+          },
+          "ledger_ends": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Ends"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/StatementCheck"
+          }
+        },
+        "required": [
+          "source_id",
+          "name",
+          "kind",
+          "rule",
+          "anchor_account",
+          "anchor_from",
+          "currency",
+          "dates",
+          "ledger_ends",
+          "buckets",
+          "statement"
+        ],
+        "title": "SourceFacts",
+        "type": "object"
+      },
       "SqlInput": {
         "additionalProperties": false,
         "properties": {
@@ -10908,6 +11964,242 @@
           "truncated"
         ],
         "title": "SqlRows",
+        "type": "object"
+      },
+      "StatementBreak": {
+        "description": "Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).",
+        "properties": {
+          "day": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "off_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Off By"
+          },
+          "row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row"
+          },
+          "stated": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          }
+        },
+        "required": [
+          "row",
+          "day",
+          "stated",
+          "expected",
+          "off_by",
+          "why",
+          "message"
+        ],
+        "title": "StatementBreak",
+        "type": "object"
+      },
+      "StatementCheck": {
+        "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
+          "breaks": {
+            "items": {
+              "$ref": "#/components/schemas/StatementBreak"
+            },
+            "title": "Breaks",
+            "type": "array"
+          },
+          "checked_rows": {
+            "title": "Checked Rows",
+            "type": "integer"
+          },
+          "closed_day": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed Day"
+          },
+          "closing": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing"
+          },
+          "closing_ledger_sign": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closing Ledger Sign"
+          },
+          "kind": {
+            "enum": [
+              "balance_column",
+              "ofx",
+              "none"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines_after": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines After"
+          },
+          "lines_on_day": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lines On Day"
+          },
+          "lines_sum": {
+            "title": "Lines Sum",
+            "type": "string",
+            "x-ft-type": "Money"
+          },
+          "not_checked": {
+            "items": {
+              "$ref": "#/components/schemas/NotCheckedRow"
+            },
+            "title": "Not Checked",
+            "type": "array"
+          },
+          "opening": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opening"
+          },
+          "sign_reversed": {
+            "title": "Sign Reversed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "opening",
+          "closing",
+          "as_of",
+          "closing_ledger_sign",
+          "lines_sum",
+          "checked_rows",
+          "breaks",
+          "not_checked",
+          "sign_reversed",
+          "closed_day",
+          "lines_on_day",
+          "lines_after"
+        ],
+        "title": "StatementCheck",
         "type": "object"
       },
       "StopCause": {
@@ -14406,6 +15698,156 @@
           }
         },
         "summary": "Move the damaged change records out of Finzytrack's activity list into its set-aside folder (nothing is deleted), so the list and saving work again. Use it when changes_list answers TRAIL_RECORDS_DAMAGED or changes_apply TRAIL_RECORD_UNREADABLE. Answers how many changes had records moved.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.drafts.list": {
+      "get": {
+        "operationId": "import_drafts_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 4096,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 1000,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One source's drafts; leave it out for every source.",
+            "in": "query",
+            "name": "source_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One source's drafts; leave it out for every source.",
+              "title": "Source Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Page_Draft__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/import.parse_file": {
+      "post": {
+        "operationId": "import_parse_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ParseFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_Parsed_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your open import.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

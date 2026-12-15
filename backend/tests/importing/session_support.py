@@ -3,7 +3,10 @@ gate, and a container whose app folder is the test's own (`local/<key>/import-se
 
 from __future__ import annotations
 
+import json
+import sqlite3
 import uuid
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -11,12 +14,13 @@ from typing import Any, cast
 from app.importing.core.session import FAMILY, SOURCE_NAME
 from app.platform.clock import FrozenClock
 from app.platform.plans import PlanCaller
-from app.platform.sessions import Answered, NewSource, SessionStore, Step, View
+from app.platform.sessions import Answered, NewSource, SessionStore, View
 from app.workspaces.containers import Checks, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, client, create_app
 from tests.mcp.support import Agent
-from tests.transactions.support import K, Rig
+from tests.platform.steps import Step
+from tests.transactions.support import GEN1, GEN2, K, Rig, T
 
 WINDOW = PlanCaller("window")
 AGENT = PlanCaller("agent", "tests-agent", None)
@@ -33,8 +37,23 @@ def echo(v: View) -> dict[str, Any]:
 
 
 class SessionRig(Rig):
-    def __init__(self, tmp: Path) -> None:
-        super().__init__(tmp, [])
+    def __init__(
+        self,
+        tmp: Path,
+        txns: list[T] | None = None,
+        accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
+        meta: Mapping[str, Mapping[str, Any]] | None = None,
+    ) -> None:
+        """`accounts` are `m_accounts` rows (name, kind, open, close); `meta` the `open` metadata of some of them."""
+        super().__init__(tmp, txns or [], accounts=accounts)
+        for name in (GEN1, GEN2):
+            con = sqlite3.connect(self.folder / name)
+            try:
+                for account, values in (meta or {}).items():
+                    con.execute("UPDATE m_accounts SET metadata_json = ? WHERE name = ?", (json.dumps(values), account))
+                con.commit()
+            finally:
+                con.close()
         self.app_local = tmp / "app"
         checks = Checks(jobs=cast("Any", None), clock=FrozenClock(T0), app_local_data=self.app_local)
         self.container.containers[K] = WorkspaceContainer(

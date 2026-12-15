@@ -217,7 +217,7 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     """The inventory (§4.6 item 1: "every existing agent-visible operation given its jobs"): the registry's operations
     offered to agents, by behaviour (`Op.agents`), each with a job; counted so a change in the set is seen here."""
     offered = [op for op in REGISTRY.ops if op.agents]
-    assert len(offered) == 19  # S0333: 18 tools before, and guide_get
+    assert len(offered) == 21  # S0333: 18 tools before, and guide_get; S1500: import_parse_file, _drafts_list
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     assert hidden == ["changes_mark_reviewed"]
@@ -713,6 +713,9 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "WORKSPACE_NOT_OPEN": "workspaces_current",
         "WORKSPACE_UNKNOWN": "workspaces_current",
         "ACCOUNT_UNKNOWN": "accounts_list",
+        "ANCHOR_NEEDED": "accounts_list",  # S1500: the statement's account is the remedy
+        "ANCHOR_WRONG_KIND": "accounts_list",
+        "ANCHOR_NOT_OPEN": "accounts_list",
         "CHANGE_NOT_SETTLED": "changes_get",
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
     }

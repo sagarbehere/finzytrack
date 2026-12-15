@@ -3271,6 +3271,1139 @@
       "description": "The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's.\nUse for: learn the steps of a job that takes several tools."
     },
     {
+      "name": "import.drafts.list",
+      "mcp_name": "import_drafts_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/import.drafts.list",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "maxLength": 4096,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "limit": {
+            "default": 100,
+            "maximum": 1000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "session_id": {
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "source_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "One source's drafts; leave it out for every source.",
+            "title": "Source Id"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "title": "ListDrafts",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "needs"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "OtherPosting": {
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total"
+        ],
+        "title": "Page[Draft]",
+        "type": "object"
+      },
+      "errors": [
+        "CURSOR_MISMATCH",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "List the lines of one of your open imports in Finzytrack, a page at a time, each with its account posting and the category still to give.\nUse for: see the lines of an import in progress, a page at a time."
+    },
+    {
+      "name": "import.parse_file",
+      "mcp_name": "import_parse_file",
+      "version": 1,
+      "kind": "stage",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/import.parse_file",
+      "agents": true,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "FileRef": {
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "description": "The statement file's full path on this computer, such as /Users/me/Downloads/march.ofx.",
+                "maxLength": 4096,
+                "minLength": 1,
+                "title": "Path",
+                "type": "string"
+              }
+            },
+            "required": [
+              "path"
+            ],
+            "title": "FileRef",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "file": {
+            "$ref": "#/$defs/FileRef"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Your open import to add the file to; leave it out to start a new import.",
+            "title": "Session Id"
+          },
+          "anchor_account": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id.",
+            "title": "Anchor Account"
+          }
+        },
+        "required": [
+          "request_id",
+          "file"
+        ],
+        "title": "ParseFile",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AnchorPosting": {
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "AnchorPosting",
+            "type": "object"
+          },
+          "Buckets": {
+            "description": "Every row of the file in one bucket (INV-14): `rows = lines + not_transactions + rejected`.",
+            "properties": {
+              "rows": {
+                "title": "Rows",
+                "type": "integer"
+              },
+              "lines": {
+                "title": "Lines",
+                "type": "integer"
+              },
+              "not_transactions": {
+                "items": {
+                  "$ref": "#/$defs/NotTransactionRow"
+                },
+                "title": "Not Transactions",
+                "type": "array"
+              },
+              "rejected": {
+                "items": {
+                  "$ref": "#/$defs/RejectedRow"
+                },
+                "title": "Rejected",
+                "type": "array"
+              }
+            },
+            "required": [
+              "rows",
+              "lines",
+              "not_transactions",
+              "rejected"
+            ],
+            "title": "Buckets",
+            "type": "object"
+          },
+          "Dates": {
+            "properties": {
+              "first": {
+                "title": "First",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "last": {
+                "title": "Last",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              }
+            },
+            "required": [
+              "first",
+              "last"
+            ],
+            "title": "Dates",
+            "type": "object"
+          },
+          "Draft": {
+            "description": "One line of an import (A-import B.2 \"The Draft\"; `app.importing.reading.draft_of`).",
+            "properties": {
+              "draft_id": {
+                "title": "Draft Id",
+                "type": "string"
+              },
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "reference": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Reference"
+              },
+              "anchor": {
+                "$ref": "#/$defs/AnchorPosting"
+              },
+              "other": {
+                "items": {
+                  "$ref": "#/$defs/OtherPosting"
+                },
+                "title": "Other",
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "status": {
+                "$ref": "#/$defs/DraftStatus"
+              }
+            },
+            "required": [
+              "draft_id",
+              "source_id",
+              "row",
+              "date",
+              "payee",
+              "narration",
+              "memo",
+              "reference",
+              "anchor",
+              "other",
+              "tags",
+              "links",
+              "flag",
+              "status"
+            ],
+            "title": "Draft",
+            "type": "object"
+          },
+          "DraftStatus": {
+            "properties": {
+              "needs": {
+                "items": {
+                  "enum": [
+                    "category",
+                    "review"
+                  ],
+                  "type": "string"
+                },
+                "title": "Needs",
+                "type": "array"
+              }
+            },
+            "required": [
+              "needs"
+            ],
+            "title": "DraftStatus",
+            "type": "object"
+          },
+          "NotCheckedRow": {
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "opening",
+                  "after_last_balance"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "why"
+            ],
+            "title": "NotCheckedRow",
+            "type": "object"
+          },
+          "NotTransactionRow": {
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "why": {
+                "enum": [
+                  "header",
+                  "footer",
+                  "blank",
+                  "no_amount"
+                ],
+                "title": "Why",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "why"
+            ],
+            "title": "NotTransactionRow",
+            "type": "object"
+          },
+          "OtherPosting": {
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "currency"
+            ],
+            "title": "OtherPosting",
+            "type": "object"
+          },
+          "Page_Draft_": {
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Draft"
+                },
+                "title": "Items",
+                "type": "array"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "prev_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Prev Cursor"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              }
+            },
+            "required": [
+              "items",
+              "next_cursor",
+              "prev_cursor",
+              "total"
+            ],
+            "title": "Page[Draft]",
+            "type": "object"
+          },
+          "RejectedRow": {
+            "properties": {
+              "row": {
+                "title": "Row",
+                "type": "integer"
+              },
+              "column": {
+                "title": "Column",
+                "type": "integer"
+              },
+              "why": {
+                "title": "Why",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string"
+              }
+            },
+            "required": [
+              "row",
+              "column",
+              "why",
+              "message"
+            ],
+            "title": "RejectedRow",
+            "type": "object"
+          },
+          "SourceFacts": {
+            "description": "One statement read into an import (`app.importing.reading`).",
+            "properties": {
+              "source_id": {
+                "title": "Source Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "kind": {
+                "const": "ofx",
+                "title": "Kind",
+                "type": "string"
+              },
+              "rule": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Rule"
+              },
+              "anchor_account": {
+                "title": "Anchor Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "anchor_from": {
+                "enum": [
+                  "detected",
+                  "given"
+                ],
+                "title": "Anchor From",
+                "type": "string"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "dates": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Dates"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "ledger_ends": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Ledger Ends"
+              },
+              "buckets": {
+                "$ref": "#/$defs/Buckets"
+              },
+              "statement": {
+                "$ref": "#/$defs/StatementCheck"
+              }
+            },
+            "required": [
+              "source_id",
+              "name",
+              "kind",
+              "rule",
+              "anchor_account",
+              "anchor_from",
+              "currency",
+              "dates",
+              "ledger_ends",
+              "buckets",
+              "statement"
+            ],
+            "title": "SourceFacts",
+            "type": "object"
+          },
+          "StatementBreak": {
+            "description": "Where the file's balance and its lines disagree (`app.importing.core.statement.Break`).",
+            "properties": {
+              "row": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Row"
+              },
+              "day": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Day"
+              },
+              "stated": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              },
+              "why": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Why"
+              },
+              "message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Message"
+              }
+            },
+            "required": [
+              "row",
+              "day",
+              "stated",
+              "expected",
+              "off_by",
+              "why",
+              "message"
+            ],
+            "title": "StatementBreak",
+            "type": "object"
+          },
+          "StatementCheck": {
+            "description": "The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "balance_column",
+                  "ofx",
+                  "none"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "opening": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Opening"
+              },
+              "closing": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing"
+              },
+              "as_of": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "As Of"
+              },
+              "closing_ledger_sign": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closing Ledger Sign"
+              },
+              "lines_sum": {
+                "title": "Lines Sum",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "checked_rows": {
+                "title": "Checked Rows",
+                "type": "integer"
+              },
+              "breaks": {
+                "items": {
+                  "$ref": "#/$defs/StatementBreak"
+                },
+                "title": "Breaks",
+                "type": "array"
+              },
+              "not_checked": {
+                "items": {
+                  "$ref": "#/$defs/NotCheckedRow"
+                },
+                "title": "Not Checked",
+                "type": "array"
+              },
+              "sign_reversed": {
+                "title": "Sign Reversed",
+                "type": "boolean"
+              },
+              "closed_day": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Closed Day"
+              },
+              "lines_on_day": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines On Day"
+              },
+              "lines_after": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Lines After"
+              }
+            },
+            "required": [
+              "kind",
+              "opening",
+              "closing",
+              "as_of",
+              "closing_ledger_sign",
+              "lines_sum",
+              "checked_rows",
+              "breaks",
+              "not_checked",
+              "sign_reversed",
+              "closed_day",
+              "lines_on_day",
+              "lines_after"
+            ],
+            "title": "StatementCheck",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "session_id": {
+            "title": "Session Id",
+            "type": "string"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/$defs/SourceFacts"
+          },
+          "drafts_page": {
+            "$ref": "#/$defs/Page_Draft_"
+          }
+        },
+        "required": [
+          "session_id",
+          "session_revision",
+          "source",
+          "drafts_page"
+        ],
+        "title": "Parsed",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "ANCHOR_NEEDED",
+        "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_KIND",
+        "FILE_UNREADABLE",
+        "IMPORT_SESSIONS_FULL",
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "REQUEST_ID_REUSED",
+        "SESSION_UNKNOWN",
+        "SESSION_UNREADABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your open import.\nUse for: read a bank or card statement file into an import, to see its lines and its balance check before saving."
+    },
+    {
       "name": "import.sessions.discard",
       "mcp_name": "import_sessions_discard",
       "version": 1,

@@ -1051,3 +1051,53 @@ def _key(value: object, sort: Sort) -> Key:
     date is 10 characters, a payee key at most `PAYEE_KEY_CHARS`)."""
     text = _text(value)
     return None if sort == "amount" and len(text) > AMOUNT_KEY_CHARS else text
+
+
+# --- an import's anchor (A-import I4b; S1500) -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorFacts:
+    """A declared account as an import's anchor check reads it: its canonical kind and its `open` and `close` dates
+    (ISO text; `close_date` None while open)."""
+
+    name: str
+    kind: str | None
+    open_date: str | None
+    close_date: str | None
+
+
+OFX_BANK_ID: Final = "ofx-bank-id"
+"""The `open`'s key holding a set of OFX account ids, separated by single spaces (ADR-0026 amendment of 2026-12-11)."""
+
+
+def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
+    """The declared account `name` (compared exactly), or None when no `open` names it (a parent is no anchor)."""
+    require_table(con, "m_accounts")
+    rows = _run(con, "SELECT name, account_kind, open_date, close_date FROM m_accounts WHERE name = ?", (name,))
+    if not rows:
+        return None
+    n, kind, opened, closed = rows[0]
+    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed))
+
+
+def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:
+    """The declared accounts whose `ofx-bank-id` set holds `account_id` as one of its elements (exactly; CAP-IMP-OFX-
+    DETECT; ADR-0026: "an id is present when it is one of the elements"), in name order. A value that is not text is
+    no set of ids."""
+    require_table(con, "m_accounts")
+    sql = (
+        "SELECT name, json_extract(metadata_json, '$.\"ofx-bank-id\"') FROM m_accounts"
+        " WHERE metadata_json IS NOT NULL AND json_valid(metadata_json)"
+        " AND json_type(metadata_json, '$.\"ofx-bank-id\"') = 'text' ORDER BY name"
+    )
+    return tuple(_text(n) for n, ids in _run(con, sql, ()) if isinstance(ids, str) and account_id in ids.split(" "))
+
+
+def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
+    """The latest date of a posting on exactly `account`, by any writer (A-import D3, `ledger_ends`), or None. A scan
+    of the postings (the mirror has no index on the account; one read per source): `accounts.list`'s `last_line`
+    replaces it (JB-27, BL-1502)."""
+    require_table(con, "m_postings")
+    rows = _run(con, "SELECT MAX(transaction_date) FROM m_postings WHERE account = ?", (account,))
+    return _opt_text(rows[0][0]) if rows else None

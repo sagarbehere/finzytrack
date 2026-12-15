@@ -192,6 +192,11 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SESSION_HELD": ErrorClass.CONFLICT,  # S0307: its save has no known outcome yet
         "REQUEST_ID_REUSED": ErrorClass.INVALID,  # S0307 fix round 3 (RT2-3): the caller's id, sent for another call
         "SESSION_UNREADABLE": ErrorClass.UNAVAILABLE,  # S0307 (INV-22): refused whole until discarded
+        "FILE_UNREADABLE": ErrorClass.INVALID,  # S1500 (shared-layer §4.3): the path or the file the caller named
+        "IMPORT_SESSIONS_FULL": ErrorClass.CONFLICT,  # S1500: until one of the caller's imports ends
+        "ANCHOR_NEEDED": ErrorClass.INVALID,  # S1500: the caller names the account
+        "ANCHOR_WRONG_KIND": ErrorClass.INVALID,
+        "ANCHOR_NOT_OPEN": ErrorClass.INVALID,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

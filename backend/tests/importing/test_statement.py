@@ -1,0 +1,391 @@
+"""The import's statement check (`app.importing.core.statement`; A-import B.2 "The statement check", Part A "Finance
+meaning", D1, D2, D5, D16; ADR-0028; CAP-RECON-IMPORT-CHECK's check half; L4-04; S1500).
+
+Spec, from the design (never from the code): with a Balance column, the file's rows are checked in its own order
+(reversed when its dates descend), one day's consecutive rows as one group that agrees when the balance before it plus
+its amounts equals one of its stated balances; a break names the row (a day of one row) or the day, with the stated
+balance, the expected one and "off by" (stated minus expected), and the check goes on from the file's balance, so a
+misread row breaks alone; empty balance cells are carried to the next stated one; an unreadable balance cell is a
+break with its reason; the opening is the stated opening row when there is one, else the first stated balance minus
+its own amount, that row then not checked; rows after the last stated balance are not checked (S0282 RT-F6); the check
+runs in the file's own sign and the closing is also given in the ledger's (after the rule's flip); "wrong way round"
+when every break is off by twice its own amount. OFX: the closing (LEDGERBAL) is shown, at the end of the day before
+DTASOF only when the file proves that day closed (owner, 2026-12-12: "Closed day only if proven (Recommended)"), else
+at DTASOF's own date with the count of lines on that day and after it. All numbers come from the design's worked
+example (board 3) or are invented (INV-23).
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+from decimal import Decimal
+
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from app.domain.parse import Unreadable
+from app.domain.text import UntrustedText
+from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
+from app.importing.core.statement import (
+    AFTER_LAST_BALANCE,
+    OPENING,
+    Break,
+    NotChecked,
+    check_balance_column,
+    check_ofx,
+    day_end,
+    day_groups,
+    no_balance,
+)
+
+pytestmark = [pytest.mark.cap("CAP-RECON-IMPORT-CHECK")]
+
+D = Decimal
+T = UntrustedText("")
+
+# board 3's file: rows 2-9 (row 1 the header), the opening 3,732.95, each line's amount and the balance after it
+BOARD3: tuple[tuple[str, str, str | None], ...] = (
+    ("2026-03-02", "-42.50", "3690.45"),
+    ("2026-03-03", "-18.20", "3672.25"),
+    ("2026-03-05", "2400.00", "6072.25"),
+    ("2026-03-06", "-96.10", "5976.15"),
+    ("2026-03-07", "-12.00", "5964.15"),
+    ("2026-03-09", "-250.00", "5714.15"),
+    ("2026-03-11", "-63.75", "5650.40"),
+    ("2026-03-14", "-389.00", "5261.40"),
+)
+
+
+def line(row: int, day: str, amount: str, balance: str | Unreadable | None, *, flip: bool = False) -> Line:
+    """A read line: `amount` in the file's own sign; the ledger's is its negation under a flip."""
+    file_amount = D(amount)
+    held = D(balance) if isinstance(balance, str) else balance
+    return Line(row, date.fromisoformat(day), -file_amount if flip else file_amount, file_amount, T, T, T, held)
+
+
+def board3(rows: tuple[tuple[str, str, str | None], ...] = BOARD3, first_row: int = 2) -> list[RowOutcome]:
+    return [line(first_row + i, d, a, b) for i, (d, a, b) in enumerate(rows)]
+
+
+def opening_row(row: int, balance: str) -> NotTransaction:
+    return NotTransaction(row, NotTransactionWhy.NO_AMOUNT, balance=D(balance))
+
+
+# --- every row agrees -------------------------------------------------------------------------------------------------
+
+
+def test_the_board_3_file_agrees_row_by_row() -> None:
+    s = check_balance_column(board3(), flip=False)
+    assert s.source == "balance_column"
+    assert (s.opening, s.closing, s.as_of) == (D("3732.95"), D("5261.40"), date(2026, 3, 14))
+    assert s.lines_sum == D("1528.45")
+    assert s.breaks == ()
+    # the opening is worked out from the first row, so that row is not checked (the design's words)
+    assert s.not_checked == (NotChecked(2, OPENING),)
+    assert s.checked_rows == 7
+    assert s.sign_reversed is False
+    assert s.closing_ledger_sign == D("5261.40")
+
+
+def test_a_stated_opening_row_is_the_opening_and_every_line_is_checked() -> None:
+    rows = [opening_row(1, "3732.95"), *board3()]
+    s = check_balance_column(rows, flip=False)
+    assert (s.opening, s.closing) == (D("3732.95"), D("5261.40"))
+    assert (s.breaks, s.not_checked, s.checked_rows) == ((), (), 8)
+
+
+def test_a_stated_opening_that_disagrees_breaks_the_first_row() -> None:
+    rows = [opening_row(1, "3700.00"), *board3()]
+    s = check_balance_column(rows, flip=False)
+    # 3,700.00 + (-42.50) = 3,657.50 expected; the file says 3,690.45 after row 2
+    assert s.breaks == (Break(row=2, day=None, stated=D("3690.45"), expected=D("3657.50"), off_by=D("32.95")),)
+    assert s.checked_rows == 8
+
+
+def test_a_second_balance_only_row_before_the_lines_is_checked_against_the_first() -> None:
+    rows = [opening_row(1, "3732.95"), opening_row(2, "3700.00"), *board3(first_row=3)]
+    s = check_balance_column(rows, flip=False)
+    assert s.opening == D("3732.95")
+    assert s.breaks[0] == Break(row=2, day=None, stated=D("3700.00"), expected=D("3732.95"), off_by=D("-32.95"))
+
+
+# --- a misread or missing row breaks where it is ----------------------------------------------------------------------
+
+
+def test_a_misread_amount_breaks_at_its_own_row_and_the_next_row_agrees() -> None:
+    rows: list[tuple[str, str, str | None]] = list(BOARD3)
+    rows[3] = ("2026-03-06", "-26.10", "5976.15")  # the -96.10 of the file's row 5 misread
+    s = check_balance_column(board3(tuple(rows)), flip=False)
+    # the design's words: 6,072.25 + (-26.10) = 6,046.15, the file says 5,976.15: off by 70.00, the file is lower
+    assert s.breaks == (Break(row=5, day=None, stated=D("5976.15"), expected=D("6046.15"), off_by=D("-70.00")),)
+    assert s.sign_reversed is False
+
+
+def test_a_row_that_could_not_be_read_breaks_at_the_next_read_row() -> None:
+    outcomes = board3()
+    outcomes[3] = Rejected(5, 3, "amount_not_a_number", "The amount is not a number.", T)
+    s = check_balance_column(outcomes, flip=False)
+    # row 5's -96.10 is missing: row 6 expects 6,072.25 - 12.00 = 6,060.25 against the file's 5,964.15
+    assert s.breaks == (Break(row=6, day=None, stated=D("5964.15"), expected=D("6060.25"), off_by=D("-96.10")),)
+    assert s.lines_sum == D("1528.45") - D("-96.10")
+
+
+def test_an_unreadable_balance_cell_is_a_break_with_its_reason_and_is_carried() -> None:
+    why = Unreadable("amount_not_a_number", "The amount is not a number.")
+    rows = board3()
+    rows[2] = line(4, "2026-03-05", "2400.00", why)
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (Break(row=4, day=None, stated=None, expected=None, off_by=None, reason=why),)
+    # row 5 checks rows 4 and 5 together: 3,672.25 + 2,400.00 - 96.10 = 5,976.15
+    assert s.checked_rows == 7
+
+
+def test_empty_balance_cells_are_checked_with_the_next_stated_balance() -> None:
+    rows: list[tuple[str, str, str | None]] = list(BOARD3)
+    rows[1] = ("2026-03-03", "-18.20", None)
+    rows[2] = ("2026-03-05", "2400.00", None)
+    s = check_balance_column(board3(tuple(rows)), flip=False)
+    assert (s.breaks, s.checked_rows) == ((), 7)
+    bad: list[tuple[str, str, str | None]] = list(rows)
+    bad[2] = ("2026-03-05", "2300.00", None)  # 100.00 short, shown at the next row that states a balance
+    s = check_balance_column(board3(tuple(bad)), flip=False)
+    assert s.breaks == (Break(row=5, day=None, stated=D("5976.15"), expected=D("5876.15"), off_by=D("100.00")),)
+
+
+def test_a_file_with_one_stated_balance_closes_on_it() -> None:
+    s = check_balance_column(
+        [line(2, "2026-03-02", "-42.50", "3690.45"), line(3, "2026-03-03", "-18.20", None)], flip=False
+    )
+    assert (s.opening, s.closing, s.as_of, s.checked_rows) == (D("3732.95"), D("3690.45"), date(2026, 3, 2), 0)
+    assert s.not_checked == (NotChecked(2, OPENING), NotChecked(3, AFTER_LAST_BALANCE))
+
+
+def test_rows_after_the_last_stated_balance_are_not_checked() -> None:
+    rows: list[tuple[str, str, str | None]] = list(BOARD3)
+    rows[6] = ("2026-03-11", "-63.75", None)
+    rows[7] = ("2026-03-14", "-389.00", None)
+    s = check_balance_column(board3(tuple(rows)), flip=False)
+    assert s.not_checked == (
+        NotChecked(2, OPENING),
+        NotChecked(8, AFTER_LAST_BALANCE),
+        NotChecked(9, AFTER_LAST_BALANCE),
+    )
+    assert (s.closing, s.as_of, s.checked_rows) == (D("5714.15"), date(2026, 3, 9), 5)
+
+
+# --- one day's rows are one group (D5) --------------------------------------------------------------------------------
+
+
+def test_one_days_rows_in_any_order_agree_as_a_group() -> None:
+    # the bank lists the 7th's two rows newest first: their running balances do not follow the listed order
+    rows = (
+        ("2026-03-05", "2400.00", "6072.25"),
+        ("2026-03-07", "-96.10", "5964.15"),
+        ("2026-03-07", "-12.00", "6060.25"),
+        ("2026-03-09", "-250.00", "5714.15"),
+    )
+    s = check_balance_column([opening_row(1, "3672.25"), *board3(rows)], flip=False)
+    assert (s.breaks, s.checked_rows, s.closing) == ((), 4, D("5714.15"))
+
+
+def test_a_day_that_does_not_agree_is_named_not_a_row() -> None:
+    rows = (
+        ("2026-03-05", "2400.00", "6072.25"),
+        ("2026-03-07", "-96.10", "5906.15"),
+        ("2026-03-07", "-12.00", "5894.15"),
+        ("2026-03-09", "-250.00", "5644.15"),
+    )
+    s = check_balance_column([opening_row(1, "3672.25"), *board3(rows)], flip=False)
+    # the design's words: the day's 2 lines add up to -108.10 from 6,072.25, so 5,964.15 was expected; the file's
+    # balance after that day is 5,894.15: off by 70.00, the file's balance is lower; the 9th then agrees from it
+    assert s.breaks == (
+        Break(row=None, day=date(2026, 3, 7), stated=D("5894.15"), expected=D("5964.15"), off_by=D("-70.00")),
+    )
+
+
+def test_day_groups_and_day_end_are_the_same_functions_reconcile_uses() -> None:
+    days = [date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2), date(2026, 3, 1)]
+    assert [len(g) for g in day_groups(days, lambda d: d)] == [2, 1, 1]  # consecutive only
+    assert day_end(D("100"), [D("-10"), D("-5")], [D("95"), D("85")]) == D("85")
+    assert day_end(D("100"), [D("-10"), D("-5")], [D("95"), D("90")]) is None
+
+
+# --- the order and the sign -------------------------------------------------------------------------------------------
+
+
+def test_a_file_whose_dates_descend_is_checked_from_the_bottom() -> None:
+    newest_first = [line(2 + i, d, a, b) for i, (d, a, b) in enumerate(reversed(BOARD3))]
+    s = check_balance_column(newest_first, flip=False)
+    assert (s.opening, s.closing, s.as_of, s.breaks) == (D("3732.95"), D("5261.40"), date(2026, 3, 14), ())
+    assert s.not_checked == (NotChecked(9, OPENING),)  # the oldest line, at the bottom of the file
+
+
+def test_a_card_file_is_checked_in_its_own_sign_and_its_closing_given_in_the_ledgers() -> None:
+    # the design's card example: purchases printed positive, the balance what you owe
+    rows: list[RowOutcome] = [opening_row(1, "100.00"), line(2, "2026-03-04", "42.50", "142.50", flip=True)]
+    s = check_balance_column(rows, flip=True)
+    assert (s.breaks, s.opening, s.closing) == ((), D("100.00"), D("142.50"))
+    assert s.closing_ledger_sign == D("-142.50")  # "closing balance -142.50 (you owe 142.50)"
+    assert s.lines_sum == D("42.50")  # the file's own sign
+
+
+def test_amounts_the_wrong_way_round_are_named_when_every_break_is_twice_its_amount() -> None:
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-04", "-42.50", "142.50"),
+        line(3, "2026-03-05", "-10.00", "152.50"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [b.off_by for b in s.breaks] == [D("85.00"), D("20.00")]
+    assert s.sign_reversed is True
+
+
+def test_one_break_that_is_not_twice_its_amount_is_not_the_wrong_way_round() -> None:
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-04", "-42.50", "142.50"),
+        line(3, "2026-03-05", "-10.00", "142.50"),  # off by 10.00, not 20.00
+    ]
+    assert check_balance_column(rows, flip=False).sign_reversed is False
+
+
+def test_breaks_with_no_amount_to_double_are_never_the_wrong_way_round() -> None:
+    why = Unreadable("amount_not_a_number", "The amount is not a number.")
+    rows: list[RowOutcome] = [opening_row(1, "100.00"), line(2, "2026-03-04", "-42.50", why)]
+    assert check_balance_column(rows, flip=False).sign_reversed is False
+
+
+def test_a_file_with_no_balance_says_so() -> None:
+    rows = board3(tuple((d, a, None) for d, a, _ in BOARD3))
+    s = check_balance_column(rows, flip=False)
+    assert s == no_balance(rows)
+    assert (s.source, s.opening, s.closing, s.checked_rows, s.breaks) == ("none", None, None, 0, ())
+    assert s.lines_sum == D("1528.45")
+
+
+# --- properties -------------------------------------------------------------------------------------------------------
+
+_cents = st.integers(min_value=-500_000, max_value=500_000).filter(lambda c: c != 0)
+
+
+@st.composite
+def _statements(draw: st.DrawFn) -> tuple[Decimal, list[tuple[date, Decimal]]]:
+    opening = D(draw(st.integers(min_value=-(10**7), max_value=10**7))) / 100
+    steps = draw(st.lists(st.tuples(st.integers(min_value=0, max_value=2), _cents), min_size=1, max_size=30))
+    day = date(2026, 1, 1)
+    out: list[tuple[date, Decimal]] = []
+    for gap, cents in steps:
+        day += timedelta(days=gap)
+        out.append((day, D(cents) / 100))
+    return opening, out
+
+
+def _rows(opening: Decimal, lines: list[tuple[date, Decimal]]) -> list[RowOutcome]:
+    running = opening
+    out: list[RowOutcome] = [opening_row(1, str(opening))]
+    for i, (day, amount) in enumerate(lines):
+        running += amount
+        out.append(Line(i + 2, day, amount, amount, T, T, T, running))
+    return out
+
+
+@settings(max_examples=200, deadline=None)
+@given(_statements())
+def test_balances_written_from_the_amounts_always_agree(data: tuple[Decimal, list[tuple[date, Decimal]]]) -> None:
+    opening, lines = data
+    s = check_balance_column(_rows(opening, lines), flip=False)
+    assert s.breaks == ()
+    assert s.closing == opening + s.lines_sum
+    assert s.checked_rows == len(lines)
+
+
+@settings(max_examples=200, deadline=None)
+@given(_statements(), st.data())
+def test_one_changed_amount_breaks_only_at_its_day(
+    data: tuple[Decimal, list[tuple[date, Decimal]]], pick: st.DataObject
+) -> None:
+    opening, lines = data
+    rows = _rows(opening, lines)
+    i = pick.draw(st.integers(min_value=0, max_value=len(lines) - 1))
+    delta = D(pick.draw(_cents)) / 100
+    old = rows[i + 1]
+    assert isinstance(old, Line)
+    assert isinstance(old.balance, Decimal)
+    rows[i + 1] = Line(old.row, old.date, old.amount + delta, old.statement_amount + delta, T, T, T, old.balance)
+    s = check_balance_column(rows, flip=False)
+    day = lines[i][0]
+    alone = sum(1 for d, _ in lines if d == day) == 1
+    if alone:  # a day of one row: exactly one break, at that row
+        assert s.breaks == (
+            Break(row=old.row, day=None, stated=old.balance, expected=old.balance + delta, off_by=-delta),
+        )
+    else:  # several rows of one day: a change that lands on another of its stated balances is taken as the day's end
+        # (D5's cost: the bank may list a day in any order), so the break may show at that day or a later one
+        assert all((b.day or day) >= day for b in s.breaks)
+        assert s.breaks == () or s.breaks[0].day == day or s.breaks[0].row is not None
+
+
+# --- OFX's closing balance (D16; the owner's answer of 2026-12-12) ----------------------------------------------------
+
+
+def ofx_lines(*days: str) -> list[RowOutcome]:
+    return [line(i + 1, d, "-4.50", None) for i, d in enumerate(days)]
+
+
+def test_an_ofx_closing_is_at_the_end_of_the_day_before_dtasof_when_the_file_proves_it() -> None:
+    s = check_ofx(
+        ofx_lines("2026-03-14", "2026-03-15"),
+        closing=D("1000.00"),
+        closing_ledger=D("1000.00"),
+        stated=date(2026, 3, 16),
+        end=date(2026, 3, 17),
+    )
+    assert (s.source, s.closing, s.closing_ledger_sign, s.as_of) == (
+        "ofx",
+        D("1000.00"),
+        D("1000.00"),
+        date(2026, 3, 15),
+    )
+    assert (s.closed_day, s.lines_on_day, s.lines_after, s.breaks, s.checked_rows) == (True, 0, 0, (), 0)
+    assert s.lines_sum == D("-9.00")
+
+
+@pytest.mark.parametrize(
+    ("days", "end", "rejected", "on_day", "after"),
+    [
+        (("2026-03-15", "2026-03-16"), date(2026, 3, 17), False, 1, 0),  # case 1a/1b: a line on DTASOF's day
+        (("2026-03-14",), date(2026, 3, 16), False, 0, 0),  # the list ends on DTASOF's day: not the whole day
+        (("2026-03-14",), date(2026, 3, 14), False, 0, 0),  # the list ends before it
+        (("2026-03-14",), None, False, 0, 0),  # no DTEND
+        (("2026-03-14",), date(2026, 3, 17), True, 0, 0),  # a row was listed: its date is unknown
+    ],
+)
+def test_an_ofx_closing_not_proven_closed_is_the_banks_figure_at_its_own_date(
+    days: tuple[str, ...], end: date | None, rejected: bool, on_day: int, after: int
+) -> None:
+    rows = ofx_lines(*days)
+    if rejected:
+        rows.append(Rejected(len(rows) + 1, 0, "ofx_amount", "The amount is not a number.", T))
+    s = check_ofx(rows, closing=D("1000.00"), closing_ledger=D("1000.00"), stated=date(2026, 3, 16), end=end)
+    assert (s.as_of, s.closed_day, s.lines_on_day, s.lines_after) == (date(2026, 3, 16), False, on_day, after)
+
+
+def test_lines_dated_after_dtasof_are_counted_and_do_not_undo_a_proven_closed_day() -> None:
+    # case 1c: a line after the balance's moment is not in it; the day before DTASOF is still proven closed
+    rows = ofx_lines("2026-03-15", "2026-03-20")
+    s = check_ofx(
+        rows, closing=D("1000.00"), closing_ledger=D("1000.00"), stated=date(2026, 3, 16), end=date(2026, 3, 20)
+    )
+    assert (s.as_of, s.closed_day, s.lines_on_day, s.lines_after) == (date(2026, 3, 15), True, 0, 1)
+
+
+def test_an_ofx_file_with_no_closing_has_nothing_to_check() -> None:
+    s = check_ofx(ofx_lines("2026-03-14"), closing=None, closing_ledger=None, stated=None, end=None)
+    assert (s.source, s.closing, s.as_of, s.closed_day) == ("none", None, None, None)
+
+
+def test_an_unreadable_ofx_closing_is_a_break_with_its_reason() -> None:
+    why = Unreadable("ofx_balance", "The closing balance is not a number.")
+    s = check_ofx(ofx_lines("2026-03-14"), closing=why, closing_ledger=None, stated=None, end=None)
+    assert (s.source, s.closing, s.breaks) == ("ofx", None, (Break(None, None, None, None, None, reason=why),))

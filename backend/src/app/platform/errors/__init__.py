@@ -3,6 +3,8 @@
 from app.platform.errors.registry import (
     AccountUnknownDetails,
     AckRequiredDetails,
+    AnchorNotOpenDetails,
+    AnchorWrongKindDetails,
     AppConfigInvalidDetails,
     AppConfigInvalidReason,
     AppConfigUnreadableDetails,
@@ -19,6 +21,7 @@ from app.platform.errors.registry import (
     EngineUnavailableDetails,
     ErrorCode,
     ErrorSpec,
+    FileUnreadableDetails,
     JobCancelledDetails,
     LedgerUnavailableDetails,
     LedgerUnavailableReason,
@@ -53,6 +56,8 @@ from app.platform.errors.registry import (
 __all__ = [
     "AccountUnknownDetails",
     "AckRequiredDetails",
+    "AnchorNotOpenDetails",
+    "AnchorWrongKindDetails",
     "AppConfigInvalidDetails",
     "AppConfigInvalidReason",
     "AppConfigUnreadableDetails",
@@ -69,6 +74,7 @@ __all__ = [
     "EngineUnavailableDetails",
     "ErrorCode",
     "ErrorSpec",
+    "FileUnreadableDetails",
     "JobCancelledDetails",
     "LedgerUnavailableDetails",
     "LedgerUnavailableReason",

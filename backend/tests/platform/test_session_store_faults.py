@@ -36,12 +36,12 @@ from app.platform.sessions import (
     Reused,
     SessionStore,
     Stale,
-    Step,
     Unknown,
     Unreadable,
     View,
     draft_target,
 )
+from tests.platform.steps import Step
 from tests.platform.test_session_store import AGENT, AGENT_OTHER_THREAD, OTHER, WINDOW, Clock, created, echo, root, uid
 
 pytestmark = [pytest.mark.inv("INV-22")]
@@ -502,7 +502,7 @@ def test_a_source_whose_line_is_not_appended_leaves_nothing_and_its_retry_with_t
 
     sid, rid = uid(), uid()
 
-    def step() -> Step:
+    def step() -> sessions.Step:
         return Step("source_added", echo, source=NewSource(sid, {}, ({"draft_id": f"x{i}"} for i in range(3))))
 
     monkeypatch.setattr(session_files, "append", no_space)

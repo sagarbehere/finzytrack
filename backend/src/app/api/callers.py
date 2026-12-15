@@ -113,7 +113,9 @@ AGENT_KEY_SCOPE = "ft.agent_key"
 
 MAX_BODY_BYTES = 1024 * 1024
 """The largest request body the edge reads (1 MiB). Today's largest body, Quit anyway's facts or a blocked screen's
-`{"confirm": …}`, is under 200 bytes; a route that takes a file (M5's import) raises it for its own path."""
+`{"confirm": …}`, is under 200 bytes. No route takes a file's bytes: a file is named by its path and read by the
+sidecar (shared-layer §4.3, `app.platform.file_read`; A-import T6, S1500), and a bulk edit is one `scope` edit
+(B-J11), so no operation needs more."""
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{32,128}")
 _HOST = b"host"

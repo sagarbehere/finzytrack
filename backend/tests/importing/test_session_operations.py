@@ -16,11 +16,12 @@ from typing import Any
 
 import pytest
 
-from app.platform.sessions import Answered, Step
+from app.platform.sessions import Answered
 from tests.api.support import body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
 from tests.mcp.support import data_of, error_of
 from tests.mcp.test_tools import tools
+from tests.platform.steps import Step
 
 pytestmark = [
     pytest.mark.op("import.sessions.list"),

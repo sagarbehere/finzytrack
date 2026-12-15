@@ -116,6 +116,11 @@ describe('[S0046] the generated API types', () => {
       | 'SESSION_HELD'
       | 'SESSION_UNREADABLE'
       | 'REQUEST_ID_REUSED' // S0307 fix round 3 (RT2-3): a stage's request id sent again with another request
+      | 'FILE_UNREADABLE' // S1500: the read-by-path port's one code (shared-layer §4.3)
+      | 'IMPORT_SESSIONS_FULL' // S1500: Import's parse_file (A-import B.2)
+      | 'ANCHOR_NEEDED'
+      | 'ANCHOR_WRONG_KIND'
+      | 'ANCHOR_NOT_OPEN'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

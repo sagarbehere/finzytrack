@@ -113,6 +113,8 @@ OPERATIONS = [
     "changes.propose_undo",
     "changes.set_aside_damaged",
     "guide.get",
+    "import.drafts.list",  # S1500
+    "import.parse_file",
     "import.sessions.discard",
     "import.sessions.get",
     "import.sessions.list",
@@ -152,6 +154,8 @@ def test_the_lists_are_the_registrys() -> None:
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "guide.get",
+        "import.drafts.list",  # S1500
+        "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",
@@ -197,6 +201,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "guide.get",
+        "import.drafts.list",  # S1500
+        "import.parse_file",
         "import.sessions.discard",
         "import.sessions.get",
         "import.sessions.list",

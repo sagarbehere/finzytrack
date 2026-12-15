@@ -147,7 +147,10 @@ def pair_target(first: str, second: str) -> str:
     return f"p:{first}+{second}"
 
 
-BAD_CALL: Final = "the session store was called with an id of another shape or a source id used twice"
+BAD_CALL: Final = (
+    "the session store was called with an id of another shape, a source id used twice or a step without its request's"
+    " digest"
+)
 
 
 class BadCall(ValueError):
@@ -214,14 +217,16 @@ class Step:
     """One call's change: its statechart event, its edits (`[target, ops]`), a source to add, the plan it now holds
     (`_KEEP` keeps the one it has), its answer, made from the session after it (stored for a repeat), and `body`, a
     digest of the call's request (`app.ops.fields.request_digest`): a repeat of its request id with another body is
-    `Reused` (S0307 fix round 3, RT2-3)."""
+    `Reused` (S0307 fix round 3, RT2-3). `body` is required and never empty (S0307 verifier r3, V3-2; S1500): a stage
+    that forgot its digest would answer a repeat with another body as if it were the same request, so the store
+    refuses it (`BadCall`)."""
 
     event: str
     answer: Callable[[View], Any]
     edits: tuple[tuple[str, Any], ...] = ()
     source: NewSource | None = None
     plan_id: str | None = _KEEP
-    body: str = ""
+    body: str = field(kw_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -441,6 +446,33 @@ class SessionStore:
             return True
         return False
 
+    def earlier(
+        self, owner: PlanCaller, session_id: str | None, request_id: str, body: str
+    ) -> Answered | Reused | None:
+        """The first answer of `request_id` when `owner` applied it before (in `session_id`, or, for a create, in any of
+        its open sessions), `Reused` when that was another request (`body`), else None: a read, taken before a call
+        does work that a repeat must not redo (S1500: `import.parse_file` reads its file only for a new request, so a
+        retry after a lost answer answers the first result even when the file is gone since). A damaged session, an
+        ended one or another caller's is None here: the call itself then answers as it would."""
+        if not valid_id(request_id):
+            return None
+        try:
+            if session_id is None:
+                candidates = [got for got in self._scan() if isinstance(got, _Loaded)]
+            else:
+                one = self._read(session_id) if valid_id(session_id) else None
+                candidates = [] if one is None else [one]
+            for loaded in candidates:
+                v = loaded.view
+                if loaded.ended or v.owner != owner:
+                    continue
+                found = self._repeat(v.session_id, request_id, loaded)
+                if found is not None:
+                    return Answered(found.answer, v, repeated=True) if found.body == body else Reused()
+        except Unreadable:
+            return None
+        return None
+
     def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
         if not valid_id(session_id):
@@ -539,8 +571,8 @@ class SessionStore:
     ) -> Outcome:
         """A new session of `owner`, made whole with its first call (`step` from the chart's first state), or the
         first answer of `request_id` when a session `owner` created applied it, or `Full`."""
-        if not (valid_id(session_id) and valid_id(request_id)):
-            raise BadCall(BAD_CALL)  # ids are lower-case UUIDs
+        if not (valid_id(session_id) and valid_id(request_id) and step.body):
+            raise BadCall(BAD_CALL)  # ids are lower-case UUIDs; a step carries its request's digest (V3-2)
         prefix = _prefix(owner)
         files.sweep(self._root, prefix)
         scanned = self._scan()
@@ -616,7 +648,7 @@ class SessionStore:
         anyones: bool,
     ) -> Outcome:
         """A call by `owner`; `anyones`: on any session of the family (the window's discard), else on its own."""
-        if not valid_id(request_id):
+        if not (valid_id(request_id) and step.body):
             raise BadCall(BAD_CALL)  # a request id is a lower-case UUID
         if not valid_id(session_id):
             return Unknown()

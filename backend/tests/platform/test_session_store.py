@@ -34,7 +34,6 @@ from app.platform.sessions import (
     NotNow,
     SessionStore,
     Stale,
-    Step,
     StoppedWrite,
     Unknown,
     Unreadable,
@@ -43,6 +42,7 @@ from app.platform.sessions import (
     ledger_target,
 )
 from app.platform.staged import Chart, Row
+from tests.platform.steps import Step
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
@@ -667,3 +667,22 @@ def test_edits_folded_into_the_drafts_are_never_applied_again(
     assert isinstance(v, View)
     assert v.folded_through > 0
     assert s.page(WINDOW, session_id, source_id, 0, 1)[0]["n"] == 6
+
+
+def test_a_step_without_its_requests_digest_is_refused(store: SessionStore) -> None:
+    # S0307 verifier r3, V3-2 (S1500): a stage that forgot its digest would answer a repeat of its request id with
+    # another body as if it were the same request; the store refuses it before anything is written
+    from app.platform import sessions
+    from app.platform.sessions import BadCall
+
+    with pytest.raises(TypeError):
+        sessions.Step("edited", echo)  # pyright: ignore[reportCallIssue]
+    session_id, _ = created(store)
+    empty = sessions.Step("edited", echo, body="")
+    with pytest.raises(BadCall):
+        store.stage(WINDOW, session_id, uid(), empty)
+    with pytest.raises(BadCall):
+        store.create(WINDOW, uid(), uid(), sessions.Step("source_added", echo, source=source()[1], body=""))
+    with pytest.raises(BadCall):
+        store.discard(WINDOW, session_id, uid(), sessions.Step("discarded", echo, body=""))
+    assert isinstance(store.view(WINDOW, session_id), View)

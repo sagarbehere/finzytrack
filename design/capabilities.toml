@@ -1392,8 +1392,8 @@ id = "CAP-IMP-OFX-DETECT"
 area = "Import"
 capability = "Detect the account from the OFX `ACCTID` via `ofx_mappings.yaml`; \"Learn account\" saves the mapping"
 v04 = "change"
-v04_note = "bank ids live on the account's `open` (`account_number`, `ofx-bank-id` (per 28, owner 2026-10-24)); \"remember this bank account\" writes that metadata through D1; one-time migration of `ofx_mappings.yaml` (review:12 Q3) **Accounts joint review:** several OFX ids per account (\"Add as another id\"; ADR-0026 amendment, owner 2026-12-11: \"Several ids allowed (Recommended)\"); its write half is Accounts' AC3 (`account.edit`), its UI Import's I14 (JA-13, JB-14); the one-time migration is cut with CAP-IMP-OFX-MAPPINGS (JB-28)."
-status = "planned"
+v04_note = "bank ids live on the account's `open` (`account_number`, `ofx-bank-id` (per 28, owner 2026-10-24)); \"remember this bank account\" writes that metadata through D1; one-time migration of `ofx_mappings.yaml` (review:12 Q3) **Accounts joint review:** several OFX ids per account (\"Add as another id\"; ADR-0026 amendment, owner 2026-12-11: \"Several ids allowed (Recommended)\"); its write half is Accounts' AC3 (`account.edit`), its UI Import's I14 (JA-13, JB-14); the one-time migration is cut with CAP-IMP-OFX-MAPPINGS (JB-28). **S1500 (A-import I4b part 1), the read half:** a statement's ACCTID found among the ids of an `open`'s `ofx-bank-id` picks its account; none, or two accounts holding it, asks for the account (`ANCHOR_NEEDED`). The write half (\"Remember this bank account\") is I14."
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "ledger"
@@ -1402,8 +1402,8 @@ legacy_entry = "`composables/useAccountDetector.ts`; `POST /api/import/detect-of
 demo = "no"
 backlog = ["L4-12"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/importing/operations.py", "backend/src/app/mirror/listing.py"]
+tests = ["backend/tests/importing/test_parse_file.py"]
 
 [[capability]]
 id = "CAP-IMP-OFX-CREATE-ACCT"
@@ -1788,8 +1788,8 @@ id = "CAP-IMP-ANCHOR-CHECK"
 area = "Import"
 capability = "The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows only a CSV/XLS hint)"
 v04 = "change"
-v04_note = "validated for every source (review:12 L4-10)"
-status = "planned"
+v04_note = "validated for every source (review:12 L4-10) **S1500 (A-import I4b part 1):** checked for OFX and QFX sources in `import.parse_file`: a declared account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`), open from its `open` day through its `close` day over every line's date (`ANCHOR_NOT_OPEN`); CSV and XLS sources with the rules (BL-1500)."
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "none"
@@ -1798,8 +1798,8 @@ legacy_entry = "`useFilePicker.ts:96-100`"
 demo = "no"
 backlog = ["L4-10"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/importing/operations.py"]
+tests = ["backend/tests/importing/test_parse_file.py"]
 
 [[capability]]
 id = "CAP-IMP-FX-PENDING"
@@ -1860,8 +1860,8 @@ id = "CAP-RECON-IMPORT-CHECK"
 area = "Reconciliation"
 capability = "During import, opening balance + lines = closing balance is checked, and a `balance` assertion is offered (as_of + 1, last fully closed day, not while unsettled pending entries exist)"
 v04 = "new"
-v04_note = "(review:12 §2) The check half is built with the Import vertical (A-import job 3, slice I4; sources: a rule's Balance column and OFX's balance; nothing written); offering and recording the assertion at Register is deferred (owner, 2026-12-09, Q8; BL-0486)"
-status = "planned"
+v04_note = "(review:12 §2) The check half is built with the Import vertical (A-import job 3, slice I4; sources: a rule's Balance column and OFX's balance; nothing written); offering and recording the assertion at Register is deferred (owner, 2026-12-09, Q8; BL-0486) **S1500 (A-import I4b part 1):** the check is `app.importing.core.statement` (a Balance column's day groups in the file's own sign, the wrong-way-round pattern, the ledger-sign closing; OFX's closing at the last fully closed day only when the file proves it, owner 2026-12-12); OFX sources carry it in `import.parse_file`; the Balance column's wiring comes with the rules (BL-1500)."
+status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
 writes = "ledger"
@@ -1870,8 +1870,8 @@ legacy_entry = "—"
 demo = "yes: reconciliation-assertions"
 backlog = ["L4-04", "L4.M7", "BL-0486"]
 adrs = []
-code = []
-tests = []
+code = ["backend/src/app/importing/core/statement.py"]
+tests = ["backend/tests/importing/test_statement.py"]
 
 [[capability]]
 id = "CAP-RECON-AUTO-ACCEPT"
