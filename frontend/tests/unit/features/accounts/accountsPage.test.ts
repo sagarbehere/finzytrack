@@ -19,7 +19,9 @@ import { installPlatform } from '../../../../src/app/shell/platform'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
+import { readFilters } from '../../../../src/domain/filters'
 import { AccountsPage } from '../../../../src/features/accounts'
+import { activityFilters } from '../../../../src/features/activity/activityFilters'
 
 const WS = HARNESS_WORKSPACE
 const MINUS = '−'
@@ -71,6 +73,7 @@ async function page(server: AccountsServer, path = `/w/${WS}/accounts`): Promise
     routes: [
       { path: '/w/:ws/accounts', name: 'accounts', component: AccountsPage },
       { path: '/w/:ws/transactions', name: 'transactions', component: { render: () => h('h1', 'Transactions') } },
+      { path: '/w/:ws/activity', name: 'activity', component: { render: () => h('h1', 'Activity') } },
     ],
   })
   let qc: QueryClient | null = null
@@ -206,8 +209,9 @@ describe('[INV-33] [INV-18] the "incl." words by keyboard and in the row’s nam
 
   it('the row’s accessible name carries its balance and the "incl." words', async () => {
     const { w } = await page(createAccountsServer())
+    // S0337: collapsed, Bank also says what fails under it (its marker, "Check fails · Checking")
     expect(rowNamed(w, 'Bank')?.attributes('aria-label')).toBe(
-      `Assets:Bank, 16,852.40 EUR (incl. ${MINUS}45.00 EUR pending), incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account`,
+      `Assets:Bank, 16,852.40 EUR (incl. ${MINUS}45.00 EUR pending), incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account, Check fails · Checking: A check fails on Assets:Bank:Checking.`,
     )
     expect(rowNamed(w, 'Cash')?.attributes('aria-label')).toBe('Assets:Cash, 50.00 EUR')
   })
@@ -398,5 +402,216 @@ describe('[CAP-ACCT-DRILL] Enter shows the row’s transactions (Flow 1)', () =>
     await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'Enter' })
     await settle()
     expect(router.currentRoute.value.query['dateFrom']).toMatch(/^\d{4}-01-01$/)
+  })
+})
+
+describe('[CAP-RECON-THROUGH] [INV-33] [INV-18] the reconciliation marker (S0337, A-accounts UI1b; board 1)', () => {
+  const press = async (w: VueWrapper, init: KeyboardEventInit) => {
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', init)
+    await settle()
+  }
+  /** A pointer press on a row: a pointerdown, then the click (the table's selection). */
+  const pointTo = async (w: VueWrapper, segment: string) => {
+    const cell = rowNamed(w, segment)?.find('[role="gridcell"]')
+    cell?.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await cell?.trigger('click')
+    await settle()
+  }
+  const expand = async (w: VueWrapper, segment: string) => {
+    await rowNamed(w, segment)?.find('.ft-tree-toggle').trigger('click')
+    await settle()
+  }
+  const markerOf = (w: VueWrapper, segment: string) => rowNamed(w, segment)?.find('.ft-marker')
+  const body = () => document.body.textContent.replace(/\s+/g, ' ')
+  const detail = () => document.querySelector('.ft-marker-detail')?.textContent.replace(/\s+/g, ' ') ?? null
+  const ALT = (key: string, code: string) => ({ key, code, altKey: true })
+
+  it('each Assets and Liabilities row with a check or bank ids carries its marker; others none; read at the period’s end', async () => {
+    const { w, server } = await page(createAccountsServer())
+    expect(server.lastMarks()?.['as_of']).toBe(server.lastBalances()?.['as_of'])
+    await expand(w, 'Bank')
+    await expand(w, 'India')
+    expect(markerOf(w, 'Checking')?.attributes('aria-label')).toBe('Check fails')
+    expect(markerOf(w, 'Checking')?.text()).toBe('Check fails')
+    expect(markerOf(w, 'Brokerage')?.attributes('aria-label')).toBe('Not reconciled yet')
+    expect(markerOf(w, 'Brokerage')?.text()).toBe('') // ✓ and ○ are an icon alone (calm rows stay quiet)
+    expect(markerOf(w, 'FD')?.attributes('aria-label')).toBe('Not reconciled yet')
+    expect(markerOf(w, 'Card')?.attributes('aria-label')).toBe('Reconciled')
+    const savings = w.findAll('tbody tr[aria-level]').filter((r) => r.find('.ft-account span').text() === 'Savings')
+    expect(savings.map((r) => r.find('.ft-marker').attributes('aria-label'))).toEqual(['Reconciled', 'Reconciled'])
+    for (const none of ['Assets', 'Bank', 'Cash', 'Liabilities', 'Equity', 'Adjustments', 'Income', 'Expenses'])
+      expect(markerOf(w, none)?.exists() ?? false, none).toBe(false)
+  })
+
+  it('a collapsed parent says what fails under it, never a calm state; expanded, it shows its own (none)', async () => {
+    const { w } = await page(createAccountsServer())
+    expect(markerOf(w, 'Bank')?.text()).toBe('Check fails · Checking')
+    expect(markerOf(w, 'India')?.exists() ?? false).toBe(false) // ✓ and ○ under it: nothing on the collapsed row
+    await expand(w, 'Bank')
+    expect(markerOf(w, 'Bank')?.exists() ?? false).toBe(false)
+  })
+
+  it('a press on the marker opens its detail (and does not open the row); a hover opens nothing', async () => {
+    const { w, router } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    await markerOf(w, 'Checking')?.trigger('mouseenter')
+    await settle()
+    expect(detail()).toBeNull()
+    await markerOf(w, 'Checking')?.trigger('click')
+    await settle()
+    expect(detail()).toContain(
+      'The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.',
+    )
+    expect(router.currentRoute.value.name).toBe('accounts')
+    expect(document.querySelector('.ft-marker-detail')?.getAttribute('role')).toBe('dialog')
+    await markerOf(w, 'Card')?.trigger('click')
+    await settle()
+    expect(detail()).toContain('Reconciled through 2026-11-30 · 4 not yet checked since')
+    expect(detail()).not.toMatch(/\d transactions? since/)
+    await markerOf(w, 'Brokerage')?.trigger('click')
+    await settle()
+    expect(detail()).toContain('USD: reconciled through 2026-11-30 · 0 not yet checked since')
+    expect(detail()).toContain('VTI: no check')
+    expect(detail()).toContain('ZEN-MULTIASSET-G: no check')
+  })
+
+  it('keyboard focus on a marked row shows its detail; a pointer press on the row does not', async () => {
+    const { w } = await page(createAccountsServer())
+    await pointTo(w, 'Card')
+    expect(detail()).toBeNull()
+    await pointTo(w, 'Liabilities')
+    await press(w, { key: 'ArrowDown' })
+    expect(detail()).toContain('Reconciled through 2026-11-30 · 4 not yet checked since')
+    expect(document.activeElement?.closest('tr')?.getAttribute('aria-label')).toMatch(/^Liabilities:Card, /)
+    // no dialog: the shell's keys (?, ⌘1-⌘8) still work while it shows (an open dialog holds them)
+    expect(document.querySelector('[role="dialog"]')).toBeNull()
+    await press(w, { key: 'ArrowDown' }) // Equity: no marker, the detail goes
+    expect(detail()).toBeNull()
+  })
+
+  it('Esc closes a pressed detail and gives focus back to the row, which does not show it again', async () => {
+    const { w } = await page(createAccountsServer())
+    await expand(w, 'Bank')
+    const m = markerOf(w, 'Checking')
+    m?.element.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    await m?.trigger('click')
+    await settle()
+    expect(detail()).toContain('fails')
+    document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(detail()).toBeNull()
+    // the row takes focus back (the browsers' flow checks where focus lands); it does not show the detail again
+    rowNamed(w, 'Checking')
+      ?.find('[role="gridcell"]')
+      .element.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    await settle()
+    expect(detail()).toBeNull()
+  })
+
+  it('the row’s accessible name carries the marker’s words', async () => {
+    const { w } = await page(createAccountsServer())
+    expect(rowNamed(w, 'Card')?.attributes('aria-label')).toBe(
+      `Liabilities:Card, ${MINUS}1,212.65 EUR, Reconciled: Reconciled through 2026-11-30 · 4 not yet checked since`,
+    )
+  })
+
+  it('⌥J opens Bank and goes to Checking, showing its detail; again: no other account needs you', async () => {
+    const { w } = await page(createAccountsServer())
+    await pointTo(w, 'Assets')
+    await press(w, ALT('∆', 'KeyJ'))
+    await settle()
+    expect(rowNamed(w, 'Checking')).toBeDefined()
+    expect(document.activeElement?.closest('tr')?.getAttribute('aria-label')).toMatch(/^Assets:Bank:Checking, /)
+    expect(detail()).toContain('The check at the end of 2026-11-30 fails')
+    await press(w, ALT('∆', 'KeyJ'))
+    expect(toastEntries.value.map((t) => t.title)).toContain('No other account needs you.')
+    // Esc closes the detail, and focus back on the row does not show it again
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(detail()).toBeNull()
+  })
+
+  it('the ⋯ menu offers Show Transactions and Show Activity; ⌥H shows Activity for the account and its sub-accounts', async () => {
+    const { w, router } = await page(createAccountsServer())
+    await pointTo(w, 'Card')
+    await press(w, { key: 'F10', shiftKey: true })
+    const items = [...document.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent.replace(/\s+/g, ' '))
+    expect(items.map((i) => i.replace(/[⌥⌘].*$|Enter$/, '').trim())).toEqual(['Show Transactions', 'Show Activity'])
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    await pointTo(w, 'Card')
+    await press(w, ALT('˙', 'KeyH'))
+    const q = router.currentRoute.value
+    expect(q.name).toBe('activity')
+    const read = readFilters(activityFilters('UTC'), q.query as Record<string, string>, {
+      today: '2026-12-11' as never,
+    })
+    expect(read.values).toMatchObject({ account: { name: 'Liabilities:Card', match: 'subtree' } })
+  })
+
+  it('"+2 more" lists every commodity in its units, with a search and sortable columns, by a press or ⌥E', async () => {
+    const { w } = await page(createAccountsServer())
+    await rowNamed(w, 'Brokerage')?.find('.ft-more').trigger('click')
+    await settle()
+    const list = () => document.querySelector('.ft-more-list')?.textContent.replace(/\s+/g, ' ') ?? ''
+    const lines = () =>
+      [...document.querySelectorAll('.ft-more-list tbody tr')].map((r) =>
+        [...r.querySelectorAll('td')].map((c) => c.textContent.trim()),
+      )
+    expect(list()).toContain('Assets:Brokerage')
+    expect(lines()).toEqual([
+      ['USD', '40.00'],
+      ['VOO', '25'],
+      ['VTI', '10'],
+      ['ZEN-MULTIASSET-G', '12.345'],
+    ])
+    // parity 6.1-6.5: its search field has focus; a search, a sort on Balance, a search with no match
+    const search = document.querySelector<HTMLInputElement>('.ft-more-search')
+    expect(document.activeElement).toBe(search)
+    if (search === null) throw new Error('no search field')
+    search.value = 'v'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(lines()).toEqual([
+      ['VOO', '25'],
+      ['VTI', '10'],
+    ])
+    search.value = 'zzz'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await settle()
+    expect(list()).toContain('No commodity matches.')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+    expect(list()).toBe('')
+    await pointTo(w, 'Brokerage')
+    await press(w, ALT('´', 'KeyE'))
+    expect(lines().at(-1)).toEqual(['ZEN-MULTIASSET-G', '12.345'])
+  })
+
+  it('marks that fail alone keep the tree and its figures and say so with Try again; no toast', async () => {
+    const server = createAccountsServer()
+    server.failMarks(4)
+    const { w } = await page(server)
+    expect(text(w)).toContain('Could not read the reconciliation status.')
+    expect(rowNamed(w, 'Card')?.text()).toContain('1,212.65 EUR')
+    expect(markerOf(w, 'Card')?.exists() ?? false).toBe(false)
+    expect(toastEntries.value).toEqual([])
+    server.failMarks(0)
+    await w
+      .findAll('button')
+      .find((b) => b.text() === 'Try again')
+      ?.trigger('click')
+    await settle()
+    expect(text(w)).not.toContain('Could not read the reconciliation status.')
+    expect(markerOf(w, 'Card')?.attributes('aria-label')).toBe('Reconciled')
+  })
+
+  it('a past period reads the marks at its end, and the detail says so', async () => {
+    const { w, server } = await page(createAccountsServer(), `/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    expect(server.lastMarks()?.['as_of']).toBe('2026-06-30')
+    await markerOf(w, 'Card')?.trigger('click')
+    await settle()
+    expect(detail()).toContain('As at the end of 2026-06-30.')
+    expect(body()).toContain('Reconciled through 2026-11-30') // the invented server's marks are the same at any date
   })
 })

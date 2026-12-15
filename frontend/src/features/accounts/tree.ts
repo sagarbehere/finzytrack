@@ -37,10 +37,14 @@ import { signOf, type Money } from '../../domain/money'
 const SHOWN_COMMODITIES = 2
 
 /** One commodity's words in the Balance cell. */
-interface FigureWords {
+export interface FigureWords {
   readonly commodity: string
   /** "6,835.00 EUR". */
   readonly text: string
+  /** "6,835.00": the amount alone, for the breakdown's Balance column beside its Commodity column (S0337). */
+  readonly units: string
+  /** The amount as served (the breakdown's Balance sort, S0337). */
+  readonly value: Money
   /** "incl. −45.00 EUR pending", or null with nothing pending. */
   readonly pending: string | null
 }
@@ -182,10 +186,15 @@ function rowOf(a: AccountItem, input: TreeInput): AccountRow {
   }
 }
 
+/** An amount at the commodity's display precision with no code ("1,234.50"; INR in lakh). */
+function bareAmount(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
+  const digits = precision.get(commodity) ?? 0
+  return formatAmount(units, groupingFor(commodity), { minDecimals: digits })
+}
+
 /** An amount with its code at the commodity's display precision ("1,234.50 EUR"; INR in lakh). */
 function amountText(units: Money, commodity: string, precision: ReadonlyMap<string, number>): string {
-  const digits = precision.get(commodity) ?? 0
-  return `${formatAmount(units, groupingFor(commodity), { minDecimals: digits })} ${commodity}`
+  return `${bareAmount(units, commodity, precision)} ${commodity}`
 }
 
 /** The commodities in the cell's order: the operating currencies in the ledger's order, then the rest by code. */
@@ -213,7 +222,13 @@ export function balanceWords(
     if (c === undefined) throw new Error('unreachable: a commodity of the order is the figure’s')
     const pending =
       signOf(c.pending_units) === 0 ? null : `incl. ${amountText(c.pending_units, code, precision)} pending`
-    return { commodity: code, text: amountText(c.units, code, precision), pending }
+    return {
+      commodity: code,
+      text: amountText(c.units, code, precision),
+      units: bareAmount(c.units, code, precision),
+      value: c.units,
+      pending,
+    }
   })
   const rest = all.length - SHOWN_COMMODITIES
   return { shown: all.slice(0, SHOWN_COMMODITIES), more: rest > 0 ? `+${String(rest)} more` : null, all }

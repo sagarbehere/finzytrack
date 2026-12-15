@@ -53,10 +53,16 @@ def place(name: str) -> dict[str, Any]:
     return {"parent": up or None, "segment": last}
 
 
+def reconciled(kind: str | None) -> dict[str, Any]:
+    """The test's own reading of the kinds a statement reconciles (MR6: Assets and Liabilities; S0337)."""
+    return {"reconciled_kind": kind in {"Assets", "Liabilities"}}
+
+
 def declared(name: str, kind: str, opened: str, closed: str | None) -> dict[str, Any]:
     return {
         "name": name,
         "account_kind": kind,
+        **reconciled(kind),
         "declared": True,
         "open_date": opened,
         "close_date": closed,
@@ -69,6 +75,7 @@ def parent(name: str, kind: str) -> dict[str, Any]:
     return {
         "name": name,
         "account_kind": kind,
+        **reconciled(kind),
         "declared": False,
         "open_date": None,
         "close_date": None,
@@ -435,3 +442,38 @@ def test_a_custom_root_is_a_root_whatever_its_kind(tmp_path: Path) -> None:
     rows = by_name(Rig(tmp_path, [], accounts=ACCOUNTS, parents=PARENTS).get("accounts.list")["data"])
     assert (rows["Vermoegen"]["parent"], rows["Vermoegen"]["segment"]) == (None, "Vermoegen")
     assert (rows["Vermoegen:Depot"]["parent"], rows["Vermoegen:Depot"]["segment"]) == ("Vermoegen", "Depot")
+
+
+# -- S0337 (A-accounts UI1b): which rows take the reconciliation marker -----------------------------------------------
+
+
+def test_reconciled_kind_is_true_on_assets_and_liabilities_only_whatever_the_root_is_called(tmp_path: Path) -> None:
+    """[CAP-ACCT-TREE] The marker shows only on Assets and Liabilities rows (A-accounts MR6, the owner's pick (a)), and
+    the window may not compare a kind's name (EP-23): each row says whether it is of a kind a statement reconciles.
+    A custom-named root of kind Assets (`Vermoegen`), an undeclared parent and a closed account count; Equity, Income,
+    Expenses and a root of no known kind do not. Must not pass: a flag read from the root's name."""
+    accounts = [
+        *ACCOUNTS,
+        ("Equity:Opening", "Equity", "2020-01-01", None),
+        ("Income:Salary", "Income", "2020-01-01", None),
+        ("Odd:Thing", None, "2020-01-01", None),
+    ]
+    parents = [*PARENTS, ("Equity", "Equity"), ("Income", "Income"), ("Odd", None)]
+    rows = by_name(Rig(tmp_path, [], accounts=accounts, parents=parents).get("accounts.list")["data"])
+    assert {n: r["reconciled_kind"] for n, r in rows.items()} == {
+        "Assets": True,
+        "Assets:Bank": True,
+        "Assets:Bank:Checking": True,
+        "Equity": False,
+        "Equity:Opening": False,
+        "Expenses": False,
+        "Expenses:Food": False,
+        "Income": False,
+        "Income:Salary": False,
+        "Liabilities": True,
+        "Liabilities:Card": True,
+        "Odd": False,
+        "Odd:Thing": False,
+        "Vermoegen": True,
+        "Vermoegen:Depot": True,
+    }

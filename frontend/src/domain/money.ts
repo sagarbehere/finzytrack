@@ -6,6 +6,8 @@
 // - `splitMoney`: the sign, the integer digits and the fraction digits, as written (`-0.50` → negative, `0`, `50`).
 // - `signOf`: -1, 0 or 1; a value whose digits are all zero is 0 (`-0.00` included), so it is drawn with no sign
 //   and no colour.
+// - `compareMoney` (S0337, the Accounts breakdown's Balance sort): -1, 0 or 1, exact on the digits as written (no
+//   float; `1.50` equals `1.5`, `-0` equals `0`). An order, not a computation.
 // A value that does not parse is refused: null from `parseMoney`; a TypeError from the others, which only a cast past
 // the type can reach.
 
@@ -38,4 +40,34 @@ export function signOf(value: Money): -1 | 0 | 1 {
   const { negative, integer, fraction } = splitMoney(value)
   const zero = !/[1-9]/.test(integer) && !/[1-9]/.test(fraction)
   return zero ? 0 : negative ? -1 : 1
+}
+
+/** The order of two Money values, exact on their digits: -1, 0 or 1. */
+export function compareMoney(a: Money, b: Money): -1 | 0 | 1 {
+  const sa = signOf(a)
+  const sb = signOf(b)
+  if (sa !== sb) return sa < sb ? -1 : 1
+  if (sa === 0) return 0
+  const pa = splitMoney(a)
+  const pb = splitMoney(b)
+  const ia = pa.integer.replace(/^0+(?=.)/, '')
+  const ib = pb.integer.replace(/^0+(?=.)/, '')
+  const width = Math.max(pa.fraction.length, pb.fraction.length)
+  const fa = pa.fraction.padEnd(width, '0')
+  const fb = pb.fraction.padEnd(width, '0')
+  const magnitude =
+    ia.length !== ib.length
+      ? ia.length < ib.length
+        ? -1
+        : 1
+      : ia !== ib
+        ? ia < ib
+          ? -1
+          : 1
+        : fa === fb
+          ? 0
+          : fa < fb
+            ? -1
+            : 1
+  return (sa < 0 ? -magnitude : magnitude) as -1 | 0 | 1
 }

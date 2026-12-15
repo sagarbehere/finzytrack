@@ -19,12 +19,22 @@
 //   returns focus to the row; ⌥I on a row opens its "incl." list, and Esc gives focus back to the row (S0329 fix
 //   round 1, INV-33); `/` goes to the search field and Enter there back to the tree. The row's accessible name is its
 //   account, its close date, its balance and its "incl." words.
-// Not here: the reconciliation marker, ⌥J, the ⋯ menu and the "+3 more" breakdown (UI1b); the details panel and ⌥O
-// (UI1c); New account and ⌥N (UI2a).
+// - **S0337 (A-accounts UI1b):** the reconciliation marks (`reconcile.status` at the period's end, `reads.ts`) give each
+//   Assets and Liabilities row its marker (`marker.ts`, `ReconcileMarker.vue`): the server's state and words, a
+//   collapsed parent's "Check fails · Checking"; the marks failing alone keep the tree and say "Could not read the
+//   reconciliation status." with Try again. ⌥J goes to the next account whose check fails, opening its branch
+//   ("No other account needs you." when there is none). The ⋯ menu (on the selected row, Shift+F10, a right-click) has
+//   the items built so far: Show Transactions (Enter) and Show Activity (⌥H: Activity with the account and its
+//   sub-accounts). ⌥E opens "+3 more"'s list. One row popup is open at a time (`view.ts`). The row's accessible name
+//   adds the marker's title and lines.
+// Not here: the ⋯ menu's Reconcile…, Details, Edit…, Rename or move…, Close…, Merge into… and Delete… (their slices:
+// RC, UI1c, UI2a-UI2d); ◐ Reconciling (RC2a, BL-0601); the details panel and ⌥O (UI1c); New account and ⌥N (UI2a).
 import { Info } from '@lucide/vue'
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from 'reka-ui'
-import { computed, provide, ref, useId, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, provide, ref, useId, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+
+import type { AccountItem } from '../../api/schemas'
 
 import { useAccounts } from '../../catalog/accounts'
 import EmptyState from '../../components/app/EmptyState.vue'
@@ -38,17 +48,21 @@ import { usePopupLayer } from '../../components/app/popupLayer'
 import QueryState from '../../components/app/QueryState.vue'
 import { useRecordReturnFocus, useReturnFocus } from '../../components/app/returnFocus'
 import DataTable from '../../components/app/table/DataTable.vue'
-import type { PageKey } from '../../components/app/table/types'
+import type { PageKey, RowMenuItem } from '../../components/app/table/types'
 import { useTreeRows } from '../../components/app/table/useTreeRows'
 import UpdatingNote from '../../components/app/UpdatingNote.vue'
+import { chordOf } from '../../components/app/keyGroups'
+import { showToast } from '../../components/app/useToasts'
 import { useQueryState } from '../../components/app/useQueryState'
 import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { ACCOUNTS_FILTERS, balancesInput } from './accountsFilters'
 import { ACCOUNT_COLUMNS, balanceText } from './columns'
-import { useFigures, useSearch } from './reads'
+import { collapsedMarker, failingUnder, markerOf, nextNeedingYou, treeOrder, type Marker } from './marker'
+import { watchInput } from './modality'
+import { useFigures, useMarks, useSearch } from './reads'
 import { buildTree, inclNotes, type AccountRow, type InclNote } from './tree'
-import { ACCOUNTS_VIEW } from './view'
+import { ACCOUNTS_VIEW, type OpenPopup } from './view'
 import { drillOf, headerLine, HELP_TEXT, noOpenMatch } from './words'
 
 const route = useRoute()
@@ -64,6 +78,8 @@ const text = computed(() => applied.value.search)
 const accounts = useAccounts(ws)
 const figures = useFigures(ws, input)
 const search = useSearch(ws, text)
+const marks = useMarks(ws, () => input.value.as_of)
+watchInput()
 
 const figureData = computed(() => figures.data.value ?? null)
 const tree = computed(() => {
@@ -114,19 +130,107 @@ const notes = computed(() => {
 function turnOnClosed(): void {
   filters.set({ closed: true })
 }
-/** The account whose "incl." list is open: a press on the words or ⌥I; it closes when its row's words leave. */
-const openNote = ref<string | null>(null)
-watch(notes, (now) => {
-  if (openNote.value !== null && !now.has(openNote.value)) openNote.value = null
+
+// --- The reconciliation markers (S0337) ------------------------------------------------------------------------------
+const today = computed(() => filters.today())
+/** Each account's own marker (every row of the tree, collapsed ones included), from the served marks. */
+const ownMarkers = computed(() => {
+  const out = new Map<string, Marker | null>()
+  const m = marks.data.value
+  if (m === undefined) return out
+  const list = accounts.data.value ?? []
+  const facts = {
+    accounts: new Map(list.map((a): [string, AccountItem] => [a.name, a])),
+    precision: figureData.value?.precision ?? new Map<string, number>(),
+    asOf: input.value.as_of,
+    today: today.value,
+  }
+  for (const a of list) if (tree.value.inTree.has(a.name)) out.set(a.name, markerOf(a, m.get(a.name), facts))
+  return out
+})
+const failing = computed(() => failingUnder(tree.value.roots, ownMarkers.value))
+/** The drawn rows' markers: a collapsed row says what fails under it (MR2-6's "nothing that needs you hides"). */
+const markers = computed(() => {
+  const out = new Map<string, Marker>()
+  for (const b of blocks.value) {
+    const own = ownMarkers.value.get(b.id) ?? null
+    const collapsed = rows.value.tree.facts(b.id)?.expanded === false
+    const m = collapsed ? collapsedMarker(own, failing.value.get(b.id) ?? []) : own
+    if (m !== null) out.set(b.id, m)
+  }
+  return out
+})
+const marksFailed = computed(() => marks.error.value !== null)
+
+/** The row popup that is open: the "incl." list, the marker's detail or the breakdown; it closes when its row's
+ * content leaves. */
+const open = ref<OpenPopup | null>(null)
+watch([notes, markers, blocks], ([n, m, b]) => {
+  const o = open.value
+  if (o === null) return
+  const gone =
+    (o.kind === 'incl' && !n.has(o.name)) ||
+    (o.kind === 'marker' && !m.has(o.name)) ||
+    (o.kind === 'breakdown' && !b.some((x) => x.id === o.name && x.block.balance?.more != null))
+  if (gone) open.value = null
 })
 function focusRow(name: string): void {
   void table.value?.activateBlock(name)
 }
-provide(ACCOUNTS_VIEW, { notes, showClosed: turnOnClosed, openNote, focusRow })
-/** ⌥I: the active row's "incl." list (nothing on a row with no words, which shows none). */
+provide(ACCOUNTS_VIEW, { notes, markers, showClosed: turnOnClosed, open, focusRow })
+
+/** ⌥J: the next account whose check fails, its branch opened (conventions §5's "next needing you"). */
+async function nextNeeding(block: AccountRow | null): Promise<void> {
+  const needs = new Set([...ownMarkers.value].filter(([, m]) => m?.state === 'fails').map(([n]) => n))
+  const id = nextNeedingYou(treeOrder(tree.value.roots), block?.name ?? null, needs)
+  if (id === null) {
+    showToast({ tone: 'info', title: 'No other account needs you.' })
+    return
+  }
+  const up: string[] = []
+  for (let p = tree.value.parentOf.get(id) ?? null; p !== null; p = tree.value.parentOf.get(p) ?? null) up.unshift(p)
+  for (const p of up) rows.value.tree.setExpanded(p, true)
+  await nextTick()
+  await table.value?.activateBlock(id)
+}
+
+/** Show Activity (⌥H): the changes to the account and its sub-accounts (Activity's URL contract: `account`, with
+ * sub-accounts by default, `features/activity/activityFilters.ts`). */
+function showActivity(r: AccountRow): void {
+  recordReturn(`${RETURN_PREFIX}${r.name}`)
+  void router.push({ name: 'activity', params: { ws }, query: { account: r.name } })
+}
+
+const rowMenu = (r: AccountRow): readonly RowMenuItem[] => [
+  {
+    label: 'Show Transactions',
+    keys: chordOf(KEYS.table.enter),
+    run: () => {
+      onOpen(r)
+    },
+  },
+  {
+    label: 'Show Activity',
+    keys: chordOf(KEYS.accounts.activity),
+    run: () => {
+      showActivity(r)
+    },
+  },
+]
+
+/** The page's keys: ⌥I, ⌥J, ⌥H, ⌥E (the key registry's `KEYS.accounts`). */
 const keys: readonly PageKey<AccountRow>[] = [
   pageKey(KEYS.accounts.incl, ({ block }: { block: AccountRow | null }) => {
-    if (block !== null && notes.value.has(block.name)) openNote.value = block.name
+    if (block !== null && notes.value.has(block.name)) open.value = { kind: 'incl', name: block.name, byFocus: false }
+  }),
+  pageKey(KEYS.accounts.next_needing_you, ({ block }: { block: AccountRow | null }) => {
+    void nextNeeding(block)
+  }),
+  pageKey(KEYS.accounts.activity, ({ block }: { block: AccountRow | null }) => {
+    if (block !== null) showActivity(block)
+  }),
+  pageKey(KEYS.accounts.breakdown, ({ block }: { block: AccountRow | null }) => {
+    if (block?.balance?.more != null) open.value = { kind: 'breakdown', name: block.name, byFocus: false }
   }),
 ]
 
@@ -155,11 +259,14 @@ useReturnFocus({
 })
 
 /** The row's accessible name: "Assets:Bank, 16,852.40 EUR, incl. 5.00 EUR on Bank itself, …" (the words are no Tab
- * stop, so a screen reader hears them with the row). */
+ * stop, so a screen reader hears them with the row), then its marker: "Check fails: The check at the end of …"
+ * (S0337). */
 const rowName = (r: AccountRow): string => {
   const note = notes.value.get(r.name)
   const closed = r.closeDate === null ? '' : `closed ${r.closeDate}`
-  return [r.name, closed, balanceText(r), note?.words ?? ''].filter((p) => p !== '').join(', ')
+  const m = markers.value.get(r.name)
+  const mark = m === undefined ? '' : `${m.below === null ? m.title : `${m.title} · ${m.below}`}: ${m.lines.join(' ')}`
+  return [r.name, closed, balanceText(r), note?.words ?? '', mark].filter((p) => p !== '').join(', ')
 }
 
 // --- Keys and focus --------------------------------------------------------------------------------------------------
@@ -241,6 +348,14 @@ const target = computed(() => layer?.value ?? null)
       <Button variant="outline" size="sm" @click="() => void figures.refetch()">Try again</Button>
     </p>
     <p
+      v-if="marksFailed"
+      role="status"
+      class="bg-card shadow-card flex items-center gap-3 rounded-lg px-3.5 py-2 text-sm"
+    >
+      Could not read the reconciliation status.
+      <Button variant="outline" size="sm" @click="() => void marks.refetch()">Try again</Button>
+    </p>
+    <p
       v-if="searchFailed"
       role="status"
       class="bg-card shadow-card flex items-center gap-3 rounded-lg px-3.5 py-2 text-sm"
@@ -262,6 +377,7 @@ const target = computed(() => layer?.value ?? null)
           table-id="accounts"
           :tree="rows.tree"
           :on-open="onOpen"
+          :row-menu="rowMenu"
           open-words="Show Transactions"
           :row-name="rowName"
           :keys="keys"

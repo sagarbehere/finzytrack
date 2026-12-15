@@ -5,6 +5,9 @@
 // Enter shows Transactions with the account and the period, Back returns focus to the row; `/` to the search, Enter
 // back to the tree; Space on the toggle. The "incl." words open their list on a press, Esc closes it. axe in both
 // themes (the harness also runs it at the end). Screenshots of board 1's states go to the run's output folder.
+// S0337 (A-accounts UI1b): the reconciliation markers of board 1, their detail on a press and on keyboard focus (never
+// on hover), the collapsed Bank's "Check fails · Checking", ⌥J, the ⋯ menu by Shift+F10, ⌥H, "+2 more" by a press
+// and by ⌥E; screenshots of board 1's "Other states" for the board check.
 // Invented data only (INV-23).
 import type { Page } from '@playwright/test'
 
@@ -192,5 +195,124 @@ test('the help opens on a press, not on hover; the search’s closed-only state 
 test('axe in the dark theme', async ({ page }, info) => {
   await open(page, '', 'dark')
   await page.screenshot({ path: info.outputPath('accounts-board1-dark.png'), fullPage: true })
+  await checkA11y(page)
+})
+
+// --- S0337: the reconciliation marker (A-accounts UI1b; board 1) ------------------------------------------------------
+
+const marker = (page: Page, name: string) => row(page, name).locator('.ft-marker')
+const detail = (page: Page) => page.locator('.ft-marker-detail')
+
+test('board 1’s markers: Check fails, ✓ and ○ on their rows; the collapsed Bank says Check fails · Checking', async ({
+  page,
+}, info) => {
+  await open(page)
+  await expect(marker(page, 'Bank')).toHaveText('Check fails · Checking')
+  await expect(marker(page, 'Brokerage')).toHaveAttribute('aria-label', 'Not reconciled yet')
+  await expect(marker(page, 'Card')).toHaveAttribute('aria-label', 'Reconciled')
+  await expect(marker(page, 'Cash')).toHaveCount(0)
+  await page.screenshot({ path: info.outputPath('accounts-markers-bank-collapsed.png'), fullPage: true })
+  await row(page, 'Bank').locator('.ft-tree-toggle').click()
+  await row(page, 'India').locator('.ft-tree-toggle').click()
+  await expect(marker(page, 'Checking')).toHaveText('Check fails')
+  await expect(marker(page, 'Bank')).toHaveCount(0)
+  await expect(marker(page, 'FD')).toHaveAttribute('aria-label', 'Not reconciled yet')
+  await page.screenshot({ path: info.outputPath('accounts-markers-board1.png'), fullPage: true })
+  await checkA11y(page)
+})
+
+test('a press on a marker opens its detail; a hover opens nothing (MR2-4)', async ({ page }, info) => {
+  await open(page)
+  await row(page, 'Bank').locator('.ft-tree-toggle').click()
+  await marker(page, 'Checking').hover()
+  await page.waitForTimeout(300)
+  await expect(detail(page)).toHaveCount(0)
+  await marker(page, 'Checking').click()
+  await expect(detail(page)).toContainText(
+    'The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.',
+  )
+  await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible() // the row did not open
+  await page.screenshot({ path: info.outputPath('accounts-marker-detail-fails.png') })
+  await page.keyboard.press('Escape')
+  await expect(detail(page)).toHaveCount(0)
+  await expect(page.locator(':focus')).toHaveAttribute('role', 'gridcell') // the row, not the marker (no Tab stop)
+  await expect(page.locator(':focus')).toContainText('Checking')
+  await marker(page, 'Brokerage').click()
+  await expect(detail(page)).toContainText('VTI: no check')
+  await page.screenshot({ path: info.outputPath('accounts-marker-detail-brokerage.png') })
+  await checkA11y(page)
+})
+
+test('[INV-33] keyboard only: focus shows a marker’s detail, ⌥J goes to Checking, Shift+F10 and ⌥H, ⌥E and Esc', async ({
+  page,
+}, info) => {
+  await open(page)
+  await row(page, 'Liabilities').locator('[role="gridcell"]').first().click()
+  await expect(detail(page)).toHaveCount(0) // a pointer press shows nothing
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Card')
+  await expect(detail(page)).toContainText('Reconciled through 2026-11-30 · 4 not yet checked since')
+  await page.screenshot({ path: info.outputPath('accounts-marker-detail-by-focus.png') })
+  await page.keyboard.press('ArrowDown')
+  await expect(detail(page)).toHaveCount(0) // Equity has no marker
+  // ⌥J: Bank opens, Checking takes focus with its detail
+  await page.keyboard.press('Alt+KeyJ')
+  await expect(page.locator(':focus')).toContainText('Checking')
+  await expect(row(page, 'Bank')).toHaveAttribute('aria-expanded', 'true')
+  await expect(detail(page)).toContainText('The check at the end of 2026-11-30 fails')
+  await page.keyboard.press('Alt+KeyJ')
+  await expect(page.getByText('No other account needs you.')).toBeVisible()
+  // ⌥E on Brokerage: every commodity; Esc gives focus back to the row
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('ArrowDown')
+  await expect(page.locator(':focus')).toContainText('Brokerage')
+  await page.keyboard.press('Alt+KeyE')
+  const list = page.locator('.ft-more-list')
+  await expect(list).toContainText('ZEN-MULTIASSET-G')
+  await expect(list).toContainText('12.345')
+  await page.screenshot({ path: info.outputPath('accounts-breakdown.png') })
+  await page.keyboard.press('Escape')
+  await expect(list).toHaveCount(0)
+  await expect(page.locator(':focus')).toContainText('Brokerage')
+  // Shift+F10: the row's menu; ↓ Enter on Show Activity
+  await page.keyboard.press('Shift+F10')
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Show Activity/])
+  await page.screenshot({ path: info.outputPath('accounts-row-menu.png') })
+  await page.keyboard.press('Escape')
+  await expect(page.locator(':focus')).toContainText('Brokerage')
+  // the ? list names ⌥J, ⌥H and ⌥E
+  await page.keyboard.press('?')
+  const keys = page.getByRole('dialog')
+  await expect(keys).toContainText('Next account that needs you')
+  await expect(keys).toContainText('Show Activity')
+  await expect(keys).toContainText('Show every commodity of the balance')
+  await page.keyboard.press('Escape')
+  // ⌥H: Activity for the account and its sub-accounts
+  await page.keyboard.press('Alt+KeyH')
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/activity$/)
+  expect(url(page)).toEqual({ account: 'Assets:Brokerage' })
+})
+
+test('"+2 more" opens every commodity on a press (board 1, "+2 more on Brokerage, opened")', async ({ page }, info) => {
+  await open(page)
+  await row(page, 'Brokerage').locator('.ft-more').click()
+  const list = page.locator('.ft-more-list')
+  await expect(list).toContainText('Assets:Brokerage')
+  await expect(list.locator('tbody tr')).toHaveCount(4)
+  await expect(page.getByRole('textbox', { name: 'Find a commodity' })).toBeFocused()
+  await page.screenshot({ path: info.outputPath('accounts-breakdown-press.png') })
+  // parity 6.2-6.5: a press on Balance sorts by it, again the other way; a search with no match says so
+  await list.getByRole('button', { name: 'Balance' }).click()
+  await expect(list.locator('tbody td:first-child')).toHaveText(['VTI', 'ZEN-MULTIASSET-G', 'VOO', 'USD'])
+  await expect(list.locator('th[aria-sort="ascending"]')).toContainText('Balance')
+  await list.getByRole('button', { name: /Balance/ }).click()
+  await expect(list.locator('tbody td:first-child')).toHaveText(['USD', 'VOO', 'ZEN-MULTIASSET-G', 'VTI'])
+  await page.getByRole('textbox', { name: 'Find a commodity' }).fill('zzz')
+  await expect(list).toContainText('No commodity matches.')
   await checkA11y(page)
 })

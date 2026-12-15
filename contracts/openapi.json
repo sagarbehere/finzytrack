@@ -415,6 +415,11 @@
             "description": "The account directly above it (null: a root), one of the names this list answers (S0329).",
             "title": "Parent"
           },
+          "reconciled_kind": {
+            "description": "Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'.",
+            "title": "Reconciled Kind",
+            "type": "boolean"
+          },
           "segment": {
             "description": "The part of the name after its parent (a root: its whole name).",
             "title": "Segment",
@@ -425,6 +430,7 @@
         "required": [
           "name",
           "account_kind",
+          "reconciled_kind",
           "declared",
           "open_date",
           "close_date",

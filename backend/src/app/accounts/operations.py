@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from app.accounts import balances
 from app.domain import account_keys
-from app.domain.accounts import KINDS
+from app.domain.accounts import KINDS, RECONCILED_KINDS
 from app.domain.money import plain
 from app.domain.text import UntrustedText
 from app.domain.tolerance import balance_tolerance
@@ -108,6 +108,10 @@ class AccountItem(BaseModel, frozen=True):
 
     name: Untrusted
     account_kind: str | None
+    reconciled_kind: bool = Field(
+        description="Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows "
+        "its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'."
+    )
     declared: bool
     open_date: CivilDate | None
     close_date: CivilDate | None
@@ -148,6 +152,7 @@ def list_page(ctx: OpContext, inp: ListAccounts) -> Page[AccountItem]:
             AccountItem(
                 name=r.name.text,
                 account_kind=r.account_kind,
+                reconciled_kind=r.account_kind in RECONCILED_KINDS,
                 declared=r.declared,
                 open_date=r.open_date,
                 close_date=r.close_date,

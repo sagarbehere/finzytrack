@@ -93,6 +93,7 @@ The keys every page shares. A page's design lists its own keys and may not give 
 | ⌥F | Choose a file | Import, Reconcile | JA-37 |
 | `*` · a typed letter | Expand the siblings · type-ahead (the tree is read-only) | Accounts' tree | JA-37 |
 | ⌥I | What the balance includes (the "incl." words' list) | Accounts' tree | S0329 fix round 1 (INV-33) |
+| ⌥E | Every commodity of the balance ("+3 more"'s list) | Accounts' tree | S0337 (INV-33) |
 | ⌘E | The posting editor | Transactions, Reconcile | JA-37 |
 | ⌥C | Suggest categories | Transactions, Import | Δ17, J-D5 |
 | ⌘⌫ | Delete (Transactions; a ledger line on Reconcile) · leave out (Import; a statement line on Reconcile) | Transactions, Import, Reconcile | R2-D27 |

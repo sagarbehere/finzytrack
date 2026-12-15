@@ -29,7 +29,8 @@
 // (`TreePage.vue`: invented accounts in the DataTable's tree rows).
 // S0329: the `accounts` mode (`/dev/gallery/accounts/w/<ws>/accounts?…`) has a web history under that base and draws
 // the real Accounts page (`features/accounts`) over the invented accounts server (`accountsServer.ts`) as the API
-// layer's fetch; Transactions draws its heading, so a drill lands there with its URL: `?case=board|zero|empty`,
+// layer's fetch; Transactions draws its heading, so a drill lands there with its URL (S0337: Activity too, for ⌥H):
+// `?case=board|zero|empty`,
 // `?delay=ms` (the harness's own parameters; the page reads only its filter names). A test drives the server through
 // `window.__accountsServer` (dev only).
 import { createApp, defineComponent, h } from 'vue'
@@ -95,7 +96,7 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
         name: p.id,
         meta: { title: p.label, description: p.description, pageId: p.id },
         component:
-          p.id === 'activity'
+          p.id === 'activity' && mode !== 'accounts'
             ? ActivityPage
             : mode === 'accounts' && p.id === 'accounts'
               ? AccountsPage
@@ -113,7 +114,9 @@ export function harnessRouter(mode: HarnessMode = 'table'): Router {
                     ? ReturnSource
                     : Heading,
         props:
-          own(p.id) || p.id === 'activity' || ((mode === 'tree' || mode === 'accounts') && p.id === 'accounts')
+          own(p.id) ||
+          (p.id === 'activity' && mode !== 'accounts') ||
+          ((mode === 'tree' || mode === 'accounts') && p.id === 'accounts')
             ? false
             : { title: p.label },
       })),

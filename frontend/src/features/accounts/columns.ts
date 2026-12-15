@@ -5,7 +5,8 @@
 // - **Account** (MR9; the tree's indentation and chevron are the DataTable's, S0312): the part of the name the server
 //   names (`segment`); a root in bold, with its kind muted after it when its name is not its kind (MR4:
 //   "Vermoegen · Assets"); a parent no `open` names muted (board 1's "Interest"); a closed account with "Closed
-//   2024-03-01" muted after it; a paperclip with the count of its documents ("2 documents" to a screen reader, MR3-23).
+//   2024-03-01" muted after it; a paperclip with the count of its documents ("2 documents" to a screen reader, MR3-23);
+//   then the reconciliation marker (`ReconcileMarker.vue`, S0337: board 1 draws it after the paperclip).
 // - **Balance**: `BalanceCell.vue`.
 import { Paperclip } from '@lucide/vue'
 import { h, type FunctionalComponent, type VNode } from 'vue'
@@ -13,6 +14,7 @@ import { h, type FunctionalComponent, type VNode } from 'vue'
 import type { CellProps, TableColumn } from '../../components/app/table/types'
 import { formatCount } from '../../domain/format'
 import BalanceCell from './BalanceCell.vue'
+import ReconcileMarker from './ReconcileMarker.vue'
 import type { AccountRow } from './tree'
 
 type Cell = FunctionalComponent<CellProps<AccountRow, never>>
@@ -54,6 +56,7 @@ function accountCell(r: AccountRow): VNode {
             h('span', { class: 'sr-only' }, documentsWords(r.documents)),
           ],
         ),
+    h(ReconcileMarker, { block: r }),
   ])
 }
 

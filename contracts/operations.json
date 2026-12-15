@@ -1225,6 +1225,11 @@
                 ],
                 "title": "Account Kind"
               },
+              "reconciled_kind": {
+                "description": "Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'.",
+                "title": "Reconciled Kind",
+                "type": "boolean"
+              },
               "declared": {
                 "title": "Declared",
                 "type": "boolean"
@@ -1309,6 +1314,7 @@
             "required": [
               "name",
               "account_kind",
+              "reconciled_kind",
               "declared",
               "open_date",
               "close_date",

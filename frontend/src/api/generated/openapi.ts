@@ -784,6 +784,11 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
             /**
+             * Reconciled Kind
+             * @description Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'.
+             */
+            reconciled_kind: boolean;
+            /**
              * Segment
              * @description The part of the name after its parent (a root: its whole name).
              */

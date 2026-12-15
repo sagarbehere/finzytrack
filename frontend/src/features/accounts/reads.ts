@@ -5,7 +5,10 @@
 //   aborts the older read). The page's answers are joined into one: the items by name, the roots and the operating
 //   currencies as every page gives them, the precision of every page;
 // - **the search**: every page of `accounts.list` with `text` (the server's matching, S0325: the name or a bank id),
-//   read only while the search field holds text: the names found.
+//   read only while the search field holds text: the names found;
+// - **the marks** (S0337, A-accounts UI1b): every page of `reconcile.status` at the period's end (`as_of`), the
+//   accounts with a balance check and their reconciliation state, by name (the marker reads them; nothing of the
+//   subtree rule is worked out in the window).
 // A page answered `CURSOR_STALE` (the ledger changed between pages) starts the read again from the first page, at
 // most twice, so the figures are always one generation's (as the catalog). Errors are state (`meta.errors: 'state'`):
 // the page shows them in place, never as a toast. While a newer input reads, the last answer stays (`placeholderData`).
@@ -15,11 +18,12 @@ import { computed, type MaybeRefOrGetter, toValue } from 'vue'
 import { useApi, type Api } from '../../api/client'
 import { queryKey } from '../../api/keys'
 import { restartCursorOf } from '../../api/pages'
-import type { AccountBalance, AccountItem } from '../../api/schemas'
+import type { AccountBalance, AccountItem, AccountMark } from '../../api/schemas'
 import type { CivilDate } from '../../domain/brands'
 
 const BALANCES = '/api/w/{ws}/ops/accounts.balances' as const
 const LIST = '/api/w/{ws}/ops/accounts.list' as const
+const MARKS = '/api/w/{ws}/ops/reconcile.status' as const
 /** The contract's largest page: a ledger of hundreds of accounts is one request. */
 const PAGE = 1000
 const MAX_RESTARTS = 2
@@ -111,4 +115,32 @@ export function useSearch(ws: string, text: MaybeRefOrGetter<string | undefined>
       enabled: (toValue(text) ?? '') !== '',
     })),
   )
+}
+
+function marksQuery(api: Api, ws: string, asOf: CivilDate) {
+  const base = { path: { ws }, query: { as_of: asOf, limit: PAGE } }
+  const key = queryKey(MARKS, base)
+  async function readAll(signal: AbortSignal): Promise<ReadonlyMap<string, AccountMark>> {
+    const marks = new Map<string, AccountMark>()
+    let cursor: string | null = null
+    do {
+      const query: typeof base.query & { cursor?: string } = cursor === null ? base.query : { ...base.query, cursor }
+      const answer = await api.get(MARKS, { path: { ws }, query }, signal, key)
+      for (const m of answer.data.items) marks.set(m.account, m)
+      cursor = answer.data.next_cursor
+    } while (cursor !== null)
+    return marks
+  }
+  return {
+    queryKey: key,
+    queryFn: ({ signal }: { signal: AbortSignal }) => restarting(() => readAll(signal)),
+    meta: { errors: 'state' as const },
+    placeholderData: keepPreviousData,
+  }
+}
+
+/** The reconciliation marks at the end of `asOf`, by account (S0337). */
+export function useMarks(ws: string, asOf: MaybeRefOrGetter<CivilDate>) {
+  const api = useApi()
+  return useQuery(computed(() => marksQuery(api, ws, toValue(asOf))))
 }

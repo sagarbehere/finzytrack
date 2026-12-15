@@ -9,6 +9,11 @@
 // It computes no amount (EP-23): every figure is written out as the sidecar would send it, the same at any period
 // (the last `as_of` and `period_from` asked are recorded, so a test checks what the page sent). `failBalances(n)` and
 // `failList(n)` fail the next n reads of each with `MIRROR_UNAVAILABLE`; `changeLedger()` moves the version on.
+// S0337 (A-accounts UI1b): `reconcile.status` answers board 1's marks, written out as the sidecar would send them:
+// Checking's check of 2026-11-30 fails (the ledger needs +157.00 EUR; last agreed at the end of 2026-10-31), Savings,
+// India:Savings and the card are reconciled through 2026-11-30, Brokerage's USD and VOO agree and VTI and
+// ZEN-MULTIASSET-G have no check; FD has bank ids and no check (no mark: the page's ○). Board 1's ◐ Reconciling on
+// Savings waits for the reconcile sessions (BL-0601), so Savings reads ✓ here. `failMarks(n)` fails the next n reads.
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface Fig {
@@ -97,8 +102,8 @@ function household(zero: boolean): Spec[] {
           declared: false,
           figs: [{ commodity: 'INR', units: '2293687.30', own: '0.00' }],
           children: [
-            { leaf: 'FD', figs: [{ commodity: 'INR', units: '150000.00' }] },
-            { leaf: 'Savings', figs: [{ commodity: 'INR', units: '2143687.30' }] },
+            { leaf: 'FD', bank: ['IN 0042 7788'], figs: [{ commodity: 'INR', units: '150000.00' }] },
+            { leaf: 'Savings', bank: ['IN 0042 9911'], figs: [{ commodity: 'INR', units: '2143687.30' }] },
           ],
         },
       ],
@@ -172,6 +177,76 @@ function household(zero: boolean): Spec[] {
 }
 
 const KINDS = ['Assets', 'Liabilities', 'Equity', 'Income', 'Expenses']
+/** The kinds a statement reconciles, as the sidecar says (`reconciled_kind`, S0337). */
+const RECONCILED = new Set(['Assets', 'Liabilities'])
+
+/** One commodity's mark as `reconcile.status` writes it (S0328, S0334). */
+function agrees(account: string, commodity: string, amount: string, since: number) {
+  return {
+    commodity,
+    state: 'reconciled',
+    reconciled_through: '2026-11-30',
+    through_account: account,
+    through_check: { target: null, amount, pad: null },
+    newest_failing: null,
+    older_failing: 0,
+    transactions_since: since,
+    pending_after_through: 0,
+    failing_below: 0,
+    unchecked_holders: 0,
+  }
+}
+function unchecked(commodity: string) {
+  return {
+    commodity,
+    state: 'never_checked',
+    reconciled_through: null,
+    through_account: null,
+    through_check: null,
+    newest_failing: null,
+    older_failing: 0,
+    transactions_since: null,
+    pending_after_through: null,
+    failing_below: 0,
+    unchecked_holders: 1,
+  }
+}
+/** Board 1's marks, in `reconcile.status`'s name order. */
+const MARKS = [
+  {
+    account: 'Assets:Bank:Checking',
+    state: 'fails',
+    commodities: [
+      {
+        ...agrees('Assets:Bank:Checking', 'EUR', '6992.00', 23),
+        state: 'fails',
+        reconciled_through: '2026-10-31',
+        newest_failing: { target: null, day_end: '2026-11-30', expected: '6992.00', off_by: '-157.00' },
+      },
+    ],
+  },
+  {
+    account: 'Assets:Bank:Savings',
+    state: 'reconciled',
+    commodities: [agrees('Assets:Bank:Savings', 'EUR', '10000.00', 0)],
+  },
+  {
+    account: 'Assets:Brokerage',
+    state: 'not_reconciled',
+    commodities: [
+      agrees('Assets:Brokerage', 'USD', '40.00', 0),
+      agrees('Assets:Brokerage', 'VOO', '25', 0),
+      unchecked('VTI'),
+      unchecked('ZEN-MULTIASSET-G'),
+    ],
+  },
+  {
+    account: 'Assets:India:Savings',
+    state: 'reconciled',
+    commodities: [agrees('Assets:India:Savings', 'INR', '2143687.30', 2)],
+  },
+  { account: 'Liabilities:Card', state: 'reconciled', commodities: [agrees('Liabilities:Card', 'EUR', '-1212.65', 4)] },
+]
 const PRECISION = { EUR: 2, INR: 2, USD: 2, VOO: 0, VTI: 0, 'ZEN-MULTIASSET-G': 3 } as const
 
 /* eslint-enable no-restricted-syntax */
@@ -205,7 +280,7 @@ function zeroAt(units: string): string {
 }
 
 interface AccountsRead {
-  readonly path: 'accounts.list' | 'accounts.balances' | 'workspace.version'
+  readonly path: 'accounts.list' | 'accounts.balances' | 'workspace.version' | 'reconcile.status'
   readonly query: Readonly<Record<string, string>>
 }
 
@@ -224,6 +299,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   let generation = 1
   let failBalances = 0
   let failList = 0
+  let failMarks = 0
   const meta = () => ({
     request_id: 'invented-request',
     workspace_id: HARNESS_WORKSPACE,
@@ -258,6 +334,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
   const listItem = (f: Flat) => ({
     name: f.name,
     account_kind: f.kind,
+    reconciled_kind: RECONCILED.has(f.kind),
     declared: f.spec.declared ?? true,
     open_date: (f.spec.declared ?? true) ? '2019-01-01' : null,
     close_date: f.spec.closed ?? null,
@@ -293,11 +370,20 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
       ? 'accounts.balances'
       : url.pathname.endsWith('/workspace.version')
         ? 'workspace.version'
-        : 'accounts.list'
+        : url.pathname.endsWith('/reconcile.status')
+          ? 'reconcile.status'
+          : 'accounts.list'
     reads.push({ path, query })
     await wait(options.delay ?? 0, input.signal)
     if (path === 'workspace.version')
       return json(200, { data: { ledger_version: meta().ledger_version }, meta: meta() })
+    if (path === 'reconcile.status') {
+      if (failMarks > 0) {
+        failMarks -= 1
+        return unavailable()
+      }
+      return json(200, { data: page(kase === 'empty' ? [] : MARKS, query), meta: meta() })
+    }
     if (path === 'accounts.list') {
       if (failList > 0) {
         failList -= 1
@@ -344,6 +430,14 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
     },
     failList(n: number): void {
       failList = n
+    },
+    failMarks(n: number): void {
+      failMarks = n
+    },
+    /** The last `reconcile.status` input the page sent. */
+    lastMarks(): Readonly<Record<string, string>> | null {
+      const r = [...reads].reverse().find((x) => x.path === 'reconcile.status')
+      return r === undefined ? null : r.query
     },
     changeLedger(): void {
       generation += 1

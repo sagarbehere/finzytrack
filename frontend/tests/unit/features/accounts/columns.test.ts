@@ -33,6 +33,7 @@ const accountText = (r: AccountRow): string => {
   return mount({ render: () => h(column.cell, { block: r }) })
     .findAll('.ft-account > span')
     .map((s) => s.text())
+    .filter((t) => t !== '') // S0337: the marker's place is empty on a row with no marker
     .join(' ')
 }
 
