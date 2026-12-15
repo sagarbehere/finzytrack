@@ -381,7 +381,7 @@ def corpus_case(case: str, tmp_path: Path) -> int:
     forget_plugins(copy)
     assert ours(out.net_effect) == oracle_deltas(before, after), case
     # The written entries as Beancount parses them in the copy: exactly one pad and one check, as asked.
-    found: list[data.Directive] = []
+    found: list[data.Pad | data.Balance] = []
     for path in sorted(copy.rglob("*")):
         if path.is_file() and path.name.endswith(SUFFIXES):
             found += [
