@@ -20,7 +20,7 @@ const f = (commodity: string, value: string): FigureWords => ({
 const ALL = [f('EUR', '9'), f('USD', '10.5'), f('VTI', '-3'), f('INR', '1234567890123456789012.01')]
 const codes = (l: readonly FigureWords[]) => l.map((x) => x.commodity)
 
-describe('the order and the sort', () => {
+describe('[CAP-ACCT-BREAKDOWN] the order and the sort', () => {
   it('keeps the cell’s order with no sort (never largest first)', () => {
     expect(codes(breakdownLines(ALL, '', null))).toEqual(['EUR', 'USD', 'VTI', 'INR'])
   })
@@ -39,7 +39,7 @@ describe('the order and the sort', () => {
   })
 })
 
-describe('the search', () => {
+describe('[CAP-ACCT-BREAKDOWN] the search', () => {
   it('finds a code by any part of it, case ignored; none: empty', () => {
     expect(codes(breakdownLines(ALL, 'us', null))).toEqual(['USD'])
     expect(codes(breakdownLines(ALL, ' v ', null))).toEqual(['VTI'])

@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 13, cut 25, deferred 26, partial 32, planned 263; 359 rows; release-blocking 306; writes: config 67, ledger 99, none 193.
+**Totals:** built 14, cut 25, deferred 26, partial 33, planned 261; 359 rows; release-blocking 306; writes: config 67, ledger 99, none 193.
 
 ## Setup and workspaces
 
@@ -82,14 +82,14 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-ACCT-CLOSE | Close an account (date ≥ open date, optional reason) | keep | planned | L-Accounts | yes | ledger |
 | CAP-ACCT-ASSERTIONS | Balance assertions per account: list with Pass/Fail and the error, add / edit / delete, optional… | change | planned | L-Accounts | yes | ledger |
 | CAP-ACCT-STATEMENT | Account statement (register): transactions with a posting on the exact account, per-currency… | change | planned | L-Accounts | yes | none |
-| CAP-ACCT-BREAKDOWN | "+N more" balance breakdown with currency search and sort | keep | planned | L-Accounts | yes | none |
+| CAP-ACCT-BREAKDOWN | "+N more" balance breakdown with currency search and sort | keep | built | L-Accounts | yes | none |
 | CAP-ACCT-DRAWER | Account detail drawer: dates, declared currencies, balance with a range note, current budget per… | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-DRILL | "View transactions" drill-through (Income/Expenses add `dateFrom`; balance sheet is cumulative) and… | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-DOC-COUNT | Paperclip badge with the document count per account | change | partial | L-Accounts | yes | none |
 | CAP-ACCT-CUSTOM-ROOTS | Ledgers with custom root names (`option "name_assets"` etc.) work end to end | new | partial | L-Accounts | yes | none |
 | CAP-ACCT-NEW-FROM-PICKER | "New account…" inside account pickers opens the normal account form blank | cut | cut | L-Accounts | n/a | ledger |
 | CAP-ACCT-WHERE-YOU-STAND | Per currency, at the as-of date: what you have, what you owe, net | cut | cut | L-A | n/a | none |
-| CAP-ACCT-KEYBOARD | The tree as a WAI-ARIA treegrid: → ← expand and collapse, type-ahead, Enter shows Transactions, ⌥O… | new | planned | L-A | yes | none |
+| CAP-ACCT-KEYBOARD | The tree as a WAI-ARIA treegrid: → ← expand and collapse, type-ahead, Enter shows Transactions, ⌥O… | new | partial | L-A | yes | none |
 | CAP-ACCT-NOTES | Beancount `note` entries of an account listed in its details, added, edited and deleted as changes… | new | planned | L-A | yes | ledger |
 
 ## Transactions

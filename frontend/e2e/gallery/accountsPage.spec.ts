@@ -352,7 +352,9 @@ test('the ⋯ on the selected row covers none of the balance’s words (board 1)
   await page.screenshot({ path: info.outputPath('accounts-row-actions-beside-balance.png'), fullPage: true })
 })
 
-test('"+2 more" opens every commodity on a press (board 1, "+2 more on Brokerage, opened")', async ({ page }, info) => {
+test('[CAP-ACCT-BREAKDOWN] "+2 more" opens every commodity on a press (board 1, "+2 more on Brokerage, opened")', async ({
+  page,
+}, info) => {
   await open(page)
   await row(page, 'Brokerage').locator('.ft-more').click()
   const list = page.locator('.ft-more-list')

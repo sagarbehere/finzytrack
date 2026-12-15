@@ -90,3 +90,9 @@
 - Checks changed, each with its must-not-pass test: the collapsed count (`failingUnder`) → `marker.test.ts` "must not pass: a parent failing only by what is below it is not counted beside that account" and "…an account the tree does not draw… is still counted"; ⌥J's "none" claim → `accountsPage.test.ts` "must not pass: with the marks unread…" and "must not pass: while the marks are still being read…".
 - Self-mutation on the changed lines (`scripts/mutants.py`, plan `scratchpad/mut/fr1.toml`, the marker and page suites): 6 tried, 6 killed (every failing row counted, `checkFails` from the state, the closed-below clause dropped, the collapsed past line dropped, ⌥J ignoring a failed read, ⌥J ignoring an unread one).
 - Note: S0337 is also the ID the lane/import flake slice took at the same time; that one is renumbered S0338 at its landing; this slice keeps S0337.
+
+## Landing
+- The verifier's head `95a8afbd`; fix round 1 `5e68a7ba` (no fresh round: Light row, PROCESS.md §3). The landing commit marks L8.M-7 and BL-0633 done and sets CAP-ACCT-BREAKDOWN `built` and CAP-ACCT-KEYBOARD `partial`; the breakdown's tests carry `[CAP-ACCT-BREAKDOWN]` (check_capabilities asks a built row for a tagged test); CAP-RECON-THROUGH and CAP-ACCT-TREE stay `partial` (the panel's Reconciliation section is UI1c; ◐ Reconciling is BL-0601; the other ⋯ items come with their slices).
+
+## Retro
+- Build about 3 h, fix about 1 h 15 min, 1 verifier round, findings 0H/5M/3L (plus BL-0633's Lows). Cheaper gate: the brief's Neighbours listed "the marks read fails" under the marks read but not under ⌥J, whose "none" answer is a claim built on that read (V3); and the collapsed-rule tests fed `failingUnder` made-up markers instead of `markerOf`'s output from served marks, so the subtree rule's shape never reached it (V1). Process checks: mutants 6 tried / 6 killed on the fix lines; the board check 4 catches (V4, V6, V7, BL-0633) / 0 false positives.
