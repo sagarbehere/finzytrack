@@ -290,7 +290,9 @@ def test_an_input_that_is_not_one_check_is_refused_at_its_field_and_nothing_is_p
 def test_a_plan_listing_a_changed_transaction_is_never_shown_as_an_addition(rig: CheckRig) -> None:
     from tests.transactions.test_add_operation import kept as added
 
-    entry = dataclasses.replace((added().entries or ())[0], change="changed")
+    listed = added().entries
+    assert listed is not None
+    entry = dataclasses.replace(listed[0], change="changed")
     rig.previews.answer = dataclasses.replace(kept(), entries=(entry,))
     status, code, _ = refusal(rig.post(check()))
     assert (status, code) == (500, "INTERNAL")
