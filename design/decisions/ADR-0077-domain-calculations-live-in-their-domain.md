@@ -33,3 +33,17 @@ The orchestrator agreed and refined how to apply it so the Dashboards lane does 
 - **B-core is amended** (applied with the Investments design's commit, R0): BC11 and BC13 build to the Investments design's definitions of the price lookup and of `value`, `cost` and `unrealized_gain`; B-core's catalog entries stay B-core's; `convert`'s rate rule is Investments'. B-core's B.4 sentence "Investments registers realized_gain, income and its deposit measures" becomes: the domain functions are Investments', each registered in the catalog.
 - **An audit** of the committed designs and the code finds every finance calculation outside a domain module (BL-0637); each finding comes to the owner with options or is moved where the answer is clear.
 - **Reviews check it:** ENGINEERING.md EP-32; the technical reviewer and the verifier cite it.
+
+## Amendment (2026-12-15): canonical atoms for what the app states; recipes stay free
+
+The domain audit (BL-0637, finding A-4) asked how strict to be with recipes that compute net worth themselves or value holdings in SQL. The owner, 2026-12-15, in session: "Let's rethink a bit here. One of the reasons the Dashboard system is so powerful is its flexibility. Some users may wish to calculate their Net Worth in certain ways, other users may want to do it in other ways. Our design should enable that. So keeping Dashboards to pure visualization may be a bit of an over-reach. The whole notion of "Write a recipe, include arbitrary computations (via SQL) and massaging of the data you want" is very powerful and worth preserving. We shouldn't reduce that power. I think having the dashboards rely on a single set of canonical domain functions is still valuable, but that should be done only where there's one clearly correct way of doing it. The dashboards should have the capability to over-ride or do things differently." On the orchestrator's split below: "Yes".
+
+Decision 3 is replaced by:
+
+3. **What the app itself states comes from canonical domain functions; user recipes may compute freely.**
+   - **Canonical atoms** are the figures with one correct answer: an account's balance and flow on a day, a holding's value at a price date, a lot's cost basis, realized and unrealized gain under the account's booking method, a currency conversion at a date's rate, a budget's actual and share used against its stated goal, the reconciliation gap ("needs"). They are defined by their domain's design and live in domain modules (decisions 1 and 2).
+   - **Everything the app states** uses them: the pages (Investments, Accounts, Transactions, Budgets), the shipped seed dashboards, operations and so the AI's answers, and the measures catalog. The app never shows two figures for one fact.
+   - **Compositions are matters of choice** (net worth, savings rate, allocation buckets, what counts as income): seeds offer one sensible default built from the atoms, and a user edits it or writes their own.
+   - **User-authored recipes keep their full power**: any SQL (the `price_asof` helper stays), any transformation, their own formulas. The canonical functions are offered to them as building blocks, never as a constraint. The checker refuses nothing a user writes on these grounds; only shipped seeds are held to the atoms.
+
+Consequence for A-4: no `net_worth` domain function (net worth is a composition); no checker rule against arithmetic in user SQL; the seeds' net worth and holdings widgets use the canonical `value` and `balance`.

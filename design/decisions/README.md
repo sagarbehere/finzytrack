@@ -92,7 +92,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0074](ADR-0074-entry-order-only-where-results-cannot-change.md) | Entry order: an order-only difference is allowed only where Beancount's results cannot change | Accepted (owner, 2026-12-08; S0262); amended 2026-12-08: the undo refuses every tie | 2026-12-08 | write path, data safety, ledger |
 | [ADR-0075](ADR-0075-keys-through-one-registry.md) | Every key goes through one registry; remapping comes later | Accepted (owner, 2026-12-11) | 2026-12-11 | frontend, keyboard |
 | [ADR-0076](ADR-0076-ai-changes-apply-directly-review-afterwards.md) | AI changes apply directly; review moves after the fact | Accepted (owner, 2026-12-12); amended 2026-12-12 (no take-over; the user may discard an agent's staged state; S0309) | 2026-12-12 | AI, MCP |
-| [ADR-0077](ADR-0077-domain-calculations-live-in-their-domain.md) | Domain calculations live in their domain; dashboards, screens and AI tools only compose and present | Accepted (owner, 2026-12-15) | 2026-12-15 | architecture, dashboards, investments |
+| [ADR-0077](ADR-0077-domain-calculations-live-in-their-domain.md) | Domain calculations live in their domain; dashboards, screens and AI tools only compose and present | Accepted (owner, 2026-12-15); amended 2026-12-15 (canonical atoms for what the app states; user recipes free) | 2026-12-15 | architecture, dashboards, investments |
 
 ## Template
 
