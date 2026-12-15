@@ -68,7 +68,8 @@ def test_a_folder_is_not_a_file(tmp_path: Path) -> None:
 @pytest.mark.skipif(sys.platform == "win32", reason="no FIFO on Windows")
 def test_a_fifo_is_not_a_file_and_is_never_opened_for_a_read_that_waits(tmp_path: Path) -> None:
     fifo = tmp_path / "pipe.ofx"
-    os.mkfifo(fifo)
+    if sys.platform != "win32":  # the mark skips it there; this tells the type checker
+        os.mkfifo(fifo)
     assert why(str(fifo)) == "not_a_file"
 
 
@@ -109,7 +110,11 @@ def test_a_link_put_in_place_after_the_look_is_not_followed(tmp_path: Path, monk
     outside.mkdir()
     (outside / "secret.ofx").write_bytes(DATA)
     (tmp_path / "march.ofx").symlink_to(outside / "secret.ofx")
-    monkeypatch.setattr(file_read, "_target", lambda path: path)  # as if the look had seen a regular file
+
+    def as_if_a_file(path: str) -> str:  # as if the look had seen a regular file
+        return path
+
+    monkeypatch.setattr(file_read, "_target", as_if_a_file)
     assert why(str(tmp_path / "march.ofx")) == "link_out"
 
 
