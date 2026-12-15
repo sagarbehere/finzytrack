@@ -280,24 +280,76 @@ test('[INV-33] keyboard only: focus shows a marker’s detail, ⌥J goes to Chec
   await page.keyboard.press('Escape')
   await expect(list).toHaveCount(0)
   await expect(page.locator(':focus')).toContainText('Brokerage')
-  // Shift+F10: the row's menu; ↓ Enter on Show Activity
+  // Shift+F10: the row's menu
   await page.keyboard.press('Shift+F10')
   const menu = page.getByRole('menu')
   await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Show Activity/])
   await page.screenshot({ path: info.outputPath('accounts-row-menu.png') })
   await page.keyboard.press('Escape')
   await expect(page.locator(':focus')).toContainText('Brokerage')
-  // the ? list names ⌥J, ⌥H and ⌥E
+  // the ? list names ⌥J, ⌥H and ⌥E under "Accounts", ⌥J in board 11's words (fix round 1: V7, BL-0633)
   await page.keyboard.press('?')
-  const keys = page.getByRole('dialog')
-  await expect(keys).toContainText('Next account that needs you')
+  const keys = page.getByRole('dialog').getByRole('region', { name: 'Accounts' })
+  await expect(keys).toContainText('Next account that needs you: a failing check')
   await expect(keys).toContainText('Show Activity')
   await expect(keys).toContainText('Show every commodity of the balance')
+  await expect(page.getByRole('dialog').getByRole('region', { name: 'This table' })).toHaveCount(0)
   await page.keyboard.press('Escape')
   // ⌥H: Activity for the account and its sub-accounts
   await page.keyboard.press('Alt+KeyH')
   await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/activity$/)
   expect(url(page)).toEqual({ account: 'Assets:Brokerage' })
+  // fix round 1, V8: the menu's item chosen by keyboard (Shift+F10, ↓, Enter) does the same
+  await page.goBack()
+  await expect(page.locator(':focus')).toContainText('Brokerage')
+  await page.keyboard.press('Shift+F10')
+  await expect(menu).toBeVisible()
+  await page.keyboard.press('ArrowDown')
+  await expect(menu.getByRole('menuitem', { name: /Show Activity/ })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/activity$/)
+  expect(url(page)).toEqual({ account: 'Assets:Brokerage' })
+})
+
+// S0337 fix round 1, V8: a right-click opens the row's menu (by a pointer, the menu takes focus and no item is
+// chosen yet); a press on Show Transactions opens them
+test('a right-click on a row opens its ⋯ menu; a press on Show Transactions opens them', async ({ page }) => {
+  await open(page)
+  await row(page, 'Bank').locator('.ft-tree-toggle').click()
+  await row(page, 'Checking').locator('[role="gridcell"]').nth(1).click({ button: 'right' })
+  const menu = page.getByRole('menu')
+  await expect(menu.getByRole('menuitem')).toHaveText([/Show Transactions/, /Show Activity/])
+  await menu.getByRole('menuitem', { name: /Show Transactions/ }).click()
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/transactions$/)
+  expect(url(page)['account']).toBe('Assets:Bank:Checking')
+})
+
+// S0337 fix round 1, V4 (board 1: the ⋯ beside the balance, nothing hidden): on the selected row the ⋯ never
+// covers the Balance cell's words
+test('the ⋯ on the selected row covers none of the balance’s words (board 1)', async ({ page }, info) => {
+  await open(page)
+  await row(page, 'Bank').locator('.ft-tree-toggle').click()
+  for (const name of ['Checking', 'Bank', 'Brokerage']) {
+    await row(page, name).locator('[role="gridcell"]').nth(1).click()
+    await page.mouse.move(5, 5)
+    const button = row(page, name).locator('.ft-row-actions button')
+    await expect(button).toBeVisible()
+    const b = await button.boundingBox()
+    // the union of the Balance cell's text boxes (its words, not its padding)
+    const words = await row(page, name)
+      .locator('[role="gridcell"]')
+      .nth(1)
+      .evaluate((cell) => {
+        const r = document.createRange()
+        r.selectNodeContents(cell)
+        const box = r.getBoundingClientRect()
+        return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }
+      })
+    if (b === null) throw new Error('no ⋯ box')
+    const overlaps = b.x < words.right && b.x + b.width > words.left && b.y < words.bottom && b.y + b.height > words.top
+    expect(overlaps, `${name}: ⋯ at ${String(b.x)}, words end at ${String(words.right)}`).toBe(false)
+  }
+  await page.screenshot({ path: info.outputPath('accounts-row-actions-beside-balance.png'), fullPage: true })
 })
 
 test('"+2 more" opens every commodity on a press (board 1, "+2 more on Brokerage, opened")', async ({ page }, info) => {

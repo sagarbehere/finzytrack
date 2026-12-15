@@ -17,6 +17,7 @@ import { HARNESS_WORKSPACE } from '../../../../src/app/gallery/tableSpecimen'
 import { installFoundations } from '../../../../src/app/install'
 import { installPlatform } from '../../../../src/app/shell/platform'
 import { provideTablePort } from '../../../../src/components/app/table/tablePort'
+import { LOADING_DELAY_MS } from '../../../../src/components/app/timing'
 import { dismissAllToasts, toastEntries } from '../../../../src/components/app/useToasts'
 import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import { readFilters } from '../../../../src/domain/filters'
@@ -615,5 +616,65 @@ describe('[CAP-RECON-THROUGH] [INV-33] [INV-18] the reconciliation marker (S0337
     await settle()
     expect(detail()).toContain('As at the end of 2026-06-30.')
     expect(body()).toContain('Reconciled through 2026-11-30') // the invented server's marks are the same at any date
+  })
+
+  // S0337 fix round 1, V2 (the verifier's repro): the collapsed Bank's detail says when, too
+  it('a past period: the collapsed parent’s detail says the date it is read at', async () => {
+    const { w } = await page(createAccountsServer(), `/w/${WS}/accounts?dateFrom=2026-01-01&dateTo=2026-06-30`)
+    await markerOf(w, 'Bank')?.trigger('click')
+    await settle()
+    expect(detail()).toContain('A check fails on Assets:Bank:Checking.')
+    expect(detail()).toContain('As at the end of 2026-06-30.')
+  })
+
+  // S0337 fix round 1, V3 (a false outcome; the verifier's repro): with nothing known, ⌥J never says all is well
+  it('must not pass: with the marks unread, ⌥J does not say no other account needs you; it says they could not be read', async () => {
+    const server = createAccountsServer()
+    server.failMarks(4)
+    const { w } = await page(server)
+    expect(text(w)).toContain('Could not read the reconciliation status.')
+    await pointTo(w, 'Assets')
+    await press(w, ALT('∆', 'KeyJ'))
+    await settle()
+    const titles = toastEntries.value.map((t) => t.title)
+    expect(titles).not.toContain('No other account needs you.')
+    expect(titles).toContain('Could not read the reconciliation status.')
+  })
+  it('must not pass: while the marks are still being read, ⌥J does not say no other account needs you', async () => {
+    const { w } = await page(createAccountsServer({ marksDelay: 60_000 }))
+    expect(markerOf(w, 'Card')?.exists() ?? false).toBe(false) // not read yet
+    await pointTo(w, 'Assets')
+    await press(w, ALT('∆', 'KeyJ'))
+    await settle()
+    const titles = toastEntries.value.map((t) => t.title)
+    expect(titles).not.toContain('No other account needs you.')
+    expect(titles).toContain('The reconciliation status is still being read.')
+  })
+})
+
+// S0337 fix round 1, BL-0633 (UI1a against boards 1 and 11, the board check): the states' words are the design's
+// (A-accounts.md §1 "States", MR3-30; board 11)
+describe('[CAP-ACCT-TREE] the states say the design’s words (BL-0633)', () => {
+  it('loading: "Reading your accounts…"', async () => {
+    const { w } = await page(createAccountsServer({ delay: 60_000 }))
+    await new Promise((r) => setTimeout(r, LOADING_DELAY_MS + 50))
+    await settle()
+    expect(document.body.textContent).toContain('Reading your accounts…')
+    expect(document.body.textContent).not.toContain('Loading accounts…')
+    // shown, as board 11 draws it, not only to a screen reader
+    const said = [...document.querySelectorAll('[role="status"]')].find((e) => e.textContent.includes('Reading'))
+    expect(said?.classList.contains('sr-only')).toBe(false)
+    expect(w.find('[role="region"]').attributes('aria-busy')).toBe('true')
+  })
+  it('an empty ledger: "No accounts yet. Open your first account."', async () => {
+    const { w } = await page(createAccountsServer({ case: 'empty' }))
+    expect(text(w)).toContain('No accounts yet.')
+    expect(text(w)).toContain('Open your first account.')
+  })
+  it('a search with no match: "No accounts match. Clear the search." with Clear', async () => {
+    const { w } = await page(createAccountsServer(), `/w/${WS}/accounts?search=zzz`)
+    expect(text(w)).toContain('No accounts match.')
+    expect(text(w)).toContain('Clear the search.')
+    expect(text(w)).not.toContain('to see every account')
   })
 })

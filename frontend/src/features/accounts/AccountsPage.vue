@@ -10,9 +10,11 @@
 //   search's names while it has text. The tree is the list's (`tree.ts`); a figure is never summed here (B.5).
 // - **States** (board 11): the list's first read failing is the page's error (ErrorState with Try again); a failed
 //   re-read keeps the rows under the strip "Could not update the accounts. Showing what was read at 14:32."; figures
-//   that fail alone keep the tree and say "Could not read the balances." with Try again; an empty ledger "No accounts
-//   yet."; a search with no match "No accounts match." with Clear; a search matching only hidden closed accounts "No
-//   open account matches. 1 closed account does." with "Show it" (MR3-11).
+//   that fail alone keep the tree and say "Could not read the balances." with Try again; loading "Reading your
+//   accounts…" over the skeleton rows (MR3-30); an empty ledger "No accounts yet. Open your first account." (New
+//   account joins with UI2a); a search with no match "No accounts match. Clear the search." with Clear; a search
+//   matching only hidden closed accounts "No open account matches. 1 closed account does." with "Show it" (MR3-11).
+//   The words are the design's and board 11's (S0337 fix round 1, BL-0633); the `?` list names the keys "Accounts".
 // - **Keys** (INV-33; the keyboard map's Accounts rows this slice owns): the tree's keys (UI0b), Enter shows the
 //   row's transactions (the account and its sub-accounts; Assets, Liabilities and Equity up to the as-of day, Income
 //   and Expenses over the period: the figure's own scope; "Show Transactions" in the `?` list, board 11), and Back
@@ -23,7 +25,8 @@
 //   Assets and Liabilities row its marker (`marker.ts`, `ReconcileMarker.vue`): the server's state and words, a
 //   collapsed parent's "Check fails · Checking"; the marks failing alone keep the tree and say "Could not read the
 //   reconciliation status." with Try again. ⌥J goes to the next account whose check fails, opening its branch
-//   ("No other account needs you." when there is none). The ⋯ menu (on the selected row, Shift+F10, a right-click) has
+//   ("No other account needs you." when there is none, said only once the marks are read). The ⋯ has a column of its
+//   own, so it never covers the balance (board 1). The ⋯ menu (on the selected row, Shift+F10, a right-click) has
 //   the items built so far: Show Transactions (Enter) and Show Activity (⌥H: Activity with the account and its
 //   sub-accounts). ⌥E opens "+3 more"'s list. One row popup is open at a time (`view.ts`). The row's accessible name
 //   adds the marker's title and lines.
@@ -58,7 +61,15 @@ import { Button } from '../../components/ui/button'
 import { Checkbox } from '../../components/ui/checkbox'
 import { ACCOUNTS_FILTERS, balancesInput } from './accountsFilters'
 import { ACCOUNT_COLUMNS, balanceText } from './columns'
-import { collapsedMarker, failingUnder, markerOf, nextNeedingYou, treeOrder, type Marker } from './marker'
+import {
+  collapsedMarker,
+  failingUnder,
+  markerOf,
+  nextNeedingYou,
+  treeOrder,
+  type Marker,
+  type MarkerFacts,
+} from './marker'
 import { watchInput } from './modality'
 import { useFigures, useMarks, useSearch } from './reads'
 import { buildTree, inclNotes, type AccountRow, type InclNote } from './tree'
@@ -133,19 +144,20 @@ function turnOnClosed(): void {
 
 // --- The reconciliation markers (S0337) ------------------------------------------------------------------------------
 const today = computed(() => filters.today())
+const markerFacts = computed((): MarkerFacts => ({
+  accounts: new Map((accounts.data.value ?? []).map((a): [string, AccountItem] => [a.name, a])),
+  precision: figureData.value?.precision ?? new Map<string, number>(),
+  asOf: input.value.as_of,
+  today: today.value,
+}))
 /** Each account's own marker (every row of the tree, collapsed ones included), from the served marks. */
 const ownMarkers = computed(() => {
   const out = new Map<string, Marker | null>()
   const m = marks.data.value
   if (m === undefined) return out
-  const list = accounts.data.value ?? []
-  const facts = {
-    accounts: new Map(list.map((a): [string, AccountItem] => [a.name, a])),
-    precision: figureData.value?.precision ?? new Map<string, number>(),
-    asOf: input.value.as_of,
-    today: today.value,
-  }
-  for (const a of list) if (tree.value.inTree.has(a.name)) out.set(a.name, markerOf(a, m.get(a.name), facts))
+  const facts = markerFacts.value
+  for (const a of accounts.data.value ?? [])
+    if (tree.value.inTree.has(a.name)) out.set(a.name, markerOf(a, m.get(a.name), facts))
   return out
 })
 const failing = computed(() => failingUnder(tree.value.roots, ownMarkers.value))
@@ -155,7 +167,7 @@ const markers = computed(() => {
   for (const b of blocks.value) {
     const own = ownMarkers.value.get(b.id) ?? null
     const collapsed = rows.value.tree.facts(b.id)?.expanded === false
-    const m = collapsed ? collapsedMarker(own, failing.value.get(b.id) ?? []) : own
+    const m = collapsed ? collapsedMarker(own, failing.value.get(b.id) ?? [], markerFacts.value) : own
     if (m !== null) out.set(b.id, m)
   }
   return out
@@ -179,12 +191,19 @@ function focusRow(name: string): void {
 }
 provide(ACCOUNTS_VIEW, { notes, markers, showClosed: turnOnClosed, open, focusRow })
 
-/** ⌥J: the next account whose check fails, its branch opened (conventions §5's "next needing you"). */
+/** ⌥J: the next account whose check fails, its branch opened (conventions §5's "next needing you"). With none found,
+ * it says so only when the marks were read: while they are unread or their read failed, nothing is known, so it says
+ * that instead (S0337 fix round 1, V3; INV-02). */
 async function nextNeeding(block: AccountRow | null): Promise<void> {
   const needs = new Set([...ownMarkers.value].filter(([, m]) => m?.state === 'fails').map(([n]) => n))
   const id = nextNeedingYou(treeOrder(tree.value.roots), block?.name ?? null, needs)
   if (id === null) {
-    showToast({ tone: 'info', title: 'No other account needs you.' })
+    const title = marksFailed.value
+      ? 'Could not read the reconciliation status.'
+      : marks.data.value === undefined
+        ? 'The reconciliation status is still being read.'
+        : 'No other account needs you.'
+    showToast({ tone: 'info', title })
     return
   }
   const up: string[] = []
@@ -381,6 +400,9 @@ const target = computed(() => layer?.value ?? null)
           open-words="Show Transactions"
           :row-name="rowName"
           :keys="keys"
+          keys-title="Accounts"
+          loading-words="Reading your accounts…"
+          menu-room
           :focus-filter="focusFilter"
         >
           <template #toolbar>
@@ -399,11 +421,12 @@ const target = computed(() => layer?.value ?? null)
             <EmptyState
               v-else-if="text !== undefined"
               title="No accounts match."
-              body="Clear the search to see every account."
+              body="Clear the search."
               action="Clear"
               @action="clearSearch"
             />
-            <EmptyState v-else title="No accounts yet." body="Accounts appear here once your ledger opens one." />
+            <!-- New account joins with UI2a (A-accounts B.10) -->
+            <EmptyState v-else title="No accounts yet." body="Open your first account." />
           </template>
         </DataTable>
       </template>

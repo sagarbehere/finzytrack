@@ -103,6 +103,7 @@ describe('which rows take a marker (MR6; the signal is bank ids or a check, neve
       state: 'unreconciled',
       title: 'Not reconciled yet',
       below: null,
+      checkFails: false,
       lines: ['Never reconciled'],
     })
   })
@@ -115,6 +116,7 @@ describe('✓: never without its date and its count (RF-7)', () => {
       state: 'reconciled',
       title: 'Reconciled',
       below: null,
+      checkFails: false,
       lines: ['Reconciled through 2026-11-30 · 4 not yet checked since'],
     })
     expect(m?.lines.join(' ')).not.toMatch(/transactions? since/)
@@ -226,6 +228,7 @@ describe('Check fails (MR2-5, UX-D8, JA-7)', () => {
       state: 'fails',
       title: 'Check fails',
       below: null,
+      checkFails: true,
       lines: [
         `The check at the end of 2026-11-30 ${FAILS}: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.`,
       ],
@@ -300,6 +303,7 @@ describe('○ for a commodity with no check (MR3-4)', () => {
       state: 'unreconciled',
       title: 'Not reconciled yet',
       below: null,
+      checkFails: false,
       lines: ['USD: reconciled through 2026-11-30 · 0 not yet checked since', 'VTI: no check'],
     })
   })
@@ -327,9 +331,12 @@ describe('a collapsed parent: only what needs you (MR2-6; board 1, Bank collapse
     ]),
   ]
   const own = new Map<string, Marker | null>([
-    ['Assets:Bank:Checking', { state: 'fails', title: 'Check fails', below: null, lines: ['x'] }],
-    ['Assets:Bank:Savings', { state: 'reconciled', title: 'Reconciled', below: null, lines: ['y'] }],
-    ['Assets:India:FD', { state: 'unreconciled', title: 'Not reconciled yet', below: null, lines: ['z'] }],
+    ['Assets:Bank:Checking', { state: 'fails', title: 'Check fails', below: null, checkFails: true, lines: ['x'] }],
+    ['Assets:Bank:Savings', { state: 'reconciled', title: 'Reconciled', below: null, checkFails: false, lines: ['y'] }],
+    [
+      'Assets:India:FD',
+      { state: 'unreconciled', title: 'Not reconciled yet', below: null, checkFails: false, lines: ['z'] },
+    ],
   ])
   it('the failing rows under each row (a closed hidden account is no node, so never counted)', () => {
     const under = failingUnder(roots, own)
@@ -338,28 +345,39 @@ describe('a collapsed parent: only what needs you (MR2-6; board 1, Bank collapse
     expect(under.get('Assets:India') ?? []).toEqual([])
   })
   it('"Check fails · Checking"; with two, "Check fails · 2 accounts"', () => {
-    const one = collapsedMarker(null, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }])
+    const one = collapsedMarker(null, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }], FACTS)
     expect(one).toEqual<Marker>({
       state: 'fails',
       title: 'Check fails',
       below: 'Checking',
+      checkFails: false,
       lines: ['A check fails on Assets:Bank:Checking.'],
     })
-    const two = collapsedMarker(null, [
-      { name: 'Assets:Bank:Checking', segment: 'Checking' },
-      { name: 'Assets:Bank:Savings', segment: 'Savings' },
-    ])
+    const two = collapsedMarker(
+      null,
+      [
+        { name: 'Assets:Bank:Checking', segment: 'Checking' },
+        { name: 'Assets:Bank:Savings', segment: 'Savings' },
+      ],
+      FACTS,
+    )
     expect(two?.below).toBe('2 accounts')
     expect(two?.lines).toEqual(['Checks fail on 2 accounts under it: Assets:Bank:Checking, Assets:Bank:Savings.'])
   })
   it('never a calm state from below: nothing failing keeps the row’s own marker (or none)', () => {
-    const calm: Marker = { state: 'reconciled', title: 'Reconciled', below: null, lines: ['own'] }
-    expect(collapsedMarker(calm, [])).toBe(calm)
-    expect(collapsedMarker(null, [])).toBeNull()
+    const calm: Marker = { state: 'reconciled', title: 'Reconciled', below: null, checkFails: false, lines: ['own'] }
+    expect(collapsedMarker(calm, [], FACTS)).toBe(calm)
+    expect(collapsedMarker(null, [], FACTS)).toBeNull()
   })
   it('the row’s own failing words stay, after what fails below', () => {
-    const ownFails: Marker = { state: 'fails', title: 'Check fails', below: null, lines: ['own words'] }
-    const m = collapsedMarker(ownFails, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }])
+    const ownFails: Marker = {
+      state: 'fails',
+      title: 'Check fails',
+      below: null,
+      checkFails: true,
+      lines: ['own words'],
+    }
+    const m = collapsedMarker(ownFails, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }], FACTS)
     expect(m?.lines).toEqual(['A check fails on Assets:Bank:Checking.', 'own words'])
   })
   it('a calm own marker gives way to what fails below', () => {
@@ -367,11 +385,72 @@ describe('a collapsed parent: only what needs you (MR2-6; board 1, Bank collapse
       state: 'unreconciled',
       title: 'Not reconciled yet',
       below: null,
+      checkFails: false,
       lines: ['Never reconciled'],
     }
-    const m = collapsedMarker(calm, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }])
+    const m = collapsedMarker(calm, [{ name: 'Assets:Bank:Checking', segment: 'Checking' }], FACTS)
     expect(m?.state).toBe('fails')
     expect(m?.lines).toEqual(['A check fails on Assets:Bank:Checking.'])
+  })
+  // S0337 fix round 1, V1 (the verifier's repro): a parent whose own check passes is `fails` by the subtree rule
+  // (`failing_below`) when a check fails below it. Counting it too said "2 accounts" where one check fails.
+  describe('only the accounts whose own check fails are counted (V1)', () => {
+    const joint = item('Assets:Bank:Joint')
+    const alice = item('Assets:Bank:Joint:Alice')
+    const jointMark = mark('Assets:Bank:Joint', 'fails', [
+      cm('EUR', { state: 'fails', reconciled_through: d('2026-11-30'), transactions_since: 0, failing_below: 1 }),
+    ])
+    const aliceMark = mark('Assets:Bank:Joint:Alice', 'fails', [
+      cm('EUR', {
+        state: 'fails',
+        reconciled_through: null,
+        transactions_since: null,
+        newest_failing: { target: null, day_end: d('2026-11-30'), expected: '10.00', off_by: '-5.00' },
+      } as Partial<CommodityMark>),
+    ])
+    const tree = [node('Assets', [node('Assets:Bank', [node('Assets:Bank:Joint', [node('Assets:Bank:Joint:Alice')])])])]
+    it('must not pass: a parent failing only by what is below it is not counted beside that account', () => {
+      const own = new Map<string, Marker | null>([
+        ['Assets:Bank:Joint', of(joint, jointMark)],
+        ['Assets:Bank:Joint:Alice', of(alice, aliceMark)],
+      ])
+      expect(own.get('Assets:Bank:Joint')?.checkFails).toBe(false)
+      expect(own.get('Assets:Bank:Joint:Alice')?.checkFails).toBe(true)
+      const m = collapsedMarker(null, failingUnder(tree, own).get('Assets:Bank') ?? [], FACTS)
+      expect(m?.below).toBe('Alice')
+      expect(m?.lines[0]).toBe('A check fails on Assets:Bank:Joint:Alice.')
+    })
+    it('a parent failing by an account the tree does not draw (a closed one) is still counted: nothing failing hides', () => {
+      const own = new Map<string, Marker | null>([['Assets:Bank:Joint', of(joint, jointMark)]])
+      const noAlice = [node('Assets', [node('Assets:Bank', [node('Assets:Bank:Joint')])])]
+      const m = collapsedMarker(null, failingUnder(noAlice, own).get('Assets:Bank') ?? [], FACTS)
+      expect(m?.state).toBe('fails')
+      expect(m?.below).toBe('Joint')
+    })
+  })
+  // S0337 fix round 1, V2: a collapsed parent read in a past period says when, as every marker does (Finance meaning 7)
+  it('a past period: the collapsed parent says the date it is read at (V2)', () => {
+    const past = { ...FACTS, asOf: d('2026-06-30') }
+    const failingBelow = [{ name: 'Assets:Bank:Checking', segment: 'Checking' }]
+    expect(collapsedMarker(null, failingBelow, past)?.lines).toEqual([
+      'A check fails on Assets:Bank:Checking.',
+      'As at the end of 2026-06-30.',
+    ])
+    const calm = of(CHECKING, mark('Assets:Bank:Checking', 'reconciled', [cm('EUR')]), past)
+    expect(collapsedMarker(calm, failingBelow, past)?.lines.at(-1)).toBe('As at the end of 2026-06-30.')
+    const ownFails = of(
+      CHECKING,
+      mark('Assets:Bank:Checking', 'fails', [
+        cm('EUR', {
+          state: 'fails',
+          newest_failing: { target: null, day_end: d('2026-06-30'), expected: '1.00', off_by: '1.00' },
+        } as Partial<CommodityMark>),
+      ]),
+      past,
+    )
+    const both = collapsedMarker(ownFails, failingBelow, past)
+    expect(both?.lines.filter((l) => l === 'As at the end of 2026-06-30.')).toHaveLength(1) // said once
+    expect(collapsedMarker(null, failingBelow, FACTS)?.lines).toEqual(['A check fails on Assets:Bank:Checking.'])
   })
   it('⌥J: every row in the tree’s order, collapsed ones included', () => {
     expect(treeOrder(roots)).toEqual([

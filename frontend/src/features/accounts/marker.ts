@@ -22,7 +22,8 @@
 //   meaning 7).
 // - **A collapsed parent** shows "Check fails" when an account hidden under it fails, naming it ("Check fails ·
 //   Checking") or counting them ("Check fails · 2 accounts"), never a calm state from below (MR2-6; board 1). Its own
-//   failing words follow. A closed account the page hides is no node of the tree, so it is never counted.
+//   failing words follow, and a past period's date. A closed account the page hides is no node of the tree, so it is
+//   never counted; a row failing only by a check below it counts only when no row under it does (fix round 1, V1).
 // - **⌥J** (conventions §5, "next needing you"): the next row in the tree's order (collapsed rows included) whose own
 //   marker is Check fails, after the active one, wrapping; none other: null. "Reconciling" joins it with RC2a
 //   (BL-0601).
@@ -40,6 +41,8 @@ export interface Marker {
   readonly title: string
   /** On a collapsed parent: which account under it fails ("Checking", "2 accounts"); null otherwise. */
   readonly below: string | null
+  /** A check of the row's own fails (`newest_failing`), not only one below it (`failing_below`, the subtree rule). */
+  readonly checkFails: boolean
   /** The detail, a line per commodity. */
   readonly lines: readonly string[]
 }
@@ -145,13 +148,24 @@ function commodityLine(account: string, c: CommodityMark, facts: MarkerFacts, pr
   return [`${c.commodity}: ${body.charAt(0).toLowerCase()}${body.slice(1)}`, dated]
 }
 
+/** A past period's last line: "As at the end of 2026-06-30." (Finance meaning 7); none for today. */
+function pastWords(facts: MarkerFacts): string[] {
+  return facts.asOf !== facts.today ? [`As at the end of ${facts.asOf}.`] : []
+}
+
 /** The row's own marker, or null when it shows none. */
 export function markerOf(account: AccountItem, mark: AccountMark | undefined, facts: MarkerFacts): Marker | null {
   if (!account.reconciled_kind) return null
-  const past = facts.asOf !== facts.today ? [`As at the end of ${facts.asOf}.`] : []
+  const past = pastWords(facts)
   if (mark === undefined) {
     if (account.bank_ids.length === 0) return null
-    return { state: 'unreconciled', title: TITLE.unreconciled, below: null, lines: ['Never reconciled', ...past] }
+    return {
+      state: 'unreconciled',
+      title: TITLE.unreconciled,
+      below: null,
+      checkFails: false,
+      lines: ['Never reconciled', ...past],
+    }
   }
   const prefixed = mark.commodities.length > 1
   const lines: string[] = []
@@ -163,7 +177,8 @@ export function markerOf(account: AccountItem, mark: AccountMark | undefined, fa
   }
   const state: MarkerState =
     mark.state === 'fails' ? 'fails' : mark.state === 'reconciled' && allDated ? 'reconciled' : 'unreconciled'
-  return { state, title: TITLE[state], below: null, lines: [...lines, ...past] }
+  const checkFails = mark.commodities.some((c) => c.state === 'fails' && c.newest_failing !== null)
+  return { state, title: TITLE[state], below: null, checkFails, lines: [...lines, ...past] }
 }
 
 /** A row the collapsed rule names: its full name and the part of it its row shows. */
@@ -172,7 +187,10 @@ export interface Named {
   readonly segment: string
 }
 
-/** For each row, the rows under it (not itself) whose own marker fails, in the tree's order. */
+/** For each row, the rows under it (not itself) where a check fails, in the tree's order: a row whose own check
+ * fails, and a row that fails by the subtree rule when no row under it in the tree is counted (its failing account is
+ * not drawn: a closed one), so nothing failing hides. A row failing only because of a counted row below it is not
+ * counted again (S0337 fix round 1, V1). */
 export function failingUnder<B extends Named>(
   roots: readonly TreeNode<B>[],
   own: ReadonlyMap<string, Marker | null>,
@@ -181,8 +199,11 @@ export function failingUnder<B extends Named>(
   const visit = (n: TreeNode<B>): Named[] => {
     const found: Named[] = []
     for (const c of n.children) {
-      if (own.get(c.id)?.state === 'fails') found.push({ name: c.block.name, segment: c.block.segment })
-      found.push(...visit(c))
+      const below = visit(c)
+      const m = own.get(c.id)
+      if (m?.checkFails === true || (m?.state === 'fails' && below.length === 0))
+        found.push({ name: c.block.name, segment: c.block.segment })
+      found.push(...below)
     }
     out.set(n.id, found)
     return found
@@ -191,8 +212,9 @@ export function failingUnder<B extends Named>(
   return out
 }
 
-/** A collapsed row's marker: Check fails naming what fails under it, else its own (never a calm state from below). */
-export function collapsedMarker(own: Marker | null, failing: readonly Named[]): Marker | null {
+/** A collapsed row's marker: Check fails naming what fails under it, else its own (never a calm state from below);
+ * a past period's date stays (S0337 fix round 1, V2). */
+export function collapsedMarker(own: Marker | null, failing: readonly Named[], facts: MarkerFacts): Marker | null {
   const first = failing[0]
   if (first === undefined) return own
   const line =
@@ -204,7 +226,9 @@ export function collapsedMarker(own: Marker | null, failing: readonly Named[]): 
     state: 'fails',
     title: TITLE.fails,
     below,
-    lines: [line, ...(own?.state === 'fails' ? own.lines : [])],
+    checkFails: own?.checkFails ?? false,
+    // an own failing marker's lines already end with the past period's date
+    lines: [line, ...(own?.state === 'fails' ? own.lines : pastWords(facts))],
   }
 }
 

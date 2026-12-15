@@ -286,6 +286,8 @@ interface AccountsRead {
 
 export interface AccountsServerOptions {
   readonly delay?: number
+  /** `reconcile.status` answers this much later than the rest (the marks still being read; S0337 fix round 1, V3). */
+  readonly marksDelay?: number
   readonly case?: 'board' | 'zero' | 'empty'
 }
 
@@ -378,6 +380,7 @@ export function createAccountsServer(options: AccountsServerOptions = {}) {
     if (path === 'workspace.version')
       return json(200, { data: { ledger_version: meta().ledger_version }, meta: meta() })
     if (path === 'reconcile.status') {
+      await wait(options.marksDelay ?? 0, input.signal)
       if (failMarks > 0) {
         failMarks -= 1
         return unavailable()
