@@ -66,9 +66,11 @@ the file's (`note_use` answers True at most once per key per day, and the caller
 not wait for); `save_uses` writes under the store's lock from the published list, so it never undoes a change, and a
 list that is not ours is never written. `note_use` and each publish, which keeps only the listed keys' uses (INV-10),
 share one small lock held for a dict build, so a use noted while a write publishes is kept. A failed write changes
-nothing and is not asked again that day; the call is never failed by it. Stated: after a crash, a failed write, or
-a stop at the moment of a day's first call (a stop cancels the write if no worker has started it yet, S1001), they
-may lag a day.
+nothing and is not asked again that day (a change to the list that day still writes the uses); the call is never
+failed by it. Stated: a crash or a stop at the moment of a day's first call (a stop cancels the write if no worker
+has started it yet, S1001) loses that day's use with the memory that held it, and it is never written: the file keeps
+the last day written, which can be several days back, until a call after the next start writes its own day. A failed
+write leaves the file the same way until a later day's first call (or a change to the list).
 
 Stated limits: a hand edit of the file while the app runs is not seen until the next start, and the next change
 replaces it (as every app-level file).

@@ -5,15 +5,14 @@ is the one whose signature held (`SignedResponse.content`), or the refusal as it
 
 Each call runs on a loop of its own that ends as the served app's loop does not (S1001): what the app leaves running
 when the answer is complete (a key's use write, a run whose client left) runs on to its end, on a thread of its own,
-and is never cancelled at the call's end as `asyncio.run` would (`run_as_served`).
+and is never cancelled at the call's end as `asyncio.run` would (`tests.served_loop.run_as_served`; the backend's
+`tests/conftest.py` waits for it after each test and fails the test on its exception or a hang).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
-import threading
-from collections.abc import Coroutine, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,38 +30,9 @@ from app.mcp.signing import (
     open_answer,
 )
 from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT
+from tests.served_loop import run_as_served
 
 MCP = "/mcp"
-
-
-def run_as_served[T](main: Coroutine[Any, Any, T]) -> T:
-    """`main`'s result, run on a new loop that, unlike `asyncio.run`, never cancels what the app left running when
-    `main` ended (S1001): the served app's loop runs on after an answer, so a task it schedules and does not wait for
-    (the key's use write, `app.api.mcp_route`) reaches its worker thread whenever the machine lets it. Such tasks run to
-    their end on a daemon thread, which then closes the loop; with none left, the loop is closed here."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(main)
-    finally:
-        if asyncio.all_tasks(loop):
-            threading.Thread(target=_run_out, args=(loop,), name="agent-call-tail", daemon=True).start()
-        else:
-            _close(loop)
-
-
-def _run_out(loop: asyncio.AbstractEventLoop) -> None:
-    """Run the loop until no task is left (one may start another), then close it."""
-    while left := asyncio.all_tasks(loop):
-        loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
-    _close(loop)
-
-
-def _close(loop: asyncio.AbstractEventLoop) -> None:
-    try:
-        loop.run_until_complete(loop.shutdown_asyncgens())
-        loop.run_until_complete(loop.shutdown_default_executor())
-    finally:
-        loop.close()
 
 
 @dataclass(frozen=True)

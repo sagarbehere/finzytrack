@@ -17,6 +17,7 @@ import asyncio
 import errno
 import json
 import threading
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -122,10 +123,13 @@ def rig(tmp_path: Path, *, agents: bool = True, fails: bool = False, hold: threa
     return Rig(keys, made.key, made.entry.id, runs, container, folder, clock, writes)
 
 
+SETTLE_BOUND = 30.0  # seconds: a hang bound on work the call does not wait for, never a time budget
+
+
 def settled(predicate: Any) -> bool:
     """A hang bound on a write the call did not wait for, not a time budget."""
     tick = threading.Event()
-    for _ in range(600):
+    for _ in range(round(SETTLE_BOUND / 0.05)):
         if predicate():
             return True
         tick.wait(0.05)
@@ -274,17 +278,23 @@ def test_a_uses_write_still_waiting_for_its_worker_when_the_answer_is_complete_i
     rig once ended each call with `asyncio.run`, which cancels such a task: the write was never made and the day was
     not asked again. Here the write waits, deterministically, until the call has returned."""
     answered = threading.Event()
+    waited_out = threading.Event()
     real = mcp_route.run_in_threadpool
 
     async def late(func: Any, *args: Any) -> Any:
         if getattr(func, "__name__", None) == "save_uses":
+            deadline = time.monotonic() + SETTLE_BOUND
             while not answered.is_set():  # the worker's turn comes only after the answer
+                if time.monotonic() > deadline:  # a route that waits for the write: fail, never hang (round 1, F1)
+                    waited_out.set()
+                    break
                 await asyncio.sleep(0.01)
         return await real(func, *args)
 
     monkeypatch.setattr(mcp_route, "run_in_threadpool", late)
     r = rig(tmp_path)
     assert data_of(r.agent(r.key).call("test_quick")) == {"n": 1}
+    assert not waited_out.is_set(), "the call waited for the uses' write"
     assert r.entry()["last_used_on"] is None
     answered.set()
     assert settled(lambda: r.entry()["last_used_on"] == civil_date(r.clock.at).isoformat())
