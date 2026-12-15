@@ -9,6 +9,7 @@ mismatched aggregates, merges two CDATA sections on one line and spends quadrati
 from __future__ import annotations
 
 import contextlib
+import gc
 import io
 import re
 import time
@@ -162,7 +163,22 @@ def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     loads of 19 and 51 and under eight workers, S0304 fix rounds 2 and 3; verifier round 4, F1); small and
     large are timed in turn, the best of three, and a failed comparison is measured again, up to six tries, failing
     only if every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
-    (base `8250453e`); the last is large enough that the work, not the call, is what is timed."""
+    (base `8250453e`); the last is large enough that the work, not the call, is what is timed.
+
+    Every object alive before the measurement is frozen out of the garbage collector's reach for its length (S0337,
+    BL-0521): late in a long test run a full collection walks everything the earlier tests left alive (about 165 ms
+    each), and a large input's tree lives long enough to bring a full collection about every second call while a
+    small one's mostly dies young, so the ratio rose to 9-11 with no change in the reader. The reader's own objects
+    are still collected, so its cost is timed as in a fresh process."""
+    gc.collect()
+    gc.freeze()
+    try:
+        _measure(sizes, make)
+    finally:
+        gc.unfreeze()
+
+
+def _measure(sizes: tuple[int, ...], make: Callable[[int], bytes]) -> None:
     for n in sizes:
         small_data, large_data = make(n), make(4 * n)
         tries: list[tuple[float, float]] = []
@@ -207,23 +223,7 @@ _SHAPES: dict[str, tuple[Callable[[int], bytes], tuple[int, ...]]] = {
 }
 
 
-_QUARANTINED: dict[str, str] = {
-    # PROCESS.md §9 and IMP-0120: a flake fault outside the slice's code is quarantined with its backlog row, until
-    # the lane's batch slice fixes it before the date; the other shapes keep the linear-time guard.
-    "unclosed-aggregates": (
-        "quarantined until 2026-12-20, BL-0521: fails in full suite runs (ratio about 10-11 against a bound of about "
-        "8, S0307, S0320, S0321), passes run alone"
-    ),
-}
-
-
-@pytest.mark.parametrize(
-    "shape",
-    [
-        pytest.param(name, marks=pytest.mark.skip(reason=_QUARANTINED[name])) if name in _QUARANTINED else name
-        for name in sorted(_SHAPES)
-    ],
-)
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_every_pass_costs_linear_time(shape: str) -> None:
     make, sizes = _SHAPES[shape]
     _linear(make, sizes)
