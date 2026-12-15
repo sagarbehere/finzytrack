@@ -26,3 +26,4 @@
 - **(2): option 3, list accounts with bank ids in `reconcile.status`**, as a follow-up Full slice in the Accounts lane. It removes the only marker state the window works out itself and gives a true ✓ with its date; the case is uncommon, so until it lands option 1's ○ stays (built in S0337). If a Full slice is not worth it for an uncommon setup, option 2 is the cheap honest middle.
 
 ## Answer (owner, verbatim, with date)
+(1) "Keep as built (Recommended)" (owner, 2026-12-15, in session, question dialog; the other option offered: "Ignore below display"). (2) "Server serves it (Recommended)" (owner, 2026-12-15, in session, question dialog; the others offered: "Show nothing there", "Keep ○ as built"): `reconcile.status` lists every account with bank ids and the subtree rule gives it its state; a follow-up Full slice in the Accounts lane with the finance red team, BL-0642; the ○ built in S0337 stays until it lands.
