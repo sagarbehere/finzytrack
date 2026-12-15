@@ -104,7 +104,11 @@ def test_a_fifo_put_in_place_after_the_look_does_not_hold_the_read(
     if sys.platform != "win32":
         os.mkfifo(fifo)
     regular = os.stat(__file__)
-    monkeypatch.setattr(file_read, "_look", lambda _path: regular)  # as if the look had seen a regular file
+
+    def as_if_regular(_path: str) -> os.stat_result:  # as if the look had seen a regular file
+        return regular
+
+    monkeypatch.setattr(file_read, "_look", as_if_regular)
     assert why(str(fifo)) == "not_a_file"
 
 

@@ -459,21 +459,14 @@ def test_one_changed_amount_breaks_only_at_its_day(
         if len(today) > 6:
             return  # the oracle tries every order
         assert any(b.day == day for b in s.breaks) is not _runs(start, today)
-        balances = [opening, *(r.balance for r in rows[1:] if isinstance(r, Line))]
+        balances = [opening, *(r.balance for r in rows[1:] if isinstance(r, Line) and isinstance(r.balance, Decimal))]
         changed_from = old.balance - old.statement_amount - delta
         flipped = _runs(start, [(-a, b) for a, b in today if isinstance(b, Decimal)])  # reads as the wrong way round
         if len(set(balances)) == len(balances) and changed_from not in balances and not flipped:
             # every balance distinct: the one row that breaks the chain is named, the day is off by the change, and
             # the check goes on from the day's end in the file, so no later day breaks
-            assert s.breaks == (
-                Break(
-                    row=old.row,
-                    day=day,
-                    stated=balances[max(j for j, (d, _) in enumerate(lines) if d == day) + 1],
-                    expected=balances[max(j for j, (d, _) in enumerate(lines) if d == day) + 1] + delta,
-                    off_by=-delta,
-                ),
-            )
+            end = balances[max(j for j, (d, _) in enumerate(lines) if d == day) + 1]
+            assert s.breaks == (Break(row=old.row, day=day, stated=end, expected=end + delta, off_by=-delta),)
 
 
 def _runs(start: Decimal, rows: list[tuple[Decimal, Decimal | Unreadable | None]]) -> bool:
