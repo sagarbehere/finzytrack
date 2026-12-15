@@ -4,6 +4,7 @@ sharing its slot. Every test uses its own slot folder (`FT_HEAVY_GATE_DIR`), nev
 
 from __future__ import annotations
 
+import fcntl
 import io
 import json
 import os
@@ -15,6 +16,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import heavy_gate as hg  # noqa: E402
@@ -219,6 +221,19 @@ class TheLoadRule(Rig):
         self.assertGreaterEqual(g.now - start, 60)
         self.assertIn("started", g.text())  # it said why it waited
 
+    def test_a_clock_moved_back_delays_a_start_by_a_minute_at_most(self) -> None:
+        """S1000 V6: a last start recorded in the future (the clock moved back) counts a minute from now; it does not
+        block every start until the clock catches up."""
+        g = self.unit(readings=[(1, 80)], spacing=60)
+        self.folder.mkdir(parents=True)
+        (self.folder / "last-start").write_text(repr(g.now + 3600))
+        start = g.now
+        lease = g.acquire([os.getpid()], "after", max_wait=600)
+        self.assertIsNotNone(lease)
+        self.assertGreaterEqual(g.now - start, 60)  # still a minute between starts
+        self.assertLessEqual(g.now - start, 120)
+        self.assertIn("clock moved back", g.text())
+
     def test_overrides_need_a_folder_of_their_own(self) -> None:
         """The tests' fast settings never reach the shared folder."""
         env = {"FT_HEAVY_GATE_INTERVAL_S": "0", "FT_HEAVY_GATE_SPACING_S": "0", "FT_HEAVY_GATE_READINGS": "/x",
@@ -260,6 +275,52 @@ class Reclaim(Rig):
         os.kill(child, signal.SIGKILL)
         wait_until(lambda: not running(child), "the command ended")
         self.assertEqual(self.gate("run", "--label", "c", "--max-wait", "10", "--", "true").returncode, 0)
+
+    def test_a_gate_killed_before_its_command_is_in_the_lease_runs_no_command(self) -> None:
+        """S1000 V2: the gate dies (SIGKILL, the gate alone) after starting its command and before the command's PID
+        is in the lease, the window held open by a concurrent claimer holding the mutex. The command must not run
+        outside every lease: either it never starts, or a third run still waits."""
+        pid_file = self.base / "a-command"
+        self.folder.mkdir(parents=True)
+        lease_file = self.folder / "slot-1.json"
+        for _attempt in range(20):  # catch the gate between its claim and holding its command
+            gate = self.start("run", "--label", "a", "--", "sh", "-c", f"echo $$ > {pid_file}; exec sleep 30")
+            fh = open(self.folder / "mutex", "a")
+            deadline = time.monotonic() + BACKSTOP_S
+            while not lease_file.exists():
+                self.assertLess(time.monotonic(), deadline, "a never claimed its slot")
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)  # a concurrent claimer holds the mutex
+            if len(json.loads(lease_file.read_text())["pids"]) == 1:
+                break
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)  # missed: the command is already held; again
+            fh.close()
+            os.killpg(gate.pid, signal.SIGKILL)
+            gate.wait()
+            lease_file.unlink()
+            pid_file.unlink(missing_ok=True)
+        else:
+            self.fail("the window between the claim and holding the command was never caught")
+        try:
+            wait_until(lambda: subprocess.run(["pgrep", "-P", str(gate.pid)], capture_output=True,
+                                              check=False).returncode == 0, "the gate started its command")
+            time.sleep(0.5)  # long enough for an unheld command to start
+            os.kill(gate.pid, signal.SIGKILL)  # the gate alone, as `kill -9 <gate pid>` would
+            gate.wait()
+        finally:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            fh.close()
+        time.sleep(0.5)
+        command = int(pid_file.read_text()) if pid_file.exists() else None
+        try:
+            _b, _ = self.hold("b")
+            r = self.gate("run", "--label", "c", "--max-wait", "1", "--", "true")
+            unheld = command is not None and running(command)
+            self.assertFalse(unheld and r.returncode == 0, f"a third run started while a's command ran: {r.stderr}")
+            self.assertEqual(r.returncode, 0, r.stderr)  # a's slot is free: its command never ran
+            self.assertIsNone(command, "the command started although its gate died before holding it")
+        finally:
+            if command is not None and running(command):
+                os.kill(command, signal.SIGKILL)
 
     def test_a_reused_pid_does_not_keep_a_slot(self) -> None:
         """A lease naming a live PID with another start time is a dead holder's (the PID was reused)."""
@@ -334,6 +395,61 @@ class Release(Rig):
         self.assertFalse(marker.exists())
         self.assertEqual(self.leases(), [])
 
+    def test_a_signal_while_the_command_is_being_started_runs_no_command(self) -> None:
+        """S1000 V2: a signal that lands while the command is being started (inside `Popen`, after the fork) ends the
+        gate before it knows the child: the child must not go on to run the command outside every lease."""
+        marker = self.base / "ran"
+        g = self.unit(readings=[(1, 80)])
+        real = subprocess.Popen
+        started: list[subprocess.Popen[bytes]] = []
+
+        def popen(args, *a, **k):  # the gate's command start: the fork happens, then the signal lands
+            p = real(args, *a, **k)
+            if str(marker) in " ".join(map(str, args)):
+                started.append(p)
+                raise hg.Stop(signal.SIGTERM)
+            return p
+
+        handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+        try:
+            with mock.patch.object(hg.subprocess, "Popen", popen):
+                rc = hg._run(g, "s", None, [PY, "-c", f"open({str(marker)!r}, 'w').close()"])
+        finally:
+            for s, h in handlers.items():
+                signal.signal(s, h)
+        self.assertEqual(rc, 128 + signal.SIGTERM)
+        self.assertEqual(len(started), 1)
+        started[0].wait(timeout=BACKSTOP_S)
+        self.assertFalse(marker.exists(), "the command ran although the gate stopped before holding it")
+        self.assertEqual(self.leases(), [])
+
+    def test_a_command_whose_lease_is_gone_does_not_start(self) -> None:
+        """S1000 V2: when the gate cannot name its command in the lease (the lease is gone), the command never runs:
+        it would run outside every lease."""
+        marker = self.base / "ran"
+        g = self.unit(readings=[(1, 80)])
+        handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+        try:
+            with mock.patch.object(g, "add_pid", return_value=False):
+                rc = hg._run(g, "s", None, [PY, "-c", f"open({str(marker)!r}, 'w').close()"])
+        finally:
+            for s, h in handlers.items():
+                signal.signal(s, h)
+        self.assertEqual(rc, hg.EXIT_STILL_WAITING)
+        self.assertFalse(marker.exists())
+        self.assertIn("nothing started", g.text())
+
+    def test_a_release_after_the_slot_was_retaken_frees_nothing(self) -> None:
+        """S1000 V4: a holder whose slot was freed and taken by another run (a misjudged reclaim) must not free the
+        new holder's lease when it releases: the token decides, not the slot number."""
+        g = self.unit(readings=[(1, 80)])
+        mine = g.acquire([os.getpid()], "mine")
+        assert mine is not None
+        (self.folder / f"slot-{mine.slot}.json").write_text(json.dumps(
+            {"label": "new", "token": "0123abcd", "pids": [[os.getpid(), hg.identity(os.getpid())]], "since": 0}))
+        g.release(mine)
+        self.assertEqual([lease["label"] for lease in self.leases()], ["new"])
+
     def test_release_frees_only_the_callers_own_slot(self) -> None:
         sleeper = subprocess.Popen(["sleep", "30"])
         try:
@@ -386,6 +502,22 @@ class Reentrancy(Rig):
         r = self.gate("run", "--label", "c", "--max-wait", "10", "--", "true", env=env)
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertNotIn("shares", r.stderr)  # it claimed the freed slot, it did not share a dead one
+
+
+class IdentityIgnoresTheCallersEnvironment(Rig):
+    def test_another_tz_or_locale_does_not_free_a_live_holder(self) -> None:
+        """S1000 V1 (the verifier's test): a holder's identity (its start time) reads the same whatever TZ or locale
+        the reader runs under, so a gate under another one does not free live holders and start a third run."""
+        _a, _ = self.hold("a")
+        _b, _ = self.hold("b")
+        for extra in ({"TZ": "UTC"}, {"TZ": "Asia/Kolkata"}, {"LC_ALL": "en_GB.UTF-8"}, {"LC_ALL": "de_DE.UTF-8"},
+                      {"LANG": "fr_FR.UTF-8", "LC_TIME": "ja_JP.UTF-8"}):
+            with self.subTest(env=extra):
+                env = {**self.env, **extra}
+                r = self.gate("run", "--label", "c", "--max-wait", "0.5", "--", "true", env=env)
+                self.assertEqual(r.returncode, hg.EXIT_STILL_WAITING, r.stderr)
+                self.assertNotIn("freed slot", r.stderr)
+                self.assertEqual(sorted(lease["label"] for lease in self.leases()), ["a", "b"])
 
 
 class GitsEnvironment(Rig):

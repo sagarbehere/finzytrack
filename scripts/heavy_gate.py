@@ -44,7 +44,9 @@ test's fast settings never reach the shared folder.
 
 Stated limits: the gate is cooperative, not a security boundary (a run that skips it or names another folder is not
 held; the guard hook refuses agents' bare heavy commands, `.claude/hooks/guards.py`). A slot is held while the gate's
-process or its direct command lives; grandchildren whose parents both died (stray test workers) are not tracked.
+process or its direct command lives (the command starts only once the lease names it); grandchildren whose parents
+both died (stray test workers) are not tracked. Holders are told apart by PID and start time, read in UTC and the C
+locale whatever the caller's TZ or locale.
 Waiters are not queued: when a slot frees, whichever waiter reads next takes it. POSIX only (macOS and Linux);
 Windows is not supported (no `fcntl`; no agent or hook runs there).
 """
@@ -129,7 +131,8 @@ def read_machine() -> Reading:
         return Reading(None, None, str(e))
     try:
         if sys.platform == "darwin":
-            out = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, check=False).stdout
+            out = subprocess.run(["memory_pressure", "-Q"], capture_output=True, text=True, check=False,
+                                 env=FIXED_ENV).stdout
             m = re.search(r"free percentage:\s*(\d+(?:\.\d+)?)%", out)
             if not m:
                 return Reading(load, None, "memory_pressure -Q printed no free percentage")
@@ -156,10 +159,15 @@ def file_reader(path: Path) -> Callable[[], Reading]:
     return read
 
 
+# What every program the gate reads runs under (S1000 V1): `ps` prints a start time in the caller's TZ and locale
+# (en_US "Tue Dec 15", en_GB "Tue 15 Dec"), so a gate called under another one would read every live holder as gone.
+FIXED_ENV = {"PATH": "/bin:/usr/bin:/usr/sbin:/sbin", "TZ": "UTC0", "LC_ALL": "C", "LANG": "C"}
+
+
 def identity(pid: int) -> str | None:
-    """The process's start time as `ps` prints it, or None when it is gone or a zombie."""
+    """The process's start time as `ps` prints it in UTC and the C locale, or None when it is gone or a zombie."""
     r = subprocess.run(["ps", "-o", "stat=", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True,
-                       check=False)
+                       check=False, env=FIXED_ENV)
     line = r.stdout.strip()
     if r.returncode != 0 or not line or line.startswith("Z"):
         return None
@@ -259,6 +267,9 @@ class Gate:
                 since_last = self.clock() - float(last.read_text())
             except (OSError, ValueError):
                 since_last = float("inf")
+            if since_last < 0:  # the clock moved back (V6): when the last run started is unknown; a minute from now
+                last.write_text(repr(self.clock()))
+                return None, "the clock moved back: a minute from now between starts, so the load shows the last run"
             if since_last < self.spacing:
                 return None, (f"the last heavy run started {_ago(since_last)} ago (a minute between starts, so the "
                               f"load shows it)")
@@ -320,12 +331,15 @@ class Gate:
             return None
         return Lease(int(m.group(1)), m.group(2), data["label"], data["pids"], data["since"], owned=False)
 
-    def add_pid(self, lease: Lease, pid: int) -> None:
+    def add_pid(self, lease: Lease, pid: int) -> bool:
+        """Name this process in the lease too; False when the lease is gone or the process is."""
         with self.mutex():
             data = self._load(lease.slot)
             if data and data.get("token") == lease.token and (ident := identity(pid)):
                 data["pids"].append([pid, ident])
                 self._write(lease.slot, data)
+                return True
+        return False
 
     def release(self, lease: Lease) -> None:
         if not lease.owned:
@@ -352,6 +366,26 @@ class Gate:
         lines = [f"{len(held)} of {SLOTS} heavy-run slots held ({self.folder})"]
         lines += [f"  {t}" for t in self._held_text(held).split("; ") if held]
         return "\n".join(lines)
+
+
+# The command starts only once its PID is in the lease (S1000 V2): `run` starts this starter, names its PID in the
+# lease (the start time `ps` reports is the fork's, kept across exec), then writes one byte to its pipe, and the starter
+# becomes the command. A gate that dies before the byte closes the pipe, and the starter ends without running anything.
+STARTER = """\
+import os, signal, sys
+if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+fd = int(sys.argv[1])
+go = os.read(fd, 1)
+os.close(fd)
+if not go:
+    sys.exit(75)
+try:
+    os.execvp(sys.argv[2], sys.argv[2:])
+except OSError as e:
+    print(f"heavy-gate: cannot start {sys.argv[2]!r}: {e}", file=sys.stderr, flush=True)
+    sys.exit(127)
+"""
 
 
 class Stop(Exception):
@@ -384,13 +418,28 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str]) -> int:
             if lease is None:
                 return EXIT_STILL_WAITING
         env = {**os.environ, TOKEN_ENV: lease.env_token}
+        held = True
+        go_r, go_w = os.pipe()
         try:
-            child = subprocess.Popen(cmd, env=env)
-        except OSError as e:
-            gate.say(f"{label}: cannot start {cmd[0]!r}: {e}")
-            return 127
-        if lease.owned:
-            gate.add_pid(lease, child.pid)
+            try:
+                child = subprocess.Popen([sys.executable, "-I", "-c", STARTER, str(go_r), *cmd], env=env,
+                                         pass_fds=(go_r,))
+            except OSError as e:
+                gate.say(f"{label}: cannot start {cmd[0]!r}: {e}")
+                return 127
+            finally:
+                os.close(go_r)
+            if lease.owned:
+                held = gate.add_pid(lease, child.pid)
+            if held:
+                try:
+                    os.write(go_w, b"1")
+                except BrokenPipeError:  # the starter already ended (a forwarded signal)
+                    pass
+        finally:
+            os.close(go_w)  # without the byte, the starter ends and runs nothing
+        if not held:
+            gate.say(f"{label}: stopped, or its slot was lost, before the command started; nothing started")
         rc = child.wait()
         return 128 - rc if rc < 0 else rc
     except Stop as s:

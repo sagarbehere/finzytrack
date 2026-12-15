@@ -56,12 +56,15 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while 
 - The clobber redirect `>|` is not read as a write (S0217 verifier V3), like the shapes the parser cannot see above.
 - Heavy runs (S1000, BL-0626): a heavy command is refused unless the command runs the machine-wide gate
   (`scripts/heavy_gate.py run -- <command>`, at most two heavy runs at once, each started when the load rule holds).
-  Heavy is read from the program in command position (`HEAVY_SCRIPTS`, `heavy_run`): pytest with xdist or over a whole
-  suite, Playwright test, screenshot and pdf runs and the `e2e`/`perf` package scripts, the multi-platform pyright, the
-  mutants runner, the legacy app and the oracle harness, a headless browser. Coarse on purpose: a command in which any
-  word is the gate script counts as routed (the split cuts inside quotes, so `heavy_gate.py run -- bash -c "cd x &&
-  pytest"` must pass), so a heavy run chained after a gated one passes too; code given to `bash -c` or `eval` is not
-  read (PROCESS.md §11); the meta-tests, one pyright and vitest are not heavy.
+  Heavy is read from the program in command position, behind `VAR=value` prefixes and wrappers (`env`, `nice`,
+  `timeout`, `time`, `nohup`, `sudo`, `xargs`; `_unwrap`) and runners (`uv run`, `npx`, `pnpm exec`, `python -m`)
+  (`HEAVY_SCRIPTS`, `heavy_run`): pytest with xdist (`-n` other than 0) or over a whole suite (not `--co`,
+  `--version`, `--help`), Playwright test, screenshot and pdf runs and the `e2e`/`perf` package scripts, the
+  multi-platform pyright, the mutants runner, the legacy app and the oracle harness, a headless browser. Coarse on
+  purpose: a command in which any word is the gate script counts as routed (the split cuts inside quotes, so
+  `heavy_gate.py run -- bash -c "cd x && pytest"` must pass), so a heavy run chained after a gated one passes too; code
+  given to `bash -c` or `eval` is not read (PROCESS.md §11), nor a script of our own that drives a headless browser;
+  the meta-tests, one pyright and vitest are not heavy.
 - Deleting or changing a folder that holds a protected one (`rm -rf ~`, `rm -rf ~/experiments`, `chmod -R 000 ~`) is
   not refused: the live-data and read-only rules check "under", never "ancestor of"; only `find` checks ancestors
   (S0217 verifier V2, pre-existing; BL-0381).
@@ -264,6 +267,34 @@ WRITE_ANY_ARG = {"rm", "rmdir", "unlink", "truncate", "shred", "chmod", "chown",
                  "xattr", "setfacl"}
 
 
+# Programs that run the rest of their words as a command, and their options that take a value in the next word
+# (`env -u NAME`, `nice -n 10`, `timeout -s KILL 600`); `timeout` also takes its duration first (S1000 V3).
+WRAPPERS: dict[str, set[str]] = {
+    "sudo": {"-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C", "-S", "-P"}, "command": set(),
+    "builtin": set(), "exec": {"-a"}, "nohup": set(), "time": {"-o", "-f"}, "nice": {"-n"},
+    "xargs": {"-n", "-I", "-L", "-P", "-s", "-d", "-E", "-a"}, "timeout": {"-s", "-k", "--signal", "--kill-after"},
+}
+
+
+def _unwrap(toks: list[str]) -> list[str]:
+    """The command behind `VAR=value` prefixes and wrapper programs, in any order (`nohup nice -n 5 env A=1 pytest`)."""
+    while toks:
+        if re.match(r"^\w+=", toks[0]):
+            toks = toks[1:]
+            continue
+        opts = WRAPPERS.get(toks[0])
+        if opts is None:
+            break
+        wrapper, toks = toks[0], toks[1:]
+        while toks and toks[0].startswith("-") and toks[0] != "-":
+            if wrapper == "command" and toks[0] in ("-v", "-V"):
+                return []  # `command -v pytest` looks a program up; it runs nothing
+            toks = toks[2:] if toks[0] in opts else toks[1:]
+        if wrapper == "timeout" and toks:
+            toks = toks[1:]  # its duration
+    return toks
+
+
 def _split(command: str) -> list[list[str]]:
     """The simple commands the shell runs. Heredoc bodies are data (S0054); line continuations join a command."""
     segs: list[list[str]] = []
@@ -272,10 +303,7 @@ def _split(command: str) -> list[list[str]]:
             toks = shlex.split(part, comments=True)
         except ValueError:
             toks = part.split()
-        while toks and re.match(r"^\w+=", toks[0]):  # VAR=value prefixes
-            toks = toks[1:]
-        while toks and toks[0] in {"sudo", "env", "command", "builtin", "exec", "nohup", "time", "xargs", "nice"}:
-            toks = toks[1:]
+        toks = _unwrap(toks)
         if toks:
             segs.append(toks)
     return segs
@@ -396,6 +424,20 @@ def _program(toks: list[str]) -> tuple[str, list[str]]:
     return "", []
 
 
+PYTEST_NO_RUN = {"--co", "--collect-only", "--version", "-V", "--help", "-h", "--markers", "--fixtures"}
+
+
+def _pytest_workers(args: list[str]) -> list[str]:
+    """The values given to pytest's `-n` / `--numprocesses` (`-n 4`, `-n4`, `--numprocesses=auto`)."""
+    out = []
+    for i, a in enumerate(args):
+        if a in ("-n", "--numprocesses"):
+            out.append(args[i + 1] if i + 1 < len(args) else "")
+        elif m := re.match(r"^-n(\S+)$|^--numprocesses=(.*)$", a):
+            out.append(m.group(1) if m.group(1) is not None else m.group(2))
+    return out
+
+
 def heavy_run(toks: list[str]) -> str | None:
     """What makes this simple command a heavy run (S1000), or None if it is light."""
     if any(a.startswith("--headless") for a in toks) or os.path.basename(toks[0]) == "chrome-headless-shell":
@@ -407,7 +449,9 @@ def heavy_run(toks: list[str]) -> str | None:
     if name == "harness.py" and "oracle" in prog:
         return "the oracle harness (the legacy app)"
     if name in ("pytest", "py.test"):
-        if any(a in ("-n", "--numprocesses") or re.match(r"^-n\S|^--numprocesses=", a) for a in args):
+        if any(a in PYTEST_NO_RUN for a in args):  # it lists, describes or helps; it runs no test (V5)
+            return None
+        if any(w != "0" for w in _pytest_workers(args)):  # `-n 0` runs no workers (V5)
             return "pytest with parallel workers"
         if not any(not a.startswith("-") and (".py" in a or "::" in a or re.search(r"(?:^|/)tests?/[^/]", a))
                    for a in args):

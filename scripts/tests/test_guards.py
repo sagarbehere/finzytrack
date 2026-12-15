@@ -554,6 +554,10 @@ class HeavyRuns(GuardBase):
         "'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless --screenshot=scratch/a.png x.html",
         "chromium --headless=new --screenshot x.html", "chrome-headless-shell --screenshot x.html",
         "git status && python3 scripts/pyright_platforms.py engine",
+        # behind a wrapper (S1000 V3)
+        "env FT_X=1 pytest -q", "env -u FT_Y FT_X=1 .venv/bin/pytest -q", "nice -n 10 pytest -q", "nice pytest -q",
+        "timeout 600 pytest -q", "timeout -s KILL 600 .venv/bin/pytest -n auto tests/test_a.py", "time pytest -q",
+        "time -p python3 -m pytest", "nohup nice -n 5 env A=1 pytest -q", "timeout --signal=INT 5m pnpm e2e",
     ]
     LIGHT = [
         ".venv/bin/pytest -q tests/test_a.py", "cd backend && .venv/bin/pytest -q tests/ledger/test_save.py -k x",
@@ -562,6 +566,11 @@ class HeavyRuns(GuardBase):
         ".venv/bin/ruff check .", "git push origin next", "pnpm exec playwright install chromium",
         "npx playwright --version", "grep -rn pytest backend", "git commit -m 'pytest -n auto and mutants.py'",
         "cat scripts/mutants.py", "sed -n 1,20p scripts/pyright_platforms.py",
+        # pytest asked only to list, describe or run without workers (S1000 V5)
+        "pytest --co -q", "pytest --collect-only", "pytest --version", "pytest -V", "pytest --help", "pytest -h",
+        ".venv/bin/pytest -n 0 tests/test_a.py", "pytest -n0 tests/test_a.py",
+        "pytest --numprocesses=0 tests/test_a.py",
+        "timeout 60 .venv/bin/pytest -q tests/test_a.py", "nice -n 5 .venv/bin/ruff check .", "command -v pytest",
     ]
 
     def test_a_heavy_run_is_refused_bare(self) -> None:
