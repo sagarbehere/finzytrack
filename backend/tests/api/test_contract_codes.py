@@ -274,6 +274,7 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "ENCRYPTED_FILE_NOT_EDITABLE": 422,
         "LEDGER_FILE_TOO_LARGE": 422,  # S0120
         "ACCOUNT_UNKNOWN": 422,  # S0236 (INV-15): refused before any plan
+        "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
     }
     for cls in ErrorClass:
         if cls is not ErrorClass.CONTRACT_REFUSED:

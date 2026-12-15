@@ -72,6 +72,7 @@ describe('[S0046] the generated API types', () => {
       | 'ACK_REQUIRED'
       | 'ACCOUNT_UNKNOWN' // S0236 (INV-15): a propose naming an account the ledger does not declare
       | 'EDIT_SENT_TO_ADD' // S0333: an add that names an existing transaction (the wrong tool)
+      | 'PAD_NOT_OFFERED' // S2000 (BL-0645): a pad asked on an account that holds or allows a security
       | 'ACK_UNEXPECTED'
       | 'WRITE_REFUSED_UNINTENDED_CHANGE'
       | 'WRITE_REFUSED_CHECK_FAILED'

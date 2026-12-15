@@ -60,6 +60,7 @@ class ErrorCode(StrEnum):
     ACK_REQUIRED = "ACK_REQUIRED"
     ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
+    PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -339,6 +340,15 @@ class AccountUnknownDetails:
     (S0325). Compared exactly as written: no case folding, no Unicode normalizing."""
 
     accounts: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PadNotOfferedDetails:
+    """Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1):
+    `holds_security`, the account or an account under it holds or allows a security, and a pad would also fill their
+    units, with no cost (Beancount pads every commodity of the account at its next check)."""
+
+    why: Literal["holds_security"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -720,6 +730,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Use one of your ledger's accounts, or open the new account first.",
             details=AccountUnknownDetails,
             see="accounts_list",
+        ),
+        ErrorSpec(
+            ErrorCode.PAD_NOT_OFFERED,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the account holds or allows a security the next time too
+            message=(
+                "Pad is not offered on an account that holds shares or funds: a pad would also fill their units, with"
+                " no cost. Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Record the balance check without a pad, and record what happened as transactions.",
+            details=PadNotOfferedDetails,
+            # S2000: Investments' holdings reconciliation (its own tool) is not built yet
+            see=None,
         ),
         ErrorSpec(
             ErrorCode.EDIT_SENT_TO_ADD,

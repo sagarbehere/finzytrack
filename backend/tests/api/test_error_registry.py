@@ -114,6 +114,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S0117 (BL-0106; ARCHITECTURE §6.1): the write contract's refusals and its Save anyway, and the confirm's
         "ACK_REQUIRED": ErrorClass.CONTRACT_REFUSED,
         "ACCOUNT_UNKNOWN": ErrorClass.CONTRACT_REFUSED,  # S0236 (INV-15)
+        "PAD_NOT_OFFERED": ErrorClass.CONTRACT_REFUSED,  # S2000 (BL-0645): a policy refusal before any plan
         "EDIT_SENT_TO_ADD": ErrorClass.INVALID,  # S0333: the wrong tool, told before the input is read
         "ACK_UNEXPECTED": ErrorClass.CONTRACT_REFUSED,  # S0117 round 1 (verifier V2)
         "WRITE_REFUSED_UNINTENDED_CHANGE": ErrorClass.CONTRACT_REFUSED,

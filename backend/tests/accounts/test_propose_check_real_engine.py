@@ -1,0 +1,175 @@
+"""`reconcile.propose_check` end to end on a demo copy with the real engine (S2000; A-accounts AC4; ADR-0028,
+ADR-0067, ADR-0014 as amended; INV-13, INV-15, INV-01).
+
+The figures come from `accounts.balances` on the same copy (the ledger's own balance at the end of the day), so a check
+that agrees and one that does not are told apart by Beancount, never by this test. `balance.add` is not promoted: its
+plan saves only on a workspace carrying the test-copy mark (`recorded_mark`, as `test_apply_real_engine.py`), and a real
+ledger refuses it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app import main
+from app.domain.errors import DomainError
+from app.platform.errors import ErrorCode
+from tests.changes.test_apply_real_engine import marked
+from tests.ops.test_operations_real_engine import call, ledger_bytes, newline_of, started, stopped
+
+pytestmark = [
+    pytest.mark.needs_process_control,
+    pytest.mark.op("reconcile.propose_check"),
+    pytest.mark.cap("CAP-ACCT-ASSERTIONS"),
+    pytest.mark.inv("INV-13"),
+    pytest.mark.inv("INV-01"),
+]
+
+BANK = "Assets:Bank:Checking"
+EQUITY = "Equity:Opening-Balances"
+
+
+@pytest.fixture
+def copy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[main.UserContainer]:
+    container = marked(tmp_path, monkeypatch)
+    try:
+        yield container
+    finally:
+        stopped(container)
+
+
+def key_of(user: main.UserContainer) -> str:
+    key = user.current_workspace().key
+    assert key is not None
+    return key
+
+
+def balance(user: main.UserContainer, key: str, account: str, day: str) -> Decimal:
+    """The ledger's own USD balance of `account` at the end of `day` (`accounts.balances`)."""
+    page = call(user, "accounts.balances", key, {"as_of": day, "limit": 1000}).envelope.data
+    item = next(i for i in page.items if i.name == account)
+    return next(Decimal(c.units) for c in item.commodities if c.commodity == "USD")
+
+
+def propose(user: main.UserContainer, key: str, **inp: Any) -> Any:
+    return call(user, "reconcile.propose_check", key, inp).envelope.data
+
+
+def apply(user: main.UserContainer, key: str, plan: Any) -> Any:
+    args: dict[str, Any] = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash}
+    return call(user, "changes.apply", key, args).envelope.data
+
+
+def test_an_agreeing_check_is_planned_with_no_error_and_saved_as_one_line_dated_the_next_day(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    key = key_of(copy)
+    folder = tmp_path / "Demo"
+    before = ledger_bytes(folder)
+    figure = balance(copy, key, BANK, "2026-10-31")
+    plan = propose(copy, key, account=BANK, day_end="2026-10-31", amounts=[{"number": str(figure), "commodity": "USD"}])
+    assert plan.new_errors == []
+    assert plan.ack_required is False
+    assert plan.summary == "Add a balance check at the end of 2026-10-31 (1 commodity)."
+    assert ledger_bytes(folder) == before  # INV-13: a propose writes nothing
+    assert apply(copy, key, plan).status == "applied"
+    after = ledger_bytes(folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]
+    old, new = before[changed].decode(), after[changed].decode()
+    assert new.startswith(old)  # inserts only: every byte before is kept
+    nl = newline_of(before[changed])
+    exponent = figure.as_tuple().exponent
+    assert isinstance(exponent, int)
+    assert exponent >= -2  # the demo writes USD with two decimals, so its scale is 2
+    written = f"{figure:.2f}"
+    assert new[len(old) :] == f"{nl}2026-11-01 balance {BANK}  {written} USD{nl}"
+    call(copy, "workspace.version", key, {})  # waits for the save's rebuild
+    marks = call(copy, "reconcile.status", key, {"account": BANK}).envelope.data.items
+    [usd] = [c for m in marks for c in m.commodities if c.commodity == "USD"]
+    assert (usd.state, usd.reconciled_through) == ("reconciled", "2026-10-31")
+
+
+def test_a_check_that_does_not_agree_lists_beancounts_error_to_acknowledge(copy: main.UserContainer) -> None:
+    """ADR-0067: a failing check is advice; Beancount's own `BalanceError` is listed and must be acknowledged."""
+    key = key_of(copy)
+    figure = balance(copy, key, BANK, "2026-10-31") + Decimal("60.00")
+    plan = propose(copy, key, account=BANK, day_end="2026-10-31", amounts=[{"number": str(figure), "commodity": "USD"}])
+    assert [e.type for e in plan.new_errors] == ["BalanceError"]
+    assert plan.ack_required is True
+
+
+def test_a_padded_check_fills_the_difference_from_the_source(copy: main.UserContainer, tmp_path: Path) -> None:
+    key = key_of(copy)
+    figure = balance(copy, key, BANK, "2026-10-31") + Decimal("60.00")
+    plan = propose(
+        copy,
+        key,
+        account=BANK,
+        day_end="2026-10-31",
+        amounts=[{"number": str(figure), "commodity": "USD"}],
+        pad_from=EQUITY,
+    )
+    assert plan.new_errors == []
+    assert {(d.account, d.commodity, Decimal(d.delta)) for d in plan.net_effect} == {
+        (BANK, "USD", Decimal("60.00")),
+        (EQUITY, "USD", Decimal("-60.00")),
+    }
+    assert apply(copy, key, plan).status == "applied"
+    text = "".join(b.decode() for b in ledger_bytes(tmp_path / "Demo").values())
+    assert f"2026-10-31 pad {BANK} {EQUITY}" in text
+
+
+def test_a_pad_that_breaks_an_earlier_passing_check_is_reported_by_the_guard(copy: main.UserContainer) -> None:
+    """shared-layer §3.4 (S0239): a pad moves money in its source too, so a check on the source after it that passed
+    now fails; the Proposal names it in `breaks_reconciled` before anything is saved."""
+    key = key_of(copy)
+    held = balance(copy, key, EQUITY, "2026-10-31")
+    first = propose(
+        copy, key, account=EQUITY, day_end="2026-10-31", amounts=[{"number": str(held), "commodity": "USD"}]
+    )
+    assert first.new_errors == []
+    assert apply(copy, key, first).status == "applied"
+    call(copy, "workspace.version", key, {})
+    figure = balance(copy, key, BANK, "2026-10-15") + Decimal("60.00")
+    plan = propose(
+        copy,
+        key,
+        account=BANK,
+        day_end="2026-10-15",
+        amounts=[{"number": str(figure), "commodity": "USD"}],
+        pad_from=EQUITY,
+    )
+    assert [(str(b.account), str(b.date)) for b in plan.breaks_reconciled] == [(EQUITY, "2026-11-01")]
+
+
+def test_on_a_real_ledger_the_unpromoted_check_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
+    """ADR-0014 as amended: `balance.add` saves on a test copy only until the owner promotes `balance.*`."""
+    user = started(tmp_path)
+    try:
+        key = key_of(user)
+        folder = tmp_path / "Demo"
+        before = ledger_bytes(folder)
+        figure = balance(user, key, BANK, "2026-10-31")
+        plan = propose(
+            user, key, account=BANK, day_end="2026-10-31", amounts=[{"number": str(figure), "commodity": "USD"}]
+        )
+        with pytest.raises(DomainError) as refused:
+            apply(user, key, plan)
+        assert refused.value.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+        assert ledger_bytes(folder) == before
+    finally:
+        stopped(user)
+
+
+def test_an_unknown_account_is_refused_before_the_engine_is_asked(copy: main.UserContainer) -> None:
+    key = key_of(copy)
+    with pytest.raises(DomainError) as refused:
+        propose(
+            copy, key, account="Assets:Bank:Nope", day_end="2026-10-31", amounts=[{"number": "1", "commodity": "USD"}]
+        )
+    assert refused.value.code == ErrorCode.ACCOUNT_UNKNOWN

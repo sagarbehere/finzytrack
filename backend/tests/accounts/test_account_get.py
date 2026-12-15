@@ -864,3 +864,49 @@ def test_must_not_pass_an_unknown_multiplier_is_never_a_guessed_half(tmp_path: P
     ]
     # decimals with no ~: cannot be told (null); no decimals: 0; a written ~: itself, as Beancount needs no multiplier
     assert tolerances(tmp_path, checks, None) == [None, "0", "0.1"]
+
+
+def test_the_scope_takes_the_one_security_rule(tmp_path: Path) -> None:
+    """BL-0645 (S2000; conventions §1, owner 2026-12-15: "Currency rule (Recommended)"): the account keys' scope
+    (`cash_only`) is the complement of "holds or allows a security". A code an `open` names with no commodity row is
+    money only when it is an operating currency or an ISO 4217 code (before: every unrowed code was money), and an
+    account holds a security when it or an account under it has a posting in one (before: its own postings only)."""
+    savings = {"account-type": "savings"}
+    rig = Rig(
+        tmp_path,
+        [
+            T(
+                "2026-11-03",
+                "Broker",
+                "buy",
+                (P("Assets:Holdings:VTI", "3", commodity="VTI"), P("Assets:Cash", "-300.00")),
+            )
+        ],
+        parents=PARENTS,
+        extra={
+            "m_accounts": [
+                account("Assets:Cash", "Assets", "2020-01-01"),
+                account(
+                    "Assets:Unrowed",
+                    "Assets",
+                    "2020-01-01",
+                    currencies_json='["ZENFUND"]',
+                    metadata_json=meta(1, **savings),
+                ),
+                account(
+                    "Assets:Euro", "Assets", "2020-01-01", currencies_json='["EUR"]', metadata_json=meta(2, **savings)
+                ),
+                account(
+                    "Assets:Sats", "Assets", "2020-01-01", currencies_json='["SATS"]', metadata_json=meta(3, **savings)
+                ),
+                account("Assets:Holdings", "Assets", "2020-01-01", metadata_json=meta(4, **savings)),
+                account("Assets:Holdings:VTI", "Assets", "2020-01-01"),
+            ],
+            "m_commodities": COMMODITIES,
+            "m_ledger_options": [{"key": "operating_currency", "value_json": '["EUR", "SATS"]'}],
+        },
+    )
+    assert keys(get(rig, "Assets:Unrowed")) == [("account-type", "account-type", False)]  # a fund code, no row
+    assert keys(get(rig, "Assets:Euro")) == [("account-type", "account-type", True)]  # EUR: money
+    assert keys(get(rig, "Assets:Sats")) == [("account-type", "account-type", True)]  # an operating currency, no row
+    assert keys(get(rig, "Assets:Holdings")) == [("account-type", "account-type", False)]  # VTI held below it

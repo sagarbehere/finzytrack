@@ -133,6 +133,11 @@ RECIPES: Final = (
                 "Only when they differ: list the account's transactions in the statement's period (account, "
                 "date_from, date_to) and compare them line by line with the statement.",
             ),
+            RecipeStep(
+                "reconcile_propose_check",
+                "Only when they agree and the user asks to record it: propose the balance check (day_end the "
+                "statement's closing date, its closing amount), then save it with changes_apply.",
+            ),
         ),
         (
             "Compare the amounts as the tools give them, sign included. If the statement writes the sign the other "

@@ -4,7 +4,8 @@ test producer to every real one).
 
 One Hypothesis test runs over every producer registered in `ledger_engine.ledger.preview.PRODUCERS`, each with its own
 generator of requests (`GENERATORS`); a registered producer with no generator fails, so each new producer adds its
-generator in its own slice (lane/accounts' `account.edit` added its own when it merged `next`, BL-0620).
+generator in its own slice (lane/accounts' `account.edit` added its own when it merged `next`, BL-0620; S2000's
+`balance.add` its own).
 
 **The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
 test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
@@ -49,7 +50,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import account_edit, entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import account_edit, balance_add, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -389,11 +390,28 @@ def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     return undo.produce(se.Snapshot(files), request, w.root), "undo"
 
 
+def gen_balance(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """A balance check (S2000's request): one or two commodities on a generated account, with or without a pad from
+    another; the pad routed by its account or its source, so the check and its pad may land in two files."""
+    date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 400)))
+    account, source = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+    commodities = draw(st.lists(st.sampled_from(["USD", "EUR"]), min_size=1, max_size=2, unique=True))
+    numbers = draw(st.lists(st.sampled_from(["0", "12.30", "-7.5", "1000.000"]), min_size=2, max_size=2))
+    request = {
+        "account": account,
+        "date": date.isoformat(),
+        "amounts": [{"number": n, "commodity": c} for n, c in zip(numbers, commodities, strict=False)],
+        "pad_from": draw(st.one_of(st.none(), st.just(source))),
+    }
+    return balance_add.produce(se.Snapshot(files), request, w.root), "insert"
+
+
 GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
     txn_add.MUTATOR: gen_add,
     undo.MUTATOR: gen_undo,
     txn_batch.MUTATOR: gen_batch,
     account_edit.MUTATOR: gen_account,
+    balance_add.MUTATOR: gen_balance,
 }
 
 
@@ -424,17 +442,19 @@ def content_ranges(w: World, name: str) -> list[tuple[int, int]]:
 
 
 def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
+    """Each changed file is its old text with one inserted run, at a point inside no entry's text (a producer that
+    inserts several entries, `balance.add`'s pad and checks, may change two files: each entry routed on its own)."""
     changed = [p for p in new if new[p] != old[p]]
-    assert len(changed) == 1, changed
-    (path,) = changed
-    a, b = old[path].decode(), new[path].decode()
-    extra = len(b) - len(a)
-    assert extra > 0
-    pre = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
-    points = [p for p in range(max(0, pre - extra), pre + 1) if b[:p] == a[:p] and b[p + extra :] == a[p:]]
-    assert points, "the new text is not the old one with one inserted run"
-    name = Path(path).name
-    assert any(not any(s < p < e for s, e in content_ranges(w, name)) for p in points)
+    assert changed
+    for path in changed:
+        a, b = old[path].decode(), new[path].decode()
+        extra = len(b) - len(a)
+        assert extra > 0
+        pre = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
+        points = [p for p in range(max(0, pre - extra), pre + 1) if b[:p] == a[:p] and b[p + extra :] == a[p:]]
+        assert points, "the new text is not the old one with one inserted run"
+        name = Path(path).name
+        assert any(not any(s < p < e for s, e in content_ranges(w, name)) for p in points)
 
 
 def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:

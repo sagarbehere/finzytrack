@@ -72,7 +72,7 @@ FIELDS: list[dict[str, Any]] = [
     {
         "key": "interest-account",
         "spellings": ["interest-account", "interest_account"],
-        "label": "Interest goes to",
+        "label": "Interest income account",
         "hint": (
             "Used for: interest earned, in your dashboards. The Income account that records this account's interest."
         ),
@@ -142,7 +142,7 @@ BOOKING: list[dict[str, Any]] = [
         "label": "AVERAGE",
         "line": "Sell at the average cost of all lots.",
         "available": False,
-        "why_not": "Beancount does not support AVERAGE yet.",
+        "why_not": "Average cost is not offered: Finzytrack keeps each lot's own cost.",
     },
     {"method": "FIFO", "label": "FIFO", "line": "Sell the oldest lots first.", "available": True, "why_not": None},
     {"method": "LIFO", "label": "LIFO", "line": "Sell the newest lots first.", "available": True, "why_not": None},

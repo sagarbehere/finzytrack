@@ -671,6 +671,7 @@ def get_account(ctx: OpContext, inp: GetAccount) -> AccountDetails:
                 [(e.key.text, "" if e.value is None else e.value.text) for e in meta],
                 read.commodities,
                 read.is_currency,
+                read.operating,
             )
         ],
         last_pad=None if read.last_pad is None else LastPad(date=read.last_pad[0], source=read.last_pad[1].text),

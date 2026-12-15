@@ -25,7 +25,7 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import account_edit, effect, entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import account_edit, balance_add, effect, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -663,6 +663,7 @@ def test_the_shipped_producers_are_exactly_the_built_mutators() -> None:
         "data.undo": undo.produce,
         "txn.batch": preview.Resolving(txn_batch.produce),
         "account.edit": account_edit.produce,
+        "balance.add": balance_add.produce,
     } == preview.PRODUCERS
 
 

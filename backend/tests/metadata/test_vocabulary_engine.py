@@ -93,4 +93,7 @@ def test_an_unavailable_default_is_answered_as_the_ledger_set_it(tmp_path: Path)
         assert call(c, "ledger.errors", {}).data.total == 0
         assert got.default_booking == "AVERAGE"
         average = next(m for m in got.booking if m.method == "AVERAGE")
-        assert (average.available, average.why_not) == (False, "Beancount does not support AVERAGE yet.")
+        assert (average.available, average.why_not) == (
+            False,
+            "Average cost is not offered: Finzytrack keeps each lot's own cost.",
+        )

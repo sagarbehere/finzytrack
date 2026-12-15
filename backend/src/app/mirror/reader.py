@@ -191,6 +191,11 @@ class Reader:
             lambda m: listing.mark_page(m.con, step, limit, account=account, subtree=subtree, cut=cut, end=end)
         )
 
+    def check_facts(self, account: str, codes: Sequence[str]) -> listing.CheckFacts | MirrorUnavailable:
+        """What a new balance check of `codes` on `account` is checked against (`listing.check_facts`; S2000), read on
+        one connection to this one file."""
+        return self._read(lambda m: listing.check_facts(m.con, account, codes))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))

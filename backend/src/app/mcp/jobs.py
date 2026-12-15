@@ -58,6 +58,7 @@ JOBS: Final = (
         "metadata.keys", "learn which metadata keys an account may carry, the values they take, and the booking methods"
     ),
     GuideJob("reconcile.status", "find out up to which day each account is reconciled, and which balance checks fail"),
+    GuideJob("reconcile.check", "record a balance check: what a statement says an account held at the end of a day"),
     GuideJob(
         "txn.find", "find transactions by date, account, payee, text, tag, link or amount, with all their postings"
     ),

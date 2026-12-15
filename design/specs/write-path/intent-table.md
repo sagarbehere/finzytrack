@@ -273,10 +273,10 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** POST /api/accounts/{name}/balance-directives
 - **Edits:** insert
 - **Files:** the routed insert file
-- **Intended change:** one `balance` for the account, date, amount and currency; with the pad option, also one `pad` dated the day before from the chosen source account
+- **Intended change:** one `balance` per listed commodity for the account and date, each amount exactly as sent (the operation sends it at the commodity's scale, A-accounts Finance meaning 8); with the pad option, also one `pad` dated the day before from the chosen source account (A-accounts B.4 [T3]; S2000)
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BalanceError on the inserted assertion (the user records a balance that does not match yet); PadError on the inserted `pad` (unused because the balance already matches); ValidationError on the inserted `balance` (the account is not open on its date); ValidationError on the inserted `pad` (its source account is not open on its date)
-- **Refused when:** —
+- **The preview may list (never a refusal, ADR-0067):** BalanceError on an inserted assertion (the user records a balance that does not match yet); BalanceError on an existing assertion a new `pad` or check now makes fail (the reconciled-balance guard names it); PadError on the inserted `pad` (unused because the balance already matches); ValidationError on the inserted `balance` (the account is not open on its date); ValidationError on the inserted `pad` (its source account is not open on its date)
+- **Refused when:** target: the account or the pad's source is not an account the ledger declares (ACCOUNT_UNKNOWN; INV-15); policy: a pad on an account that holds or allows a security, or on a parent above one (PAD_NOT_OFFERED; conventions §1, BL-0645); grammar: an amount that is not a plain number, a commodity checked twice, a name Beancount does not read back exactly (VALIDATION_FAILED)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins)
 - **Status:** decided
 - **Milestone:** M4

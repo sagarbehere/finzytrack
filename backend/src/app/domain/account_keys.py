@@ -14,11 +14,12 @@ with Investments, which extends it.
 - **Spellings** (ADR-0026): every key is kebab-case; the keys v0.3 wrote in snake_case before the contract
   (`interest_rate`, `maturity_date`, `interest_account`, `dividend_of`) are read under that spelling too. An account
   may carry both spellings of one key; each is its own recognised item (Edit says "Two spellings of …").
-- **Scope** (G5, as v0.3's metadata review): the account keys belong to an Assets account whose currencies are all
-  money, not securities: every commodity its `open` names and every commodity it has a posting in is a currency
-  (`commodities.is_currency`, ADR-0025); a commodity the mirror has no row for counts as a currency (v0.3's
-  `is_currency.get(code, True)`: a currency declared on the `open` before anything is posted), so "any currency" is in
-  scope until the account holds a security. The income keys belong to an Income account. The kind is the mirror's
+- **Scope** (G5, as v0.3's metadata review; conventions §1, BL-0645, S2000): the account keys belong to an Assets
+  account that is `cash_only`, the complement of "holds or allows a security" (`app.domain.securities`, the one
+  predicate): no commodity its own `open` names and none it or an account under it has a posting in may be a security.
+  A code with no commodity row is money only when it is an operating currency or an ISO 4217 code (a new EUR account
+  is in scope; an `open` naming an unrowed fund code is not), so "any currency" is in scope until the account holds a
+  security. The income keys belong to an Income account. The kind is the mirror's
   canonical kind (ADR-0024), never read from a name.
 - **Conditions:** a key that needs another key's value applies only while the account carries that key (under any
   spelling) with one of the listed values, compared with spaces trimmed and the case folded (v0.3: `Savings` and
@@ -29,11 +30,12 @@ with Investments, which extends it.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, Literal
 
 from app.domain.accounts import ASSETS, INCOME, AccountKind
+from app.domain.securities import holds_or_allows_security
 
 __all__ = [
     "KEYS",
@@ -128,7 +130,7 @@ KEYS: Final[tuple[AccountKey, ...]] = (
         "interest-account",
         ("interest-account", "interest_account"),
         "cash",
-        "Interest goes to",
+        "Interest income account",
         "Used for: interest earned, in your dashboards. The Income account that records this account's interest.",
         "account",
         requires=Requires("account-type", ("savings", "cd", "bond")),
@@ -189,11 +191,13 @@ def recognised(
     meta: Sequence[tuple[str, str]],
     commodities: Iterable[str],
     is_currency: Mapping[str, bool],
+    operating: Collection[str],
 ) -> list[Recognised]:
     """The recognised keys among `meta` (the `open`'s keys and values as written, in written order), each with whether
-    it applies to an account of canonical kind `kind` whose `open` names or whose postings hold `commodities`
-    (`is_currency`: the mirror's mark for the codes it has a row for)."""
-    all_currencies = all(is_currency.get(code, True) for code in commodities)
+    it applies to an account of canonical kind `kind` whose own `open` names, or whose postings and its sub-accounts'
+    hold, `commodities` (`is_currency`: the mirror's mark for the codes it has a row for; `operating`: the ledger's
+    operating currencies)."""
+    all_currencies = not holds_or_allows_security(commodities, (), is_currency, operating)
     values: dict[str, list[str]] = {}
     for spelling, value in meta:
         if (known := _known(spelling)) is not None:

@@ -83,7 +83,7 @@ POSTING_KEYS: Final = frozenset({"account", "amount", "commodity"})
 FLAGS: Final = frozenset({"*", "!"})
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")
-_NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # an account or commodity before Beancount's grammar reads it
+NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # an account or commodity before Beancount's grammar reads it
 _UNSAFE: Final = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})  # controls, format, separators, unassigned
 JOINERS: Final = frozenset({"\u200c", "\u200d"})  # the zero-width non-joiner and joiner: allowed in texts only
 MAX_DIGITS: Final = 64  # an amount's digits: the exact context's precision (`rows.EXACT`)
@@ -171,7 +171,7 @@ def _text_ok(value: object) -> bool:
 
 
 def _name_ok(value: object) -> bool:
-    return isinstance(value, str) and _NAME.fullmatch(value) is not None and name_safe(value)
+    return isinstance(value, str) and NAME.fullmatch(value) is not None and name_safe(value)
 
 
 def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
@@ -189,7 +189,7 @@ NAME_RULE: Final = "{what}, in NFC, without invisible characters (zero-width joi
 PLAIN: Final = "an amount must be a plain number: an optional minus sign, digits, and an optional decimal part"
 
 
-def _amount_refusal(amount: str) -> se.Refusal | None:
+def amount_refusal(amount: str) -> se.Refusal | None:
     if not plain_number(amount):
         return _bad(PLAIN)
     if sum(c.isdigit() for c in amount) > MAX_DIGITS:
@@ -213,7 +213,7 @@ def _leg(value: object) -> Leg | se.Refusal:
     if amount is not None and not isinstance(amount, str):
         return _bad(PLAIN)
     if amount is not None:
-        refused = _amount_refusal(amount)
+        refused = amount_refusal(amount)
         if refused is not None:
             return refused
     if commodity is not None and (not isinstance(commodity, str) or not _name_ok(commodity)):

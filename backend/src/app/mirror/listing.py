@@ -1252,8 +1252,9 @@ class AccountDetail:
     - `open`, `close`: its kept `open` and latest `close` (None: none);
     - `counts`: all-time, with its sub-accounts;
     - `checks`, `notes`, `documents`: a page of each, newest first;
-    - `commodities`: every commodity its `open` names or its own postings hold, and `is_currency` the mirror's mark
-      for each of them the mirror has a row for (the recognised keys' scope, `app.domain.account_keys`);
+    - `commodities`: every commodity its `open` names or the postings of it and its sub-accounts hold, and
+      `is_currency` the mirror's mark for each of them the mirror has a row for, and `operating` the ledger's operating
+      currencies (the recognised keys' scope, `app.domain.account_keys`; S2000, BL-0645);
     - `last_pad`: its newest `pad`'s date and source (MR17; None: none);
     - `multiplier`: the ledger's `tolerance_multiplier` (`ledger_profile`, plain decimal text; None: the option holds
       no number), what a check's tolerance is computed with (S0328, BL-0570)."""
@@ -1267,6 +1268,7 @@ class AccountDetail:
     documents: Listing[DocumentRow]
     commodities: tuple[str, ...]
     is_currency: dict[str, bool]
+    operating: tuple[str, ...]
     last_pad: tuple[str, UntrustedText] | None
     multiplier: str | None
 
@@ -1275,7 +1277,16 @@ _ACCOUNT: Final = (
     "SELECT open_date, currencies_json, booking, metadata_json, open_key_digest, close_date, close_key_digest,"
     " close_metadata_json FROM m_accounts WHERE name = ?"
 )
-_POSTED: Final = "SELECT DISTINCT currency FROM m_postings WHERE account = ? AND currency IS NOT NULL ORDER BY currency"
+
+
+def _posted(con: sqlite3.Connection, account: str) -> tuple[str, ...]:
+    """The commodities the account or an account under it has a posting in (conventions §1's "holds", BL-0645)."""
+    sql = (
+        f"SELECT DISTINCT currency FROM m_postings WHERE {_under('account')} AND currency IS NOT NULL ORDER BY currency"  # noqa: S608 (fixed fragments, every value bound)
+    )
+    return tuple(_text(x) for (x,) in _run(con, sql, (account, account, account)))
+
+
 _CURRENCY_MARKS: Final = "SELECT code, is_currency FROM m_commodities WHERE code IN (SELECT value FROM json_each(?))"
 _LAST_PAD: Final = (
     "SELECT date, source_account FROM m_pad_directives WHERE account = ? ORDER BY date DESC, id DESC LIMIT 1"
@@ -1332,7 +1343,7 @@ def account_detail(
         for which, table, columns in _LIST_TABLES
     }
     declared = () if opened is None or opened.currencies is None else opened.currencies
-    codes = tuple(dict.fromkeys([*declared, *(_text(x) for (x,) in _run(con, _POSTED, (name,)))]))
+    codes = tuple(dict.fromkeys([*declared, *_posted(con, name)]))
     pad = _run(con, _LAST_PAD, (name,))
     return AccountDetail(
         row,
@@ -1344,6 +1355,7 @@ def account_detail(
         _documents(pages["documents"]),
         codes,
         _is_currency(con, codes),
+        _operating_currencies(con),
         None if not pad else (_text(pad[0][0]), UntrustedText(_text(pad[0][1]))),
         tolerance_multiplier(con),
     )
@@ -2043,3 +2055,36 @@ def _key(value: object, sort: Sort) -> Key:
     date is 10 characters, a payee key at most `PAYEE_KEY_CHARS`)."""
     text = _text(value)
     return None if sort == "amount" and len(text) > AMOUNT_KEY_CHARS else text
+
+
+@dataclass(frozen=True, slots=True)
+class CheckFacts:
+    """What `reconcile.propose_check` checks a new balance check against, read on one connection to one generation
+    (S2000; A-accounts AC4):
+    - `allowed`: every commodity an `open` of the account or of an account under it names;
+    - `posted`: every commodity the account or an account under it has a posting in (conventions §1's "holds");
+    - `is_currency`: the mirror's mark for each of those and of the checked commodities it has a row for;
+    - `operating`: the ledger's operating currencies (the security rule, `app.domain.securities`);
+    - `precision`: `commodities.display_precision` of each checked commodity (None: no number written in it), the
+      first step of a check's scale (`app.domain.check_scale`)."""
+
+    allowed: tuple[str, ...]
+    posted: tuple[str, ...]
+    is_currency: dict[str, bool]
+    operating: tuple[str, ...]
+    precision: dict[str, int | None]
+
+
+def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str]) -> CheckFacts:
+    """`CheckFacts` of a check of `codes` on `account` (the module's subtree test, `_under`: the account itself and
+    every name below it). Its cost: one scan of the opens, one of the postings."""
+    for table in ("m_accounts", "m_postings", "m_commodities"):
+        require_table(con, table)
+    allowed: list[str] = []
+    opens = f"SELECT currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
+    for (value,) in _run(con, opens, (account, account, account)):
+        allowed += _currencies(value) or ()
+    allowed_codes = tuple(dict.fromkeys(allowed))
+    posted = _posted(con, account)
+    marks = _is_currency(con, tuple(dict.fromkeys([*allowed_codes, *posted, *codes])))
+    return CheckFacts(allowed_codes, posted, marks, _operating_currencies(con), _precisions(con, codes))

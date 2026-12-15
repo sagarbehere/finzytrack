@@ -53,6 +53,7 @@ export const serverErrorClasses = {
   NEWER_WORKSPACE: 'conflict',
   OPEN_UNDER_WAY: 'conflict',
   OPERATION_UNKNOWN: 'not_found',
+  PAD_NOT_OFFERED: 'contract_refused',
   PLAN_ALREADY_CONFIRMED: 'conflict',
   PLAN_EXPIRED: 'not_found',
   PLAN_NOT_PROPOSED_BY_CALLER: 'forbidden',
