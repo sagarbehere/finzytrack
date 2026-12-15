@@ -1,4 +1,4 @@
-# S0337: the OFX reader's linear-time test judges linearity robustly late in a long run (BL-0521, quarantine lifted)
+# S0338: the OFX reader's linear-time test judges linearity robustly late in a long run (BL-0521, quarantine lifted)
 
 ## Brief
 - Goal: `tests/importing/test_ofx_hostile.py::test_every_pass_costs_linear_time[unclosed-aggregates]` fails in full sequential backend runs (ratio about 10-11 against a bound of about 8; S0307, S0320, S0321) and passes run alone. Find what makes the reader's large pass slower than four times its small pass late in a long run, change the test so it judges linearity robustly (no fixed time budget, no wider constant), lift the quarantine (`_QUARANTINED`) before its date, 2026-12-20 (IMP-0123). What the test proves stays: every pass of the reader over a hostile OFX costs linear time, and a quadratic reader fails it.
@@ -25,6 +25,7 @@
 - On the base with the quarantine lifted (a `git archive` tree of `c59f7c0a`, `PYTHONPATH` into it, `app.__file__` in the tree; the same suite prefix, load 3.3, free 86%): `unclosed-aggregates` failed on all six tries (ratios 11-26, bound 8.0-8.2) and so did `deep-nesting` (9.8-10.1, bound 8.0), the same mechanism on the same deep tree. The prefix's other failures there are the archive's (no git history for the demo pins test, no engine venv for the real-engine tests).
 
 ## Decisions
+- **Renumbered S0337 → S0338** (orchestrator, 2026-12-15): lane/accounts' UI1b took S0337 at the same moment and keeps it; this slice's journal, the BL-0521 row and the test docstring now say S0338. The pushed hand-off commit's message (4cdf3929) keeps S0337.
 - **Freeze, not a wider bound or a fresh process** (agent): `_linear` collects, then `gc.freeze()`s every object alive before it for the measurement and `gc.unfreeze()`s after. What the test proves is unchanged: the reader's own objects are still collected (the collector's cost on them is linear and counted), the ratio bound stays 8 with its reference, and a quadratic reader still fails (mutants below). Rejected: a wider bound (a fourth widening, the owner's "no fixed time budgets" and S0304's history; it would also let a mildly super-linear reader through); timing in a fresh subprocess per shape (also removes the inherited heap, but adds 14 interpreter starts and the app's import to every run, and puts the timing out of the test's own frame for no gain over freezing); `gc.disable()` during timing (drops the collector's linear cost on the reader's own objects from what is measured, and would hide a reader that leaves cycles).
 - **The other timing tests are not exposed the same way** (agent): `tests/domain/test_parse.py` times `parse_amount` on one string and `tests/platform/test_engine_client.py` feeds bytes; neither holds many collector-tracked objects across a timing, so a full collection's share does not differ between their sizes. No change there.
 
@@ -34,3 +35,17 @@
 - Self-mutation (`scripts/mutants.py`, plan `bl0521/plan.toml` in the session scratchpad; command: the copy's `backend`, `PYTHONPATH=src:.`, checked that `app.__file__` lies in the copy, then `test_ofx_hostile.py -k 'linear and (unclosed or deep)'`): 2 tried, 2 killed (`_tree` copying its open-tag list on each start tag; `_tree` scanning it on each start tag). The scan mutant run alone on `unclosed-aggregates`: ratio 15.4-15.6 on every try against a bound of 8.0.
 - Population: none claimed.
 - Full sequential backend runs with the change (`pytest -q` in `backend`, no workers, the 14 shapes running, quarantine lifted): run 1 started 1-minute load 3.15, free memory 86%: 11,370 passed, 16 skipped, 11 xfailed, 15 min 22 s; run 2 started at load 8.46 (5-minute load 15.9, the other lane's suite running), free 86%, ended at 11.1, free 83%: 11,370 passed, 16 skipped (all platform skips: the Windows sidecar, Linux's sync, the Windows check), 11 xfailed, 16 min 7 s.
+
+## Verifier round 1
+Round 1 (`reviews/S0338-verifier-r1.md` in the private archive; head **4cdf3929**, range c59f7c0a..4cdf3929; **PASS WITH FINDINGS**, two Lows). Triage by the orchestrator; Light row, no fresh round:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | Fixed (docs): the BL-0521 row says what was done (quarantine lifted, the shape runs again, cause and fix) and is marked done at landing; the slice ID in the test docstring and the row is S0338 |
+| F2 | Low | c | Dropped: a deterministic guard for the freeze needs a heap of about 0.7 GB, which the memory rule forbids in a test; the late-run evidence (Investigation's base run, the verifier's attack 1) stands |
+
+## Retro
+- Build and fix minutes not tracked; 1 verifier round, findings 0H/0M/2L. Cheaper gate: a scratch plugin timing the flaky test inside the suite's own order, with the collector's callbacks on, found the cause in one run; it is the first step for any timing flake that passes alone. Process checks: none fired.
+
+## Landing
+- Lands after verifier round 1 (PASS WITH FINDINGS) with F1 fixed and F2 dropped; no product code changed. BL-0521 `done`; no quarantined test is left in the lane.

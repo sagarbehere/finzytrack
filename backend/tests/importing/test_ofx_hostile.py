@@ -165,7 +165,7 @@ def _linear(make: Callable[[int], bytes], sizes: tuple[int, ...]) -> None:
     only if every try fails. The first size is small enough that ofxtools' own super-linear patterns fail it in seconds
     (base `8250453e`); the last is large enough that the work, not the call, is what is timed.
 
-    Every object alive before the measurement is frozen out of the garbage collector's reach for its length (S0337,
+    Every object alive before the measurement is frozen out of the garbage collector's reach for its length (S0338,
     BL-0521): late in a long test run a full collection walks everything the earlier tests left alive (about 165 ms
     each), and a large input's tree lives long enough to bring a full collection about every second call while a
     small one's mostly dies young, so the ratio rose to 9-11 with no change in the reader. The reader's own objects
