@@ -59,10 +59,12 @@ import binascii
 import json
 import uuid
 from datetime import date
+from decimal import Decimal
 from typing import Any, Final, Literal
 
 from pydantic import BaseModel, Field
 
+from app.domain.accounts import STATEMENT_KINDS
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import FAMILY, SOURCE_NAME
@@ -229,7 +231,6 @@ def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
 
 EXTENSIONS: Final = frozenset({".ofx", ".qfx"})
 """The files `import.parse_file` reads (its readers' types; CSV, XLS and XLSX come with the rules, BL-1500)."""
-ANCHOR_KINDS: Final = frozenset({"Assets", "Liabilities"})
 SEVERAL_STATEMENTS: Final = "This file holds {n} statements. Finzytrack reads a file of one statement for now."
 FIRST_PAGE: Final = 100
 CURSOR_FORMAT: Final = 1
@@ -393,7 +394,7 @@ def _position(text: str, session_id: str, only: str | None) -> tuple[str, int]:
     """Where a cursor of this import and filter starts; `CURSOR_MISMATCH` for any other text."""
     try:
         raw = base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
-        value: Any = json.loads(raw.decode("ascii"))
+        value: Any = json.loads(raw.decode("ascii"), parse_float=Decimal)  # a float is no offset: refused below
     except (binascii.Error, ValueError):
         raise error(ErrorCode.CURSOR_MISMATCH) from None
     if not (
@@ -433,7 +434,7 @@ def _check_anchor(reader: Reader, account: str, lines: list[Line]) -> None:
     facts = _mirror(reader.anchor_facts(account))
     if facts is None:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails((account,)))
-    if facts.kind not in ANCHOR_KINDS:
+    if facts.kind not in STATEMENT_KINDS:
         raise error(ErrorCode.ANCHOR_WRONG_KIND, AnchorWrongKindDetails(account, facts.kind))
     if not lines:
         return
