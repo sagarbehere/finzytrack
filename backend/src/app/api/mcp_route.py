@@ -21,7 +21,8 @@ against the AI app keys (`AgentKeys.check`, in memory, on the loop) and hands th
 key, or one the list does not admit now: the server answers such a call as keyless). A call with a valid key is noted
 as the key's use (`note_use`: the day and the claimed name, "last seen as"); when the file should be written for it
 (once a day), `save_uses` runs on the worker pool as a task of its own the call never waits for, and whose failure
-never reaches the call. The route is left out of the OpenAPI contract: the window never calls it, and
+never reaches the call (a stop before a worker has started it cancels it: the day is then written at the next
+start's first call, S1001). The route is left out of the OpenAPI contract: the window never calls it, and
 the MCP tools are described by `tools/list` (and `contracts/operations.json`).
 """
 

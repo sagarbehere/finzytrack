@@ -2,13 +2,18 @@
 server, no socket, no real MCP client configured anywhere, INV-24). Since S0248 round 1 it speaks the signed exchange
 the bridge speaks (`app.mcp.signing`): a signed hello, then the call signed with both nonces; the answer it hands a test
 is the one whose signature held (`SignedResponse.content`), or the refusal as it came.
+
+Each call runs on a loop of its own that ends as the served app's loop does not (S1001): what the app leaves running
+when the answer is complete (a key's use write, a run whose client left) runs on to its end, on a thread of its own,
+and is never cancelled at the call's end as `asyncio.run` would (`run_as_served`).
 """
 
 from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Mapping
+import threading
+from collections.abc import Coroutine, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -28,6 +33,36 @@ from app.mcp.signing import (
 from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT
 
 MCP = "/mcp"
+
+
+def run_as_served[T](main: Coroutine[Any, Any, T]) -> T:
+    """`main`'s result, run on a new loop that, unlike `asyncio.run`, never cancels what the app left running when
+    `main` ended (S1001): the served app's loop runs on after an answer, so a task it schedules and does not wait for
+    (the key's use write, `app.api.mcp_route`) reaches its worker thread whenever the machine lets it. Such tasks run to
+    their end on a daemon thread, which then closes the loop; with none left, the loop is closed here."""
+    loop = asyncio.new_event_loop()
+    try:
+        return loop.run_until_complete(main)
+    finally:
+        if asyncio.all_tasks(loop):
+            threading.Thread(target=_run_out, args=(loop,), name="agent-call-tail", daemon=True).start()
+        else:
+            _close(loop)
+
+
+def _run_out(loop: asyncio.AbstractEventLoop) -> None:
+    """Run the loop until no task is left (one may start another), then close it."""
+    while left := asyncio.all_tasks(loop):
+        loop.run_until_complete(asyncio.gather(*left, return_exceptions=True))
+    _close(loop)
+
+
+def _close(loop: asyncio.AbstractEventLoop) -> None:
+    try:
+        loop.run_until_complete(loop.shutdown_asyncgens())
+        loop.run_until_complete(loop.shutdown_default_executor())
+    finally:
+        loop.close()
 
 
 @dataclass(frozen=True)
@@ -69,7 +104,7 @@ class Agent:
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
                 return await exchange(c, token, body, self.client, headers, self.key)
 
-        return asyncio.run(go())
+        return run_as_served(go())
 
     def rpc(self, method: str, params: Any = None) -> dict[str, Any]:
         """One request; the whole JSON-RPC answer (its `id` checked)."""

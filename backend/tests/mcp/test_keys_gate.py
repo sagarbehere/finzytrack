@@ -13,6 +13,7 @@ real `AgentKeys` over a temporary app folder; each refusal sits beside the call 
 
 from __future__ import annotations
 
+import asyncio
 import errno
 import json
 import threading
@@ -24,6 +25,7 @@ from typing import Any
 import pytest
 from pydantic import BaseModel
 
+from app.api import mcp_route
 from app.domain.dates import civil_date
 from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
 from app.ops.op import NoInput, query
@@ -262,6 +264,30 @@ def test_the_call_never_waits_for_the_uses_write(tmp_path: Path) -> None:
     finally:
         hold.set()
     assert settled(lambda: r.entry()["last_used_on"] is not None)
+
+
+def test_a_uses_write_still_waiting_for_its_worker_when_the_answer_is_complete_is_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1001 (the CI run of 2026-12-15 on lane/accounts): the served app's loop runs on after an answer, so a use's
+    write that has not yet reached a worker thread when the answer is complete (a loaded machine) is still made. The
+    rig once ended each call with `asyncio.run`, which cancels such a task: the write was never made and the day was
+    not asked again. Here the write waits, deterministically, until the call has returned."""
+    answered = threading.Event()
+    real = mcp_route.run_in_threadpool
+
+    async def late(func: Any, *args: Any) -> Any:
+        if getattr(func, "__name__", None) == "save_uses":
+            while not answered.is_set():  # the worker's turn comes only after the answer
+                await asyncio.sleep(0.01)
+        return await real(func, *args)
+
+    monkeypatch.setattr(mcp_route, "run_in_threadpool", late)
+    r = rig(tmp_path)
+    assert data_of(r.agent(r.key).call("test_quick")) == {"n": 1}
+    assert r.entry()["last_used_on"] is None
+    answered.set()
+    assert settled(lambda: r.entry()["last_used_on"] == civil_date(r.clock.at).isoformat())
 
 
 def test_a_failed_uses_write_never_fails_the_call_and_changes_nothing(tmp_path: Path) -> None:

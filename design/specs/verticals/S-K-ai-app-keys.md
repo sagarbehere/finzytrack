@@ -125,7 +125,8 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   A change that changes nothing writes nothing. A revoked key stays listed, dimmed, so its recent changes can still be undone; **Remove…** forgets it.
 - **Last used and "last seen as"** (the bridge's `clientInfo.name`, at most 100 printable ASCII characters, untrusted,
   always shown marked as the app's claim): kept in memory on each admitted call; written to the file only when the day
-  changes, on a worker thread; a failed write never fails the call. Stated: after a crash they may lag a day.
+  changes, on a worker thread; a failed write never fails the call. Stated: after a crash, or a stop at the moment
+  of a day's first call (S1001), they may lag a day.
 - **Not here:** a key per workspace, an expiry date, OAuth (so claude.ai's own web and phone connectors cannot connect).
 
 ## 4. How keys travel
@@ -337,7 +338,7 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
 6. Format 1-2 trail records have no key: "Undo recent changes" does not find them.
 7. A copied key may stay in a clipboard manager; typed on a command line, in the shell history.
 8. No OAuth: claude.ai's own web and phone connectors cannot connect.
-9. "Last used" and "last seen as" may lag a day after a crash.
+9. "Last used" and "last seen as" may lag a day after a crash, or after a stop at the moment of a day's first call (S1001).
 10. The AI Assistant has no key or limit.
 11. An app's undo of another change stays final; "Undo recent changes" skips the app's undos and says so.
 12. "Undo recent changes" covers the open workspace only.
