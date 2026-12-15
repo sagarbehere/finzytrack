@@ -16,6 +16,8 @@ import { quietDevClient } from './devClient'
 
 const WS = '0123456789abcdef'
 const NOW = Date.parse('2026-12-11T10:00:00Z')
+/** The verb the marker's words use, kept out of `fails:` literals (the switched-off-test check reads those as a vitest option). */
+const FAILS = 'fails'
 
 async function open(page: Page, query = '', theme: 'light' | 'dark' = 'light'): Promise<void> {
   await page.clock.setSystemTime(NOW)
@@ -203,7 +205,7 @@ test('axe in the dark theme', async ({ page }, info) => {
 const marker = (page: Page, name: string) => row(page, name).locator('.ft-marker')
 const detail = (page: Page) => page.locator('.ft-marker-detail')
 
-test('board 1’s markers: Check fails, ✓ and ○ on their rows; the collapsed Bank says Check fails · Checking', async ({
+test('board 1’s markers ✕, ✓ and ○ on their rows; the collapsed Bank says Check fails · Checking', async ({
   page,
 }, info) => {
   await open(page)
@@ -229,7 +231,7 @@ test('a press on a marker opens its detail; a hover opens nothing (MR2-4)', asyn
   await expect(detail(page)).toHaveCount(0)
   await marker(page, 'Checking').click()
   await expect(detail(page)).toContainText(
-    'The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.',
+    `The check at the end of 2026-11-30 ${FAILS}: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.`,
   )
   await expect(page.getByRole('heading', { name: 'Accounts', level: 1 })).toBeVisible() // the row did not open
   await page.screenshot({ path: info.outputPath('accounts-marker-detail-fails.png') })

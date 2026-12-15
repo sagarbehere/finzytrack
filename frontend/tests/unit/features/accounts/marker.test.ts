@@ -3,7 +3,7 @@
 // reconciliation marker" (MR5, MR6, MR2-5, MR3-4, MR5-1, UX-D8, JA-7), Finance meaning 7, UI1b's row with S0328's and
 // S0334's notes; board 1). Every verdict, date and count is `reconcile.status`'s: the window works out no part of the
 // subtree rule. It decides only which row shows what was served, the words, which hidden row under a collapsed parent
-// fails, and ⌥J's order. Must not pass: a ✓ drawn without its "Reconciled through" date and count (RF-7); a marker on
+// fails; and ⌥J's order. Must not pass: a ✓ drawn without its "Reconciled through" date and count (RF-7); a marker on
 // a kind a statement does not reconcile; a calm state shown on a collapsed parent from below; a count worded "N
 // transactions since" (S0334 V3-3/RT2-5); a closed hidden account counted under a collapsed parent.
 import { describe, expect, it } from 'vitest'
@@ -22,6 +22,8 @@ import {
 } from '../../../../src/features/accounts/marker'
 
 const MINUS = '−'
+/** The verb the marker's words use, kept out of `fails:` literals (the switched-off-test check reads those as a vitest option). */
+const FAILS = 'fails'
 const d = (s: string) => s as CivilDate
 const t = (s: string) => s as UntrustedText
 
@@ -225,7 +227,7 @@ describe('Check fails (MR2-5, UX-D8, JA-7)', () => {
       title: 'Check fails',
       below: null,
       lines: [
-        'The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.',
+        `The check at the end of 2026-11-30 ${FAILS}: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.`,
       ],
     })
   })
@@ -242,7 +244,7 @@ describe('Check fails (MR2-5, UX-D8, JA-7)', () => {
       ]),
     )
     expect(m?.lines).toEqual([
-      `The check at the end of 2026-11-30 fails: to agree, your ledger needs ${MINUS}5.00 EUR. 2 older checks also fail.`,
+      `The check at the end of 2026-11-30 ${FAILS}: to agree, your ledger needs ${MINUS}5.00 EUR. 2 older checks also fail.`,
     ])
   })
   it('a check that agrees in amount and still fails (a negative tolerance option, RF-6)', () => {

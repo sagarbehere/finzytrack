@@ -25,6 +25,8 @@ import { activityFilters } from '../../../../src/features/activity/activityFilte
 
 const WS = HARNESS_WORKSPACE
 const MINUS = '−'
+/** The verb the marker's words use, kept out of `fails:` literals (the switched-off-test check reads those as a vitest option). */
+const FAILS = 'fails'
 
 // happy-dom lays nothing out: the table's region is 600 px high and 1000 px wide, each block 44 px per row
 const sizes = ['clientHeight', 'clientWidth', 'offsetHeight', 'offsetWidth'] as const
@@ -460,7 +462,7 @@ describe('[CAP-RECON-THROUGH] [INV-33] [INV-18] the reconciliation marker (S0337
     await markerOf(w, 'Checking')?.trigger('click')
     await settle()
     expect(detail()).toContain(
-      'The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.',
+      `The check at the end of 2026-11-30 ${FAILS}: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.`,
     )
     expect(router.currentRoute.value.name).toBe('accounts')
     expect(document.querySelector('.ft-marker-detail')?.getAttribute('role')).toBe('dialog')
