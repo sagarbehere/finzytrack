@@ -71,7 +71,7 @@
 | V2 | Medium | e | A collapsed parent's detail dropped "As at the end of …" in a past period. Fixed; tests `marker.test.ts` "a past period: the collapsed parent says…", `accountsPage.test.ts` "a past period: the collapsed parent's detail…" (the verifier's repro). |
 | V3 | Medium | a | ⌥J said "No other account needs you." while the marks were unread. Fixed: it says so only once they are read; tests `accountsPage.test.ts` "must not pass: with the marks unread…" (the verifier's repro) and "…still being read…". |
 | V4 | Medium | e | The ⋯ covered the end of the selected row's balance. Fixed: DataTable's `menuRoom` gives the ⋯ a 40 px column of its own on Accounts; e2e "the ⋯ on the selected row covers none of the balance's words (board 1)". |
-| V6 | Medium (board rule) | e | No read the window has serves a commodity's kind, so "(fund units)" needs a backend change: BL-0643. The design text does not state the label (board-only). |
+| V6 | Medium (board rule) | e | No read the window has serves a commodity's kind, so "(fund units)" needs a backend change: BL-0666. The design text does not state the label (board-only). |
 | V7 | Low | d | Fixed: ⌥J reads "Next account that needs you: a failing check" (board 11's words up to what is built; ", or a reconciliation you left open" with BL-0601); e2e asserts it. |
 | V8 | Low | c | Fixed: e2e chooses Show Activity by Shift+F10, ↓, Enter, and opens the menu by a right-click ("a right-click on a row opens its ⋯ menu…"). |
 | V5 | Low | e | DataTable's selection model (the ⋯ on two rows after pointer presses): no change; noted on BL-0523. |
@@ -83,7 +83,7 @@
 - (agent) **V4, a column for the ⋯** (`DataTable`'s `menuRoom`, Accounts only), not padding on the Balance cell: a user can reorder the columns, and an end-aligned last column is any column. Transactions keeps the ⋯ over the row's edge (B.1.4 "Row actions": no column added).
 - (agent) **BL-0633's words** go through two new DataTable props: `keysTitle` (the `?` group's heading, "This table" by default) and `loadingWords` (shown above the skeleton rows, in place of the screen-reader-only "Loading <noun>…"). The empty ledger's "Open your first account." has no button until UI2a builds New account.
 - (agent) **V7's words** stop at what is built: board 11's ", or a reconciliation you left open" would name a state that does not exist yet (BL-0601).
-- Docs: A-accounts B.10 UI1a and UI1b rows; backlog BL-0643 (new), BL-0523 (V5's note).
+- Docs: A-accounts B.10 UI1a and UI1b rows; backlog BL-0666 (new), BL-0523 (V5's note).
 
 ## Hand-off, fix round 1
 - Tests fail on `95a8afbd` (a `git archive` of it with the new test files copied in; frontend with the checkout's `node_modules` cloned; the e2e launcher with `PYTHONPATH=<tree>/backend/src:<tree>/engine/src`, `app.__file__` in the tree): unit 14 failed (V1, V2 ×2, V3 ×2, the three BL-0633 words, the `keysTitle` test, and five marker tests whose expected objects now carry `checkFails`); e2e (Chromium) 2 failed ("the ⋯ … covers none of the balance's words": "⋯ at 902, words end at 926"; the keyboard flow at the `?` group "Accounts"). The right-click test and the menu's ↓ Enter pass there: V8 adds coverage of behaviour that worked (class c), and both fail on the slice's base `8ce5a6c3`, where there is no menu. The closed-account case of V1 ("a parent failing by an account the tree does not draw… is still counted") passes there too: it guards that the fix keeps that case.
