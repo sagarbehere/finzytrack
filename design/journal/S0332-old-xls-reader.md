@@ -223,3 +223,6 @@ Round 4 (`reviews/S0332-verifier-r4.md` in the private archive; head **aa0b9410*
 
 ## Retro
 - Build and fix minutes not tracked across the sessions (brief 2026-12-12, landing 2026-12-15; six fix rounds); verifier rounds 4, red teams 2 (security), findings H2/M7/L16 (red teams' Highs RT-1, RT-2; no verifier High). Cheaper gate: one inventory of every record xlrd reads, with the bytes each handler takes against the record's stated length, made at the brief, would have found RT2-3, V3-3 and V4-1 together instead of one per round. verifier 3 catch / 0 false positive this round.
+
+## Landing
+- Lands after fix round 6 (c8c7c810) on the owner's "Fix and land now (Recommended)" (owner, 2026-12-14, session 5; above), with no verifier round on fix round 6. BL-0512 `done`; BL-0634 (the DIFAT header, V-4) and BL-0085 (5) (the legal question on xlrd) stay open; CAP-IMP-XLS stays `partial` (picking, preview and Proceed are I4b and I10).
