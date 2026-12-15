@@ -24,6 +24,7 @@ What each filter selects, the sort keys and the stated limits are `app.mirror.li
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from decimal import Decimal
 from typing import Annotated, Any, Final, Literal, Self
 
@@ -31,7 +32,7 @@ from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from app.domain.money import plain
 from app.mirror.files import MirrorUnavailable
-from app.mirror.listing import Off, PostingRow, Step, TransactionRow, TxnFilter
+from app.mirror.listing import Holding, Off, PostingRow, Step, TransactionRow, TxnFilter, Written
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import AbsoluteAmount, CivilDate, CivilDateInput, Money, Untrusted
 from app.ops.op import Op
@@ -44,9 +45,12 @@ __all__ = [
     "LIST",
     "OPERATIONS",
     "TOTALS",
+    "BalanceAfter",
     "CommodityTotal",
+    "CostWritten",
     "ListTransactions",
     "PostingItem",
+    "PriceWritten",
     "RootTotal",
     "TransactionBlock",
     "TransactionFilters",
@@ -144,8 +148,41 @@ class ListTransactions(TransactionFilters, PageInput, frozen=True, extra="forbid
     direction: Literal["asc", "desc"] = "desc"
 
 
+class PriceWritten(BaseModel, frozen=True):
+    """A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written
+    (the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked
+    `price_amount` is `10.05`."""
+
+    form: Literal["@", "@@"]
+    amount: Money | None
+
+
+class CostWritten(BaseModel, frozen=True):
+    """A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
+    Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`."""
+
+    form: Literal["{}", "{{}}"]
+    per: Money | None
+    total: Money | None
+    commodity: str | None
+    date: CivilDate | None
+    label: Untrusted | None
+
+
+class BalanceAfter(BaseModel, frozen=True):
+    """One commodity of an account's balance after a posting, in units (S0319)."""
+
+    commodity: str
+    units: Money
+
+
 class PostingItem(BaseModel, frozen=True):
-    """One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`."""
+    """One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it
+    was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
+    edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
+    `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
+    posting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a
+    posting a plugin made by copying a written posting's metadata answers that posting's facts."""
 
     account: Untrusted
     account_kind: str | None
@@ -158,6 +195,17 @@ class PostingItem(BaseModel, frozen=True):
     price_amount: Money | None
     price_commodity: str | None
     memo: Untrusted | None
+    source_index: int | None
+    price_written: PriceWritten | None
+    cost_written: CostWritten | None
+    auto: bool | None
+    balance_after: list[BalanceAfter] | None
+    """S0319: with one `account` filter and the date sort, on each posting in that account (or below it, with
+    `account_match: subtree`), the account's balance with all its sub-accounts after this posting, in Beancount's
+    order, counting every posting of the account (also those other filters hide): this posting's commodity first,
+    then every other commodity the account holds then, by code. Units, never cost. Null otherwise. Example: after a
+    bakery payment of -38.00 EUR from a checking account that held 8,200.00 EUR and 3 VTI: `[{EUR, 8162.00}, {VTI,
+    3}]`."""
 
 
 class Unbalanced(BaseModel, frozen=True):
@@ -236,7 +284,27 @@ def _texts(list_json: str) -> list[str]:
     return [str(v) for v in items]
 
 
-def _posting(p: PostingRow) -> PostingItem:
+def _price_written(w: Written) -> PriceWritten | None:
+    return None if w.price is None else PriceWritten(form=w.price, amount=w.price_number)
+
+
+def _cost_written(w: Written) -> CostWritten | None:
+    if w.cost is None or w.cost_parts is None:
+        return None
+    c = w.cost_parts
+    return CostWritten(
+        form=w.cost,
+        per=c.per,
+        total=c.total,
+        commodity=c.currency,
+        date=c.date,
+        label=None if c.label is None else c.label.text,
+    )
+
+
+def _posting(p: PostingRow, balances: Mapping[int, tuple[Holding, ...]]) -> PostingItem:
+    w = p.written
+    held = balances.get(p.posting_id)
     return PostingItem(
         account=p.account.text,
         account_kind=p.account_kind,
@@ -249,10 +317,15 @@ def _posting(p: PostingRow) -> PostingItem:
         price_amount=p.price_amount,
         price_commodity=p.price_commodity,
         memo=_memo(None if p.metadata_json is None else p.metadata_json.text),
+        source_index=None if w is None else w.source_index,
+        price_written=None if w is None else _price_written(w),
+        cost_written=None if w is None else _cost_written(w),
+        auto=None if w is None else w.auto,
+        balance_after=None if held is None else [BalanceAfter(commodity=h.commodity, units=h.units) for h in held],
     )
 
 
-def block(row: TransactionRow) -> TransactionBlock:
+def block(row: TransactionRow, balances: Mapping[int, tuple[Holding, ...]] | None = None) -> TransactionBlock:
     return TransactionBlock(
         id=row.id.text,
         content_hash=row.content_hash,
@@ -265,7 +338,7 @@ def block(row: TransactionRow) -> TransactionBlock:
         document_count=row.document_count,
         key_digest=row.key_digest,
         unbalanced=_unbalanced(row.unbalanced),
-        postings=[_posting(p) for p in row.postings],
+        postings=[_posting(p, balances or {}) for p in row.postings],
     )
 
 
@@ -296,13 +369,19 @@ def list_page(ctx: OpContext, inp: ListTransactions) -> Page[TransactionBlock]:
     pinned = ctx.read()
     digest = filters_digest(inp.model_dump(mode="json", exclude={"cursor", "limit"}))
     step = None if inp.cursor is None else _step(inp.cursor, digest=digest, generation=pinned.generation)
-    read = pinned.reader.list_transactions(inp.selection(), inp.sort, inp.direction == "desc", step, inp.limit)
+    selection = inp.selection()
+    one_account = (
+        (selection.account, selection.account_subtree) if selection.account is not None and inp.sort == "date" else None
+    )
+    read = pinned.reader.list_transactions(
+        selection, inp.sort, inp.direction == "desc", step, inp.limit, balances_of=one_account
+    )
     if isinstance(read, MirrorUnavailable):
         raise unavailable(read)
-    page, total = read
+    page, total, balances = read
     rows = page.rows
     return Page[TransactionBlock](
-        items=[block(r) for r in rows],
+        items=[block(r, balances) for r in rows],
         next_cursor=_cursor(rows[-1], digest=digest, generation=pinned.generation, forward=True)
         if rows and page.has_after
         else None,
@@ -324,6 +403,8 @@ LIST = Op(
     output=Page[TransactionBlock],
     errors=(ErrorCode.CURSOR_STALE, ErrorCode.CURSOR_MISMATCH),
     run=list_page,
+    use_for=("txn.find",),
+    not_for=("txn.totals",),
 )
 
 
@@ -356,6 +437,8 @@ TOTALS = Op(
     output=TransactionTotals,
     errors=(),
     run=totals_of,
+    use_for=("txn.totals",),
+    not_for=("accounts.balance", "txn.find"),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, TOTALS, ADD)

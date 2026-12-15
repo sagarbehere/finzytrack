@@ -65,6 +65,31 @@ def test_the_instructions_name_the_first_call_untrusted_text_and_the_two_step_wr
     assert len(instructions.splitlines()) <= 25  # about 20 lines (§4.4)
 
 
+def test_s0317_the_instructions_say_to_apply_what_the_user_asked_and_report_it_and_when_to_ask_first() -> None:
+    """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."; shared-layer §4.4): the lines that
+    said agents may not apply are gone; in their place, apply your own plan when the user asked for the change, then
+    tell the summary, the net effect and the change's link (Activity: review and Undo); ask the user first only when
+    the proposal has `ack_required`, and accept its errors with `acknowledged_error_keys`; on `queued` or `pending`,
+    poll `changes_get` and never propose the same change again meanwhile."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "AGENT_APPLY_NOT_YET" not in flat
+    assert "may not apply" not in flat
+    assert "say that it was not saved" not in flat
+    for needed in (
+        "When the user asked for the change",
+        "your own plan",
+        "link",
+        "Activity",
+        "ack_required",
+        "acknowledged_error_keys",
+        "queued or pending",
+        "changes_get",
+        "PLAN_NOT_PROPOSED_BY_CALLER",
+    ):
+        assert needed in flat, needed
+
+
 def test_initialize_and_the_tool_list_answer_while_agents_are_off() -> None:
     """The client connects and sees the tools; only a call is refused while access is off (§4.2: a tool error that
     says how to turn access on)."""
@@ -183,3 +208,47 @@ def test_RT3_a_body_no_answer_could_carry_is_a_protocol_error_and_nothing_is_log
 def test_a_surrogate_pair_is_text_and_passes() -> None:
     answer = answer_to(b'{"jsonrpc": "2.0", "id": "\\ud83d\\ude00", "method": "ping"}')
     assert answer == {"jsonrpc": "2.0", "id": "\U0001f600", "result": {}}
+
+
+def test_the_instructions_never_promise_undo_for_an_undo_the_agent_applied() -> None:
+    """S0317 verifier F1 (adopted): ADR-0076's note of 2026-12-13 and shared-layer §3.3: an AI's undo is final, so the
+    line that tells the agent to say the user "can undo it there" must except an undo (the outcome relayed is exact,
+    INV-22)."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    promises_undo = "can undo it there" in flat
+    qualifies_undo = any(w in flat for w in ("an undo cannot be undone", "undo is final", "except an undo"))
+    assert not promises_undo or qualifies_undo, "item 5 promises Undo for every applied plan, an undo included"
+
+
+def test_the_instructions_say_what_unknown_and_a_queued_change_not_found_mean() -> None:
+    """S0317 data-safety red team RT-2: the two other ends of an agent's poll. `unknown` may or may not be saved (no
+    second apply; the user checks Activity); a change told `queued` that is later not found (after a restart) was not
+    saved."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "If it settles unknown, it may or may not be saved" in flat
+    assert "do not apply it again" in flat
+    assert "told was queued that is later not found was not saved" in flat
+
+
+def test_the_instructions_say_a_stage_tool_takes_a_new_request_id_per_call_and_the_same_one_to_retry() -> None:
+    """Shared-layer §4.4 (joint review B-J30) and §2.8 (B-J13, built on `lane/import` in S0307, merged with S0317): a
+    stage tool changes only the caller's own working state and is keyed by its `request_id`, so a retry with the same
+    id answers the first result and a new call needs a new id (`REQUEST_ID_REUSED` otherwise)."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "A stage tool changes only working state that is yours" in flat
+    assert "send a new request_id with each call, the same one to retry" in flat
+    assert "with their agreement, call changes_set_aside_damaged" in flat
+
+
+def test_s0333_the_instructions_send_a_job_of_several_steps_to_guide_get_and_the_keyless_ones_do_not() -> None:
+    """§4.6 item 3: `INSTRUCTIONS` gains "For a job of several steps, call `guide_get` first; it lists the recipes."
+    The keyless instructions do not name it (S0333 D8): a keyless app's `guide_get` answers `AGENT_NO_KEY`."""
+    from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
+
+    flat = " ".join(INSTRUCTIONS.split())
+    assert "For a job of several steps, call guide_get first; it lists the recipes." in flat
+    assert len(INSTRUCTIONS.splitlines()) <= 25
+    assert "guide_get" not in KEYLESS_INSTRUCTIONS

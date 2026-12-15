@@ -78,14 +78,15 @@ def test_a_select_over_public_compatibility_and_base_names_answers(mirror: Path)
 
 
 def test_every_table_and_view_of_the_surface_is_readable(mirror: Path) -> None:
-    """The population: every object of the build's DDL snapshot (19 base tables, 17 `r_*` views, 18 compatibility
-    views; S0243 added `m_account_parents`), read from the file, not from a list here."""
+    """The population: every object of the build's DDL snapshot (21 base tables, 19 `r_*` views, 18 compatibility
+    views; S0243 added `m_account_parents`, S0319 `m_running_balances` and S0322 `m_ledger_profile`, each with its
+    view), read from the file, not from a list here."""
     con = sqlite3.connect(mirror)
     try:
         names = [n for (n,) in con.execute("SELECT name FROM sqlite_schema WHERE type IN ('table', 'view')")]
     finally:
         con.close()
-    assert len(names) == 54
+    assert len(names) == 58
     for name in names:
         answered(run(mirror, f"SELECT * FROM {name.upper()} LIMIT 1"))  # noqa: S608 (names from the file)
 
@@ -110,7 +111,7 @@ def test_ctes_windows_json_and_the_schema_table_answer(mirror: Path) -> None:
     assert len(rows) == 3
     assert rows[0][:4] == (3, "Assets:Bank", 989.5, 3)
     assert rows[0][4] == 2
-    assert rows[0][5] == 54  # the 19 base tables, 17 `r_*` views and 18 compatibility views
+    assert rows[0][5] == 59  # 21 base tables, 19 `r_*` views, 18 compatibility views and 1 index (S0322)
 
 
 def test_a_trailing_semicolon_or_comment_is_one_statement(mirror: Path) -> None:
@@ -410,12 +411,12 @@ def test_the_result_size_cap_truncates_and_says_so(mirror: Path) -> None:
 
 
 def test_a_row_wider_than_the_column_limit_is_invalid(mirror: Path) -> None:
-    limits = QueryLimits(max_columns=31)
-    result = refused(run(mirror, "SELECT " + ", ".join(["1"] * 32), limits), "invalid")
+    limits = QueryLimits(max_columns=37)
+    result = refused(run(mirror, "SELECT " + ", ".join(["1"] * 38), limits), "invalid")
     assert "too many columns" in result.message
-    assert len(answered(run(mirror, "SELECT " + ", ".join(["1"] * 31), limits)).columns) == 31
+    assert len(answered(run(mirror, "SELECT " + ", ".join(["1"] * 37), limits)).columns) == 37
     widest = answered(run(mirror, "SELECT * FROM r_postings", limits))  # the widest view still reads
-    assert len(widest.columns) == 31  # 29 until S0234 added `transaction_ordinal`, `transaction_unbalanced_json`
+    assert len(widest.columns) == 37  # 29 until S0234 added 2 columns, 31 until S0318 added the 6 as-written ones
 
 
 def test_a_query_text_past_its_limit_is_too_large(mirror: Path) -> None:

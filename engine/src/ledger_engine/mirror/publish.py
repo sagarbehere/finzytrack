@@ -53,6 +53,7 @@ from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, FileSystem, Kind, NotOffered, check_name, split_absolute
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.ledger.core import paths as core_paths
+from ledger_engine.ledger.core import targets
 from ledger_engine.ledger.core.effect import Booked
 from ledger_engine.ledger.core.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
@@ -583,6 +584,13 @@ class BaselineStore(Protocol):
         changed entries, `ledger.core.effect.Booked`); None when it cannot be read."""
         ...
 
+    def referenced(
+        self, d: DirHandle, name: str, refs: Collection[targets.Ref]
+    ) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+        """The generation's transactions each reference names (S0330: `ledger.core.targets`, the preview's resolver);
+        None when it cannot be read."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class Baseline:
@@ -621,6 +629,19 @@ def read_booked(
     try:
         with fs.open_dir(_parent_path(app_cache, key)) as parent, parent.open_child(FOLDER) as d:
             return store.booked(d, name, digests)
+    except OSError:
+        return None
+
+
+def read_targets(
+    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, refs: Collection[targets.Ref]
+) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+    """The preview's read of the transactions its producer names by reference (S0330, BL-0059), from the generation
+    named `name` (the one the preview pinned), as `read_booked` reads: one handle on `mirror/`, nothing made, cleaned
+    or written. None when the folder or the generation cannot be read."""
+    try:
+        with fs.open_dir(_parent_path(app_cache, key)) as parent, parent.open_child(FOLDER) as d:
+            return store.referenced(d, name, refs)
     except OSError:
         return None
 

@@ -6,10 +6,13 @@ One file per vertical, `<milestone>-<slug>.md` (e.g. `M4-accounts.md`; since the
 
 | File | Vertical | Design status |
 |---|---|---|
-| [`A-transactions.md`](A-transactions.md) (inventory [`A-transactions-v03-inventory.md`](A-transactions-v03-inventory.md)) | Transactions | reviewed twice, ready for slices (2026-12-10, S0284) |
+| [`A-transactions.md`](A-transactions.md) (inventory [`A-transactions-v03-inventory.md`](A-transactions-v03-inventory.md); mock-up boards [`assets/A-transactions/`](assets/A-transactions/README.md)) | Transactions | reviewed twice, ready for slices (2026-12-10, S0284) |
 | `A-import.md` (on `lane/import`) | Import | reviewed, ready for slices (2026-12-09, S0277) |
-| [`A-accounts.md`](A-accounts.md) (inventory [`A-accounts-v03-inventory.md`](A-accounts-v03-inventory.md)) | Accounts and Reconciliation | design accepted (owner, 2026-12-11); mock-up v2 accepted (owner, 2026-12-12) |
+| [`A-accounts.md`](A-accounts.md) (inventory [`A-accounts-v03-inventory.md`](A-accounts-v03-inventory.md); mock-up [`assets/A-accounts/mockup.html`](assets/A-accounts/mockup.html)) | Accounts and Reconciliation | design accepted (owner, 2026-12-11); mock-up v2 accepted (owner, 2026-12-12) |
+| [`B-dashboards-core.md`](B-dashboards-core.md) (the v0.3 facts it cites in its appendix) | Dashboards core: recipe format 3, the engine and the `ledger` step, the checker, catalogs, compatibility with 0.2 and 0.3, budgets' stated goals (Lane B's B-core; the screens are B-boards', a later design) | picked (owner's answers of 2026-12-14); committed by S0335; joint review with B-boards before the first slice |
+| [`I-investments.md`](I-investments.md) (mock-up v10 [`assets/I-investments/mockup.html`](assets/I-investments/mockup.html), its boards in [`assets/I-investments/README.md`](assets/I-investments/README.md)) | Investments: holdings by institution, Record…, prices, Reconcile holdings, Bring in holdings; it defines the investment atoms (B.2a, ADR-0077) | picked (draft 16; owner, 2026-12-15: "Apply, then commit (Recommended)"); committed by S0339 (2026-12-15); mock-up v10 read by the owner (2026-12-14: "They look good now"); the text wins over the boards where they differ |
 | [`S-U2-changes-activity.md`](S-U2-changes-activity.md) | ChangeView, review, Undo and Activity (shared layer S9) | picked (2026-12-06) |
+| [`S-K-ai-app-keys.md`](S-K-ai-app-keys.md) (mock-up [`assets/S-K-ai-app-keys/mockup.html`](assets/S-K-ai-app-keys/mockup.html)) | AI app keys, levels, the hourly limit and "Undo recent changes" (Phase S, BL-0518, BL-0526; a short design) | picked (owner, 2026-12-13) |
 
 ## Template
 

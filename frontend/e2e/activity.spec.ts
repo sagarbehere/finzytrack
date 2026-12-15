@@ -26,7 +26,9 @@ async function openActivity(page: Page): Promise<void> {
 const focusedName = (page: Page) =>
   page.evaluate(() => {
     const el = document.activeElement
-    return el === null ? '' : (el.getAttribute('aria-label') ?? el.textContent.trim())
+    // a text box by its label (S0314: the period's From and To)
+    const label = el instanceof HTMLInputElement ? (el.labels?.[0]?.textContent.trim() ?? null) : null
+    return el === null ? '' : (el.getAttribute('aria-label') ?? label ?? el.textContent.trim())
   })
 
 test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
@@ -41,20 +43,29 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
     await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused()
     await page.keyboard.press('Enter')
     const seen: string[] = []
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < 16; i++) {
       await page.keyboard.press('Tab')
       const name = await focusedName(page)
       seen.push(name)
       if (name.startsWith('Reviewed')) break
     }
-    expect(seen.slice(0, 5)).toEqual(['All', 'Year to date', 'Month to date', 'Last 90 days', 'More periods'])
+    expect(seen.slice(0, 8)).toEqual([
+      'All time',
+      'Year to date',
+      'This month',
+      'More periods',
+      'From',
+      'Choose a date for From',
+      'To',
+      'Choose a date for To',
+    ])
     expect(seen).toContain('Who: All')
     expect(seen.at(-1)).toBe('Reviewed: All')
     // no text field on this page
     await expect(page.getByRole('searchbox')).toHaveCount(0)
 
     // a period by Enter: the URL and the read follow
-    await tabTo(page, 'Month to date')
+    await tabTo(page, 'This month')
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/activity\?period=mtd$/)
     await expect(page.getByText('No changes match these filters.')).toBeVisible()
@@ -65,7 +76,7 @@ test.describe('[INV-33] [CAP-ACT-PAGE] Activity by the keyboard alone', () => {
     await page.keyboard.press('Enter')
     await expect(page).toHaveURL(/\/activity$/)
     await expect(page.getByText('No changes yet.')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'All', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: 'All time', exact: true })).toBeFocused()
   })
 
   test('Who and Reviewed by the keyboard: Enter opens the choices, ↓ and Enter choose; the URL says it', async ({

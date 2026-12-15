@@ -1,0 +1,33 @@
+; The chart of accounts. Assets:Bank is opened too, so it can hold postings of its own (Finance meaning 3).
+2026-01-01 commodity EUR
+2026-01-01 commodity GOLDX
+  name: "Declared only, never posted"
+
+2026-01-01 open Assets:Bank EUR
+2026-01-01 open Assets:Bank:Checking EUR
+2026-01-01 open Assets:Bank:Savings EUR
+2026-01-01 open Assets:Bank:OldSav EUR
+2026-01-01 open Assets:Cash EUR
+2026-01-01 open Assets:Brokerage VTI
+2026-01-01 open Assets:Brokerage:Cash USD
+2026-01-01 open Assets:Transfer EUR
+2026-01-01 open Liabilities:Card EUR
+2026-01-01 open Equity:Opening-Balances
+2026-01-01 open Equity:Adjustments EUR
+2026-01-01 open Income:Salary EUR
+2026-01-01 open Income:Interest EUR
+2026-01-01 open Expenses:Groceries EUR
+2026-01-01 open Expenses:Rent EUR
+2026-01-01 open Expenses:Gym EUR
+2026-01-01 open Expenses:Coffee EUR
+2026-01-01 open Expenses:Old:Hobby EUR
+
+2026-10-20 close Assets:Bank:OldSav
+2026-10-20 close Expenses:Old:Hobby
+
+; The cash box was counted on 2026-02-01; the pad fills the difference from Equity:Adjustments.
+2026-01-01 pad Assets:Cash Equity:Adjustments
+2026-02-01 balance Assets:Cash 120.00 EUR
+
+2026-11-30 document Assets:Bank:Checking "documents/statement-nov.txt"
+2026-10-31 document Assets:Bank:Checking "documents/statement-oct.txt"

@@ -38,8 +38,12 @@ const chips = (page: Page) => page.getByRole('search', { name: 'Filters' }).loca
 test.describe('[INV-33] the filter bar, keyboard only', () => {
   test('opens on the last 90 days of the zone’s today, and reads exactly that (INV-07)', async ({ page }) => {
     await open(page, 'transactions')
-    await expect(page.getByRole('button', { name: 'Last 90 days' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByText('2026-09-06 – 2026-12-04')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Last 90 days (more periods)' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(page.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('2026-09-06')
+    await expect(page.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('2026-12-04')
     await expect
       .poll(() => read(page))
       .toEqual({
@@ -78,10 +82,11 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
   test('a preset by keys; More by ↓ and Enter; Back and Forward step through them', async ({ page }) => {
     await open(page, 'transactions')
     const keys = await shortcutKeys(page)
-    await page.getByRole('button', { name: 'Month to date' }).focus()
+    await page.getByRole('button', { name: 'This month' }).focus()
     await page.keyboard.press('Enter')
     await expect.poll(() => url(page)['period']).toBe('mtd')
-    await expect(page.getByText('2026-12-01 – 2026-12-04')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('2026-12-01')
+    await expect(page.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('2026-12-04')
     await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-04' })
     await page.getByRole('button', { name: 'More periods' }).focus()
     await page.keyboard.press('Enter')
@@ -96,7 +101,7 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
     await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-07-01', date_to: '2026-09-30' })
     await page.keyboard.press(`${keys.mod}+[`)
     await expect.poll(() => url(page)['period']).toBe('mtd')
-    await expect(page.getByRole('button', { name: 'Month to date' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('button', { name: 'This month' })).toHaveAttribute('aria-pressed', 'true')
     await expect.poll(() => shown(page)).toMatchObject({ date_from: '2026-12-01', date_to: '2026-12-04' })
     await page.keyboard.press(`${keys.mod}+]`)
     await expect.poll(() => url(page)['period']).toBe('lastQuarter')
@@ -135,7 +140,8 @@ test.describe('[INV-33] the filter bar, keyboard only', () => {
       page.getByText('This link had a filter the page could not read: dateFrom. It was left out.'),
     ).toBeVisible()
     await expect(chips(page)).toHaveText(['Tag #household', 'Currency EUR'])
-    await expect(page.getByText('Until 2026-12-04')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('')
+    await expect(page.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('2026-12-04')
     await expect
       .poll(() => read(page))
       .toEqual({
@@ -176,7 +182,8 @@ test.describe('[INV-33] the drill link and its chip', () => {
       'From: Spending · Groceries',
       'Account: Expenses:Food:Groceries (and sub-accounts)',
     ])
-    await expect(page.getByText('2026-11-01 – 2026-11-30')).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'From', exact: true })).toHaveValue('2026-11-01')
+    await expect(page.getByRole('textbox', { name: 'To', exact: true })).toHaveValue('2026-11-30')
     await expect
       .poll(() => read(page))
       .toEqual({
@@ -236,5 +243,72 @@ test.describe('phone width (visual-language §16, EP-31; verifier V8)', () => {
       return { right: Math.max(...rights), width: window.innerWidth }
     })
     expect(fit.right).toBeLessThanOrEqual(fit.width)
+  })
+})
+
+// S0314 (A-accounts.md MR3; board 1): the date boxes by keyboard only
+test.describe('[INV-33] [CAP-UI-DATE-PRESETS] a typed range, keyboard only', () => {
+  const from = (page: Page) => page.getByRole('textbox', { name: 'From', exact: true })
+  const to = (page: Page) => page.getByRole('textbox', { name: 'To', exact: true })
+  const anyPressed = (page: Page) =>
+    page.getByRole('group', { name: 'Period' }).locator('button[aria-pressed="true"]').count()
+
+  test('Tab reaches From; a typed date makes a range (no segment pressed); the URL and the read follow', async ({
+    page,
+  }) => {
+    await open(page, 'transactions')
+    await page.getByRole('button', { name: 'Last 90 days (more periods)' }).focus()
+    await page.keyboard.press('Tab')
+    await expect(from(page)).toBeFocused()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('2026-10-01', { delay: 10 })
+    await page.keyboard.press('Tab') // leaves the box: the date counts
+    await expect(page.getByRole('button', { name: 'Choose a date for From' })).toBeFocused()
+    await expect.poll(() => url(page)).toMatchObject({ dateFrom: '2026-10-01', dateTo: '2026-12-04' })
+    expect(await anyPressed(page)).toBe(0)
+    await expect.poll(() => read(page)).toMatchObject({ date_from: '2026-10-01', date_to: '2026-12-04' })
+    await checkA11y(page)
+  })
+
+  test('a date that is not one, or a To before the From, is said in place and changes nothing', async ({ page }) => {
+    await open(page, 'transactions', '?period=ytd')
+    await to(page).focus()
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('2025-12-31')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('alert')).toHaveText('To must be on or after From.')
+    await expect(to(page)).toHaveAttribute('aria-invalid', 'true')
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('31/12/2026')
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('alert')).toHaveText('Write the date as YYYY-MM-DD, for example 2026-01-31.')
+    expect(url(page)['period']).toBe('ytd')
+    await checkA11y(page)
+  })
+
+  test('the calendar by keyboard: open, an arrow to the next day, Enter picks it; focus back in the box', async ({
+    page,
+  }) => {
+    await open(page, 'transactions', '?period=mtd')
+    await page.getByRole('button', { name: 'Choose a date for From' }).focus()
+    await page.keyboard.press('Enter')
+    // the calendar's day grid (Reka's `application`), inside the popover named for the From box
+    const calendar = page.getByRole('application')
+    await expect(calendar).toBeVisible()
+    // the grid opens on the box's date (2026-12-01) with focus on it
+    await expect(page.locator('[data-reka-calendar-cell-trigger]:focus')).toHaveText('1')
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await expect(from(page)).toHaveValue('2026-12-02')
+    await expect(from(page)).toBeFocused()
+    await expect.poll(() => url(page)).toMatchObject({ dateFrom: '2026-12-02', dateTo: '2026-12-04' })
+    // Esc closes it with focus on its button
+    await page.getByRole('button', { name: 'Choose a date for From' }).focus()
+    await page.keyboard.press('Enter')
+    await expect(calendar).toBeVisible()
+    await checkA11y(page)
+    await page.keyboard.press('Escape')
+    await expect(calendar).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Choose a date for From' })).toBeFocused()
   })
 })

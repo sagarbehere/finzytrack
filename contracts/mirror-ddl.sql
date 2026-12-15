@@ -31,7 +31,13 @@ CREATE TABLE m_postings (
   cost_label TEXT,
   transaction_ordinal INTEGER,
   transaction_key_digest TEXT,
-  transaction_unbalanced_json TEXT
+  transaction_unbalanced_json TEXT,
+  source_posting_index INTEGER,
+  price_written TEXT,
+  price_written_number TEXT,
+  cost_written TEXT,
+  cost_written_numbers TEXT,
+  amount_auto INTEGER
 );
 CREATE TABLE m_accounts (
   name TEXT,
@@ -40,11 +46,22 @@ CREATE TABLE m_accounts (
   currencies_json TEXT,
   booking TEXT,
   metadata_json TEXT,
-  account_kind TEXT
+  account_kind TEXT,
+  open_key_digest TEXT,
+  close_key_digest TEXT,
+  close_metadata_json TEXT
 );
 CREATE TABLE m_account_parents (
   name TEXT,
   account_kind TEXT
+);
+CREATE TABLE m_running_balances (
+  account TEXT,
+  commodity TEXT,
+  date TEXT,
+  posting_id INTEGER,
+  units TEXT,
+  cleared_units TEXT
 );
 CREATE TABLE m_commodities (
   code TEXT,
@@ -52,7 +69,8 @@ CREATE TABLE m_commodities (
   name TEXT,
   asset_class TEXT,
   is_currency INTEGER,
-  metadata_json TEXT
+  metadata_json TEXT,
+  display_precision INTEGER
 );
 CREATE TABLE m_balance_assertions (
   id INTEGER,
@@ -66,14 +84,16 @@ CREATE TABLE m_balance_assertions (
   diff_currency TEXT,
   metadata_json TEXT,
   pad_date TEXT,
-  pad_source_account TEXT
+  pad_source_account TEXT,
+  key_digest TEXT
 );
 CREATE TABLE m_pad_directives (
   id INTEGER,
   date TEXT,
   account TEXT,
   source_account TEXT,
-  metadata_json TEXT
+  metadata_json TEXT,
+  key_digest TEXT
 );
 CREATE TABLE m_prices (
   id INTEGER,
@@ -90,7 +110,8 @@ CREATE TABLE m_notes (
   comment TEXT,
   tags_json TEXT,
   links_json TEXT,
-  metadata_json TEXT
+  metadata_json TEXT,
+  key_digest TEXT
 );
 CREATE TABLE m_events (
   id INTEGER,
@@ -106,7 +127,9 @@ CREATE TABLE m_documents (
   filename TEXT,
   tags_json TEXT,
   links_json TEXT,
-  metadata_json TEXT
+  metadata_json TEXT,
+  source TEXT,
+  key_digest TEXT
 );
 CREATE TABLE m_custom_directives (
   id INTEGER,
@@ -125,6 +148,9 @@ CREATE TABLE m_stored_queries (
 CREATE TABLE m_ledger_options (
   key TEXT,
   value_json TEXT
+);
+CREATE TABLE m_ledger_profile (
+  tolerance_multiplier TEXT
 );
 CREATE TABLE m_account_balances (
   account TEXT,
@@ -168,18 +194,21 @@ CREATE TABLE m_meta (
   key TEXT,
   value TEXT
 );
-CREATE VIEW r_postings AS SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee, transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency, cost_amount, cost_currency, cost_date, price_amount, price_currency, source_account, source_account_type, transaction_metadata_json, posting_metadata_json, document_count, year, month, quarter, year_month, account_kind, cost_label, transaction_ordinal, transaction_unbalanced_json FROM m_postings;
-CREATE VIEW r_accounts AS SELECT name, open_date, close_date, currencies_json, booking, metadata_json, account_kind FROM m_accounts;
-CREATE VIEW r_commodities AS SELECT code, declaration_date, name, asset_class, is_currency, metadata_json FROM m_commodities;
+CREATE INDEX i_running_balances_1 ON m_running_balances (account, commodity, posting_id);
+CREATE VIEW r_postings AS SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee, transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency, cost_amount, cost_currency, cost_date, price_amount, price_currency, source_account, source_account_type, transaction_metadata_json, posting_metadata_json, document_count, year, month, quarter, year_month, account_kind, cost_label, transaction_ordinal, transaction_unbalanced_json, source_posting_index, price_written, price_written_number, cost_written, cost_written_numbers, amount_auto FROM m_postings;
+CREATE VIEW r_accounts AS SELECT name, open_date, close_date, currencies_json, booking, metadata_json, account_kind, close_metadata_json FROM m_accounts;
+CREATE VIEW r_running_balances AS SELECT account, commodity, date, posting_id, units, cleared_units FROM m_running_balances;
+CREATE VIEW r_commodities AS SELECT code, declaration_date, name, asset_class, is_currency, metadata_json, display_precision FROM m_commodities;
 CREATE VIEW r_balance_assertions AS SELECT id, date, account, amount_number, amount_currency, tolerance, passed, diff_number, diff_currency, metadata_json, pad_date, pad_source_account FROM m_balance_assertions;
 CREATE VIEW r_pad_directives AS SELECT id, date, account, source_account, metadata_json FROM m_pad_directives;
 CREATE VIEW r_prices AS SELECT id, date, base_currency, quote_number, quote_currency, metadata_json FROM m_prices;
 CREATE VIEW r_notes AS SELECT id, date, account, comment, tags_json, links_json, metadata_json FROM m_notes;
 CREATE VIEW r_events AS SELECT id, date, type, description, metadata_json FROM m_events;
-CREATE VIEW r_documents AS SELECT id, date, account, filename, tags_json, links_json, metadata_json FROM m_documents;
+CREATE VIEW r_documents AS SELECT id, date, account, filename, tags_json, links_json, metadata_json, source FROM m_documents;
 CREATE VIEW r_custom_directives AS SELECT id, date, type, values_json, metadata_json FROM m_custom_directives;
 CREATE VIEW r_stored_queries AS SELECT id, date, name, query_string, metadata_json FROM m_stored_queries;
 CREATE VIEW r_ledger_options AS SELECT key, value_json FROM m_ledger_options;
+CREATE VIEW r_ledger_profile AS SELECT tolerance_multiplier FROM m_ledger_profile;
 CREATE VIEW r_account_balances AS SELECT account, currency, balance, transaction_count, last_transaction_date FROM m_account_balances;
 CREATE VIEW r_lots AS SELECT id, account, units_number, units_currency, cost_number, cost_currency, acquisition_date, label, book_value FROM m_lots;
 CREATE VIEW r_commodity_usage AS SELECT code, transaction_count, total_volume, first_seen, last_seen FROM m_commodity_usage;

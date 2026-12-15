@@ -1,0 +1,458 @@
+"""Every producer passes one property test (A-transactions B.2.4; owner, 2026-12-12: "Yes, fold the shared producer
+test into TS2"; S0309, S0330; ARCHITECTURE.md §8.1's "D1 corpus + Hypothesis property tests" row, from the contract's
+test producer to every real one).
+
+One Hypothesis test runs over every producer registered in `ledger_engine.ledger.preview.PRODUCERS`, each with its own
+generator of requests (`GENERATORS`); a registered producer with no generator fails, so each new producer adds its
+generator in its own slice (lane/accounts' `account.edit` adds its own when it merges, BL-0620).
+
+**The ledgers** are generated here from blocks whose exact place the generator records (it never asks the code under
+test where an entry is): a root file with the options, the opens and an optional `include`, and an optional second
+file with an optional Fava `insert-entry` option; each file LF or CRLF, with or without a final newline; transactions
+with or without a payee (quotes, backslashes and non-ASCII among them), a narration over two lines, tags, links, a
+comment on the first line, a line of tags of its own, typed metadata, comment lines, postings with an amount left out,
+a total cost with a date and a label and a total price (`{{...}} @@`), a price per unit (`@`), posting metadata, inline
+comments; column-0 comments, org headings and blank lines between them; an optional `pushtag` and an optional
+`pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7).
+
+**Two tiers** (as `test_write_sequence_model.py`'s): 40 examples per producer at every push and in T1;
+`FT_PRODUCERS_PROPERTY=deep` runs 400 per producer (about 3 s each) for T2 and the owner's long runs.
+
+**The properties**, per generated ledger and request, on the plan `contract.prepare` accepts (the save writes exactly
+its texts):
+1. Beancount parses every changed file with no parser error (the generated ledgers have none);
+2. only the targeted entries' bytes change: for an insert, the old text is the new text with one inserted run, at a
+   point inside no entry's text; for a replace, every byte outside the generator's own record of each target's lines
+   is the old byte (the replaced runs are the plan's own texts); for an undo, the bytes before the undone change;
+3. applying the plan, then undoing it through `data.undo` (its trail record built as the save records it), gives the
+   original bytes exactly; for `data.undo` itself, its result is the bytes before the change it undoes;
+4. the prepared texts are the plan's bytes (`source_edit.apply_edits`), and each changed file's parse holds exactly
+   the old entries' keys less the intent's replaced and removed ones, plus its new and inserted ones.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import datetime
+import os
+import tempfile
+from collections import Counter
+from collections.abc import Callable, Mapping
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from beancount.parser import parser
+from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import strategies as st
+
+from ledger_engine.ledger import contract, preview
+from ledger_engine.ledger.core import entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import semantic_diff as sd
+from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.policy import DESKTOP
+from tests.ledger.lookup import Mirror, mirror_of
+
+pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-22")]
+
+ACCOUNTS = ("Assets:Cash", "Assets:Bank:Checking", "Expenses:Food", "Expenses:Coffee", "Liabilities:Card")
+PAYEES = ("Shop", "Café Zürich", "日本の店", 'Say "hi" \\ there', "")
+TAGS = ("food", "trip", "work", "x-1")
+LINKS = ("r1", "inv/2")
+BROKER = "Assets:Broker"
+"""Opened with no currency: it holds the costs' and prices' commodities."""
+EXAMPLES = 400 if os.environ.get("FT_PRODUCERS_PROPERTY") == "deep" else 40
+OPTION = '2000-01-01 custom "fava-option" "insert-entry" "Expenses:Food"'
+ROOT = "main.beancount"
+MORE = "more.beancount"
+
+
+@dataclasses.dataclass
+class Block:
+    """A generated transaction: its file, its characters in the final text, its narration (unique) and what it
+    holds."""
+
+    name: str
+    start: int
+    end: int
+    narration: str
+    tags: tuple[str, ...]  # on the first line (a line of tags of its own holds `cont`, never removed here)
+    links: tuple[str, ...]
+    keys: tuple[str, ...]
+    pushed: bool
+
+
+@dataclasses.dataclass
+class Gen:
+    texts: dict[str, str]
+    blocks: list[Block]
+
+
+def q(text: str) -> str:
+    return txn_add.quoted(text)
+
+
+@st.composite
+def txn_lines(
+    draw: st.DrawFn, narration: str, indent: str
+) -> tuple[list[str], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+    date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 300)))
+    flag = draw(st.sampled_from(["*", "!", "txn"]))
+    head = [date.isoformat(), flag]
+    if draw(st.booleans()):
+        head.append(q(draw(st.sampled_from(PAYEES))))
+    two_lines = draw(st.booleans())
+    head.append(q(f"{narration}\n  more") if two_lines else q(narration))
+    tags = tuple(sorted(draw(st.sets(st.sampled_from([t for t in TAGS if t != "trip"]), max_size=2))))
+    links = tuple(sorted(draw(st.sets(st.sampled_from(LINKS), max_size=1))))
+    head += [f"#{t}" for t in tags] + [f"^{link}" for link in links]
+    line = " ".join(head) + (" ; about it" if draw(st.booleans()) else "")
+    lines = line.split("\n")
+    if draw(st.booleans()):
+        lines.append(f"{indent}#cont")
+    keys: list[str] = []
+    for key, value in draw(
+        st.lists(st.sampled_from([("memo", q("m")), ("amt", "4.50"), ("due", "2024-03-01")]), max_size=2, unique=True)
+    ):
+        lines.append(f"{indent}{key}: {value}")
+        keys.append(key)
+    if draw(st.booleans()):
+        lines.append(f"{indent}; a comment line")
+    first, second = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+    amount = f"{draw(st.integers(1, 999))}.{draw(st.integers(0, 99)):02d}"
+    shape = draw(st.sampled_from(["plain", "cost", "price"]))
+    if shape == "cost":
+        first = f'{BROKER}  10 HOO {{{{{amount} USD, 2024-01-02, "lot"}}}} @@ 101 USD'
+    elif shape == "price":
+        first = f"{BROKER}  5 EUR @ 1.10 USD"
+    else:
+        first = f"{first}  -{amount} USD"
+    if shape != "plain":
+        second = "Assets:Cash"  # its amount left out: Beancount fills the cost or the price in
+    lines.append(f"{indent}{first}" + (" ; inline" if draw(st.booleans()) else ""))
+    if draw(st.booleans()):
+        lines.append(f'{indent}{indent}pm: "p"')
+    lines.append(f"{indent}{second}" + ("" if shape != "plain" or draw(st.booleans()) else f"  {amount} USD"))
+    return lines, tags, links, tuple(keys)
+
+
+@st.composite
+def ledgers(draw: st.DrawFn) -> Gen:
+    two = draw(st.booleans())
+    names = [ROOT, MORE] if two else [ROOT]
+    texts: dict[str, str] = {}
+    blocks: list[Block] = []
+    count = 0
+    for name in names:
+        nl = draw(st.sampled_from(["\n", "\r\n"]))
+        parts: list[str] = []
+        offset = 0
+
+        def put(line: str) -> int:
+            nonlocal offset
+            at = offset
+            parts.append(line + nl)  # noqa: B023 (each file's own list, used before the next file starts)
+            offset += len(line) + len(nl)  # noqa: B023
+            return at
+
+        if name == ROOT:
+            put('option "operating_currency" "USD"')
+            for a in ACCOUNTS:
+                put(f"2020-01-01 open {a} USD")
+            put(f"2020-01-01 open {BROKER}")
+            if two:
+                put(f'include "{MORE}"')
+        elif draw(st.booleans()):
+            put(OPTION)
+        pushing = pushing_meta = False
+        for _ in range(draw(st.integers(1, 4))):
+            sep = draw(st.sampled_from(["blank", "comment", "heading", "push", "pushmeta", "none"]))
+            if sep == "blank":
+                put("")
+            elif sep == "comment":
+                put("; a column-0 comment")
+            elif sep == "heading":
+                put("* Heading")
+            elif sep == "push" and not pushing:
+                put("pushtag #trip")
+                pushing = True
+            elif sep == "pushmeta" and not pushing_meta:
+                put('pushmeta src: "bank"')
+                pushing_meta = True
+            else:
+                put("")
+            indent = draw(st.sampled_from(["  ", "\t", "    "]))
+            narration = f"t{count}"
+            count += 1
+            lines, tags, links, keys = draw(txn_lines(narration, indent))
+            start = offset
+            for line in lines:
+                put(line)
+            blocks.append(Block(name, start, offset, narration, tags, links, keys, pushing))
+        if pushing:
+            put("poptag #trip")
+        if pushing_meta:
+            put("popmeta src:")
+        text = "".join(parts)
+        if not draw(st.booleans()):
+            text = text.removesuffix(nl)
+            for b in blocks:
+                if b.name == name:
+                    b.end = min(b.end, len(text))
+        texts[name] = text
+    return Gen(texts, blocks)
+
+
+@dataclasses.dataclass
+class World:
+    """A generated ledger on disk (a fresh temporary folder per example)."""
+
+    folder: Path
+    gen: Gen
+
+    @property
+    def root(self) -> str:
+        return str(self.folder / ROOT)
+
+    def path(self, name: str) -> str:
+        return str(self.folder / name)
+
+    def files(self) -> dict[str, bytes]:
+        out = {self.path(n): t.encode() for n, t in self.gen.texts.items()}
+        return {self.root: out.pop(self.root), **out}
+
+
+# ---- the generators, one per producer -------------------------------------------------------------------------------
+
+type Made = tuple[sd.Produced | se.Refusal, str]
+"""What a generator's run gives: the producer's answer, and the kind of change (`insert`, `replace` or `undo`)."""
+
+
+def gen_add(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 400)))
+    first, second = draw(st.lists(st.sampled_from(ACCOUNTS), min_size=2, max_size=2, unique=True))
+    request = {
+        "date": date.isoformat(),
+        "flag": draw(st.sampled_from(["*", "!"])),
+        "payee": draw(st.one_of(st.none(), st.sampled_from(PAYEES))),
+        "narration": "added",
+        "tags": sorted(draw(st.sets(st.sampled_from(TAGS), max_size=2))),
+        "links": [],
+        "postings": [
+            {"account": first, "amount": "12.30", "commodity": "USD"},
+            {"account": second, "amount": None, "commodity": None},
+        ],
+    }
+    return txn_add.produce(se.Snapshot(files), request, w.root), "insert"
+
+
+def target_of(m: Mirror, narration: str) -> dict[str, str | None]:
+    """The window's reference to the generated transaction whose narration (its first line) is `narration`."""
+    r = next(r for r in m.rows if r["transaction_narration"].split("\n")[0].rstrip("\r") == narration)
+    return {
+        "id": r["transaction_id"],
+        "content_hash": r["transaction_content_hash"],
+        "base": r["transaction_key_digest"],
+    }
+
+
+def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    m = mirror_of(w.root, files)
+    chosen = draw(st.lists(st.sampled_from(w.gen.blocks), min_size=1, max_size=2, unique_by=lambda b: b.narration))
+    edits: list[dict[str, Any]] = []
+    for b in chosen:
+        fields: dict[str, Any] = {}
+        if draw(st.booleans()):
+            fields["narration"] = f"{b.narration} edited"
+        if draw(st.booleans()):
+            day = datetime.date(2024, 6, 1) + datetime.timedelta(days=draw(st.integers(0, 30)))
+            fields["date"] = day.isoformat()
+        if draw(st.booleans()):
+            fields["flag"] = draw(st.sampled_from(["*", "!", "P"]))
+        if draw(st.booleans()):
+            fields["payee"] = draw(st.one_of(st.none(), st.sampled_from(PAYEES)))
+        if draw(st.booleans()):
+            remove = sorted(draw(st.sets(st.sampled_from(b.tags), max_size=len(b.tags))) if b.tags else [])
+            add = sorted(
+                draw(st.sets(st.sampled_from([t for t in TAGS if t not in remove and t != "trip"]), max_size=2))
+            )
+            fields["tags"] = {"add": add, "remove": remove}
+        if draw(st.booleans()):
+            fields["links"] = {"set": sorted(draw(st.sets(st.sampled_from(LINKS), max_size=2)))}
+        meta: list[dict[str, Any]] = []
+        for key in b.keys:
+            if draw(st.booleans()):
+                meta.append({"remove": key})
+        if draw(st.booleans()):
+            kind, value = draw(st.sampled_from([("text", "new é"), ("number", "-0.010"), ("date", "2025-01-31")]))
+            meta.append({"set": draw(st.sampled_from(["note", "memo", "amt"])), "kind": kind, "value": value})
+        if meta and len({op.get("set", op.get("remove")) for op in meta}) == len(meta):
+            fields["meta"] = meta
+        if not fields:
+            fields["narration"] = f"{b.narration} edited"
+        if draw(st.booleans()):
+            fields["meta"] = [*fields.get("meta", []), {"set": "src", "kind": "text", "value": "mine"}]
+        edits.append({"target": target_of(m, b.narration), **fields})
+    return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
+
+
+def record(change_id: str, out: contract.Prepared) -> dict[str, Any]:
+    """The trail's record of a saved change (as `app.changes` writes it from the preview's answer)."""
+    return {
+        "change_id": change_id,
+        "files": [
+            {
+                "path": f.path,
+                "pre_sha": f.pre,
+                "post_sha": f.post,
+                "splices": [
+                    {"start": s.start, "end": s.end, "old": s.old, "new": s.new, "at": s.at} for s in f.splices
+                ],
+            }
+            for f in out.files
+        ],
+    }
+
+
+def gen_undo(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """A change made by another producer and saved, then its undo: the producer under test is `data.undo`."""
+    made, _ = draw(st.sampled_from([gen_add, gen_batch]))(draw, w, files)
+    assume(isinstance(made, sd.Produced))
+    assert isinstance(made, sd.Produced)
+    first = contract.prepare(files, made, w.root, Counter(), DESKTOP)
+    assert isinstance(first, contract.Prepared), first
+    for f in first.files:
+        files[f.path] = f.text.encode()  # the change saved: the undo runs on its bytes
+        Path(f.path).write_bytes(files[f.path])
+    request: dict[str, object] = {"change": record("c" * 32, first), "later": []}
+    return undo.produce(se.Snapshot(files), request, w.root), "undo"
+
+
+GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
+    txn_add.MUTATOR: gen_add,
+    undo.MUTATOR: gen_undo,
+    txn_batch.MUTATOR: gen_batch,
+}
+
+
+def test_every_registered_producer_has_a_generator() -> None:
+    """A producer registered without a generator fails here: its slice adds one (B.2.4)."""
+    assert set(GENERATORS) == set(preview.PRODUCERS)
+
+
+# ---- the properties -----------------------------------------------------------------------------------------------
+
+
+def keys_of(data: bytes, path: str) -> Counter[str]:
+    entries, errors, _ = parser.parse_string(data.decode(), path)
+    assert not errors, errors
+    return Counter(entry_keys.entry_key(e) for e in entries)
+
+
+def content_ranges(w: World, name: str) -> list[tuple[int, int]]:
+    """Each generated entry's characters in `name`'s old text without its last line end (where an insert may not
+    fall strictly inside)."""
+    text = w.gen.texts[name]
+    out: list[tuple[int, int]] = []
+    for b in w.gen.blocks:
+        if b.name == name:
+            end = b.end - (2 if text[: b.end].endswith("\r\n") else 1 if text[: b.end].endswith("\n") else 0)
+            out.append((b.start, end))
+    return out
+
+
+def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
+    changed = [p for p in new if new[p] != old[p]]
+    assert len(changed) == 1, changed
+    (path,) = changed
+    a, b = old[path].decode(), new[path].decode()
+    extra = len(b) - len(a)
+    assert extra > 0
+    pre = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), len(a))
+    points = [p for p in range(max(0, pre - extra), pre + 1) if b[:p] == a[:p] and b[p + extra :] == a[p:]]
+    assert points, "the new text is not the old one with one inserted run"
+    name = Path(path).name
+    assert any(not any(s < p < e for s, e in content_ranges(w, name)) for p in points)
+
+
+def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
+    by_name: dict[str, list[tuple[Block, se.Replace]]] = {}
+    for edit in made.plan.edits:
+        assert isinstance(edit, se.Replace), edit
+        name = Path(edit.span.target.path).name
+        block = next(b for b in w.gen.blocks if b.name == name and b.start == edit.span.start)
+        assert block.end == edit.span.end, (block, edit.span)
+        by_name.setdefault(name, []).append((block, edit))
+    for path, data in new.items():
+        name = Path(path).name
+        text = old[path].decode()
+        nl = "\r\n" if text.split("\n", 1)[0].endswith("\r") else "\n"
+        expected: list[str] = []
+        pos = 0
+        for block, edit in sorted(by_name.get(name, []), key=lambda x: x[0].start):
+            expected.append(text[pos : block.start])
+            replaced = edit.text.replace("\n", nl)
+            if block.end == len(text) and not text.endswith("\n"):
+                replaced = replaced.removesuffix(nl)
+            expected.append(replaced)
+            pos = block.end
+        expected.append(text[pos:])
+        assert data.decode() == "".join(expected), name
+
+
+def undone(w: World, out: contract.Prepared, after: dict[str, bytes]) -> dict[str, bytes]:
+    made = undo.produce(se.Snapshot(after), {"change": record("d" * 32, out), "later": []}, w.root)
+    assert isinstance(made, sd.Produced), made
+    back = contract.prepare(after, made, w.root, Counter(), DESKTOP)
+    assert isinstance(back, contract.Prepared), back
+    return {**after, **{f.path: f.text.encode() for f in back.files}}
+
+
+@pytest.mark.parametrize("mutator", sorted(GENERATORS))
+@settings(
+    max_examples=EXAMPLES, deadline=None, suppress_health_check=[HealthCheck.too_slow, HealthCheck.filter_too_much]
+)
+@given(data=st.data())
+def test_every_producer_keeps_the_four_properties(mutator: str, data: st.DataObject) -> None:
+    gen = data.draw(ledgers())
+    with tempfile.TemporaryDirectory() as tmp:
+        w = World(Path(tmp) / "L", gen)
+        w.folder.mkdir()
+        for name, text in gen.texts.items():
+            (w.folder / name).write_bytes(text.encode())
+        files = w.files()
+        for path, b in files.items():
+            assert not parser.parse_string(b.decode(), path)[1], "a generated ledger has no parser error"
+        made, kind = GENERATORS[mutator](cast("st.DrawFn", data.draw), w, files)
+        if isinstance(made, se.Refusal):
+            assert made.reason is se.Reason.NOTHING_TO_CHANGE, made
+            assume(False)
+        assert isinstance(made, sd.Produced)
+        before = dict(files)
+        out = contract.prepare(before, made, w.root, Counter(), DESKTOP)
+        assert isinstance(out, contract.Prepared), out
+        new = {**before, **{f.path: f.text.encode() for f in out.files}}
+        # (4) the prepared texts are the plan's bytes; the new parse holds exactly the intended keys
+        applied = se.apply_edits(se.Snapshot(before), made.plan)
+        assert isinstance(applied, se.Applied), applied
+        assert {p: b for p, b in applied.files.items()} == {f.path: f.text.encode() for f in out.files}
+        intent = made.intent
+        for path in {f.path for f in out.files}:
+            want = keys_of(before[path], path)
+            want -= Counter(r.old for r in intent.replaces if r.target.path == path)
+            want -= Counter(r.old for r in intent.removes if r.target.path == path)
+            want += Counter(r.new for r in intent.replaces if r.target.path == path)
+            want += Counter(i.key for i in intent.inserts if i.path == path)
+            # (1) no parser error (keys_of asserts it)
+            assert keys_of(new[path], path) == want, path
+        # (2) only the targeted entries' bytes change
+        if kind == "insert":
+            check_insert(w, before, new)
+        elif kind == "replace":
+            check_replace(w, made, before, new)
+        # (3) applied, then undone: the original bytes; for an undo, its result is the bytes before its change
+        if kind == "undo":
+            original = {w.path(n): t.encode() for n, t in gen.texts.items()}
+            assert new == original
+        else:
+            assert undone(w, out, new) == before

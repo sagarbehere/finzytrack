@@ -1,0 +1,111 @@
+"""The jobs an AI app does with Finzytrack's tools, and each tool's description rendered from them (S0333, BL-0625;
+`design/specs/shared-layer.md` §4.6 item 1; `design/specs/conventions.md` §7).
+
+A **job** is a user's intent in one plain sentence (lower-case first word, no final full stop, no tool name): "record a
+new transaction", never "call transactions_add". Every agent-visible operation names the jobs it does
+(`Op.use_for`) and the jobs a caller might mistake it for (`Op.not_for`); each job has exactly one owning tool, so a
+`not_for` line can say which tool is right. **A planned job** (`PLANNED`, S0333 D2) is one whose tool is not built
+yet: it has no owner, a `not_for` naming it says so, and the backlog row named beside it builds the tool and removes
+the plan. `tests/mcp/test_tool_guidance.py` holds the whole catalogue to these rules.
+
+`describe` renders a tool's description: its summary, then "Use for: …" and, when any, "Not for: … (use <tool>)", at
+most `MAX_DESCRIPTION` characters (the test holds it), since `tools/list` goes to the model whole.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Final
+
+from app.ops.op import Op
+
+__all__ = ["JOBS", "MAX_DESCRIPTION", "NO_TOOL_YET", "PLANNED", "GuideJob", "describe", "owner"]
+
+MAX_DESCRIPTION: Final = 600
+"""The longest rendered description (§4.6 item 1)."""
+
+NO_TOOL_YET: Final = "no tool for this yet: ask the user to do it in Finzytrack"
+
+
+@dataclass(frozen=True, slots=True)
+class GuideJob:
+    """One job: its key (`area.verb`) and the user's intent in one sentence."""
+
+    key: str
+    does: str
+
+
+JOBS: Final = (
+    GuideJob("workspace.which", "find out which workspace (set of books) is open, to name it in every other call"),
+    GuideJob(
+        "ledger.errors",
+        "see the problems Beancount found in the ledger files, such as a transaction that does not balance",
+    ),
+    GuideJob(
+        "ledger.outside_edits", "make sure Finzytrack has read edits just made to the ledger files in another program"
+    ),
+    GuideJob(
+        "query.views", "learn which ledger views and columns a custom query can read, and how to read their values"
+    ),
+    GuideJob("query.custom", "answer a question no other tool answers, with one read-only SQL query"),
+    GuideJob("accounts.names", "find an account's exact name, its type, and when it was opened or closed"),
+    GuideJob(
+        "accounts.balance", "see what an account holds or owes on a date, or what it earned or spent over a period"
+    ),
+    GuideJob(
+        "txn.find", "find transactions by date, account, payee, text, tag, link or amount, with all their postings"
+    ),
+    GuideJob(
+        "txn.totals", "total the transactions that match a filter, such as everything paid to one payee last year"
+    ),
+    GuideJob("txn.add", "record a new transaction"),
+    GuideJob("txn.change", "change an existing transaction's date, payee, narration, tags, links or postings"),
+    GuideJob("change.save", "save a change that a propose tool planned"),
+    GuideJob("change.status", "find out whether one change was saved, and what it changed"),
+    GuideJob("change.history", "see what was changed in the ledger, when, by whom and why"),
+    GuideJob("change.undo", "undo a change Finzytrack saved"),
+    GuideJob("change.records_damaged", "move damaged change records aside so the activity list and saving work again"),
+    GuideJob("import.list", "see the imports in progress"),
+    GuideJob("import.inspect", "look at one import in progress"),
+    GuideJob("import.discard", "throw away an import in progress and the work in it"),
+    GuideJob("guide.recipes", "learn the steps of a job that takes several tools"),
+)
+"""Every job (§4.6 item 1). A slice that adds a tool adds its jobs here in the same slice."""
+
+PLANNED: Final = (("txn.change", "BL-0627"),)
+"""Jobs whose tool is not built yet, each with the backlog row that builds it (S0333 D2): `txn.change` is A-transactions
+TS6's `transactions.propose_edit`."""
+
+
+def owner(key: str, ops: Sequence[Op[Any, Any]]) -> Op[Any, Any] | None:
+    """The agent-visible operation that does `key`, or None (the check holds that there is at most one)."""
+    return next((op for op in ops if op.agents and key in op.use_for), None)
+
+
+def describe(
+    op: Op[Any, Any],
+    ops: Sequence[Op[Any, Any]],
+    *,
+    jobs: Sequence[GuideJob] = JOBS,
+    planned: Sequence[tuple[str, str]] = PLANNED,
+) -> str:
+    """The MCP tool's description of `op` among `ops` (the module's docstring); the summary alone when it names no
+    job. A job or owner missing renders as its key or with no tool (the check refuses both in the product)."""
+    does = {j.key: j.does for j in jobs}
+    planned_jobs = {key for key, _ in planned}
+    lines = [op.summary]
+    if op.use_for:
+        lines.append("Use for: " + "; ".join(does.get(key, key) for key in op.use_for) + ".")
+    if op.not_for:
+        parts: list[str] = []
+        for key in op.not_for:
+            right = owner(key, ops)
+            if right is not None:
+                parts.append(f"{does.get(key, key)} (use {right.mcp_name})")
+            elif key in planned_jobs:
+                parts.append(f"{does.get(key, key)} ({NO_TOOL_YET})")
+            else:
+                parts.append(does.get(key, key))
+        lines.append("Not for: " + "; ".join(parts) + ".")
+    return "\n".join(lines)

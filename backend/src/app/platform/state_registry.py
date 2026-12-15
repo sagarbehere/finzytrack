@@ -168,6 +168,16 @@ REGISTRY: tuple[StateEntry, ...] = (
         "none needed beyond the bound: each turn replaces the boolean",
     ),
     StateEntry(
+        "app.platform.agent_keys",
+        "AgentKeys",
+        "UserContainer",  # S0323 (BL-0518): the AI app keys, changed by the window, checked per agent call from K1b
+        "one published list of at most MAX_KEYS (50) entries read from agent_keys.json (at most MAX_BYTES, 64 KiB: the "
+        "read's bound and the format's), its id map, the set of keys blocked by a failed write (at most the list's "
+        "ids), and one lock",
+        "none needed beyond the bound: each change written replaces the list; a blocked key stays blocked until the "
+        "app restarts",
+    ),
+    StateEntry(
         "app.workspaces.registry",
         "WorkspaceRegistry",
         "UserContainer",  # S0182: the workspace registry (ARCHITECTURE §2.5), asked by the open-workspace gate

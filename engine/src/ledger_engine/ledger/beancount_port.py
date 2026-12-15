@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from importlib.metadata import version
 from types import ModuleType
-from typing import Any, Final, cast, override
+from typing import Any, Final, Literal, cast, override
 
 import beancount.loader as _loader_module
 import beancount.parser.parser as _parser_module
@@ -81,6 +81,7 @@ from beancount.core.interpolate import quantize_with_tolerance as _quantize_with
 from beancount.core.inventory import Inventory as _Inventory
 from beancount.core.number import MISSING as _MISSING
 from beancount.core.position import Cost, Position
+from beancount.core.position import CostSpec as _CostSpec
 from beancount.core.realization import compute_balance as _compute_balance
 from beancount.core.realization import get as _realization_get
 from beancount.core.realization import realize as _realize
@@ -93,6 +94,7 @@ from beancount.ops.balance import get_balance_tolerance as _get_balance_toleranc
 from beancount.ops.validation import ValidationError as _ValidationError
 from beancount.ops.validation import validate as _validate
 from beancount.parser.booking import book as _book
+from beancount.parser.grammar import Builder as _Builder
 from beancount.parser.lexer import lex_iter as _lex_iter
 from beancount.parser.options import OPTIONS_DEFAULTS as _OPTIONS_DEFAULTS
 from beancount.parser.parser import parse_file as _parse_file
@@ -108,6 +110,7 @@ __all__ = [
     "PARSER_CLASSES",
     "REAL_LOADS",
     "WRAPPERS",
+    "WRITTEN_HOOKS",
     "Balance",
     "BeancountError",
     "Close",
@@ -133,6 +136,8 @@ __all__ = [
     "Transaction",
     "TransactionCheck",
     "WrittenNumber",
+    "WrittenPlace",
+    "WrittenPosting",
     "aggregate_options",
     "assertion_balance",
     "balance_tolerance",
@@ -153,9 +158,11 @@ __all__ = [
     "load_error",
     "parse_file",
     "parse_string",
+    "parser_builder",
     "quantize_fill",
     "real_load",
     "recording_imports",
+    "recording_written",
     "run_transformations",
     "sort_entries",
     "sort_order",
@@ -215,6 +222,8 @@ WRAPPERS: Final = frozenset(
         "display_precision",
         "is_interpolated",
         "written_numbers",
+        "parser_builder",
+        "recording_written",
         "lex",
         "custom_accounts",
         "beancount_context",
@@ -322,6 +331,91 @@ class Token:
 def lex(data: bytes) -> list[Token]:
     """Every token of `data`, as Beancount's own lexer reads it (`lexer.lex_iter`, the parser's lexer; S0115)."""
     return [Token(kind, lineno, text, value) for kind, lineno, text, value in _lex_iter(io.BytesIO(data))]
+
+
+# ---- the postings as written (S0318, A-transactions TS1) ------------------------------------------------------------
+
+WRITTEN_HOOKS: Final = ("posting", "cost_spec")
+"""The methods of Beancount's parser builder (`grammar.Builder`) that `recording_written` wraps; their signatures are
+pinned to Beancount 3.2.3 by `engine/tests/mirror/test_written_columns.py` (ADR-0004)."""
+
+
+@dataclass(frozen=True, slots=True)
+class WrittenPosting:
+    """How one posting was written, which Beancount's parse forgets: a total price `@@` is divided by the units in
+    the parser itself, and `{}` and `{{}}` give the same cost spec. `price` is `@` or `@@` (None: no price), with
+    `price_number` the number the parser read for it before dividing (an expression's value; None when left out);
+    `cost` is `{}` or `{{}}` (None: no cost) with the cost spec's numbers as written: `cost_per` and `cost_total`
+    (`{{1000 USD}}` has only a total, `{5 # 950 USD}` both), `cost_currency`, `cost_date` and `cost_label`, each
+    None when left out; `auto` is True when the units' number was left out for booking to fill in."""
+
+    price: Literal["@", "@@"] | None
+    price_number: Decimal | None
+    cost: Literal["{}", "{{}}"] | None
+    cost_per: Decimal | None
+    cost_total: Decimal | None
+    cost_currency: str | None
+    cost_date: datetime.date | None
+    cost_label: str | None
+    auto: bool
+
+
+type WrittenPlace = tuple[str, int]
+"""A written posting's place: the file and line the parser gave it (a posting's own `lineno:` metadata cannot replace
+them: the parser keeps the first value of a posting's metadata key and reports the second)."""
+
+
+def parser_builder() -> type:
+    """Beancount's parser builder class, whose `WRITTEN_HOOKS` `recording_written` wraps (for the pin test)."""
+    return _Builder
+
+
+def _given(value: object) -> Decimal | None:
+    return value if isinstance(value, Decimal) else None  # `MISSING` (left out) and None are not numbers
+
+
+@contextmanager
+def recording_written(into: dict[WrittenPlace, WrittenPosting]) -> Generator[None]:
+    """While it runs, every posting Beancount's parser builds is recorded in `into` by its place, as written: the
+    builder's `posting` and `cost_spec` are wrapped so the price's form and number and the cost's braces are taken as
+    the parser receives them, before it turns them into a per-unit price and a cost spec. The parser's own result is
+    unchanged. Beancount's builder is restored after, also when the parse raises; the engine runs one job at a time,
+    so no other parse sees the wrappers (ADR-0064). Only the ledger's own parse is recorded (the overlay load's
+    `_parse_recursive`, the real load's first one), never a plugin's later parse."""
+    own_posting: Callable[..., Any] = getattr(_Builder, "posting")  # noqa: B009 (Beancount's parser is untyped)
+    own_cost_spec: Callable[..., Any] = getattr(_Builder, "cost_spec")  # noqa: B009
+    braces: dict[WrittenPlace, bool] = {}
+
+    def cost_spec(self: Any, filename: str, lineno: int, cost_comp_list: Any, is_total: bool) -> Any:
+        braces[(filename, lineno)] = is_total
+        return own_cost_spec(self, filename, lineno, cost_comp_list, is_total)
+
+    def posting(
+        self: Any, filename: str, lineno: int, account: Any, units: Any, cost: Any, price: Any, istotal: Any, flag: Any
+    ) -> Any:
+        made = own_posting(self, filename, lineno, account, units, cost, price, istotal, flag)
+        spec = cost if isinstance(cost, _CostSpec) else None
+        total = braces.pop((filename, lineno), False)
+        into[(filename, lineno)] = WrittenPosting(
+            price=None if price is None else ("@@" if istotal else "@"),
+            price_number=None if price is None else _given(price.number),
+            cost=None if spec is None else ("{{}}" if total else "{}"),
+            cost_per=None if spec is None or total else _given(spec.number_per),
+            cost_total=None if spec is None else _given(spec.number_total),
+            cost_currency=None if spec is None or not isinstance(spec.currency, str) else spec.currency,
+            cost_date=None if spec is None else spec.date,
+            cost_label=None if spec is None else spec.label,
+            auto=units is _MISSING or _given(getattr(units, "number", None)) is None,
+        )
+        return made
+
+    setattr(_Builder, "posting", posting)  # noqa: B010 (the class's attribute, for this parse only)
+    setattr(_Builder, "cost_spec", cost_spec)  # noqa: B010
+    try:
+        yield
+    finally:
+        setattr(_Builder, "posting", own_posting)  # noqa: B010
+        setattr(_Builder, "cost_spec", own_cost_spec)  # noqa: B010
 
 
 def custom_accounts(entry: Custom) -> list[str]:
@@ -519,7 +613,10 @@ def _never_decrypt() -> Generator[None]:
 
 
 @contextmanager
-def _recording(parsed: list[str] | None, on_parse: Callable[[list[Directive]], None] | None = None) -> Generator[None]:
+def _recording(
+    parsed: list[str] | None,
+    on_parse: Callable[[list[Directive], dict[WrittenPlace, WrittenPosting]], None] | None = None,
+) -> Generator[None]:
     """While the real load runs, each file Beancount's loader parses is appended to `parsed` (its `parse_file`, the one
     call `loader._parse_recursive` reads a ledger file with), also a file a plugin's own `loader.load_file` parses.
     When the load returns, `parsed` is cut to the ledger's include closure: the files in the include list of the
@@ -529,7 +626,8 @@ def _recording(parsed: list[str] | None, on_parse: Callable[[list[Directive]], N
     read as ledger text. When the load raises, `parsed` keeps every file parsed, the plugin's own too: the rebuild's
     cloud cause and second look read it (S0149, S0098 round 2). The same swaps as `_never_decrypt`, restored after
     either; the engine runs one job at a time, so no other load sees them. `on_parse`, when given, is called once with
-    the entries of that first `_parse_recursive`, the ledger's own parse before booking (S0234: the entries' keys)."""
+    the entries of that first `_parse_recursive`, the ledger's own parse before booking (S0234: the entries' keys),
+    and the parser's record of its postings as written (`recording_written`, around that parse only; S0318)."""
     if parsed is None and on_parse is None:
         yield
         return
@@ -542,11 +640,14 @@ def _recording(parsed: list[str] | None, on_parse: Callable[[list[Directive]], N
         return real_parse(filename, *args, **kwargs)
 
     def outer(*args: Any, **kwargs: Any) -> Any:
-        out = real_recursive(*args, **kwargs)
-        if not closure:  # the ledger's own parse; a plugin's `load_file` comes after it
-            closure.append(frozenset(out[2]["include"]))
-            if on_parse is not None:
-                on_parse(list(out[0]))
+        if closure:  # a plugin's `load_file` comes after the ledger's own parse
+            return real_recursive(*args, **kwargs)
+        forms: dict[WrittenPlace, WrittenPosting] = {}
+        with recording_written(forms):
+            out = real_recursive(*args, **kwargs)
+        closure.append(frozenset(out[2]["include"]))
+        if on_parse is not None:
+            on_parse(list(out[0]), forms)
         return out
 
     setattr(_parser_module, "parse_file", record)  # noqa: B010 (the module's attribute, for this call only)
@@ -561,7 +662,9 @@ def _recording(parsed: list[str] | None, on_parse: Callable[[list[Directive]], N
 
 
 def real_load(
-    root: str, parsed: list[str] | None = None, on_parse: Callable[[list[Directive]], None] | None = None
+    root: str,
+    parsed: list[str] | None = None,
+    on_parse: Callable[[list[Directive], dict[WrittenPlace, WrittenPosting]], None] | None = None,
 ) -> ParseResult:
     """Beancount's own full load of the ledger rooted at `root` (an absolute path), as `loader.load_file` runs it but
     without its pickle cache (`loader._load`): parse, sort, booking, plugins with the `pythonpath` first on `sys.path`,
@@ -570,7 +673,8 @@ def real_load(
     met is not decrypted: `EncryptedFileMet` (the overlay's own refusal, which a file added during the load would
     escape). `parsed`, when given, receives the files of the ledger's include closure the loader parsed, in its
     order; when the load raises, every file it parsed, a plugin's own load's too (`_recording`). `on_parse`, when
-    given, receives the entries of the ledger's own parse, before booking (`_recording`)."""
+    given, receives the entries of the ledger's own parse, before booking, and its postings as written
+    (`_recording`)."""
     with beancount_context(), _never_decrypt(), _recording(parsed, on_parse):
         entries, errors, options = _loader_load([(root, True)], None, None, None)
     return list(entries), list(errors), dict(options)

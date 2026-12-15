@@ -13,7 +13,6 @@ import {
   parsePreset,
   presetRange,
   rangeInstants,
-  rangeText,
   todayIn,
   yearQuarterRange,
   type Preset,
@@ -122,15 +121,6 @@ describe('v0.3’s year and quarter links', () => {
     expect(intersectRanges(y, { from: d('2024-06-15'), to: null })).toEqual({ from: '2024-06-15', to: '2024-12-31' })
     expect(intersectRanges({ from: null, to: null }, y)).toEqual(y)
     expect(intersectRanges(y, { from: d('2025-01-01'), to: null })).toBeNull()
-  })
-})
-
-describe('the range text beside the period', () => {
-  it('names both ends, one, or none', () => {
-    expect(rangeText({ from: d('2026-11-01'), to: d('2026-11-30') })).toBe('2026-11-01 – 2026-11-30')
-    expect(rangeText({ from: d('2026-01-01'), to: null })).toBe('From 2026-01-01')
-    expect(rangeText({ from: null, to: d('2026-03-31') })).toBe('Until 2026-03-31')
-    expect(rangeText({ from: null, to: null })).toBe('All dates')
   })
 })
 

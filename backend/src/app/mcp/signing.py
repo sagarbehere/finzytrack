@@ -25,6 +25,12 @@ signs with it (HMAC-SHA256), and nothing is sent to a peer until it has proved t
    The bridge passes the answer to the agent only when that signature matches (`open_answer`); `b` and `c` are fresh
    for this call, so an old answer cannot be played back.
 
+**The AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §4.1; the technical review's
+T11): the call, and only the call, carries `X-FT-Agent-Key` (`KEY_HEADER`) when the bridge holds a key, outside the
+signature, which stays `ft-mcp-call-1`. It goes only to a peer that proved it holds the token, on the connection that
+proof came over, to the loopback port the run file names; a relay that could change headers on that connection is
+ruled out already (shared-layer §4.2). The app reads it only after the call's signature holds.
+
 Every comparison is `hmac.compare_digest`. The token is in no header, no body and no log line (INV-23).
 
 **What bounds a wait** (the owner's rule: no fixed time budget on work): the hello is answered by the gate at once,
@@ -52,6 +58,7 @@ from typing import Final
 __all__ = [
     "CHALLENGE_HEADER",
     "HEARTBEAT",
+    "KEY_HEADER",
     "NONCE_HEADER",
     "PROOF_HEADER",
     "SIGNATURE_HEADER",
@@ -76,6 +83,8 @@ NONCE_HEADER: Final = "X-FT-Agent-Nonce"
 CHALLENGE_HEADER: Final = "X-FT-Agent-Challenge"
 SIGNATURE_HEADER: Final = "X-FT-Agent-Signature"
 PROOF_HEADER: Final = "X-FT-Agent-Proof"
+KEY_HEADER: Final = "X-FT-Agent-Key"
+"""The AI app's key, on a call only, unsigned (S0331; the module's docstring)."""
 
 HEARTBEAT: Final = 5.0
 """Seconds between the app's keep-alive spaces while a call's work runs."""
@@ -130,13 +139,17 @@ def check_proof(token: bytes, nonce: str, challenge: str | None, proof: str | No
     return challenge if _same(proof, proof_signature(token, nonce, challenge)) else None
 
 
-def call_headers(token: bytes, nonce: str, challenge: str, body: bytes) -> dict[str, str]:
-    return {
+def call_headers(token: bytes, nonce: str, challenge: str, body: bytes, key: str | None = None) -> dict[str, str]:
+    """A call's headers; with the AI app's `key` (S0331), outside the signature."""
+    headers = {
         STEP_HEADER: "call",
         NONCE_HEADER: nonce,
         CHALLENGE_HEADER: challenge,
         SIGNATURE_HEADER: call_signature(token, nonce, challenge, body),
     }
+    if key is not None:
+        headers[KEY_HEADER] = key
+    return headers
 
 
 def signed_answer(token: bytes, nonce: str, challenge: str, answer: bytes) -> bytes:

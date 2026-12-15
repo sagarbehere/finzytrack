@@ -187,6 +187,7 @@ LIST: Final[Op[Any, Any]] = Op(
     output=SessionList,
     errors=(ErrorCode.SESSION_UNREADABLE,),
     run=_list,
+    use_for=("import.list",),
 )
 
 GET: Final[Op[Any, Any]] = Op(
@@ -199,6 +200,7 @@ GET: Final[Op[Any, Any]] = Op(
     output=SessionInfo,
     errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_UNREADABLE),
     run=_get,
+    use_for=("import.inspect",),
 )
 
 DISCARD: Final[Op[Any, Any]] = Op(
@@ -221,6 +223,8 @@ DISCARD: Final[Op[Any, Any]] = Op(
     run=_discard,
     queues=_session_queue,
     own_answers=True,
+    use_for=("import.discard",),
+    not_for=("change.undo",),
 )
 
 OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (LIST, GET, DISCARD)

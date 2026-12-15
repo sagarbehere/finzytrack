@@ -1,0 +1,1090 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Finzytrack v0.4 · Accounts and Reconcile · mock-up, version 2</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+/* Tokens copied from frontend/src/app/theme.css (light), as Import's mock-up. Invented data only (INV-23). No network, no script. */
+:root{--background:#f6f7f9;--foreground:#111827;--card:#fff;--primary:#4338ca;--muted:#eff1f5;--muted-fg:#5b6372;
+--destructive:#b91c1c;--border:#e5e7eb;--input:#7d8492;--ring:#1e1b4b;--sidebar-accent:#eef0ff;--sidebar-accent-fg:#3730a3;--hairline:#eef0f3;
+--card-outline:#e4e7ec;--table-header:#fafbfc;--grid-line:#eceef2;--block-line:#d9dce3;--row-selected:#f6f7ff;--chip:#eef0ff;--chip-fg:#3730a3;
+--warn:#fbf1de;--warn-fg:#7f5300;--link-ul:#9ca3af;
+--note:#fff6c4;--note-edge:#d9a400;--note-fg:#3a2f00}
+*{box-sizing:border-box}
+body{margin:0;background:#d5dbe4;font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif;color:var(--foreground);font-size:15px}
+.tab{font-variant-numeric:tabular-nums}
+
+/* ---------- the page frame (not the app) ---------- */
+.intro{max-width:1500px;margin:26px auto 26px;padding:0 22px}
+.intro h1{font-size:24px;margin:0 0 6px}
+.intro p{margin:4px 0;color:#1f2937;max-width:1100px;line-height:1.5}
+.legend{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;font-size:14px;align-items:center}
+.legend .sw{display:inline-block;width:34px;height:20px;border-radius:5px;vertical-align:middle;margin-right:8px}
+.toc{margin-top:14px;font-size:14px;columns:2;max-width:1000px;line-height:1.7}
+.board{max-width:1500px;margin:0 auto 54px;background:#eceff4;border-radius:16px;padding:0 0 22px;box-shadow:0 1px 4px rgba(0,0,0,.14)}
+.bh{background:#1f2937;color:#fff;padding:14px 22px 12px;border-radius:16px 16px 0 0}
+.bh h2{margin:0;font-size:20px;font-weight:650}
+.bh p{margin:5px 0 0;color:#e5e7eb;font-size:14.5px}
+.shot{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:22px;padding:16px 22px 0;align-items:start}
+.stitle{font-size:14.5px;font-weight:650;color:#1f2937;margin:0 0 8px}
+.screen{border:1px solid #9aa3b2;border-radius:10px;overflow:hidden;background:var(--background);box-shadow:0 2px 8px rgba(0,0,0,.10)}
+.chrome{height:28px;background:#e2e6ec;border-bottom:1px solid #c6ccd6;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:12px;color:#6b7280}
+.chrome i{width:10px;height:10px;border-radius:50%;background:#c2c8d1;display:inline-block}
+.chrome span{margin-left:10px}
+.notes{display:flex;flex-direction:column;gap:12px;padding-top:30px}
+.note{background:var(--note);border:1px solid #efd77a;border-left:5px solid var(--note-edge);border-radius:6px;padding:10px 12px;font-size:13.5px;line-height:1.47;color:var(--note-fg);box-shadow:0 2px 5px rgba(120,90,0,.14)}
+.note .lab{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--note-edge);color:#fff;border-radius:4px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.note b{font-weight:650}
+.others{margin:18px 22px 0;background:#dde2ea;border-radius:12px;padding:12px 14px 14px}
+.others h3{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:#374151;margin:0 0 10px}
+.ogrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:14px;align-items:start}
+.olab{font-size:13.5px;font-weight:650;color:#1f2937;margin-bottom:6px}
+.mini{border:1px solid #9aa3b2;border-radius:8px;background:var(--background);padding:12px;overflow:hidden;font-size:14px}
+.mini.white{background:#fff}
+
+/* ---------- the app ---------- */
+.app{display:grid;grid-template-columns:186px minmax(0,1fr);min-height:200px}
+.side{background:#fff;border-right:1px solid var(--border);padding:16px 10px;font-size:14px}
+.side .name{font-weight:700;font-size:18px;margin:0 8px 14px}
+.side div.i{padding:7px 10px;border-radius:8px;display:flex;justify-content:space-between;color:#111827}
+.side div.i span{color:var(--muted-fg);font-size:12px}
+.side div.cur{background:var(--sidebar-accent);color:var(--sidebar-accent-fg);font-weight:600}
+.main{padding:22px 26px;min-width:0}
+.ph{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:14px;gap:12px}
+.ph h2{font-size:26px;font-weight:700;letter-spacing:-.02em;margin:0}
+.ph p{margin:4px 0 0;color:var(--muted-fg)}
+.back{font-size:14px;color:var(--muted-fg);margin-bottom:6px}
+.btn{display:inline-flex;align-items:center;gap:6px;border-radius:8px;padding:7px 12px;font-size:14px;border:1px solid var(--input);background:var(--card);color:var(--foreground);white-space:nowrap;font-family:inherit;line-height:1.3}
+.btn.p{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:600;padding:9px 14px}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.red{background:var(--destructive);border-color:var(--destructive);color:#fff;font-weight:600}
+.btn.dis{opacity:.5}
+.btn.sm{padding:4px 9px;font-size:13px}
+.btn.focus{box-shadow:0 0 0 3px rgba(30,27,75,.45)}
+kbd{font:500 11px/1 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:4px;padding:2px 4px;color:var(--muted-fg)}
+.btn.p kbd,.btn.red kbd{background:rgba(255,255,255,.2);border-color:transparent;color:#fff}
+.card{background:var(--card);border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.04)}
+.muted{color:var(--muted-fg)}.small{font-size:13px}.xs{font-size:12px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lnk{color:var(--primary)}
+.bl{border-bottom:1px dotted var(--link-ul)}
+
+/* filter card, as version 1's first board */
+.fcard{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline);padding:12px 14px;margin-bottom:10px}
+.fcard .lbl{color:var(--muted-fg);font-size:14px;margin-right:4px}
+.seg{display:inline-flex;background:var(--muted);border-radius:8px;padding:3px;gap:2px}
+.seg span{padding:4px 11px;border-radius:6px;font-size:14px;color:var(--muted-fg)}
+.seg span.on{background:#fff;color:var(--foreground);box-shadow:0 1px 2px rgba(0,0,0,.12);font-weight:500}
+.dbox{border:1px solid var(--input);border-radius:8px;padding:5px 10px;font-size:14px;background:#fff}
+.dbox .muted{margin-right:4px}
+.search{flex:1;min-width:240px;border:1px solid var(--input);border-radius:8px;padding:6px 10px;color:var(--muted-fg);font-size:14px;display:flex;justify-content:space-between}
+.check{display:inline-flex;align-items:center;gap:7px;font-size:14px}
+.check i{width:16px;height:16px;border:1.5px solid var(--input);border-radius:4px;display:inline-block;background:#fff;font-style:normal;font-size:12px;line-height:13px;text-align:center}
+.check i.on{background:var(--primary);border-color:var(--primary);color:#fff}
+.hline{font-size:13.5px;color:var(--muted-fg);margin:6px 2px 8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.help{display:inline-flex;width:17px;height:17px;border:1.3px solid var(--muted-fg);border-radius:50%;font-size:11px;align-items:center;justify-content:center;font-weight:700;margin-left:4px}
+
+/* the tree */
+table.t{border-collapse:collapse;width:100%;font-size:14px}
+table.t th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:9px 14px;border-bottom:1px solid var(--grid-line)}
+table.t th.n{text-align:right}
+table.t td{padding:8px 14px;border-top:1px solid var(--hairline);vertical-align:top}
+table.t td.n{text-align:right;white-space:nowrap}
+table.t td.n div{line-height:1.5}
+table.t tr.root td{font-weight:600}
+table.t tr.foc td{box-shadow:inset 0 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.foc td:first-child{box-shadow:inset 2px 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.foc td:last-child{box-shadow:inset -2px 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+table.t tr.pinned td{background:#fff;box-shadow:0 3px 6px -2px rgba(0,0,0,.18)}
+.acc{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.l1{padding-left:24px}.l2{padding-left:48px}.l3{padding-left:72px}
+.chev{display:inline-block;width:16px;color:#4b5563;font-size:10px;vertical-align:1px}
+.own{color:var(--muted-fg);font-style:normal}
+.grp{color:var(--muted-fg)}
+.clip{font-size:12.5px;color:var(--muted-fg)}
+.mk{font-size:13px;white-space:nowrap}
+.mk.fail{color:var(--destructive);font-weight:600}
+.mk.rec{color:var(--primary);font-weight:600}
+.mk.calm{color:var(--muted-fg)}
+.closed{font-size:13px;color:var(--muted-fg)}
+.pend{color:var(--muted-fg);font-size:13px}
+.more{font-size:12.5px;color:var(--primary);font-weight:500}
+.dots{display:inline-flex;width:26px;height:24px;align-items:center;justify-content:center;border-radius:6px;background:#fff;box-shadow:0 0 0 1px var(--card-outline),0 1px 2px rgba(0,0,0,.08);font-weight:700;color:#374151}
+td.act{width:44px;position:relative;padding-left:0;padding-right:10px}
+.menu{position:absolute;right:8px;top:34px;z-index:10;width:270px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--card-outline),0 10px 24px rgba(0,0,0,.16);padding:5px;font-size:14px;font-weight:400}
+.menu div{display:flex;justify-content:space-between;padding:6px 9px;border-radius:6px}
+.menu div.cur{background:var(--sidebar-accent)}
+.menu hr{border:0;border-top:1px solid var(--hairline);margin:4px 0}
+.pop{background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--card-outline),0 8px 20px rgba(0,0,0,.14);padding:10px 12px;font-size:13.5px}
+.tip{background:#111827;color:#fff;border-radius:7px;padding:7px 10px;font-size:13px;line-height:1.4;display:inline-block;max-width:330px}
+.chip{display:inline-flex;gap:6px;align-items:center;background:var(--muted);border-radius:999px;padding:2px 9px;font-size:13px}
+
+/* details panel */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 420px}
+.panel{background:#fff;border-left:1px solid var(--border);padding:18px 20px;font-size:14px}
+.panel h3{margin:0;font-size:17px}
+.panel .sub{color:var(--muted-fg);font-size:13.5px;margin-top:3px}
+.psec{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}
+.psec h4{margin:0 0 8px;font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-fg);font-weight:600}
+.kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:5px 12px;font-size:14px}
+.kv .k{color:var(--muted-fg)}
+.kv .v.n{text-align:right}
+.chk{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px 10px;font-size:14px;align-items:baseline}
+.chk .s{font-size:13px;color:var(--muted-fg)}
+.chk .bad{color:var(--destructive);font-weight:600;font-size:13px}
+.failbox{border-left:3px solid var(--destructive);padding:2px 0 2px 10px}
+
+/* dialogs */
+.backdrop{background:#9aa1ad;padding:22px;display:flex;justify-content:center;align-items:flex-start;gap:20px;flex-wrap:wrap}
+.dlg{width:600px;max-width:100%;background:#fff;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:18px 20px;font-size:14px}
+.dlg.w{width:700px}.dlg.s{width:470px}
+.dlg h3{margin:0 0 4px;font-size:18px}
+.dlg .foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+.fld{display:flex;flex-direction:column;gap:4px;margin-top:12px;min-width:0}
+.fld>.lab{font-weight:500;font-size:14px}
+.fld .opt{color:var(--muted-fg);font-weight:400}
+.box{border:1px solid var(--input);border-radius:8px;padding:7px 10px;background:#fff;display:flex;justify-content:space-between;gap:8px;min-width:0}
+.box.ro{background:var(--muted);border-color:var(--card-outline)}
+.box.num{justify-content:flex-end;font-variant-numeric:tabular-nums}
+.box.err{border-color:var(--destructive)}
+.box.foc{box-shadow:0 0 0 3px rgba(67,56,202,.2);border-color:var(--primary)}
+.fhelp{font-size:13px;color:var(--muted-fg)}
+.ferr{font-size:13px;color:var(--destructive)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 14px}
+.fold{margin-top:14px;font-weight:500;font-size:14px;color:#1f2937}
+.fold .c{color:var(--muted-fg);font-weight:400}
+.fsec{margin-top:16px;padding-top:12px;border-top:1px solid var(--border)}
+.fsec>h4{margin:0;font-size:14.5px}
+.preview{margin-top:8px;background:var(--muted);border-radius:8px;padding:8px 10px;font-size:13.5px}
+.preview code{font:13px/1.5 ui-monospace,Menlo,monospace}
+.amber{background:var(--warn);color:var(--warn-fg);border-radius:8px;padding:7px 10px;font-size:13.5px;margin-top:10px}
+.amber+.amber{margin-top:6px}
+.list{border:1px solid var(--input);border-radius:8px;background:#fff;box-shadow:0 8px 18px rgba(0,0,0,.13);overflow:hidden;font-size:14px}
+.list div{padding:7px 10px;border-top:1px solid var(--hairline);display:flex;justify-content:space-between;gap:10px}
+.list div:first-child{border-top:0}
+.list div.cur{background:var(--sidebar-accent);color:var(--sidebar-accent-fg)}
+.list div.off{color:#9ca3af}
+.list .m{font-size:12.5px;color:var(--muted-fg)}
+.radio{display:flex;gap:8px;align-items:flex-start;margin-top:8px}
+.radio i{width:16px;height:16px;border:1.5px solid var(--input);border-radius:50%;flex:none;margin-top:2px}
+.kvrow{display:grid;grid-template-columns:200px minmax(0,1fr) 26px;gap:8px;margin-top:6px;align-items:center}
+
+/* reconcile */
+.tabs{display:flex;gap:26px;border-bottom:1px solid var(--border);padding:0 18px;font-size:15px}
+.tabs span{padding:12px 0;color:var(--muted-fg)}
+.tabs span.on{color:var(--foreground);border-bottom:2px solid var(--primary);font-weight:500}
+.drop{border:2px dashed var(--input);border-radius:12px;padding:16px;text-align:center;color:var(--muted-fg);background:#fbfbfd}
+.file{display:flex;justify-content:space-between;align-items:center;gap:12px;background:var(--muted);border-radius:10px;padding:10px 14px}
+.src{font-size:14px;color:var(--muted-fg);margin-top:2px}
+.bline{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 2px 6px rgba(0,0,0,.06);padding:12px 16px;margin-bottom:14px;font-size:15.5px}
+.bline .now{font-weight:500}
+.bline .off{color:var(--destructive);font-weight:600}
+.bline .after{margin-top:4px;font-size:15px}
+.bline .ok{font-weight:600}
+.sec{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline);margin-bottom:14px;overflow:hidden}
+.sec>h4{margin:0;padding:11px 16px;font-size:15.5px;display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-bottom:1px solid var(--grid-line)}
+.sec>h4 .num{display:inline-flex;min-width:22px;height:22px;border-radius:999px;background:var(--muted);color:#374151;font-size:12.5px;align-items:center;justify-content:center;margin-left:6px;padding:0 6px}
+.sec .say{padding:10px 16px 6px;font-size:15px}
+table.r{border-collapse:collapse;width:100%;font-size:14px}
+table.r th{background:var(--table-header);color:var(--muted-fg);font-size:12.5px;font-weight:500;text-align:left;padding:7px 12px;border-bottom:1px solid var(--grid-line)}
+table.r th.n{text-align:right}
+table.r td{padding:8px 12px;border-top:1px solid var(--hairline);vertical-align:middle}
+table.r td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+table.r td.d{white-space:nowrap;font-variant-numeric:tabular-nums}
+table.r tr.hit td{background:#fdf2f2}
+table.r td.eff{color:#374151;width:80px}
+table.r tr.foc td{box-shadow:inset 0 2px 0 rgba(30,27,75,.5),inset 0 -2px 0 rgba(30,27,75,.5)}
+.scrollbox{max-height:none;position:relative}
+.scrollbar{position:absolute;right:3px;top:34px;width:6px;height:60%;border-radius:3px;background:#c7ccd5}
+.cb{display:inline-flex;border:1px solid var(--input);border-radius:7px;padding:4px 10px;font-size:13.5px;background:#fff;white-space:nowrap;margin-right:4px}
+.cb.on{background:var(--chip);border-color:var(--primary);color:var(--chip-fg);font-weight:600}
+.cb.on::before{content:"✓ ";}
+.cb.red.on{background:#fbebe8;border-color:var(--destructive);color:var(--destructive)}
+.tagp{display:inline-block;font-size:12px;border-radius:999px;background:var(--muted);color:#374151;padding:1px 8px;margin-left:6px}
+.cat{border:1px solid var(--input);border-radius:7px;padding:4px 8px;font-size:13.5px;display:inline-flex;gap:8px;background:#fff;white-space:nowrap}
+.foldh{background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline);padding:11px 16px;margin-bottom:10px;font-size:15px;display:flex;justify-content:space-between}
+.foldh .c{color:var(--muted-fg)}
+.bbar{background:#fff;border-top:1px solid var(--block-line);box-shadow:0 -4px 12px rgba(17,24,39,.07);padding:12px 26px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;font-size:14px}
+.bbar .what{color:#374151;max-width:440px;text-align:right}
+.toast{width:356px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px var(--card-outline),0 6px 16px rgba(0,0,0,.12);padding:12px 14px;font-size:13.5px}
+.toast .t{font-weight:600;display:flex;gap:8px}
+.toast .t .ic{color:var(--muted-fg)}
+.bot{display:inline-block;vertical-align:-2px;margin-left:4px}
+pre.req{margin:0;font:13.5px/1.5 ui-monospace,Menlo,monospace;background:var(--muted);border:1px solid var(--card-outline);border-radius:8px;padding:8px 12px;white-space:pre-wrap;flex:1}
+table.keys{border-collapse:collapse;width:100%;font-size:13.5px}
+table.keys td{padding:5px 8px;border-top:1px solid var(--hairline);vertical-align:top}
+table.keys td:first-child{white-space:nowrap;width:190px}
+.empty{padding:40px 20px;text-align:center}
+.empty b{display:block;font-size:16px;margin-bottom:6px}
+.pen{display:inline-flex;width:24px;height:22px;align-items:center;justify-content:center;border-radius:6px;border:1px solid var(--card-outline);background:#fff;color:#374151;font-size:13px;text-transform:none;letter-spacing:0;font-weight:400;vertical-align:1px}
+.psec h4{display:flex;justify-content:space-between;align-items:center}
+.subh{display:flex;justify-content:space-between;align-items:center;font-weight:600;font-size:13.5px;margin:10px 0 5px}
+.plain{background:var(--muted);color:#374151;border-radius:8px;padding:9px 12px;font-size:14px}
+.strip{background:var(--warn);color:var(--warn-fg);border-radius:8px;padding:8px 12px;font-size:14px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+</style>
+</head>
+<body>
+
+<div class="intro">
+<h1>Accounts and Reconcile: mock-up, version 2</h1>
+<p>Eleven screens of the Accounts page and the Reconcile page, drawn with invented data. Each screen shows the usual case first. Rare cases are folded away in the screens and shown opened only on screen 8, whose title says so.</p>
+<p>Revised after a UX review of this mock-up (12 December 2026), with your four answers to it: a difference is said as what your ledger needs ("to agree, your ledger needs +157.00 EUR"); a new balance check starts with an empty amount; the rule is a plain list; "Find when your ledger had…" is gone. "Tallyfox" is an invented name for an AI app connected to Finzytrack.</p>
+<p>Revised again on 12 December 2026, after your choice that AI changes apply directly: an AI now finishes its own reconciliation, and you review it afterwards in Activity (screen 6).</p>
+<p>Redrawn on 12 December 2026 after your review of this version, with your three choices: reconciling a brokerage account belongs to Investments (Accounts keeps its marker and balance checks, units included); list fields offer their known values only; the currency is said once in a one-currency table's heading, and on each amount when currencies mix. Also: nothing appears on hover, counts are of transactions, Beancount's word "Pad", a pencil on each section of the details panel, and nothing of an AI's work in progress except one plain line on Reconcile.</p>
+<p>Checked once more by a UX and finance review before you see it: a pad is always explained by its amount, and moving a pending payment to the day it cleared also marks it cleared.</p>
+<p>After your review of that version: a check that agrees through a pad counts as reconciled, as you asked; and balance checks, notes and the statement a reconciliation attached can each be edited or deleted from the account's panel (screen 2).</p>
+<p>Revised again after a UX review of that redraw, with your four answers: a closed account's money still counts in its parent, which says so; ✓ only when every fund or share held has a check; no take-over on Import either; and you can discard an AI's reconciliation or import from the app at any time.</p>
+<div class="legend">
+ <span><span class="sw" style="background:#f6f7f9;border:1px solid #9aa3b2"></span>Inside a grey window frame: what the app shows</span>
+ <span><span class="sw" style="background:var(--note);border-left:5px solid var(--note-edge)"></span>Yellow <b>&nbsp;Note&nbsp;</b>: an explanation for you, not part of the app</span>
+ <span><span class="sw" style="background:#dde2ea"></span>"Other states": the same controls in other situations, each labelled</span>
+</div>
+<div class="toc">
+1 · The Accounts page<br>2 · The details panel<br>3 · New account and Edit<br>4 · Add balance check<br>5 · Close, Delete, Rename, Merge<br>6 · Reconcile: hand over the statement<br>7 · Reconcile: the main screen<br>8 · Reconcile: the rare cases, opened<br>9 · Reconcile from a paper statement (Manual)<br>10 · Pressing Reconcile, and after<br>11 · Empty and error states, and the keys
+</div>
+</div>
+
+<!-- =========================================================== 1 -->
+<section class="board">
+<div class="bh"><h2>1 · The Accounts page</h2><p>Every account with its balance, which bank and card accounts disagree with their statements, and where every change to an account starts.</p></div>
+<div class="shot">
+<div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i cur">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div></nav>
+<div class="main">
+ <div class="ph"><div><h2>Accounts</h2><p>Your accounts and their balances.</p></div><span class="btn p">+ New account <kbd>⌥N</kbd></span></div>
+ <div class="fcard">
+  <div class="row"><span class="lbl">Period:</span><span class="seg"><span>All time</span><span class="on">Year to date</span><span>This month</span><span>More ▾</span></span>
+   <span class="dbox"><span class="muted">From</span> 2026-01-01</span><span class="dbox"><span class="muted">To</span> 2026-12-11</span></div>
+  <div class="row" style="margin-top:10px"><span class="search"><span>⌕ Find an account (name, account number…)</span><kbd>⌘F</kbd></span><span class="check"><i></i>Show closed accounts (3)</span></div>
+ </div>
+ <div class="hline"><span>Balances at the end of 2026-12-11 · Income and expenses from 2026-01-01 to 2026-12-11 <span class="help">?</span></span><span>Expand all · Collapse all</span></div>
+ <div class="card">
+ <table class="t">
+  <tr><th>Account</th><th class="n">Balance</th><th></th></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Assets</div></td><td class="n tab"><div><span class="bl">16,902.40 EUR</span></div><div><span class="bl">22,93,687.30 INR</span></div><div class="more">+4 more</div></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▼</span>Bank</div></td><td class="n tab"><span class="bl">16,852.40 EUR</span> <span class="pend">· <span class="lnk">incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account</span></span></td><td class="act"></td></tr>
+  <tr class="foc"><td><div class="acc l2"><span class="chev"></span>Checking <span class="clip">📎2</span> <span class="mk fail">✕ Check fails</span></div></td><td class="n tab"><span class="bl">6,835.00 EUR</span> <span class="pend">· incl. −45.00 EUR pending</span></td>
+   <td class="act"><span class="dots">⋯</span></td></tr>
+  <tr><td><div class="acc l2"><span class="chev"></span>Savings <span class="mk rec">◐ Reconciling</span></div></td><td class="n tab"><span class="bl">10,000.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Brokerage <span class="mk calm">○</span></div></td><td class="n tab"><div><span class="bl">40.00 USD</span></div><div><span class="bl">25 VOO</span></div><div class="more">+2 more</div></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Cash</div></td><td class="n tab"><span class="bl">50.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▼</span>India</div></td><td class="n tab"><span class="bl">22,93,687.30 INR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l2"><span class="chev"></span>FD <span class="mk calm">○</span></div></td><td class="n tab"><span class="bl">1,50,000.00 INR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l2"><span class="chev"></span>Savings <span class="mk calm">✓</span></div></td><td class="n tab"><span class="bl">21,43,687.30 INR</span></td><td class="act"></td></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Liabilities</div></td><td class="n tab"><span class="bl">−1,212.65 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Card <span class="mk calm">✓</span></div></td><td class="n tab"><span class="bl">−1,212.65 EUR</span></td><td class="act"></td></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Equity</div></td><td class="n tab"><span class="bl">−2,012.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Adjustments</div></td><td class="n tab"><span class="bl">−12.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Opening-Balances</div></td><td class="n tab"><span class="bl">−2,000.00 EUR</span></td><td class="act"></td></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Income</div></td><td class="n tab"><div><span class="bl">−38,400.00 EUR</span></div><div><span class="bl">−7,987.50 INR</span></div></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▼</span><span class="grp">Interest</span></div></td><td class="n tab"><span class="bl">−7,987.50 INR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l2"><span class="chev"></span>FD</div></td><td class="n tab"><span class="bl">−7,987.50 INR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Salary</div></td><td class="n tab"><span class="bl">−38,400.00 EUR</span></td><td class="act"></td></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Expenses</div></td><td class="n tab"><span class="bl">22,662.35 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Bank-Fees</div></td><td class="n tab"><span class="bl">12.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▶</span>Food</div></td><td class="n tab"><span class="bl">6,450.35 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Health</div></td><td class="n tab"><span class="bl">540.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Housing</div></td><td class="n tab"><span class="bl">14,400.00 EUR</span></td><td class="act"></td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Shopping</div></td><td class="n tab"><span class="bl">1,260.00 EUR</span></td><td class="act"></td></tr>
+ </table></div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>The page has a header, one filter card, and the tree. Nothing else: totals across accounts belong on dashboards.</div>
+ <div class="note"><span class="lab">Note</span><b>Period:</b> the same control on every page that has a period. "Year to date" is pressed, so From and To show 2026-01-01 and 2026-12-11. Typing a date in From or To makes your own range; then no button is pressed.</div>
+ <div class="note"><span class="lab">Note</span><b>Indentation:</b> one step per level, as in v0.3. Checking sits under Bank, under Assets. Cash sits directly under Assets. The roots are the kinds, so no kind label is repeated on the rows.</div>
+ <div class="note"><span class="lab">Note</span><b>Markers</b> appear after the name, on Assets and Liabilities accounts only:<br>
+ <span style="color:var(--destructive);font-weight:600">✕ Check fails</span>: a balance check of this account fails in your ledger. It may come from Add balance check, an import, a line typed in the file, or an older check that a later change broke. Reconcile never writes a check that fails.<br>
+ <span style="color:var(--primary);font-weight:600">◐ Reconciling</span>: a reconciliation you started is open and not finished.<br>
+ ✓ reconciled: the latest balance check of everything the account holds agrees, without a pad · ○ not reconciled yet (icons only, so calm rows stay quiet).<br>
+ Brokerage has ○: its cash (USD) and its VOO units have checks that agree, but its VTI and ZEN-MULTIASSET-G units have none. Cash shows nothing: it has no bank ids and no balance check.</div>
+ <div class="note"><span class="lab">Note</span>A click or a tap on a marker opens its detail; keyboard focus shows it too. Nothing appears on hover alone.</div>
+ <div class="note"><span class="lab">Note</span><b>Balances:</b> Assets, Liabilities and Equity show the balance at the end of 2026-12-11. Income and Expenses show the total for the period. Amounts are shown as stored, with their signs, and in no colour. The tree mixes currencies, so every amount carries its currency. "incl. −45.00 EUR pending" says that a pending transaction (marked ! in the ledger) is part of Checking's balance and has not cleared at the bank yet.</div>
+ <div class="note"><span class="lab">Note</span>The <b>⋯</b> button shows only on the selected row. A click or a tap selects a row; the arrow keys move the selection. Here Checking is selected (its menu, opened, is under "Other states"). Shift+F10 or a right-click opens the same menu on any row. "Add balance check…" is in the details panel, with the checks (screen 2).</div>
+ <div class="note"><span class="lab">Note</span><b>Closed accounts</b> are hidden unless "Show closed accounts" is ticked. Their money still counts in the totals above them, and the nearest shown parent says so: Bank's "incl. 12.40 EUR in 1 closed account" (a tap lists it; see "Other states").</div>
+ <div class="note"><span class="lab">Note</span><b>Bank's total:</b> 5.00 EUR posted on Bank itself + 6,835.00 + 10,000.00 + 12.40 in the closed OldSavings = 16,852.40. The row names both; a tap lists them. Collapse Assets and its row says the same.</div>
+ <div class="note"><span class="lab">Note</span>📎2: two documents attached to Checking. "Interest" is grey because it is only a group: no account was opened under that exact name. "+4 more" opens the other currencies and units.</div>
+ <div class="note"><span class="lab">Note</span>Reconciling Brokerage against the broker's statement, its cash and its units, comes with Investments. Until then its ⋯ menu has no Reconcile…; Add balance check covers its cash and units.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">Checking's ⋯ menu, open (also Shift+F10 or right-click)</div><div class="mini" style="max-width:330px">
+    <div class="menu" style="position:static;width:auto">
+     <div class="cur"><span>Show Transactions</span><kbd>Enter</kbd></div>
+     <div><span>Reconcile…</span><kbd>⌥B</kbd></div>
+     <div><span>Details</span><kbd>⌥O</kbd></div>
+     <hr>
+     <div><span>Edit…</span></div>
+     <div><span>Rename or move…</span></div>
+     <hr>
+     <div><span>Close…</span></div>
+     <div><span>Merge into…</span></div>
+     <div><span>Delete…</span><kbd>⌘⌫</kbd></div>
+     <hr>
+     <div><span>Show Activity</span><kbd>⌥H</kbd></div>
+    </div></div></div>
+ <div><div class="olab">When Bank is collapsed: "Check fails" shows on it (never ✓ or ○)</div>
+  <div class="mini white" style="padding:8px 4px"><table class="t" style="font-size:13.5px"><tr><td><div class="acc l1" style="padding-left:6px"><span class="chev">▶</span>Bank <span class="mk fail">✕ Check fails · Checking</span></div></td><td class="n tab">16,852.40 EUR<div class="pend">incl. 5.00 EUR on Bank itself,<br>12.40 EUR in 1 closed account</div></td></tr><tr><td><div class="acc l1"><span class="chev">▶</span>India</div></td><td class="n tab">22,93,687.30 INR</td></tr></table></div></div>
+ <div><div class="olab">A marker's detail, opened by a click, a tap or keyboard focus</div>
+  <div class="mini white" style="display:flex;flex-direction:column;gap:10px">
+   <div><span class="mk fail">✕ Check fails</span><div class="pop" style="margin-top:4px">The check at the end of 2026-11-30 fails: to agree, your ledger needs +157.00 EUR. Last agreed at the end of 2026-10-31.<br><span class="lnk">Find the difference: Reconcile…</span> <kbd>⌥B</kbd></div></div>
+   <div><span class="mk rec">◐ Reconciling</span><div class="pop" style="margin-top:4px">Reconciling since 2026-12-08 (statement to 2026-11-30)</div></div>
+   <div><span class="mk calm">✓</span> on Card <div class="pop" style="margin-top:4px">Reconciled through 2026-11-30 · 4 transactions since</div></div>
+   <div><span class="mk calm">○</span> on Brokerage <div class="pop" style="margin-top:4px">Not reconciled yet: 40.00 USD and 25 VOO agree (2026-11-30) · VTI, ZEN-MULTIASSET-G: no check<br><span class="lnk">Add balance check…</span> <kbd>⌥L</kbd></div></div>
+   <div><span class="mk calm">○</span> on FD <div class="pop" style="margin-top:4px">Never reconciled</div></div>
+  </div></div>
+ <div><div class="olab">⌥B (or Reconcile…) on Brokerage</div><div class="toast" style="width:auto"><div class="t"><span class="ic">ⓘ</span>Reconciling a brokerage account comes with Investments.</div><div class="muted" style="margin:4px 0 0 22px">Add balance check… (⌥L) records its cash and units now.</div></div></div>
+ <div><div class="olab">Bank's "incl. …", opened by a tap</div><div class="pop" style="width:360px"><div style="font-weight:600;margin-bottom:6px">Counted in Bank but not on its rows</div><table class="t"><tr><td>Posted on Bank itself</td><td class="n tab">5.00 EUR</td></tr><tr><td>OldSavings <span class="muted small">closed 2025-06-30</span></td><td class="n tab">12.40 EUR</td></tr></table><div class="small lnk" style="margin-top:6px">Show closed accounts</div></div></div>
+ <div><div class="olab">"+2 more" on Brokerage, opened: every commodity, in units</div>
+  <div class="pop" style="width:330px"><div style="font-weight:600;margin-bottom:6px">Assets:Brokerage</div>
+   <table class="t"><tr><th>Commodity</th><th class="n">Balance</th></tr><tr><td>USD</td><td class="n tab">40.00</td></tr><tr><td>VOO</td><td class="n tab">25</td></tr><tr><td>VTI</td><td class="n tab">10</td></tr><tr><td>ZEN-MULTIASSET-G <span class="muted small">(fund units)</span></td><td class="n tab">12.345</td></tr></table></div></div>
+ <div><div class="olab">The ? next to "Balances at the end of…", opened by a click or a tap</div>
+  <div class="pop" style="width:340px;line-height:1.45">Assets, Liabilities and Equity: the balance at the end of 2026-12-11. Income and Expenses: the total from 2026-01-01 to 2026-12-11.<br><br>The totals do not add to zero: your income and expenses since the ledger began stay under Income and Expenses; reports move them into Equity, this page does not.</div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 2 -->
+<section class="board">
+<div class="bh"><h2>2 · The details panel</h2><p>Everything about one account, in sections. It follows the focused row and opens with ⌥O.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">On a bank account with a failing check: Assets:Bank:Checking</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i cur">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div></nav>
+<div class="split">
+<div class="main">
+ <div class="ph"><div><h2>Accounts</h2><p>Your accounts and their balances.</p></div></div>
+ <div class="card"><table class="t">
+  <tr><th>Account</th><th class="n">Balance</th></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▼</span>Assets</div></td><td class="n tab">16,902.40 EUR</td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▼</span>Bank</div></td><td class="n tab">16,852.40 EUR<div class="pend">incl. 17.40 EUR not on its rows</div></td></tr>
+  <tr class="foc"><td><div class="acc l2"><span class="chev"></span>Checking <span class="mk fail">✕ Check fails</span></div></td><td class="n tab">6,835.00 EUR</td></tr>
+  <tr><td><div class="acc l2"><span class="chev"></span>Savings <span class="mk rec">◐ Reconciling</span></div></td><td class="n tab">10,000.00 EUR</td></tr>
+  <tr><td><div class="acc l1"><span class="chev"></span>Cash</div></td><td class="n tab">50.00 EUR</td></tr>
+  <tr><td><div class="acc l1"><span class="chev">▶</span>India</div></td><td class="n tab">22,93,687.30 INR</td></tr>
+  <tr class="root"><td><div class="acc"><span class="chev">▶</span>Liabilities</div></td><td class="n tab">−1,212.65 EUR</td></tr>
+ </table></div>
+</div>
+<aside class="panel">
+ <div class="row" style="justify-content:space-between"><h3>Assets:Bank:Checking</h3><span class="muted">✕</span></div>
+ <div class="sub">Assets · open since 2019-01-01</div>
+
+ <div class="psec"><h4>Balance at the end of 2026-12-11 (EUR)</h4>
+  <div class="kv tab"><span class="k">Balance</span><span class="v">6,835.00</span><span class="k">Cleared</span><span class="v">6,880.00</span><span class="k">Pending</span><span class="v">−45.00</span></div>
+  <div class="small muted" style="margin-top:6px">298 transactions, 2019-01-02 to 2026-11-29</div></div>
+
+ <div class="psec"><h4>Reconciliation (EUR)</h4>
+  <div class="failbox"><div style="color:var(--destructive);font-weight:600">✕ The check at the end of 2026-11-30 fails</div>
+  <div class="kv tab" style="margin-top:6px"><span class="k">Your check says</span><span class="v">6,992.00</span><span class="k">Your ledger has</span><span class="v">6,835.00</span><span class="k">To agree, it needs</span><span class="v">+157.00</span><span class="k">Last agreed</span><span class="v">at the end of 2026-10-31, with a pad of 12.00</span></div><div class="small" style="margin-top:6px"><span class="lnk">Find the difference: Reconcile…</span> <kbd>⌥B</kbd></div></div></div>
+
+ <div class="psec"><h4>Balance checks (EUR)</h4>
+  <div class="chk tab">
+   <span>End of 2026-11-30</span><span>6,992.00</span><span class="bad">needs +157.00</span>
+   <span>End of 2026-10-31<div class="s">padded 12.00 from Equity:Adjustments</div></span><span>5,000.00</span><span class="s">agrees</span>
+   <span>End of 2026-09-30<div class="s">from Reconcile, statement 2026-09-01 to 2026-09-30</div></span><span>4,812.20</span><span class="s">agrees</span>
+  </div><div class="row small" style="margin-top:6px;justify-content:space-between"><span class="lnk">Show all 14</span><span class="lnk">Add balance check… <kbd>⌥L</kbd></span></div></div>
+
+ <div class="psec"><h4>Details <span class="pen">✎</span></h4>
+  <div class="kv"><span class="k">Allowed currencies</span><span class="v">EUR</span><span class="k">Booking method</span><span class="v">The ledger's default (STRICT)</span><span class="k">Description</span><span class="v">Main household account.</span></div>
+  <div class="subh">Bank details <span class="pen">✎</span></div>
+  <div class="kv"><span class="k">Account number</span><span class="v">…7731</span><span class="k">SWIFT/BIC</span><span class="v">DEMOEUBBXXX</span><span class="k">OFX account ids</span><span class="v">CHK-7731</span></div>
+  <div class="subh">Other details <span class="pen">✎</span></div>
+  <div class="kv"><span class="k">branch-name</span><span class="v">Harbour Street</span></div></div>
+
+ <div class="psec"><h4>Notes</h4>
+  <div class="kv"><span class="k">2026-11-02</span><span class="v">Card replaced; the new card ends 4410.</span></div>
+  <div class="small lnk" style="margin-top:6px">Add note…</div></div>
+
+ <div class="psec"><h4>Documents</h4>
+  <div class="kv"><span class="k">2026-11-30</span><span class="v row" style="justify-content:space-between">checking-2026-11.pdf</span><span class="k">2026-10-31</span><span class="v row" style="justify-content:space-between">checking-2026-10.pdf</span><span class="k">2026-09-30</span><span class="v">checking-2026-09.pdf <span class="muted small">statement from Reconcile</span></span></div>
+  <div class="small lnk" style="margin-top:6px">Attach file… <span class="muted">or drop it here</span></div></div>
+
+ <div class="psec"><span class="lnk">Show Transactions</span> · <span class="lnk">Show Activity</span></div>
+</aside>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>The panel sits beside the tree, with no dark overlay. Move to another row and it shows that account. Esc goes back to the row.</div>
+ <div class="note"><span class="lab">Note</span>Each section has a heading, then labels on the left and values on the right, with space between sections. An empty section is left out (Checking has no budget, so there is no Budget section).</div>
+ <div class="note"><span class="lab">Note</span>A check that agrees through a pad counts as reconciled, as any check does. It always shows the pad's amount ("padded 12.00 from Equity:Adjustments", "with a pad of 12.00"), so you can see what was filled.</div>
+ <div class="note"><span class="lab">Note</span><b>Checks, notes and documents</b> each have their own ⋯ on the selected one: a check has Edit… (its day, amount and pad) and Delete; a note has Edit… and Delete; a document has Replace… and Remove. Each is one change with Undo. See "Other states".</div>
+ <div class="note"><span class="lab">Note</span><b>A reconciliation keeps no record of its own.</b> "Reconciled through" is the newest balance check that agrees. Delete that check and it moves back to the one before. What a reconciliation left behind is all here: the check it wrote ("from Reconcile, statement …") and the statement it attached, each editable. To undo a whole reconciliation, its transactions too, use Undo on it in Activity. The transactions it changed are edited in Transactions.</div>
+ <div class="note"><span class="lab">Note</span><b>Reconciliation</b> answers "can I trust this balance?": what your balance check says, what the ledger has, what the ledger needs to agree, and the last day they agreed. "Your check says", because a check may have been typed rather than read from a statement. The marker on the row is the short form of this.</div>
+ <div class="note"><span class="lab">Note</span>Where the panel shows a difference, it gives the next step: "Find the difference: Reconcile…". Actions that belong to a section stay with it: Add balance check under the checks (⌥L from the row), Add note, Attach file, and the ⋯ of each check, note and document.</div>
+ <div class="note"><span class="lab">Note</span><b>Details</b> shows all the account's metadata. The pencil ✎ on Details, Bank details and Other details opens Edit… at that part (screen 3). Each pencil is a button, so Tab reaches it.</div>
+ <div class="note"><span class="lab">Note</span>The account has one currency, so each section's heading says "(EUR)" once and its figures carry no code. The count is of transactions.</div>
+ <div class="note"><span class="lab">Note</span>The links name what they show: Show Transactions, Show Activity.</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">The same panel on a fixed deposit: Assets:India:FD (sections only)</div>
+<div class="screen" style="max-width:520px"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts · details panel</span></div>
+<aside class="panel" style="border-left:0">
+ <div class="row" style="justify-content:space-between"><h3>Assets:India:FD</h3><span class="muted">✕</span></div>
+ <div class="sub">Assets · open since 2025-04-01</div>
+ <div class="psec"><h4>Balance at the end of 2026-12-11 (INR)</h4><div class="kv tab"><span class="k">Balance</span><span class="v">1,50,000.00</span></div></div>
+ <div class="psec"><h4>Reconciliation</h4><div>○ Never reconciled</div></div>
+ <div class="psec"><h4>Details <span class="pen">✎</span></h4>
+  <div class="kv"><span class="k">Allowed currencies</span><span class="v">INR</span></div>
+  <div class="subh">Investment details <span class="pen">✎</span></div>
+  <div class="kv"><span class="k">Account type</span><span class="v">CD or fixed deposit</span><span class="k">Interest rate</span><span class="v">7.10%, paid each quarter</span><span class="k">Matures on</span><span class="v">2027-03-31</span><span class="k">Interest goes to</span><span class="v">Income:Interest:FD</span></div></div>
+ <div class="psec"><span class="lnk">Show Transactions</span> · <span class="lnk">Show Activity</span></div>
+</aside></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Investment details</b> are the keys Finzytrack understands, shown with plain labels. The ledger stores "cd"; the panel shows "CD or fixed deposit".</div>
+ <div class="note"><span class="lab">Note</span>Keys Finzytrack does not know go under "Other details", exactly as written.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">On Assets:Bank, a parent with postings of its own</div><div class="mini white"><div style="font-size:12.5px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-fg);font-weight:600;margin-bottom:6px">Balance at the end of 2026-12-11 (EUR)</div><div class="kv tab"><span class="k">Balance</span><span class="v">16,852.40</span></div><div class="small" style="margin-top:6px">Includes 5.00 EUR posted to Assets:Bank itself.<br>Includes 12.40 EUR in 1 closed account: Assets:Bank:OldSavings. <span class="lnk">Show closed accounts</span></div></div></div>
+ <div><div class="olab">A balance check selected, its ⋯ open</div><div class="mini white" style="font-size:13.5px"><div class="row" style="justify-content:space-between;background:var(--row-selected);border-radius:6px;padding:4px 6px"><span>End of 2026-11-30 · 6,992.00 · <span style="color:var(--destructive);font-weight:600">needs +157.00</span></span><span class="dots">⋯</span></div><div class="list" style="margin:4px 0 0 auto;max-width:200px"><div class="cur">Edit…</div><div>Delete <span class="m">⌘⌫</span></div></div></div></div>
+ <div><div class="olab">After Delete (the message, bottom right)</div><div class="toast" style="width:auto"><div class="t"><span class="ic">✓</span>Deleted the check at the end of 2026-11-30.</div><div class="muted" style="margin:4px 0 8px 22px">Checking is now reconciled through 2026-10-31.</div><div class="row" style="justify-content:flex-end"><span class="btn sm">Undo</span></div></div></div>
+ <div><div class="olab">Delete on a padded check: its pad goes too, unless you untick it</div><div class="mini white"><b>Delete the check at the end of 2026-10-31?</b><div class="row" style="margin-top:8px"><span class="check"><i class="on">✓</i>Also delete its pad (12.00 from Equity:Adjustments)</span></div><div class="fhelp" style="margin-top:4px">A pad with no check after it is an error in Beancount.</div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm focus">Cancel</span><span class="btn sm red">Delete</span></div></div></div>
+ <div><div class="olab">Edit… on a check: the Add balance check form, filled in</div><div class="mini white"><div class="two"><div class="fld" style="margin-top:0"><span class="lab">Balance at the end of</span><span class="box">2026-10-31</span></div><div class="fld" style="margin-top:0"><span class="lab">Amount (EUR)</span><span class="box num">5,000.00</span></div></div><div class="row" style="margin-top:8px"><span class="check"><i class="on">✓</i>Pad any difference from</span><span class="box" style="min-width:170px">Equity:Adjustments <span class="muted">▾</span></span></div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm">Cancel</span><span class="btn sm p">Save <kbd>⌘↵</kbd></span></div></div></div>
+ <div><div class="olab">A note selected, its ⋯ open</div><div class="mini white" style="font-size:13.5px"><div class="row" style="justify-content:space-between;background:var(--row-selected);border-radius:6px;padding:4px 6px"><span>2026-11-02 · Card replaced; the new card ends 4410.</span><span class="dots">⋯</span></div><div class="list" style="margin:4px 0 0 auto;max-width:200px"><div class="cur">Edit…</div><div>Delete <span class="m">⌘⌫</span></div></div></div></div>
+ <div><div class="olab">The statement a reconciliation attached, its ⋯ open</div><div class="mini white" style="font-size:13.5px"><div class="row" style="justify-content:space-between;background:var(--row-selected);border-radius:6px;padding:4px 6px"><span>2026-09-30 · checking-2026-09.pdf <span class="muted">statement from Reconcile</span></span><span class="dots">⋯</span></div><div class="list" style="margin:4px 0 0 auto;max-width:200px"><div class="cur">Replace…</div><div>Remove</div></div></div></div>
+ <div><div class="olab">A value Finzytrack does not know</div><div class="mini white"><div class="kv"><span class="k">Account type</span><span class="v">fd <span class="muted">(not one of Finzytrack's values)</span></span></div></div></div>
+ <div><div class="olab">A key that no longer applies</div><div class="mini white"><div class="kv"><span class="k">Matures on</span><span class="v">2027-03-31 <span class="muted">(not used for a savings account)</span></span></div></div></div>
+ <div><div class="olab">A check that passed before and fails now</div><div class="mini white" style="font-size:13.5px">End of 2026-11-30 · 6,992.00 EUR · <span style="color:var(--destructive);font-weight:600">needs +157.00</span><br><span class="muted">Broken by the change at 14:32 on 2026-12-08 by Tallyfox <svg class="bot" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5b6372" stroke-width="2" aria-label="an AI app connected to Finzytrack"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg> (connected AI app) · <span class="lnk">Show Activity</span></span></div></div>
+ <div><div class="olab">An account with no other details</div><div class="mini white small">No other details. Edit… adds them.</div></div>
+ <div><div class="olab">A reconciliation you left open</div><div class="mini white small" style="line-height:1.5"><span class="mk rec">◐</span> Reconciling since 2026-12-08 (statement to 2026-11-30)<div class="row" style="margin-top:6px"><span class="btn sm">Continue reconciling</span><span class="btn sm">Discard…</span></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 3 -->
+<section class="board">
+<div class="bh"><h2>3 · New account and Edit</h2><p>Open an account with its starting balance, and edit an account's details, including the investment keys picked from lists.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">New account, for a new credit card</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts · New account</span></div>
+<div class="backdrop"><div class="dlg w">
+ <h3>New account</h3>
+ <div class="two">
+  <div class="fld"><span class="lab">Parent</span><span class="box">Liabilities <span class="muted">▾</span></span></div>
+  <div class="fld"><span class="lab">Name</span><span class="box foc">HDFC</span><span class="fhelp">Full name: <b>Liabilities:HDFC</b></span></div>
+ </div>
+ <div class="two">
+  <div class="fld"><span class="lab">Open date</span><span class="box">2026-12-11 <span class="muted">📅</span></span></div>
+  <div class="fld"><span class="lab">Currencies</span><span class="box"><span><span class="chip">EUR ×</span></span><span class="muted">▾</span></span><span class="fhelp">Empty means any currency.</span></div>
+ </div>
+ <div class="fsec"><h4>Starting balance <span class="muted" style="font-weight:400">(optional)</span></h4>
+  <div class="two">
+   <div class="fld"><span class="lab">Balance on the open date (EUR)</span><span class="box num">−250.00</span><span class="fhelp">Type it with its sign, as your ledger stores it.</span></div>
+   <div class="fld"><span class="lab">Balance it against</span><span class="box">Equity:Opening-Balances <span class="muted">▾</span></span></div>
+  </div>
+  <div class="preview tab">2026-12-11 · Liabilities:HDFC −250.00 EUR · Equity:Opening-Balances 250.00 EUR</div>
+  <div class="fhelp" style="margin-top:6px">Liabilities then holds −1,462.65 EUR (now −1,212.65 EUR).</div>
+ </div>
+ <div class="fold">▸ More options <span class="c">(booking method)</span></div>
+ <div class="fold">▸ Bank details <span class="c">(account number, IFSC, SWIFT/BIC, OFX account id)</span></div>
+ <div class="fld"><span class="lab">Description <span class="opt">(optional)</span></span><span class="box muted">&nbsp;</span></div>
+ <div class="fold">▸ Other details</div>
+ <div class="foot"><span class="btn">Cancel</span><span class="btn p">Open account <kbd>⌘↵</kbd></span></div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>You type the last part of the name; the full name shows live under it.</div>
+ <div class="note"><span class="lab">Note</span><b>Starting balance:</b> typed with the sign your ledger stores; in most ledgers a card that owes 250.00 is −250.00. There is no "owe / in credit" switch. The lines under the fields show exactly what will be written and what the parent account, Liabilities, then holds in your own ledger, so a wrong sign is visible at once.</div>
+ <div class="note"><span class="lab">Note</span>"Balance it against" is never filled in for you. Your last choice comes first in its list.</div>
+ <div class="note"><span class="lab">Note</span><b>Every list filters as you type</b>: in Parent, "li" leaves Liabilities and Liabilities:Card; in any account list, "Snacks" finds Expenses:Food:Snacks. ↑ ↓ and Enter pick.</div>
+ <div class="note"><span class="lab">Note</span>Less common parts are folded: booking method, bank details, other details. Investment details appear only for accounts they apply to (the Edit screen below), so a card shows none and its fold is simply "Other details".</div>
+ <div class="note"><span class="lab">Note</span>Open account saves at once and shows "Opened Liabilities:HDFC. Undo".</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">Edit…, on the fixed deposit: the investment keys</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts · Edit</span></div>
+<div class="backdrop"><div class="dlg w">
+ <h3>Edit Assets:India:FD</h3>
+ <div class="two">
+  <div class="fld"><span class="lab">Open date</span><span class="box">2025-04-01 <span class="muted">📅</span></span></div>
+  <div class="fld"><span class="lab">Currencies</span><span class="box"><span><span class="chip">INR ×</span></span><span class="muted">▾</span></span></div>
+ </div>
+ <div class="fold">▸ More options <span class="c">(booking method)</span></div>
+ <div class="fold">▸ Bank details <span class="c">(2 filled in)</span></div>
+ <div class="fld"><span class="lab">Description <span class="opt">(optional)</span></span><span class="box">Fixed deposit at the Harbour Street branch.</span></div>
+ <div class="fsec"><h4>Details</h4>
+  <div style="font-weight:600;font-size:13.5px;margin-top:8px">Investment details</div>
+  <div class="two">
+   <div class="fld"><span class="lab">Account type</span><span class="box">CD or fixed deposit <span class="muted">▾</span></span></div>
+   <div class="fld"><span class="lab">Interest rate</span><span class="box">7.10%</span><span class="fhelp">Used for: interest earned, in your dashboards (paid each quarter: 2,662.50 INR)</span></div>
+  </div>
+  <div class="two">
+   <div class="fld"><span class="lab">Matures on</span><span class="box">2027-03-31 <span class="muted">📅</span></span></div>
+   <div class="fld"><span class="lab">Interest goes to</span><span class="box">Income:Interest:FD <span class="muted">▾</span></span></div>
+  </div>
+  <div style="font-weight:600;font-size:13.5px;margin-top:14px">Other details</div>
+  <div class="kvrow"><span class="box">branch-name</span><span class="box">Harbour Street</span><span class="muted">×</span></div>
+  <div class="small lnk" style="margin-top:8px">+ Add a detail</div>
+ </div>
+ <div class="foot"><span class="btn">Cancel</span><span class="btn p">Save <kbd>⌘↵</kbd></span></div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Edit is the New account form without Name (renaming is its own action).</div>
+ <div class="note"><span class="lab">Note</span><b>Investment details</b> show for accounts they apply to. Which fields show depends on Account type: a fixed deposit gets Interest rate, Matures on and Interest goes to. Change the type and the fields change with it.</div>
+ <div class="note"><span class="lab">Note</span>Account type offers Finzytrack's own values only. A value already in your ledger that is not one of them is shown as it is, with Change; it is never removed (see "Other states").</div>
+ <div class="note"><span class="lab">Note</span>"Interest goes to" lists Income accounts only.</div>
+ <div class="note"><span class="lab">Note</span><b>Other details:</b> any key and value of your own, kept exactly as written.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">Account type, list open</div><div class="mini" style="max-width:320px"><span class="box foc">CD or fixed deposit <span class="muted">▴</span></span><div class="list" style="margin-top:4px"><div>Checking</div><div>Savings</div><div class="cur">CD or fixed deposit <span>✓</span></div><div>Bond</div><div>Cash</div></div></div></div>
+ <div><div class="olab">Account type, "c" typed: the list narrows</div><div class="mini" style="max-width:320px"><span class="box foc">c<span class="muted">▴</span></span><div class="list" style="margin-top:4px"><div class="cur">Checking</div><div>CD or fixed deposit</div><div>Cash</div></div></div></div>
+ <div><div class="olab">Parent, "li" typed</div><div class="mini" style="max-width:320px"><span class="box foc">li<span class="muted">▴</span></span><div class="list" style="margin-top:4px"><div class="cur">Liabilities</div><div>Liabilities:Card</div></div></div></div>
+ <div><div class="olab">Booking method, list open (under More options)</div><div class="mini"><div class="list"><div class="cur"><span>The ledger's default (STRICT) <span class="m">a sale must name its lot when more than one could match</span></span> <span>✓</span></div><div><span>STRICT_WITH_SIZE <span class="m">like STRICT, but a lot of exactly the sold size is taken</span></span></div><div><span>FIFO <span class="m">sell the oldest lots first</span></span></div><div><span>LIFO <span class="m">sell the newest lots first</span></span></div><div><span>HIFO <span class="m">sell the costliest lots first</span></span></div><div><span>NONE <span class="m">lots are not matched</span></span></div><div class="off"><span>AVERAGE <span class="m">Beancount does not support AVERAGE yet.</span></span></div></div></div></div>
+ <div><div class="olab">Account type changed to Savings: a field that no longer applies</div><div class="mini white"><div class="fld" style="margin-top:0"><span class="lab">Matures on</span><div class="row"><span class="box ro" style="flex:1">2027-03-31</span><span class="btn sm">Clear</span></div><span class="fhelp">Not used for a savings account.</span></div></div></div>
+ <div><div class="olab">A value in your ledger that is not on the list</div><div class="mini white"><div class="fld" style="margin-top:0"><span class="lab">Account type</span><div class="row"><span class="box ro" style="flex:1">fd</span><span class="btn sm">Change</span></div><span class="fhelp">Finzytrack does not use 'fd': dashboards will not group by it.</span></div></div></div>
+ <div><div class="olab">On an Income account</div><div class="mini white"><div class="two"><div class="fld" style="margin-top:0"><span class="lab">Income type</span><span class="box">Dividend <span class="muted">▾</span></span></div><div class="fld" style="margin-top:0"><span class="lab">Dividends of</span><span class="box">VTI <span class="muted">▾</span></span></div></div></div></div>
+ <div><div class="olab">A name that cannot be used</div><div class="mini white"><div class="fld" style="margin-top:0"><span class="lab">Name</span><span class="box err">my bank</span><span class="ferr">Not a valid Beancount account name: 'my bank' has a space. Try 'My-Bank'.</span></div></div></div>
+ <div><div class="olab">Bank details, opened</div><div class="mini white"><div class="three"><div class="fld" style="margin-top:0"><span class="lab">Account number</span><span class="box">…7731</span></div><div class="fld" style="margin-top:0"><span class="lab">IFSC <span class="opt">(optional)</span></span><span class="box">&nbsp;</span></div><div class="fld" style="margin-top:0"><span class="lab">SWIFT/BIC</span><span class="box">DEMOEUBBXXX</span></div></div><div class="fld"><span class="lab">OFX account ids</span><span class="box"><span><span class="chip">CHK-7731 ×</span> <span class="chip">CHK-0402 ×</span></span></span><span class="fhelp">So Import finds this account in your bank's OFX files. <span class="lnk">Add another id</span></span></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 4 -->
+<section class="board">
+<div class="bh"><h2>4 · Add balance check</h2><p>Record what the bank says the balance was at the end of a day. Your earlier checks are listed above the form.</p></div>
+<div class="shot">
+<div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts · Add balance check</span></div>
+<div class="backdrop"><div class="dlg w">
+ <h3>Add balance check: Assets:Bank:Checking</h3>
+ <div class="fhelp">A balance check records what the bank says the balance was at the end of a day; Beancount then checks your ledger against it.</div>
+ <div class="fhelp">Checking a whole statement? <span class="lnk">Reconcile…</span> <kbd>⌥B</kbd> lists the transactions too.</div>
+ <div style="font-weight:600;font-size:13.5px;margin:12px 0 6px">Your checks on this account</div>
+ <div class="card" style="box-shadow:0 0 0 1px var(--card-outline)"><table class="r">
+  <tr><th>Balance at the end of</th><th class="n">Amount (EUR)</th><th>Result</th><th>Padded from</th></tr>
+  <tr><td class="d">2026-11-30</td><td class="n">6,992.00</td><td style="color:var(--destructive);font-weight:600">needs +157.00</td><td></td></tr>
+  <tr><td class="d">2026-10-31</td><td class="n">5,000.00</td><td class="muted">agrees</td><td>12.00 from Equity:Adjustments</td></tr>
+  <tr><td class="d">2026-09-30</td><td class="n">4,812.20</td><td class="muted">agrees</td><td></td></tr>
+ </table></div>
+ <div class="small muted" style="margin-top:4px">1-3 of 14 · Next ›</div>
+ <div class="fsec"><h4>New check</h4>
+  <div class="two">
+   <div class="fld"><span class="lab">Balance at the end of</span><span class="box">2026-12-10 <span class="muted">📅</span></span></div>
+   <div class="fld"><span class="lab">Amount (EUR)</span><span class="box num foc"><span class="muted">Type the statement's figure</span></span><span class="fhelp">Your ledger: 6,835.00 · <span class="lnk">Use it</span></span></div>
+  </div>
+  <div class="row" style="margin-top:12px"><span class="check"><i></i>Pad any difference from</span><span class="box" style="min-width:250px">Equity:Adjustments <span class="muted">▾</span></span></div>
+  <div class="fhelp" style="margin:4px 0 0 24px">used last time, 2026-10-31</div>
+  <div class="amber">Your ledger's 6,835.00 EUR counts City Gym −45.00 EUR (2026-11-29), still pending. If the bank's figure leaves it out, the check will be 45.00 EUR off.</div>
+ </div>
+ <div class="foot"><span class="btn">Cancel</span><span class="btn p dis">Save <kbd>⌘↵</kbd></span></div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Your earlier checks come first, so you can see what you entered before and which account earlier differences were padded from.</div>
+ <div class="note"><span class="lab">Note</span><b>The amount starts empty.</b> A check copied from your own ledger would prove nothing, and its "agrees" would be untrue. Type the statement's figure, with its sign as stored. "Use it" copies your ledger's figure, for when you have checked it some other way.</div>
+ <div class="note"><span class="lab">Note</span><b>Pad any difference</b> uses Beancount's own word, pad: unticked by default. Its account is the one you used last time on this account, so all pads keep one source. With none earlier, the field is empty.</div>
+ <div class="note"><span class="lab">Note</span>Any Assets account can have balance checks, a brokerage account too: on its cash, and on the units of each fund or share it holds (see "Other states").</div>
+ <div class="note"><span class="lab">Note</span>You pick "the end of 2026-12-10"; Finzytrack writes Beancount's next-day date itself.</div>
+ <div class="note"><span class="lab">Note</span>A check that will fail is still allowed: Save then asks "Save anyway?" and keeps it as a reminder.</div>
+ <div class="note"><span class="lab">Note</span><b>A pad</b> makes its next balance check pass against your whole ledger: it fills whatever difference there is by then. Here the check of 2026-11-30 fails by +157.00 EUR, so a pad now would hide that too; the amber line says so ("Other states"). A check that agrees through a pad counts as reconciled and always shows the pad's amount.</div>
+ <div class="note"><span class="lab">Note</span>The pending payment counts in your ledger's figure now, as Beancount counts it. The amber line says what happens if the bank's figure leaves it out.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">The statement's figure typed: it differs</div><div class="mini white"><span class="box num">6,895.00</span><div class="fhelp" style="margin-top:4px">Your ledger: 6,835.00 · <span style="color:var(--destructive);font-weight:500">to agree, your ledger needs +60.00 EUR</span> · <span class="lnk">Find the difference: Reconcile…</span></div></div></div>
+ <div><div class="olab">The amount agrees</div><div class="mini white"><span class="box num">6,835.00</span><div class="fhelp" style="margin-top:4px">Your ledger: 6,835.00 · agrees</div></div></div>
+ <div><div class="olab">Pad ticked while the amount differs</div><div class="mini white"><div class="row"><span class="check"><i class="on">✓</i>Pad any difference from</span><span class="box" style="min-width:200px">Equity:Adjustments <span class="muted">▾</span></span></div><div class="amber">The check of 2026-11-30 fails. A pad here would also cover its +157.00 EUR until you fix it. Fix it first with Reconcile.</div></div></div>
+ <div><div class="olab">No earlier pad on this account</div><div class="mini white"><div class="row"><span class="check"><i></i>Pad any difference from</span><span class="box muted" style="min-width:180px">Choose an account <span>▾</span></span></div></div></div>
+ <div><div class="olab">On Assets:Brokerage: a field for everything it holds (each optional)</div><div class="mini white"><div class="two"><div class="fld" style="margin-top:0"><span class="lab">Amount (USD)</span><span class="box num">40.00</span><span class="fhelp">Your ledger: 40.00 · agrees</span></div><div class="fld" style="margin-top:0"><span class="lab">Units (VOO)</span><span class="box num">25</span><span class="fhelp">Your ledger: 25 · agrees</span></div><div class="fld"><span class="lab">Units (VTI)</span><span class="box num">&nbsp;</span><span class="fhelp">Your ledger: 10</span></div><div class="fld"><span class="lab">Units (ZEN-MULTIASSET-G)</span><span class="box num">&nbsp;</span><span class="fhelp">Your ledger: 12.345</span></div></div><div class="fhelp" style="margin-top:6px">VTI and ZEN-MULTIASSET-G left empty: no check for them, so Brokerage stays ○.</div></div></div>
+ <div><div class="olab">Pad ticked, the check before it agrees</div><div class="mini white"><div class="amber" style="margin-top:0">This would hide a difference of 60.00 EUR that arose after 2026-11-30. Reconcile finds where it came from.</div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 5 -->
+<section class="board">
+<div class="bh"><h2>5 · Close, Delete, Rename or move, Merge into</h2><p>The four rarer account changes, each from the row's ⋯ menu. Each says what will happen before it saves.</p></div>
+<div class="shot">
+<div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts · four dialogs</span></div>
+<div class="backdrop">
+ <div class="dlg s">
+  <h3>Close Assets:Cash</h3>
+  <div class="two"><div class="fld"><span class="lab">Date</span><span class="box">2026-12-11</span></div><div class="fld"><span class="lab">Reason <span class="opt">(optional)</span></span><span class="box">No cash kept any more</span></div></div>
+  <div class="amber">Still holds 50.00 EUR at the end of 2026-12-11. Closing does not move it.</div>
+  <div class="foot"><span class="btn">Cancel</span><span class="btn p">Close account <kbd>⌘↵</kbd></span></div>
+ </div>
+ <div class="dlg s">
+  <h3>Delete Expenses:Old?</h3>
+  <p style="margin:6px 0 0">Expenses:Old has 31 transactions, 2019-04-02 to 2023-10-30, 1 balance check, 2 notes, 1 document, 1 budget.</p>
+  <div style="font-weight:600;margin-top:12px">What happens to its transactions?</div>
+  <div class="radio"><i></i><span>Move its transactions to <span class="box" style="display:inline-flex;min-width:170px;margin-top:4px">Choose an account <span class="muted">▾</span></span></span></div>
+  <div class="radio"><i></i><span>Delete those transactions too (only for wrong data, such as a bad import)<div class="amber" style="margin-top:6px">These transactions also change Assets:Bank:Checking: 9 of its balance checks would then fail, the first at the end of 2019-05-31.</div></span></div>
+  <div class="foot"><span class="btn focus">Cancel</span><span class="btn">Close instead</span><span class="btn red dis">Delete</span></div>
+ </div>
+ <div class="dlg s">
+  <h3>Rename or move Assets:India</h3>
+  <div class="row" style="align-items:flex-end"><div class="fld" style="flex:1"><span class="lab">New name</span><span class="box">Assets:Bank:India</span></div><span class="btn" style="margin-bottom:1px">Parent…</span></div>
+  <div class="preview" style="line-height:1.5">3 accounts: Assets:India → Assets:Bank:India, Assets:India:FD → Assets:Bank:India:FD, Assets:India:Savings → Assets:Bank:India:Savings<br>212 transactions, 9 balance checks, 1 note, 3 documents</div>
+  <div class="amber">Of the 3 documents, 1 is written in the ledger and moves with it; 2 are files found in docs/Assets/India/, which stay under the old name.</div><div class="row" style="margin-top:8px"><span class="check"><i class="on">✓</i>Also move the folder to docs/Assets/Bank/India/</span></div>
+  <div class="foot"><span class="btn">Cancel</span><span class="btn p">Rename <kbd>⌘↵</kbd></span></div>
+ </div>
+ <div class="dlg s">
+  <h3>Merge Expenses:Food:Snacks into…</h3>
+  <div class="fld"><span class="lab">Into</span><span class="box">Expenses:Food <span class="muted">▾</span></span></div>
+  <p style="margin:10px 0 0">Moves 31 transactions, 2 notes and 1 document from Expenses:Food:Snacks to Expenses:Food. Expenses:Food:Snacks stays, empty, to close or delete later.</p><div class="row" style="margin-top:8px"><span class="check"><i class="on">✓</i>Also move its budget (40.00 EUR a month) to Expenses:Food</span></div><div class="row" style="margin-top:6px"><span class="check"><i></i>Also close Expenses:Food:Snacks</span></div>
+  <div class="amber">12 transactions are in USD, which Expenses:Food does not allow.</div><div class="row" style="margin-top:10px"><span class="check"><i class="on">✓</i>Also allow USD on Expenses:Food</span></div>
+  <div class="foot"><span class="btn">Cancel</span><span class="btn p">Merge <kbd>⌘↵</kbd></span></div>
+ </div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>These are the same in substance as version 1; only drawn smaller.</div>
+ <div class="note"><span class="lab">Note</span><b>Close</b> never blocks. The amber line is advice: closing leaves the 50.00 EUR where it is, and it still counts in Assets' total. After closing, the row leaves the list with "Closed Assets:Cash. Hidden from the list (Show closed accounts). Undo", and the next row takes the focus.</div>
+ <div class="note"><span class="lab">Note</span><b>Delete</b> counts everything the account ever had, whatever the page's period. You must choose: move the transactions, or delete them. Nothing is chosen for you, so Delete stays off until you choose. Cancel has the focus. "Close instead" is always offered.</div>
+ <div class="note"><span class="lab">Note</span><b>Rename or move</b> renames the account and every account under it, and counts what moves with them.</div>
+ <div class="note"><span class="lab">Note</span><b>Merge:</b> Expenses:Food has no budget, so Snacks' budget can move with it (ticked). Expenses:Food does not allow USD yet, so the merge offers to allow it in the same change (ticked). Untick it and the merge still saves; those transactions are then listed as advice.</div>
+ <div class="note"><span class="lab">Note</span>Each saves as one change with Undo: "Renamed Assets:India to Assets:Bank:India (3 accounts, 212 transactions). Undo". Each dialog's main button shows ⌘↵.</div>
+ <div class="note"><span class="lab">Note</span>Every count is of transactions, never of lines.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">Rename to a name that exists</div><div class="mini white"><div class="fld" style="margin-top:0"><span class="lab">New name</span><span class="box err">Assets:Cash</span><span class="ferr">Assets:Cash already exists. Merge into it instead? <span class="lnk">Merge into…</span></span></div></div></div>
+ <div><div class="olab">Merge into an account that has its own budget</div><div class="mini white small"><div class="row"><span class="check"><i></i>Add Snacks' 40.00 EUR a month to Expenses:Food's budget (300.00 → 340.00)</span></div><div class="muted" style="margin-top:4px">Unticked, Snacks' budget is dropped.</div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 6 -->
+<section class="board">
+<div class="bh"><h2>6 · Reconcile: hand over the statement</h2><p>The first step of Reconcile: give Finzytrack the bank's statement. Three ways, as three tabs.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">File (the usual way): a CSV or OFX file from the bank</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i cur">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div></nav>
+<div class="main">
+ <div class="back">‹ Back to Accounts <kbd>⌘[</kbd></div>
+ <div class="ph"><div><h2>Reconcile Assets:Bank:Checking</h2><p>Compare your ledger with the bank's statement.</p></div></div>
+ <div class="card">
+  <div class="tabs"><span class="on">File</span><span>From AI</span><span>Manual</span></div>
+  <div style="padding:18px">
+   <div class="file"><div><b>checking-2026-11.csv</b> <span class="muted">· 6 transactions</span></div><span class="btn sm">Choose another file… <kbd>⌥F</kbd></span></div>
+   <div class="fld" style="max-width:320px"><span class="lab">Rule</span><span class="box">Demo checking <span class="muted">▾</span></span></div>
+   <div class="three" style="margin-top:4px">
+    <div class="fld"><span class="lab">From</span><span class="box">2026-11-01</span></div>
+    <div class="fld"><span class="lab">To</span><span class="box">2026-11-30</span></div>
+    <div class="fld"><span class="lab">Closing balance (EUR)</span><span class="box num">6,992.00</span></div>
+   </div>
+   <div class="fhelp" style="margin-top:6px">Filled in from the file. Check them against the statement.</div>
+   <div class="row" style="justify-content:flex-end;margin-top:16px"><span class="btn p">Compare <kbd>⌘↵</kbd></span></div>
+  </div>
+ </div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Reconcile opens from an account: its ⋯ menu, ⌥B, or Import's "Reconcile with this statement…" after an import.</div>
+ <div class="note"><span class="lab">Note</span><b>Rule</b> is a plain list of your import rules. It is filled in here because exactly one of your rules fits this file's columns. When several fit, or none, it starts empty and you choose (see "Other states").</div>
+ <div class="note"><span class="lab">Note</span>The dates and the closing balance come from the file. The screen always stops here so you can check them against the statement, then press Compare. Only Import's "Reconcile with this statement…" skips this step, since you checked the file in Import.</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">From AI: a PDF or a picture, read by an AI</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div class="main">
+ <div class="card">
+  <div class="tabs"><span>File</span><span class="on">From AI</span><span>Manual</span></div>
+  <div style="padding:18px;font-size:15px">
+   <p style="margin:0 0 12px">An AI can read this statement and reconcile the account with it.</p>
+   <div class="drop">Drop the PDF or picture here, or <span class="lnk">choose a file…</span> <kbd>⌥F</kbd></div>
+   <div class="row" style="justify-content:flex-end;margin-top:10px;align-items:center"><span class="fhelp">Opens AI Assistant. Its changes show in Activity, with Undo.</span><span class="btn p">Ask AI Assistant</span></div>
+   <p style="margin:16px 0 8px">Or use another AI app connected to Finzytrack: attach the statement in that app, then paste:</p>
+   <div class="row" style="align-items:stretch"><pre class="req">Reconcile my statement with Assets:Bank:Checking in Finzytrack.</pre><span class="btn">Copy</span></div>
+  </div>
+ </div>
+</div></div>
+<div class="stitle" style="margin-top:14px">When the AI has finished: in Activity</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Activity</span></div>
+<div class="main">
+ <div class="card"><table class="t">
+  <tr><th>When</th><th>Who</th><th>What</th><th>Reviewed</th><th></th></tr>
+  <tr><td class="tab" style="white-space:nowrap">2026-12-11 14:40</td><td>Tallyfox <svg class="bot" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5b6372" stroke-width="2" aria-label="an AI app connected to Finzytrack"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg><br><span class="muted small">(connected AI app)</span></td><td>Reconciled Liabilities:Card through 2026-11-30<br><span class="muted">1 added, 1 changed, balance check written</span></td><td><span class="chip">Not reviewed</span></td><td><span class="btn sm">Undo</span></td></tr><!-- privacy-scan: allow account-number (a date and time) -->
+ </table></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Two ways. <b>Ask AI Assistant</b> is Finzytrack's own assistant: you drop the PDF on its area and press the button; it gets the file and the request together. Until the assistant exists, that part is not shown.</div>
+ <div class="note"><span class="lab">Note</span>Any other AI app connected to Finzytrack can do the same: attach the statement in that app, then paste the request there. The request names no file, because the file is in that app.</div>
+ <div class="note"><span class="lab">Note</span>"Tallyfox" is an invented name. Finzytrack shows whatever name the other app gives itself when it connects (Claude Desktop, for example), with the small robot after it, and says "(connected AI app)" the first time on a screen. Finzytrack's own assistant shows as "AI Assistant".</div>
+ <div class="note"><span class="lab">Note</span><b>The AI finishes its own reconciliation.</b> It asks you in its own app before it saves. It marks the account reconciled only when the statement's balance agrees, then tells you, with a link. Nothing waits for you in Finzytrack.</div>
+ <div class="note"><span class="lab">Note</span><b>While it works, Finzytrack shows nothing of it</b>: no strip, no marker on the account, nothing to take over. The one exception is under "Other states": if you open Reconcile on that account at that moment, one plain line says so and offers to discard the AI's work, even while it is working. The AI's next step then fails, and it tells you to start again. The same holds on Import.</div>
+ <div class="note"><span class="lab">Note</span>You see the result afterwards in Activity, as one change marked "Not reviewed", with Undo. If it broke a balance that was already reconciled, the band at the top of the window says so. If it could not make the statement agree, its entry offers "Reconcile… again".</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">Manual: a paper statement, or a PDF you read yourself</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div class="main">
+ <div class="card">
+  <div class="tabs"><span>File</span><span>From AI</span><span class="on">Manual</span></div>
+  <div style="padding:18px">
+   <div class="two">
+    <div class="fld" style="margin-top:0"><span class="lab">Statement date</span><span class="box">2026-11-30 <span class="muted">📅</span></span></div>
+    <div class="fld" style="margin-top:0"><span class="lab">Closing balance (EUR)</span><span class="box num foc">6,992.00</span><span class="fhelp">Your ledger has 6,835.00 EUR at the end of that day.</span></div>
+   </div>
+   <div class="fold">▸ More (2) <span class="c">start date, opening balance</span></div>
+   <div class="row" style="justify-content:flex-end;margin-top:12px"><span class="btn p">Compare <kbd>⌘↵</kbd></span></div>
+  </div>
+ </div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>You type two things: the statement's date and its closing balance, with its sign as your ledger stores it. Your ledger's figure is shown beside it.</div>
+ <div class="note"><span class="lab">Note</span>With no transactions from the bank, Finzytrack can still help: screen 9 shows how.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">Two of your rules fit the file: none is chosen</div><div class="mini white"><div class="fld" style="margin-top:0"><span class="lab">Rule</span><span class="box muted">Choose a rule <span>▾</span></span><span class="fhelp">2 of your rules fit this file. Choose one.</span></div></div></div>
+ <div><div class="olab">No rule reads the file</div><div class="mini white">No rule reads this file. <span class="lnk">Choose a rule…</span> or <span class="lnk">Make a rule…</span></div></div>
+ <div><div class="olab">A PDF dropped on the File tab</div><div class="mini white">Finzytrack cannot read a PDF itself. An AI can: <span class="lnk">From AI →</span></div></div>
+ <div><div class="olab">In Activity, when the AI could not make the statement agree</div><div class="mini white small" style="line-height:1.5">2026-12-03 09:12 · Tallyfox <svg class="bot" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5b6372" stroke-width="2" aria-label="an AI app connected to Finzytrack"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg> (connected AI app)<br>Saved 3 changes to Assets:Bank:Checking. Not marked reconciled: to agree, your ledger needs +157.00 EUR.<div class="row" style="margin-top:6px"><span class="chip">Not reviewed</span><span class="btn sm">Undo</span><span class="btn sm">Reconcile… again</span></div></div></div><!-- privacy-scan: allow account-number (a date and time) -->
+ <div><div class="olab">Reconcile opened while an AI is reconciling this account (the only sign of its work)</div><div class="mini white"><div class="plain row" style="justify-content:space-between"><span>Tallyfox <svg class="bot" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#5b6372" stroke-width="2" aria-label="an AI app connected to Finzytrack"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 4v4M9 13h.01M15 13h.01"/></svg> (connected AI app) is reconciling this account. When it is done, its changes show in Activity.</span><span class="btn sm">Discard it…</span></div></div></div>
+ <div><div class="olab">Discard it…, the question (Cancel has the focus)</div><div class="mini white"><b>Discard Tallyfox's reconciliation?</b> Its unfinished work is thrown away; changes it already saved stay, with Undo in Activity. Tallyfox will tell you to start again.<div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm focus">Cancel</span><span class="btn sm red">Discard</span></div></div></div>
+ <div><div class="olab">After Discard: the AI's work is gone, the File tab has the focus</div><div class="mini white"><div class="tabs" style="padding:0"><span class="on">File</span><span>From AI</span><span>Manual</span></div><div class="drop" style="margin-top:10px">Drop the statement here (CSV, XLS, XLSX, OFX, QFX) or <span class="lnk">choose a file…</span> <kbd>⌥F</kbd></div><div class="toast" style="margin-top:10px;width:auto"><div class="t"><span class="ic">✓</span>Discarded Tallyfox's reconciliation of Checking.</div></div></div></div>
+ <div><div class="olab">Several files dropped at once</div><div class="mini white">One statement at a time: reconcile them in order, oldest first.</div></div>
+ <div><div class="olab">Unsaved import transactions for this account</div><div class="mini white"><div class="strip" style="margin:0">Your open import has 37 unsaved transactions for Checking (2026-11-01 to 11-30). Save it first, or they show as missing. <span class="btn sm">Open Import</span></div></div></div>
+ <div><div class="olab">Before any file</div><div class="mini white"><div class="drop">Drop the statement here (CSV, XLS, XLSX, OFX, QFX) or <span class="lnk">choose a file…</span> <kbd>⌥F</kbd></div></div></div>
+ <div><div class="olab">Manual, on an account never reconciled: the start is required</div><div class="mini white"><div class="fhelp" style="margin-bottom:6px">This account was never reconciled. Type the day this statement starts and its opening balance.</div><div class="two"><div class="fld" style="margin-top:0"><span class="lab">Start date</span><span class="box">2026-11-01</span></div><div class="fld" style="margin-top:0"><span class="lab">Opening balance (EUR)</span><span class="box num">5,000.00</span></div></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 7 -->
+<section class="board">
+<div class="bh"><h2>7 · Reconcile: the main screen</h2><p>Where your ledger and the statement agree, what is missing on each side, and one button that fixes it all and marks the account reconciled.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">After your choices, ready to press Reconcile (the rows as the screen opens are under "Other states")</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div class="app">
+<nav class="side"><div class="name">Finzytrack</div><div class="i">Dashboards <span>⌘1</span></div><div class="i">Import <span>⌘2</span></div><div class="i">Transactions <span>⌘3</span></div><div class="i cur">Accounts <span>⌘4</span></div><div class="i">Budgets <span>⌘5</span></div><div class="i">Investments <span>⌘6</span></div><div class="i">Activity <span>⌘7</span></div><div class="i">AI Assistant <span>⌘8</span></div></nav>
+<div>
+<div class="main">
+ <div class="back">‹ Back to Accounts <kbd>⌘[</kbd></div>
+ <div class="ph"><div><h2>Reconcile Assets:Bank:Checking</h2><p>checking-2026-11.csv · 2026-11-01 to 2026-11-30 · closing 6,992.00 EUR · <span class="lnk">Change</span></p></div></div>
+
+ <div class="bline tab"><div class="now">Statement 6,992.00 EUR · Your ledger 6,835.00 EUR · <span class="off">to agree, your ledger needs +157.00 EUR</span></div></div>
+
+ <div class="sec"><h4><span>Where they agree</span><span class="small lnk" style="font-weight:400">▸ Show each day (9)</span></h4>
+  <div class="say" style="padding-bottom:12px">They agree up to the end of 2026-11-07. From 2026-11-08 they differ.</div>
+ </div>
+
+ <div class="sec"><h4><span>On the statement, not in your ledger<span class="num">1</span></span></h4>
+  <table class="r"><tr><th>Date</th><th>Description</th><th class="n">Amount (EUR)</th><th>Category</th><th></th><th class="n">Effect (EUR)</th></tr>
+   <tr><td class="d">2026-11-20</td><td>Refund Online Shop</td><td class="n">60.00</td><td><span class="cat">Expenses:Shopping <span class="muted">▾</span></span> <span class="tagp">suggested</span></td><td><span class="cb on">Add</span><span class="cb">Leave out</span></td><td class="n eff">+60.00</td></tr>
+  </table></div>
+
+ <div class="sec"><h4><span>Pairs to check<span class="num">1</span></span><span class="small muted" style="font-weight:400">same transaction, different amount or date</span></h4>
+  <table class="r"><tr><th>Date</th><th>Description</th><th class="n">Statement (EUR)</th><th class="n">Your ledger (EUR)</th><th></th><th class="n">Effect (EUR)</th></tr>
+   <tr><td class="d">2026-11-08</td><td>Corner Bakery <span class="tagp">Probably the same line</span></td><td class="n">−16.00</td><td class="n">−38.00</td><td><span class="cb on">Use the statement's</span><span class="cb">Keep yours</span></td><td class="n eff">+22.00</td></tr>
+  </table></div>
+
+ <div class="sec"><h4><span>In your ledger, not on the statement<span class="num">2</span></span></h4>
+  <table class="r"><tr><th>Date</th><th>Description</th><th class="n">Amount (EUR)</th><th></th><th></th><th class="n">Effect (EUR)</th></tr>
+   <tr><td class="d">2026-11-14</td><td>Market Hall</td><td class="n">−30.00</td><td><span class="cb">Keep</span><span class="cb red on">Delete</span></td><td></td><td class="n eff">+30.00</td></tr>
+   <tr class="foc"><td class="d">2026-11-29</td><td>City Gym <span class="tagp">pending</span></td><td class="n">−45.00</td><td><span class="cb">Keep pending</span><span class="cb">Mark cleared</span><span class="cb">Delete</span><div style="margin-top:5px"><span class="cb on">Moved to 2026-12-02 and marked cleared</span> <span class="small lnk">Change</span></div></td><td><span class="dots">⋯</span></td><td class="n eff">+45.00</td></tr>
+  </table></div>
+
+ <div class="foldh"><span>▸ Matched</span><span class="c">4 transactions match the statement</span></div>
+ <div class="foldh"><span>▸ More tools</span><span class="c">write off a small rest · keep the statement file</span></div>
+</div>
+<div class="bbar"><span></span><div class="row"><span class="what">After your changes: 6,992.00 EUR · <b>agrees</b>.<br>Saves 1 added, 2 changed, 1 deleted. Your balance check of 2026-11-30 (6,992.00 EUR) then agrees: Checking is reconciled through 2026-11-30.</span><span class="btn">Discard…</span><span class="btn p">Reconcile <kbd>⌘S</kbd></span></div></div>
+</div></div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Read it top to bottom.</b> The balance line says how things stand now: your ledger needs +157.00 EUR to agree with the statement. Where your choices bring it is at the bottom, beside what Reconcile will save. This screen is drawn after your choices; "Other states" shows the rows as it opens.</div>
+ <div class="note"><span class="lab">Note</span>One currency, so each table says "(EUR)" once in its headings. The balance line and the bottom bar are sentences, so each amount there carries EUR.</div>
+ <div class="note"><span class="lab">Note</span><b>Where they agree</b> answers "from which day are they different?" Here your choices already explain the whole difference, so it shows only its sentence; "Show each day" opens the table of days. It opens by itself while something is left unexplained.</div>
+ <div class="note"><span class="lab">Note</span><b>On the statement, not in your ledger:</b> a transaction the bank has and you do not. It will be added with the category shown, unless you press Leave out.</div>
+ <div class="note"><span class="lab">Note</span><b>Pairs to check:</b> the bakery is the same purchase on both sides, but you typed −38.00 and the bank says −16.00. You typed it by hand, so it has no bank reference: Finzytrack paired it by the date and the payee (the amounts differ, which is why it is a pair to check), marked it "Probably the same line" and chose nothing. You chose "Use the statement's". A pair where both sides carry the bank's reference comes with the statement's side already chosen.</div>
+ <div class="note"><span class="lab">Note</span><b>In your ledger, not on the statement:</b> each transaction is kept unless you delete it. Market Hall was entered twice; you deleted the second.</div>
+ <div class="note"><span class="lab">Note</span><b>City Gym is pending.</b> Its choices are Keep pending (as the screen opens), Mark cleared and Delete. The bank took it on 2026-12-02, after the statement's end, so you chose "Move to the date it cleared…" in its ⋯ menu: it moves the payment to that day and marks it cleared. Finzytrack never chooses that for you. Your original date is kept in the transaction's details.</div>
+ <div class="note"><span class="lab">Note</span>The pressed button on each row is the choice. <b>Effect</b> shows what each choice does to your ledger's balance: +60.00 + 22.00 + 30.00 + 45.00 = +157.00, exactly what the balance line says your ledger needs.</div>
+ <div class="note"><span class="lab">Note</span><b>This screen is the review.</b> One button: Reconcile writes every change as one change, with one Undo. Only deleting a transaction asks first (screen 10).</div>
+ <div class="note"><span class="lab">Note</span>Checking already has a balance check for 2026-11-30 with the statement's 6,992.00 EUR (the failing one on screen 2). Reconcile writes no second check: that one now agrees. Had it held another amount, the bottom bar would say "Changes your balance check of 2026-11-30 from … to 6,992.00 EUR".</div>
+ <div class="note"><span class="lab">Note</span>The refund's category is Finzytrack's suggestion from your past transactions, marked "suggested" until you confirm or change it.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">The bakery and the gym as the screen opens: nothing chosen on the pair, the gym kept pending</div><div class="mini white"><table class="r"><tr><td class="d">2026-11-08</td><td>Corner Bakery <span class="tagp">Probably the same line</span></td><td class="n">−16.00</td><td class="n">−38.00</td></tr><tr><td colspan="4"><span class="cb">Use the statement's</span><span class="cb">Keep yours</span></td></tr><tr><td class="d">2026-11-29</td><td>City Gym <span class="tagp">pending</span></td><td class="n" colspan="2">−45.00</td></tr><tr><td colspan="4"><span class="cb on">Keep pending</span><span class="cb">Mark cleared</span><span class="cb">Delete</span> <span class="dots">⋯</span></td></tr></table></div></div>
+ <div><div class="olab">A choice that changes another reconciled account says so on its row, when you choose</div><div class="mini white"><table class="r"><tr><td class="d">2026-11-18</td><td>Card payment</td><td class="n">−30.00</td><td><span class="cb">Keep</span><span class="cb red on">Delete</span></td></tr><tr><td colspan="4"><div class="amber" style="margin-top:0">Deleting it also changes Liabilities:Card, reconciled through 2026-11-30: its check of that day would then need +30.00 EUR.</div></td></tr></table></div></div>
+ <div><div class="olab">City Gym's ⋯ menu, open</div><div class="mini" style="max-width:320px"><div class="list"><div class="cur">Move to the date it cleared…</div><div>Move to another account…</div><div>Pair with a statement transaction…</div></div></div></div>
+ <div><div class="olab">"Show each day", opened (it scrolls inside its card)</div><div class="mini white" style="padding:0"><table class="r">
+   <tr><th>Day</th><th class="n">Statement (EUR)</th><th class="n">Your ledger (EUR)</th><th class="n">Your ledger needs (EUR)</th></tr>
+   <tr><td class="d">Start (end of 2026-10-31)</td><td class="n">5,000.00</td><td class="n">5,000.00</td><td class="n muted">agrees</td></tr>
+   <tr><td class="d">2026-11-03</td><td class="n">8,200.00</td><td class="n">8,200.00</td><td class="n muted">agrees</td></tr>
+   <tr><td class="d">2026-11-05</td><td class="n">7,000.00</td><td class="n">7,000.00</td><td class="n muted">agrees</td></tr>
+   <tr class="hit"><td class="d"><b>2026-11-08</b></td><td class="n">6,984.00</td><td class="n">6,962.00</td><td class="n" style="color:var(--destructive);font-weight:600">+22.00</td></tr>
+   <tr><td class="d">2026-11-14</td><td class="n">6,954.00</td><td class="n">6,902.00</td><td class="n">+52.00</td></tr>
+   <tr><td class="d">2026-11-20</td><td class="n">7,014.00</td><td class="n">6,902.00</td><td class="n">+112.00</td></tr>
+   <tr><td class="d">2026-11-27</td><td class="n">6,992.00</td><td class="n">6,880.00</td><td class="n">+112.00</td></tr>
+   <tr><td class="d">2026-11-29</td><td class="n">6,992.00</td><td class="n">6,835.00</td><td class="n">+157.00</td></tr>
+   <tr><td class="d">2026-11-30</td><td class="n">6,992.00</td><td class="n">6,835.00</td><td class="n">+157.00</td></tr>
+  </table></div></div>
+ <div><div class="olab">Half-way: the gym still kept pending (the bottom bar)</div><div class="mini white tab">After your changes: 6,947.00 EUR · your ledger would still need +45.00 EUR. Not reconciled yet: City Gym −45.00 EUR is pending.</div></div>
+ <div><div class="olab">On a card account: both figures as stored</div><div class="mini white tab">Statement −1,212.65 EUR · Your ledger −1,152.65 EUR · <span style="color:var(--destructive);font-weight:600">to agree, your ledger needs −60.00 EUR</span></div></div>
+ <div><div class="olab">Matched, opened</div><div class="mini white"><table class="r"><tr><th>Statement</th><th>Your ledger</th><th class="n">Amount (EUR)</th></tr><tr><td class="d">11-03 ACME PAYROLL</td><td>11-03 Salary</td><td class="n">3,200.00</td></tr><tr><td class="d">11-05 RENT NOV</td><td>11-05 Rent</td><td class="n">−1,200.00</td></tr><tr><td class="d">11-14 MARKET HALL</td><td>11-14 Market Hall</td><td class="n">−30.00</td></tr><tr><td class="d">11-27 COFFEE CORNER</td><td>11-27 Coffee</td><td class="n">−22.00</td></tr></table></div></div>
+ <div><div class="olab">A transaction to add, category not chosen yet</div><div class="mini white"><span class="cat" style="border-color:var(--destructive);color:var(--destructive)">Choose a category <span>▾</span></span> <span class="small muted">Suggest from your past transactions: ⌥C</span></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 8 -->
+<section class="board">
+<div class="bh"><h2>8 · Reconcile: the rarer cases</h2><p>A harder month than screen 7, with More tools opened, and what the screen says when your ledger already differs at the statement's start. Most months need neither.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">A harder month, from another example ledger (its figures are not screen 7's): a date across the statement's end, an old pending transaction, a pad, and a small rest</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div>
+<div class="main">
+ <div class="bline tab"><div class="now">Statement 6,992.00 EUR · Your ledger 7,034.37 EUR · <span class="off">to agree, your ledger needs −42.37 EUR</span></div></div>
+ <div class="sec"><h4><span>Where they agree</span><span class="small lnk" style="font-weight:400">▸ Show each day (9)</span></h4>
+  <div class="say" style="padding-bottom:12px">They agree up to the end of 2026-11-17. From 2026-11-18 they differ.</div></div>
+ <div class="sec"><h4><span>Pairs to check<span class="num">1</span></span><span class="small muted" style="font-weight:400">same transaction, different amount or date</span></h4>
+  <table class="r"><tr><th>Description</th><th class="n">Amount (EUR)</th><th>Statement</th><th>Your ledger</th><th></th><th class="n">Effect (EUR)</th></tr>
+   <tr><td>Water Utility</td><td class="n">−42.00</td><td class="d">2026-11-30</td><td class="d">2026-12-01</td><td><span class="cb on">Use the statement's date</span><span class="cb">Keep yours</span></td><td class="n eff">−42.00</td></tr></table></div>
+ <div class="sec"><h4><span>In your ledger, not on the statement<span class="num">1</span></span></h4>
+  <table class="r"><tr><th>Date</th><th>Description</th><th class="n">Amount (EUR)</th><th></th><th></th><th class="n">Effect (EUR)</th></tr>
+   <tr><td class="d">2026-10-29</td><td>City Gym <span class="tagp">pending, from before this statement</span></td><td class="n">−45.00</td><td><span class="cb">Keep pending</span><span class="cb on">Mark cleared</span><span class="cb">Delete</span> <span class="help">i</span></td><td><span class="dots">⋯</span></td><td class="n eff"></td></tr></table></div>
+ <div class="foldh"><span>▸ Matched</span><span class="c">5 transactions match the statement · 1 pad</span></div>
+ <div class="foldh" style="margin-bottom:0;border-radius:12px 12px 0 0"><span>▾ More tools</span><span class="c">write off −0.37 EUR</span></div>
+ <div class="sec" style="border-radius:0 0 12px 12px">
+  <h4><span>Write off what is left</span></h4>
+  <div class="say row">Your ledger would still need −0.37 EUR after every choice. Write it off against <span class="box" style="min-width:200px">Choose an account <span class="muted">▾</span></span></div>
+  <div class="say" style="padding-bottom:12px"><span class="check"><i></i>Keep this statement with Checking</span></div>
+ </div>
+</div>
+<div class="bbar"><span></span><div class="row"><span class="what">After your changes: 6,992.37 EUR. Not reconciled yet: your ledger would still need −0.37 EUR.</span><span class="btn">Discard…</span><span class="btn p">Save changes <kbd>⌘S</kbd></span></div></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span><b>Water Utility</b> is the same payment on both sides, but the bank put it on 30 November and you put it on 1 December, after the statement's end. It is a pair to check like the bakery on screen 7. Both sides carry the bank's reference, so "Use the statement's date" is chosen for you; it moves the payment into November (−42.00 on your ledger's balance), and your date is kept in its details.</div>
+ <div class="note"><span class="lab">Note</span><b>City Gym</b> is an older payment still marked pending. The statement's start agrees with your ledger, which already counts it, so the bank took it before this statement: "Mark cleared" is chosen for you and changes no balance. The ⓘ beside it says why, on a click or a tap. Its choices are the same plain three as any pending transaction. Reconcile does not mark the account reconciled while a transaction from before the statement's end is still pending.</div>
+ <div class="note"><span class="lab">Note</span><b>Pad:</b> a transaction Beancount made from an earlier "Pad any difference" check. It fills the difference at its next balance check, here the one at the end of 2026-11-14, and its row says so. No file holds it; it is listed with the matched transactions, with nothing to do. A pad with no check after it is different: see "Other states".</div>
+ <div class="note"><span class="lab">Note</span><b>More tools</b> holds two tools, no transactions. Its heading says when there is a rest to write off. Writing off books exactly −0.37 to an account you pick, such as bank fees; the account is never filled in for you. Until you pick one, the button reads "Save changes", since it cannot mark the account reconciled.</div>
+ <div class="note"><span class="lab">Note</span>Version 2's "Find when your ledger had…" (your decision) and "Mark reconciled anyway" (it wrote a failing check under the word "reconciled") are gone.</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">When your ledger already differs at the statement's start (on Savings)</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div class="main">
+ <div class="ph"><div><h2 style="font-size:22px">Reconcile Assets:Bank:Savings</h2></div></div>
+ <div class="sec"><h4><span>Where they agree</span></h4>
+  <div class="say">Your ledger already differs at the statement's start: the statement opens with 10,022.00 EUR, your ledger had 10,000.00 EUR at the end of 2026-10-31.
+   <div class="row" style="margin-top:10px"><span class="btn">Use a statement that starts earlier</span><span class="btn">Go on from here</span></div></div>
+  <table class="r">
+   <tr><th>Day</th><th class="n">Statement (EUR)</th><th class="n">Your ledger (EUR)</th><th class="n">Your ledger needs (EUR)</th></tr>
+   <tr class="hit"><td class="d"><b>Start (end of 2026-10-31)</b></td><td class="n">10,022.00</td><td class="n">10,000.00</td><td class="n" style="color:var(--destructive);font-weight:600">+22.00</td></tr>
+   <tr><td class="d">2026-11-15</td><td class="n">10,022.00</td><td class="n">10,000.00</td><td class="n">+22.00</td></tr>
+   <tr><td class="d">2026-11-30</td><td class="n">10,022.00</td><td class="n">10,000.00</td><td class="n">+22.00</td></tr>
+  </table></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>The difference is older than this statement. Two ways on: start from an earlier statement ("Use a statement that starts earlier" goes back to the statement step), or go on; the start's difference then stays in the bottom bar's "still needs", where you can write it off.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">The start differs by exactly one pending transaction</div><div class="mini white">Your ledger already differs at the statement's start: the statement opens with 5,045.00 EUR, your ledger had 5,000.00 EUR at the end of 2026-10-31. The difference is City Gym −45.00 EUR, pending since 2026-10-29: the bank had not taken it by the statement's start.</div></div>
+ <div><div class="olab">Matched, opened: the pad</div><div class="mini white"><table class="r"><tr><th>Date</th><th>Description</th><th class="n">Amount (EUR)</th><th></th></tr><tr><td class="d">2026-11-01</td><td>Pad from Equity:Adjustments<div class="small muted">fills up to the check at the end of 2026-11-14</div></td><td class="n">12.00</td><td class="small muted">not on the statement</td></tr></table></div></div>
+ <div><div class="olab">A pad with no balance check after it: Reconcile's check would be its next</div><div class="mini white"><div class="amber" style="margin-top:0">The pad of 2026-11-01 (from Equity:Adjustments) has no balance check after it. Until a check follows it, Beancount reports it as an error. Reconcile's check would be its next: the pad would fill what is left after your choices, −0.37 EUR, and the check would agree only through it.</div><div class="row" style="margin-top:8px"><span class="cb">Delete the pad</span><span class="cb">Turn it into a transaction of −0.37 EUR</span><span class="cb">Keep the pad: it fills −0.37 EUR</span></div><div class="fhelp" style="margin-top:6px">Advice, not a block: until you choose, the button reads "Reconcile anyway" and the pad is kept.</div></div></div>
+ <div><div class="olab">City Gym's ⓘ, opened by a click or a tap</div><div class="pop" style="max-width:360px">Your ledger already counts this payment and the statement's start agrees with your ledger, so the bank took it before this statement.</div></div>
+ <div><div class="olab">An account picked for the write-off: the button reads Reconcile</div><div class="mini white"><div class="row" style="justify-content:flex-end"><span class="small">After your changes: 6,992.00 EUR · agrees.</span><span class="btn sm p">Reconcile <kbd>⌘S</kbd></span></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 9 -->
+<section class="board">
+<div class="bh"><h2>9 · Reconcile from a paper statement (Manual)</h2><p>With only a date and a closing balance: one press when your ledger agrees; otherwise tick the transactions the paper shows.</p></div>
+<div class="shot">
+<div>
+<div class="stitle">Your ledger agrees with the paper (the usual month; on another example ledger, not screen 7's)</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div>
+<div class="main">
+ <div class="ph"><div><h2 style="font-size:22px">Reconcile Assets:Bank:Checking</h2><p>Manual · statement date 2026-11-30 · closing 6,992.00 EUR · <span class="lnk">Change</span></p></div></div>
+ <div class="bline tab"><div class="now">Statement 6,992.00 EUR · Your ledger 6,992.00 EUR · <span class="ok">agrees</span></div></div>
+ <div class="sec"><div class="say" style="padding-bottom:12px">Your ledger agrees with the statement. Last agreed at the end of 2026-10-31: your balance check of that day agrees.</div></div>
+</div>
+<div class="bbar"><span></span><div class="row"><span class="what">Marks Checking reconciled through 2026-11-30.</span><span class="btn">Discard…</span><span class="btn p focus">Reconcile <kbd>⌘S</kbd></span></div></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Nothing to tick. Reconcile already has the focus: one press writes the balance check.</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">Your ledger differs: tick what the paper shows (screen 7's Checking, with a paper statement to 2026-11-08)</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div>
+<div>
+<div class="main">
+ <div class="ph"><div><h2 style="font-size:22px">Reconcile Assets:Bank:Checking</h2><p>Manual · statement date 2026-11-08 · closing 6,984.00 EUR · <span class="lnk">Change</span></p></div></div>
+ <div class="bline tab"><div class="now">Statement 6,984.00 EUR · Your ledger 6,962.00 EUR · <span class="off">to agree, your ledger needs +22.00 EUR</span></div></div>
+ <div class="sec"><h4><span>Your transactions since 2026-10-31, the last day they agreed<span class="num">3</span></span><span class="btn sm">+ New transaction <kbd>⌥N</kbd></span></h4>
+  <div class="say tab" style="padding-bottom:8px">Ticked so far: 7,000.00 EUR · the paper says 6,984.00 EUR · to agree, the ticked transactions need −16.00 EUR</div>
+  <table class="r"><tr><th style="width:150px">On the statement</th><th>Date</th><th>Description</th><th class="n">Amount (EUR)</th><th></th></tr>
+   <tr><td><span class="check"><i class="on">✓</i></span></td><td class="d">2026-11-03</td><td>Salary</td><td class="n">3,200.00</td><td></td></tr>
+   <tr><td><span class="check"><i class="on">✓</i></span></td><td class="d">2026-11-05</td><td>Rent</td><td class="n">−1,200.00</td><td></td></tr>
+   <tr class="foc"><td><span class="check"><i></i></span></td><td class="d">2026-11-08</td><td>Corner Bakery</td><td class="n">−38.00</td><td style="width:40px"><span class="dots">⋯</span></td></tr>
+  </table></div>
+</div>
+<div class="bbar"><span class="muted">1 transaction not ticked</span><div class="row"><span class="what">After your changes: 6,962.00 EUR. Not reconciled yet: your ledger would still need +22.00 EUR.</span><span class="btn">Discard…</span><span class="btn dis">Save changes <kbd>⌘S</kbd></span></div></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Finzytrack lists your transactions from the last day they agreed up to the statement date. You tick each one the paper shows (⌥Y).</div>
+ <div class="note"><span class="lab">Note</span>The balance line is the same as on screen 7. "Ticked so far", in the list's heading, adds the ticked transactions to the last agreed balance (5,000.00 EUR) and sets it beside the paper's figure, so you can see where the paper and your ledger part.</div>
+ <div class="note"><span class="lab">Note</span>The paper shows the bakery at −16.00. "Correct the amount…" in the row's ⋯ menu fixes it; then tick it, and the screen reads "agrees".</div>
+ <div class="note"><span class="lab">Note</span>A transaction on the paper that you never entered: New transaction adds it. One you leave unticked can be kept or deleted, as on screen 7.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">After correcting the bakery to −16.00 and ticking it</div><div class="mini white tab">Ticked so far: 6,984.00 EUR · the paper says 6,984.00 EUR · agrees<br>After your changes: 6,984.00 EUR · <b>agrees</b> <span class="btn sm p" style="margin-left:8px">Reconcile <kbd>⌘S</kbd></span></div></div>
+ <div><div class="olab">The bakery's ⋯ menu</div><div class="mini" style="max-width:300px"><div class="list"><div class="cur">Correct the amount…</div><div>Delete</div><div>Move to the date it cleared…</div><div>Move to another account…</div></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 10 -->
+<section class="board">
+<div class="bh"><h2>10 · Pressing Reconcile, and after</h2><p>The one question (only when transactions are deleted), the message after saving, and the account's row afterwards.</p></div>
+<div class="shot">
+<div>
+<div class="ogrid" style="grid-template-columns:1fr 1fr">
+ <div><div class="olab">Only when transactions are deleted: one question</div>
+  <div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Reconcile</span></div><div class="backdrop">
+  <div class="dlg s" style="width:100%">
+   <h3>Delete 1 transaction from your ledger?</h3>
+   <p style="margin:6px 0 0">Market Hall −30.00 EUR on 2026-11-14. Undo stays available after saving.</p>
+   <div class="foot"><span class="btn focus">Cancel</span><span class="btn red">Delete and reconcile</span></div>
+  </div></div></div></div>
+ <div><div class="olab">The message after saving (bottom right of the window)</div>
+  <div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts</span></div><div style="padding:22px;display:flex;justify-content:flex-end">
+  <div class="toast"><div class="t"><span class="ic">✓</span>Reconciled Assets:Bank:Checking through 2026-11-30.</div><div class="muted" style="margin:4px 0 8px 22px">1 added, 2 changed, 1 deleted. Your balance check of 2026-11-30 now agrees.</div><div class="row" style="justify-content:flex-end"><span class="btn sm">Undo</span><span class="btn sm ghost">×</span></div></div>
+  </div></div></div>
+ <div style="grid-column:1 / -1"><div class="olab">Back on Accounts: the account's row afterwards, selected, its marker's detail opened by a click</div>
+  <div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Accounts</span></div><div style="padding:14px">
+  <div class="card"><table class="t">
+   <tr><td><div class="acc l1"><span class="chev">▼</span>Bank</div></td><td class="n tab">16,964.40 EUR <span class="pend">· incl. 5.00 EUR on Bank itself, 12.40 EUR in 1 closed account</span></td></tr>
+   <tr class="foc"><td><div class="acc l2"><span class="chev"></span>Checking <span class="clip">📎2</span> <span class="mk calm">✓</span></div><div class="pop" style="display:inline-block;margin:6px 0 0 48px">Reconciled through 2026-11-30 · 1 transaction since</div></td><td class="n tab">6,947.00 EUR</td></tr>
+  </table></div></div></div></div>
+</div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>There is no separate review step: the main screen was the review. The only question is before deleting transactions from your ledger. Cancel has the focus.</div>
+ <div class="note"><span class="lab">Note</span>Everything saves as one change in Activity, with one Undo. The account's existing check of 2026-11-30 was kept, so no second check was written; Undo leaves it exactly as it was.</div>
+ <div class="note"><span class="lab">Note</span>You land back on the account's row. "Check fails" became ✓. The gym payment was moved to 2026-12-02 and marked cleared, so nothing is pending and it is the 1 transaction after the reconciled date.</div>
+ <div class="note"><span class="lab">Note</span>There is no "Reconcile next": you go back to the list and pick the next account yourself.</div>
+</div>
+</div>
+<div class="others"><h3>Other states</h3>
+<div class="ogrid">
+ <div><div class="olab">A small rest left: the button reads "Save changes"; the reconciliation stays open for the rest</div><div class="mini white"><div class="row" style="justify-content:flex-end"><span class="small">After your changes: 6,992.37 EUR. Not reconciled yet: your ledger would still need −0.37 EUR. Saves what you chose; this reconciliation stays open for the rest.</span><span class="btn sm p">Save changes <kbd>⌘S</kbd></span></div></div></div>
+ <div><div class="olab">A transaction kept pending: Save changes, then the message</div><div class="mini white"><div class="row" style="justify-content:flex-end"><span class="small">Not reconciled yet: City Gym −45.00 EUR is pending. Saves what you chose and ends this reconciliation; your next statement settles City Gym.</span><span class="btn sm p">Save changes <kbd>⌘S</kbd></span></div><div class="toast" style="margin-top:10px;width:auto"><div class="t"><span class="ic">✓</span>Saved changes to Assets:Bank:Checking.</div><div class="muted" style="margin:4px 0 0 22px">Not marked reconciled: 1 transaction is still pending. Your next statement will settle it.</div></div></div></div>
+ <div><div class="olab">Advice found only when you pressed: shown above the button, which now reads "Reconcile anyway"</div><div class="mini white"><div class="amber" style="margin-top:0">Also changes Liabilities:Card, reconciled through 2026-11-30: its check of 2026-11-30 would then need +30.00 EUR.</div><div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm p">Reconcile anyway <kbd>⌘S</kbd></span></div></div></div>
+ <div><div class="olab">Discard…, before anything was saved</div><div class="mini white"><b>Discard this reconciliation?</b> Your ledger has not been changed.<div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm focus">Cancel</span><span class="btn sm red">Discard</span></div></div></div>
+ <div><div class="olab">Discard…, after a partial save</div><div class="mini white"><b>Discard this reconciliation?</b> The 4 changes you saved on 2026-12-08 stay in your ledger. Your choices since then are lost.<div class="row" style="justify-content:flex-end;margin-top:8px"><span class="btn sm focus">Cancel</span><span class="btn sm red">Discard</span></div></div></div>
+ <div><div class="olab">Nothing to save yet</div><div class="mini white"><div class="row" style="justify-content:flex-end"><span class="small">Choose a category for 2 transactions.</span><span class="btn sm dis">Reconcile <kbd>⌘S</kbd></span></div></div></div>
+</div></div>
+</section>
+
+<!-- =========================================================== 11 -->
+<section class="board">
+<div class="bh"><h2>11 · Empty and error states, and the keys</h2><p>What the pages say when there is nothing to show or something went wrong, and every key, as the ? list shows them.</p></div>
+<div class="shot">
+<div>
+<div class="ogrid" style="grid-template-columns:1fr 1fr">
+ <div><div class="olab">Accounts, empty ledger</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div class="card" style="margin:12px"><div class="empty"><b>No accounts yet.</b><span class="muted">Open your first account.</span><div style="margin-top:12px"><span class="btn">New account</span></div></div></div></div></div>
+ <div><div class="olab">Accounts, nothing matches the search</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div class="card" style="margin:12px"><div class="empty"><b>No accounts match.</b><span class="muted">Clear the search.</span><div style="margin-top:12px"><span class="btn">Clear</span></div></div></div></div></div>
+ <div><div class="olab">Accounts, only a closed account matches the search</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div class="card" style="margin:12px"><div class="empty"><b>No open account matches.</b><span class="muted">1 closed account does.</span><div style="margin-top:12px"><span class="btn">Show it</span></div></div></div></div></div>
+ <div><div class="olab">Accounts, loading</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div class="card" style="margin:12px;padding:16px"><div class="muted">Reading your accounts…</div><div style="height:10px;background:var(--muted);border-radius:4px;margin-top:12px;width:70%"></div><div style="height:10px;background:var(--muted);border-radius:4px;margin-top:8px;width:55%"></div><div style="height:10px;background:var(--muted);border-radius:4px;margin-top:8px;width:62%"></div></div></div></div>
+ <div><div class="olab">Reconcile, comparing a large statement</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div class="card" style="margin:12px;padding:16px">Comparing 1,240 transactions with your ledger… 410 done. <span class="muted">Esc stops.</span></div></div></div>
+ <div><div class="olab">Accounts, a re-read that failed</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div style="padding:12px"><div class="strip">Could not update the accounts. Showing what was read at 14:32. <span class="btn sm">Try again</span></div><div class="card"><table class="t"><tr><td><div class="acc"><span class="chev">▼</span><b>Assets</b></div></td><td class="n tab">16,902.40 EUR</td></tr></table></div></div></div></div>
+ <div><div class="olab">Reconcile, the statement ends today</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div style="padding:12px"><div class="strip"><span>The statement ends today. Transactions later today could still change the balance. <span class="lnk">Choose yesterday</span></span><span class="btn sm">Reconcile anyway</span></div></div></div></div>
+ <div><div class="olab">Reconcile, comparing failed</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div style="padding:12px"><div class="card" style="padding:16px"><b style="color:var(--destructive)">Could not compare:</b> row 14 of the file has 7 columns, your rule expects 6.<div class="row" style="margin-top:10px"><span class="btn p">Choose another rule…</span><span class="btn">Choose another file…</span><span class="btn">Copy diagnostics</span></div></div></div></div></div>
+ <div><div class="olab">Reconcile, every transaction matches</div><div class="screen"><div class="chrome"><i></i><i></i><i></i></div><div style="padding:12px"><div class="bline tab" style="margin:0">Your ledger agrees with the statement. <span class="btn p sm" style="float:right">Reconcile <kbd>⌘S</kbd></span></div></div></div></div>
+</div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Each empty state says why it is empty and gives the next step as a button.</div>
+ <div class="note"><span class="lab">Note</span>A failed re-read keeps the rows you had, with the time they were read.</div>
+</div>
+</div>
+
+<div class="shot">
+<div>
+<div class="stitle">The ? list (keys), on each page</div>
+<div class="screen"><div class="chrome"><i></i><i></i><i></i><span>Finzytrack · Keyboard shortcuts</span></div>
+<div class="backdrop" style="align-items:stretch">
+ <div class="dlg s" style="width:490px"><h3>Accounts</h3><table class="keys">
+  <tr><td>↑ ↓ · Home End · PageUp PageDown</td><td>Move between rows</td></tr>
+  <tr><td>→ · ←</td><td>Expand, or go to the first child · collapse, or go to the parent</td></tr>
+  <tr><td>* · ⇧←</td><td>Expand every sibling · collapse all</td></tr>
+  <tr><td>A letter</td><td>Go to the next account starting with it</td></tr>
+  <tr><td>Enter</td><td>Show Transactions</td></tr>
+  <tr><td>⌥O</td><td>Details panel</td></tr>
+  <tr><td>⌥B</td><td>Reconcile…</td></tr>
+  <tr><td>⌥L</td><td>Add balance check… (also in the details panel)</td></tr>
+  <tr><td>⌥J</td><td>Next account that needs you: a failing check, or a reconciliation you left open</td></tr>
+  <tr><td>⌥H</td><td>Show Activity</td></tr>
+  <tr><td>⌥N</td><td>New account</td></tr>
+  <tr><td>⌘⌫</td><td>Delete…</td></tr>
+  <tr><td>⌘F · Shift+F10</td><td>Search · the row's ⋯ menu</td></tr>
+  <tr><td>⌥T · Esc · ?</td><td>Newest message · close a popup · all keys</td></tr>
+ </table></div>
+ <div class="dlg s" style="width:490px"><h3>Reconcile</h3><table class="keys">
+  <tr><td>↑ ↓</td><td>Move between rows (headings too)</td></tr>
+  <tr><td>Enter</td><td>A row's ⋯ menu · fold or open a heading</td></tr>
+  <tr><td>⌘⌫</td><td>Delete (your transaction) · Leave out (a transaction from the statement)</td></tr>
+  <tr><td>⌥K · ⌥M</td><td>Keep · Keep pending · Keep yours · Add (a statement transaction you left out) · Mark cleared</td></tr>
+  <tr><td>Enter, then the menu</td><td>Pair with a statement transaction… · Not the same line (no key of their own)</td></tr>
+  <tr><td>⌥Y</td><td>Use the statement's · On the statement (Manual)</td></tr>
+  <tr><td>⌥N</td><td>New transaction (Manual)</td></tr>
+  <tr><td>⌥C · ⌘D</td><td>Suggest categories · fill down</td></tr>
+  <tr><td>⌘E</td><td>Edit postings</td></tr>
+  <tr><td>⌥J</td><td>Next row that needs you</td></tr>
+  <tr><td>← → · ⌥F · ⌘↵</td><td>The tabs File, From AI, Manual · choose the statement file · Compare</td></tr>
+  <tr><td>⌥G · ⌥X · ⌘C</td><td>Go back to the statement (Change) · Discard… · copy the From AI request</td></tr>
+  <tr><td>⌘S · ⌘Z</td><td>Reconcile, or Save changes · undo the last choice</td></tr>
+  <tr><td>Space</td><td>Select a row</td></tr>
+  <tr><td>⌘[ · Esc</td><td>Back to Accounts · close a popup; while reading, stop</td></tr>
+ </table></div>
+</div></div>
+</div>
+<div class="notes">
+ <div class="note"><span class="lab">Note</span>Every key has a visible button or menu item too. Letter keys use ⌥ and never fire while you type in a field.</div>
+ <div class="note"><span class="lab">Note</span>On the tree, a bare letter jumps to an account by name, because the tree has nothing to type into.</div>
+</div>
+</div>
+</section>
+
+</body>
+</html>

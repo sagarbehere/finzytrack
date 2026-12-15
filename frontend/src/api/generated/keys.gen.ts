@@ -5,6 +5,19 @@ export const operations = {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'config' },
   },
+  '/api/app/agents/keys': {
+    get: { scope: 'app', writes: 'none' },
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/remove': {
+    post: { scope: 'app', writes: 'config' },
+  },
+  '/api/app/agents/keys/{key_id}/revoke': {
+    post: { scope: 'app', writes: 'config' },
+  },
   '/api/app/quiesce': {
     get: { scope: 'app', writes: 'none' },
     post: { scope: 'app', writes: 'none' },
@@ -13,6 +26,9 @@ export const operations = {
     post: { scope: 'app', writes: 'none' },
   },
   '/api/boot': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },
   '/api/ops/query.schema': {
@@ -29,6 +45,9 @@ export const operations = {
   },
   '/api/switch/stay': {
     post: { scope: 'app', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/accounts.balances': {
+    get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/accounts.list': {
     get: { scope: 'ledger', writes: 'none' },

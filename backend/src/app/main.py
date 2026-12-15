@@ -116,6 +116,7 @@ from app.boot.switching import Switcher
 from app.changes import operations as changes
 from app.domain.text import UntrustedText
 from app.importing import operations as importing
+from app.mcp import guide
 from app.mcp.bridge import RUN_FILE as BRIDGE_RUN_FILE
 from app.mcp.bridge import RUN_FORMAT, BridgeCommand
 from app.ops.registry import Registry
@@ -136,6 +137,7 @@ from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
+from app.platform.agent_keys import AgentKeys
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.quit import Quit
@@ -216,6 +218,7 @@ class UserContainer:
     quit: Quit  # the quit's actions over the scheduler (S0189)
     listing: WorkspaceLister  # the switcher's list (S0196)
     agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
+    agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
@@ -237,6 +240,7 @@ REGISTRY = Registry(
     + transactions.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
+    + guide.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""
@@ -515,7 +519,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         switch=switch,
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
-        agent_switch=AgentSwitch.load(folder),
+        agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
+        agent_keys=AgentKeys.load(folder, clock),  # S0323: the only store of this app folder's keys
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 

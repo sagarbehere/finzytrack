@@ -9,8 +9,9 @@
 // - **In flight** (T9; S0276 Q1): one undo at a time per workspace, kept in `undoRequests.ts` (not in this host, which
 //   is made anew when the workspace is opened again: S0280 fix round 3, red team F3). It is raised at the press and
 //   lowered only when the flow is idle and no call is in flight (`useProposal.calling`), never when the host leaves.
-//   Every Undo is disabled meanwhile, so a second press never proposes a second undo. An agent's undo in flight is
-//   learnt only from the server (`CHANGE_NOT_SETTLED`, agents cannot apply before U2-11).
+//   Every Undo is disabled meanwhile, so a second press never proposes a second undo. An agent's undo in flight (agents
+//   apply since S0317, U2-11) is learnt only from the server: the press is refused `CHANGE_NOT_SETTLED`, nothing
+//   written.
 // - **The chain** (`chain`; D8, as simplified by the owner, 2026-12-09, S0280 fix round 3: "B: Simplify chain"): one
 //   `changes.list` read by the agent's name (`kind: agent`, every page down to the picked change); `chainOf` picks the
 //   changes, newest first; a question first (INV-16: Cancel focused, "Undo 4 changes"); then one undo at a time, each

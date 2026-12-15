@@ -18,6 +18,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/app/agents/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Agent Keys */
+        get: operations["agent_keys_api_app_agents_keys_get"];
+        put?: never;
+        /** Create Agent Key */
+        post: operations["create_agent_key_api_app_agents_keys_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Agent Key */
+        post: operations["change_agent_key_api_app_agents_keys__key_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Agent Key */
+        post: operations["remove_agent_key_api_app_agents_keys__key_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/app/agents/keys/{key_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Agent Key */
+        post: operations["revoke_agent_key_api_app_agents_keys__key_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/app/quiesce": {
         parameters: {
             query?: never;
@@ -62,6 +131,23 @@ export interface paths {
         };
         /** Boot */
         get: operations["boot_api_boot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/guide.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The recipes for jobs that take several tools: with no topic, their list; with a topic, its steps (each a tool and what to pass on) and its pitfalls. Reads nothing of the user's. */
+        get: operations["guide_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -155,6 +241,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/accounts.balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also money in accounts closed now, the roots' totals and display precision. */
+        get: operations["accounts_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/accounts.list": {
         parameters: {
             query?: never;
@@ -213,7 +316,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account (account_match subtree: the account and every account below it), time, client, kind (window, agent or assistant, as either party), flagged (true: it broke a reconciled balance when it was made and no person has looked yet; a change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back), reviewed, or an entry's content_hash or key_digest (every change that names it). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
+        /** List the changes applied to the ledger, newest first, a page at a time: each with its status, who proposed and applied it, why and its net effect, and rows for files changed outside Finzytrack. Filter by account, time, client, kind, flagged, reviewed or entry (each field says how). total counts rows, total_changes the changes among them. The first page also lists the client names in the whole trail (clients). */
         get: operations["changes_list"];
         put?: never;
         post?: never;
@@ -483,6 +586,47 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AccountBalance
+         * @description One account's figure. `basis` `balance`: at the end of `as_of`; `period`: the total over the period.
+         */
+        AccountBalance: {
+            /** Account Kind */
+            account_kind: string | null;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "balance" | "period";
+            /** Commodities */
+            commodities: components["schemas"]["CommodityBalance"][];
+            /** Document Count */
+            document_count: number;
+            in_closed: components["schemas"]["InClosedAccounts"] | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
+         * AccountBalances
+         * @description A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
+         *     roots' figures (on every page) and the precision of each commodity the page shows.
+         */
+        AccountBalances: {
+            /** Items */
+            items: components["schemas"]["AccountBalance"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Precision */
+            precision: components["schemas"]["CommodityPrecision"][];
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Roots */
+            roots: components["schemas"]["AccountBalance"][];
+            /** Total */
+            total: number | null;
+        };
+        /**
          * AccountItem
          * @description One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a
          *     posting's account.
@@ -738,8 +882,321 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        /** AgentApplyNotYetError */
-        AgentApplyNotYetError: {
+        /** AgentKeyBlockedError */
+        AgentKeyBlockedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_BLOCKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeyChange
+         * @description Any of the key's name, level and changes per hour.
+         */
+        AgentKeyChange: {
+            may?: components["schemas"]["May"] | null;
+            name?: components["schemas"]["KeyName"] | null;
+            per_hour?: components["schemas"]["PerHour"] | null;
+        };
+        /** AgentKeyNameTakenError */
+        AgentKeyNameTakenError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_NAME_TAKEN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyNotRevokedError */
+        AgentKeyNotRevokedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_NOT_REVOKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyRevokeNotSavedError */
+        AgentKeyRevokeNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_REVOKE_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyRevokedError */
+        AgentKeyRevokedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_REVOKED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeyUnknownError */
+        AgentKeyUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "not_found";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEY_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeyView
+         * @description One AI app's key as the window shows it: never the key, never its fingerprint.
+         */
+        AgentKeyView: {
+            /** Blocked */
+            blocked: boolean;
+            /** Created At */
+            created_at: string;
+            /** Id */
+            id: string;
+            /** Last Seen As */
+            last_seen_as: string | null;
+            /** Last Used On */
+            last_used_on: string | null;
+            may: components["schemas"]["May"];
+            /** Name */
+            name: string;
+            /** Per Hour */
+            per_hour: number;
+            /** Revoked At */
+            revoked_at: string | null;
+        };
+        /**
+         * AgentKeysData
+         * @description The list (`state` "ok"), or why there is none (then `keys` is empty and every change is refused).
+         */
+        AgentKeysData: {
+            /** Keys */
+            keys: components["schemas"]["AgentKeyView"][];
+            state: components["schemas"]["ListState"];
+        };
+        /** AgentKeysFullError */
+        AgentKeysFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AgentKeysNotSavedError */
+        AgentKeysNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AgentKeysUnavailableDetails
+         * @description Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),
+         *     `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next
+         *     start), `shared` (another user account may change the file: not the user's own, or its group or others may write
+         *     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22).
+         */
+        AgentKeysUnavailableDetails: {
+            why: components["schemas"]["AgentKeysUnavailableWhy"];
+        };
+        /** AgentKeysUnavailableError */
+        AgentKeysUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AGENT_KEYS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AgentKeysUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        AgentKeysUnavailableWhy: "damaged" | "newer" | "unreadable" | "shared";
+        /** AgentNoKeyError */
+        AgentNoKeyError: {
             /**
              * Class
              * @constant
@@ -749,7 +1206,7 @@ export interface components {
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
-            code: "AGENT_APPLY_NOT_YET";
+            code: "AGENT_NO_KEY";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */
@@ -976,6 +1433,18 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+        };
+        /**
+         * BalanceAfter
+         * @description One commodity of an account's balance after a posting, in units (S0319).
+         */
+        BalanceAfter: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
         };
         /**
          * BlockedFile
@@ -1628,6 +2097,13 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * ChangedAgentKey
+         * @description The key as the list holds it now; None after a remove.
+         */
+        ChangedAgentKey: {
+            entry: components["schemas"]["AgentKeyView"] | null;
+        };
+        /**
          * ChangedFile
          * @description A file the change writes, with the SHA-256 of its bytes before and after.
          */
@@ -1644,6 +2120,51 @@ export interface components {
             pre_sha: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /** ClosedUnits */
+        ClosedUnits: {
+            /** Commodity */
+            commodity: string;
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityBalance
+         * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
+         *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
+         *     itself, null when it has no sub-account holding postings.
+         */
+        CommodityBalance: {
+            /** Cleared Units */
+            cleared_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Own Units */
+            own_units: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Pending Units */
+            pending_units: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Units */
+            units: string & {
+                readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * CommodityPrecision
+         * @description How many decimals to show a commodity with: the ledger's display precision, else 2.
+         */
+        CommodityPrecision: {
+            /** Commodity */
+            commodity: string;
+            /** Digits */
+            digits: number;
         };
         /** CommodityTotal */
         CommodityTotal: {
@@ -1693,6 +2214,47 @@ export interface components {
          */
         ContractStepDetails: {
             step: components["schemas"]["ContractStep"];
+        };
+        /**
+         * CostWritten
+         * @description A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.
+         *     Example: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.
+         */
+        CostWritten: {
+            /** Commodity */
+            commodity: string | null;
+            /** Date */
+            date: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "{}" | "{{}}";
+            /** Label */
+            label: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Per */
+            per: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /** Total */
+            total: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+        };
+        /**
+         * CreatedAgentKey
+         * @description The new key, told once: `key` and the config holding it are kept nowhere.
+         */
+        CreatedAgentKey: {
+            /** Desktop Config */
+            desktop_config: string;
+            entry: components["schemas"]["AgentKeyView"];
+            /** Key */
+            key: string;
         };
         /**
          * CurrentData
@@ -1790,6 +2352,35 @@ export interface components {
         };
         /** @enum {string} */
         DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
+        /** EditSentToAddError */
+        EditSentToAddError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "EDIT_SENT_TO_ADD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * EncryptedFileDetails
          * @description The encrypted file the change would edit (ADR-0059; S0117), when the refusal names one.
@@ -2041,9 +2632,19 @@ export interface components {
             /** Commodity */
             commodity: string | null;
         };
+        /** Envelope[AccountBalances] */
+        Envelope_AccountBalances_: {
+            data: components["schemas"]["AccountBalances"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ActivityPage] */
         Envelope_ActivityPage_: {
             data: components["schemas"]["ActivityPage"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[AgentKeysData] */
+        Envelope_AgentKeysData_: {
+            data: components["schemas"]["AgentKeysData"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[AgentsData] */
@@ -2066,6 +2667,16 @@ export interface components {
             data: components["schemas"]["ChangeAnswer"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ChangedAgentKey] */
+        Envelope_ChangedAgentKey_: {
+            data: components["schemas"]["ChangedAgentKey"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[CreatedAgentKey] */
+        Envelope_CreatedAgentKey_: {
+            data: components["schemas"]["CreatedAgentKey"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[CurrentData] */
         Envelope_CurrentData_: {
             data: components["schemas"]["CurrentData"];
@@ -2074,6 +2685,11 @@ export interface components {
         /** Envelope[Discarded] */
         Envelope_Discarded_: {
             data: components["schemas"]["Discarded"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[Guide] */
+        Envelope_Guide_: {
+            data: components["schemas"]["Guide"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[HealthData] */
@@ -2164,7 +2780,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentApplyNotYetError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -2182,6 +2798,33 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /**
+         * Guide
+         * @description Every recipe's topic and job, and the asked recipe in full (null when no topic was asked).
+         */
+        Guide: {
+            recipe: components["schemas"]["GuideRecipe"] | null;
+            /** Recipes */
+            recipes: components["schemas"]["RecipeLine"][];
+        };
+        /** GuideRecipe */
+        GuideRecipe: {
+            /** Job */
+            job: string;
+            /** Pitfalls */
+            pitfalls: string[];
+            /** Steps */
+            steps: components["schemas"]["GuideStep"][];
+            /** Topic */
+            topic: string;
+        };
+        /** GuideStep */
+        GuideStep: {
+            /** Does */
+            does: string;
+            /** Tool */
+            tool: string;
+        };
         /** HealthData */
         HealthData: {
             engine: components["schemas"]["EngineStatus"];
@@ -2192,6 +2835,18 @@ export interface components {
             status: "ok";
             /** Version */
             version: string;
+        };
+        /**
+         * InClosedAccounts
+         * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
+         *     Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
+         *     may count money that was then in an open account.
+         */
+        InClosedAccounts: {
+            /** Accounts */
+            accounts: number;
+            /** Units */
+            units: components["schemas"]["ClosedUnits"][];
         };
         /** InternalError */
         InternalError: {
@@ -2315,6 +2970,7 @@ export interface components {
             /** Path */
             path: string;
         };
+        KeyName: string;
         /** LedgerChangingError */
         LedgerChangingError: {
             /**
@@ -2515,6 +3171,8 @@ export interface components {
         };
         /** @enum {string} */
         LedgerUnavailableReason: "folder_missing" | "not_a_folder" | "not_a_workspace" | "ledger_missing" | "ledger_not_a_file" | "ledger_elsewhere" | "unreadable";
+        /** @enum {string} */
+        ListState: "ok" | "damaged" | "newer" | "unreadable" | "shared";
         /**
          * ListedChange
          * @description A change as the Activity list shows it (the module's docstring): its status and the code that said "not
@@ -2600,11 +3258,20 @@ export interface components {
             change_ids?: string[] | null;
             /** Client */
             client?: string | null;
-            /** Entry */
+            /**
+             * Entry
+             * @description An entry's content_hash or key_digest: every change that names it.
+             */
             entry?: string | null;
-            /** Flagged */
+            /**
+             * Flagged
+             * @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.
+             */
             flagged?: boolean | null;
-            /** Kind */
+            /**
+             * Kind
+             * @description Who took part, as either party (who proposed it or who applied it).
+             */
             kind?: ("window" | "agent" | "assistant") | null;
             /**
              * Request Id
@@ -2639,6 +3306,8 @@ export interface components {
             /** Not Marked */
             not_marked: number;
         };
+        /** @enum {string} */
+        May: "read" | "change";
         /** Meta */
         Meta: {
             /** Config Version */
@@ -2756,6 +3425,16 @@ export interface components {
             delta: string & {
                 readonly __ftBrand: 'Money';
             };
+        };
+        /**
+         * NewAgentKey
+         * @description The new key's name, level and changes per hour.
+         */
+        NewAgentKey: {
+            may: components["schemas"]["May"];
+            name: components["schemas"]["KeyName"];
+            /** @default 60 */
+            per_hour: components["schemas"]["PerHour"];
         };
         /**
          * NewLedgerError
@@ -3042,6 +3721,7 @@ export interface components {
         };
         /** @enum {string} */
         PausedReason: "unfinished_save" | "earlier_unfinished";
+        PerHour: number;
         /** PlanAlreadyConfirmedError */
         PlanAlreadyConfirmedError: {
             /**
@@ -3172,7 +3852,12 @@ export interface components {
         };
         /**
          * PostingItem
-         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`.
+         * @description One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it
+         *     was written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an
+         *     edit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;
+         *     `auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written
+         *     posting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a
+         *     posting a plugin made by copying a written posting's metadata answers that posting's facts.
          */
         PostingItem: {
             /** Account */
@@ -3185,6 +3870,10 @@ export interface components {
             amount: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            /** Auto */
+            auto: boolean | null;
+            /** Balance After */
+            balance_after: components["schemas"]["BalanceAfter"][] | null;
             /** Commodity */
             commodity: string | null;
             /** Cost Amount */
@@ -3201,6 +3890,7 @@ export interface components {
             cost_label: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            cost_written: components["schemas"]["CostWritten"] | null;
             /** Memo */
             memo: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3211,6 +3901,9 @@ export interface components {
             }) | null;
             /** Price Commodity */
             price_commodity: string | null;
+            price_written: components["schemas"]["PriceWritten"] | null;
+            /** Source Index */
+            source_index: number | null;
         };
         /** PreviewStaleError */
         PreviewStaleError: {
@@ -3240,6 +3933,23 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * PriceWritten
+         * @description A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written
+         *     (the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked
+         *     `price_amount` is `10.05`.
+         */
+        PriceWritten: {
+            /** Amount */
+            amount: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            /**
+             * Form
+             * @enum {string}
+             */
+            form: "@" | "@@";
         };
         /**
          * Proposal
@@ -3426,6 +4136,13 @@ export interface components {
             text: string | null;
             /** Waiting */
             waiting: number;
+        };
+        /** RecipeLine */
+        RecipeLine: {
+            /** Job */
+            job: string;
+            /** Topic */
+            topic: string;
         };
         /**
          * RecordedBreak
@@ -4945,6 +5662,165 @@ export interface operations {
             };
         };
     };
+    agent_keys_api_app_agents_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AgentKeysData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_agent_key_api_app_agents_keys_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewAgentKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_CreatedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    change_agent_key_api_app_agents_keys__key_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentKeyChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_agent_key_api_app_agents_keys__key_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    revoke_agent_key_api_app_agents_keys__key_id__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ChangedAgentKey_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     quit_state_api_app_quiesce_get: {
         parameters: {
             query?: never;
@@ -5052,6 +5928,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_BootData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    guide_get: {
+        parameters: {
+            query?: {
+                topic?: ("add_transaction" | "change_transaction" | "undo_change" | "check_balance") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Guide_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */
@@ -5210,6 +6117,44 @@ export interface operations {
             };
         };
     };
+    accounts_balances: {
+        parameters: {
+            query: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Balances at the end of this day (YYYY-MM-DD). */
+                as_of: string;
+                /** @description Income and expenses are totalled from this day (YYYY-MM-DD, included); none: from the start. */
+                period_from?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountBalances_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     accounts_list: {
         parameters: {
             query?: {
@@ -5323,9 +6268,13 @@ export interface operations {
                 until?: string | null;
                 client?: string | null;
                 reviewed?: boolean | null;
+                /** @description An entry's content_hash or key_digest: every change that names it. */
                 entry?: string | null;
+                /** @description Who took part, as either party (who proposed it or who applied it). */
                 kind?: ("window" | "agent" | "assistant") | null;
+                /** @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back. */
                 flagged?: boolean | null;
+                /** @description subtree: the account and every account below it; exact: that account only. */
                 account_match?: "exact" | "subtree";
             };
             header?: never;

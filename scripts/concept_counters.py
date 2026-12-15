@@ -282,14 +282,18 @@ REVIEWED: dict[Site, str] = {
         "`_CODE` is the shape OFX gives CURDEF and CURSYM (ISO 4217: three capital letters; S0304): a statement "
         "file's field checked as OFX writes it, never a commodity of a ledger"
     ),
+    Site("app.mirror.listing", "<module>", "number-parsing", "a regex on written numbers"): (
+        "`_AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a running "
+        "balance read from the mirror must have (S0319 fix round 1, verifier F4); it reads no ledger text"
+    ),
     Site("app.platform.trail", "<module>", "number-parsing", "a regex on written numbers"): (
         "`AMOUNT` compiles the wire's one plain-notation shape (`app.domain.money.PLAIN_NOTATION`) that a trail "
         "record's amount must have to reach an agent bare as `Money` (S0238 rounds 1-2): no number is read from it"
     ),
     Site("app.domain.accounts", "<module>", "account-kinds", "a list of root names"): (
         "`KINDS` and `AccountKind` name the mirror's five canonical kinds and their one display order, shared by the "
-        "totals (S0231) and the Activity list's net effect (S0251); the kind itself is the mirror's `account_kind`, "
-        "never derived from a root here"
+        "totals (S0231) and the Activity list's net effect (S0251); `PERIOD_KINDS` the two the Accounts tree totals "
+        "over a period (S0324); the kind itself is the mirror's `account_kind`, never derived from a root here"
     ),
 }
 """(module, function, concept, shape) -> why the shape there is not a second implementation."""

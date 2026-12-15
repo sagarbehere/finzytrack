@@ -24,3 +24,6 @@ Option 1: it keeps v0.3's old-.xls import working now, matches how you decided T
 
 ## Answer (owner, verbatim, with date)
 "Bundle xlrd, ask lawyer (Recommended)" (owner, 2026-12-12, in session). To build: restore the set-aside xlrd reader (BL-0512), add xlrd to the reviewed list with its exact licence text, the Giffin acknowledgment in THIRD_PARTY_NOTICES, and the question to BL-0085's bundle review; fallback python-calamine if the lawyer says no.
+
+## Later (2026-12-14, session 5)
+The fallback named above, python-calamine, does not work for us: it exposes no number format for an .xls cell (the scale as written, INV-06, is lost) and it panics, aborts or allocates over 1 GB on crafted files (check of 2026-12-14). The owner then chose to keep xlrd and build an own reader only if the legal review says no or a new High appears against xlrd: BL-0635.

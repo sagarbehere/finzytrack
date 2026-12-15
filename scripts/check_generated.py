@@ -77,6 +77,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_totals_vectors.py", "--stdout"],
         ["scripts/oracle/gen_totals_vectors.py", "corpora/vectors/totals/", "engine/uv.lock"],
     ),
+    # The balances oracle (S0324; INV-02): Beancount's own sums for every account of each case, which
+    # `accounts.balances` must equal (backend/tests/accounts/test_balances_oracle.py).
+    "corpora/vectors/balances/balances.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],
@@ -95,6 +101,8 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
             "backend/src/app/platform/engine_jobs/",
             "backend/src/app/platform/errors/",
             "backend/src/app/platform/engine.py",
+            "backend/src/app/platform/adapters/app_folder.py",  # the start texts (S0323 round 4, V4-4)
+            "backend/src/app/platform/adapters/instance_lock.py",
             "backend/scripts/gen_engine_job_texts.py",
         ],
     ),

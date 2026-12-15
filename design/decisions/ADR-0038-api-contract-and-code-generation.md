@@ -2,7 +2,7 @@
 
 This record decides the API's shape and how the frontend client is generated from it.
 
-- **Status:** Accepted
+- **Status:** Accepted. Note of 2026-12-14 (S0335): recipe documents after format 3.
 - **Date:** 2026-10-24
 - **Deciders:** agent (within the decided stack), following owner-approved positions
 - **Area:** API, codegen
@@ -47,6 +47,10 @@ Owner, to the transaction table's direct save (⌘S applies at once; the review 
 
 - **Preview and confirm may combine for the user's own edits in the window** when the plan has nothing to acknowledge (no broken reconciled balance, no new ledger error) and every row it changes is on screen. The toast then says what was saved and offers Undo. Otherwise the review opens and applies only on a press (`design/specs/shared-layer.md` §2.4 item 5 and §6, ProposalReview; `design/specs/verticals/A-transactions.md`, "The draft and saving"). This widens "a non-destructive insert with nothing to acknowledge may combine both" above to any window edit that meets these conditions, deletes included.
 - **Agents are unchanged at this layer:** they still propose and then call apply with the plan id and hash (INV-13). The owner's "same rule" for agents is how the MCP instructions tell them when to ask the user (ADR-0073 note of 2026-12-03; shared-layer §4.4).
+
+## Note (2026-12-14): recipe documents after format 3 (S0335)
+
+A consequence of ADR-0029's amendments of 2026-12-14 (owner: strict checks from the start, "as recommended" for Q4 (b); format 3), recorded with the B-core design (`design/specs/verticals/B-dashboards-core.md` B.3, B.7, B.17). The Decision's "Recipe documents travel as `data` with unknown properties preserved" now holds only for a format 2 document in transport (it is read and upgraded on load; its unknown keys are kept in the file until a save writes format 3). A format 3 document is a closed object: an unknown key is an error with a located issue, never carried. To an AI caller a recipe document is one untrusted text (the JSON text, `UntrustedText`), since its strings come from files, other apps and other AIs; an issue goes out as its code, its words' template and typed arguments, never a composed sentence with recipe or ledger text inside it.
 
 ## References
 

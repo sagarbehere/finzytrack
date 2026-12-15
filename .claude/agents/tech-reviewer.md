@@ -11,6 +11,8 @@ You review **Part B** of one vertical design in `design/specs/verticals/` (PROCE
 
 **Attack:**
 - Each Part A job against Part B: is every job and state served, with a route, a test and an oracle for every number?
+- Every choice the user can make in Part A (each value of each control) has its behaviour in Part B; a choice with no behaviour, or a default that imposes an account layout, is a finding (owner, 2026-12-14, in session: "Do B2 also"; IMP-0124).
+- **Re-read mode** (IMP-0124): when given a design and the review baseline (a file or commit), read only what changed since that baseline and report its findings the same way, before the design is committed.
 - Each write path: the bytes it protects, its review-budget row, the outcome texts it can give, and whether a policy could forbid the setup it serves (PROCESS.md §3 step 2).
 - **Neighbours** of each mechanism (IMP-0100): name the missing ones. Every way in (a second call while one is open, a caller that leaves, a stop, a switch); everything shared (the thread pool, executor or loop each new wait holds and whether a stop or switch waits for it; the same text on other screens); what must stay silent.
 - Concepts that already exist (search the code before accepting a new one), layering, the memory rules (no resident ledger, bounded caches), and the ADRs it would contradict.

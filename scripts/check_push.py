@@ -329,7 +329,7 @@ GREEN = "green-push"
 # Document paths a package check reads (S0172 journal, "Which checks read which paths"): a change to one runs everything.
 # A path matches itself and everything below it.
 PACKAGE_READS = (
-    "design/backlog.md",  # backend tests/architecture/test_tla_mapping.py (a PLANNED row's backlog ID)
+    "design/backlog.md",  # backend test_tla_mapping.py (a PLANNED row's backlog ID); test_tool_guidance.py (S0333)
     "design/invariants.md",  # check_invariants.py --ran, after the package suites (the enforcement files)
     "design/specs/engine-jobs.md",  # backend test_engine_job_texts_spec.py, test_save_job.py
     "design/generated/engine-job-texts.md",  # the same two; frontend queryState.test.ts (S0203)

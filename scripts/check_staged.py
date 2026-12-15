@@ -82,8 +82,22 @@ SYNTHETIC_ASSETS = (
 # (Cleanest, Recommended)": "Name design/specs/verticals/assets/A-import/mockup.html in the guard as exempt from
 # statement detection (like the earlier named exemptions, IMP-0058/IMP-0112); every other scan (cards, IBAN, names,
 # amounts denylist) still runs on it. You review its content in every design round anyway." (IMP-0117.)
+# The Accounts mock-up (BL-0527): approved by the owner, 2026-12-13, choosing "Exempt this one path (Recommended)"
+# (inbox 20261212-accounts-mockup-guard-exemption; IMP-0122: the accepted mock-up is committed beside its design).
+# Transactions' accepted boards (S0336, BL-0527; IMP-0122, IMP-0127): the owner, 2026-12-14, in session: "Given that I
+# have spent so much time reviewing the mock ups, make sure that the UI implementing agents can see the mock ups.. it'd
+# be a pity of they end up creating UIs that look different from the mock ups I spent time reviewing." Only the two
+# files the sniff refused: board 6's invented register rows, and the canvas notes' inventory ranges ("1.11-1.15").
+# The standing rule for accepted mock-ups (owner, 2026-12-14, in session, answering "approve these two and accepted
+# mock-ups generally": "a"; IMP-0127, PROCESS.md §3): a file of an owner-accepted mock-up under
+# design/specs/verticals/assets/<vertical>/ may be added here by its exact path, after a by-eye check that its data is
+# invented, recorded in the commit's journal; never by folder or pattern, and the privacy scan always still runs.
 STATEMENT_SNIFF_EXEMPT = (
     "design/specs/verticals/assets/A-import/mockup.html",
+    "design/specs/verticals/assets/A-accounts/mockup.html",
+    "design/specs/verticals/assets/A-transactions/Account.dc.html",
+    "design/specs/verticals/assets/A-transactions/canvas.json",
+    "design/specs/verticals/assets/I-investments/mockup.html",
 )
 
 

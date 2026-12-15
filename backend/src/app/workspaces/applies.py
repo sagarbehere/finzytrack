@@ -11,8 +11,10 @@
    anything of the plan, and nothing is claimed or recorded. A plan the store neither holds nor remembers has no
    proposer to compare: the confirm's checks answer it as before. An id is used once, so its proposer cannot change
    between this check and the claim. Stated limit: agents share one token and name themselves (T6), so an agent
-   that knows another agent's plan id and hash, and claims its name, passes; the plan id and hash are told only to
-   the caller whose propose made them.
+   that knows another agent's plan id and hash, and claims its name or none (as a nameless agent's), passes; the plan
+   id and hash are told only to the caller whose propose made them until the plan is applied, after which
+   `changes.get` shows them to any agent and the rule still refuses another caller (S0317, security red team RT-2,
+   RT-3; BL-0518's server-set token names close it).
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
    (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the

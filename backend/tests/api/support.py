@@ -30,6 +30,7 @@ from app.boot.switching import SwitchView
 from app.main import REGISTRY
 from app.mcp.bridge import BridgeCommand
 from app.ops.registry import Registry
+from app.platform.agent_keys import KeyEntry
 from app.platform.engine_jobs.queue import QueueState, QuitFacts
 from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
@@ -43,6 +44,9 @@ VERSION = "9.9.9-test"
 PORT = 47_001
 TOKEN = "test-shell-token-" + "0" * 24
 AGENT_TOKEN = "test-agent-token-" + "1" * 24
+AGENT_KEY_ID = "testkey0001"
+AGENT_KEY = f"ftk_{AGENT_KEY_ID}_{'k' * 43}"
+"""The AI app key the tests' agents send (S0331): `FakeKeys` admits it, as a container's keys would."""
 CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
 """The callers the tests' apps admit (S0194): `Client` sends this Host and token on every request; an agent's client
 (`tests.mcp.support.Agent`) sends the agent token to `POST /mcp` (S0232)."""
@@ -178,6 +182,28 @@ class FakeSwitch:
 
 
 @dataclass
+class FakeKeys:
+    """`app.api.container.AgentKeysPort`'s agent half (S0331): admits `AGENT_KEY` only, as a key named "Tests" that may
+    change, and records each use (`uses`); the window's key routes take a real `AgentKeys` (`FakeContainer.keys`)."""
+
+    uses: list[tuple[str, str | None]] = field(default_factory=lambda: [])
+    checked: list[str] = field(default_factory=lambda: [])
+
+    def check(self, text: str) -> KeyEntry | None:
+        self.checked.append(text)
+        if text != AGENT_KEY:
+            return None
+        return KeyEntry(AGENT_KEY_ID, "Tests", "change", 60, "2026-12-14T00:00:00+00:00", None, None, None, "0" * 64)
+
+    def note_use(self, key_id: str, seen_as: str | None) -> bool:
+        self.uses.append((key_id, seen_as))
+        return False
+
+    def save_uses(self) -> bool:
+        return True
+
+
+@dataclass
 class FakeContainer:
     workspaces: FixedAccess
     boot: FixedBoot = field(default_factory=lambda: FixedBoot(Recovering()))
@@ -192,6 +218,12 @@ class FakeContainer:
     agents: bool = False  # the user's "Allow AI agents" (S0232): off, as the product's default
     switch_fails: bool = False  # S0248: the switch's write fails (agents then off, as `AgentSwitch.turn`)
     bridge: BridgeCommand = field(default_factory=lambda: BridgeCommand("/opt/ft/bin/python3", "/opt/ft/app data"))
+    keys: Any = field(default_factory=FakeKeys)  # S0323: a key route's test's `AgentKeys`; S0331: else `FakeKeys`
+
+    @property
+    def agent_keys(self) -> Any:
+        """The AI app keys (S0323, `app.api.agent_keys`): the store a test put in `keys`."""
+        return self.keys
 
     def agents_allowed(self) -> bool:
         """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""

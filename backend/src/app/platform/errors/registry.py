@@ -59,6 +59,7 @@ class ErrorCode(StrEnum):
     CHANGE_NOT_SAVED = "CHANGE_NOT_SAVED"
     ACK_REQUIRED = "ACK_REQUIRED"
     ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
+    EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -103,8 +104,17 @@ class ErrorCode(StrEnum):
     OPERATION_UNKNOWN = "OPERATION_UNKNOWN"
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
-    AGENT_APPLY_NOT_YET = "AGENT_APPLY_NOT_YET"
+    AGENT_NO_KEY = "AGENT_NO_KEY"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
+    AGENT_KEYS_UNAVAILABLE = "AGENT_KEYS_UNAVAILABLE"
+    AGENT_KEYS_FULL = "AGENT_KEYS_FULL"
+    AGENT_KEY_NAME_TAKEN = "AGENT_KEY_NAME_TAKEN"
+    AGENT_KEY_UNKNOWN = "AGENT_KEY_UNKNOWN"
+    AGENT_KEY_REVOKED = "AGENT_KEY_REVOKED"
+    AGENT_KEY_NOT_REVOKED = "AGENT_KEY_NOT_REVOKED"
+    AGENT_KEYS_NOT_SAVED = "AGENT_KEYS_NOT_SAVED"
+    AGENT_KEY_BLOCKED = "AGENT_KEY_BLOCKED"
+    AGENT_KEY_REVOKE_NOT_SAVED = "AGENT_KEY_REVOKE_NOT_SAVED"
     SESSION_UNKNOWN = "SESSION_UNKNOWN"
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
@@ -122,6 +132,19 @@ class WorkspaceNotOpenDetails:
 
     open_workspace: str | None
     switching: bool
+
+
+type AgentKeysUnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentKeysUnavailableDetails:
+    """Why the list of AI app keys cannot be used (S0323, `app.platform.agent_keys`): `damaged` (not a list of ours),
+    `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read; it may pass at the next
+    start), `shared` (another user account may change the file: not the user's own, or its group or others may write
+    it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
+
+    why: AgentKeysUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,6 +524,10 @@ class ErrorSpec:
     data_safe: bool
     next_step: str
     details: type | None
+    see: str | None = None
+    """S0333 (BL-0625; shared-layer §4.6 item 2): the MCP tool that is the plain remedy, which an AI app's error
+    carries as `see` (the window's envelope does not); None: no one tool. A wrong-tool refusal's `next_step` names it
+    (`tests/mcp/test_tool_guidance.py`)."""
 
 
 def specs() -> tuple[ErrorSpec, ...]:
@@ -531,6 +558,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Open a workspace from the workspace list.",
             details=None,
+            see="workspaces_current",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_OPEN,
@@ -540,6 +568,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,
             next_step="Switch back to this workspace, or continue in the open one.",
             details=WorkspaceNotOpenDetails,
+            see="workspaces_current",
         ),
         ErrorSpec(
             ErrorCode.WORKSPACE_NOT_READY,
@@ -673,7 +702,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # the user decides: Save anyway or Cancel (ADR-0067)
             message="This change adds new errors to your ledger, so Finzytrack did not save it yet.",
             data_safe=True,  # nothing of this change was written
-            next_step="Check the errors listed, then choose Save anyway or Cancel.",
+            # S0317 (verifier V1-F2): one text true for the window (its review's save) and an agent (its acknowledged
+            # keys), never a window button's name: an agent relays it
+            next_step="Check the new errors listed. To save the change anyway, accept them and save it again.",
             details=AckRequiredDetails,
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
@@ -686,6 +717,21 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was made: nothing was written
             next_step="Use one of your ledger's accounts, or open the new account first.",
             details=AccountUnknownDetails,
+            see="accounts_list",
+        ),
+        ErrorSpec(
+            ErrorCode.EDIT_SENT_TO_ADD,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This tool only adds a new transaction, and the request has fields that name an existing one.",
+            data_safe=True,  # refused before the input was read: nothing was prepared or written
+            # S0333 round 1 (verifier V1): the input cannot tell a new transaction copied from a listed one from an
+            # edit, so the next step leaves both open and names every key the refusal reads (the guidance check)
+            next_step="If this is a new transaction, send it again without id, transaction_id, content_hash, "
+            "key_digest or target. To change an existing transaction, ask the user to change it in Finzytrack.",
+            details=None,
+            # S0333: no AI tool changes a transaction yet; A-transactions TS6's transactions_propose_edit (BL-0627)
+            see=None,
         ),
         ErrorSpec(
             ErrorCode.ACK_UNEXPECTED,
@@ -882,6 +928,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # a refusal before planning: nothing was written
             next_step="Try again in a moment. If it keeps happening, undo the change by hand.",
             details=ChangeNotSettledDetails,
+            see="changes_get",
         ),
         ErrorSpec(
             ErrorCode.CHANGE_RECORDED_BY_NEWER,
@@ -929,6 +976,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Undo it first.",
             details=ChangeTouchedLaterDetails,
+            see="changes_propose_undo",
         ),
         # policy 6 (owner, 2026-12-08: "Honest refusal now (Cheapest, Recommended)"): a later change the engine names
         # cannot itself be undone (already undone, or an undo), so "undo it first" would be a dead end (BL-0467)
@@ -1191,13 +1239,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Ask the user to open Finzytrack and turn on Allow AI agents in Settings, then try again.",
             details=None,
         ),
+        # S0331 (BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §4.1 step 4): an AI app's call that carries
+        # no key the list admits now (none, unknown, revoked or blocked); its words are the design's
         ErrorSpec(
-            ErrorCode.AGENT_APPLY_NOT_YET,
+            ErrorCode.AGENT_NO_KEY,
             ErrorClass.FORBIDDEN,
-            retryable=False,
-            message="Finzytrack does not let AI agents save changes to a ledger yet.",
-            data_safe=True,  # refused before anything ran: nothing was saved
-            next_step="Ask the user to make the change in the Finzytrack window.",
+            retryable=False,  # the same call is refused until the app is connected with a valid key
+            message="This AI app has no valid Finzytrack key.",
+            data_safe=True,  # refused before anything was read or run
+            next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way
@@ -1208,6 +1258,97 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Finzytrack could not save the Allow AI agents setting. AI agents are off for now.",
             data_safe=True,  # no ledger byte is touched; only the app's own setting file
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key routes
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file is damaged, newer, unreadable or shared until the user acts and restarts
+            message="Finzytrack cannot use its list of AI app keys, so no AI app key works now.",
+            data_safe=True,  # the list is never rewritten in this state; no ledger byte is touched
+            next_step="Open Settings, AI apps, to see why.",
+            details=AgentKeysUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Finzytrack keeps at most 50 AI app keys, revoked ones included.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a revoked key first.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_NAME_TAKEN,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Another AI app key already has this name.",
+            data_safe=True,  # refused before anything was written
+            next_step="Choose another name.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="Finzytrack has no AI app key with this id.",
+            data_safe=True,  # refused before anything was written
+            next_step="Read the list of AI apps again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_REVOKED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This AI app key is revoked, so it cannot be changed.",
+            data_safe=True,  # refused before anything was written
+            next_step="To connect the app again, give it a new key.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_NOT_REVOKED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="Only a revoked AI app key can be removed.",
+            data_safe=True,  # refused before anything was written
+            next_step="Revoke the key first.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEYS_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write of the list that failed just now may pass
+            message="Finzytrack could not save its list of AI app keys. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_BLOCKED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write of the list that failed just now may pass
+            message=(
+                "Not saved: Finzytrack could not save the change to this AI app's key. The app is blocked until "
+                "Finzytrack restarts. It may then connect again, as before the change."
+            ),
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_KEY_REVOKE_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            # S0323 round 1 (red team RT-4): a revoke's own words, so nobody reads a failed revoke as done
+            retryable=True,  # a write of the list that failed just now may pass
+            message=(
+                "Not revoked: Finzytrack could not save the revoke. The app is blocked until Finzytrack restarts, "
+                "but then its key works again."
+            ),
+            data_safe=True,  # the write failed before its rename: the old list is on disk; no ledger byte is touched
+            next_step=(
+                "Revoke the key again now. If it keeps failing, check that Finzytrack's app data folder can be written."
+            ),
             details=None,
         ),
         ErrorSpec(

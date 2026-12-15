@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Saving the draft</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#4338ca}a:hover{color:#3730a3}
+.ft{font-family:Inter,system-ui,sans-serif;color:#111827;background:#f6f7f9;font-size:14px;font-variant-numeric:tabular-nums}
+.cap{font-size:11px;border:1px solid #d6d9e0;border-radius:5px;padding:0 5px;color:#5b6372;background:#fff;font-weight:500}
+.capw{font-size:11px;border:1px solid rgba(255,255,255,.5);border-radius:5px;padding:0 5px;font-weight:500}
+h2{font-size:18px;margin:0;font-weight:700;letter-spacing:-0.01em}
+h3{font-size:13px;margin:0;color:#5b6372;font-weight:600;letter-spacing:.02em}
+.mute{color:#5b6372}.sm{font-size:12.5px}
+.btn{height:34px;border-radius:8px;padding:0 12px;font:500 13.5px Inter,sans-serif;border:1px solid #d6d9e0;background:#fff;color:#111827;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn.pri{background:#4338ca;color:#fff;border-color:#4338ca;font-weight:600}
+.btn.focus{box-shadow:0 0 0 3px rgba(30,27,75,.35)}
+.panel{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 1px 2px rgba(16,24,40,.04);padding:16px}
+.draft{border-radius:10px;box-shadow:0 0 0 1px #c7cdfa;padding:9px 12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toast{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 8px 24px rgba(16,24,40,.14);width:356px;padding:12px 14px;display:flex;gap:10px;align-items:center;font-size:14px;box-sizing:border-box}
+.dlg{background:#fff;border-radius:12px;box-shadow:0 0 0 1px #e4e7ec,0 24px 64px rgba(16,24,40,.25);overflow:hidden}
+.warn{background:#fbf1de;color:#7f5300;border-radius:10px;padding:10px 12px;font-size:13.5px}
+.pill{background:#f6f7f9;border-radius:8px;padding:6px 9px;font-size:13px;box-shadow:0 0 0 1px #eef0f3;white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:13.5px}
+th{font-size:12px;font-weight:500;color:#5b6372;text-align:left;padding:7px 9px;background:#fafbfc;border-bottom:1px solid #e4e7ec;border-right:1px solid #eceef2}
+td{padding:6px 9px;white-space:nowrap;vertical-align:top;border-right:1px solid #eceef2}
+tbody.t tr:first-child td{border-top:1px solid #d9dce3}
+tbody.t tr+tr td{border-top:1px solid #f1f2f5}
+.grp td{background:#f3f4f7;font-weight:600;font-size:12.5px;color:#374151;border-top:1px solid #d9dce3}
+.num{color:#5b6372;background:#fafbfc}
+.r{text-align:right}
+.pos{color:#15803d}.neg{color:#b91c1c}
+s{color:#5b6372}
+.foc td{box-shadow:inset 0 2px 0 rgba(30,27,75,.5)}
+ul{margin:6px 0 0;padding-left:18px;line-height:1.6}
+</style>
+</helmet>
+<div class="ft" style="width:1440px;height:1000px;box-sizing:border-box;padding:26px 28px;display:grid;grid-template-columns:minmax(0,500px) minmax(0,1fr);gap:28px">
+
+<div style="display:flex;flex-direction:column;gap:16px">
+<div class="panel">
+<h3>A · NOTHING TO WARN ABOUT: ⌘S SAVES AT ONCE</h3>
+<div class="draft" style="margin-top:12px"><b>Draft</b><span class="mute sm">2 steps · 3 transactions</span><span style="flex:1"></span><button class="btn">Review…</button><button class="btn pri">Save<span class="capw">⌘S</span></button></div>
+<p class="sm mute" style="margin:12px 0">You changed cells you can see; nothing breaks a reconciled balance and no new ledger errors appear. One press saves. The change is one entry in Activity, with one Undo.</p>
+<div class="toast" role="status"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#15803d" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg><span style="flex:1"><b>Saved 3 transactions.</b></span><button class="btn" style="height:28px">Undo</button></div>
+<div class="toast" role="status" style="margin-top:10px"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#15803d" stroke-width="2" aria-hidden="true"><path d="M5 12l5 5 9-10"></path></svg><span style="flex:1"><b>Saved 42 transactions.</b> <span class="mute">2 removed.</span></span><button class="btn" style="height:28px">Undo</button></div>
+</div>
+
+<div class="panel">
+<h3>WHEN THE REVIEW OPENS INSTEAD</h3>
+<ul class="sm">
+<li>the save would break a balance that matched your statement;</li>
+<li>it would add a new ledger error (a warning you can save anyway);</li>
+<li>it touches transactions that are not on screen (for example "all 412 matching").</li>
+</ul>
+<p class="sm mute" style="margin:8px 0 0">Review… is always there if you want to look first. A failed save keeps the draft and says why.</p>
+</div>
+
+<div class="panel">
+<h3>DISCARD ASKS FIRST</h3>
+<div class="dlg" role="alertdialog" aria-labelledby="dd" style="margin-top:12px;padding:16px;box-shadow:0 0 0 1px #e4e7ec">
+<b id="dd">Discard the draft?</b>
+<p class="sm mute" style="margin:6px 0 12px">3 steps and 42 changed transactions will be lost. Your ledger has not been changed.</p>
+<div style="display:flex;justify-content:flex-end;gap:8px"><button class="btn focus">Cancel</button><button class="btn" style="color:#b91c1c;border-color:#e8b4b4">Discard 42 changes</button></div>
+</div>
+<p class="sm mute" style="margin:8px 0 0">Opens with focus on Cancel. Leaving the page or closing the window with a draft asks the same.</p>
+</div>
+</div>
+
+<div class="dlg" role="dialog" aria-labelledby="rv" style="align-self:start">
+<div style="padding:18px 20px 10px">
+<h2 id="rv">Review before saving</h2>
+<p class="sm mute" style="margin:4px 0 0">This save breaks a balance that matched your statement. Look at it, then save or cancel.</p>
+</div>
+<div class="warn" style="margin:4px 20px 0"><b>Breaks a reconciled balance.</b> Checking on 2026-11-30: was 4,210.00 = statement; after this change 4,150.00, off by −60.00 EUR. <a href="#c" style="color:#7f5300">Show the transaction</a></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:12px 20px 0" aria-label="Net effect">
+<span class="pill">Expenses:Food:Groceries <b class="neg">−96.15 EUR</b></span>
+<span class="pill">Expenses:Home:Repairs <b class="pos">+60.00 EUR</b></span>
+<span class="pill">Assets:Bank:Checking <b class="pos">+40.35 EUR</b></span>
+<span class="pill mute">1 other account</span>
+</div>
+<div style="display:flex;gap:22px;border-bottom:1px solid #e5e7eb;margin:14px 20px 0;font-size:13.5px"><span style="padding-bottom:8px;box-shadow:inset 0 -2px 0 #4338ca;font-weight:500">Transactions (3)</span><span class="mute" style="padding-bottom:8px">File diff (1 file)</span></div>
+<table aria-label="Changed transactions">
+<thead><tr><th style="padding-left:20px;width:22px">#</th><th>Date</th><th>Payee</th><th>Narration</th><th>Account</th><th class="r">Amount</th><th style="padding-right:20px">Currency</th></tr></thead>
+<tbody>
+<tr class="grp"><td colspan="7" style="padding-left:20px">Changed · 1</td></tr>
+</tbody>
+<tbody class="t foc">
+<tr><td rowspan="2" class="num" style="padding-left:20px">1</td><td rowspan="2">2026-11-20</td><td rowspan="2">Hardware Store</td><td rowspan="2">Paint for the hallway</td><td>Expenses:Home:Repairs</td><td class="r"><s>45.00</s> <span class="pos">105.00</span></td><td style="padding-right:20px">EUR</td></tr>
+<tr><td>Assets:Bank:Checking</td><td class="r"><s>−45.00</s> <span class="neg">−105.00</span></td><td style="padding-right:20px">EUR</td></tr>
+</tbody>
+<tbody>
+<tr class="grp"><td colspan="7" style="padding-left:20px">Removed · 2</td></tr>
+</tbody>
+<tbody class="t">
+<tr><td rowspan="2" class="num" style="padding-left:20px">2</td><td rowspan="2"><s>2026-12-02</s></td><td rowspan="2"><s>Market Hall</s></td><td rowspan="2"><s>Weekly shop</s></td><td><s>Expenses:Food:Groceries</s></td><td class="r"><s>96.15</s></td><td style="padding-right:20px"><s>EUR</s></td></tr>
+<tr><td><s>Assets:Bank:Checking</s></td><td class="r"><s>−96.15</s></td><td style="padding-right:20px"><s>EUR</s></td></tr>
+</tbody>
+<tbody class="t">
+<tr><td rowspan="2" class="num" style="padding-left:20px">3</td><td rowspan="2"><s>2026-12-01</s></td><td rowspan="2"><s>Coffee Corner</s></td><td rowspan="2"><s>Latte</s></td><td><s>Expenses:Food:Coffee</s></td><td class="r"><s>4.20</s></td><td style="padding-right:20px"><s>EUR</s></td></tr>
+<tr><td><s>Assets:Bank:Checking</s></td><td class="r"><s>−4.20</s></td><td style="padding-right:20px"><s>EUR</s></td></tr>
+</tbody>
+</table>
+<div style="padding:14px 20px;border-top:1px solid #e5e7eb;display:flex;align-items:center;gap:10px;margin-top:10px">
+<span class="sm mute">Same grid as the table. Focus starts on the list, so Enter saves nothing.</span><span style="flex:1"></span>
+<button class="btn">Cancel<span class="cap">Esc</span></button>
+<button class="btn pri">Save with 1 warning<span class="capw">⌘↵</span></button>
+</div>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

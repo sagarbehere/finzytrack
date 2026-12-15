@@ -37,6 +37,7 @@ from app.mcp import bridge
 from app.mcp.bridge import MAX_LINE, NO_ANSWER, NOT_RUNNING, RUN_FILE, Bridge, read_run
 from app.mcp.signing import (
     CHALLENGE_HEADER,
+    KEY_HEADER,
     NONCE_HEADER,
     PROOF_HEADER,
     SIGNATURE_HEADER,
@@ -1245,3 +1246,311 @@ def test_the_desktop_config_escapes_a_windows_path() -> None:
     text = bridge.desktop_config("C:\\FT\\python.exe", "C:\\FT\\Data")
     assert "C:\\\\FT\\\\python.exe" in text
     assert json.loads(text)["mcpServers"]["finzytrack"]["args"][-1] == "C:\\FT\\Data"
+
+
+# -- S0331 (BL-0518 K1b): the AI app's key (`design/specs/verticals/S-K-ai-app-keys.md` §4.1: "Only to a proved app,
+# the call adds `X-FT-Agent-Key: <key>`, unsigned"; §4.2: `--key-file`, "the key stays on the server in a 0600 file";
+# S0323's red team RT-9: the environment variable dropped once read; the key file judged as the run file is) ---------
+
+KEY = "ftk_" + "Q" * 11 + "_" + "w" * 43
+KEY_LOWER = KEY_HEADER.lower()
+
+
+def keyed_bridge(folder: Path, key: str | bridge.KeyProblem | None, *lines: bytes) -> list[dict[str, Any]]:
+    out = Out()
+    assert Bridge(folder, out, key).serve(io.BytesIO(b"".join(lines))) == 0
+    return out.lines()
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_the_key_rides_on_each_call_never_on_a_hello(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    answers = keyed_bridge(folder, KEY, rpc(1, "initialize", {"clientInfo": {"name": "c"}}), rpc(2, "tools/list"))
+    assert len(answers) == 2
+    assert [h.get(KEY_LOWER) for _, h, _ in app.seen] == [KEY, KEY]
+    assert len(app.hellos) == 2
+    assert all(KEY_LOWER not in h and all(KEY not in v for v in h.values()) for h in app.hellos)
+    assert all(KEY.encode() not in body for body in app.raw)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_bridge_without_a_key_sends_none(app: FakeApp, folder: Path) -> None:
+    write_run(folder, app.start())
+    keyed_bridge(folder, None, rpc(1, "ping"))
+    ((_, headers, _),) = app.seen
+    assert KEY_LOWER not in headers
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.parametrize("proof", ["0" * 64, None])
+def test_a_stranger_on_the_port_never_sees_the_key(app: FakeApp, folder: Path, proof: str | None) -> None:
+    """A peer without the launch token (a forged proof, or a refused hello) gets the hello only: no key."""
+    if proof is None:
+        app.token = "a-program-that-is-not-finzytrack-" + "z" * 20
+    else:
+        app.forge = proof
+    write_run(folder, app.start())
+    (answer,) = keyed_bridge(folder, KEY, rpc(1, "tools/call", {"name": "query_sql"}))
+    assert tool_text(answer) == NOT_RUNNING
+    assert app.seen == []
+    assert all(KEY_LOWER not in h and all(KEY not in v for v in h.values()) for h in app.hellos)
+    assert all(KEY.encode() not in body for body in app.raw)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_the_exchange_made_again_after_a_restart_carries_the_key(app: FakeApp, folder: Path) -> None:
+    port = app.start()
+    write_run(folder, port, token=OTHER_TOKEN)
+
+    def restarted() -> None:
+        write_run(folder, port)
+
+    app.on_hello = restarted
+    (answer,) = keyed_bridge(folder, KEY, rpc(1, "ping"))
+    assert answer["result"] == {"echo": "ping"}
+    assert [h.get(KEY_LOWER) for _, h, _ in app.seen] == [KEY]
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.inv("INV-23")
+def test_the_key_is_taken_from_the_environment_and_removed_from_it() -> None:
+    environ = {bridge.KEY_ENV: f"  {KEY}\n", "OTHER": "kept"}
+    assert bridge.take_key(environ, None) == KEY
+    assert environ == {"OTHER": "kept"}
+    assert bridge.take_key(environ, None) is None
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.parametrize("value", ["", "   ", "ftk key with spaces", "ftk_café", "k" * 129, "a\nb", "ftk;rm"])
+def test_a_value_no_key_has_is_not_sent(value: str) -> None:
+    assert bridge.take_key({bridge.KEY_ENV: value}, None) is None
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_any_value_of_the_keys_alphabet_is_sent_for_the_app_to_judge() -> None:
+    assert bridge.take_key({bridge.KEY_ENV: "k" * 128}, None) == "k" * 128
+    assert bridge.take_key({bridge.KEY_ENV: "ftk_typo"}, None) == "ftk_typo"
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.inv("INV-23")
+def test_main_removes_the_key_from_its_own_environment(
+    folder: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """RT-9: once read, `FINZYTRACK_KEY` is gone from the bridge's environment, so no process it might start inherits
+    it."""
+    monkeypatch.setenv(bridge.KEY_ENV, KEY)
+    taken: list[object] = []
+    real = bridge.Bridge.serve
+
+    def serve(self: Bridge, inp: Any) -> int:
+        taken.append(self.key)
+        taken.append(os.environ.get(bridge.KEY_ENV))
+        return real(self, io.BytesIO(b""))
+
+    monkeypatch.setattr(bridge.Bridge, "serve", serve)
+    assert bridge.main(["--app-local-data", str(folder)]) == 0
+    assert taken == [KEY, None]
+    assert bridge.KEY_ENV not in os.environ
+
+
+def key_file(tmp_path: Path, content: bytes = KEY.encode() + b"\n", mode: int = 0o600) -> Path:
+    path = tmp_path / "key"
+    path.write_bytes(content)
+    if POSIX:
+        path.chmod(mode)
+    return path
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_key_file_of_this_user_only_is_read_and_wins_over_the_environment(tmp_path: Path) -> None:
+    path = key_file(tmp_path)
+    environ = {bridge.KEY_ENV: "ftk_from_env"}
+    assert bridge.take_key(environ, path) == KEY
+    assert environ == {}  # removed even though the file was used
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason=POSIX_OWNERS)
+@pytest.mark.parametrize("mode", [0o640, 0o604, 0o620, 0o602, 0o644, 0o660, 0o606, 0o610, 0o601])
+def test_a_key_file_others_may_read_or_change_is_never_used(tmp_path: Path, mode: int) -> None:
+    path = key_file(tmp_path, mode=mode)
+    assert bridge.take_key({}, path) == bridge.KeyProblem(bridge.KEY_FILE_SHARED)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason=POSIX_OWNERS)
+@pytest.mark.parametrize("mode", [0o600, 0o400, 0o700])
+def test_a_key_file_only_this_user_may_read_is_used(tmp_path: Path, mode: int) -> None:
+    assert bridge.take_key({}, key_file(tmp_path, mode=mode)) == KEY
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason=POSIX_OWNERS)
+def test_a_key_file_another_user_owns_is_never_used(tmp_path: Path) -> None:
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    path = key_file(tmp_path)
+    assert bridge.read_key_file(path, uid=os.getuid()) == KEY
+    assert bridge.read_key_file(path, uid=os.getuid() + 1) == bridge.KeyProblem(bridge.KEY_FILE_SHARED)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason=POSIX_OWNERS)
+def test_a_link_to_a_private_key_file_is_followed_and_its_target_judged(tmp_path: Path) -> None:
+    target = key_file(tmp_path)
+    link = tmp_path / "linked-key"
+    link.symlink_to(target)
+    assert bridge.take_key({}, link) == KEY
+    target.chmod(0o644)
+    assert bridge.take_key({}, link) == bridge.KeyProblem(bridge.KEY_FILE_SHARED)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_key_file_that_is_missing_a_folder_or_too_large_is_unreadable(tmp_path: Path) -> None:
+    unreadable = bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)
+    assert bridge.take_key({}, tmp_path / "missing") == unreadable
+    (tmp_path / "a-folder").mkdir(mode=0o700)
+    assert bridge.take_key({}, tmp_path / "a-folder") == unreadable
+    big = key_file(tmp_path, KEY.encode() + b" " * bridge.MAX_KEY_FILE)
+    assert bridge.take_key({}, big) == unreadable
+    at_limit = key_file(tmp_path, KEY.encode() + b" " * (bridge.MAX_KEY_FILE - len(KEY)))
+    assert bridge.take_key({}, at_limit) == KEY
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason="a FIFO is POSIX's")
+def test_a_fifo_given_as_the_key_file_is_never_waited_on(tmp_path: Path) -> None:
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    fifo = tmp_path / "key"
+    os.mkfifo(fifo, 0o600)
+    answers: list[object] = []
+    looker = threading.Thread(target=lambda: answers.append(bridge.take_key({}, fifo)), daemon=True)
+    looker.start()
+    looker.join(WAIT)
+    assert not looker.is_alive(), "the bridge waited on a FIFO"
+    assert answers == [bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)]
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.skipif(not POSIX, reason="a FIFO and a device are POSIX's")
+@pytest.mark.parametrize("kind", ["fifo", "device"])
+def test_a_fifo_or_a_device_at_the_key_files_name_is_never_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """S0331 round 2 (R2-3): the look refuses anything but a regular file before any open (the module's docstring: "a
+    FIFO or a device is never opened"); opening a FIFO's read end releases a waiting writer, a device's open can act."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    if kind == "fifo":
+        path = tmp_path / "key"
+        os.mkfifo(path, 0o600)
+    else:
+        path = Path("/dev/null")  # a character device on every POSIX system; only looked at here
+    opened: list[object] = []
+
+    def never(p: object, *args: Any, **kwargs: Any) -> int:
+        opened.append(p)
+        raise OSError("opened")
+
+    monkeypatch.setattr(os, "open", never)
+    assert bridge.read_key_file(path) == bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)
+    assert opened == [], "the key file's name was opened though it is not a regular file"
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_key_file_holding_no_keys_form_sends_no_key(tmp_path: Path) -> None:
+    assert bridge.take_key({}, key_file(tmp_path, b"\xff\xfe not text")) is None
+    assert bridge.take_key({}, key_file(tmp_path, b"")) is None
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.parametrize("text", [bridge.KEY_FILE_SHARED, bridge.KEY_FILE_UNREADABLE])
+def test_a_key_file_not_used_answers_every_request_itself_and_posts_nothing(
+    app: FakeApp, folder: Path, text: str
+) -> None:
+    write_run(folder, app.start())
+    answers = keyed_bridge(folder, bridge.KeyProblem(text), rpc(1, "initialize"), rpc(2, "tools/call", {"name": "x"}))
+    assert {a["id"]: a.get("error", a.get("result")) for a in answers} == {
+        1: {"code": -32000, "message": text},
+        2: {"content": [{"type": "text", "text": text}], "isError": True},
+    }
+    assert app.raw == []
+    assert app.hellos == []
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+@pytest.mark.inv("INV-23")
+def test_the_key_file_option_runs_as_the_command_and_writes_nothing_to_stderr(tmp_path: Path, folder: Path) -> None:
+    path = key_file(tmp_path, mode=0o644)
+    done = subprocess.run(  # noqa: S603 (this interpreter, the module under test, temp files)
+        [sys.executable, "-I", "-m", "app.mcp.bridge", "--app-local-data", str(folder), "--key-file", str(path)],
+        input=rpc(1, "ping"),
+        capture_output=True,
+        check=False,
+        env={**os.environ, bridge.KEY_ENV: KEY},
+    )
+    assert done.returncode == 0
+    expected = bridge.KEY_FILE_SHARED if POSIX else NOT_RUNNING
+    assert json.loads(done.stdout) == {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": expected}}
+    assert done.stderr == b""
+
+
+def test_the_key_file_texts_are_plain() -> None:
+    assert bridge.KEY_FILE_SHARED == (
+        "Finzytrack did not use the key file: another user account may read or change it. "
+        "Make the file yours and readable only by you, then start this AI app again."
+    )
+    assert bridge.KEY_FILE_UNREADABLE == (
+        "Finzytrack could not read the key file given with --key-file. Check that it is a file of yours, "
+        "then start this AI app again."
+    )
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_key_file_swapped_in_between_the_look_and_the_open_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The name is looked at (`os.stat`), then opened: the file opened must be the one looked at."""
+    path = key_file(tmp_path)
+    assert bridge.read_key_file(path) == KEY
+    other = tmp_path / "other"
+    other.write_text("x")
+    real = os.stat
+
+    def swapped(p: str | os.PathLike[str], *args: Any, **kwargs: Any) -> os.stat_result:
+        return real(other) if Path(p) == path else real(p, *args, **kwargs)
+
+    monkeypatch.setattr(os, "stat", swapped)
+    assert bridge.read_key_file(path) == bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)
+
+
+@pytest.mark.cap("CAP-MCP-KEYS")
+def test_a_fifo_swapped_in_between_the_look_and_the_open_never_holds_the_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S0331 round 1 (V-4, RT-3; brief D8): the key file is opened without waiting, so a FIFO put at the name after the
+    look (a regular file then) is opened at once, seen for what it is on the descriptor and never read."""
+    if sys.platform == "win32":  # a raise, not a call, so pyright checks the rest for POSIX only (S0113)
+        raise pytest.skip.Exception(POSIX_OWNERS)
+    path = key_file(tmp_path)
+    real = os.stat
+
+    def stat_then_swap(p: str | os.PathLike[str], *args: Any, **kwargs: Any) -> os.stat_result:
+        looked = real(p, *args, **kwargs)
+        if Path(p) == path:
+            path.unlink()
+            os.mkfifo(path, 0o600)  # the swap, between the look and the open
+        return looked
+
+    monkeypatch.setattr(os, "stat", stat_then_swap)
+    answers: list[object] = []
+    opener = threading.Thread(target=lambda: answers.append(bridge.read_key_file(path)), daemon=True)
+    opener.start()
+    opener.join(5.0)  # an open that does not wait returns at once
+    if opener.is_alive():  # release the held open (a writer pairs with it) so the thread ends, then fail
+        os.close(os.open(path, os.O_WRONLY))
+        opener.join(WAIT)
+        pytest.fail("the bridge waited on a FIFO swapped in after the look")
+    assert answers == [bridge.KeyProblem(bridge.KEY_FILE_UNREADABLE)]

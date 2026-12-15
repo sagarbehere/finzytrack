@@ -2,7 +2,7 @@
 
 This record decides the recipe invariant, the recipe engine, how the format evolves, and budget semantics.
 
-- **Status:** Accepted
+- **Status:** Accepted. Amended 2026-12-14 (no widget library, format 3, strict checks, budgets state their goal) and again 2026-12-14 (S0335: budgets' three answers and direction, conversion only when asked, written prices, `dashboards.run`).
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** recipes, dashboards, budgets
@@ -38,6 +38,26 @@ Dashboards are a non-negotiable product principle: users author them. v0.3 inter
 
 - Only 1 of 74 seed widgets loses a purely client-side refresh.
 - The partial-run and SQL-over-steps capabilities are release-blocking (ADR-0043).
+
+## Amendment (2026-12-14): self-contained dashboards, format 3, strict checks, budget goals
+
+Owner, 2026-12-14, in session, during Lane B's design (`design/specs/verticals/` B-core, drafted in the private design archive; v0.3 inventory and compatibility map there):
+- **No widget library** (owner: "amend ADR-0029 to drop the widget library and keep dashboards self-contained as in v0.3 (option A)"). Decision item 3 is withdrawn: a dashboard holds its widgets inline, as v0.3 has since its "dashboards-only collapse" (June 2026: "Widgets are never stored or referenced standalone"). Shared finance meaning lives in the catalogs and the `ledger` step, so a copied widget copies layout and labels, not logic. Full copy-and-edit stays. CAP-DASH-WIDGET-LIBRARY is cut.
+- **Format 3** (owner, on "keep version 2 and v0.3's step names" vs "version 3 with renamed kinds": "I'd actually go with (b) the cleaner version… (a) would leave "cruft" in the recipes, just for compatibility's sake"): one step kind per engine (names settled in the B-core design), the cruft v0.3's format carries removed, each item listed with its reason. A version 2 recipe is read forever and upgraded on load, losslessly, written as version 3 only on its next save (ADR-0019: nothing is written on open).
+- **Strict from the start** (owner: "as recommended" for Q4 (b)): format 3 refuses unknown keys and arguments with located issues; the "warn-first period" of the Decision is withdrawn for format 3. A version 2 file's mechanical cases are carried by the upgrader.
+- **Seeds** (owner: Q2 (a), Q3 "as recommended"): the shipped dashboards keep their layouts, titles and visualizations; wrong or dropped steps are rewritten. An edited copy that uses a dropped item fails with a message naming its replacement, and the newer-version notice offers the shipped one.
+- **Budgets state their goal** (owner: "I think we should support Income budgets properly. I myself won't even set an Income budget, but why impose my views on the users, unless we really need to?"). The Budgets bullet's "Income budgets are supported and sign-normalized (over target is good…)" is replaced: a `custom "budget"` line may state whether it is a limit or a target and how its postings count (as stored or negated), as metadata; neither is ever read from the account's kind (conventions §3); lines already in a ledger are never rewritten, the facts are added only on the user's answer; totals are split by stated goal, never one mixed figure. Nested budgets still count each pot once.
+
+## Amendment (2026-12-14, second): budgets' three answers and direction, conversion only when asked, written prices, `dashboards.run`
+
+Owner, 2026-12-14, in session, on the re-read of the B-core design (`design/specs/verticals/B-dashboards-core.md`, S0335): "I am tending to accept all ten as recommended"; on conversion, after asking "When will we convert currency? My expectation is that normally, we never convert currencies.. we just keep everything in their original currencies": "Yes, A."; on foreign spending in a budget: "a".
+- **Budgets, three answers.** A `custom "budget"` entry's `goal` may be `"limit"`, `"target"` or `"none"` ("Don't judge it"): a `none` entry is shown with plain numbers, never judged, totalled apart ("Not judged"), and not asked about again. The first amendment named only limit and target. How postings count stays `counts: "as-stored"` (the default) or `"negated"`.
+- **Budgets, the amount's own direction.** An entry is judged by its counted actual times the sign of its amount (a zero amount counts as positive), against the amount's size; so a negative, Fava-style entry (−5,000.00 on postings of −5,200.00) is judged the right way round: a target 200.00 over, a limit 200.00 over.
+- **Budgets, later writes keep the facts.** Every Finzytrack write that adds a budget entry for an account (a new amount from a date; a merge's move) copies `goal` and `counts` from the entry in effect for that account on the new entry's date.
+- **Conversion only when asked.** By default nothing is converted: each figure stays in its own currency, side by side. A `ledger` step converts only when its recipe names a currency (`convert`); then balances, values and costs at the last rate on or before the as-of day, flows per posting at its date's rate or at the posting's own `@` price, a series per period end, budgets at the last rate on or before the earlier of the period's end and today; a figure with no rate stays in its own currency, marked, never 0. The Decision's "with as-of, filters and conversion" is read this way.
+- **Budgets count a written price.** With no conversion asked, a posting counts toward a budget in the entry's currency by its units when they are in that currency, else by its weight when the weight is in that currency (the price written in the ledger: `100 EUR @ 1.10 USD` counts 110.00 USD toward a USD budget; a posting held at cost weighs its cost, as in Beancount). That price is the ledger's own fact, not a looked-up rate, so this is not a conversion. Any other posting is listed as not counted ("not counted: 100.00 EUR"), never dropped and never 0.
+- **The run's route.** The Decision's `POST /api/w/{ws}/recipes:run` is the operation `dashboards.run` (ADR-0073; `conventions.md` §4: "recipe" is the file's word, not a second area); `dashboards.validate` keeps its name.
+- **Unchanged:** the rest of this record and its first amendment.
 
 ## References
 

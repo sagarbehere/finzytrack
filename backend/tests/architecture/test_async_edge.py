@@ -105,6 +105,20 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.callers:_proved", "PROOF_HEADER.lower().encode"): MEMORY,
     ("app.api.callers:_proved", "proof.encode"): MEMORY,
     ("app.api.mcp_route:mcp_router.mcp", "cast"): "a typing no-op",
+    # S0331 (BL-0518 K1b): the AI app's key, checked and its use noted in memory; the file write goes to a worker
+    ("app.api.mcp_route:mcp_router.mcp", "keys.check"): (
+        "`AgentKeys.check`: the key's pattern, one dict lookup and one SHA-256 of 70 characters compared with "
+        "`hmac.compare_digest`, in memory, no I/O"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "keys.note_use"): (
+        "`AgentKeys.note_use`: the clock read and two small dicts replaced (at most 50 keys), in memory, no I/O, under "
+        "a lock a worker's publish holds only to build those two dicts (S0331 round 1, V-2: microseconds)"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "run_in_threadpool"): (
+        "makes the coroutine that runs `save_uses` on the worker pool; scheduled as a task, never awaited here"
+    ),
+    ("app.api.mcp_route:mcp_router.mcp", "saving.add"): MEMORY,
+    ("app.api.mcp_route:mcp_router.mcp", "save.add_done_callback"): MEMORY,
     ("app.api.mcp_route:mcp_router.mcp", "asyncio.ensure_future"): "schedules the call's coroutine as a task (no wait)",
     ("app.api.mcp_route:mcp_router.mcp", "server.handle"): (
         "makes the coroutine the task runs (`McpServer.handle`: its parsing and its run are on the worker pool)"
@@ -189,6 +203,9 @@ REVIEWED: dict[tuple[str, str], str] = {
         "no lock, no I/O)"
     ),
     ("app.ops.dispatcher:_validated", "cast"): "a typing no-op",
+    ("app.ops.dispatcher:_validated", "wrong.keys.isdisjoint"): (
+        "S0333: the input's top-level keys against a few names (memory)"
+    ),
     ("app.ops.dispatcher:_validated", "payload.model_dump"): "a model to a dict (memory; an input under the 1 MiB cap)",
     ("app.ops.dispatcher:_validated", "op.input.model_validate"): (
         "pydantic's validation of the input, in memory, as FastAPI's own on the loop; the body is under the caller "

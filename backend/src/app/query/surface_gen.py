@@ -233,6 +233,79 @@ TABLES: tuple[SurfaceTable, ...] = (
                 ),
                 None,
             ),
+            SurfaceColumn(
+                "source_posting_index",
+                "INTEGER",
+                "ordinal",
+                (
+                    "The posting's place among its transaction's postings as written in the file, counting from"
+                    " 0 (the first posting under the transaction line is 0). A written posting that booking "
+                    "splits gives several rows with one index (a sale from two lots; a left-out amount filled "
+                    "in two currencies). NULL for a posting no written posting stands at: a padding "
+                    "transaction's, one a plugin adds with no metadata or with the transaction's own, and every"
+                    " posting of a transaction whose place two parsed transactions claim. A posting a plugin "
+                    "makes by copying a written posting's metadata takes that posting's index (and its other "
+                    "as-written values)."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "price_written",
+                "TEXT",
+                "text",
+                (
+                    "How the price was written: `@` (per unit) or `@@` (for the whole amount). NULL without a "
+                    "price, and where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "price_written_number",
+                "TEXT",
+                "decimal",
+                (
+                    "The price's number as written: the per-unit price for `@`, the total for `@@` (`10 HOOL @@"
+                    " 100.50 USD` gives `100.50`, while `price_amount` holds `10.05`). An expression gives its "
+                    "value. NULL when the number was left out (`@ USD`), without a price, and where "
+                    "`source_posting_index` is NULL."
+                ),
+                "Positive as written; a negative price is a parser error.",
+            ),
+            SurfaceColumn(
+                "cost_written",
+                "TEXT",
+                "text",
+                (
+                    "How the cost was written: `{}` (per unit, or `{per # total}`) or `{{}}` (the total cost of"
+                    " the lot), whatever is inside them. NULL without a cost, and where `source_posting_index` "
+                    "is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "cost_written_numbers",
+                "TEXT",
+                "json-value",
+                (
+                    'The cost as written, as one JSON object `{"per", "total", "currency", "date", "label"}`, '
+                    'each null when left out, the numbers as decimal text: `{{1000 USD}}` gives `{"per": null, '
+                    '"total": "1000", "currency": "USD", "date": null, "label": null}`, `{5 # 950 USD, '
+                    '2021-01-01, "lot-a"}` gives per `5` and total `950`, and `{}` all nulls. NULL without a '
+                    "cost, and where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "amount_auto",
+                "INTEGER",
+                "bool",
+                (
+                    "1 when the posting's number was left out for Beancount to fill in (`Assets:Bank` alone, or"
+                    " `Assets:Bank  USD`), 0 when written. A cost or price number Beancount fills in does not "
+                    "count. NULL where `source_posting_index` is NULL."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(
@@ -282,6 +355,78 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "The account's canonical kind (`Assets`, `Liabilities`, `Equity`, `Income`, `Expenses`).",
                 None,
             ),
+            SurfaceColumn(
+                "close_metadata_json",
+                "TEXT",
+                "json-meta",
+                (
+                    "JSON object of the latest `close`'s metadata (for example its `reason`: "
+                    "`json_extract(close_metadata_json, '$.reason')`); NULL while the account is open."
+                ),
+                None,
+            ),
+        ),
+    ),
+    SurfaceTable(
+        "r_running_balances",
+        (
+            "One posting and one account at or above the posting's account (the account itself, each "
+            "parent, the root), for the posting's commodity: the account's balance with all its "
+            "sub-accounts after that posting. A posting without units (a booking error) has no row."
+        ),
+        (
+            SurfaceColumn(
+                "account",
+                "TEXT",
+                "account",
+                ("The account the balance is of: the posting's account or one of its parents, up to the root."),
+                None,
+            ),
+            SurfaceColumn(
+                "commodity",
+                "TEXT",
+                "currency",
+                "The commodity of the posting's units; the balance is in this commodity only.",
+                None,
+            ),
+            SurfaceColumn("date", "TEXT", "date", "The posting's transaction date.", None),
+            SurfaceColumn(
+                "posting_id",
+                "INTEGER",
+                "ordinal",
+                (
+                    "The posting (`postings.posting_id`): the balance is the one after it. Rows of one account "
+                    "in `posting_id` order are the account's balance as the ledger runs."
+                ),
+                None,
+            ),
+            SurfaceColumn(
+                "units",
+                "TEXT",
+                "decimal",
+                (
+                    "The account's balance with all its sub-accounts in this commodity after the posting, in "
+                    "units (a lot held at cost counts its units, never its cost): `Assets:Bank` after a salary "
+                    "of 3200.00 EUR into `Assets:Bank:Checking`, which held 5000.00 EUR, while "
+                    "`Assets:Bank:Savings` held 100.00 EUR, is 8300.00."
+                ),
+                (
+                    "As Beancount stores it: positive for money held, negative for money owed (a card), "
+                    "whatever the account's kind."
+                ),
+            ),
+            SurfaceColumn(
+                "cleared_units",
+                "TEXT",
+                "decimal",
+                (
+                    "The same balance leaving out pending lines: the postings of transactions flagged `!` (a "
+                    "posting's own `!` in a `*` transaction is cleared). A pending gym payment of -45.00 EUR "
+                    "lowers `units` and leaves `cleared_units` as it was. Before any cleared posting of the "
+                    "account in this commodity it reads `0`, with no decimals."
+                ),
+                "As `units`.",
+            ),
         ),
     ),
     SurfaceTable(
@@ -327,6 +472,18 @@ TABLES: tuple[SurfaceTable, ...] = (
                 "TEXT",
                 "json-meta",
                 "JSON object of the `commodity` directive's metadata; NULL when never declared.",
+                None,
+            ),
+            SurfaceColumn(
+                "display_precision",
+                "INTEGER",
+                "int",
+                (
+                    "How many decimals the commodity is shown with: the number Beancount's display context "
+                    "finds most common among the numbers written in this commodity (`1.50`, `2.25` and `1.5` "
+                    'give 2), or the one `option "display_precision"` fixes (`EUR:0.001` gives 3); NULL when no'
+                    " number was written in it."
+                ),
                 None,
             ),
         ),
@@ -546,6 +703,17 @@ TABLES: tuple[SurfaceTable, ...] = (
                 None,
             ),
             SurfaceColumn("metadata_json", "TEXT", "json-meta", "JSON object of the directive's metadata.", None),
+            SurfaceColumn(
+                "source",
+                "TEXT",
+                "text",
+                (
+                    "`ledger` for a `document` line of the ledger; `folder` for a document Beancount found as a"
+                    ' dated file in a folder `option "documents"` names (never written in a file); NULL for a '
+                    "document a plugin made."
+                ),
+                None,
+            ),
         ),
     ),
     SurfaceTable(
@@ -613,6 +781,28 @@ TABLES: tuple[SurfaceTable, ...] = (
                     ' such as `booking_method` appears as its Python text, `"Booking.STRICT"`.'
                 ),
                 None,
+            ),
+        ),
+    ),
+    SurfaceTable(
+        "r_ledger_profile",
+        ("One row: the facts of the load's options that readers need typed (the Ledger Profile, ADR-0024)."),
+        (
+            SurfaceColumn(
+                "tolerance_multiplier",
+                "TEXT",
+                "decimal",
+                (
+                    'Beancount\'s `option "tolerance_multiplier"` (default `0.5`; the deprecated name '
+                    "`inferred_tolerance_multiplier` sets it too), as plain decimal text. A `balance` check "
+                    "written without `~` tolerates `2 * multiplier * 10^-decimals` of its amount: `100.00 EUR` "
+                    "tolerates 0.01 at the default. NULL when the option holds no number (only a plugin can put"
+                    " one there)."
+                ),
+                (
+                    "A factor, not an amount, as the option sets it: normally positive (`0.5`). Beancount also "
+                    "takes a negative one (`-0.5` is kept), which makes every check written with decimals fail."
+                ),
             ),
         ),
     ),

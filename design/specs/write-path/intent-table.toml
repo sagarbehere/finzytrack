@@ -50,11 +50,11 @@ mutators = [
 ]
 
 [legacy.map]
-append_entries = ["import.commit", "inv.add-holding", "inv.buy", "inv.reinvest", "inv.dividend", "inv.sell", "inv.conversion", "inv.cd-maturity", "inv.interest"]
+append_entries = ["import.commit", "inv.events"]
 write_price_directives = ["price.write"]
 edit_price_directives = ["price.edit"]
-open_deposit = ["inv.open-deposit"]
-import_statement = ["not built: ADR-0030 (statement import is cut; one-upload sync replaces it)"]
+open_deposit = ["inv.events"]
+import_statement = ["not built: ADR-0030 (statement import is cut; the CAS reader of Reconcile holdings and Bring in holdings writes through inv.events, ADR-0030 amendment 2026-12-15)"]
 undo_statement_import = ["not built: ADR-0030 (its undo goes with it; D1 undo journal covers v0.4 writes)"]
 create_account_directive = ["account.create"]
 update_account_directive = ["account.edit", "account.rename"]
@@ -121,9 +121,9 @@ old = "POST /api/accounts"
 edits = ["insert"]
 files = "the routed insert file (Fava `insert-entry` options, else the root)"
 intent = "one `open` added: the user's date, account name, currencies, booking method if chosen, and the vocabulary keys the user filled in"
-meta = ["account_number", "ofx-bank-id", "ifsc_code", "swift_bic", "description", "display-name", "account-type", "interest-rate", "maturity-date", "interest-account", "income-type", "dividend-of"]
+meta = ["account_number", "ofx-bank-id", "ifsc_code", "swift_bic", "description", "display-name", "account-type", "interest-rate", "maturity-date", "interest-account", "income-type", "dividend-of", "folio", "cash-position", "paid-into"]
 ack = ["ValidationError on the new `open` (the account is already open)"]
-refuses = ["grammar: the name breaks the ledger's account grammar (custom root names allowed)", "user-choice: the name was not typed or picked by the user (INV-15)"]
+refuses = ["grammar: the name breaks the ledger's account grammar (custom root names allowed)", "user-choice: a name neither typed nor picked by the user, nor proposed by an AI for an account the user's request implies (INV-15)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28 (snake_case vocabulary)"]
 status = "decided"
 milestone = "M4"
@@ -589,36 +589,20 @@ adrs = ["ADR-0009"]
 # ---------------------------------------------------------------- investments and prices (M8)
 
 [[mutator]]
-id = "inv.add-holding"
-caps = ["CAP-INV-QA-ADD-HOLDING", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/import/commit (staged quick action)"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: N units of the security at the given average cost into the holding account, against the chosen Equity opening account"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)"]
-refuses = ["user-choice: the Equity account was not picked by the user (INV-15)"]
+id = "inv.events"
+caps = ["CAP-INV-QA-BUY", "CAP-INV-QA-DRIP", "CAP-INV-QA-DIVIDEND", "CAP-INV-QA-SELL", "CAP-INV-QA-MERGER", "CAP-INV-QA-CD-MATURITY", "CAP-INV-QA-INTEREST", "CAP-INV-QA-ADD-HOLDING", "CAP-INV-OPEN-DEPOSIT", "CAP-INV-AI-EVENTS", "CAP-INV-ONE-UPLOAD-SYNC", "CAP-INV-UNITS-ASSERT", "CAP-INV-RECONCILE", "CAP-INV-BRING-IN", "CAP-INV-INSTITUTION", "CAP-INV-MCP", "CAP-INV-CAS-IMPORT"]
+kind = "many"
+old = "POST /api/investments/assemble, then POST /api/import/commit; POST /api/investments/open-deposit"
+edits = ["insert", "replace", "delete"]
+files = "the routed insert file; the files holding the edited targets (an `open`, a bank line's transaction, a transaction marked `starting-holdings`); the price sidecar for statement prices, through price.write's merge"
+intent = "Investments' one writer (I-investments B.2, [JR-Q2], one change and one Undo; it replaces the rows inv.buy, inv.sell, inv.dividend, inv.reinvest, inv.interest, inv.conversion, inv.cd-maturity, inv.add-holding, inv.open-deposit and inv.one-upload-sync, whose postings become test tables of this row: fee to cost; received + withheld; `dividend-of`; DRIP via cash; one starting lot per line given; Redeem; a held CD's maturity; no linked income `open` from Open deposit): one or more investment events as transactions built by the engine's one transaction builder under Import's identity-key policy (`import-key` elements `brk`/`cas` on each event's anchor posting, ADR-0026 as amended 2026-12-15), a payee on every event; optionally in the same plan: `commodity` directives, `open` directives with their keys and `open` facts (`folio`, `cash-position`, `paid-into`, `renewed-from`, `institution`, `demat-account`; with the `onecommodity` plugin loaded, `onecommodity: FALSE` on an account opened to hold several commodities) made by Accounts' builders, starting lots for Bring in holdings, `balance` lines (one per agreeing commodity, on an account with an `open`), and a deposit's `close`; and the named edits, each on a reference the target must still match: `open_meta` (on account.edit's splice, `base` the key digest, `overwrite` explicit; `add_folios`), `open_date` (earlier only), `open_booking` (STRICT to FIFO on an existing fund account, only when the user chose it), `pair_line` (a bank line's other posting set to the clearing account, never a fund account, `{id, content_hash}`) and `remove_start` (deletes postings, or a whole transaction, of a transaction carrying `starting-holdings`, by TS3's posting remove and TS4's delete, moving the anchor's `import-key` only onto another holding posting); everything else identical"
+meta = ["import-key", "dividend-of", "deposit", "starting-holdings", "folio", "cash-position", "paid-into", "renewed-from", "institution", "demat-account", "onecommodity", "account-type", "interest-rate", "maturity-date", "interest-account"]
+ack = ["ValidationError on an inserted transaction (an account is not open on its date)", "BookingError on a sale's or a conversion's reduction", "AmbiguousMatchError on a sale (a STRICT account and no lot chosen; Finzytrack never guesses one)", "BalanceError on a written units or cash check (never written by `check: when_agrees`)", "Warning: a non-zero remaining balance when a deposit is closed"]
+refuses = ["policy: a `pad` (never written on an account that holds or allows a security, nor by this row at all)", "user-choice: an account or commodity the user neither typed nor accepted, unless an AI's request implies it (INV-15 as amended 2026-12-15; the plan then carries `opens_account`)", "target: an `open` whose key digest is not the one read, or a transaction reference whose content hash changed (an `open_meta`, `open_date`, `open_booking` or `pair_line` target)", "target: `remove_start` on a transaction without `starting-holdings` (`NOT_STARTING_HOLDINGS`)", "identity: a bank line already the other half of another transfer (`PAIR_NOT_ALLOWED`)", "user-choice: a ratio needing a rounding leg when the user has not picked the rounding account (INV-15: never invented)"]
 oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
 status = "draft"
 milestone = "M8"
-adrs = ["ADR-0030", "ADR-0009"]
-
-[[mutator]]
-id = "inv.open-deposit"
-caps = ["CAP-INV-OPEN-DEPOSIT"]
-kind = "many"
-old = "POST /api/investments/open-deposit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one `open` for the deposit account with the deposit vocabulary keys, an optional `open` for the linked interest income account, and the funding transaction if the user gave one"
-meta = ["account-type", "interest-rate", "maturity-date", "interest-account"]
-ack = ["ValidationError on a new `open` (the account is already open)"]
-refuses = ["user-choice: a name the user did not type or pick (INV-15)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28 (snake_case vocabulary)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0026"]
+adrs = ["ADR-0030", "ADR-0031", "ADR-0032", "ADR-0026", "ADR-0009", "ADR-0076"]
 
 [[mutator]]
 id = "inv.commodity-metadata"
@@ -643,9 +627,9 @@ kind = "change-one"
 old = "n/a"
 edits = ["replace"]
 files = "the file holding the account's `open`"
-intent = "the booking method on the account's `open` set or changed; nothing else. The same write as account.edit's booking-method field, listed apart because its preview (re-booked past sales) is the investments one"
+intent = "the booking method on the account's `open` set or changed; nothing else. The same write as account.edit's booking-method field, listed apart because its preview (re-booked past sales) is the investments one; on account.edit's booking splice"
 meta = []
-ack = ["BookingError on a reduction the re-booking cannot match", "AmbiguousMatchError on each reduction of the account under AVERAGE (Beancount 3.2: \"AVERAGE method is not supported\")"]
+ack = ["BookingError on a reduction the re-booking cannot match", "AmbiguousMatchError on each reduction of the account under AVERAGE (Beancount 3.2: \"AVERAGE method is not supported\")", "Warning: re-booked sales (the engine's `rebooked`, I-investments EP1)"]
 refuses = ["consent: the re-booking preview (N past sales, realized gain change) not confirmed"]
 oracle = ["none: no old endpoint"]
 status = "decided"
@@ -653,30 +637,14 @@ milestone = "M8"
 adrs = ["ADR-0031"]
 
 [[mutator]]
-id = "inv.one-upload-sync"
-caps = ["CAP-INV-ONE-UPLOAD-SYNC", "CAP-INV-UNITS-ASSERT"]
-kind = "many"
-old = "n/a (import_statement is cut)"
-edits = ["insert"]
-files = "the routed insert file(s)"
-intent = "the inferred events the user confirmed in the one summary (buys, sells with `{}` or the statement's lots, reinvestments, splits, fees, dividends), then units `balance` assertions dated the check date for each reconciled (account, security)"
-meta = ["import-key"]
-ack = ["BalanceError on an inserted units assertion"]
-refuses = ["user-choice: a sale on a STRICT account without lot detail (listed for the user, never guessed)"]
-oracle = ["none: no old endpoint"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0032", "ADR-0031", "ADR-0030"]
-
-[[mutator]]
 id = "price.write"
-caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER", "CAP-PRICE-AUTO"]
+caps = ["CAP-PRICE-UPDATE", "CAP-PRICE-ADD", "CAP-PRICE-SIDECAR", "CAP-DASH-ACTION-PRICES", "CAP-DASH-SEED-OVERVIEW", "CAP-INV-HOLDINGS-VIEW", "CAP-INV-COMPARE-BROKER"]
 kind = "many"
 old = "POST /api/prices/update (fetch); PUT /api/prices (add)"
 edits = ["insert", "replace"]
 files = "the price sidecar `<stem>.prices.beancount` only (a contract member file)"
-intent = "one `price` per (date, commodity, quote) fetched or added; on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched"
-meta = []
+intent = "one `price` per (date, commodity, quote) fetched, read from a statement or added, in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)"
+meta = ["source"]
 ack = []
 refuses = ["not-editable: a price for a date the ledger file already prices (read-only)", "policy: a fetch that would replace a manual price (CAP-PRICE-UPDATE: manual prices are never overwritten)", "grammar: a number written with an exponent (never; `format(d, \"f\")`)"]
 oracle = ["I10 (legacy rewrites the whole sidecar and drops its comments)"]
@@ -753,8 +721,24 @@ milestone = "M5"
 adrs = ["ADR-0009", "ADR-0026"]
 
 [[mutator]]
+id = "txn.batch"
+caps = ["CAP-TXN-INLINE-EDIT", "CAP-TXN-METADATA", "CAP-TXN-SAVE", "CAP-AI-LEDGER-WRITES", "CAP-INV-BRING-IN"]
+kind = "many"
+old = "PUT and DELETE /api/ledger/transactions (through txn.edit, txn.bulk-edit, txn.delete and txn.delete-many)"
+edits = ["replace"]
+files = "every file holding a targeted entry"
+intent = "the union of the intents of txn.edit, txn.bulk-edit, txn.delete, txn.delete-many, doc.txn-attach and txn.add (as an intent), applied in step order, each edit a whole-entry Replace, Delete or Insert (never a token or narrowed splice; A-transactions R2-T15, BL-0471); every target addressed by (TransactionId, content hash) through the published generation and held to the key digest the caller read (BL-0059, R2-T1). Built (S0330, TS2): the transaction's own fields (date, flag, payee, narration, tags, links, its typed metadata) spliced into a whole-entry Replace, every token and line not asked kept byte for byte (ADR-0009 amendment 2026-11-28); posting edits (TS3), deletes and adds (TS4) and attach (TS29) come with their slices. Used by Investments' Correct cost… for a lot's posting, the moves and conversions that carried it and its sales (I-investments BI2; no row of its own)"
+meta = ["memo", "note", "user keys typed in the drawer"]
+ack = ["as txn.edit"]
+refuses = ["target: the reference names no transaction of the published generation, or one whose key digest is not the one the caller read (it changed since: TARGET_CHANGED)", "target: the reference names two written transactions (a copied legacy id with the same content; TARGET_AMBIGUOUS, BL-0059)", "not-editable: a transaction no written entry stands for (a plugin's or a pad's), an entry in a file Finzytrack does not edit (encrypted), a tag, link or key to remove given only by pushtag or pushmeta or written on a line of its own, mixed line endings in the entry", "identity: a step that sets or removes a read-forever identity key (`id`, `transaction_id`, `import-key`, `external_id`, `external_id_type`, `ofx_id`, `source_account`; INV-21 a, B-J19)", "grammar: a date, flag, text, tag, link or typed value Beancount does not read back as the request", "policy: the invisible-character rule of txn.add in a payee, narration or text value; an account value under a root the ledger renamed (BL-0402)"]
+oracle = ["as txn.edit"]
+status = "draft"
+milestone = "M5"
+adrs = ["ADR-0009", "ADR-0026", "ADR-0008", "ADR-0074"]
+
+[[mutator]]
 id = "data.undo"
-caps = ["CAP-DATA-UNDO", "CAP-TXN-OPLOG"]
+caps = ["CAP-DATA-UNDO", "CAP-TXN-OPLOG", "CAP-MCP-UNDO-RECENT"]
 kind = "many"
 old = "n/a"
 edits = ["restore"]
@@ -767,118 +751,6 @@ oracle = ["none: no old endpoint (v0.3 had no undo of a saved change); the oracl
 status = "draft"
 milestone = "M2"
 adrs = ["ADR-0008", "ADR-0009", "ADR-0067", "ADR-0073"]
-
-[[mutator]]
-id = "inv.buy"
-caps = ["CAP-INV-QA-BUY", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: units of the security at the unit price into the holding account (an augmentation, `{cost}` as given), the cash leg, and the fee leg if given"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.reinvest"
-caps = ["CAP-INV-QA-DRIP", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: the dividend income leg and the units bought with it at the given price into the holding account"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.dividend"
-caps = ["CAP-INV-QA-DIVIDEND", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: the dividend from the income account the user picked to the cash account"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)"]
-refuses = ["user-choice: an income account the user did not pick (INV-15: suggested from metadata, never created)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.sell"
-caps = ["CAP-INV-QA-SELL", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: the reduction written per ADR-0031 (`{}` where the account's method decides, or one posting per lot the user picked on STRICT accounts), the cash leg, the fee leg if given, and the gains leg on the account the user picked with its amount left for Beancount to interpolate (the app does no lot math, ADR-0031, INV-02)"
-meta = []
-ack = ["BookingError on the sale's reduction", "AmbiguousMatchError on the sale (a STRICT account and no lot chosen; Finzytrack never guesses one)", "AmbiguousMatchError on the sale under AVERAGE booking (Beancount 3.2: \"AVERAGE method is not supported\")"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.conversion"
-caps = ["CAP-INV-QA-MERGER", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: every lot of the old security reduced and new lots in the new security with the same dates and the same total cost, no gain; when the per-unit cost does not divide exactly, a rounding leg to an account the user picks makes it balance exactly, shown in the preview (ADR-0030 amendment)"
-meta = []
-ack = ["BookingError on the conversion's reduction"]
-refuses = ["user-choice: a ratio needing a rounding leg when the user has not picked the rounding account (INV-15: never invented)"]
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.cd-maturity"
-caps = ["CAP-INV-QA-CD-MATURITY", "CAP-INV-STAGING"]
-kind = "many"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction moving principal and any final interest to the chosen account; the deposit's `close` only if the user ticks it (then the row is account.close as well)"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)", "Warning: a non-zero remaining balance when the account is closed"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
-
-[[mutator]]
-id = "inv.interest"
-caps = ["CAP-INV-QA-INTEREST", "CAP-INV-STAGING"]
-kind = "add"
-old = "POST /api/investments/assemble, then POST /api/import/commit"
-edits = ["insert"]
-files = "the routed insert file"
-intent = "one transaction: interest from the instrument's interest income account, credited to the instrument (compounding) or to the chosen account"
-meta = []
-ack = ["ValidationError on the inserted transaction (an account is not open on its date)"]
-refuses = []
-oracle = ["I10", "I2 (glob includes)", "I3 (plugins)", "M28", "FIX-L3-02 (legacy rounds a `@@` total to its own unit price)", "FIX-L3-05 (legacy rewrites the written scale)"]
-status = "draft"
-milestone = "M8"
-adrs = ["ADR-0030", "ADR-0031", "ADR-0009"]
 
 [[mutator]]
 id = "settings.booking-default"

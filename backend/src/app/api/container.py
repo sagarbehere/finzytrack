@@ -16,6 +16,7 @@ from app.boot.listing import Listing
 from app.boot.sequence import BootStatus
 from app.boot.switching import SwitchView
 from app.mcp.bridge import BridgeCommand
+from app.platform.agent_keys import KeyEntry, KeysState, May, Outcome
 from app.platform.engine_jobs.queue import QuitFacts
 from app.platform.engine_jobs.text import QuitView
 from app.platform.engine_supervision import SupervisionState
@@ -68,6 +69,34 @@ class AgentSwitchPort(Protocol):
     def turn(self, *, on: bool) -> bool: ...
 
 
+class AgentKeysPort(Protocol):
+    """What the AI app keys' routes need (`app.api.agent_keys`; `app.platform.agent_keys.AgentKeys`, S0323)."""
+
+    def state(self) -> KeysState: ...
+
+    def blocked(self, key_id: str) -> bool: ...
+
+    def check(self, text: str) -> KeyEntry | None:
+        """S0331: the key's entry when the list admits it now; in memory, no wait (the MCP route, on the loop)."""
+        ...
+
+    def note_use(self, key_id: str, seen_as: str | None) -> bool:
+        """S0331: an admitted call's use, in memory; True when `save_uses` should run (on a worker)."""
+        ...
+
+    def save_uses(self) -> bool: ...
+
+    def create(self, name: str, may: May, per_hour: int = ...) -> Outcome: ...
+
+    def change(
+        self, key_id: str, *, name: str | None = None, may: May | None = None, per_hour: int | None = None
+    ) -> Outcome: ...
+
+    def revoke(self, key_id: str) -> Outcome: ...
+
+    def remove(self, key_id: str) -> Outcome: ...
+
+
 class ApiContainer(Protocol):
     @property
     def app_version(self) -> str: ...
@@ -99,6 +128,11 @@ class ApiContainer(Protocol):
     @property
     def agent_switch(self) -> AgentSwitchPort:
         """ "Allow AI agents" (S0248): its `allowed()` is in memory, no wait; its `turn` writes (a worker thread)."""
+        ...
+
+    @property
+    def agent_keys(self) -> AgentKeysPort:
+        """The AI app keys (S0323): `state` and `blocked` in memory, no wait; the changes write (a worker thread)."""
         ...
 
     @property

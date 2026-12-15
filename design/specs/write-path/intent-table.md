@@ -4,7 +4,7 @@
 
 What each ledger-writing mutator may change. Column meanings and rules: [README.md](README.md). Edit `intent-table.toml`, then run `python3 scripts/gen_intent_table.py`.
 
-53 mutators: 28 decided, 25 draft; kinds 14 add, 17 change-one, 22 many; 18 with no old-app counterpart.
+45 mutators: 28 decided, 17 draft; kinds 7 add, 17 change-one, 21 many; 17 with no old-app counterpart.
 
 ## Summary
 
@@ -41,24 +41,16 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 | `budget.create` | add | POST /api/budgets | insert | draft | M7 |
 | `budget.edit` | change-one | PUT /api/budgets/{budget_id} | replace | draft | M7 |
 | `budget.delete` | change-one | DELETE /api/budgets/{budget_id} | delete | draft | M7 |
-| `inv.add-holding` | add | POST /api/import/commit (staged quick action) | insert | draft | M8 |
-| `inv.open-deposit` | many | POST /api/investments/open-deposit | insert | draft | M8 |
+| `inv.events` | many | POST /api/investments/assemble, then POST /api/import/commit; POST /api/investments/open-deposit | insert; replace; delete | draft | M8 |
 | `inv.commodity-metadata` | change-one | PUT /api/commodities/metadata | replace; insert | draft | M8 |
 | `inv.booking-method` | change-one | n/a | replace | decided | M8 |
-| `inv.one-upload-sync` | many | n/a (import_statement is cut) | insert | draft | M8 |
 | `price.write` | many | POST /api/prices/update (fetch); PUT /api/prices (add) | insert; replace | decided | M8 |
 | `price.edit` | change-one | PUT /api/prices (change, remove) | replace; delete | decided | M8 |
 | `settings.operating-currencies` | change-one | PUT /api/commodities/operating-currencies | option_line | decided | M10 |
 | `meta.cleanup` | many | n/a | replace; replace_token | decided | M10 |
 | `txn.delete-many` | many | DELETE /api/ledger/transactions (several) | delete | decided | M5 |
+| `txn.batch` | many | PUT and DELETE /api/ledger/transactions (through txn.edit, txn.bulk-edit, txn.delete and txn.delete-many) | replace | draft | M5 |
 | `data.undo` | many | n/a | restore | draft | M2 |
-| `inv.buy` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.reinvest` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.dividend` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.sell` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.conversion` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.cd-maturity` | many | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
-| `inv.interest` | add | POST /api/investments/assemble, then POST /api/import/commit | insert | draft | M8 |
 | `settings.booking-default` | change-one | n/a | option_line | decided | M8 |
 | `ws.test-copy` | many | n/a | new_file | draft | M3 |
 | `ws.adopt-legacy` | many | n/a | new_file; option_line | draft | M3 |
@@ -106,9 +98,9 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Edits:** insert
 - **Files:** the routed insert file (Fava `insert-entry` options, else the root)
 - **Intended change:** one `open` added: the user's date, account name, currencies, booking method if chosen, and the vocabulary keys the user filled in
-- **Metadata written:** account_number; ofx-bank-id; ifsc_code; swift_bic; description; display-name; account-type; interest-rate; maturity-date; interest-account; income-type; dividend-of
+- **Metadata written:** account_number; ofx-bank-id; ifsc_code; swift_bic; description; display-name; account-type; interest-rate; maturity-date; interest-account; income-type; dividend-of; folio; cash-position; paid-into
 - **The preview may list (never a refusal, ADR-0067):** ValidationError on the new `open` (the account is already open)
-- **Refused when:** grammar: the name breaks the ledger's account grammar (custom root names allowed); user-choice: the name was not typed or picked by the user (INV-15)
+- **Refused when:** grammar: the name breaks the ledger's account grammar (custom root names allowed); user-choice: a name neither typed nor picked by the user, nor proposed by an AI for an account the user's request implies (INV-15)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (snake_case vocabulary)
 - **Status:** decided
 - **Milestone:** M4
@@ -562,37 +554,21 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Milestone:** M7
 - **ADRs:** ADR-0009
 
-### `inv.add-holding`
+### `inv.events`
 
-- **Capabilities:** CAP-INV-QA-ADD-HOLDING; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/import/commit (staged quick action)
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: N units of the security at the given average cost into the holding account, against the chosen Equity opening account
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date)
-- **Refused when:** user-choice: the Equity account was not picked by the user (INV-15)
+- **Capabilities:** CAP-INV-QA-BUY; CAP-INV-QA-DRIP; CAP-INV-QA-DIVIDEND; CAP-INV-QA-SELL; CAP-INV-QA-MERGER; CAP-INV-QA-CD-MATURITY; CAP-INV-QA-INTEREST; CAP-INV-QA-ADD-HOLDING; CAP-INV-OPEN-DEPOSIT; CAP-INV-AI-EVENTS; CAP-INV-ONE-UPLOAD-SYNC; CAP-INV-UNITS-ASSERT; CAP-INV-RECONCILE; CAP-INV-BRING-IN; CAP-INV-INSTITUTION; CAP-INV-MCP; CAP-INV-CAS-IMPORT
+- **Kind of edit:** many
+- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit; POST /api/investments/open-deposit
+- **Edits:** insert; replace; delete
+- **Files:** the routed insert file; the files holding the edited targets (an `open`, a bank line's transaction, a transaction marked `starting-holdings`); the price sidecar for statement prices, through price.write's merge
+- **Intended change:** Investments' one writer (I-investments B.2, [JR-Q2], one change and one Undo; it replaces the rows inv.buy, inv.sell, inv.dividend, inv.reinvest, inv.interest, inv.conversion, inv.cd-maturity, inv.add-holding, inv.open-deposit and inv.one-upload-sync, whose postings become test tables of this row: fee to cost; received + withheld; `dividend-of`; DRIP via cash; one starting lot per line given; Redeem; a held CD's maturity; no linked income `open` from Open deposit): one or more investment events as transactions built by the engine's one transaction builder under Import's identity-key policy (`import-key` elements `brk`/`cas` on each event's anchor posting, ADR-0026 as amended 2026-12-15), a payee on every event; optionally in the same plan: `commodity` directives, `open` directives with their keys and `open` facts (`folio`, `cash-position`, `paid-into`, `renewed-from`, `institution`, `demat-account`; with the `onecommodity` plugin loaded, `onecommodity: FALSE` on an account opened to hold several commodities) made by Accounts' builders, starting lots for Bring in holdings, `balance` lines (one per agreeing commodity, on an account with an `open`), and a deposit's `close`; and the named edits, each on a reference the target must still match: `open_meta` (on account.edit's splice, `base` the key digest, `overwrite` explicit; `add_folios`), `open_date` (earlier only), `open_booking` (STRICT to FIFO on an existing fund account, only when the user chose it), `pair_line` (a bank line's other posting set to the clearing account, never a fund account, `{id, content_hash}`) and `remove_start` (deletes postings, or a whole transaction, of a transaction carrying `starting-holdings`, by TS3's posting remove and TS4's delete, moving the anchor's `import-key` only onto another holding posting); everything else identical
+- **Metadata written:** import-key; dividend-of; deposit; starting-holdings; folio; cash-position; paid-into; renewed-from; institution; demat-account; onecommodity; account-type; interest-rate; maturity-date; interest-account
+- **The preview may list (never a refusal, ADR-0067):** ValidationError on an inserted transaction (an account is not open on its date); BookingError on a sale's or a conversion's reduction; AmbiguousMatchError on a sale (a STRICT account and no lot chosen; Finzytrack never guesses one); BalanceError on a written units or cash check (never written by `check: when_agrees`); Warning: a non-zero remaining balance when a deposit is closed
+- **Refused when:** policy: a `pad` (never written on an account that holds or allows a security, nor by this row at all); user-choice: an account or commodity the user neither typed nor accepted, unless an AI's request implies it (INV-15 as amended 2026-12-15; the plan then carries `opens_account`); target: an `open` whose key digest is not the one read, or a transaction reference whose content hash changed (an `open_meta`, `open_date`, `open_booking` or `pair_line` target); target: `remove_start` on a transaction without `starting-holdings` (`NOT_STARTING_HOLDINGS`); identity: a bank line already the other half of another transfer (`PAIR_NOT_ALLOWED`); user-choice: a ratio needing a rounding leg when the user has not picked the rounding account (INV-15: never invented)
 - **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
 - **Status:** draft
 - **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0009
-
-### `inv.open-deposit`
-
-- **Capabilities:** CAP-INV-OPEN-DEPOSIT
-- **Kind of edit:** many
-- **Old endpoint:** POST /api/investments/open-deposit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one `open` for the deposit account with the deposit vocabulary keys, an optional `open` for the linked interest income account, and the funding transaction if the user gave one
-- **Metadata written:** account-type; interest-rate; maturity-date; interest-account
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on a new `open` (the account is already open)
-- **Refused when:** user-choice: a name the user did not type or pick (INV-15)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28 (snake_case vocabulary)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0026
+- **ADRs:** ADR-0030; ADR-0031; ADR-0032; ADR-0026; ADR-0009; ADR-0076
 
 ### `inv.commodity-metadata`
 
@@ -617,40 +593,24 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** n/a
 - **Edits:** replace
 - **Files:** the file holding the account's `open`
-- **Intended change:** the booking method on the account's `open` set or changed; nothing else. The same write as account.edit's booking-method field, listed apart because its preview (re-booked past sales) is the investments one
+- **Intended change:** the booking method on the account's `open` set or changed; nothing else. The same write as account.edit's booking-method field, listed apart because its preview (re-booked past sales) is the investments one; on account.edit's booking splice
 - **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BookingError on a reduction the re-booking cannot match; AmbiguousMatchError on each reduction of the account under AVERAGE (Beancount 3.2: "AVERAGE method is not supported")
+- **The preview may list (never a refusal, ADR-0067):** BookingError on a reduction the re-booking cannot match; AmbiguousMatchError on each reduction of the account under AVERAGE (Beancount 3.2: "AVERAGE method is not supported"); Warning: re-booked sales (the engine's `rebooked`, I-investments EP1)
 - **Refused when:** consent: the re-booking preview (N past sales, realized gain change) not confirmed
 - **v0.3 oracle expectation:** none: no old endpoint
 - **Status:** decided
 - **Milestone:** M8
 - **ADRs:** ADR-0031
 
-### `inv.one-upload-sync`
-
-- **Capabilities:** CAP-INV-ONE-UPLOAD-SYNC; CAP-INV-UNITS-ASSERT
-- **Kind of edit:** many
-- **Old endpoint:** n/a (import_statement is cut)
-- **Edits:** insert
-- **Files:** the routed insert file(s)
-- **Intended change:** the inferred events the user confirmed in the one summary (buys, sells with `{}` or the statement's lots, reinvestments, splits, fees, dividends), then units `balance` assertions dated the check date for each reconciled (account, security)
-- **Metadata written:** import-key
-- **The preview may list (never a refusal, ADR-0067):** BalanceError on an inserted units assertion
-- **Refused when:** user-choice: a sale on a STRICT account without lot detail (listed for the user, never guessed)
-- **v0.3 oracle expectation:** none: no old endpoint
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0032; ADR-0031; ADR-0030
-
 ### `price.write`
 
-- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER; CAP-PRICE-AUTO
+- **Capabilities:** CAP-PRICE-UPDATE; CAP-PRICE-ADD; CAP-PRICE-SIDECAR; CAP-DASH-ACTION-PRICES; CAP-DASH-SEED-OVERVIEW; CAP-INV-HOLDINGS-VIEW; CAP-INV-COMPARE-BROKER
 - **Kind of edit:** many
 - **Old endpoint:** POST /api/prices/update (fetch); PUT /api/prices (add)
 - **Edits:** insert; replace
 - **Files:** the price sidecar `<stem>.prices.beancount` only (a contract member file)
-- **Intended change:** one `price` per (date, commodity, quote) fetched or added; on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched
-- **Metadata written:** —
+- **Intended change:** one `price` per (date, commodity, quote) fetched, read from a statement or added, in one merge with one precedence per commodity, quote and day: typed > statement > fetched (`source` written on fetched and statement prices; a price without it was typed); on a taken date the user chose Replace and the old price is replaced; ledger-file prices are never touched; month-end back-fill for every month a commodity was held, sold holdings included (I-investments, ADR-0026 and ADR-0047 as amended 2026-12-15)
+- **Metadata written:** source
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** not-editable: a price for a date the ledger file already prices (read-only); policy: a fetch that would replace a manual price (CAP-PRICE-UPDATE: manual prices are never overwritten); grammar: a number written with an exponent (never; `format(d, "f")`)
 - **v0.3 oracle expectation:** I10 (legacy rewrites the whole sidecar and drops its comments)
@@ -722,9 +682,25 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Milestone:** M5
 - **ADRs:** ADR-0009; ADR-0026
 
+### `txn.batch`
+
+- **Capabilities:** CAP-TXN-INLINE-EDIT; CAP-TXN-METADATA; CAP-TXN-SAVE; CAP-AI-LEDGER-WRITES; CAP-INV-BRING-IN
+- **Kind of edit:** many
+- **Old endpoint:** PUT and DELETE /api/ledger/transactions (through txn.edit, txn.bulk-edit, txn.delete and txn.delete-many)
+- **Edits:** replace
+- **Files:** every file holding a targeted entry
+- **Intended change:** the union of the intents of txn.edit, txn.bulk-edit, txn.delete, txn.delete-many, doc.txn-attach and txn.add (as an intent), applied in step order, each edit a whole-entry Replace, Delete or Insert (never a token or narrowed splice; A-transactions R2-T15, BL-0471); every target addressed by (TransactionId, content hash) through the published generation and held to the key digest the caller read (BL-0059, R2-T1). Built (S0330, TS2): the transaction's own fields (date, flag, payee, narration, tags, links, its typed metadata) spliced into a whole-entry Replace, every token and line not asked kept byte for byte (ADR-0009 amendment 2026-11-28); posting edits (TS3), deletes and adds (TS4) and attach (TS29) come with their slices. Used by Investments' Correct cost… for a lot's posting, the moves and conversions that carried it and its sales (I-investments BI2; no row of its own)
+- **Metadata written:** memo; note; user keys typed in the drawer
+- **The preview may list (never a refusal, ADR-0067):** as txn.edit
+- **Refused when:** target: the reference names no transaction of the published generation, or one whose key digest is not the one the caller read (it changed since: TARGET_CHANGED); target: the reference names two written transactions (a copied legacy id with the same content; TARGET_AMBIGUOUS, BL-0059); not-editable: a transaction no written entry stands for (a plugin's or a pad's), an entry in a file Finzytrack does not edit (encrypted), a tag, link or key to remove given only by pushtag or pushmeta or written on a line of its own, mixed line endings in the entry; identity: a step that sets or removes a read-forever identity key (`id`, `transaction_id`, `import-key`, `external_id`, `external_id_type`, `ofx_id`, `source_account`; INV-21 a, B-J19); grammar: a date, flag, text, tag, link or typed value Beancount does not read back as the request; policy: the invisible-character rule of txn.add in a payee, narration or text value; an account value under a root the ledger renamed (BL-0402)
+- **v0.3 oracle expectation:** as txn.edit
+- **Status:** draft
+- **Milestone:** M5
+- **ADRs:** ADR-0009; ADR-0026; ADR-0008; ADR-0074
+
 ### `data.undo`
 
-- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG
+- **Capabilities:** CAP-DATA-UNDO; CAP-TXN-OPLOG; CAP-MCP-UNDO-RECENT
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** restore
@@ -737,118 +713,6 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Status:** draft
 - **Milestone:** M2
 - **ADRs:** ADR-0008; ADR-0009; ADR-0067; ADR-0073
-
-### `inv.buy`
-
-- **Capabilities:** CAP-INV-QA-BUY; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: units of the security at the unit price into the holding account (an augmentation, `{cost}` as given), the cash leg, and the fee leg if given
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date)
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.reinvest`
-
-- **Capabilities:** CAP-INV-QA-DRIP; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: the dividend income leg and the units bought with it at the given price into the holding account
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date)
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.dividend`
-
-- **Capabilities:** CAP-INV-QA-DIVIDEND; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: the dividend from the income account the user picked to the cash account
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date)
-- **Refused when:** user-choice: an income account the user did not pick (INV-15: suggested from metadata, never created)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.sell`
-
-- **Capabilities:** CAP-INV-QA-SELL; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: the reduction written per ADR-0031 (`{}` where the account's method decides, or one posting per lot the user picked on STRICT accounts), the cash leg, the fee leg if given, and the gains leg on the account the user picked with its amount left for Beancount to interpolate (the app does no lot math, ADR-0031, INV-02)
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BookingError on the sale's reduction; AmbiguousMatchError on the sale (a STRICT account and no lot chosen; Finzytrack never guesses one); AmbiguousMatchError on the sale under AVERAGE booking (Beancount 3.2: "AVERAGE method is not supported")
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.conversion`
-
-- **Capabilities:** CAP-INV-QA-MERGER; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: every lot of the old security reduced and new lots in the new security with the same dates and the same total cost, no gain; when the per-unit cost does not divide exactly, a rounding leg to an account the user picks makes it balance exactly, shown in the preview (ADR-0030 amendment)
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** BookingError on the conversion's reduction
-- **Refused when:** user-choice: a ratio needing a rounding leg when the user has not picked the rounding account (INV-15: never invented)
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.cd-maturity`
-
-- **Capabilities:** CAP-INV-QA-CD-MATURITY; CAP-INV-STAGING
-- **Kind of edit:** many
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction moving principal and any final interest to the chosen account; the deposit's `close` only if the user ticks it (then the row is account.close as well)
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date); Warning: a non-zero remaining balance when the account is closed
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
-
-### `inv.interest`
-
-- **Capabilities:** CAP-INV-QA-INTEREST; CAP-INV-STAGING
-- **Kind of edit:** add
-- **Old endpoint:** POST /api/investments/assemble, then POST /api/import/commit
-- **Edits:** insert
-- **Files:** the routed insert file
-- **Intended change:** one transaction: interest from the instrument's interest income account, credited to the instrument (compounding) or to the chosen account
-- **Metadata written:** —
-- **The preview may list (never a refusal, ADR-0067):** ValidationError on the inserted transaction (an account is not open on its date)
-- **Refused when:** —
-- **v0.3 oracle expectation:** I10; I2 (glob includes); I3 (plugins); M28; FIX-L3-02 (legacy rounds a `@@` total to its own unit price); FIX-L3-05 (legacy rewrites the written scale)
-- **Status:** draft
-- **Milestone:** M8
-- **ADRs:** ADR-0030; ADR-0031; ADR-0009
 
 ### `settings.booking-default`
 
@@ -936,11 +800,11 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 
 | v0.3 `LedgerManager` method | v0.4 row(s) |
 |---|---|
-| `append_entries` | import.commit; inv.add-holding; inv.buy; inv.reinvest; inv.dividend; inv.sell; inv.conversion; inv.cd-maturity; inv.interest |
+| `append_entries` | import.commit; inv.events |
 | `write_price_directives` | price.write |
 | `edit_price_directives` | price.edit |
-| `open_deposit` | inv.open-deposit |
-| `import_statement` | not built: ADR-0030 (statement import is cut; one-upload sync replaces it) |
+| `open_deposit` | inv.events |
+| `import_statement` | not built: ADR-0030 (statement import is cut; the CAS reader of Reconcile holdings and Bring in holdings writes through inv.events, ADR-0030 amendment 2026-12-15) |
 | `undo_statement_import` | not built: ADR-0030 (its undo goes with it; D1 undo journal covers v0.4 writes) |
 | `create_account_directive` | account.create |
 | `update_account_directive` | account.edit; account.rename |

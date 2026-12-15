@@ -22,6 +22,11 @@
 // S0295 (ADR-0075): the keys are the key registry's table and editor actions (`KEYS.table`, `KEYS.editor`): `gridKey`
 // asks the registry which action a press is (or which character it types) and `gridEffect` says what that action does
 // at the table's position; no key is compared here.
+// S0313, a tree's keys (row mode with `tree`; A-accounts.md "Keyboard maps", WAI-ARIA treegrid): → opens a closed row,
+// or on an open row goes to its first child (the next row), nothing on a leaf; ← closes an open row, or goes to its
+// parent, nothing on a root that is closed or a leaf; `*` opens the row's siblings; ⇧← closes every row; a typed
+// character (not `/`, `.`, Space or the shell's `?`) is type-ahead (`find`), since a read-only tree's letters do not
+// type (conventions §5, JA-37).
 import { KEYS } from '../keyActions'
 import { actionFor, typedCharacter, type KeyAction } from '../keyGroups'
 
@@ -82,6 +87,14 @@ export interface RowState {
   header?: number | null
   /** Cell mode's active cell (S0237); absent in row mode. */
   cell?: CellState | null
+  /** S0313: the active row of a tree: whether it is expanded (null: a leaf) and its parent's index among the loaded
+   * blocks (null: a root, or its parent not shown). Absent without a tree. */
+  tree?: TreeKeyState | null
+}
+
+export interface TreeKeyState {
+  readonly expanded: boolean | null
+  readonly parent: number | null
 }
 
 export type RowEffect =
@@ -98,6 +111,11 @@ export type RowEffect =
   | { kind: 'sort' }
   | { kind: 'cell'; to: number; line: number; col: number }
   | { kind: 'edit'; text: string | null }
+  | { kind: 'expand' }
+  | { kind: 'collapse' }
+  | { kind: 'expandSiblings' }
+  | { kind: 'collapseAll' }
+  | { kind: 'find'; text: string }
 
 /** The next sort a press on a header asks for: a new key starts ascending; the same key again reverses. */
 export interface SortState {
@@ -167,6 +185,11 @@ export function gridEffect(a: KeyAction | null, typed: string | null, s: RowStat
   if (a === T.menu && s.canMenu && from !== null) return { kind: 'menu' }
   if (cell !== null && from !== null && typed !== null) return editable(cell) ? { kind: 'edit', text: typed } : null
   if (a === T.filter || a === T.menu) return null
+  const tree = s.tree ?? null
+  if (tree !== null && cell === null) {
+    const moved = treeEffect(a, typed, tree, from, s.count)
+    if (moved !== undefined) return moved
+  }
   if (a === T.extend_up || a === T.extend_down) {
     if (!s.selectable) return null
     return { kind: 'extend', to: step(a === T.extend_up ? -1 : 1) }
@@ -199,6 +222,29 @@ export function gridEffect(a: KeyAction | null, typed: string | null, s: RowStat
     default:
       return null
   }
+}
+
+/** A tree's keys (S0313); undefined for an action that is not a tree key. */
+function treeEffect(
+  a: KeyAction | null,
+  typed: string | null,
+  tree: TreeKeyState,
+  from: number | null,
+  count: number,
+): RowEffect | null | undefined {
+  if (a === T.expand_siblings) return from === null ? null : { kind: 'expandSiblings' }
+  if (a === T.collapse_all) return { kind: 'collapseAll' }
+  if (a === T.right) {
+    if (from === null || tree.expanded === null) return null
+    return tree.expanded ? { kind: 'move', to: clamp(from + 1, count) } : { kind: 'expand' }
+  }
+  if (a === T.left) {
+    if (from === null) return null
+    if (tree.expanded === true) return { kind: 'collapse' }
+    return tree.parent === null ? null : { kind: 'move', to: tree.parent }
+  }
+  if (a === null && typed !== null) return { kind: 'find', text: typed }
+  return undefined
 }
 
 const editable = (cell: CellState) => cell.columns[cell.col]?.editable === true
