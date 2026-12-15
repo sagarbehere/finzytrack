@@ -77,6 +77,7 @@ def statement_json(s: Statement) -> dict[str, Any]:
         "closed_day": s.closed_day,
         "lines_on_day": s.lines_on_day,
         "lines_after": s.lines_after,
+        "stated_time": None if s.stated_time is None else s.stated_time.isoformat(),
     }
 
 

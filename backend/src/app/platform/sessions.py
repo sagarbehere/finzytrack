@@ -473,6 +473,20 @@ class SessionStore:
             return None
         return None
 
+    def full(self, owner: PlanCaller) -> Full | None:
+        """`Full` when `owner` holds as many open sessions as its bound allows, else None: a read, taken before a call
+        does work that a create would refuse (S1500 fix round 1, V-8: `import.parse_file` reads no file for a caller
+        at its bound). The create checks again under its own key."""
+        bound = bound_for(self._family.name, owner)
+        if bound is None:
+            return None
+        held = [
+            got
+            for got in self._scan()
+            if isinstance(got, _Loaded) and not got.ended and count_key(got.view.owner) == count_key(owner)
+        ]
+        return Full(bound) if len(held) >= bound else None
+
     def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
         if not valid_id(session_id):

@@ -1974,7 +1974,7 @@
             "title": "Account",
             "type": "string"
           },
-          "kind": {
+          "account_kind": {
             "anyOf": [
               {
                 "type": "string"
@@ -1983,12 +1983,12 @@
                 "type": "null"
               }
             ],
-            "title": "Kind"
+            "title": "Account Kind"
           }
         },
         "required": [
           "account",
-          "kind"
+          "account_kind"
         ],
         "title": "AnchorWrongKindDetails",
         "type": "object"
@@ -4905,6 +4905,64 @@
         "title": "DraftStatus",
         "type": "object"
       },
+      "DraftsPage": {
+        "description": "A page of an import's drafts and the import's revision, the one its decisions carry (B.2).",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Draft"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "prev_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prev Cursor"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "items",
+          "next_cursor",
+          "prev_cursor",
+          "total",
+          "session_revision"
+        ],
+        "title": "DraftsPage",
+        "type": "object"
+      },
       "DriveNotice": {
         "description": "A notice the open of a workspace asks the band to show (S0212, BL-0166): `key` §11's key without `msg:`, `text`\nits words (`app.platform.engine_jobs.save_text.drive_notices`).",
         "properties": {
@@ -5797,6 +5855,22 @@
         "title": "Envelope[Discarded]",
         "type": "object"
       },
+      "Envelope_DraftsPage_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/DraftsPage"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[DraftsPage]",
+        "type": "object"
+      },
       "Envelope_Guide_": {
         "properties": {
           "data": {
@@ -5875,22 +5949,6 @@
           "meta"
         ],
         "title": "Envelope[Page[AccountItem]]",
-        "type": "object"
-      },
-      "Envelope_Page_Draft__": {
-        "properties": {
-          "data": {
-            "$ref": "#/components/schemas/Page_Draft_"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/Meta"
-          }
-        },
-        "required": [
-          "data",
-          "meta"
-        ],
-        "title": "Envelope[Page[Draft]]",
         "type": "object"
       },
       "Envelope_Page_TransactionBlock__": {
@@ -6191,6 +6249,7 @@
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
+                "SOURCE_UNKNOWN": "#/components/schemas/SourceUnknownError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
@@ -6412,6 +6471,9 @@
               },
               {
                 "$ref": "#/components/schemas/AnchorNotOpenError"
+              },
+              {
+                "$ref": "#/components/schemas/SourceUnknownError"
               },
               {
                 "$ref": "#/components/schemas/SessionUnreadableError"
@@ -11876,6 +11938,76 @@
         "title": "SourceFacts",
         "type": "object"
       },
+      "SourceUnknownError": {
+        "properties": {
+          "class": {
+            "const": "not_found",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SOURCE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SourceUnknownError",
+        "type": "object"
+      },
       "SqlInput": {
         "additionalProperties": false,
         "properties": {
@@ -12182,6 +12314,17 @@
           "sign_reversed": {
             "title": "Sign Reversed",
             "type": "boolean"
+          },
+          "stated_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stated Time"
           }
         },
         "required": [
@@ -12197,7 +12340,8 @@
           "sign_reversed",
           "closed_day",
           "lines_on_day",
-          "lines_after"
+          "lines_after",
+          "stated_time"
         ],
         "title": "StatementCheck",
         "type": "object"
@@ -15779,7 +15923,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Envelope_Page_Draft__"
+                  "$ref": "#/components/schemas/Envelope_DraftsPage_"
                 }
               }
             },

@@ -60,16 +60,51 @@ def test_a_file_of_another_type_is_refused_before_it_is_opened(tmp_path: Path) -
     assert why(str(tmp_path / "ofx")) == "extension"
 
 
-def test_a_folder_is_not_a_file(tmp_path: Path) -> None:
+def _opens(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every path the port opens from now on."""
+    from app.platform import file_read
+
+    opened: list[str] = []
+    real = os.open
+
+    def spy(path: str, flags: int, mode: int = 0o777) -> int:
+        opened.append(os.fspath(path))
+        return real(path, flags, mode)
+
+    monkeypatch.setattr(file_read.os, "open", spy)
+    return opened
+
+
+def test_a_folder_is_not_a_file_and_is_never_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "dir.ofx").mkdir()
+    opened = _opens(monkeypatch)
     assert why(str(tmp_path / "dir.ofx")) == "not_a_file"
+    assert opened == []  # V-5: refused from its look, before any open
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="no FIFO on Windows")
-def test_a_fifo_is_not_a_file_and_is_never_opened_for_a_read_that_waits(tmp_path: Path) -> None:
+def test_a_fifo_is_not_a_file_and_is_never_opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # V-5: opening a FIFO, even without waiting, releases a writer blocked on it; it is refused from its look
     fifo = tmp_path / "pipe.ofx"
     if sys.platform != "win32":  # the mark skips it there; this tells the type checker
         os.mkfifo(fifo)
+    opened = _opens(monkeypatch)
+    assert why(str(fifo)) == "not_a_file"
+    assert opened == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no FIFO on Windows")
+def test_a_fifo_put_in_place_after_the_look_does_not_hold_the_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # the race the final open's O_NONBLOCK and fstat guard: a regular file when looked at, a FIFO when opened
+    from app.platform import file_read
+
+    fifo = tmp_path / "pipe.ofx"
+    if sys.platform != "win32":
+        os.mkfifo(fifo)
+    regular = os.stat(__file__)
+    monkeypatch.setattr(file_read, "_look", lambda _path: regular)  # as if the look had seen a regular file
     assert why(str(fifo)) == "not_a_file"
 
 
@@ -116,6 +151,21 @@ def test_a_link_put_in_place_after_the_look_is_not_followed(tmp_path: Path, monk
 
     monkeypatch.setattr(file_read, "_target", as_if_a_file)
     assert why(str(tmp_path / "march.ofx")) == "link_out"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_a_link_inside_its_folder_named_in_another_case_is_read(tmp_path: Path) -> None:
+    # V-6: on a file system that ignores case (macOS by default) the folder may be typed in another case; the link's
+    # folder is compared by identity, not by spelling
+    real = tmp_path / "Downloads"
+    real.mkdir()
+    (real / "real.ofx").write_bytes(DATA)
+    (real / "link.ofx").symlink_to(real / "real.ofx")  # an absolute link into its very folder
+    other = tmp_path / "DOWNLOADS" / "link.ofx"
+    if not other.exists():
+        pytest.skip("this file system tells case apart")
+    with read_by_path(str(other), EXTENSIONS) as f:
+        assert f.file.read() == DATA
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")

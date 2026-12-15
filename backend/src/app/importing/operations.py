@@ -19,14 +19,17 @@
   `SESSION_UNKNOWN`); the window holds one import, an AI client four (`IMPORT_SESSIONS_FULL`). The answer: the session,
   its revision, the source and the first page of its drafts. **A repeat** of the request id answers the first answer
   before the file is read again (`SessionStore.earlier`), so a retry after a lost answer works even when the file is
-  gone; the same id with another request is `REQUEST_ID_REUSED`. A stop (the workspace's open ended) while the drafts
+  gone; the same id with another request is `REQUEST_ID_REUSED`. Then the session is checked before the file is read
+  (V-8): another caller's or none `SESSION_UNKNOWN`, a caller at its bound `IMPORT_SESSIONS_FULL` (the store checks
+  again when it writes). A stop (the workspace's open ended) while the drafts
   are written applies nothing and answers as a call of an ended open (`MIRROR_UNAVAILABLE {busy}`). Stated limit: a
   file of several statements (a bank's combined download; v0.3 read only the first) is refused with its reason (one
   statement per source, and one source per call in the store; BL-1504).
 - **`import.drafts.list`** (query): the drafts of the caller's own import, every source in order or one
-  (`source_id`), each with its edits folded in, a page at a time; its cursor is the import's own (`[session, filter,
-  source, offset]`: drafts never move within a source, so a page needs no generation), and one of another import,
-  filter or shape is `CURSOR_MISMATCH`. The window reads an AI's import only as one line (`import.sessions.list`; no
+  (`source_id`; one the import does not hold is `SOURCE_UNKNOWN`, V-7), each with its edits folded in, a page at a
+  time, with the import's `session_revision`; its cursor is the import's own (`[session, filter, source, offset]`:
+  drafts never move within a source, so a page needs no generation), and one of another import, filter or shape is
+  `CURSOR_MISMATCH`. The window reads an AI's import only as one line (`import.sessions.list`; no
   live view, conventions §1), so another caller's import is `SESSION_UNKNOWN` here. Its `needs` filter comes with the
   statuses it filters (I5, I6; BL-1503).
 
@@ -86,6 +89,7 @@ from app.platform.errors import (
     error,
 )
 from app.platform.file_read import FileUnreadable, read_by_path
+from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     Answered,
     Damaged,
@@ -320,6 +324,7 @@ class StatementCheck(BaseModel, frozen=True):
     closed_day: bool | None
     lines_on_day: int | None
     lines_after: int | None
+    stated_time: str | None
 
 
 class SourceFacts(BaseModel, frozen=True):
@@ -378,6 +383,12 @@ class Parsed(BaseModel, frozen=True):
     session_revision: int
     source: SourceFacts
     drafts_page: Page[Draft]
+
+
+class DraftsPage(Page[Draft], frozen=True):
+    """A page of an import's drafts and the import's revision, the one its decisions carry (B.2)."""
+
+    session_revision: int
 
 
 class ListDrafts(PageInput, frozen=True, extra="forbid"):
@@ -456,6 +467,7 @@ def _statement(statement: OfxStatement) -> Statement:
             closing=closing.statement_amount,
             closing_ledger=closing.amount,
             stated=closing.stated,
+            stated_time=closing.stated_time,
             end=statement.end,
         )
     return check_ofx(statement.outcomes, closing=closing, closing_ledger=None, stated=None, end=statement.end)
@@ -488,6 +500,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     first = store.earlier(owner, inp.session_id, inp.request_id, body)
     if first is not None:
         return _parsed(first)
+    _room(store, owner, inp.session_id)
     name, sha256, statement = _read_statement(inp.file.path)
     anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
     lines = [o for o in statement.outcomes if isinstance(o, Line)]
@@ -529,6 +542,21 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     return _parsed(out)
 
 
+def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> None:
+    """The session is checked before the file is read (V-8): the caller's own (`SESSION_UNKNOWN`), or room for a new
+    one (`IMPORT_SESSIONS_FULL`). The store checks again when it writes."""
+    if session_id is None:
+        if store.full(owner) is not None:
+            raise error(ErrorCode.IMPORT_SESSIONS_FULL)
+        return
+    try:
+        held = store.view(owner, session_id)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    if isinstance(held, Unknown) or held.owner != owner:
+        raise error(ErrorCode.SESSION_UNKNOWN)
+
+
 def _parsed(out: Outcome) -> Parsed:
     match out:
         case Answered():
@@ -551,7 +579,7 @@ def _parse_queue(caller: Caller, inp: ParseFile) -> tuple[str, ...]:
     return (creation_key(FAMILY.name, caller.kind, caller.client),)
 
 
-def _drafts(ctx: OpContext, inp: ListDrafts) -> Page[Draft]:
+def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
     ctx.read()  # the answer's ledger_version
     store = _store(ctx)
     viewer = ctx.caller.as_plan()
@@ -562,6 +590,8 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> Page[Draft]:
     if isinstance(v, Unknown) or v.owner != viewer:  # the window sees an AI's import as one line only
         raise error(ErrorCode.SESSION_UNKNOWN)
     sources = [x for x in v.sources if inp.source_id is None or x.source_id == inp.source_id]
+    if inp.source_id is not None and not sources:
+        raise error(ErrorCode.SOURCE_UNKNOWN)  # V-7: a wrong id is not an empty source
     at, offset = (sources[0].source_id if sources else "", 0)
     if inp.cursor is not None:
         at, offset = _position(inp.cursor, v.session_id, inp.source_id)
@@ -586,11 +616,12 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> Page[Draft]:
             raise error(ErrorCode.SESSION_UNREADABLE)
     if i < len(sources):
         next_cursor = _cursor(v.session_id, inp.source_id, sources[i].source_id, offset)
-    return Page[Draft](
+    return DraftsPage(
         items=[Draft.model_validate(d) for d in items],
         next_cursor=next_cursor,
         prev_cursor=None,
         total=sum(x.drafts for x in sources),
+        session_revision=v.revision,
     )
 
 
@@ -636,8 +667,13 @@ DRAFTS: Final[Op[Any, Any]] = Op(
         "and the category still to give."
     ),
     input=ListDrafts,
-    output=Page[Draft],
-    errors=(ErrorCode.SESSION_UNKNOWN, ErrorCode.SESSION_UNREADABLE, ErrorCode.CURSOR_MISMATCH),
+    output=DraftsPage,
+    errors=(
+        ErrorCode.SESSION_UNKNOWN,
+        ErrorCode.SOURCE_UNKNOWN,
+        ErrorCode.SESSION_UNREADABLE,
+        ErrorCode.CURSOR_MISMATCH,
+    ),
     run=_drafts,
     use_for=("import.lines",),
 )

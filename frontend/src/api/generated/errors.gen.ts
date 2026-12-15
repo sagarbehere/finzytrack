@@ -71,6 +71,7 @@ export const serverErrorClasses = {
   SESSION_HELD: 'conflict',
   SESSION_UNKNOWN: 'not_found',
   SESSION_UNREADABLE: 'unavailable',
+  SOURCE_UNKNOWN: 'not_found',
   SWITCH_BROKEN: 'conflict',
   TRAIL_RECORDS_DAMAGED: 'unavailable',
   TRAIL_RECORD_UNREADABLE: 'unavailable',

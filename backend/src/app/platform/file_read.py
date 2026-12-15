@@ -8,10 +8,13 @@ reads it here.
 - `extension`: its name does not end in one of the operation's extensions (compared in any case), checked first;
 - `missing`: nothing is there (a folder on the way missing, a dangling link, a name with a NUL);
 - `link_out`: the name is a link whose final target is not in the same folder as the name (a chain of links is
-  followed to its end; a link to a file in the very folder is read). Links among the parent folders are followed
-  (the user's own `Downloads` may be one): the rule is about the file, not the way to its folder;
-- `not_a_file`: the target is not a regular file (a folder, a FIFO, a device): it is opened with `O_NONBLOCK`, so a
-  FIFO never holds the read, and refused by its `fstat`;
+  followed to its end; a link to a file in the very folder is read). The folders are compared by identity (device
+  and inode), not by spelling, so a folder typed in another case on a file system that ignores case is the same
+  folder (V-6). Links among the parent folders are followed (the user's own `Downloads` may be one): the rule is about
+  the file, not the way to its folder;
+- `not_a_file`: the target is not a regular file (a folder, a FIFO, a device): refused from its look, before it is
+  opened (opening a FIFO, even without waiting, releases a writer blocked on it; V-5). One put in its place after the
+  look is opened with `O_NONBLOCK`, so a FIFO never holds the read, and refused by its `fstat`;
 - `unreadable`: the system refused to open or read it (a permission, an I/O error);
 - `changed`: its size or modification time changed while it was read (an outside writer).
 
@@ -73,14 +76,24 @@ def _target(path: str) -> str:
         raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
     if not stat.S_ISLNK(st.st_mode):
         return path
-    folder = os.path.realpath(os.path.dirname(path))
     try:
         target = os.path.realpath(path, strict=True)
+        same = os.path.samestat(os.stat(os.path.dirname(path)), os.stat(os.path.dirname(target)))
     except OSError as e:
         raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
-    if os.path.dirname(target) != folder:
+    if not same:
         raise FileUnreadable("link_out")
     return target
+
+
+def _look(target: str) -> os.stat_result:
+    """What `target` (no final link: `_target`'s) is, before it is opened."""
+    try:
+        return os.stat(target)
+    except ValueError:
+        raise FileUnreadable("missing") from None
+    except OSError as e:
+        raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
 
 
 @contextmanager
@@ -93,6 +106,8 @@ def read_by_path(path: str, extensions: frozenset[str]) -> Generator[ReadFile]:
     if os.path.splitext(name)[1].lower() not in extensions:
         raise FileUnreadable("extension")
     target = _target(path)
+    if not stat.S_ISREG(_look(target).st_mode):
+        raise FileUnreadable("not_a_file")  # before it is opened (V-5)
     try:
         # read only; no final link followed; a FIFO never holds the open (Windows has neither flag)
         fd = os.open(

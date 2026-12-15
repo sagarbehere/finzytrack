@@ -17,8 +17,10 @@ example (board 3) or are invented (INV-23).
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
+from itertools import permutations
+from random import Random
 
 import pytest
 from hypothesis import given, settings
@@ -189,7 +191,7 @@ def test_one_days_rows_in_any_order_agree_as_a_group() -> None:
     assert (s.breaks, s.checked_rows, s.closing) == ((), 4, D("5714.15"))
 
 
-def test_a_day_that_does_not_agree_is_named_not_a_row() -> None:
+def test_a_day_that_does_not_agree_is_named_with_the_row_that_breaks_its_chain() -> None:
     rows = (
         ("2026-03-05", "2400.00", "6072.25"),
         ("2026-03-07", "-96.10", "5906.15"),
@@ -198,17 +200,105 @@ def test_a_day_that_does_not_agree_is_named_not_a_row() -> None:
     )
     s = check_balance_column([opening_row(1, "3672.25"), *board3(rows)], flip=False)
     # the design's words: the day's 2 lines add up to -108.10 from 6,072.25, so 5,964.15 was expected; the file's
-    # balance after that day is 5,894.15: off by 70.00, the file's balance is lower; the 9th then agrees from it
+    # balance after that day is 5,894.15: off by 70.00, the file's balance is lower; the 9th then agrees from it.
+    # Row 3 breaks the chain (V-2, owner 2026-12-15): 5,906.15 - (-96.10) = 6,002.25 is no balance of that day
     assert s.breaks == (
-        Break(row=None, day=date(2026, 3, 7), stated=D("5894.15"), expected=D("5964.15"), off_by=D("-70.00")),
+        Break(row=3, day=date(2026, 3, 7), stated=D("5894.15"), expected=D("5964.15"), off_by=D("-70.00")),
     )
+
+
+def test_a_day_whose_sum_lands_on_one_of_its_balances_but_does_not_chain_breaks() -> None:
+    # V-2: the owner's "Require the chain (Recommended)" (2026-12-15). The last day's +20.00 misread as 0.00: the
+    # day's sum (110.00) is one of its stated balances, but 130.00 - 0.00 is no balance of that day
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-09", "10.00", "110.00"),
+        line(3, "2026-03-09", "0.00", "130.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (
+        Break(row=3, day=date(2026, 3, 9), stated=D("130.00"), expected=D("110.00"), off_by=D("20.00")),
+    )
+    assert (s.closing, s.as_of) == (D("130.00"), date(2026, 3, 9))  # the file's own last balance
+
+
+def test_a_day_listed_newest_first_whose_sum_lands_on_a_balance_ends_at_the_files_end() -> None:
+    # V-2's day listed newest first: two balances no other row continues from (130.00 and 110.00); 110.00 is the
+    # lines' own sum, so the file's end is 130.00
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-09", "0.00", "130.00"),  # really +20.00
+        line(3, "2026-03-09", "10.00", "110.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (
+        Break(row=2, day=date(2026, 3, 9), stated=D("130.00"), expected=D("110.00"), off_by=D("20.00")),
+    )
+
+
+def test_rows_that_chain_from_another_balance_than_the_one_before_the_day_break() -> None:
+    # 100.00 -> 105.00 -> 100.00 runs from the balance before the day, but the +10.00 row runs from 90.00, which is
+    # no balance of the day: no order runs through every row from 100.00
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-09", "5.00", "105.00"),
+        line(3, "2026-03-09", "-5.00", "100.00"),
+        line(4, "2026-03-09", "10.00", "100.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.day) for b in s.breaks] == [(4, date(2026, 3, 9))]
+    # and a day whose rows form one run, but from another balance than the one before it, does not agree
+    assert day_end(D("100"), [(D("5"), D("95")), (D("-5"), D("90"))]) is None
+
+
+def test_a_misread_on_a_day_listed_out_of_order_breaks_that_day_alone_by_its_own_amount() -> None:
+    # V-3: the 7th listed newest first, its -12.00 misread as -11.00: the day's end in the file is 5,964.15 (the
+    # balance no other row of the day continues from), so the day is off by 1.00 and the 9th agrees from it
+    rows: list[RowOutcome] = [
+        opening_row(1, "6072.25"),
+        line(2, "2026-03-07", "-96.10", "5964.15"),
+        line(3, "2026-03-07", "-11.00", "6060.25"),
+        line(4, "2026-03-09", "-250.00", "5714.15"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (
+        Break(row=3, day=date(2026, 3, 7), stated=D("5964.15"), expected=D("5965.15"), off_by=D("-1.00")),
+    )
+    assert (s.closing, s.checked_rows) == (D("5714.15"), 3)
+
+
+def test_a_day_whose_rows_each_follow_a_balance_but_form_no_one_chain_breaks() -> None:
+    # every row's balance minus its amount is a balance of the day, and the sum lands on one, yet no order runs:
+    # 100.00 -> 110.00 (+10.00), then +5.00 from 110.00 is 115.00, not 50.00; the day is named, no one row
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-09", "5.00", "50.00"),
+        line(3, "2026-03-09", "-5.00", "45.00"),
+        line(4, "2026-03-09", "10.00", "110.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.day) for b in s.breaks] == [(None, date(2026, 3, 9))]
+
+
+def test_a_day_with_an_empty_balance_cell_is_checked_by_its_sum() -> None:
+    # the chain needs every row's balance; with an empty cell the day agrees when its sum lands on a stated balance
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-09", "10.00", None),
+        line(3, "2026-03-09", "20.00", "130.00"),
+    ]
+    assert check_balance_column(rows, flip=False).breaks == ()
 
 
 def test_day_groups_and_day_end_are_the_same_functions_reconcile_uses() -> None:
     days = [date(2026, 3, 1), date(2026, 3, 1), date(2026, 3, 2), date(2026, 3, 1)]
     assert [len(g) for g in day_groups(days, lambda d: d)] == [2, 1, 1]  # consecutive only
-    assert day_end(D("100"), [D("-10"), D("-5")], [D("95"), D("85")]) == D("85")
-    assert day_end(D("100"), [D("-10"), D("-5")], [D("95"), D("90")]) is None
+    # each row (its amount, its stated balance or None); the day's end when its rows chain from the balance before
+    assert day_end(D("100"), [(D("-10"), D("90")), (D("-5"), D("85"))]) == D("85")
+    assert day_end(D("100"), [(D("-5"), D("85")), (D("-10"), D("90"))]) == D("85")  # listed in another order
+    assert day_end(D("100"), [(D("-10"), D("95")), (D("-5"), D("90"))]) is None
+    assert day_end(D("100"), [(D("10"), D("110")), (D("0"), D("130"))]) is None  # the sum lands, no chain (V-2)
+    assert day_end(D("100"), [(D("-10"), None), (D("-5"), D("85"))]) == D("85")  # an empty cell: the sum
 
 
 # --- the order and the sign -------------------------------------------------------------------------------------------
@@ -238,6 +328,49 @@ def test_amounts_the_wrong_way_round_are_named_when_every_break_is_twice_its_amo
     ]
     s = check_balance_column(rows, flip=False)
     assert [b.off_by for b in s.breaks] == [D("85.00"), D("20.00")]
+    assert s.sign_reversed is True
+
+
+def test_one_sign_misread_among_rows_that_agree_is_not_the_wrong_way_round() -> None:
+    # V-1, Part A (D2): "When **every** checked row is off by exactly twice its own amount"; here three rows agree
+    # and one refund was read as a purchase: off by 10.00 = -2 x (-5.00), at its own row only
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-02", "-10.00", "90.00"),
+        line(3, "2026-03-03", "-20.00", "70.00"),
+        line(4, "2026-03-04", "-5.00", "75.00"),
+        line(5, "2026-03-05", "-15.00", "60.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.off_by) for b in s.breaks] == [(4, D("10.00"))]
+    assert s.sign_reversed is False
+
+
+def test_an_unreadable_balance_cell_among_breaks_of_twice_their_amount_is_not_the_wrong_way_round() -> None:
+    why = Unreadable("amount_not_a_number", "The amount is not a number.")
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-04", "-42.50", "142.50"),  # off by 85.00 = 2 x 42.50
+        line(3, "2026-03-05", "-5.00", why),
+        line(4, "2026-03-06", "-10.00", "157.50"),  # rows 3 and 4: off by 30.00 = 2 x 15.00
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [b.off_by for b in s.breaks] == [D("85.00"), None, D("30.00")]
+    assert s.sign_reversed is False  # a row whose balance cannot be read is not checked, so not "every"
+
+
+def test_a_day_of_several_rows_the_wrong_way_round_in_any_order_is_off_by_twice_its_sum() -> None:
+    # the file prints purchases positive while its balance falls, and lists the day newest first:
+    # in the file's sign 100.00 + 30.00 = 130.00 was expected; the day ends at 70.00: off by -60.00 = -2 x 30.00
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-04", "20.00", "70.00"),
+        line(3, "2026-03-04", "10.00", "90.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (
+        Break(row=None, day=date(2026, 3, 4), stated=D("70.00"), expected=D("130.00"), off_by=D("-60.00")),
+    )
     assert s.sign_reversed is True
 
 
@@ -320,10 +453,53 @@ def test_one_changed_amount_breaks_only_at_its_day(
         assert s.breaks == (
             Break(row=old.row, day=None, stated=old.balance, expected=old.balance + delta, off_by=-delta),
         )
-    else:  # several rows of one day: a change that lands on another of its stated balances is taken as the day's end
-        # (D5's cost: the bank may list a day in any order), so the break may show at that day or a later one
-        assert all((b.day or day) >= day for b in s.breaks)
-        assert s.breaks == () or s.breaks[0].day == day or s.breaks[0].row is not None
+    else:  # several rows of one day: it breaks exactly when no order of its rows runs (V-2, the owner's chain)
+        start = opening + sum((a for d, a in lines if d < day), D(0))
+        today = [(r.statement_amount, r.balance) for r in rows[1:] if isinstance(r, Line) and r.date == day]
+        if len(today) > 6:
+            return  # the oracle tries every order
+        assert any(b.day == day for b in s.breaks) is not _runs(start, today)
+        balances = [opening, *(r.balance for r in rows[1:] if isinstance(r, Line))]
+        changed_from = old.balance - old.statement_amount - delta
+        flipped = _runs(start, [(-a, b) for a, b in today if isinstance(b, Decimal)])  # reads as the wrong way round
+        if len(set(balances)) == len(balances) and changed_from not in balances and not flipped:
+            # every balance distinct: the one row that breaks the chain is named, the day is off by the change, and
+            # the check goes on from the day's end in the file, so no later day breaks
+            assert s.breaks == (
+                Break(
+                    row=old.row,
+                    day=day,
+                    stated=balances[max(j for j, (d, _) in enumerate(lines) if d == day) + 1],
+                    expected=balances[max(j for j, (d, _) in enumerate(lines) if d == day) + 1] + delta,
+                    off_by=-delta,
+                ),
+            )
+
+
+def _runs(start: Decimal, rows: list[tuple[Decimal, Decimal | Unreadable | None]]) -> bool:
+    """Whether some order of `rows` (amount, stated balance) runs from `start`: the oracle, by every order."""
+    for order in permutations(rows):
+        running = start
+        for amount, balance in order:
+            running += amount
+            if running != balance:
+                break
+        else:
+            return True
+    return False
+
+
+@settings(max_examples=200, deadline=None)
+@given(_statements(), st.randoms(use_true_random=False))
+def test_a_days_rows_listed_in_any_order_agree(data: tuple[Decimal, list[tuple[date, Decimal]]], rnd: Random) -> None:
+    opening, lines = data
+    rows = _rows(opening, lines)
+    shuffled: list[RowOutcome] = [rows[0]]
+    for group in day_groups(rows[1:], lambda r: r.date if isinstance(r, Line) else date.min):
+        rnd.shuffle(group)
+        shuffled.extend(group)
+    s = check_balance_column(shuffled, flip=False)
+    assert (s.breaks, s.closing, s.checked_rows) == ((), opening + s.lines_sum, len(lines))
 
 
 # --- OFX's closing balance (D16; the owner's answer of 2026-12-12) ----------------------------------------------------
@@ -349,6 +525,23 @@ def test_an_ofx_closing_is_at_the_end_of_the_day_before_dtasof_when_the_file_pro
     )
     assert (s.closed_day, s.lines_on_day, s.lines_after, s.breaks, s.checked_rows) == (True, 0, 0, (), 0)
     assert s.lines_sum == D("-9.00")
+
+
+def test_an_ofx_closing_keeps_dtasofs_time_of_day() -> None:
+    # V-12: the owner's wording "1,000.00 on 16 March, as the bank states it (time given: 09:12)" needs the time
+    s = check_ofx(
+        ofx_lines("2026-03-16"),
+        closing=D("1000.00"),
+        closing_ledger=D("1000.00"),
+        stated=date(2026, 3, 16),
+        stated_time=time(9, 12),
+        end=date(2026, 3, 16),
+    )
+    assert (s.as_of, s.closed_day, s.stated_time) == (date(2026, 3, 16), False, time(9, 12))
+    untimed = check_ofx(
+        ofx_lines("2026-03-14"), closing=D("1"), closing_ledger=D("1"), stated=date(2026, 3, 16), end=None
+    )
+    assert untimed.stated_time is None
 
 
 @pytest.mark.parametrize(

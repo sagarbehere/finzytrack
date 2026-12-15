@@ -10,12 +10,23 @@ account's balance after that row.
 - **The order:** the file's own, reversed when its dates descend (the first line's date after the last's), so the
   check always runs from the oldest line.
 - **One day's consecutive rows are one group** (D5): a bank may list a day's rows in any order, so the balances between
-  them prove nothing. A group agrees when the balance before it + the sum of its amounts equals one of its stated
-  balances (`day_end`), and that balance is the day's end; otherwise the break names the day (`Break.day`), or the row
-  when the day has one row (`Break.row`), with the file's last stated balance of the group (`stated`), the balance the
-  lines give (`expected`) and `off_by = stated - expected` (negative: the file's balance is lower). The check then
-  goes on **from the file's balance**, so a misread amount breaks at its own row and the next row agrees, and a line
-  missing from the file (or one that could not be read, `Rejected`) breaks at the next read row.
+  them prove nothing in the listed order. **A day checks out only when its rows chain** from the balance before it
+  (owner, 2026-12-15, the verifier's V-2: "Require the chain (Recommended)"): in some order, each row's stated balance
+  is the one before it plus its own amount (`day_end`: an order exists exactly when the rows, each an edge from its
+  stated balance minus its amount to its stated balance, form one trail from the balance before the day). The day's
+  sum alone landing on one of its balances is not enough: a misread amount can land there. A day with an empty
+  balance cell cannot be chained, so it agrees when the balance before it plus its amounts is one of its stated
+  balances (stated limit). A day that does not agree is a break naming the day (`Break.day`), or the row when the day
+  has one row (`Break.row`); on a day of several rows the break also names **the row that breaks the chain** when
+  exactly one does (its stated balance minus its amount is neither the balance before the day nor another row's
+  stated balance: a misread amount, or the row after a missing one). Its numbers are the day's: the day's end in the
+  file (`stated`), the balance the lines give (`expected`) and `off_by = stated - expected` (negative: the file's
+  balance is lower). **The day's end in the file** is the balance no other row of the day continues from (when the
+  rows chain with every amount the other way round, the end that chain gives; when two balances qualify, the one that
+  is not the lines' own sum, then the last in check order; the old rule, the last stated balance, when none does),
+  so an out-of-order day is off by its own error (V-3). The check then goes on **from that balance**, so a misread
+  amount breaks at its own row or day and the next one agrees, and a line missing from the file (or one that could
+  not be read, `Rejected`) breaks at the next read row.
 - **Empty balance cells** are carried: a group with no stated balance is checked with the next group that has one.
 - **A balance cell that is not an amount** is a break at its row with the reason (`Break.reason`), never a reason to
   reject the line; its cell is then carried as an empty one.
@@ -31,9 +42,12 @@ account's balance after that row.
 - **The sign** (D2): the check runs in the file's own sign (each line's `statement_amount`, the balances as written
   times the rule's `balance_sign`, which the reader applied), so it holds whatever the rule's `sign`; the opening,
   closing and `lines_sum` are in that sign, and `closing_ledger_sign` is the closing after the rule's flip, which the
-  window words as "you owe" or "in credit" on a Liabilities account. **"The wrong way round"** (`sign_reversed`): when
-  every break is an arithmetic one and each is off by exactly twice its own lines' amount (-2 x their sum, not zero),
-  the amounts and the balances count in opposite directions ("check the rule's sign"; or set `balance_sign: flip`).
+  window words as "you owe" or "in credit" on a Liabilities account. **"The wrong way round"** (`sign_reversed`; Part
+  A, D2: "when **every** checked row is off by exactly twice its own amount"; V-1): when every checked day breaks
+  (none agrees), every break is an arithmetic one (an unreadable balance cell is not checked) and each is off by
+  exactly twice its own lines' amount (-2 x their sum, not zero), the amounts and the balances count in opposite
+  directions ("check the rule's sign"; or set `balance_sign: flip`). One sign misread among rows that agree is a break
+  at its row, never this advice.
 
 **OFX's closing balance** (`check_ofx`; `LEDGERBAL`, D16; the owner's answer of 2026-12-12, "Closed day only if proven
 (Recommended)", `design/inbox/answered/20261212-ofx-closing-balance-meaning.md`): one figure and the date of DTASOF
@@ -41,22 +55,28 @@ account's balance after that row.
 when the file proves that day closed: no line is dated on `stated`, no row was listed (a listed row's date is not
 known) and the statement's list ends (DTEND) after `stated`. Otherwise it is the bank's figure at `stated` itself, with
 `lines_on_day` (lines dated on `stated`, which may or may not be in it) and `lines_after` (lines dated after it, which
-are not). One flip turns the lines and the closing together (the answer's case 2, option 1: stated). An unreadable
+are not). `stated_time` keeps DTASOF's time of day as the file writes it (None for a date only), for the window's
+"as the bank states it (time given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines and the
+closing together (the answer's case 2, option 1: stated). An unreadable
 LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance" (`no_balance`).
 
 **`day_groups` and `day_end` are exported** (A-accounts JA-18): Reconcile's closing and its day-ends use the same
-functions, owned here.
+functions, owned here; `day_end(before, rows)` is the one home of D5's rule (each row its amount and its stated
+balance, or None for an empty cell).
 
-Stated limit: a worked-out opening comes from the first stated row's own amount, so when the first day has several
+Stated limits: a worked-out opening comes from the first stated row's own amount, so when the first day has several
 rows listed out of the bank's order, that opening can be off and the first day breaks (a warning; a file that states
-its opening avoids it).
+its opening avoids it). A day with an empty balance cell is checked by its sum only. A misread that leaves a day's
+rows chaining in another order (possible only when a balance repeats within the day, the one before it included)
+agrees with the file, and no check of the file can see it.
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 from typing import Final, Literal
 
@@ -88,8 +108,9 @@ AFTER_LAST_BALANCE: Final[NotCheckedWhy] = "after_last_balance"
 @dataclass(frozen=True, slots=True)
 class Break:
     """Where the file's balance and its lines disagree: a row (`row`, a day of one row or an unreadable balance cell)
-    or a day (`day`, a day of several rows); `stated` the file's balance there, `expected` what the lines give,
-    `off_by = stated - expected`; or `reason`, a balance cell that is not an amount (then no numbers)."""
+    or a day (`day`, a day of several rows, with `row` too when one row breaks its chain); `stated` the file's balance
+    there (a day's: its end in the file), `expected` what the lines give, `off_by = stated - expected`; or `reason`, a
+    balance cell that is not an amount (then no numbers)."""
 
     row: int | None
     day: date | None
@@ -123,6 +144,7 @@ class Statement:
     closed_day: bool | None = None
     lines_on_day: int | None = None
     lines_after: int | None = None
+    stated_time: time | None = None
 
 
 def day_groups[T](items: Iterable[T], day: Callable[[T], date]) -> Iterator[list[T]]:
@@ -137,11 +159,67 @@ def day_groups[T](items: Iterable[T], day: Callable[[T], date]) -> Iterator[list
         yield group
 
 
-def day_end(before: Decimal, amounts: Iterable[Decimal], stated: Iterable[Decimal]) -> Decimal | None:
-    """The day's end balance when `before` + the day's `amounts` is one of its `stated` balances, else None (D5;
-    JA-18)."""
-    end = before + sum(amounts, Decimal(0))
-    return end if end in set(stated) else None
+type DayRow = tuple[Decimal, Decimal | None]
+"""One row of a day: its amount and its stated balance (None: an empty cell)."""
+
+
+def day_end(before: Decimal, rows: Sequence[DayRow]) -> Decimal | None:
+    """The day's end balance when the day agrees with its stated balances, else None (D5 as the owner amended it,
+    2026-12-15; JA-18): every row states one, and they chain from `before` in some order; or, with an empty cell, the
+    balance before + the amounts is one of the stated balances (the module's docstring)."""
+    end = before + sum((a for a, _ in rows), Decimal(0))
+    stated = [(a, s) for a, s in rows if s is not None]
+    if len(stated) < len(rows):
+        return end if end in {s for _, s in stated} else None
+    return end if _chains(before, stated) else None
+
+
+def _chains(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]]) -> bool:
+    """Whether some order of `rows` (amount, stated balance) runs from `start`, each stated balance the one before it
+    plus its amount: each row an edge from `balance - amount` to `balance`, the order a trail from `start` that takes
+    every edge once (Euler's rule: one weakly connected set of balances; `start` leaves one more time than it is
+    reached, and one balance, the end, is reached one more time than it is left; or every balance is left as often
+    as reached, a trail that ends where it began)."""
+    if not rows:
+        return False
+    leaves: Counter[Decimal] = Counter()
+    reached: Counter[Decimal] = Counter()
+    joined: dict[Decimal, Decimal] = {}
+
+    def root(x: Decimal) -> Decimal:
+        while joined.setdefault(x, x) != x:
+            x = joined[x]
+        return x
+
+    for amount, balance in rows:
+        leaves[balance - amount] += 1
+        reached[balance] += 1
+        joined[root(balance - amount)] = root(balance)
+    if leaves[start] == 0 or len({root(x) for x in joined}) != 1:
+        return False
+    surplus = Counter({x: leaves[x] - reached[x] for x in joined})
+    if all(v == 0 for v in surplus.values()):
+        return True
+    return surplus[start] == 1 and sorted(surplus.values()) == [-1, *([0] * (len(surplus) - 2)), 1]
+
+
+def _breaker(start: Decimal, rows: Sequence[tuple[int, Decimal, Decimal]]) -> int | None:
+    """The one row (row number, amount, stated) whose stated balance minus its amount is neither `start` nor another
+    row's stated balance (it breaks the chain), else None (none, or several)."""
+    held = Counter(s for _, _, s in rows)
+    broken = [row for row, a, s in rows if s - a != start and held[s - a] - (1 if s - a == s else 0) <= 0]
+    return broken[0] if len(broken) == 1 else None
+
+
+def _file_end(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]]) -> Decimal:
+    """The day's end in the file, for a day that does not agree (the module's docstring); `rows` in check order."""
+    total = sum((a for a, _ in rows), Decimal(0))
+    if _chains(start, [(-a, s) for a, s in rows]):
+        return start - total  # every amount the other way round
+    taken = Counter(s - a for a, s in rows)
+    ends = [s for a, s in rows if taken[s] - (1 if s - a == s else 0) <= 0]
+    other = [s for s in ends if s != start + total]
+    return (other or ends or [s for _, s in rows])[-1]
 
 
 def _lines(outcomes: Iterable[RowOutcome]) -> list[Line]:
@@ -224,21 +302,32 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
     position = start - 1
     for group in _groups(items[start:]):
         position += len(group)
-        pending.extend(group)
         last_date = next((x.date for x in reversed(group) if isinstance(x, Line)), last_date)
-        stated = [s for item in group if (s := _stated(item)) is not None]
-        if not stated or running is None:
+        if all(_stated(item) is None for item in group) or running is None:
+            pending.extend(group)
             continue
-        amounts = [x.statement_amount for x in pending if isinstance(x, Line)]
-        end = day_end(running, amounts, stated)
+        # the carried rows (earlier days with empty cells) come before this day: the day starts after them
+        before = running + sum((x.statement_amount for x in pending if isinstance(x, Line)), Decimal(0))
+        rows = [(x.statement_amount if isinstance(x, Line) else Decimal(0), _stated(x)) for x in group]
+        pending.extend(group)
+        amounts = sum((x.statement_amount for x in pending if isinstance(x, Line)), Decimal(0))
+        end = day_end(before, rows)
         if end is None:
-            expected = running + sum(amounts, Decimal(0))
+            expected = running + amounts
             several = sum(1 for x in group if isinstance(x, Line)) > 1
-            off_by = stated[-1] - expected
-            day = group[0].date if several and isinstance(group[0], Line) else None
-            found.append((position, 1, Break(None if several else group[-1].row, day, stated[-1], expected, off_by)))
-            twice = twice and sum(amounts, Decimal(0)) != 0 and off_by == -2 * sum(amounts, Decimal(0))
-            end = stated[-1]
+            full = [(a, s) for a, s in rows if s is not None]
+            stated = _file_end(before, full) if len(full) == len(rows) else full[-1][1]
+            off_by = stated - expected
+            if several and isinstance(group[0], Line):
+                numbered = [(x.row, a, s) for x, (a, s) in zip(group, rows, strict=True) if s is not None]
+                one = _breaker(before, numbered) if len(full) == len(rows) else None
+                found.append((position, 1, Break(one, group[0].date, stated, expected, off_by)))
+            else:
+                found.append((position, 1, Break(group[-1].row, None, stated, expected, off_by)))
+            twice = twice and amounts != 0 and off_by == -2 * amounts
+            end = stated
+        elif any(isinstance(x, Line) for x in pending):
+            twice = False  # a checked day agrees: not every checked row is off (V-1)
         checked += sum(1 for x in pending if isinstance(x, Line))
         pending = []
         running = end
@@ -287,9 +376,10 @@ def check_ofx(
     closing_ledger: Decimal | None,
     stated: date | None,
     end: date | Unreadable | None,
+    stated_time: time | None = None,
 ) -> Statement:
     """An OFX statement's closing (the module's docstring, "OFX's closing balance"): `closing` in the file's sign,
-    `closing_ledger` after the flip, `stated` DTASOF's date, `end` DTEND's."""
+    `closing_ledger` after the flip, `stated` DTASOF's date and `stated_time` its time of day, `end` DTEND's."""
     lines = _lines(outcomes)
     lines_sum = sum((x.statement_amount for x in lines), Decimal(0))
     if isinstance(closing, Unreadable):
@@ -312,4 +402,5 @@ def check_ofx(
         closed_day=proven,
         lines_on_day=on_day,
         lines_after=after,
+        stated_time=stated_time,
     )

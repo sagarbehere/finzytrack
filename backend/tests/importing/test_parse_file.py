@@ -116,6 +116,7 @@ def test_an_ofx_file_is_read_into_a_new_import_with_its_facts_and_lines(rig: Ses
     # DTEND is DTASOF's own day, so the closed day is not proven: the bank's figure at its own date
     assert (statement["kind"], statement["closing"], statement["closing_ledger_sign"]) == ("ofx", "1234.50", "1234.50")
     assert (statement["as_of"], statement["closed_day"], statement["lines_on_day"]) == ("2026-03-16", False, 0)
+    assert statement["stated_time"] == "09:12:00"  # DTASOF's time of day as the file writes it (V-12)
     assert statement["lines_sum"] == "2384.50"
     page = data["drafts_page"]
     assert (page["total"], page["next_cursor"], page["prev_cursor"]) == (3, None, None)
@@ -229,7 +230,7 @@ def test_an_unknown_account_is_refused(rig: SessionRig, tmp_path: Path) -> None:
 @pytest.mark.error_code("ANCHOR_WRONG_KIND")
 def test_an_account_that_is_not_assets_or_liabilities_is_refused(rig: SessionRig, tmp_path: Path) -> None:
     out = parse(rig, write(tmp_path, ofx(*LINES)), anchor_account="Expenses:Food")
-    assert code(out) == ("ANCHOR_WRONG_KIND", {"account": "Expenses:Food", "kind": "Expenses"})
+    assert code(out) == ("ANCHOR_WRONG_KIND", {"account": "Expenses:Food", "account_kind": "Expenses"})
 
 
 @pytest.mark.error_code("ANCHOR_NOT_OPEN")
@@ -354,6 +355,19 @@ def test_another_callers_session_is_unknown(rig: SessionRig, tmp_path: Path) -> 
     assert code(out)[0] == "SESSION_UNKNOWN"
 
 
+def test_another_callers_session_is_unknown_before_the_file_is_read(rig: SessionRig, tmp_path: Path) -> None:
+    # V-8: the session is checked first, so a missing file tells nothing and nothing is read
+    theirs = rig.session(AGENT)
+    assert code(parse(rig, str(tmp_path / "none.ofx"), session_id=theirs))[0] == "SESSION_UNKNOWN"
+    assert code(parse(rig, str(tmp_path / "none.ofx"), session_id=uid()))[0] == "SESSION_UNKNOWN"
+
+
+@pytest.mark.error_code("IMPORT_SESSIONS_FULL")
+def test_a_caller_at_its_bound_is_refused_before_the_file_is_read(rig: SessionRig, tmp_path: Path) -> None:
+    rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}})
+    assert code(parse(rig, str(tmp_path / "none.ofx")))[0] == "IMPORT_SESSIONS_FULL"
+
+
 def test_an_agent_parses_into_its_own_import_and_pages_its_drafts(rig: SessionRig, tmp_path: Path) -> None:
     rig.session(WINDOW)
     agent = rig.agent()
@@ -401,6 +415,31 @@ def test_a_cursor_of_another_session_is_refused(rig: SessionRig, tmp_path: Path)
     assert out["code"] == "CURSOR_MISMATCH"
     junk = rig.request("import.drafts.list", **{"session_id": data["session_id"], "cursor": "not-a-cursor"})
     assert code(junk)[0] == "CURSOR_MISMATCH"
+
+
+@pytest.mark.error_code("SOURCE_UNKNOWN")
+def test_drafts_of_a_source_the_import_does_not_hold_are_refused(rig: SessionRig, tmp_path: Path) -> None:
+    # V-7: a wrong source id is told apart from a source with no lines
+    data = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}})
+    out = rig.request("import.drafts.list", **{"session_id": data["session_id"], "source_id": uid()})
+    assert code(out)[0] == "SOURCE_UNKNOWN"
+
+
+def test_drafts_list_counts_every_draft_and_names_the_imports_revision(rig: SessionRig, tmp_path: Path) -> None:
+    # V-4, V-11: `total` counts the whole filter, not the page; `session_revision` is the one decisions carry
+    first = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}})
+    sid = first["session_id"]
+    more = tuple(trn("-1.00", f"SHOP {i}", "20260310", f"G-{i}") for i in range(2))
+    second = rig.ok(
+        "import.parse_file",
+        {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*more), "b.ofx")}, "session_id": sid},
+    )
+    page = rig.get("import.drafts.list", **{"session_id": sid, "limit": 2})["data"]
+    assert (len(page["items"]), page["total"], page["session_revision"]) == (2, 5, second["session_revision"])
+    one = rig.get("import.drafts.list", **{"session_id": sid, "source_id": second["source"]["source_id"], "limit": 1})[
+        "data"
+    ]
+    assert (len(one["items"]), one["total"]) == (1, 2)
 
 
 def test_drafts_of_a_session_the_caller_does_not_hold_are_unknown(rig: SessionRig) -> None:

@@ -197,6 +197,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "ANCHOR_NEEDED": ErrorClass.INVALID,  # S1500: the caller names the account
         "ANCHOR_WRONG_KIND": ErrorClass.INVALID,
         "ANCHOR_NOT_OPEN": ErrorClass.INVALID,
+        "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

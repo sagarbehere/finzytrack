@@ -3520,6 +3520,7 @@
             "type": "object"
           }
         },
+        "description": "A page of an import's drafts and the import's revision, the one its decisions carry (B.2).",
         "properties": {
           "items": {
             "items": {
@@ -3560,15 +3561,20 @@
               }
             ],
             "title": "Total"
+          },
+          "session_revision": {
+            "title": "Session Revision",
+            "type": "integer"
           }
         },
         "required": [
           "items",
           "next_cursor",
           "prev_cursor",
-          "total"
+          "total",
+          "session_revision"
         ],
-        "title": "Page[Draft]",
+        "title": "DraftsPage",
         "type": "object"
       },
       "errors": [
@@ -3577,6 +3583,7 @@
         "MIRROR_UNAVAILABLE",
         "SESSION_UNKNOWN",
         "SESSION_UNREADABLE",
+        "SOURCE_UNKNOWN",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
@@ -4339,6 +4346,17 @@
                   }
                 ],
                 "title": "Lines After"
+              },
+              "stated_time": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Stated Time"
               }
             },
             "required": [
@@ -4354,7 +4372,8 @@
               "sign_reversed",
               "closed_day",
               "lines_on_day",
-              "lines_after"
+              "lines_after",
+              "stated_time"
             ],
             "title": "StatementCheck",
             "type": "object"

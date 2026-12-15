@@ -124,6 +124,7 @@ class ErrorCode(StrEnum):
     ANCHOR_NEEDED = "ANCHOR_NEEDED"
     ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
+    SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -365,7 +366,7 @@ class AnchorWrongKindDetails:
     """The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500)."""
 
     account: str
-    kind: str | None
+    account_kind: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1247,8 +1248,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,
             message="Finzytrack cannot tell which account this statement is for.",
             data_safe=True,  # nothing was read into an import
-            next_step="Name the statement's account (an Assets or Liabilities account) and read the file again. A "
-            "file of several statements is read only when each one's account is found by its id.",
+            next_step="Name the statement's account (an Assets or Liabilities account) and read the file again.",
             details=None,
             see="accounts_list",
         ),
@@ -1273,6 +1273,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Choose another account, or change this account's open or close date first.",
             details=AnchorNotOpenDetails,
             see="accounts_list",
+        ),
+        # S1500 fix round 1 (V-7): `import.drafts.list` names a source the import does not hold (a wrong id is told
+        # apart from a source with no lines)
+        ErrorSpec(
+            ErrorCode.SOURCE_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="This import holds no file with that source id.",
+            data_safe=True,  # a read
+            next_step="Use a source_id from this import's files, or leave it out to list every line.",
+            details=None,
         ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
         ErrorSpec(
