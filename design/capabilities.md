@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 14, cut 25, deferred 26, partial 33, planned 261; 359 rows; release-blocking 306; writes: config 67, ledger 99, none 193.
+**Totals:** built 14, cut 25, deferred 27, partial 33, planned 268; 367 rows; release-blocking 313; writes: config 67, ledger 104, none 196.
 
 ## Setup and workspaces
 
@@ -132,7 +132,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-EMAIL-AI | AI parsing mode for email bodies | change | planned | L-A | yes | none |
 | CAP-IMP-EMAIL-TRIAL | Try a rule's extraction on one email (used when writing rules) | keep | planned | L-A | yes | none |
 | CAP-IMP-AI-PARSE | AI file import: CSV, TSV, XLS/XLSX, PDF, EML, JPG/PNG/GIF/WebP | change | planned | L-A | yes | none |
-| CAP-IMP-CAS-HANDOVER | The AI import recognizes a mutual-fund CAS and hands over without sending it to the AI | change | planned | L-Investments | yes | none |
+| CAP-IMP-CAS-HANDOVER | Import points a CAS to Investments: a PDF no rule can read that Investments' first-page test… | change | planned | L-Investments | yes | none |
 | CAP-IMP-NL | Natural-language entry ("Paid $45 for dinner…", ⌘/Ctrl+Enter) | change | planned | L-A | yes | none |
 | CAP-IMP-BLANK | Add a blank transaction row for a chosen account and currency | keep | planned | L-A | yes | ledger |
 | CAP-IMP-REVIEW | Review table: drafts from several files and sources accumulate | change | planned | L-A | yes | config |
@@ -199,9 +199,9 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-SEED-MONTH | Month Summary: income, expenses, savings, expense treemap (year and month pickers) | keep | planned | L-B | yes | none |
 | CAP-DASH-SEED-YEAR | Year Summary: income, expenses, savings, monthly income vs expenses, expenses pivot | keep | planned | L-B | yes | none |
 | CAP-DASH-SEED-BALANCES | Account Balances: tree-table as of a date with the assertion check | change | planned | L-B | yes | none |
-| CAP-DASH-SEED-HOLDINGS | Holdings & Performance: Invested, Current Value, Unrealized Gain, Value Over Time, Holdings, Market… | change | planned | L-Investments | yes | none |
-| CAP-DASH-SEED-CASH | Cash & Deposits: total cash and deposits, Unattributed Interest KPI ("All interest attributed" when… | change | planned | L-Investments | yes | none |
-| CAP-DASH-SEED-RETURNS | Returns & Income: interest and dividends (KPI, over time, by source), realized gain (KPI, by year… | change | planned | L-Investments | yes | none |
+| CAP-DASH-SEED-HOLDINGS | Holdings & Performance: Invested, Current Value, Unrealized Gain, Value Over Time, Holdings, Market… | change | planned | L-B | yes | none |
+| CAP-DASH-SEED-CASH | Cash & Deposits: total cash and deposits, Unattributed Interest KPI ("All interest attributed" when… | change | planned | L-B | yes | none |
+| CAP-DASH-SEED-RETURNS | Returns & Income: interest and dividends (KPI, over time, by source), realized gain (KPI, by year… | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-GALLERY | Widget Gallery: one example of every viz and chart type | keep | planned | L-B | yes | none |
 
 ## Catalog: compute functions
@@ -312,14 +312,16 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-INV-QA-INTEREST | Quick action Interest: credited to the instrument (compounding) or paid to another account | keep | planned | L-Investments | yes | ledger |
 | CAP-INV-QA-ADD-HOLDING | Quick action Add Holding: an existing position at average cost against an Equity opening account | keep | planned | L-Investments | yes | ledger |
 | CAP-INV-OPEN-DEPOSIT | Open Deposit: a new savings, CD or bond account with rate and maturity, an optional linked interest… | keep | planned | L-Investments | yes | ledger |
-| CAP-INV-STAGING | Quick actions stage drafts into a review table below the tabs | change | planned | L-Investments | yes | ledger |
-| CAP-INV-AI-EVENTS | AI file import and natural-language entry produce investment events (buys, sales, dividends… | change | planned | L-Investments | yes | none |
+| CAP-INV-STAGING | Quick actions stage drafts into a review table below the tabs | cut | cut | L-Investments | n/a | ledger |
+| CAP-INV-AI-EVENTS | AI file import and natural-language entry produce investment events (buys, sales, dividends… | change | planned | L-Investments | yes | ledger |
+| CAP-INV-CAS-IMPORT | The built-in CAS reader: a CAMS or KFintech CAS PDF (detailed, with transactions) and an NSDL or… | change | planned | L-Investments | yes | ledger |
+| CAP-INV-BRING-IN | Bring in holdings: start an institution's holdings from a statement (a CAS read by Finzytrack, any… | new | planned | L-Investments | yes | ledger |
+| CAP-INV-DUPLICATE-ADVICE | Possible duplicate on every Record… form: the same event already in the ledger at its anchor… | new | planned | L-Investments | yes | none |
 
 ## Statement (CAS) import, v0.3 only
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-INV-CAS-IMPORT | Import statement: read a CAMS/KFintech CAS PDF locally (password, not saved), map accounts per… | cut | cut | M8 | n/a | ledger |
 | CAP-INV-CAS-REPLACE | "Replace hand entries" per fund | cut | cut | M8 | n/a | ledger |
 | CAP-INV-CAS-UNDO | List of earlier statement imports, each with Undo | cut | cut | M8 | n/a | ledger |
 | CAP-INV-TAX-ROLES | Taxes account for stamp duty, STT and TDS in statement import | cut | cut | M8 | n/a | ledger |
@@ -337,8 +339,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-INV-DIVIDEND-ATTR | Dividends attributed to the holding via `dividend-of` (per 28, owner 2026-10-24) | keep | planned | L-Investments | yes | none |
 | CAP-INV-UNREALIZED | Unrealized gain = value − cost | change | planned | L-Investments | yes | none |
 | CAP-INV-REALIZED | Realized gains (from sale-leg `@` annotations) | change | planned | L-Investments | yes | none |
-| CAP-INV-SIMPLE-RETURN | Simple total return % = (unrealized + realized + income) ÷ cost, per holding, category, account or… | new | planned | L-Investments | yes | none |
-| CAP-INV-XIRR | XIRR (money-weighted return), windowed returns, per-asset-class returns | cut | cut | M8 | n/a | none |
+| CAP-INV-SIMPLE-RETURN | Simple total return % = total gain (realized + unrealized + income) ÷ the total cost of every lot… | new | planned | L-Investments | yes | none |
+| CAP-INV-XIRR | XIRR (money-weighted return), all time only: per holding, account, institution and overall per… | change | planned | L-Investments | yes | none |
 | CAP-INV-HOLDING-PERIOD | Short vs long-term labels on realized gains | cut | cut | M8 | n/a | none |
 | CAP-INV-LOTS-WIDGET | Purchase lots per holding (from the end-of-ledger `lots` table) | change | planned | L-Investments | yes | none |
 | CAP-INV-HOLDINGS-VIEW | Per-account Holdings view laid out like a broker's positions page: symbol, units, price, price date… | new | planned | L-Investments | yes | ledger |
@@ -347,18 +349,24 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-INV-POSITIONS-ADAPTERS | Positions/holdings CSV exports (Fidelity, E*Trade, Indian brokers) read as import adapters | new | planned | L-Investments | no | none |
 | CAP-INV-UNITS-ASSERT | Units `balance` assertions as the durable "matches broker as of X" record, written only when units… | new | planned | L-Investments | yes | ledger |
 | CAP-INV-BOOKING-METHODS | Every booking method Beancount books: ledger default (`option "booking_method"`) and per-account… | new | planned | L-Investments | yes | ledger |
+| CAP-INV-INSTITUTION | Holdings grouped by the stated institution (the `institution` fact on an account's `open`, or the… | new | planned | L-Investments | yes | ledger |
+| CAP-INV-RECONCILE | Reconcile holdings (the acid test): an institution's units per holding and cash per currency… | new | planned | L-Investments | yes | ledger |
+| CAP-INV-COMING-UP | Needs you: deposits or held CDs matured or maturing within 30 days, failing units or cash checks… | new | planned | L-Investments | yes | none |
+| CAP-INV-NET-WORTH | Net worth per currency, today and at month-ends (`accounts.net_worth`: the app's default… | new | planned | L-Investments | yes | none |
+| CAP-INV-KEYBOARD | The Investments page from the keyboard: ⌥N Record…, ⌥P Update prices, ⌥W Set institution…, ⌥B… | new | planned | L-Investments | yes | none |
+| CAP-INV-MCP | AI apps work with investments through operations: read holdings, values, income and what is due | new | planned | L-Investments | yes | ledger |
 
 ## Prices
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-PRICE-UPDATE | Update prices: Yahoo (via beanprice), AMFI NAVs (mfapi.in), I-bonds computed from… | change | planned | L-Investments | yes | ledger |
-| CAP-PRICE-AUTO | Prices kept current automatically | new | planned | L-Investments | yes | ledger |
+| CAP-PRICE-AUTO | Prices kept current automatically | cut | cut | L-Investments | n/a | ledger |
 | CAP-PRICE-OVERVIEW | Prices tab: one row per (commodity, quote) with asset class, cadence, latest price (written… | change | planned | L-Investments | yes | none |
 | CAP-PRICE-HISTORY | Price history per pair: paginated, inline edit (Enter saves, Esc cancels), delete | keep | planned | L-Investments | yes | ledger |
 | CAP-PRICE-ADD | Add a price | keep | planned | L-Investments | yes | ledger |
 | CAP-PRICE-SIDECAR | Fetched and manual prices live in `<stem>.prices.beancount`, outside the include tree | change | planned | L-Investments | yes | ledger |
-| CAP-PRICE-FX | Totals in the reporting currency via exchange rates | new | planned | L-Investments | yes | none |
+| CAP-PRICE-FX | Totals in the reporting currency via exchange rates | deferred | deferred | L-Investments | no | none |
 
 ## Documents
 

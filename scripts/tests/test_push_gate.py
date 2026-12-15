@@ -1214,6 +1214,7 @@ class HookModes(Scratch):
         self.write("scripts/check_push.py", (SCRIPTS / "check_push.py").read_bytes())
         self.write("scripts/git_env.py", (SCRIPTS / "git_env.py").read_bytes())  # S0229: the hook clears git's variables
         self.write("scripts/gate_timer.py", STUB_TIMER)
+        self.write("scripts/heavy_gate.py", (SCRIPTS / "heavy_gate.py").read_bytes())  # S1000: the real gate, below
         for gate in ("backend/pyproject.toml", "engine/pyproject.toml", "shell/src-tauri/Cargo.toml",
                      "frontend/package.json"):  # every package section of the hook is entered
             self.write(gate, "\n")
@@ -1226,7 +1227,12 @@ class HookModes(Scratch):
         shim.mkdir()
         (shim / "mktemp").write_text(f'#!/bin/sh\nexec /usr/bin/mktemp -d "{self.tmp.name}/reports.XXXXXX"\n')
         (shim / "mktemp").chmod(0o755)
-        self.hook_env = {**self.env, "FT_TEST_GATE_LOG": str(self.log), "PATH": f"{shim}:{self.env['PATH']}"}
+        readings = Path(self.tmp.name) / "readings"  # S1000: the heavy-run gate in a folder of its own, quiet
+        readings.write_text("1 80\n")
+        self.hook_env = {**self.env, "FT_TEST_GATE_LOG": str(self.log), "PATH": f"{shim}:{self.env['PATH']}",
+                         "FT_HEAVY_GATE_DIR": str(Path(self.tmp.name) / "heavy-gate"),
+                         "FT_HEAVY_GATE_READINGS": str(readings), "FT_HEAVY_GATE_INTERVAL_S": "0",
+                         "FT_HEAVY_GATE_SPACING_S": "0"}
         self.all_checks = hook_labels(hook.decode("ascii"))
         # every check of a branch push (a pushed tag's message scan runs only when a tag is pushed)
         self.everything = [x for x in self.all_checks if x != "privacy scan (pushed tag message <range>)"]

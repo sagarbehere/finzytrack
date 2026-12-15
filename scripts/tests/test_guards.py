@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -323,7 +324,7 @@ class GuardTest(GuardBase):
             "git commit -m 'scripts: add -n flag to orient'", "git push origin next", "git log --oneline main..next",
             f"grep -rn def {L}/backend", f"cat {L}/backend/app/main.py", f"git -C {L} log -3", f"git -C {L} show HEAD:README.md",
             f"cd {L} && grep -rn foo backend", "find . -name '*.py'", "lsof -iTCP -sTCP:LISTEN -nP",
-            "curl -s http://127.0.0.1:18950/health", "kill 12345", "uv run pytest -q", "pnpm install --frozen-lockfile",
+            "curl -s http://127.0.0.1:18950/health", "kill 12345", "uv run pytest -q tests/test_a.py", "pnpm install --frozen-lockfile",
             "git stash", "git clean -n", "git branch -a",
             "git config --get core.hooksPath", "git config core.hooksPath", "git config --get finzytrack.allowPush",
         ]
@@ -527,12 +528,75 @@ class GuardTest(GuardBase):
                         self.assertIn(self.MARKERS[kind], guards.bash_problem(cmd, self.repo) or "", cmd)
         for d in spellings["live"]:  # a reader too: the live data folder is refused for reading
             with self.subTest(reader=d):
-                self.assertIn("live data folder", guards.bash_problem(f"pytest --rootdir={d}", self.repo) or "")
+                self.assertIn("live data folder", guards.bash_problem(f"pytest --rootdir={d} t/test_a.py", self.repo) or "")
         for cmd in ("npm --prefix=frontend install", f"pip install --target={T}/site", f"cp --target-directory={T} y",
-                    f"cp -t{T} y", f"pytest --rootdir={T}", "uv run --directory=backend pytest", f"rsync -tv y {T}/z",
-                    f"pytest --rootdir={L}"):  # reading the legacy worktree is allowed
+                    f"cp -t{T} y", f"pytest --rootdir={T} t/test_a.py", "uv run --directory=backend pytest tests/test_a.py",
+                    f"rsync -tv y {T}/z", f"pytest --rootdir={L} t/test_a.py"):  # reading the legacy worktree is allowed
             with self.subTest(allowed=cmd):
                 self.assertIsNone(guards.bash_problem(cmd, self.repo), cmd)
+
+
+class HeavyRuns(GuardBase):
+    """S1000 (BL-0626): a heavy run goes through the machine-wide gate (`scripts/heavy_gate.py`), which holds one of
+    two slots for the run's life and starts it only when the load rule holds; the guard refuses it bare."""
+
+    HEAVY = [
+        "cd backend && .venv/bin/pytest -q -x -n auto", ".venv/bin/pytest -q", "pytest", "pytest -n 4 tests/test_a.py",
+        "pytest -nauto tests/test_a.py", "pytest --numprocesses=auto tests/test_a.py", "pytest tests", "pytest tests/",
+        "pytest -k save", "cd engine && .venv/bin/python -m pytest -q", "python3 -m pytest", "uv run pytest -q",
+        "FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x -n auto --dist loadgroup",
+        "cd frontend && node_modules/.bin/playwright test", "npx playwright test e2e/x.spec.ts",
+        "pnpm exec playwright test", "pnpm e2e", "pnpm run e2e", "npm run perf", "pnpm perf",
+        "npx playwright screenshot http://127.0.0.1:5173 scratch/a.png",
+        "python3 scripts/pyright_platforms.py backend", "python3 scripts/mutants.py scratch/plan.toml",
+        "python3 scripts/oracle/launch_legacy.py --root scratch/r --port 18950 --smoke",
+        "uv run --project scripts/oracle python scripts/oracle/harness.py --root scratch/r",
+        "'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' --headless --screenshot=scratch/a.png x.html",
+        "chromium --headless=new --screenshot x.html", "chrome-headless-shell --screenshot x.html",
+        "git status && python3 scripts/pyright_platforms.py engine",
+        # behind a wrapper (S1000 V3)
+        "env FT_X=1 pytest -q", "env -u FT_Y FT_X=1 .venv/bin/pytest -q", "nice -n 10 pytest -q", "nice pytest -q",
+        "timeout 600 pytest -q", "timeout -s KILL 600 .venv/bin/pytest -n auto tests/test_a.py", "time pytest -q",
+        "time -p python3 -m pytest", "nohup nice -n 5 env A=1 pytest -q", "timeout --signal=INT 5m pnpm e2e",
+    ]
+    LIGHT = [
+        ".venv/bin/pytest -q tests/test_a.py", "cd backend && .venv/bin/pytest -q tests/ledger/test_save.py -k x",
+        "pytest tests/api", "pytest tests/test_a.py::test_one", "python3 -m unittest discover -s scripts/tests",
+        "python3 scripts/run_meta_tests.py", ".venv/bin/pyright", "node_modules/.bin/vitest run", "pnpm test",
+        ".venv/bin/ruff check .", "git push origin next", "pnpm exec playwright install chromium",
+        "npx playwright --version", "grep -rn pytest backend", "git commit -m 'pytest -n auto and mutants.py'",
+        "cat scripts/mutants.py", "sed -n 1,20p scripts/pyright_platforms.py",
+        # pytest asked only to list, describe or run without workers (S1000 V5)
+        "pytest --co -q", "pytest --collect-only", "pytest --version", "pytest -V", "pytest --help", "pytest -h",
+        ".venv/bin/pytest -n 0 tests/test_a.py", "pytest -n0 tests/test_a.py",
+        "pytest --numprocesses=0 tests/test_a.py",
+        "timeout 60 .venv/bin/pytest -q tests/test_a.py", "nice -n 5 .venv/bin/ruff check .", "command -v pytest",
+    ]
+
+    def test_a_heavy_run_is_refused_bare(self) -> None:
+        for cmd in self.HEAVY:
+            with self.subTest(cmd=cmd):
+                problem = guards.bash_problem(cmd, self.repo) or ""
+                self.assertIn("heavy_gate.py run --", problem, cmd)
+
+    def test_a_heavy_run_passes_through_the_gate(self) -> None:
+        for cmd in self.HEAVY:
+            for gated in (f"python3 scripts/heavy_gate.py run --label x -- {cmd}",
+                          f"python3 scripts/heavy_gate.py run -- bash -c {shlex.quote(cmd)}",
+                          f"cd frontend && python3 ../scripts/heavy_gate.py run --max-wait 540 -- {cmd}"):
+                with self.subTest(cmd=gated):
+                    self.assertIsNone(guards.bash_problem(gated, self.repo), gated)
+
+    def test_light_runs_pass(self) -> None:
+        for cmd in self.LIGHT:
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(guards.bash_problem(cmd, self.repo), cmd)
+
+    def test_the_gate_does_not_lift_the_other_rules(self) -> None:
+        self.assertIn("git clean", guards.bash_problem(
+            "python3 scripts/heavy_gate.py run -- pytest && git clean -fdx", self.repo) or "")
+        self.assertIn("live data", guards.bash_problem(
+            f"python3 scripts/heavy_gate.py run -- pytest --rootdir={self.live}", self.repo) or "")
 
 
 HOOKS = Path(__file__).resolve().parents[2] / ".claude/hooks"

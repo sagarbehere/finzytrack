@@ -474,6 +474,13 @@ log.event(Ev.IMPORT_DUPLICATE_FOUND, session=session_id, row_count=1)   # payee/
 
 **Enforcement.** Verifier checklist `[EP-31]` on every UI diff. Its must-not-pass cases: a help text or value shown only on hover; an action reachable only by right-click; a handler on `mouse*` events with no `pointer*` or `click` equivalent; a primitive in the gallery that widens the page at 400 px. Partly automated: the vuejs-accessibility lint (`mouse-events-have-key-events`, an error through its `flat/recommended` preset in `frontend/eslint.config.js`) refuses `@mouseover`/`@mouseout` without `@focus`/`@blur`. The rest is the verifier's: the built code has no other `mouse*` handler and no `contextmenu` (S0201), so a further lint would be a gate without a real escape (PROCESS.md §9); the 400 px check of the gallery is BL-0363.
 
+### EP-32 Domain calculations live in their domain (owner, 2026-12-15)
+**Rule.** A finance calculation (price lookup, valuation, cost basis, gain, income, returns, allocation, currency conversion, budget against actual, balances and flows) is defined by its domain's design and lives in a domain module. Everything the app itself states (pages, shipped seed dashboards, operations and so the AI's answers, the measures catalog) uses the canonical domain functions for figures with one correct answer (balances, value, cost, gains, conversion, budget actual, the reconciliation gap); compositions that are matters of choice (net worth, savings rate, allocation) are recipe territory, with seeds built on the atoms, and user-authored recipes may compute anything (ADR-0077 amendment of 2026-12-15). The first lane that needs a domain function builds it to the owning design's specification. When a choice is about where code lives, answer "which domain should hold this?" before "what is less work?" (ADR-0077).
+
+**Why.** Owner, 2026-12-15: "domain specific functions should stay in their domain. Dashboards are for visualization and presentation, not for finance domain calculations (and this needs to continue being true for future decisions. Any decisions already made or code that is already written that is contrary to this needs to be re-evaluated)." Two definitions of one figure show two totals for one day (L5-01).
+
+**Enforcement.** Verifier and technical-reviewer checklist `[EP-32]`; the audit BL-0637 for what exists.
+
 ## 3. Verifier checklist (generated from this file)
 
 The verifier prompt includes this list. **Every finding cites at least one ID**: an `INV-nn` (must), an `EP-nn` (should), an `ADR-nnnn`, a `CAP-…` row, a `SPEC:<file>#<anchor>`, or `BUG` with a repro. It gives a repro or the rule it breaks (`PROCESS.md` (agents)).
@@ -511,6 +518,7 @@ The verifier prompt includes this list. **Every finding cites at least one ID**:
 | EP-29 | Does any test take its expected value from the code instead of the spec, lack the negative case, or change its expectation without a spec reason? | partly (mutation testing) |
 | EP-30 | Does a check defend case by case against a risk class that a simpler design would remove? | no |
 | EP-31 | Anything hover-only, right-click-only, mouse-only, or a primitive that makes the page scroll sideways at 400 px? | partly (the vuejs-accessibility lint for hover without focus; BL-0363 adds the gallery's 400 px check) |
+| EP-32 | Does a page, seed dashboard, operation, measure or AI tool state a one-answer finance figure (balance, value, cost, gain, conversion, budget actual, needs) without the canonical domain function, or does a design define such a figure outside its domain? (User recipes may compute freely.) | no |
 
 ---
 

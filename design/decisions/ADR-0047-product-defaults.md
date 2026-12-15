@@ -37,3 +37,9 @@ The final review collected small product calls that practice settles. The owner 
 ## References
 
 review:F §2 item 11, §4; ADR-0007, ADR-0022, ADR-0023, ADR-0030, ADR-0039.
+
+## Amendment (2026-12-15): prices only on request (S0339)
+Owner, 2026-12-13: "Yes, on request (Recommended)" (fetched only when the user presses Update prices or an AI asks; only symbols are sent; manual price entry always available). Recorded from the Investments design (`design/specs/verticals/I-investments.md`, "Neighbour and record changes"; committed by S0339). Replaces the Decision's "Prices update in the background when a workspace opens and prices are old, with an off switch":
+- Prices are fetched only on request: the Update prices button, an AI's `prices.update`, or a dashboard action. The first fetch in a workspace asks once (workspace policy in `.finzytrack/settings.yaml`, written only by the window); Settings can withdraw it.
+- The same press back-fills month-end prices for every month a commodity was held, sold holdings included.
+- CAP-PRICE-AUTO is `cut`; CAP-PRICE-FX is `deferred`; BL-0177 stays as `prices.update`'s single-flight join. "Effective yield (per year)" is kept.

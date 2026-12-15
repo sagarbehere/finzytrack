@@ -28,11 +28,15 @@ BEANCOUNT_ERRORS = {"BalanceError", "PadError", "ValidationError", "DocumentErro
 # preview hint. Every other class may be listed by the preview and saved anyway; none is a refusal reason.
 PARSE_ERRORS = {"LexerError", "ParserError", "ParserSyntaxError"}
 # ADR-0026 §4.1 app-written keys and review:28 §4.2 user vocabulary: the only keys a row may write.
-APP_KEYS = {"import-key", "txn-date", "original", "statement-amount", "memo"}
+# ADR-0026's amendment of 2026-12-15 (the Investments design, S0339) adds the keys after the "#" comments below.
+APP_KEYS = {"import-key", "txn-date", "original", "statement-amount", "memo",
+            "deposit", "starting-holdings", "source", "onecommodity"}  # ADR-0026 amendment 2026-12-15 (4), (8), (9), (13)
 VOCABULARY = {"name", "asset-class", "exposure", "fetch-symbol", "isin", "issue-date", "denomination", "account-type",
               "interest-rate", "maturity-date", "interest-account", "account_number", "ofx-bank-id", "ifsc_code",
               "swift_bic", "display-name", "description", "income-type", "dividend-of", "reason", "document*", "note",
-              "user keys typed in the drawer"}
+              "user keys typed in the drawer",
+              # ADR-0026 amendment 2026-12-15 (3), (6), (10): facts on `open`
+              "folio", "cash-position", "paid-into", "renewed-from", "institution", "demat-account"}
 NOT_WRITTEN = {"id", "content_hash", "source_account", "external_id", "external_id_type", "source_rule", "status",
                "import-batch", "import-key-override", "advisor"}
 ORACLE = re.compile(r"^(I2|I3|I10|M28)\b|^FIX-(?P<finding>[A-Z][A-Za-z0-9.]*(?:-\d+)?)\b|^none: no old endpoint|^non-comparable: ")

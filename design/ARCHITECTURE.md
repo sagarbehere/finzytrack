@@ -305,18 +305,36 @@ backend/src/app/
                  `adapters/spreadsheet.py` (XLSX: the expansion-ratio guard, the parts it needs streamed
                  through defusedxml, the rule's sheet, rows to `grid_rows`; S0296),
                  `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
-                 the kernel's (`domain/parse.py`)
+                 the kernel's (`domain/parse.py`).
+                 Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
+                 answer is a pure domain module here, never in a presentation package: `domain/prices`
+                 (the price lookup, `price_asof`, the rate rule and `convert`, the I Bond rule; BL-0651,
+                 BL-0653, BL-0654), `domain/investments` (value, cost, realized and unrealized gain, income
+                 amounts with their attribution, a deposit's principal and interest, XIRR for given flows;
+                 BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
+                 defined by `specs/verticals/I-investments.md` B.2a; the balance functions (BL-0638), the
+                 reconciliation cores (BL-0639) and the budget arithmetic (BL-0640) likewise; compositions
+                 (net worth, allocation, what counts as income) are defaults built from them
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step,
                  transforms, compute functions, viz registry + viz-input adapters, BQL steps,
                  ad-hoc query (Analyze). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
                  B.4, BC12a): the measures move to one shared package `measures/` in the kernel layers
                  (`(slices) > measures > ops`, importing `mirror` and `domain`, never a slice), imported by
                  dashboards, Budgets and Investments; `PriceIndex`, the budget resolver and the balance fold
-                 (shared with `accounts.balances`, BL-0630) are pure, in `domain/`
-  investments/   SLICE. Holdings/value as of a date from booking, simple gains, CDs, booking-method
-                 previews and lot picker data, one-upload sync (on importing's matcher)
+                 (shared with `accounts.balances`, BL-0630) are pure, in `domain/`; the measures register,
+                 name and shape the domain modules' atoms and derive none (ADR-0077, EP-32)
+  investments/   SLICE (`specs/verticals/I-investments.md`, S0339). Holdings by institution, the event
+                 writer `inv.events`, Reconcile holdings (`reconcile.holdings.*`, on the reconcile family's
+                 cores and Import's matcher), Bring in holdings, Correct cost and Add history, the CAS
+                 reader's child process, booking-method previews and lot picker data; its reads shape
+                 the `domain/` modules' figures and compute none of their own (ADR-0077)
   prices/        SLICE. Price-source registry (pure request builders + parsers), cadence and staleness,
-                 price writes through the contract (sidecar as member file)
+                 price writes through the contract (sidecar as member file); the lookup and rate rule
+                 are `domain/prices` (planned, I-investments B.2a; the slice's home of `prices.*` is
+                 the Investments design's B.1)
+  builders/      Planned (I-investments [JR2-T13], [R15-T9]): a layer between the slices and `ops`,
+                 holding the `txn.batch` step encoder and Accounts' `open`, `balance` and `close`
+                 builders, added by the integrator's slice that moves the first of them
   budgets/       SLICE. custom "budget" directives (contract inserts/replaces), budget_resolver (ported)
   documents/     SLICE. Document store, orphan scan (never ledger sources, M-2)
   settings/      SLICE. App and workspace settings stores (ConfigStore successor: no path fields, INV-27)
@@ -551,7 +569,7 @@ import-linter (`backend/.importlinter`, T1) holds these contracts from the first
 3. **Purity (forbidden):** no `*.core` module and no `domain` module may import `fastapi`, `pydantic`, `sqlite3`, `httpx`, `portalocker`, `os`, `pathlib`, `subprocess`, `socket`, `time`, `random`, `secrets`, `uuid`, `beancount` or `app.platform.adapters`. Pydantic stays at the edges (EP-06). In the engine, `ledger.core` may import `ledger_engine.ledger.beancount_port`'s pure parser facade only.
 4. **Single Beancount gateway and the load rule** (stated once here; ADR-0043 and ADR-0010 point to it): full loads are invoked only from `ledger/overlay.py` (the `_parse_recursive` replica) the rebuild after a save (`ledger/rebuild.py`: Beancount's own loader without the pickle cache, BL-0118; ADR-0068 D1, S0070) and the create's load check (`ledger/create.py`, S0080), all inside engine jobs that run one at a time (ADR-0064). The port's load stages (`beancount_port.LOAD_STAGES`) are reachable only from the overlay, and the real loads (`beancount_port.REAL_LOADS`: `real_load`, over the loader's internal `_load` and `_parse_recursive`; it never decrypts a file, `EncryptedFileMet`) only from `ledger/rebuild.py` and `ledger/create.py`; every other function the port exports (`__all__`) is in `WRAPPERS` (parser-only calls and the semantic calls); other modules use only the names in `__all__` (Beancount's own names sit in the port under private aliases); and the port offers no `load_file` or `load_string`, whose pickle cache reads and writes beside the ledger (ADR-0040). Only `beancount_port` imports `beancount` (`scripts/check_engine_boundary.py`, S0035, with the main sidecar's ban and the rest of §2.0's boundary). The AST test of the call sites: `engine/tests/architecture/test_load_rule.py` (S0049, BL-0002); it resolves engine imports, so the port is followed through any module that holds it (the overlay's `port`, the `ledger` package).
 5. **Slice independence:** slices do not import each other, except these declared edges, each with an ADR reference in the contract file:
-   - `investments → importing.usecases` (the holdings reconciliation reuses the matcher and the report shape, ADR-0032);
+   - `investments → importing.usecases` (the holdings reconciliation reuses the matcher and the report shape, ADR-0032); planned instead by the Investments design (ADR-0032 amendment of 2026-12-15 (e)): `investments → importing.core` and `investments → platform.sessions`, no `investments → transactions` edge (the step encoder is in `builders/`), the calculations in `domain/`;
    - `ai → <slice>.capabilities` (declarations only);
    - `recipes → budgets.core`, `recipes → investments.core` (measures of the `ledger` step); planned instead by the B-core design (B.4, BC12a): no such edge, the measures are the package `measures/` below the slices (rule 1 gains `(slices) > measures > ops`), with `PriceIndex`, the budget resolver and the balance fold in `domain/`;
    - `importing → accounts.usecases` (anchor-account resolution; the Profile).

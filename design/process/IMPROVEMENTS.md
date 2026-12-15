@@ -1151,3 +1151,20 @@ Format:
 - Why: a tests-fail-on-base claim, a mutant result or a red-team repro is evidence only if it ran the code it names.
 - Expected effect: no such claim found void by a later round. Metric: claims re-run and found wrong (target 0).
 - Status: new (the owner's own request, so allowed under the freeze to 2027-01-14, IMP-0107).
+
+## IMP-0129: per-branch ID blocks; the orchestrator assigns slice IDs (owner, 2026-12-15)
+- Trigger: two clashes on 2026-12-15 from parallel lanes taking "the next free number" across branches: slice S0337 (lane/accounts' UI1b and lane/import's flake fix; the latter renumbered S0338) and BL-0643 (lane/accounts' kind-label row and next's S0339 rows; the lane's renumbered BL-0666). shared-layer §7.2's first ranges had overrun and overlapped. The owner, in session, to the orchestrator's proposal: "Yes".
+- What changed: process. shared-layer §7.2 gives each branch a fresh block of 500 slice IDs and 500 backlog IDs (next S1000/BL-1000, lane/import S1500/BL-1500, lane/accounts S2000/BL-2000, lane B S2500/BL-2500, Investments S3000/BL-3000); PROCESS §3 step 2 and implementer.md: the orchestrator assigns each slice ID in the brief; a filed backlog row takes the next free number in the branch's own block.
+- PROCESS.md section: §3 step 2 (brief).
+- Why: two branches can never draw the same number, whoever picks it and whenever.
+- Expected effect: no ID clash or renumber. Metric: renumbers (target 0).
+- Status: new (the owner's own request, allowed under the freeze, IMP-0107).
+
+
+## IMP-0130: heavy runs go through a machine-wide gate (owner, 2026-12-15)
+- Trigger: on 2026-12-15 three full push gates (agents on `next`, `lane/accounts` and `lane/import`) started after each had checked the load rule, then overlapped and drove the 1-minute load to 126. The rule (IMP-0097, IMP-0113) was checked once, before a run, and nothing held a place during it; "at most two heavy agents" was a count the orchestrator kept by hand. BL-0626 (owner, 2026-12-14: "Yes"; moved to the front of next's queue, 2026-12-15: "Yes").
+- What changed: tooling and process (S1000). `scripts/heavy_gate.py`: two slots machine-wide (lease files under `~/.cache/finzytrack/heavy-gate/`, claimed under an flock), the load rule and a minute between starts checked inside the gate before each start, a waiting run says why, a dead holder's slot freed by liveness, a holder's child sharing its slot. The pre-push hook's full and docs modes hold a slot; the guard hook refuses a bare heavy command; PROCESS.md §8's load rule, §6's T0 row, the implementer and verifier files and shared-layer §7.2 point to the gate, and the shell loop became `heavy_gate.py load`.
+- PROCESS.md section: §8 (the load rule), §6 (T0 pre-push).
+- Why: a place held for the run's whole life, checked at the moment of the start, is what a check at the start cannot give; the agent count stops mattering.
+- Expected effect: no load spike from overlapping heavy runs. Metric: the 1-minute load seen by the gate's waiting messages and by the owner (target: no freeze or WindowServer restart from our runs); time waited per heavy run, from the waiting messages.
+- Status: new (the owner's own request, allowed under the freeze, IMP-0107). The red-team briefs' standard load text lives in the orchestrator's prompts, not in the repository: the orchestrator updates it.
