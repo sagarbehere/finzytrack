@@ -2066,19 +2066,23 @@ class CheckFacts:
     - `is_currency`: the mirror's mark for each of those and of the checked commodities it has a row for;
     - `operating`: the ledger's operating currencies (the security rule, `app.domain.securities`);
     - `precision`: `commodities.display_precision` of each checked commodity (None: no number written in it), the
-      first step of a check's scale (`app.domain.check_scale`)."""
+      first step of a check's scale (`app.domain.check_scale`);
+    - `existing`: the checked commodities the account itself (not one under it) already has a `balance` of on the
+      check's date (`m_balance_assertions`, passed or not), in the order asked (S2000 round 1, Q1: advice)."""
 
     allowed: tuple[str, ...]
     posted: tuple[str, ...]
     is_currency: dict[str, bool]
     operating: tuple[str, ...]
     precision: dict[str, int | None]
+    existing: tuple[str, ...]
 
 
-def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str]) -> CheckFacts:
-    """`CheckFacts` of a check of `codes` on `account` (the module's subtree test, `_under`: the account itself and
-    every name below it). Its cost: one scan of the opens, one of the postings."""
-    for table in ("m_accounts", "m_postings", "m_commodities"):
+def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], date: str) -> CheckFacts:
+    """`CheckFacts` of a check of `codes` on `account` dated `date` (the module's subtree test, `_under`: the account
+    itself and every name below it). Its cost: one scan of the opens, one of the postings, one of the account's
+    checks on that date."""
+    for table in ("m_accounts", "m_postings", "m_commodities", "m_balance_assertions"):
         require_table(con, table)
     allowed: list[str] = []
     opens = f"SELECT currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
@@ -2087,4 +2091,7 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str]) -> 
     allowed_codes = tuple(dict.fromkeys(allowed))
     posted = _posted(con, account)
     marks = _is_currency(con, tuple(dict.fromkeys([*allowed_codes, *posted, *codes])))
-    return CheckFacts(allowed_codes, posted, marks, _operating_currencies(con), _precisions(con, codes))
+    same_day = "SELECT amount_currency FROM m_balance_assertions WHERE account = ? AND date = ?"
+    checked = {_text(c) for (c,) in _run(con, same_day, (account, date))}
+    existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
+    return CheckFacts(allowed_codes, posted, marks, _operating_currencies(con), _precisions(con, codes), existing)

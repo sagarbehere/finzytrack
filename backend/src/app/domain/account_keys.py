@@ -17,10 +17,10 @@ with Investments, which extends it.
 - **Scope** (G5, as v0.3's metadata review; conventions §1, BL-0645, S2000): the account keys belong to an Assets
   account that is `cash_only`, the complement of "holds or allows a security" (`app.domain.securities`, the one
   predicate): no commodity its own `open` names and none it or an account under it has a posting in may be a security.
-  A code with no commodity row is money only when it is an operating currency or an ISO 4217 code (a new EUR account
-  is in scope; an `open` naming an unrowed fund code is not), so "any currency" is in scope until the account holds a
-  security. The income keys belong to an Income account. The kind is the mirror's
-  canonical kind (ADR-0024), never read from a name.
+  A code with no commodity row is money only when it is an operating currency or was ever a country's money in ISO
+  4217 (`app.domain.cash_codes`, the mirror's list: a new EUR or BEF account is in scope; an `open` naming gold, `XAU`,
+  or an unrowed fund code is not), so "any currency" is in scope until the account holds a security. The income keys
+  belong to an Income account. The kind is the mirror's canonical kind (ADR-0024), never read from a name.
 - **Conditions:** a key that needs another key's value applies only while the account carries that key (under any
   spelling) with one of the listed values, compared with spaces trimmed and the case folded (v0.3: `Savings` and
   ` savings ` name `savings`). A condition names a list key and only values on its list.

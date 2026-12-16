@@ -325,9 +325,10 @@ def submit_preview(
     with the new errors' texts; its refusal keeps no plan; with none no kind is kept."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
-        breaks = None if guard is None else guard(prepared.new_errors)
+        breaks = None if guard is None else guard(prepared.new_errors)  # Beancount's errors only
         if isinstance(breaks, DomainError):
             return NotPrepared(breaks)
+        new_errors = (*prepared.new_errors, *binding.advice)  # the propose's advice, acknowledged as one (S2000 Q1)
         names = tuple(sorted({d.account for d in prepared.net_effect} | {b.account for b in breaks or ()}))
         kept_kinds = () if kinds is None else kinds(names)
         if isinstance(kept_kinds, DomainError):
@@ -345,7 +346,7 @@ def submit_preview(
                 generation=generation,
                 fingerprint=prepared.fingerprint,
                 files=files,
-                new_error_keys=tuple(e.key for e in prepared.new_errors),
+                new_error_keys=tuple(e.key for e in new_errors),
                 made_at=made_at,
                 binding=Binding(
                     op=binding.op,
@@ -359,7 +360,7 @@ def submit_preview(
                     undoes=binding.undoes,  # S0267; kept in both builds, with the list and without (BL-0401's trap)
                     undoing=binding.undoing,
                 ),
-                new_errors=prepared.new_errors,
+                new_errors=new_errors,
                 account_kinds=kept_kinds,
             )
 
@@ -375,7 +376,7 @@ def submit_preview(
             plan.plan_id,
             plan.preview_hash,
             files,
-            prepared.new_errors,
+            new_errors,
             prepared.errors,
             large,
             tuple(f.splices for f in prepared.files),

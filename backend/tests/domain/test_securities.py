@@ -6,10 +6,14 @@ Each must-not-pass row of BL-0645 and Finance meaning 8 sits beside the case tha
 
 from __future__ import annotations
 
+import ast
+from pathlib import Path
+
 import pytest
 
+from app.domain.cash_codes import CASH
 from app.domain.check_scale import at_scale, check_scale
-from app.domain.securities import holds_or_allows_security, is_security
+from app.domain.securities import holds_or_allows_security, is_security, pad_refused
 
 pytestmark = [pytest.mark.cap("CAP-ACCT-ASSERTIONS")]
 
@@ -51,6 +55,60 @@ def test_postings_and_allowed_codes_both_count() -> None:
     assert holds_or_allows_security(["VTI"], [], marks, ())  # an open that allows VTI
     assert not holds_or_allows_security(["EUR"], ["EUR"], marks, ())
     assert not holds_or_allows_security([], [], marks, ())  # an open that names none: any currency, no security yet
+
+
+@pytest.mark.parametrize("code", ["XAU", "XAG", "XPT", "XPD", "XDR", "XTS", "XXX", "BOV", "CLF"])
+def test_an_unrowed_metal_fund_or_unit_is_a_security(code: str) -> None:
+    """Verifier V2 (S2000 round 1): the mirror's own rule (ADR-0025; `iso4217.CASH`, owner 2026-10-29) marks metals,
+    funds and accounting units a holding once anything is posted in them. Before that (no row) the predicate must say
+    the same, or a new gold account would offer Pad and then lose it at its first posting."""
+    assert is_security(code, NO_ROWS, ("EUR",))
+    assert holds_or_allows_security([code], [], NO_ROWS, ("EUR",))
+
+
+@pytest.mark.parametrize("code", ["BEF", "DEM", "FRF", "ITL", "EUR", "CHF", "XAF"])
+def test_an_unrowed_code_that_was_ever_a_countrys_money_is_money(code: str) -> None:
+    """Verifier V2: a historic currency (BEF) is money in the mirror; so it is before its first posting."""
+    assert not is_security(code, NO_ROWS, ("EUR",))
+
+
+def _engine_cash() -> frozenset[str]:
+    """The engine's `iso4217.CASH`, read from its source (the sidecar never imports the engine, ADR-0054)."""
+    source = Path(__file__).resolve().parents[3] / "engine/src/ledger_engine/mirror/core/iso4217.py"
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.AnnAssign | ast.Assign):
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+            if any(isinstance(t, ast.Name) and t.id == "_CASH_CODES" for t in targets):
+                assert isinstance(node.value, ast.Constant)
+                assert isinstance(node.value.value, str)
+                return frozenset(node.value.value.split())
+    msg = "no _CASH_CODES in the engine's iso4217.py"
+    raise AssertionError(msg)
+
+
+def test_the_money_codes_are_the_mirrors() -> None:
+    """One definition (EP-23, ADR-0025): the sidecar's twin of the mirror's cash list is that list, code for code."""
+    assert frozenset(CASH) == _engine_cash()
+    assert len(CASH) == 277
+
+
+# ---- Pad (A-accounts §2; owner, 2026-12-16: "Refuse Pad for a security (Recommended)") ---------------------------
+
+
+def test_pad_is_refused_when_a_checked_commodity_is_a_security() -> None:
+    """Verifier V1: an empty account whose `open` names nothing (or only money), checked for 25 VTI with a pad: the
+    pad would create 25 VTI from equity with no cost. A checked commodity counts as the subtree's own codes do."""
+    marks = {"VTI": False}
+    assert pad_refused([], [], ["VTI"], marks, ("EUR",))
+    assert pad_refused(["EUR"], ["EUR"], ["EUR", "VTI"], marks, ("EUR",))
+    assert pad_refused([], [], ["XAU"], NO_ROWS, ("EUR",))  # unrowed gold: a security by the mirror's rule
+    assert pad_refused([], [], ["ZEN-MULTIASSET-G"], NO_ROWS, ("EUR",))
+
+
+def test_pad_is_offered_on_a_new_eur_account_checked_in_eur() -> None:
+    assert not pad_refused(["EUR"], [], ["EUR"], NO_ROWS, ("EUR",))
+    assert not pad_refused([], [], ["EUR", "BEF"], NO_ROWS, ("EUR",))
+    assert pad_refused(["VTI"], [], ["EUR"], {"VTI": False}, ("EUR",))  # the subtree still counts
 
 
 # ---- the scale ---------------------------------------------------------------------------------------------------

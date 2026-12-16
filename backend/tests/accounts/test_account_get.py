@@ -901,6 +901,12 @@ def test_the_scope_takes_the_one_security_rule(tmp_path: Path) -> None:
                 ),
                 account("Assets:Holdings", "Assets", "2020-01-01", metadata_json=meta(4, **savings)),
                 account("Assets:Holdings:VTI", "Assets", "2020-01-01"),
+                account(
+                    "Assets:Gold", "Assets", "2020-01-01", currencies_json='["XAU"]', metadata_json=meta(5, **savings)
+                ),
+                account(
+                    "Assets:Francs", "Assets", "2020-01-01", currencies_json='["BEF"]', metadata_json=meta(6, **savings)
+                ),
             ],
             "m_commodities": COMMODITIES,
             "m_ledger_options": [{"key": "operating_currency", "value_json": '["EUR", "SATS"]'}],
@@ -910,3 +916,7 @@ def test_the_scope_takes_the_one_security_rule(tmp_path: Path) -> None:
     assert keys(get(rig, "Assets:Euro")) == [("account-type", "account-type", True)]  # EUR: money
     assert keys(get(rig, "Assets:Sats")) == [("account-type", "account-type", True)]  # an operating currency, no row
     assert keys(get(rig, "Assets:Holdings")) == [("account-type", "account-type", False)]  # VTI held below it
+    # verifier V2 (S2000 round 1): the mirror's money list (ADR-0025), not the amount parser's: a metal is no money,
+    # a historic currency is
+    assert keys(get(rig, "Assets:Gold")) == [("account-type", "account-type", False)]
+    assert keys(get(rig, "Assets:Francs")) == [("account-type", "account-type", True)]

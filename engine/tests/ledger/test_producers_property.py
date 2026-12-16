@@ -403,7 +403,10 @@ def gen_balance(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
         "amounts": [{"number": n, "commodity": c} for n, c in zip(numbers, commodities, strict=False)],
         "pad_from": draw(st.one_of(st.none(), st.just(source))),
     }
-    return balance_add.produce(se.Snapshot(files), request, w.root), "insert"
+    # a check alone is one entry, routed once: one file; with its pad, each entry is routed on its own (Fava's rule)
+    return balance_add.produce(se.Snapshot(files), request, w.root), "insert" if request[
+        "pad_from"
+    ] is None else "inserts"
 
 
 GENERATORS: Mapping[str, Callable[[st.DrawFn, World, dict[str, bytes]], Made]] = {
@@ -441,11 +444,12 @@ def content_ranges(w: World, name: str) -> list[tuple[int, int]]:
     return out
 
 
-def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
-    """Each changed file is its old text with one inserted run, at a point inside no entry's text (a producer that
-    inserts several entries, `balance.add`'s pad and checks, may change two files: each entry routed on its own)."""
+def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes], most: int = 1) -> None:
+    """Each changed file is its old text with one inserted run, at a point inside no entry's text; at most `most`
+    files change: one for a producer that routes one insert point (`txn.add`, a check with no pad), two for
+    `balance.add`'s pad and checks, each routed on its own (kind `inserts`; S2000 round 1, Q2)."""
     changed = [p for p in new if new[p] != old[p]]
-    assert changed
+    assert 1 <= len(changed) <= most, changed
     for path in changed:
         a, b = old[path].decode(), new[path].decode()
         extra = len(b) - len(a)
@@ -530,6 +534,8 @@ def test_every_producer_keeps_the_four_properties(mutator: str, data: st.DataObj
         # (2) only the targeted entries' bytes change
         if kind == "insert":
             check_insert(w, before, new)
+        elif kind == "inserts":
+            check_insert(w, before, new, most=2)
         elif kind == "replace":
             check_replace(w, made, before, new)
         # (3) applied, then undone: the original bytes; for an undo, its result is the bytes before its change

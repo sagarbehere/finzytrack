@@ -1617,9 +1617,11 @@ export interface components {
         /**
          * AppliesTo
          * @description The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an
-         *     account whose currencies are all currencies, not securities: every commodity its `open` names and every commodity
-         *     it holds (an `open` with any currency counts until the account holds a security; a commodity Finzytrack has no
-         *     record of counts as a currency).
+         *     account that holds or allows no security: every commodity its `open` names and every commodity it or an account
+         *     under it has a posting in is money (an `open` that names none counts until a security is posted). A commodity is
+         *     money when the ledger marks it a currency; one with no record yet is money when it is an operating currency or a
+         *     code that was ever a country's money in ISO 4217 (EUR, or BEF), and a security otherwise (a fund's code, or gold:
+         *     XAU).
          */
         AppliesTo: {
             /** Cash Only */

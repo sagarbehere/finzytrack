@@ -173,3 +173,38 @@ def test_an_unknown_account_is_refused_before_the_engine_is_asked(copy: main.Use
             copy, key, account="Assets:Bank:Nope", day_end="2026-10-31", amounts=[{"number": "1", "commodity": "USD"}]
         )
     assert refused.value.code == ErrorCode.ACCOUNT_UNKNOWN
+
+
+def test_a_second_check_of_the_same_day_is_advice_the_save_asks_to_acknowledge(
+    copy: main.UserContainer, tmp_path: Path
+) -> None:
+    """Owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)". Beancount accepts an equal second check silently;
+    Finzytrack lists one advice to acknowledge (`ack_required`), the apply without it is `ACK_REQUIRED` and writes
+    nothing, and with it the second check is saved (integrity blocks, accounting advises: ADR-0067)."""
+    key = key_of(copy)
+    folder = tmp_path / "Demo"
+    figure = balance(copy, key, BANK, "2026-10-31")
+    amounts = [{"number": str(figure), "commodity": "USD"}]
+    first = propose(copy, key, account=BANK, day_end="2026-10-31", amounts=amounts)
+    assert first.ack_required is False
+    assert apply(copy, key, first).status == "applied"
+    call(copy, "workspace.version", key, {})  # waits for the save's rebuild
+    again = propose(copy, key, account=BANK, day_end="2026-10-31", amounts=amounts)
+    assert [(e.type, str(e.account), str(e.date)) for e in again.new_errors] == [
+        ("BalanceCheckExists", BANK, "2026-11-01")
+    ]
+    assert again.ack_required is True
+    assert again.breaks_reconciled == []
+    before = ledger_bytes(folder)
+    with pytest.raises(DomainError) as refused:
+        apply(copy, key, again)
+    assert refused.value.code == ErrorCode.ACK_REQUIRED
+    assert ledger_bytes(folder) == before
+    args = {
+        "plan_id": again.plan_id,
+        "preview_hash": again.preview_hash,
+        "acknowledged_error_keys": [again.new_errors[0].key],
+    }
+    assert call(copy, "changes.apply", key, args).envelope.data.status == "applied"
+    text = "".join(b.decode() for b in ledger_bytes(folder).values())
+    assert text.count(f"2026-11-01 balance {BANK}  {figure:.2f} USD") == 2

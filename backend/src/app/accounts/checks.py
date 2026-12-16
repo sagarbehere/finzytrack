@@ -14,15 +14,18 @@ It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-1
 2. **The accounts (INV-15)**: `account` and `pad_from` must be accounts the ledger declares (an `open`, the mirror's
    `m_accounts`), compared exactly (`listing.known_accounts`); else `ACCOUNT_UNKNOWN {accounts}`. Nothing is opened
    here.
-3. **Pad** (BL-0645, conventions §1; owner, 2026-12-13: "Not on security accounts (Recommended)"): with `pad_from`,
-   an account that holds or allows a security, or a parent above one (`app.domain.securities`, over the `open`s and
-   the postings of the account and every account under it), is refused `PAD_NOT_OFFERED {why: holds_security}`:
-   Beancount pads every commodity of the account at its next check, a security's units too, with no cost. A check
-   without a pad is never refused for it (a brokerage's units are checked like money, MR2-1).
+3. **Pad** (BL-0645, conventions §1; owner, 2026-12-13: "Not on security accounts (Recommended)", and 2026-12-16:
+   "Refuse Pad for a security (Recommended)"): with `pad_from`, an account that holds or allows a security, or a
+   parent above one (over the `open`s and the postings of the account and every account under it), or a check that
+   names a security (`app.domain.securities.pad_refused`), is refused `PAD_NOT_OFFERED {why: holds_security}`:
+   Beancount pads whatever its next check names, a security's units too, with no cost. A check without a pad is never
+   refused for it (a brokerage's units are checked like money, MR2-1).
 4. **The request** (`engine_request`): the check dated `day_end + 1` (ADR-0028: a `balance` states the balance at the
    start of its day; Finzytrack does the plus one, never the user); each number written with at least its
    commodity's scale (`app.domain.check_scale`, Finance meaning 8: `6992.5` EUR is written `6992.50`, `6992.505`
-   kept, nothing rounded); the pad's source or null. The engine's `balance.add` producer
+   kept, nothing rounded); a number the scale would take past the engine's 64 digits is refused at its field
+   (`VALIDATION_FAILED`, `/amounts/<i>/number`; verifier V3); the pad's source or null. The engine's `balance.add`
+   producer
    (`ledger_engine.ledger.core.balance_add`) writes the pad the day before and reads every text back with Beancount;
    its refusal of a request is answered `VALIDATION_FAILED` (`app.platform.engine_jobs.preview.refusal_of`).
 5. **The plan**: an agent's or the assistant's propose takes the one AI preview slot, else `BUSY` (as
@@ -32,7 +35,11 @@ It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-1
 6. **The answer**: the kept plan's Proposal with the summary in Finzytrack's own words (`describe`: no account or
    ledger text). Accounting is advice (ADR-0067): a check that does not agree, a pad that fills nothing, a check
    before the account opens are Beancount's errors in `new_errors`, to acknowledge, never refusals ("Save anyway"
-   keeps a failing check as a reminder).
+   keeps a failing check as a reminder). **A second check of one account, commodity and day** (the account itself
+   already has a `balance` of that commodity on the check's date, `CheckFacts.existing`), which Beancount accepts
+   silently when it agrees, is Finzytrack's own advice (`advice`, type `BalanceCheckExists`): one new error per such
+   commodity, bound into the plan (`Binding.advice`), so `ack_required` is true and the apply asks for its key (owner,
+   2026-12-16: "Advice, 'Save anyway?' (Recommended)"; integrity blocks, accounting advises).
 
 **Stated limits.** As `transactions.add`'s: a caller that leaves does not stop the engine's job; an account declared
 in NFD cannot be checked through this operation (the engine's names rule; refuse first). A check of a parent no `open`
@@ -42,20 +49,22 @@ names is refused `ACCOUNT_UNKNOWN` (INV-15), though Beancount's own check would 
 from __future__ import annotations
 
 import datetime
+import hashlib
 from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.domain.check_scale import at_scale, check_scale
-from app.domain.errors import DomainError
-from app.domain.securities import holds_or_allows_security
+from app.domain.errors import DomainError, Issue
+from app.domain.securities import pad_refused
 from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import CheckFacts
 from app.ops.context import OpContext, unavailable
-from app.ops.fields import AmountInput, CivilDateInput
+from app.ops.fields import MAX_AMOUNT_DIGITS, AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
+from app.platform.engine import PreviewError
 from app.platform.errors import AccountUnknownDetails, ErrorCode, PadNotOfferedDetails, error
 from app.platform.plans import Binding
 from app.workspaces.writes import Previewed
@@ -135,13 +144,21 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
         return [self.account] if self.pad_from is None else [self.account, self.pad_from]
 
     def with_scales(self, facts: CheckFacts) -> Self:
-        """The same check with each number at its commodity's scale (step 4)."""
+        """The same check with each number at its commodity's scale (step 4); `VALIDATION_FAILED` at the amount whose
+        written number would have more digits than the engine takes."""
         scaled = [
             a.model_copy(
                 update={"number": at_scale(a.number, check_scale(a.commodity, facts.precision.get(a.commodity)))}
             )
             for a in self.amounts
         ]
+        long = [i for i, a in enumerate(scaled) if sum(c.isdigit() for c in a.number) > MAX_AMOUNT_DIGITS]
+        if long:
+            message = f"written at its commodity's scale, the amount would have more than {MAX_AMOUNT_DIGITS} digits"
+            raise error(
+                ErrorCode.VALIDATION_FAILED,
+                issues=tuple(Issue(path=f"/amounts/{i}/number", message=message) for i in long),
+            )
         return self.model_copy(update={"amounts": scaled})
 
 
@@ -153,6 +170,31 @@ def engine_request(inp: ProposeCheck) -> dict[str, object]:
         "amounts": [{"number": a.number, "commodity": a.commodity} for a in inp.amounts],
         "pad_from": inp.pad_from,
     }
+
+
+ADVICE_EXISTS: Final = "BalanceCheckExists"
+"""The type of the advice that a check repeats one of the same account, commodity and day (step 6)."""
+
+
+def advice(inp: ProposeCheck, existing: tuple[str, ...]) -> tuple[PreviewError, ...]:
+    """Step 6's advice: one for each commodity in `existing`, keyed by a SHA-256 of what it is about (stable for one
+    check; never a Beancount error's key, whose input is a JSON array, `entry_keys.error_key`)."""
+    date = inp.check_date()
+    out: list[PreviewError] = []
+    for code in existing:
+        about = "\0".join(("finzytrack-advice", ADVICE_EXISTS, inp.account, date, code))
+        out.append(
+            PreviewError(
+                key=hashlib.sha256(about.encode("utf-8")).hexdigest(),
+                type=ADVICE_EXISTS,
+                message=f"This account already has a balance check of {code} on {date}. Saving adds a second one.",
+                path=None,
+                line=None,
+                account=inp.account,
+                date=date,
+            )
+        )
+    return tuple(out)
 
 
 def describe(inp: ProposeCheck) -> str:
@@ -183,18 +225,25 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     unknown = tuple(dict.fromkeys(n for n in names if n not in known))
     if unknown:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails(unknown))
-    facts = reader.check_facts(inp.account, [a.commodity for a in inp.amounts])
+    checked = [a.commodity for a in inp.amounts]
+    facts = reader.check_facts(inp.account, checked, inp.check_date())
     if isinstance(facts, MirrorUnavailable):
         raise unavailable(facts)
-    if inp.pad_from is not None and holds_or_allows_security(
-        facts.allowed, facts.posted, facts.is_currency, facts.operating
+    if inp.pad_from is not None and pad_refused(
+        facts.allowed, facts.posted, checked, facts.is_currency, facts.operating
     ):
         raise error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails("holds_security"))
     scaled = inp.with_scales(facts)
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)
-    binding = Binding(op=f"{NAME}@{VERSION}", proposer=ctx.caller.as_plan(), reason=inp.reason, summary=describe(inp))
+    binding = Binding(
+        op=f"{NAME}@{VERSION}",
+        proposer=ctx.caller.as_plan(),
+        reason=inp.reason,
+        summary=describe(inp),
+        advice=advice(inp, facts.existing),
+    )
     kept = ctx.ws.preview(
         generation,
         MUTATOR,

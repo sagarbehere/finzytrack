@@ -157,6 +157,12 @@ class Binding:
     undoing: UndoneFacts | None = None
     """What the undo's propose showed of the change it undoes (S0267), so a plan shown for one change is never applied
     under another's facts."""
+    advice: tuple[PreviewError, ...] = ()
+    """Finzytrack's own advice the propose found (S2000 round 1, Q1: a second check of one account, commodity and day;
+    owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)"): handed to the preview, which lists each after the
+    engine's new errors, so its key is bound in the hash and the apply asks for it as for any new error (ADR-0067:
+    advice, never a block). Its key is a SHA-256 of its own (no Beancount error's key is one); the kept plan's binding
+    holds none (they are its new errors by then)."""
 
 
 NO_BINDING: Final = Binding()

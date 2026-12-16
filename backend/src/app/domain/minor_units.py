@@ -3,8 +3,9 @@ IR14 b; red team N1, N2).
 
 A stated fact, transcribed by hand from ISO 4217 List One ("Current currency & funds code list", the column
 "Minor unit"), as the maintenance agency (SIX Group) publishes it, with the amendments to 2025 (`XCG` added). The one
-list of currency codes in the kernel (`ISO_4217_CODES`; the amount parser's currency words are these, S0304 fix round
-3, verifier R3-2). It holds:
+list of currency words in the kernel (`ISO_4217_CODES`; the amount parser's currency words are these, S0304 fix round
+3, verifier R3-2). Whether a code is money is another list, the mirror's (`app.domain.cash_codes`; S2000 round 1).
+It holds:
 - every code of List One with its minor unit;
 - List One's codes with no minor unit ("N.A.": precious metals, `XDR`, `XSU`, `XUA`, the bond units, `XTS`, `XXX`):
   currency words, but `minor_unit` gives None and nothing is checked against them;
