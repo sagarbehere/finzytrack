@@ -214,7 +214,7 @@ def test_a_windows_network_device_or_stream_path_is_refused_before_any_system_ca
     # credentials to another host or open a device; it is refused from its text alone
     from app.platform import file_read
 
-    monkeypatch.setattr(file_read, "_WINDOWS", True)
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
     touched: list[str] = []
 
     def no_call(*args: object, **kwargs: object) -> object:

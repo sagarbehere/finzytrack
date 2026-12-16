@@ -63,12 +63,43 @@ type FileWhy = Literal[
 
 CHUNK: Final = 1 << 20
 _MISSING: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
-_WINDOWS: Final = sys.platform == "win32"
 # Windows's reserved device names: a file name whose stem (before its first dot, trailing spaces dropped) is one of
 # these names the device, whatever its extension and folder (the superscript digits count as digits there).
 _DEVICES: Final = frozenset(
-    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
-    | {f"{port}{n}" for port in ("COM", "LPT") for n in (*"0123456789", "\u00b9", "\u00b2", "\u00b3")}
+    {
+        "CON",
+        "PRN",
+        "AUX",
+        "NUL",
+        "CONIN$",
+        "CONOUT$",
+        "COM0",
+        "COM1",
+        "COM2",
+        "COM3",
+        "COM4",
+        "COM5",
+        "COM6",
+        "COM7",
+        "COM8",
+        "COM9",
+        "COM¹",
+        "COM²",
+        "COM³",
+        "LPT0",
+        "LPT1",
+        "LPT2",
+        "LPT3",
+        "LPT4",
+        "LPT5",
+        "LPT6",
+        "LPT7",
+        "LPT8",
+        "LPT9",
+        "LPT¹",
+        "LPT²",
+        "LPT³",
+    }
 )
 
 
@@ -86,6 +117,10 @@ class ReadFile:
     name: str
     size: int
     sha256: str
+
+
+def _windows() -> bool:
+    return sys.platform == "win32"
 
 
 def _not_local(path: str) -> bool:
@@ -137,7 +172,7 @@ def read_by_path(
     """The file `path` names, open for reading at its start, while the `with` body runs; raises `FileUnreadable`
     (the module's docstring), `changed` at the end of the body when the file changed meanwhile. `head`, the
     operation's check of the file's first bytes, runs before the hash pass; what it raises goes to the caller."""
-    if _WINDOWS and _not_local(path):
+    if _windows() and _not_local(path):
         raise FileUnreadable("not_local")  # before any system call (RS-2)
     if not os.path.isabs(path):
         raise FileUnreadable("not_absolute")
