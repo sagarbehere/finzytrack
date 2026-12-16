@@ -86,7 +86,7 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
         if not isinstance(e, port.Transaction) or e.flag != PADDING:
             continue
         pad = _place(e.meta)
-        if pad not in pad_places:  # a transaction the ledger itself flags `P`, not one Beancount's pad made
+        if pad is None or pad not in pad_places:  # a transaction the ledger flags `P` itself, no pad's
             continue
         if len(e.postings) != 2:
             msg = "a padding transaction without its two postings"
@@ -94,13 +94,17 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
         into, source = e.postings
         at = _place(into.meta)
         check = None if at is None else checks.get(at)
-        if pad is None or at is None or check is None:
+        if at is None or check is None:
             msg = "a pad's padding transaction whose check has no place in the load"
             raise ValueError(msg)
         new_pad, new_check = pad in inserted, at in inserted
         if not (new_pad or new_check):
             continue
-        number, commodity = into.units.number, into.units.currency
+        units = into.units
+        if units is None:
+            msg = "a pad's padding posting without its units"
+            raise ValueError(msg)
+        number, commodity = units.number, units.currency
         out.append(
             Fill(
                 e.date,
