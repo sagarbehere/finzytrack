@@ -62,7 +62,8 @@ known) and the statement's list ends (DTEND) after `stated`. Otherwise it is the
 are not). **The file's dates must state one zone** (S1500 finance red team RF-2): when DTASOF, DTEND and the lines'
 DTPOSTED state different offsets from UTC (`zones_differ`), a line's date and DTASOF's are not on one calendar, so the
 closed day is not claimed and a line near DTASOF, on either side of it by date, may or may not be in the figure (the
-window says so); dates that state no zone are taken in the file's own (the owner's answer's premise). `stated_time`
+window says so). A DTASOF that states a zone beside a line that states none proves no one zone either
+(`zones_differ`; verifier V3-3: OFX reads no zone as GMT, a bank may mean its local time). `stated_time`
 keeps DTASOF's time of day as the file writes it (None for a date only), for the window's "as the bank states it (time
 given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines and the closing together (the answer's
 case 2, option 1: stated). An unreadable LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance"
@@ -237,11 +238,12 @@ def _breaker(start: Decimal, rows: Sequence[tuple[int | None, Decimal, Decimal]]
     return broken[0] if len(broken) == 1 else None
 
 
-def _file_end(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]]) -> Decimal:
-    """The day's end in the file, for a day that does not agree (the module's docstring); `rows` in check order."""
+def _file_end(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]], *, flipped: Decimal) -> Decimal:
+    """The day's end in the file, for a day that does not agree (the module's docstring); `rows` in check order;
+    `flipped` the balance before the day when every amount, the carried ones included, is the other way round."""
     total = sum((a for a, _ in rows), Decimal(0))
-    if _chains(start, [(-a, s) for a, s in rows]):
-        return start - total  # every amount the other way round
+    if _chains(flipped, [(-a, s) for a, s in rows]):
+        return flipped - total  # every amount the other way round
     taken = Counter(s - a for a, s in rows)
     ends = [s for a, s in rows if taken[s] - (1 if s - a == s else 0) <= 0]
     other = [s for s in ends if s != start + total]
@@ -344,7 +346,8 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
         if end is None:
             expected = running + amounts
             edges = _numbered(day, rows)
-            stated = _file_end(before, [(a, s) for _, a, s in edges])
+            # read the other way round, the carried amounts are too: that chain starts from running - carried (V3-2)
+            stated = _file_end(before, [(a, s) for _, a, s in edges], flipped=running - (before - running))
             off_by = stated - expected
             place = position - len(after)
             if sum(1 for x in day if isinstance(x, Line)) > 1 and isinstance(day[0], Line):

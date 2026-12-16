@@ -31,7 +31,7 @@ operation's own refusal; the reader then reads from the file's start.
 **What it gives:** the open file (`ReadFile.file`, at its start), its own name (never its path: what an answer may
 show, INV-23), its size and the sha256 of its bytes, hashed in one streamed pass before the reader reads (O(f) time,
 O(1) memory in the port; no size cap, owner, T6-T8, IC16). What the reader then holds is the reader's own cost (the
-OFX reader holds the file whole, about 30 times its size: its docstring, "Bounds"). Nothing is written beside the
+OFX reader holds the file whole, about 30 to 40 times its size: its docstring, "Bounds"). Nothing is written beside the
 file, and the file is never echoed back raw: the operation answers only what its reader parsed (§4.3).
 
 Stated limits: a hard link is not told apart from its file (the extension rule and `link_out` see links by name); the
@@ -126,7 +126,7 @@ def _windows() -> bool:
 def _not_local(path: str) -> bool:
     """Whether a Windows path is a network or device path, an alternate data stream or a reserved device name (the
     module's docstring, `not_local`): from its text alone."""
-    if path[:2].replace("/", "\\") == "\\\\":
+    if path[:2].replace("/", "\\") == "\\\\" or path.startswith("\\??\\"):  # and the NT object prefix
         return True
     drive = 2 if len(path) >= 2 and path[1] == ":" else 0
     if ":" in path[drive:]:
@@ -145,6 +145,8 @@ def _target(path: str) -> str:
         raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
     if not stat.S_ISLNK(st.st_mode):
         return path
+    if _windows():
+        _local_links(path)  # before the resolve, which opens the target (verifier Q-1)
     try:
         target = os.path.realpath(path, strict=True)
         same = os.path.samestat(os.stat(os.path.dirname(path)), os.stat(os.path.dirname(target)))
@@ -153,6 +155,26 @@ def _target(path: str) -> str:
     if not same:
         raise FileUnreadable("link_out")
     return target
+
+
+def _local_links(path: str) -> None:
+    """Windows: each link's text on the way from `path`, put to `not_local` before anything resolves it, so a link to
+    a share never contacts its host (verifier Q-1). A drive path written with the long-path prefix (as the system may
+    store a link's text) is a drive path. Stops at the first name that is no link, or after 40 links (the resolve that
+    follows refuses the rest)."""
+    current = path
+    for _ in range(40):
+        try:
+            if not stat.S_ISLNK(os.lstat(current).st_mode):
+                return
+            text = os.readlink(current)
+        except (OSError, ValueError):
+            return  # the resolve that follows says why
+        if text[:4] in ("\\\\?\\", "\\??\\") and text[5:6] == ":":
+            text = text[4:]
+        if _not_local(text):
+            raise FileUnreadable("not_local")
+        current = os.path.join(os.path.dirname(current), text)
 
 
 def _look(target: str) -> os.stat_result:

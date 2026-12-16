@@ -203,6 +203,7 @@ def test_a_link_to_a_file_of_another_type_is_refused(tmp_path: Path, monkeypatch
         "C:\\Users\\me\\a.txt:b.ofx",  # an alternate data stream of another file
         "C:\\Users\\me\\a.ofx:stream.ofx",
         "C:\\Users\\me\\NUL.ofx",  # a reserved device name, with any extension
+        "C:\\Users\\me\\NUL.tar.ofx",  # its first part counts (verifier V3-4's device-last-dot)
         "C:\\Users\\me\\com1.ofx",
         "C:\\Users\\me\\Con .ofx",
     ],
@@ -320,3 +321,60 @@ def test_the_head_check_runs_before_the_file_is_hashed(tmp_path: Path, monkeypat
     with read_by_path(str(p), EXTENSIONS, head=peek) as f:
         assert f.file.read() == DATA  # the reader starts at the file's start
     assert (f.sha256, hashed) == (real(DATA).hexdigest(), [1])  # the hash is of the whole file
+
+
+def test_a_head_check_whose_read_fails_is_unreadable(tmp_path: Path) -> None:
+    # V3-4: an I/O error while the head is read is the port's `unreadable`, never another exception
+    p = tmp_path / "march.ofx"
+    p.write_bytes(DATA)
+
+    def broken(_file: BinaryIO) -> None:
+        raise OSError(5, "I/O error")
+
+    with pytest.raises(FileUnreadable) as raised, read_by_path(str(p), EXTENSIONS, head=broken):
+        pass
+    assert raised.value.why == "unreadable"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the link texts here are Windows paths written on POSIX")
+@pytest.mark.parametrize(
+    "target",
+    [
+        "\\\\attacker.example\\s\\a.ofx",
+        "//attacker.example/s/a.ofx",
+        "\\\\?\\UNC\\attacker\\s\\a.ofx",
+        "\\??\\UNC\\attacker\\s\\a.ofx",
+        "\\\\.\\pipe\\x.ofx",
+        "C:\\Users\\me\\a.txt:b.ofx",
+    ],
+)
+def test_a_windows_link_to_a_share_is_refused_from_its_text_before_it_is_resolved(
+    tmp_path: Path, target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # verifier Q-1: on Windows, resolving a link opens its target, so a planted link to a share would contact the host
+    # before `link_out`; the link's text is put to the same rule first
+    from app.platform import file_read
+
+    (tmp_path / "march.ofx").symlink_to(target)
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    resolved: list[str] = []
+
+    def no_realpath(path: str, **_kw: object) -> str:
+        resolved.append(path)
+        raise AssertionError
+
+    monkeypatch.setattr(file_read.os.path, "realpath", no_realpath)
+    assert why(str(tmp_path / "march.ofx")) == "not_local"
+    assert resolved == []
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the link texts here are Windows paths written on POSIX")
+@pytest.mark.parametrize("target", ["C:\\Users\\me\\real.ofx", "\\\\?\\C:\\Users\\me\\real.ofx", "real.ofx"])
+def test_a_windows_link_to_a_drive_path_is_not_refused_as_not_local(
+    tmp_path: Path, target: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.platform import file_read
+
+    (tmp_path / "march.ofx").symlink_to(target)
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    assert why(str(tmp_path / "march.ofx")) != "not_local"

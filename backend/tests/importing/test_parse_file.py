@@ -119,7 +119,7 @@ def test_an_ofx_file_is_read_into_a_new_import_with_its_facts_and_lines(rig: Ses
     assert (statement["kind"], statement["closing"], statement["closing_ledger_sign"]) == ("ofx", "1234.50", "1234.50")
     assert (statement["as_of"], statement["closed_day"], statement["lines_on_day"]) == ("2026-03-16", False, 0)
     assert statement["stated_time"] == "09:12:00"  # DTASOF's time of day as the file writes it (V-12)
-    assert statement["zones_differ"] is False  # one zone stated (RF-2)
+    assert statement["zones_differ"] is True  # DTASOF states a zone, the lines (dates only) none (V3-3)
     assert statement["lines_sum"] == "2384.50"
     page = data["drafts_page"]
     assert (page["total"], page["next_cursor"], page["prev_cursor"]) == (3, None, None)
@@ -522,7 +522,13 @@ def at(day: str, clock: str) -> str:
             0,
         ),
         # P3b: DTASOF at 23:00 on the 15th in New York, a line written in UTC at 03:00 on the 16th (in the balance)
-        (at("20260315", "230000.000[-5:EST]"), "20260317[-5:EST]", at("20260316", "030000.000[+0:UTC]"), False, 1),
+        (
+            at("20260315", "230000.000[-5:EST]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260316", "030000.000[+0:UTC]"),
+            False,
+            1,
+        ),
         # P3c, the control: every date in one zone
         (
             at("20260315", "210000.000[-5:EST]"),

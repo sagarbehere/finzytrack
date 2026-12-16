@@ -136,4 +136,33 @@ Head attacked: 729fcce1 (range 71fdba7b..729fcce1). Both PASS WITH FINDINGS, no 
 - Pyright on every platform caught three test typings and one in `listing._codes` before the final head; fixed in the follow-up commits.
 - Population: the error registry gains one code (`ANCHOR_WRONG_CURRENCY`, read by the registry tests from `specs()`), the wrapped detail fields 37 → 39; `FILE_UNREADABLE`'s `why` gains `not_local` (8 words; the port's `FileWhy` and the registry's `FileUnreadableWhy`); the OFX reader's listed reasons gain `ofx_field_long`; the statement's wire fields gain `zones_differ`.
 
+## Verifier round 3 (fresh, over fix rounds 1 and 2)
+Head verified: 3b72a750 (range cfc66e8a..3b72a750). PASS WITH FINDINGS, no High (report in the private review archive, `S1500-verifier-r3.md`; probes in `s1500-v3/attacks/`). The owner (2026-12-16): "Fix all, then land (Recommended)", which is also the owner's options note for this second change to the Balance column's carry logic (PROCESS.md §3, review budget).
+
+| ID | Sev | Class | Finding | Disposition |
+| --- | --- | --- | --- | --- |
+| V3-1 | M | a | a byte outside ASCII in an OFX 2 header attribute raised `UnicodeDecodeError` in `check_head` and `read_ofx`: `import.parse_file` answered 500 `INTERNAL` | fixed: the declarations must be ASCII, else `NOT_OFX` |
+| V3-2 | L | b | read the wrong way round, a day taking carried amounts got the wrong end and off-by, and "the wrong way round" was lost | fixed: the reversed chain starts from `running - carried` |
+| V3-3 | L | b | a zoned DTASOF beside lines that state no zone still claimed the closed day | fixed (orchestrator's decision, the owner's "only when the file proves it"): `zones_differ` then too |
+| V3-4 | L | c | four mutants survived; two date fixtures were not OFX dates | fixed: tests for each; the fixtures given a time |
+| V3-6 | L | d | lean SGML lines cost about 38 times, above "about 30" | fixed: "about 30 to 40 times" in §4.3, A-import, the docstrings |
+| Q-1 | question | e | on Windows a link is resolved (its target opened) before `link_out`, so a planted link to a share contacts the host | fixed: each link's text on the way is put to `not_local` before the resolve |
+
+## Fix round 3
+**Decisions:**
+- **V3-1:** the XML and OFX declarations, from `<?xml` to the OFX declaration's end, must be ASCII (OFX's header values are), else the file is `NOT_OFX`; the 1.x header's patterns already allow ASCII only. Predates S1500 (S0304's reader); reached first by fix round 2's head check.
+- **V3-2:** `_file_end(..., flipped=running - carried)`: when the file is read the wrong way round, the carried amounts (an earlier all-empty day, or a day's empty-cell tail since RF-1) are the wrong way round too, so the reversed chain starts there.
+- **V3-3 (orchestrator, on the owner's rule "only when the file proves it"):** `zones_differ` is also true when DTASOF states a zone and any read line states none (a date only, or a time with no zone). OFX reads no zone as GMT, but a bank may mean its local time. The reader now decides it (`OfxStatement.zones_differ`), and the op passes it on. Stated cost: a file whose DTASOF has a zone and whose lines are dates only (common) no longer claims the closed day; it shows the bank's figure at its own moment with the counts.
+- **Q-1:** on Windows, `_local_links` reads each link's text on the way (`os.readlink`, up to 40 links) and refuses `not_local` before `realpath`, which would open the target. A drive path written with the long-path prefix (`\\?\C:\`, `\??\C:\`, as the system may store a link's text) is a drive path. `\??\` (the NT object prefix) is now `not_local` in a path too. Tested on macOS with link texts shaped as Windows paths and `_windows` replaced; `realpath` is never called.
+- **BL-1505** (orchestrator): deferred past v0.4 (`post-v0.4`), built on need, with the owner's quote. Its old wording ("before v0.4 ships") was mine, not the owner's.
+
+**Tests that fail on 3b72a750** (run in this checkout before any source change): `test_statement.py` 2 (V3-2's two probes, from `attacks/test_v3_statement.py`); `test_ofx.py` 9 (the zones table with `zones_differ`, 8 cases, and two lines in two zones); `test_ofx_hostile.py` 3 (V3-1, from `attacks/v3_head_crash.py`, and two more declarations); `test_parse_file.py` 1 (the facts' `zones_differ`, now true for a zoned DTASOF beside dates only); `test_file_read.py` 6 (a link to a share, a pipe, `\\?\UNC`, `\??\UNC`, a stream). Passing on the base too, as they should (each kills a surviving mutant or keeps behaviour): `test_a_break_comes_before_the_reason_of_a_row_carried_after_it` (`place-unshifted`), `test_a_head_check_whose_read_fails_is_unreadable` (`head-uncaught-oserror`), `test_a_windows_link_to_a_drive_path_is_not_refused_as_not_local`; the fixed `[-0]` fixture kills `minus-zero` and the two-line test `zones-lines-only-first`.
+
+**Docs:** shared-layer §4.3 and A-import (B.6 cost row, As built: "about 30 to 40 times"; Part A and As built: V3-3's rule); the docstrings of `file_read`, `ofx` ("Bounds", the zones), `statement` (V3-2, V3-3); backlog BL-1505.
+
+## Hand-off, fix round 3
+- Checks added or changed, each with its must-not-pass test: the declarations' ASCII rule → `test_a_header_with_a_byte_that_is_not_ascii_is_refused_never_a_crash`; `zones_differ` for a zoned DTASOF beside an unzoned line → `test_the_zones_the_closings_dates_state_are_kept` (cases 1 and 2), and every line's zone → `test_every_lines_zone_counts`; the reversed chain's start → V3-2's two tests; the link texts on Windows → `test_a_windows_link_to_a_share_is_refused_from_its_text_before_it_is_resolved` (6 texts, no `realpath`), a drive path's link not refused → `test_a_windows_link_to_a_drive_path_is_not_refused_as_not_local`; the head's `OSError` → `test_a_head_check_whose_read_fails_is_unreadable`; break order with a carried tail → `test_a_break_comes_before_the_reason_of_a_row_carried_after_it`.
+- Self-mutation on the changed lines (`scripts/mutants.py`, plan in the session scratchpad, each copy asserting `app.__file__` lies in it): 6 loosening mutants (the ASCII rule off; an unzoned line ignored; the reversed chain from `before`; the link texts not checked; any prefix stripped from a link text; the NT prefix allowed): 6 killed. The verifier's five survivors, rerun on head with this round's tests: `zones-lines-only-first`, `minus-zero`, `head-uncaught-oserror`, `place-unshifted` and `device-last-dot` (not equivalent: `NUL.tar.ofx` names the device by its first part; a 13th Windows path now tests it): 5 killed.
+- Population: no new code or field; `OfxStatement` gains `zones_differ` (the wire field is unchanged).
+
 ## Retro

@@ -734,3 +734,53 @@ def test_an_unreadable_ofx_closing_is_a_break_with_its_reason() -> None:
     why = Unreadable("ofx_balance", "The closing balance is not a number.")
     s = check_ofx(ofx_lines("2026-03-14"), closing=why, closing_ledger=None, stated=None, end=None)
     assert (s.source, s.closing, s.breaks) == ("ofx", None, (Break(None, None, None, None, None, reason=why),))
+
+
+# --- verifier round 3 (V3-2, V3-4) ------------------------------------------------------------------------------------
+
+
+def test_a_file_the_wrong_way_round_after_a_day_of_empty_cells_is_named_and_off_by_twice() -> None:
+    # V3-2 (D2): true amounts +10 (day 1), +5 (day 2, its cell empty), +2 then +1 (day 3; balances 110, 115, 117, 118),
+    # read as -10, -5, -2, -1; day 3 listed newest first. Every checked day is off by twice its own amounts
+    rows: list[RowOutcome] = [
+        opening_row(1, "100"),
+        line(2, "2026-03-01", "-10", "110"),
+        line(3, "2026-03-02", "-5", None),
+        line(4, "2026-03-03", "-1", "118"),
+        line(5, "2026-03-03", "-2", "117"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.day, b.row, b.stated, b.off_by) for b in s.breaks] == [
+        (None, 2, D("110"), D("20")),
+        (date(2026, 3, 3), None, D("118"), D("16")),
+    ]
+    assert s.sign_reversed
+
+
+def test_a_file_the_wrong_way_round_after_a_days_empty_cell_tail_is_named_and_off_by_twice() -> None:
+    # V3-2, the carried amount now the empty-cell tail of the day before (RF-1): true +10 (110), +5 (115), +3 (no
+    # cell, 118), then +2, +1 (120, 121) listed newest first; read as negatives
+    rows: list[RowOutcome] = [
+        opening_row(1, "100"),
+        line(2, "2026-03-01", "-10", "110"),
+        line(3, "2026-03-02", "-5", "115"),
+        line(4, "2026-03-02", "-3", None),
+        line(5, "2026-03-03", "-1", "121"),
+        line(6, "2026-03-03", "-2", "120"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.stated, b.off_by) for b in s.breaks] == [(D("110"), D("20")), (D("115"), D("10")), (D("121"), D("12"))]
+    assert s.sign_reversed
+
+
+def test_a_break_comes_before_the_reason_of_a_row_carried_after_it() -> None:
+    # V3-4: the breaks keep check order: the day's break (at its last stated row) before an unreadable cell carried
+    # after it
+    why = Unreadable("amount_bad", "The balance is not a number.")
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-02", "10.00", "115.00"),
+        line(3, "2026-03-02", "5.00", why),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.reason) for b in s.breaks] == [(2, None), (3, why)]

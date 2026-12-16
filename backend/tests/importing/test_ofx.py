@@ -494,43 +494,62 @@ def at(day: str, clock: str) -> str:
 
 
 @pytest.mark.parametrize(
-    ("as_of", "end", "posted", "zones"),
+    ("as_of", "end", "posted", "zones", "differ"),
     [
-        (
-            at("20260316", "091200[-5:EST]"),
-            "20260317",
-            "20260315",
-            {"-05:00"},
-        ),  # one zone stated; dates alone state none
+        # DTASOF states a zone, the line none (a date only): not proven one zone (verifier V3-3)
+        (at("20260316", "091200[-5:EST]"), "20260317", "20260315", {"-05:00"}, True),
+        # a time with no zone beside a zoned DTASOF: not proven either (V3-3)
+        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000"), {"-05:00"}, True),
+        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, False),
         (
             at("20260316", "020000.000[+0:UTC]"),
             at("20260317", "000000[-5:EST]"),
             at("20260315", "220000.000[-5:EST]"),
             {"+00:00", "-05:00"},
+            True,
         ),
+        # one offset, named or not, `-0` included (V3-4: every date here is one OFX allows)
         (
             at("20260316", "020000[0:GMT]"),
-            "20260317[-0]",
+            at("20260317", "000000[-0]"),
             at("20260315", "220000[+0]"),
             {"+00:00"},
-        ),  # one offset, named or not
-        (at("20260316", "120000[5.45:NPT]"), "20260317", at("20260315", "120000[-3.30]"), {"+05:45", "-03:30"}),
-        ("20260316", "20260317", "20260315", set[str]()),
+            False,
+        ),
+        (
+            at("20260316", "120000[5.45:NPT]"),
+            "20260317",
+            at("20260315", "120000[-3.30]"),
+            {"+05:45", "-03:30"},
+            True,
+        ),
+        ("20260316", "20260317", "20260315", set[str](), False),  # no zone anywhere: the file's own
         (
             at("20260316", "091200[-5:EST]"),
             at("20260317", "000000[+0:UTC]"),
-            "20260315",
+            at("20260315", "220000[-5:EST]"),
             {"-05:00", "+00:00"},
+            True,
         ),  # DTEND's own zone
     ],
 )
-def test_the_zones_the_closings_dates_state_are_kept(as_of: str, end: str, posted: str, zones: set[str]) -> None:
-    """S1500 finance red team RF-2: the offsets that DTASOF, DTEND and the lines' DTPOSTED state, so the closed day is
-    claimed only when they agree (the dates themselves are never moved through UTC)."""
+def test_the_zones_the_closings_dates_state_are_kept(
+    as_of: str, end: str, posted: str, zones: set[str], differ: bool
+) -> None:
+    """S1500 finance red team RF-2 and verifier V3-3: the offsets that DTASOF, DTEND and the lines' DTPOSTED state, and
+    whether they fail to prove one zone (two offsets, or a zoned DTASOF beside a line that states none), so the closed
+    day is claimed only when the file proves it (the dates themselves are never moved through UTC)."""
     s = only(v1(bank(trn(posted=posted), end=end, balance=ledgerbal("1.00", as_of))))
-    assert s.zones == frozenset(zones)
+    assert (s.zones, s.zones_differ) == (frozenset(zones), differ)
     (line,) = lines(s)
     assert line.date == date(int(posted[:4]), int(posted[4:6]), int(posted[6:8]))
+
+
+def test_every_lines_zone_counts() -> None:
+    # V3-4: the second line's zone, not only the first's
+    first, second = trn(posted=at("20260315", "100000[-5:EST]")), trn(posted=at("20260315", "110000[+0:UTC]"))
+    s = only(v1(bank(first, second, end="20260317", balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))))
+    assert (s.zones, s.zones_differ) == (frozenset({"-05:00", "+00:00"}), True)
 
 
 def test_a_date_only_as_of_is_still_the_day_before() -> None:

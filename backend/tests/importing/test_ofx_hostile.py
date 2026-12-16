@@ -283,6 +283,24 @@ def test_an_ofx_files_head_passes(make: Callable[[], bytes]) -> None:
     assert f.taken <= HEAD
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        b'<?xml version="1.0"?><?OFX OFXHEADER="200" VERSION="\xa020"?><OFX></OFX>',  # verifier V3-1's probe
+        b'<?xml version="\xff"?><?OFX OFXHEADER="200" VERSION="220"?><OFX></OFX>',
+        b"<?xml version='1.0'?><?OFX OFXHEADER='200' VERSION='220' SECURITY='\xc3\xa9'?><OFX></OFX>",
+    ],
+    ids=["ofx-attribute", "xml-attribute", "single-quoted"],
+)
+def test_a_header_with_a_byte_that_is_not_ascii_is_refused_never_a_crash(data: bytes) -> None:
+    """Verifier V3-1 (INV-09): a header value outside ASCII is a file that is not OFX, for the head check and the reader
+    alike, never an exception of another kind."""
+    with pytest.raises(UnreadableFile) as caught:
+        check_head(io.BytesIO(data))
+    assert caught.value.message == NOT_OFX
+    assert refused(data) == NOT_OFX
+
+
 def test_a_header_that_does_not_end_within_the_head_is_refused_by_the_reader_too() -> None:
     """The head is a format bound (`HEAD`, far above any real header's few hundred bytes): the reader refuses what the
     head check refuses, so the two never disagree."""

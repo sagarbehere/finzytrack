@@ -62,8 +62,10 @@ about them is the owner's (inbox `20261212-ofx-closing-balance-meaning`). None w
 before it). `stated_time` is DTASOF's time of day as the file writes it, None for a date-only DTASOF (verifier
 R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must say it cannot tell). The statement's
 `zones` are the offsets from UTC that DTASOF, DTEND and the read lines' DTPOSTED state (`[-5:EST]` is `-05:00`; a date
-that states none adds nothing), so the closed day is claimed only when they agree (S1500 finance red team RF-2); no
-date is moved through UTC. `BALAMT` and
+that states none adds nothing), and `zones_differ` says they do not prove one zone: two different offsets (S1500
+finance red team RF-2), or a DTASOF that states one beside a line that states none (verifier V3-3: OFX reads no zone
+as GMT, a bank may mean its local time; the owner's "only when the file proves it"), so the closed day is then not
+claimed; no date is moved through UTC. `BALAMT` and
 `DTASOF` stated twice refuse the file.
 
 **Amounts against their currency, one decimal mark per file** (red team F4, N1, N2; verifier R2-3): OFX allows `.` or
@@ -87,18 +89,19 @@ refused with its own reason (verifier R2-6).
 **Bounds** (the owner's rule: by ratio or format, never by file size): **the file is read whole**, not streamed: the
 reader holds the file, its decoded text and its tree, about 12 to 25 times the file's size on statements, up to about
 50 times on pathological markup (300,000 unclosed aggregates, refused after the build; measured by tracemalloc's peak,
-S0304 and its red team F7); with the source's facts and drafts that `import.parse_file` builds from it, **about 30
-times the file's size end to end** (S1500 fix round 2, security red team RS-1; measured as the sidecar's peak resident
-memory: 22 times on a statement of about 160 bytes a transaction, about 30 times at 90 bytes; about 3.4 KB a
-transaction; streaming it is BL-1505; owner, 2026-12-16: "Sniff + state the cost (Recommended)"). **The header lies
-within the file's first 64 KiB** (`HEAD`, a format bound: a real header is a few hundred bytes): `check_head` reads
-only those bytes, so a file that is not OFX is refused before the read-by-path port hashes it or the reader reads it
-whole, and the reader refuses a header past them too, so the two never disagree. **A payee, memo or reference longer
-than `TEXT_LIMIT`** (1,024 characters as written, four times OFX's longest text field) lists its line
-(`ofx_field_long`, the field's position), never cut, so no answer carries a megabyte payee (RS-3).
-Every pass is linear in the file, the header's included (a test per pass: four times the input costs under eight
-times the time, each read repeated until it is measured, at a size ofxtools' patterns fail in seconds and at a size
-where the work, not the call, is timed). No recursion: the walk goes only through the parts it knows, a fixed depth.
+S0304 and its red team F7); with the source's facts and drafts that `import.parse_file` builds from it, **about 30 to
+40 times the file's size end to end** (S1500 fix round 2, security red team RS-1, verifier V3-6; measured as the
+sidecar's peak resident memory: 22 times on a statement of about 160 bytes a transaction, about 30 times at 90 bytes,
+about 38 times on lean SGML lines of about 58 bytes; 2 to 3.4 KB a transaction; streaming it is BL-1505, after v0.4;
+owner, 2026-12-16: "Sniff + state the cost (Recommended)"). **The header lies within the file's first 64 KiB**
+(`HEAD`, a format bound: a real header is a few hundred bytes): `check_head` reads only those bytes, so a file that is
+not OFX is refused before the read-by-path port hashes it or the reader reads it whole, and the reader refuses a
+header past them too, so the two never disagree. **A payee, memo or reference longer than `TEXT_LIMIT`** (1,024
+characters as written, four times OFX's longest text field) lists its line (`ofx_field_long`, the field's position),
+never cut, so no answer carries a megabyte payee (RS-3). Every pass is linear in the file, the header's included (a
+test per pass: four times the input costs under eight times the time, each read repeated until it is measured, at a
+size ofxtools' patterns fail in seconds and at a size where the work, not the call, is timed). No recursion: the walk
+goes only through the parts it knows, a fixed depth.
 
 Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
 module imports ofxtools, whose package imports its network client (`ofxtools.Client`: `urllib.request`,
@@ -284,7 +287,8 @@ class ClosingBalance:
 @dataclass(frozen=True, slots=True)
 class OfxStatement:
     """One statement (module docstring); `zones` the offsets from UTC (`±HH:MM`) that DTASOF, DTEND and the lines'
-    DTPOSTED state, for the closed day's proof (S1500 finance red team RF-2); a date that states none adds nothing."""
+    DTPOSTED state, and `zones_differ` whether they fail to prove one zone, for the closed day's proof (S1500 finance
+    red team RF-2, verifier V3-3); a date that states none adds no offset."""
 
     account: OfxAccount
     currency: str
@@ -293,6 +297,7 @@ class OfxStatement:
     outcomes: tuple[RowOutcome, ...]
     closing: ClosingBalance | Unreadable | None
     zones: frozenset[str] = frozenset()
+    zones_differ: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -363,6 +368,8 @@ def _head(data: bytes) -> tuple[str, int]:
     elif (xml := _XML_DECLARATION.match(data, pos)) is not None:
         declaration = _OFX_DECLARATION.match(data, _spaces(data, xml.end()))
         if declaration is None:
+            raise UnreadableFile(NOT_OFX)
+        if not data[xml.start() : declaration.end()].isascii():  # a value OFX's header does not allow (V3-1)
             raise UnreadableFile(NOT_OFX)
         attributes = _ATTRIBUTE.findall(declaration["attributes"])
         f = {k.decode("ascii"): (double or single).decode("ascii") for k, double, single in attributes}
@@ -542,17 +549,27 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
     if tranlist is not None:
         start, end, outcomes = _transactions(tranlist, currency, unit, flip)
     closing = _closing(ledgerbal, unit, outcomes, flip)
-    return OfxStatement(account, currency, start, end, tuple(outcomes), closing, _zones(ledgerbal, tranlist, outcomes))
+    zones, differ = _zones(ledgerbal, tranlist, outcomes)
+    return OfxStatement(account, currency, start, end, tuple(outcomes), closing, zones, differ)
 
 
-def _zones(ledgerbal: Element | None, tranlist: Element | None, outcomes: list[RowOutcome]) -> frozenset[str]:
-    """The offsets DTASOF, DTEND and the read lines' DTPOSTED state (`OfxStatement.zones`)."""
-    texts = [_value(ledgerbal.find("DTASOF")) if ledgerbal is not None else None]
+def _zones(
+    ledgerbal: Element | None, tranlist: Element | None, outcomes: list[RowOutcome]
+) -> tuple[frozenset[str], bool]:
+    """The offsets DTASOF, DTEND and the read lines' DTPOSTED state, and whether they fail to prove one zone
+    (`OfxStatement.zones`, `zones_differ`)."""
+    stated = _offset(_value(ledgerbal.find("DTASOF")) if ledgerbal is not None else None)
+    end: str | None = None
+    lines: list[str | None] = []
     if tranlist is not None:
-        texts.append(_value(tranlist.find("DTEND")))
+        end = _offset(_value(tranlist.find("DTEND")))
         trns = [child for child in tranlist if child.tag == "STMTTRN"]
-        texts.extend(_value(t.find("DTPOSTED")) for t, o in zip(trns, outcomes, strict=True) if isinstance(o, Line))
-    return frozenset(zone for text in texts if (zone := _offset(text)) is not None)
+        lines = [
+            _offset(_value(t.find("DTPOSTED"))) for t, o in zip(trns, outcomes, strict=True) if isinstance(o, Line)
+        ]
+    zones = frozenset(z for z in (stated, end, *lines) if z is not None)
+    # a zoned DTASOF beside a line that states none proves no one zone either (verifier V3-3)
+    return zones, len(zones) > 1 or (stated is not None and None in lines)
 
 
 def _offset(text: str | None) -> str | None:

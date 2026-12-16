@@ -473,7 +473,7 @@ def _statement(statement: OfxStatement) -> Statement:
             stated=closing.stated,
             stated_time=closing.stated_time,
             end=statement.end,
-            zones_differ=len(statement.zones) > 1,
+            zones_differ=statement.zones_differ,
         )
     return check_ofx(statement.outcomes, closing=closing, closing_ledger=None, stated=None, end=statement.end)
 
