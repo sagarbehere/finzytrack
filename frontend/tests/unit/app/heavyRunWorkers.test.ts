@@ -16,8 +16,11 @@ import { promisify } from 'node:util'
 import { afterAll, describe, expect, it } from 'vitest'
 
 const root = fileURLToPath(new URL('../../..', import.meta.url))
-// under node_modules/, so its test files resolve `vitest` from the frontend's own install; removed afterwards
-const scratch = mkdtempSync(join(root, 'node_modules', '.cache', 'ft-heavy-workers-'))
+// under node_modules/, so its test files resolve `vitest` from the frontend's own install; removed afterwards. A fresh
+// install has no `.cache` folder (S1004: CI's runner), so the test makes it first.
+const cache = join(root, 'node_modules', '.cache')
+mkdirSync(cache, { recursive: true })
+const scratch = mkdtempSync(join(cache, 'ft-heavy-workers-'))
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true })
 })
