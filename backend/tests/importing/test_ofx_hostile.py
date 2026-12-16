@@ -19,7 +19,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from app.importing.adapters.ofx import read_ofx
+from app.importing.adapters.ofx import HEAD, NOT_OFX, check_head, read_ofx
 from app.importing.core.buckets import Line, Rejected, UnreadableFile, tally
 from tests.importing.ofx_files import bank, body, card, header_v1, to_xml, trn, v1, v2
 
@@ -245,6 +245,57 @@ def test_every_pass_costs_linear_time(shape: str) -> None:
     _linear(make, sizes)
 
 
+# --- the head: a file that is not OFX is refused from its first bytes (S1500 security red team RS-1) ---------------
+
+
+class _Counted(io.BytesIO):
+    """A file that counts the bytes read from it."""
+
+    taken = 0
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        out = super().read(size)
+        self.taken += len(out)
+        return out
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"\0" * (4 * HEAD), b"PK\x03\x04" + b"x" * (4 * HEAD), b" " * (4 * HEAD), b"\xef\xbb\xbf" * (2 * HEAD)],
+    ids=["zeros", "zip", "spaces", "boms"],
+)
+def test_a_file_that_is_not_ofx_is_refused_from_its_head(data: bytes) -> None:
+    f = _Counted(data)
+    with pytest.raises(UnreadableFile) as caught:
+        check_head(f)
+    assert caught.value.message == NOT_OFX
+    assert f.taken <= HEAD  # never the whole file
+
+
+@pytest.mark.parametrize(
+    "make", [lambda: v1(bank(trn())), lambda: v2(bank(trn())), lambda: b"\xef\xbb\xbf" * 3 + v2(bank(trn()))]
+)
+def test_an_ofx_files_head_passes(make: Callable[[], bytes]) -> None:
+    f = _Counted(make())
+    check_head(f)
+    assert f.taken <= HEAD
+
+
+def test_a_header_that_does_not_end_within_the_head_is_refused_by_the_reader_too() -> None:
+    """The head is a format bound (`HEAD`, far above any real header's few hundred bytes): the reader refuses what the
+    head check refuses, so the two never disagree."""
+    data = v1(bank(trn()))
+    header = len(header_v1().rstrip())  # up to its last value's end
+    fits = b" " * (HEAD - header - 1) + data
+    check_head(io.BytesIO(fits))
+    (statement,) = read_ofx(io.BytesIO(fits)).statements
+    assert tally(statement.outcomes).lines == 1
+    late = b" " * (HEAD - header) + data  # its last value ends at the head's end: it may go on
+    with pytest.raises(UnreadableFile):
+        check_head(io.BytesIO(late))
+    assert refused(late) == NOT_OFX
+
+
 # --- what a reader of bank statements refuses first --------------------------------------------------------------
 
 
@@ -296,13 +347,15 @@ def test_a_file_that_is_no_ofx_statement_is_refused(data: bytes) -> None:
 # --- size: no limit, bounded work ----------------------------------------------------------------------------------
 
 
-def test_a_long_field_is_read_whole_and_a_listed_ones_text_is_bounded() -> None:
+def test_a_long_field_is_listed_whole_and_a_listed_ones_text_is_bounded() -> None:
+    # S1500 security red team RS-3: a payee past `TEXT_LIMIT` is listed (it was read whole before, S0304), never cut
     long = "N" * 2_000_000
     a, b = read_ofx(io.BytesIO(v1(bank(trn(name=long), trn("NaN", name=long))))).statements[0].outcomes
-    assert isinstance(a, Line)
-    assert a.payee.text == long
+    assert isinstance(a, Rejected)
+    assert a.why == "ofx_field_long"
     assert isinstance(b, Rejected)
-    assert len(b.raw_line.text) <= 131_072 + 20
+    for listed in (a, b):
+        assert len(listed.raw_line.text) <= 131_072 + 20
 
 
 def test_deep_nesting_is_read_without_recursion() -> None:

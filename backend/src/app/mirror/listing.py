@@ -1058,13 +1058,14 @@ def _key(value: object, sort: Sort) -> Key:
 
 @dataclass(frozen=True, slots=True)
 class AnchorFacts:
-    """A declared account as an import's anchor check reads it: its canonical kind and its `open` and `close` dates
-    (ISO text; `close_date` None while open)."""
+    """A declared account as an import's anchor check reads it: its canonical kind, its `open` and `close` dates (ISO
+    text; `close_date` None while open) and the currencies its `open` lists (empty: any; S1500 fix round 2, RF-4)."""
 
     name: str
     kind: str | None
     open_date: str | None
     close_date: str | None
+    currencies: tuple[str, ...] = ()
 
 
 OFX_BANK_ID: Final = "ofx-bank-id"
@@ -1074,11 +1075,21 @@ OFX_BANK_ID: Final = "ofx-bank-id"
 def anchor_facts(con: sqlite3.Connection, name: str) -> AnchorFacts | None:
     """The declared account `name` (compared exactly), or None when no `open` names it (a parent is no anchor)."""
     require_table(con, "m_accounts")
-    rows = _run(con, "SELECT name, account_kind, open_date, close_date FROM m_accounts WHERE name = ?", (name,))
+    rows = _run(
+        con, "SELECT name, account_kind, open_date, close_date, currencies_json FROM m_accounts WHERE name = ?", (name,)
+    )
     if not rows:
         return None
-    n, kind, opened, closed = rows[0]
-    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed))
+    n, kind, opened, closed, codes = rows[0]
+    return AnchorFacts(_text(n), _opt_text(kind), _opt_text(opened), _opt_text(closed), _codes(codes))
+
+
+def _codes(value: object) -> tuple[str, ...]:
+    """An `open`'s currencies as the mirror keeps them (a JSON list of codes; none or empty: any)."""
+    if not isinstance(value, str):
+        return ()
+    codes: object = json.loads(value, parse_float=Decimal)
+    return tuple(c for c in codes if isinstance(c, str)) if isinstance(codes, list) else ()
 
 
 def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:

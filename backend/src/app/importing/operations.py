@@ -68,7 +68,7 @@ from typing import Any, Final, Literal
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
-from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
+from app.importing.adapters.ofx import ClosingBalance, OfxStatement, check_head, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import FAMILY, SOURCE_NAME
 from app.importing.core.statement import Statement, check_ofx
@@ -82,6 +82,7 @@ from app.ops.paging import Page, PageInput
 from app.platform.errors import (
     AccountUnknownDetails,
     AnchorNotOpenDetails,
+    AnchorWrongCurrencyDetails,
     AnchorWrongKindDetails,
     ErrorCode,
     FileUnreadableDetails,
@@ -325,6 +326,7 @@ class StatementCheck(BaseModel, frozen=True):
     lines_on_day: int | None
     lines_after: int | None
     stated_time: str | None
+    zones_differ: bool | None
 
 
 class SourceFacts(BaseModel, frozen=True):
@@ -440,13 +442,15 @@ def _anchor(reader: Reader, statement: OfxStatement, given: str | None) -> tuple
     return holders[0], "detected"
 
 
-def _check_anchor(reader: Reader, account: str, lines: list[Line]) -> None:
+def _check_anchor(reader: Reader, account: str, currency: str, lines: list[Line]) -> None:
     """CAP-IMP-ANCHOR-CHECK (the module's docstring)."""
     facts = _mirror(reader.anchor_facts(account))
     if facts is None:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails((account,)))
     if facts.kind not in STATEMENT_KINDS:
         raise error(ErrorCode.ANCHOR_WRONG_KIND, AnchorWrongKindDetails(account, facts.kind))
+    if facts.currencies and currency not in facts.currencies:  # an `open` that lists none takes any (Beancount's)
+        raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
     if not lines:
         return
     first, last = min(x.date for x in lines), max(x.date for x in lines)
@@ -469,6 +473,7 @@ def _statement(statement: OfxStatement) -> Statement:
             stated=closing.stated,
             stated_time=closing.stated_time,
             end=statement.end,
+            zones_differ=len(statement.zones) > 1,
         )
     return check_ofx(statement.outcomes, closing=closing, closing_ledger=None, stated=None, end=statement.end)
 
@@ -476,7 +481,7 @@ def _statement(statement: OfxStatement) -> Statement:
 def _read_statement(path: str) -> tuple[str, str, OfxStatement]:
     """The file's name, its sha256 and its one statement (`FILE_UNREADABLE` otherwise)."""
     try:
-        with read_by_path(path, EXTENSIONS) as f:
+        with read_by_path(path, EXTENSIONS, head=check_head) as f:
             try:
                 statements = read_ofx(f.file).statements
             except UnreadableFile as e:
@@ -486,6 +491,8 @@ def _read_statement(path: str) -> tuple[str, str, OfxStatement]:
             name, sha256 = f.name, f.sha256
     except FileUnreadable as e:
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails(e.why, None)) from None
+    except UnreadableFile as e:  # refused from its head, before the hash pass (RS-1)
+        raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
     if len(statements) != 1:
         reason = SEVERAL_STATEMENTS.format(n=len(statements))
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", reason))
@@ -504,7 +511,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     name, sha256, statement = _read_statement(inp.file.path)
     anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
     lines = [o for o in statement.outcomes if isinstance(o, Line)]
-    _check_anchor(reader, anchor, lines)
+    _check_anchor(reader, anchor, statement.currency, lines)
     ledger_ends = _mirror(reader.last_posting_date(anchor))
     source_id = str(uuid.uuid4())
     facts = source_facts(
@@ -645,6 +652,7 @@ PARSE_FILE: Final[Op[Any, Any]] = Op(
         ErrorCode.ANCHOR_NEEDED,
         ErrorCode.ANCHOR_WRONG_KIND,
         ErrorCode.ANCHOR_NOT_OPEN,
+        ErrorCode.ANCHOR_WRONG_CURRENCY,
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.SESSION_UNKNOWN,
         ErrorCode.SESSION_UNREADABLE,

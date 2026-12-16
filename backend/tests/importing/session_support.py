@@ -43,14 +43,20 @@ class SessionRig(Rig):
         txns: list[T] | None = None,
         accounts: Sequence[tuple[str, str | None, str, str | None]] | None = None,
         meta: Mapping[str, Mapping[str, Any]] | None = None,
+        currencies: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
-        """`accounts` are `m_accounts` rows (name, kind, open, close); `meta` the `open` metadata of some of them."""
+        """`accounts` are `m_accounts` rows (name, kind, open, close); `meta` the `open` metadata of some of them and
+        `currencies` the currencies their `open` lists (none: any)."""
         super().__init__(tmp, txns or [], accounts=accounts)
         for name in (GEN1, GEN2):
             con = sqlite3.connect(self.folder / name)
             try:
                 for account, values in (meta or {}).items():
                     con.execute("UPDATE m_accounts SET metadata_json = ? WHERE name = ?", (json.dumps(values), account))
+                for account, codes in (currencies or {}).items():
+                    con.execute(
+                        "UPDATE m_accounts SET currencies_json = ? WHERE name = ?", (json.dumps(list(codes)), account)
+                    )
                 con.commit()
             finally:
                 con.close()

@@ -16,8 +16,10 @@ first answer; `drafts.list` pages every draft of the caller's session.
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -117,6 +119,7 @@ def test_an_ofx_file_is_read_into_a_new_import_with_its_facts_and_lines(rig: Ses
     assert (statement["kind"], statement["closing"], statement["closing_ledger_sign"]) == ("ofx", "1234.50", "1234.50")
     assert (statement["as_of"], statement["closed_day"], statement["lines_on_day"]) == ("2026-03-16", False, 0)
     assert statement["stated_time"] == "09:12:00"  # DTASOF's time of day as the file writes it (V-12)
+    assert statement["zones_differ"] is False  # one zone stated (RF-2)
     assert statement["lines_sum"] == "2384.50"
     page = data["drafts_page"]
     assert (page["total"], page["next_cursor"], page["prev_cursor"]) == (3, None, None)
@@ -311,6 +314,38 @@ def test_an_ofx_file_the_reader_refuses_stages_nothing(rig: SessionRig, tmp_path
     assert rig.files() == {}
 
 
+def test_a_large_file_that_is_not_ofx_is_refused_from_its_head(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # S1500 security red team RS-1: refused from its first bytes, before the hash pass or any whole read
+    from app.importing.adapters.ofx import HEAD, NOT_OFX
+    from app.platform import file_read
+
+    hashed: list[int] = []
+    real = hashlib.sha256
+
+    def spy() -> Any:
+        hashed.append(1)
+        return real()
+
+    monkeypatch.setattr(file_read, "hashlib", SimpleNamespace(sha256=spy))  # the port's own hashlib only
+    path = tmp_path / "march.ofx"
+    with path.open("wb") as f:
+        f.truncate(64 * HEAD)  # zeros, as a disk image or an archive under an .ofx name
+    assert code(parse(rig, str(path))) == ("FILE_UNREADABLE", {"why": "unreadable", "reason": NOT_OFX})
+    assert (hashed, rig.files()) == ([], {})
+
+
+def test_a_payee_longer_than_its_bound_is_a_listed_row(rig: SessionRig, tmp_path: Path) -> None:
+    # S1500 security red team RS-3: one huge payee never reaches an answer; its row is listed, never cut
+    data = ofx(trn("-1.00", "N" * 100_000, "20260304", "F-9"), *LINES)
+    source = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data)}})["source"]
+    assert source["buckets"]["rejected"] == [
+        {"row": 1, "column": 5, "why": "ofx_field_long", "message": source["buckets"]["rejected"][0]["message"]}
+    ]
+    assert "N" * 1025 not in str(source)
+
+
 def test_a_reader_fault_stages_nothing(rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.importing import operations
 
@@ -468,3 +503,68 @@ def test_the_closed_day_is_proven_when_the_list_ends_after_dtasof(rig: SessionRi
     data = ofx(*LINES, end="20260317", balance=ledgerbal("1234.50", "20260316"))
     s = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data)}})["source"]
     assert (s["statement"]["as_of"], s["statement"]["closed_day"]) == ("2026-03-15", True)
+
+
+def at(day: str, clock: str) -> str:
+    """An OFX date written as a day and its time (two pieces, so no run of digits reads as an account number)."""
+    return day + clock
+
+
+@pytest.mark.parametrize(
+    ("as_of", "end", "posted", "closed", "lines_after"),
+    [
+        # P3a: DTASOF in UTC (21:00 on the 15th in New York), a line at 22:00 on the 15th written in New York time
+        (
+            at("20260316", "020000.000[+0:UTC]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260315", "220000.000[-5:EST]"),
+            False,
+            0,
+        ),
+        # P3b: DTASOF at 23:00 on the 15th in New York, a line written in UTC at 03:00 on the 16th (in the balance)
+        (at("20260315", "230000.000[-5:EST]"), "20260317[-5:EST]", at("20260316", "030000.000[+0:UTC]"), False, 1),
+        # P3c, the control: every date in one zone
+        (
+            at("20260315", "210000.000[-5:EST]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260314", "220000.000[-5:EST]"),
+            True,
+            0,
+        ),
+    ],
+    ids=["P3a", "P3b", "P3c"],
+)
+def test_the_closed_day_is_not_claimed_when_the_files_dates_state_different_zones(
+    rig: SessionRig, tmp_path: Path, as_of: str, end: str, posted: str, closed: bool, lines_after: int
+) -> None:
+    # S1500 finance red team RF-2 (the owner's "only when the file proves it")
+    data = ofx(trn("-4.50", "COFFEE", posted, "F-1"), end=end, balance=ledgerbal("1000.00", as_of))
+    s = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data)}})["source"]
+    statement = s["statement"]
+    assert (statement["closed_day"], statement["zones_differ"], statement["lines_after"]) == (
+        closed,
+        not closed,
+        lines_after,
+    )
+
+
+@pytest.mark.error_code("ANCHOR_WRONG_CURRENCY")
+def test_an_account_whose_open_does_not_take_the_statements_currency_is_refused(tmp_path: Path) -> None:
+    # S1500 finance red team RF-4: Beancount refuses a posting in a currency its account's `open` does not list
+    rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META, {"Assets:Bank:Checking": ["USD", "GBP"]})
+    out = parse(rig, write(tmp_path, ofx(*LINES)))
+    assert code(out) == ("ANCHOR_WRONG_CURRENCY", {"account": "Assets:Bank:Checking", "currency": "EUR"})
+    assert rig.files() == {}
+
+
+def test_an_open_that_lists_the_statements_currency_or_none_takes_it(tmp_path: Path) -> None:
+    rig = SessionRig(tmp_path, LEDGER, ACCOUNTS, META, {"Assets:Bank:Checking": ["USD", "EUR"], "Assets:Twin": []})
+    assert rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, ofx(*LINES))}})
+    other = {
+        "request_id": uid(),
+        "file": {"path": write(tmp_path, ofx(*LINES), "b.ofx")},
+        "anchor_account": "Assets:Twin",
+    }
+    agent = rig.agent()
+    source = data_of(agent.call("import_parse_file", {"workspace": K, **other}))["source"]
+    assert source["anchor_account"] == {"untrusted": "Assets:Twin"}

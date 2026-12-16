@@ -4357,6 +4357,17 @@
                   }
                 ],
                 "title": "Stated Time"
+              },
+              "zones_differ": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Zones Differ"
               }
             },
             "required": [
@@ -4373,7 +4384,8 @@
               "closed_day",
               "lines_on_day",
               "lines_after",
-              "stated_time"
+              "stated_time",
+              "zones_differ"
             ],
             "title": "StatementCheck",
             "type": "object"
@@ -4408,6 +4420,7 @@
         "ACCOUNT_UNKNOWN",
         "ANCHOR_NEEDED",
         "ANCHOR_NOT_OPEN",
+        "ANCHOR_WRONG_CURRENCY",
         "ANCHOR_WRONG_KIND",
         "FILE_UNREADABLE",
         "IMPORT_SESSIONS_FULL",

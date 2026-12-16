@@ -11,7 +11,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.importing.adapters.ofx import ClosingBalance, OfxFile, OfxStatement, read_ofx
+from app.importing.adapters.ofx import TEXT_LIMIT, ClosingBalance, OfxFile, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, tally
 from tests.importing.ofx_files import bank, card, ledgerbal, trn, v1, v2
 
@@ -184,6 +184,29 @@ def test_payee_memo_and_reference_follow_v03() -> None:
     a, b = lines(only(v1(bank(payee, check))))
     assert (a.payee.text, a.memo.text) == ("LANDLORD INVENTED", "")
     assert (b.payee.text, b.memo.text, b.reference) == ("", "0101", None)
+
+
+@pytest.mark.parametrize(
+    ("field", "column"),
+    [
+        (lambda text: trn(name=text), 5),
+        (lambda text: trn(memo=text), 6),
+        (lambda text: trn(fitid=text), 4),
+        (lambda text: trn(name=None, extra=f"<PAYEE><NAME>{text}<ADDR1>1 MAIN ST</PAYEE>"), 5),
+        (lambda text: trn(name=None, fitid=None, extra=f"<CHECKNUM>{text}"), 4),
+    ],
+    ids=["name", "memo", "fitid", "payee-name", "checknum"],
+)
+def test_a_text_field_longer_than_its_bound_is_listed_never_cut(field: Callable[[str], str], column: int) -> None:
+    """S1500 security red team RS-3: a payee, memo or reference over `TEXT_LIMIT` characters (four times OFX's own
+    longest text field, 255) is listed (`ofx_field_long`), so no text is cut and no answer carries megabytes of it."""
+    assert TEXT_LIMIT == 1024
+    (line,) = lines(only(v1(bank(field("N" * TEXT_LIMIT)))))  # at the bound: read whole
+    assert "N" * TEXT_LIMIT in (line.payee.text, line.memo.text, line.reference.text if line.reference else "")
+    outcome = one(only(v1(bank(field("N" * (TEXT_LIMIT + 1))))))
+    assert isinstance(outcome, Rejected)
+    assert (outcome.why, outcome.column) == ("ofx_field_long", column)
+    assert "N" not in outcome.message
 
 
 def test_entities_are_unescaped_as_ofxtools_does() -> None:
@@ -449,6 +472,51 @@ def test_the_as_of_time_is_kept_as_the_file_writes_it() -> None:
     assert isinstance(dated, ClosingBalance)
     assert (timed.stated_time, dated.stated_time) == (time(23, 59, 59), None)
     assert timed != dated
+
+
+def at(day: str, clock: str) -> str:
+    """An OFX date written as a day and its time (two pieces, so no run of digits reads as an account number)."""
+    return day + clock
+
+
+@pytest.mark.parametrize(
+    ("as_of", "end", "posted", "zones"),
+    [
+        (
+            at("20260316", "091200[-5:EST]"),
+            "20260317",
+            "20260315",
+            {"-05:00"},
+        ),  # one zone stated; dates alone state none
+        (
+            at("20260316", "020000.000[+0:UTC]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260315", "220000.000[-5:EST]"),
+            {"+00:00", "-05:00"},
+        ),
+        (
+            at("20260316", "020000[0:GMT]"),
+            "20260317[-0]",
+            at("20260315", "220000[+0]"),
+            {"+00:00"},
+        ),  # one offset, named or not
+        (at("20260316", "120000[5.45:NPT]"), "20260317", at("20260315", "120000[-3.30]"), {"+05:45", "-03:30"}),
+        ("20260316", "20260317", "20260315", set()),
+        (
+            at("20260316", "091200[-5:EST]"),
+            at("20260317", "000000[+0:UTC]"),
+            "20260315",
+            {"-05:00", "+00:00"},
+        ),  # DTEND's own zone
+    ],
+)
+def test_the_zones_the_closings_dates_state_are_kept(as_of: str, end: str, posted: str, zones: set[str]) -> None:
+    """S1500 finance red team RF-2: the offsets that DTASOF, DTEND and the lines' DTPOSTED state, so the closed day is
+    claimed only when they agree (the dates themselves are never moved through UTC)."""
+    s = only(v1(bank(trn(posted=posted), end=end, balance=ledgerbal("1.00", as_of))))
+    assert s.zones == frozenset(zones)
+    (line,) = lines(s)
+    assert line.date == date(int(posted[:4]), int(posted[4:6]), int(posted[6:8]))
 
 
 def test_a_date_only_as_of_is_still_the_day_before() -> None:

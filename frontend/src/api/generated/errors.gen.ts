@@ -19,6 +19,7 @@ export const serverErrorClasses = {
   AGENT_SWITCH_NOT_SAVED: 'unavailable',
   ANCHOR_NEEDED: 'invalid',
   ANCHOR_NOT_OPEN: 'invalid',
+  ANCHOR_WRONG_CURRENCY: 'invalid',
   ANCHOR_WRONG_KIND: 'invalid',
   APP_CONFIG_INVALID: 'conflict',
   APP_CONFIG_UNREADABLE: 'conflict',

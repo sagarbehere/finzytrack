@@ -280,14 +280,121 @@ def test_a_day_whose_rows_each_follow_a_balance_but_form_no_one_chain_breaks() -
     assert [(b.row, b.day) for b in s.breaks] == [(None, date(2026, 3, 9))]
 
 
-def test_a_day_with_an_empty_balance_cell_is_checked_by_its_sum() -> None:
-    # the chain needs every row's balance; with an empty cell the day agrees when its sum lands on a stated balance
+def test_a_day_with_an_empty_balance_cell_is_checked_with_the_next_row_of_the_day_that_has_one() -> None:
+    # the carry rule: a row with an empty cell is checked together with the next row (in check order) that states one
     rows: list[RowOutcome] = [
         opening_row(1, "100.00"),
         line(2, "2026-03-09", "10.00", None),
         line(3, "2026-03-09", "20.00", "130.00"),
     ]
     assert check_balance_column(rows, flip=False).breaks == ()
+
+
+# --- an empty balance cell after a day's stated rows (S1500 finance red team RF-1, RF-3) ------------------------------
+
+
+def test_a_pending_row_after_its_days_stated_row_is_not_checked_and_breaks_nothing() -> None:
+    # P2a: a correct newest-first download made on 16 March; the day's pending card swipe (no balance yet) is listed
+    # above its posted line; true balances 1,000.00 -> 980.00 (15th) -> 970.00 (16th)
+    rows: list[RowOutcome] = [
+        line(1, "2026-03-16", "-4.50", None),
+        line(2, "2026-03-16", "-10.00", "970.00"),
+        line(3, "2026-03-15", "-20.00", "980.00"),
+        opening_row(4, "1000.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == ()
+    assert (s.closing, s.as_of, s.checked_rows) == (D("970.00"), date(2026, 3, 16), 2)
+    assert s.not_checked == (NotChecked(1, AFTER_LAST_BALANCE),)  # no stated balance follows it
+    # P2b: the same row dated the 17th, a day of its own, is not checked either
+    rows[0] = line(1, "2026-03-17", "-4.50", None)
+    s = check_balance_column(rows, flip=False)
+    assert (s.breaks, s.not_checked, s.closing) == ((), (NotChecked(1, AFTER_LAST_BALANCE),), D("970.00"))
+
+
+def test_an_empty_cell_after_a_days_stated_row_is_checked_with_the_next_day() -> None:
+    # P1-A: true balances 100 -> 110 -> 115 (no cell) -> 116 (the next day); the +5 is carried to the next day
+    rows: list[RowOutcome] = [
+        opening_row(1, "100"),
+        line(2, "2026-03-02", "10", "110"),
+        line(3, "2026-03-02", "5", None),
+        line(4, "2026-03-03", "1", "116"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert (s.breaks, s.checked_rows, s.not_checked) == ((), 3, ())
+    assert (s.closing, s.as_of) == (D("116"), date(2026, 3, 3))
+    # the carried row misread (+7 for +5) breaks at the next stated balance, never at its own day
+    rows[2] = line(3, "2026-03-02", "7", None)
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == (Break(row=4, day=None, stated=D("116"), expected=D("118"), off_by=D("-2")),)
+
+
+def test_a_misread_on_a_day_whose_last_row_has_an_empty_cell_breaks() -> None:
+    # P2c: true 100 -> +10 = 110 -> +20 = 130 -> +20 (no cell) = 150; row 3's +20 misread as 0.00. The day's whole sum
+    # (130) lands on a stated balance, but 130 is not the day's end: the rows that state a balance must chain
+    misread: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-02", "10.00", "110.00"),
+        line(3, "2026-03-02", "0.00", "130.00"),
+        line(4, "2026-03-02", "20.00", None),
+    ]
+    s = check_balance_column(misread, flip=False)
+    assert s.breaks == (
+        Break(row=3, day=date(2026, 3, 2), stated=D("130.00"), expected=D("110.00"), off_by=D("20.00")),
+    )
+    assert s.not_checked == (NotChecked(4, AFTER_LAST_BALANCE),)
+    # P2c': the same file read correctly agrees; the last row, after the day's last stated balance, is not checked
+    correct = [*misread[:2], line(3, "2026-03-02", "20.00", "130.00"), misread[3]]
+    s = check_balance_column(correct, flip=False)
+    assert (s.breaks, s.checked_rows, s.not_checked) == ((), 2, (NotChecked(4, AFTER_LAST_BALANCE),))
+    assert (s.closing, s.as_of) == (D("130.00"), date(2026, 3, 2))  # the last stated balance, never a sum
+
+
+def test_a_break_whose_step_takes_an_empty_cell_names_no_row() -> None:
+    # the step (+7 with no cell, +5 to 120.00) breaks the chain; the misread may be either row, so none is named
+    rows: list[RowOutcome] = [
+        opening_row(1, "100.00"),
+        line(2, "2026-03-02", "10.00", "110.00"),
+        line(3, "2026-03-02", "7.00", None),  # +5.00 misread
+        line(4, "2026-03-02", "5.00", "120.00"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.day, b.off_by) for b in s.breaks] == [(None, date(2026, 3, 2), D("-2.00"))]
+    rows[2] = line(3, "2026-03-02", "5.00", None)
+    assert check_balance_column(rows, flip=False).breaks == ()
+
+
+def test_a_descending_file_with_a_balance_on_one_row_of_a_day_agrees() -> None:
+    # the bank prints the balance on the day's newest row (A3) or on its oldest (A4), newest first
+    newest: list[RowOutcome] = [
+        line(1, "2026-03-03", "1", "116"),
+        line(2, "2026-03-02", "5", "115"),
+        line(3, "2026-03-02", "10", None),
+        opening_row(4, "100"),
+    ]
+    oldest: list[RowOutcome] = [
+        line(1, "2026-03-03", "1", "116"),
+        line(2, "2026-03-02", "5", None),
+        line(3, "2026-03-02", "10", "110"),
+        opening_row(4, "100"),
+    ]
+    for rows in (newest, oldest):
+        s = check_balance_column(rows, flip=False)
+        assert (s.breaks, s.checked_rows, s.closing) == ((), 3, D("116"))
+
+
+def test_an_empty_cell_listed_against_the_files_order_within_its_day_breaks() -> None:
+    # stated limit: a row with an empty cell is taken with the next stated row of its day in check order; a bank that
+    # lists a day's rows oldest first inside a file whose days run newest first (balance on the day's last row) puts
+    # it after that row, so the day breaks, and the next one too, the row carried to it (warnings, never a pass)
+    rows: list[RowOutcome] = [
+        line(1, "2026-03-03", "1", "116"),
+        line(2, "2026-03-02", "10", None),
+        line(3, "2026-03-02", "5", "115"),
+        opening_row(4, "100"),
+    ]
+    s = check_balance_column(rows, flip=False)
+    assert [(b.row, b.off_by) for b in s.breaks] == [(3, D("10")), (1, D("-10"))]
 
 
 def test_day_groups_and_day_end_are_the_same_functions_reconcile_uses() -> None:
@@ -298,7 +405,13 @@ def test_day_groups_and_day_end_are_the_same_functions_reconcile_uses() -> None:
     assert day_end(D("100"), [(D("-5"), D("85")), (D("-10"), D("90"))]) == D("85")  # listed in another order
     assert day_end(D("100"), [(D("-10"), D("95")), (D("-5"), D("90"))]) is None
     assert day_end(D("100"), [(D("10"), D("110")), (D("0"), D("130"))]) is None  # the sum lands, no chain (V-2)
-    assert day_end(D("100"), [(D("-10"), None), (D("-5"), D("85"))]) == D("85")  # an empty cell: the sum
+    # an empty cell (None) is taken with the next row of the day that states a balance
+    assert day_end(D("100"), [(D("-10"), None), (D("-5"), D("85"))]) == D("85")
+    assert day_end(D("100"), [(D("-10"), None), (D("-5"), D("90"))]) is None
+    # rows after the day's last stated balance are not in its end (they are carried): the end is that balance (RF-1)
+    assert day_end(D("100"), [(D("-10"), D("90")), (D("-5"), None)]) == D("90")
+    assert day_end(D("100"), [(D("10"), D("110")), (D("0"), D("130")), (D("20"), None)]) is None  # P2c
+    assert day_end(D("100"), [(D("-5"), None)]) is None  # no stated balance: no end
 
 
 # --- the order and the sign -------------------------------------------------------------------------------------------
@@ -469,6 +582,30 @@ def test_one_changed_amount_breaks_only_at_its_day(
             assert s.breaks == (Break(row=old.row, day=day, stated=end, expected=end + delta, off_by=-delta),)
 
 
+@settings(max_examples=200, deadline=None)
+@given(_statements(), st.data())
+def test_empty_cells_in_a_file_that_agrees_never_break(
+    data: tuple[Decimal, list[tuple[date, Decimal]]], pick: st.DataObject
+) -> None:
+    # RF-3: any balance cells left empty (in check order) still agree; each line is checked or not checked after the
+    # last stated balance, and the closing is the last stated balance
+    opening, lines = data
+    rows = _rows(opening, lines)
+    blank = pick.draw(st.lists(st.booleans(), min_size=len(lines), max_size=len(lines)))
+    for i, empty in enumerate(blank):
+        old = rows[i + 1]
+        assert isinstance(old, Line)
+        if empty:
+            rows[i + 1] = Line(old.row, old.date, old.amount, old.statement_amount, T, T, T, None)
+    s = check_balance_column(rows, flip=False)
+    assert s.breaks == ()
+    stated = [r for r in rows[1:] if isinstance(r, Line) and r.balance is not None]
+    after = [r.row for r in rows[1:] if isinstance(r, Line) and r.row > max((x.row for x in stated), default=1)]
+    assert s.not_checked == tuple(NotChecked(row, AFTER_LAST_BALANCE) for row in after)
+    assert s.checked_rows == len(lines) - len(after)
+    assert s.closing == (stated[-1].balance if stated else opening)
+
+
 def _runs(start: Decimal, rows: list[tuple[Decimal, Decimal | Unreadable | None]]) -> bool:
     """Whether some order of `rows` (amount, stated balance) runs from `start`: the oracle, by every order."""
     for order in permutations(rows):
@@ -564,6 +701,28 @@ def test_lines_dated_after_dtasof_are_counted_and_do_not_undo_a_proven_closed_da
         rows, closing=D("1000.00"), closing_ledger=D("1000.00"), stated=date(2026, 3, 16), end=date(2026, 3, 20)
     )
     assert (s.as_of, s.closed_day, s.lines_on_day, s.lines_after) == (date(2026, 3, 15), True, 0, 1)
+
+
+def test_an_ofx_closing_is_not_a_closed_day_when_the_files_dates_state_different_zones() -> None:
+    # RF-2, P3a: DTASOF written in UTC (16 March 02:00, 21:00 on the 15th in New York), a line written in New York time
+    # at 22:00 on the 15th (after the balance was taken): every other proof holds, but the file states two zones, so
+    # the day before DTASOF is not proven closed (the owner's "only when the file proves it")
+    rows = ofx_lines("2026-03-15")
+    proven = check_ofx(
+        rows, closing=D("1000.00"), closing_ledger=D("1000.00"), stated=date(2026, 3, 16), end=date(2026, 3, 17)
+    )
+    assert (proven.closed_day, proven.zones_differ) == (True, False)
+    s = check_ofx(
+        rows,
+        closing=D("1000.00"),
+        closing_ledger=D("1000.00"),
+        stated=date(2026, 3, 16),
+        end=date(2026, 3, 17),
+        zones_differ=True,
+    )
+    assert (s.as_of, s.closed_day, s.zones_differ) == (date(2026, 3, 16), False, True)
+    # the counts stay, and `zones_differ` tells the window that a line near DTASOF may or may not be in it (P3b)
+    assert (s.lines_on_day, s.lines_after) == (0, 0)
 
 
 def test_an_ofx_file_with_no_closing_has_nothing_to_check() -> None:

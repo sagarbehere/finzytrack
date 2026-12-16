@@ -296,6 +296,7 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
             "lines_on_day": 0,
             "lines_after": 0,
             "stated_time": "09:12:00",
+            "zones_differ": False,
         },
     }
     drafts_raw: dict[str, Any] = {"items": [draft], "next_cursor": None, "prev_cursor": None, "total": 1}
@@ -576,8 +577,8 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # the free-text fields today, over 23 codes (8 of them ours, passed back); S0236: ACCOUNT_UNKNOWN; S0267: four
     # change ids of ours (CHANGE_NOT_SETTLED, CHANGE_ALREADY_UNDONE, both touched-later codes) and two paths; S1500:
     # FILE_UNREADABLE's reason, ANCHOR_WRONG_KIND's account and account_kind, ANCHOR_NOT_OPEN's account and four
-    # dates
-    assert seen == 37
+    # dates; S1500 fix round 2: ANCHOR_WRONG_CURRENCY's account and currency
+    assert seen == 39
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:

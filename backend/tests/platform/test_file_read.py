@@ -15,6 +15,8 @@ import hashlib
 import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, BinaryIO
 
 import pytest
 
@@ -173,6 +175,75 @@ def test_a_link_inside_its_folder_named_in_another_case_is_read(tmp_path: Path) 
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_a_link_to_a_file_of_another_type_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # S1500 security red team RS-4: the extension rule holds for the link's final target too, before it is opened
+    (tmp_path / "notes.txt").write_bytes(DATA)
+    (tmp_path / "march.ofx").symlink_to("notes.txt")
+    (tmp_path / "hop.ofx").symlink_to("march.ofx")
+    opened = _opens(monkeypatch)
+    assert why(str(tmp_path / "march.ofx")) == "extension"
+    assert why(str(tmp_path / "hop.ofx")) == "extension"  # a chain: its last name counts
+    assert opened == []
+    (tmp_path / "real.QFX").write_bytes(DATA)
+    (tmp_path / "april.ofx").symlink_to("real.QFX")  # another of the operation's types, in any case
+    with read_by_path(str(tmp_path / "april.ofx"), EXTENSIONS) as f:
+        assert f.file.read() == DATA
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "\\\\attacker.example\\s\\a.ofx",  # a network share (UNC): the stat alone would connect to it
+        "//attacker.example/s/a.ofx",
+        "\\\\?\\UNC\\attacker\\s\\a.ofx",  # the long-path prefix
+        "\\\\?\\C:\\Users\\me\\a.ofx",
+        "\\\\.\\pipe\\x.ofx",  # a device: a named pipe
+        "\\\\attacker@SSL@443\\dav\\a.ofx",  # WebDAV
+        "\\/attacker/s/a.ofx",
+        "C:\\Users\\me\\a.txt:b.ofx",  # an alternate data stream of another file
+        "C:\\Users\\me\\a.ofx:stream.ofx",
+        "C:\\Users\\me\\NUL.ofx",  # a reserved device name, with any extension
+        "C:\\Users\\me\\com1.ofx",
+        "C:\\Users\\me\\Con .ofx",
+    ],
+)
+def test_a_windows_network_device_or_stream_path_is_refused_before_any_system_call(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # S1500 security red team RS-2: on Windows such a path is "absolute", and touching it can send the user's
+    # credentials to another host or open a device; it is refused from its text alone
+    from app.platform import file_read
+
+    monkeypatch.setattr(file_read, "_WINDOWS", True)
+    touched: list[str] = []
+
+    def no_call(*args: object, **kwargs: object) -> object:
+        touched.append(str(args[0]))
+        raise AssertionError
+
+    for name in ("lstat", "stat", "open"):
+        monkeypatch.setattr(file_read.os, name, no_call)
+    assert why(path) == "not_local"
+    assert touched == []
+
+
+@pytest.mark.parametrize("path", ["C:\\Users\\me\\march.ofx", "Z:\\statements\\march.ofx", "D:/x/con-ed.ofx"])
+def test_a_windows_drive_path_is_not_refused_as_not_local(path: str) -> None:
+    from app.platform.file_read import _not_local
+
+    assert not _not_local(path)  # a mapped network drive is the user's own choice
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a colon is no character of a name on Windows")
+def test_a_colon_is_a_character_of_a_name_on_posix(tmp_path: Path) -> None:
+    # the Windows rule is Windows's: on macOS and Linux a colon is a character of a name
+    p = tmp_path / "a:b.ofx"
+    p.write_bytes(DATA)
+    with read_by_path(str(p), EXTENSIONS) as f:
+        assert f.file.read() == DATA
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
 def test_a_dangling_link_is_missing(tmp_path: Path) -> None:
     (tmp_path / "gone.ofx").symlink_to("nowhere.ofx")
     assert why(str(tmp_path / "gone.ofx")) == "missing"
@@ -212,3 +283,39 @@ def test_a_file_that_changes_while_it_is_read_is_changed(tmp_path: Path) -> None
     with pytest.raises(FileUnreadable) as raised:
         read_while_it_grows()
     assert raised.value.why == "changed"
+
+
+# --- the operation's head check (S1500 security red team RS-1) --------------------------------------------------------
+
+
+def test_the_head_check_runs_before_the_file_is_hashed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.platform import file_read
+
+    p = tmp_path / "march.ofx"
+    p.write_bytes(DATA)
+    hashed: list[int] = []
+    real = hashlib.sha256
+
+    def spy() -> Any:
+        hashed.append(1)
+        return real()
+
+    monkeypatch.setattr(file_read, "hashlib", SimpleNamespace(sha256=spy))  # the port's own hashlib only
+
+    class NotOurs(Exception):
+        pass
+
+    def refuse(file: BinaryIO) -> None:
+        assert file.read(4) == DATA[:4]
+        raise NotOurs
+
+    with pytest.raises(NotOurs), read_by_path(str(p), EXTENSIONS, head=refuse):
+        pass
+    assert hashed == []  # refused from its head: no hash pass, no whole read
+
+    def peek(file: BinaryIO) -> None:
+        file.read(100)
+
+    with read_by_path(str(p), EXTENSIONS, head=peek) as f:
+        assert f.file.read() == DATA  # the reader starts at the file's start
+    assert (f.sha256, hashed) == (real(DATA).hexdigest(), [1])  # the hash is of the whole file

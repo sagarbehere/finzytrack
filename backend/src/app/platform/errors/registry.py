@@ -124,6 +124,7 @@ class ErrorCode(StrEnum):
     ANCHOR_NEEDED = "ANCHOR_NEEDED"
     ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
+    ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
     SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
@@ -347,7 +348,7 @@ class AccountUnknownDetails:
 
 
 type FileUnreadableWhy = Literal[
-    "not_absolute", "missing", "not_a_file", "link_out", "extension", "unreadable", "changed"
+    "not_local", "not_absolute", "missing", "not_a_file", "link_out", "extension", "unreadable", "changed"
 ]
 
 
@@ -379,6 +380,15 @@ class AnchorNotOpenDetails:
     last: str
     open_date: str | None
     close_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AnchorWrongCurrencyDetails:
+    """The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;
+    S1500 fix round 2, finance red team RF-4)."""
+
+    account: str
+    currency: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -1272,6 +1282,17 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was read into an import
             next_step="Choose another account, or change this account's open or close date first.",
             details=AnchorNotOpenDetails,
+            see="accounts_list",
+        ),
+        # S1500 fix round 2 (RF-4): Beancount refuses a posting in a currency the account's `open` does not list
+        ErrorSpec(
+            ErrorCode.ANCHOR_WRONG_CURRENCY,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="This account does not take the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Choose the account this statement is for, or add the currency to this account's open first.",
+            details=AnchorWrongCurrencyDetails,
             see="accounts_list",
         ),
         # S1500 fix round 1 (V-7): `import.drafts.list` names a source the import does not hold (a wrong id is told

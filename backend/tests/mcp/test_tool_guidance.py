@@ -716,6 +716,7 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "ANCHOR_NEEDED": "accounts_list",  # S1500: the statement's account is the remedy
         "ANCHOR_WRONG_KIND": "accounts_list",
         "ANCHOR_NOT_OPEN": "accounts_list",
+        "ANCHOR_WRONG_CURRENCY": "accounts_list",
         "CHANGE_NOT_SETTLED": "changes_get",
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
     }

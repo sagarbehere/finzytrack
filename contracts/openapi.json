@@ -1967,6 +1967,94 @@
         "title": "AnchorPosting",
         "type": "object"
       },
+      "AnchorWrongCurrencyDetails": {
+        "description": "The statement's currency is not among those the account's `open` lists (Beancount refuses a posting in another;\nS1500 fix round 2, finance red team RF-4).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account",
+          "currency"
+        ],
+        "title": "AnchorWrongCurrencyDetails",
+        "type": "object"
+      },
+      "AnchorWrongCurrencyError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "ANCHOR_WRONG_CURRENCY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AnchorWrongCurrencyDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AnchorWrongCurrencyError",
+        "type": "object"
+      },
       "AnchorWrongKindDetails": {
         "description": "The account given for a statement is not an Assets or Liabilities account (A-import F8; S1500).",
         "properties": {
@@ -6197,6 +6285,7 @@
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "ANCHOR_NEEDED": "#/components/schemas/AnchorNeededError",
                 "ANCHOR_NOT_OPEN": "#/components/schemas/AnchorNotOpenError",
+                "ANCHOR_WRONG_CURRENCY": "#/components/schemas/AnchorWrongCurrencyError",
                 "ANCHOR_WRONG_KIND": "#/components/schemas/AnchorWrongKindError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
@@ -6473,6 +6562,9 @@
                 "$ref": "#/components/schemas/AnchorNotOpenError"
               },
               {
+                "$ref": "#/components/schemas/AnchorWrongCurrencyError"
+              },
+              {
                 "$ref": "#/components/schemas/SourceUnknownError"
               },
               {
@@ -6684,6 +6776,7 @@
       },
       "FileUnreadableWhy": {
         "enum": [
+          "not_local",
           "not_absolute",
           "missing",
           "not_a_file",
@@ -12325,6 +12418,17 @@
               }
             ],
             "title": "Stated Time"
+          },
+          "zones_differ": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zones Differ"
           }
         },
         "required": [
@@ -12341,7 +12445,8 @@
           "closed_day",
           "lines_on_day",
           "lines_after",
-          "stated_time"
+          "stated_time",
+          "zones_differ"
         ],
         "title": "StatementCheck",
         "type": "object"

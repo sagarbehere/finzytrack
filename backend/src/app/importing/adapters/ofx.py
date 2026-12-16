@@ -48,7 +48,8 @@ in the statement's order, and lands in exactly one bucket (`tally` holds; there 
   code (`ofx_currency`), a transaction in another currency than the statement's (`foreign_currency`, D10: `CURRENCY`
   names it; `ORIGCURRENCY` only records where a line in the statement's currency came from, so that line reads), an
   aggregate written as a value (`ofx_field`), no amount or date (`amount_empty`, `date_empty`), an amount or date OFX
-  does not allow (`ofx_amount`, `ofx_date`), a day that does not exist (`date_no_such_day`). `raw_line` is the
+  does not allow (`ofx_amount`, `ofx_date`), a day that does not exist (`date_no_such_day`), a payee, memo or
+  reference over `TEXT_LIMIT` (`ofx_field_long`; "Bounds"). `raw_line` is the
   transaction's elements for the window only, bounded as every reader's (`buckets.raw_text`, A-import T15). A
   `PAYEE` holding two `NAME`s is listed as a field stated twice.
 
@@ -59,7 +60,10 @@ taken that day holds so far) and of those dated after it (which it cannot hold; 
 about them is the owner's (inbox `20261212-ofx-closing-balance-meaning`). None when the statement has no
 `LEDGERBAL`; an `Unreadable` when its amount or date cannot be read (or `DTASOF` is 0001-01-01, which has no day
 before it). `stated_time` is DTASOF's time of day as the file writes it, None for a date-only DTASOF (verifier
-R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must say it cannot tell). `BALAMT` and
+R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must say it cannot tell). The statement's
+`zones` are the offsets from UTC that DTASOF, DTEND and the read lines' DTPOSTED state (`[-5:EST]` is `-05:00`; a date
+that states none adds nothing), so the closed day is claimed only when they agree (S1500 finance red team RF-2); no
+date is moved through UTC. `BALAMT` and
 `DTASOF` stated twice refuse the file.
 
 **Amounts against their currency, one decimal mark per file** (red team F4, N1, N2; verifier R2-3): OFX allows `.` or
@@ -80,9 +84,18 @@ statement part; a part stated twice, and an account's `ACCTID`, `BANKID` or `ACC
 a file that writes both decimal marks; a BALAMT with more decimals than its currency has. A field stated twice is
 refused with its own reason (verifier R2-6).
 
-**Bounds** (the owner's rule: by ratio or format, never by file size): the reader holds the file, its decoded text
-and its tree: about 12 to 25 times the file's size on statements, up to about 50 times on pathological markup
-(300,000 unclosed aggregates, refused after the build; measured by tracemalloc's peak, S0304 and its red team F7).
+**Bounds** (the owner's rule: by ratio or format, never by file size): **the file is read whole**, not streamed: the
+reader holds the file, its decoded text and its tree, about 12 to 25 times the file's size on statements, up to about
+50 times on pathological markup (300,000 unclosed aggregates, refused after the build; measured by tracemalloc's peak,
+S0304 and its red team F7); with the source's facts and drafts that `import.parse_file` builds from it, **about 30
+times the file's size end to end** (S1500 fix round 2, security red team RS-1; measured as the sidecar's peak resident
+memory: 22 times on a statement of about 160 bytes a transaction, about 30 times at 90 bytes; about 3.4 KB a
+transaction; streaming it is BL-1505; owner, 2026-12-16: "Sniff + state the cost (Recommended)"). **The header lies
+within the file's first 64 KiB** (`HEAD`, a format bound: a real header is a few hundred bytes): `check_head` reads
+only those bytes, so a file that is not OFX is refused before the read-by-path port hashes it or the reader reads it
+whole, and the reader refuses a header past them too, so the two never disagree. **A payee, memo or reference longer
+than `TEXT_LIMIT`** (1,024 characters as written, four times OFX's longest text field) lists its line
+(`ofx_field_long`, the field's position), never cut, so no answer carries a megabyte payee (RS-3).
 Every pass is linear in the file, the header's included (a test per pass: four times the input costs under eight
 times the time, each read repeated until it is measured, at a size ofxtools' patterns fail in seconds and at a size
 where the work, not the call, is timed). No recursion: the walk goes only through the parts it knows, a fixed depth.
@@ -113,14 +126,17 @@ from app.domain.text import UntrustedText
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, raw_text
 
 __all__ = [
+    "HEAD",
     "INVESTMENT",
     "NOT_OFX",
     "OFX_AMOUNT",
     "OFX_DATE",
+    "TEXT_LIMIT",
     "ClosingBalance",
     "OfxAccount",
     "OfxFile",
     "OfxStatement",
+    "check_head",
     "read_ofx",
 ]
 
@@ -157,6 +173,14 @@ _TWICE: Final = "The file states a field of one of its statements twice."
 _SIGNON_TWICE: Final = "The file holds two sign-on responses where OFX has one."
 _NO_CURDEF: Final = "A statement in the file states no currency (OFX's CURDEF), so its amounts cannot be checked."
 _FIELD: Final = Unreadable("ofx_field", "A field of the transaction is not written as OFX writes it.")
+_FIELD_LONG: Final = Unreadable("ofx_field_long", "A field of the transaction is longer than OFX allows.")
+
+HEAD: Final = 1 << 16
+"""The header lies within the file's first 64 KiB (a format bound: a real header is a few hundred bytes; byte-order
+marks and white space before it count): what `check_head` reads, and where the reader looks for it too."""
+TEXT_LIMIT: Final = 1024
+"""The most characters a payee, memo or reference field may have as the file writes it: four times OFX's own longest
+text field (`MEMO`, `FITID`: 255; `NAME` 32), so a bank that writes past the standard still reads."""
 
 _BOM: Final = b"\xef\xbb\xbf"
 _V2_FIELDS: Final = frozenset({"OFXHEADER", "VERSION", "SECURITY", "OLDFILEUID", "NEWFILEUID"})
@@ -259,12 +283,16 @@ class ClosingBalance:
 
 @dataclass(frozen=True, slots=True)
 class OfxStatement:
+    """One statement (module docstring); `zones` the offsets from UTC (`±HH:MM`) that DTASOF, DTEND and the lines'
+    DTPOSTED state, for the closed day's proof (S1500 finance red team RF-2); a date that states none adds nothing."""
+
     account: OfxAccount
     currency: str
     start: date | Unreadable | None
     end: date | Unreadable | None
     outcomes: tuple[RowOutcome, ...]
     closing: ClosingBalance | Unreadable | None
+    zones: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,8 +304,6 @@ def read_ofx(file: BinaryIO, *, flip: bool = False) -> OfxFile:
     """Every statement of the OFX file `file` (read from its start); raises `UnreadableFile` (module docstring)."""
     file.seek(0)
     data = file.read()
-    while data.startswith(_BOM):  # one or more (red team N3): each says only "UTF-8"
-        data = data[len(_BOM) :]
     root = _tree(_body(data))
     parts = _statement_parts(root)
     _check_marks(parts)
@@ -292,9 +318,30 @@ def read_ofx(file: BinaryIO, *, flip: bool = False) -> OfxFile:
 # --- the header ----------------------------------------------------------------------------------------------------
 
 
+def check_head(file: BinaryIO) -> None:
+    """Refuses (`UnreadableFile`, `NOT_OFX`) a file whose first `HEAD` bytes hold no OFX header, reading no more of
+    it (S1500 security red team RS-1): the read-by-path port runs it before it hashes the file."""
+    file.seek(0)
+    _head(file.read(HEAD))
+
+
 def _body(data: bytes) -> str:
     """The body after the header, decoded (module docstring, "The header")."""
-    pos = _spaces(data, 0)
+    codec, end = _head(data)
+    try:
+        return data[end:].decode(codec)
+    except UnicodeError:
+        raise UnreadableFile(_CHARSET) from None
+
+
+def _head(data: bytes) -> tuple[str, int]:
+    """The header's codec and where it ends, the header found within the first `HEAD` bytes (module docstring, "The
+    header")."""
+    data = data[:HEAD]
+    pos = 0
+    while data.startswith(_BOM, pos):  # one or more (red team N3): each says only "UTF-8"
+        pos += len(_BOM)
+    pos = _spaces(data, pos)
     if (v1 := _V1_HEADER.match(data, pos)) is not None:
         f = {k: v.decode("ascii") for k, v in v1.groupdict().items() if v is not None}
         if f["charset"] not in OFXHeaderV1.codecs:
@@ -333,10 +380,9 @@ def _body(data: bytes) -> str:
         end = declaration.end()
     else:
         raise UnreadableFile(NOT_OFX)
-    try:
-        return data[end:].decode(header.codec)
-    except UnicodeError:
-        raise UnreadableFile(_CHARSET) from None
+    if end >= HEAD:  # its last value may go on past the head
+        raise UnreadableFile(NOT_OFX)
+    return header.codec, end
 
 
 def _spaces(data: bytes, pos: int) -> int:
@@ -496,7 +542,32 @@ def _statement(card: bool, part: Element, flip: bool) -> OfxStatement:
     if tranlist is not None:
         start, end, outcomes = _transactions(tranlist, currency, unit, flip)
     closing = _closing(ledgerbal, unit, outcomes, flip)
-    return OfxStatement(account, currency, start, end, tuple(outcomes), closing)
+    return OfxStatement(account, currency, start, end, tuple(outcomes), closing, _zones(ledgerbal, tranlist, outcomes))
+
+
+def _zones(ledgerbal: Element | None, tranlist: Element | None, outcomes: list[RowOutcome]) -> frozenset[str]:
+    """The offsets DTASOF, DTEND and the read lines' DTPOSTED state (`OfxStatement.zones`)."""
+    texts = [_value(ledgerbal.find("DTASOF")) if ledgerbal is not None else None]
+    if tranlist is not None:
+        texts.append(_value(tranlist.find("DTEND")))
+        trns = [child for child in tranlist if child.tag == "STMTTRN"]
+        texts.extend(_value(t.find("DTPOSTED")) for t, o in zip(trns, outcomes, strict=True) if isinstance(o, Line))
+    return frozenset(zone for text in texts if (zone := _offset(text)) is not None)
+
+
+def _offset(text: str | None) -> str | None:
+    """The offset from UTC an OFX date states (`[-5:EST]`, `[5.45]`) as `±HH:MM`, its name aside; None when it states
+    none. An offset that is no number is kept as written after a `?`, told apart from every other."""
+    match = DT_REGEX.match(text) if text else None
+    if match is None or match["gmt_offset_hours"] is None:
+        return None
+    hours = match["gmt_offset_hours"]
+    try:
+        size = abs(int(hours)) * 60 + int(match["gmt_offset_minutes"] or 0)
+    except ValueError:
+        return "?" + hours
+    sign = "-" if hours.startswith("-") and size else "+"
+    return f"{sign}{size // 60:02d}:{size % 60:02d}"
 
 
 def _check_marks(parts: list[tuple[bool, Element]]) -> None:
@@ -592,16 +663,19 @@ def _transaction(row: int, trn: Element, currency: str, unit: int | None, flip: 
     day = _day(value) if value is not None else DATE_EMPTY
     if isinstance(day, Unreadable):
         return _rejected(row, column, day, trn)
-    payee = _field(fields, "NAME")[1]
+    payee_at, payee = _field(fields, "NAME")
     if payee is None and "PAYEE" in fields:
         names = fields["PAYEE"][1].findall("NAME")
         if len(names) > 1:
             return _rejected(row, fields["PAYEE"][0], _REPEATED_FIELD, trn)
-        payee = _text(names[0]) if names else None
-    memo = _field(fields, "MEMO")[1]
+        payee_at, payee = fields["PAYEE"][0], _text(names[0]) if names else None
+    memo_at, memo = _field(fields, "MEMO")
     if memo is None:
-        memo = _field(fields, "CHECKNUM")[1]
-    fitid = _field(fields, "FITID")[1]
+        memo_at, memo = _field(fields, "CHECKNUM")
+    fitid_at, fitid = _field(fields, "FITID")
+    for column, text in sorted(((payee_at, payee), (memo_at, memo), (fitid_at, fitid)), key=lambda f: f[0]):
+        if text is not None and len(text) > TEXT_LIMIT:  # listed whole, never cut (S1500 red team RS-3)
+            return _rejected(row, column, _FIELD_LONG, trn)
     return Line(
         row=row,
         date=day,
