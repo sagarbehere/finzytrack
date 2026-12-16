@@ -156,7 +156,7 @@ def test_an_older_check_on_the_last_line_without_a_final_newline_is_not_the_plan
         ("a\r\nb", se.Splice(4, 4, "", "\r\n\r\nc\r\n", 4), {4}),
         # an insert before an existing line: that line (after the insert) is not the plan's (verifier F2)
         ("a\nz\n", se.Splice(2, 2, "", "c\n\n", 2), {2}),
-        ("a\n", se.Splice(2, 2, "", "", 2), set()),
+        ("a\n", se.Splice(2, 2, "", "", 2), set[int]()),
     ],
 )
 def test_the_inserted_lines_are_the_new_entries_lines_only(text: str, splice: se.Splice, expected: set[int]) -> None:
