@@ -53,5 +53,14 @@
 - Population: the runners that pick a worker count from the cores, from the heavy shapes S1000 lists and the pre-push hook's lines: pytest-xdist (`-n auto`: the backend and engine suites, the hook), vitest (the hook, agents), Playwright (`pnpm e2e`; `pnpm perf` is already one worker), `run_meta_tests.py` (the hook, twice); 4 in, 4 handled. Out: `pyright_platforms.py` (three fixed passes), `mutants.py` (one run at a time; its runs inherit the variables), the legacy app and headless browsers (one process tree each).
 
 ## Verifier
+- Round 1, head 8f70b684: PASS WITH FINDINGS (two Low; Light tooling row, no fresh round). Attacks: runner semantics read from the pinned xdist, vitest and Playwright code; Playwright's resolved config over odd values; the hook's sequence end to end in a temp gate folder; nested slots; the hook's failure path; a mutant tree on a simulated 4-core machine.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | The Playwright must-not-pass used 2, Playwright's own default on a 4-core CI runner. It now uses the default plus one; confirmed red on the base config with four cores simulated (`expected 2 to be 3`). |
+| F2 | Low | d | PROCESS.md §6's T0 row still said "one worker per CPU"; it now says the heavy part hands its checks the slot's worker count. |
+| (optional) | - | e | The ungated half of the xdist test starts xdist's default count (the cores) for four trivial tests: kept, since that default is what it must show; about a second inside the hook's slot. |
 
 ## Retro
+- Build about 3 h (two suite measurements through the gate included), fix 15 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: a must-not-pass that sets a count should pick one no runner default can equal (default + 1), which the brief could have said. Process checks: tests-red-on-base 1 catch (the vitest knob tests pass on the base, so they were tagged), docs-gate inventory 1 catch / 0 false positive, the switched-off-test ban 1 catch.
+- For the owner: gated runs now start half the cores in test workers each; the 84-138 load spikes were more than two suites make, so if they recur, the cause is load outside the gate.

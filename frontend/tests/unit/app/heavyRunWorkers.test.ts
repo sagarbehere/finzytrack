@@ -43,13 +43,18 @@ async function playwrightWorkers(env: NodeJS.ProcessEnv): Promise<number> {
 }
 
 describe('[BL-1002] Playwright: the slot count under the gate, its own default otherwise', () => {
+  // Playwright's default (half the cores, at least one), from the same cores Playwright reads
+  const playwrightDefault = Math.max(1, Math.floor(cpus().length / 2))
+
   it('FT_HEAVY_WORKERS sets the worker count', async () => {
-    expect(await playwrightWorkers({ ...ungated(), FT_HEAVY_WORKERS: '2' })).toBe(2)
+    // one more than the default, so a config that ignores the variable fails on any machine (verifier F1)
+    const count = playwrightDefault + 1
+    expect(await playwrightWorkers({ ...ungated(), FT_HEAVY_WORKERS: String(count) })).toBe(count)
   })
 
   // @regression-guard (S1002): the must-pass beside the test above
   it('without it, Playwright keeps its default (half the cores, at least one)', async () => {
-    expect(await playwrightWorkers(ungated())).toBe(Math.max(1, Math.floor(cpus().length / 2)))
+    expect(await playwrightWorkers(ungated())).toBe(playwrightDefault)
   })
 })
 
