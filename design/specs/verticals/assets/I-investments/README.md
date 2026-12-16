@@ -4,6 +4,7 @@
 
 **Where a board and the design text differ, the text wins** (PROCESS.md §3, the board check). The differences left:
 - **Toast and Activity wording outside Bring in and Add history**: the boards write every toast in the plan's count words with "·" between counts ("Corrected the cost and date of 140.221 FXAIX · 1 sale's gain changed"; "Reconciled Harbor's holdings through 2026-11-30: 1 transaction added · 4 balance checks written"; "Updated prices: 12 prices added · 2 prices changed · 230 month-end prices added"); the text still has some of these with a full stop or a comma, and "Updated 14 prices" for the Prices run. The counts are the same; build the text's words until the design changes them.
+- **Statement prices in a save**: board 4's toast says "4 prices kept" and board 12's summary "Keeps 5 prices from your statement"; the text says "4 prices added" (the save writes them to the price file; "kept" means a price left unwritten, as on the Prices tab, conventions §6).
 - **The Prices tab's last-run result**: the board draws it as one line per outcome (Updated, Kept, Skipped); the text gives the same content as a sentence (§3).
 - **Not drawn**: the booking dialog (reached from the details panel's Booking method pencil) and Accounts' side of the shared rules (its Edit's "Held at", its ⌥B refusal). The text describes them.
 - **Example data**: some boards use other examples than the text (board 24 adds the history of Cedar Balanced Advantage Fund, the text's §6c that of Lotus Flexi Cap Fund). The rules are the same.
