@@ -228,10 +228,11 @@ def test_a_windows_network_device_or_stream_path_is_refused_before_any_system_ca
 
 
 @pytest.mark.parametrize("path", ["C:\\Users\\me\\march.ofx", "Z:\\statements\\march.ofx", "D:/x/con-ed.ofx"])
-def test_a_windows_drive_path_is_not_refused_as_not_local(path: str) -> None:
-    from app.platform.file_read import _not_local
+def test_a_windows_drive_path_is_not_refused_as_not_local(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.platform import file_read
 
-    assert not _not_local(path)  # a mapped network drive is the user's own choice
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    assert why(path) != "not_local"  # a mapped network drive is the user's own choice
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a colon is no character of a name on Windows")

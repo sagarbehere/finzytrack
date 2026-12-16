@@ -14,6 +14,7 @@ import io
 import re
 import time
 from collections.abc import Callable
+from typing import override
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -253,6 +254,7 @@ class _Counted(io.BytesIO):
 
     taken = 0
 
+    @override
     def read(self, size: int | None = -1, /) -> bytes:
         out = super().read(size)
         self.taken += len(out)
