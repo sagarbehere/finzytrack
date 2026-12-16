@@ -29,7 +29,7 @@ import { TooltipProvider } from '../../../../src/components/ui/tooltip'
 import type { Proposal } from '../../../../src/api/schemas'
 import { ProposalReview, useProposal, type ApplyOutcome, type ScreenFacts } from '../../../../src/features/changes'
 import type { ProposalFlow } from '../../../../src/features/changes/useProposal'
-import { BALANCE_ERROR, breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
+import { ADVICE, BALANCE_ERROR, breaking, entry, OTHER_ERROR, proposal } from './proposalFixtures'
 
 const WS = HARNESS_WORKSPACE
 
@@ -1353,5 +1353,26 @@ describe('[INV-22] [CAP-TXN-SAVE] round 5: a check never shows a next step that 
     expect(t).toContain('Finzytrack is busy with other ledger work.')
     expect(t).toContain(KEEPS)
     expect(t).not.toContain('Please try again in a moment.')
+  })
+})
+
+// [CAP-ACCT-ASSERTIONS] S2000 round 3 (verifier X2; ADR-0067): Finzytrack's advice adds no error to the ledger, so the
+// dialog never calls it one: not in the why-lines, not in ChangeView's heading.
+describe('S2000: advice is never a ledger error on the dialog', () => {
+  it('a plan with only advice says advice, and never "new ledger error"', async () => {
+    const { server } = await open()
+    server.propose({ proposal: proposal({ new_errors: [ADVICE], ack_required: true }) })
+    await press('save')
+    const t = dialogText()
+    expect(t).toContain('This save has advice to read first.')
+    expect(t).toContain('1 piece of advice from Finzytrack. You can save anyway.')
+    expect(t).not.toContain('new ledger error')
+  })
+
+  it('a plan with an error and advice names each', async () => {
+    const { server } = await open()
+    server.propose({ proposal: proposal({ new_errors: [OTHER_ERROR, ADVICE], ack_required: true }) })
+    await press('save')
+    expect(dialogText()).toContain('1 new ledger error and 1 piece of advice from Finzytrack. You can save anyway.')
   })
 })

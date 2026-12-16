@@ -62,6 +62,7 @@ from app.platform.engine import (
     PreviewEntry,
     PreviewError,
     PreviewFile,
+    PreviewPad,
 )
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.rebuild import QueueRebuild, RebuildTarget, rebuild_submitter
@@ -137,6 +138,8 @@ class Prepared:
     tries: int
     net_effect: tuple[PreviewDelta, ...] = ()
     entries: tuple[PreviewEntry, ...] | None = None
+    pads: tuple[PreviewPad, ...] = ()
+    """Protocol v7 (S2000): what the plan's pads fill, and what older pads fill of the checks it inserts."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,7 +184,7 @@ def _holds_together(a: PreviewAnswer) -> bool:
         return False
     if stale != (a.stale is not None):
         return False
-    if not prepared and (a.net_effect or a.entries is not None):
+    if not prepared and (a.net_effect or a.entries is not None or a.pads):
         return False
     if bool(a.later) != ((a.step, a.reason) == TOUCHED_LATER):  # S0267: `later` only on, and always on, `touched_later`
         return False
@@ -239,7 +242,7 @@ def run_preview(
         match a.outcome:
             case "prepared":
                 assert a.fingerprint is not None  # noqa: S101 (`_holds_together`)
-                return Prepared(a.files, a.fingerprint, a.new_errors, a.errors, tries, a.net_effect, a.entries)
+                return Prepared(a.files, a.fingerprint, a.new_errors, a.errors, tries, a.net_effect, a.entries, a.pads)
             case "refused":
                 return refusal_of(a, order.mutator)
             case "stale":

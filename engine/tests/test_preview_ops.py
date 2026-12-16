@@ -110,7 +110,7 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
     assert reply["events"] == ["checking_change"]
     assert (reply["decision"]["table"], reply["decision"]["version"], reply["decision"]["output"]) == (
         "engine.preview",
-        6,
+        7,
         "prepared",
     )
     assert reply["decision"]["inputs"] == {
@@ -123,8 +123,10 @@ def test_a_preview_prepares_a_plan_that_the_save_then_lands(ws: tuple[Path, Path
         "net_effect": 0,
         "entries": None,
         "later": 0,
+        "pads": 0,
     }
-    assert (result["net_effect"], result["entries"]) == ([], None)  # a replace: no balance moves, no entry list
+    # a replace: no balance moves, no entry list, no pad
+    assert (result["net_effect"], result["entries"], result["pads"]) == ([], None, [])
     assert [(x["start"], x["old"][:18]) for x in f["splices"]] == [(MAIN.index(b"2024-01-02"), '2024-01-02 * "buy"')]
     assert tree(main.parent.parent) == before  # nothing written: not the ledger, the mirror or the journals
     assert decode(result["fingerprint"].encode()).root == str(main)

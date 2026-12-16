@@ -1,0 +1,115 @@
+"""What a plan's pads fill, as Beancount's own load of the plan says (S2000 fix round 3; `contract.Prepared.pads`,
+`ledger_engine.ledger.core.pads`; the owner, 2026-12-16: "Warn from Beancount's own pad entries (Recommended)" and
+"Refuse, same as a new pad (Recommended)").
+
+Beancount's `pad` stays active on its account until the account's next `pad`, and fills the next failing check of every
+commodity on the account and the accounts under it: its padding transactions (flag `P`) carry the pad's place in their
+meta and the check's place in their postings' meta. The plan's fills are those padding transactions whose pad or whose
+check the plan inserted, each with the pad's date, account and source, the amount and commodity, and the check's
+account and date. Expected values are Beancount's rule worked by hand from the ledgers below.
+"""
+
+from __future__ import annotations
+
+import datetime
+from pathlib import Path
+
+import pytest
+
+from ledger_engine.ledger.core import pads
+from tests.ledger.test_balance_add import amt, ok, prepare, req, write
+
+pytestmark = [pytest.mark.inv("INV-22")]
+
+PAD = "Equity:Adjustments"
+TWO = (
+    'option "operating_currency" "EUR"\n'
+    "2024-01-01 open Assets:Bank\n"
+    "2024-01-01 open Equity:Adjustments\n"
+    "2024-01-01 open Equity:Old\n"
+    "2024-01-01 open Income:Salary\n"
+    "\n"
+    '2024-01-05 * "Employer" "pay"\n'
+    "  Assets:Bank  100.00 EUR\n"
+    "  Income:Salary  -100.00 EUR\n"
+    '2024-01-05 * "Employer" "pay"\n'
+    "  Assets:Bank  50.00 USD\n"
+    "  Income:Salary  -50.00 USD\n"
+)
+D = datetime.date
+
+
+def fills(tmp_path: Path, main: str, **asked: object) -> tuple[pads.Fill, ...]:
+    root, current = write(tmp_path, main=main)
+    return ok(prepare(root, current, req(**asked))).pads
+
+
+def test_a_new_pad_filling_its_own_check_is_listed_as_both_new(tmp_path: Path) -> None:
+    got = fills(tmp_path, TWO, amounts=[amt("130.00")], pad_from=PAD)
+    assert got == (
+        pads.Fill(D(2024, 1, 31), "Assets:Bank", PAD, "30.00", "EUR", "Assets:Bank", D(2024, 2, 1), True, True),
+    )
+
+
+def test_a_new_pad_also_fills_a_later_failing_check_of_another_commodity(tmp_path: Path) -> None:
+    """Red team RF-1's A: the EUR check agrees, the pad fills the later USD check (70.00 against 50.00): +20.00."""
+    main = TWO + "2024-03-10 balance Assets:Bank  70.00 USD\n"
+    got = fills(tmp_path, main, amounts=[amt("100.00")], pad_from=PAD)
+    assert got == (
+        pads.Fill(D(2024, 1, 31), "Assets:Bank", PAD, "20.00", "USD", "Assets:Bank", D(2024, 3, 10), True, False),
+    )
+
+
+def test_a_new_pad_taking_over_an_older_pads_fill_is_listed(tmp_path: Path) -> None:
+    """Red team RF2-1 (and X3): an older pad filled the later USD check; the new pad, after it, now does. Its fill is
+    listed (the net balance change is zero, so only the padding entries say it)."""
+    main = (
+        TWO
+        + "2024-01-10 pad Assets:Bank Equity:Old\n"
+        + "2024-01-15 balance Assets:Bank  100.00 EUR\n"
+        + "2024-03-10 balance Assets:Bank  70.00 USD\n"
+    )
+    got = fills(tmp_path, main, amounts=[amt("100.00")], pad_from=PAD)
+    assert got == (
+        pads.Fill(D(2024, 1, 31), "Assets:Bank", PAD, "20.00", "USD", "Assets:Bank", D(2024, 3, 10), True, False),
+    )
+
+
+def test_an_older_active_pad_filling_a_new_check_without_a_pad_is_listed(tmp_path: Path) -> None:
+    """Verifier X1: the check is proposed without a pad; the account's older pad is still active for USD (its own
+    checks never named USD), so Beancount fills the new USD check from it."""
+    main = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n" + "2024-01-15 balance Assets:Bank  100.00 EUR\n"
+    got = fills(tmp_path, main, amounts=[amt("80.00", "USD")])
+    assert got == (
+        pads.Fill(
+            D(2024, 1, 10), "Assets:Bank", "Equity:Old", "30.00", "USD", "Assets:Bank", D(2024, 2, 1), False, True
+        ),
+    )
+
+
+def test_a_pad_on_a_parent_filling_a_sub_accounts_later_check_names_both(tmp_path: Path) -> None:
+    main = (
+        'option "operating_currency" "EUR"\n'
+        "2024-01-01 open Assets:H\n"
+        "2024-01-01 open Assets:H:X\n"
+        "2024-01-01 open Equity:Adjustments\n"
+        "2024-01-01 open Income:Salary\n"
+        '2024-01-05 * "in"\n'
+        "  Assets:H:X  80.00 EUR\n"
+        "  Income:Salary  -80.00 EUR\n"
+        '2024-01-05 * "in"\n'
+        "  Assets:H:X  40.00 USD\n"
+        "  Income:Salary  -40.00 USD\n"
+        "2024-03-10 balance Assets:H:X  45.00 USD\n"
+    )
+    got = fills(tmp_path, main, account="Assets:H", amounts=[amt("80.00")], pad_from=PAD)
+    assert got == (
+        pads.Fill(D(2024, 1, 31), "Assets:H", PAD, "5.00", "USD", "Assets:H:X", D(2024, 3, 10), True, False),
+    )
+
+
+def test_no_fill_when_no_pad_reaches_the_plan(tmp_path: Path) -> None:
+    assert fills(tmp_path, TWO, amounts=[amt("100.00")]) == ()
+    old_fill = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n" + "2024-01-15 balance Assets:Bank  110.00 EUR\n"
+    (tmp_path / "b").mkdir()
+    assert fills(tmp_path / "b", old_fill, amounts=[amt("110.00")]) == ()  # the older pad's fill is not the plan's

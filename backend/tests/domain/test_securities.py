@@ -7,6 +7,7 @@ Each must-not-pass row of BL-0645 and Finance meaning 8 sits beside the case tha
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -112,27 +113,25 @@ def test_pad_is_offered_on_a_new_eur_account_checked_in_eur() -> None:
     assert pad_refusal([], ["VTI"], ["VTI"], {"VTI": False}, ()) == "holds_security"  # the subtree's reason first
 
 
+@dataclass(frozen=True)
+class Fill:
+    """One of Beancount's padding entries, as `pad_fills_beyond` reads it."""
+
+    name: str
+    new_pad: bool
+    new_check: bool
+
+
 def test_what_a_pad_fills_beyond_the_check() -> None:
-    """Red team RF-1 (owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)"): Beancount's pad fills the
-    next failing check of every commodity on the account and the accounts under it, so the plan's own balance changes
-    say what it fills. The check's own commodities on the account, and the pad source's side, are what was asked."""
-    effect = [
-        ("Assets:A", "EUR", "12.00"),  # the check's own commodity: asked
-        ("Equity:Adj", "EUR", "-12.00"),
-        ("Assets:A", "USD", "20.00"),  # a later failing USD check: beyond
-        ("Equity:Adj", "USD", "-20.00"),
-        ("Assets:A", "VTI", "25"),  # a later failing VTI check: beyond
-        ("Equity:Adj", "VTI", "-25"),
-    ]
-    assert pad_fills_beyond(effect, "Assets:A", "Equity:Adj", ["EUR"]) == [
-        ("Assets:A", "USD", "20.00"),
-        ("Assets:A", "VTI", "25"),
-    ]
-    assert pad_fills_beyond(effect, "Assets:A", "Equity:Adj", ["EUR", "USD", "VTI"]) == []
-    assert pad_fills_beyond([("Assets:Other", "EUR", "1.00")], "Assets:A", "Equity:Adj", ["EUR"]) == [
-        ("Assets:Other", "EUR", "1.00")  # any other account is beyond, whatever its commodity
-    ]
-    assert pad_fills_beyond([], "Assets:A", "Equity:Adj", ["EUR"]) == []
+    """Owner, 2026-12-16: "Warn from Beancount's own pad entries (Recommended)" and "Refuse, same as a new pad
+    (Recommended)": of the plan's padding entries only the new pad's fill of a new check was asked for. The new pad
+    filling an older check (RF-1, RF2-1) and an older pad filling a new check (verifier X1) are beyond it."""
+    asked = Fill("the new pad fills the new check", True, True)
+    later = Fill("the new pad fills a later check", True, False)
+    earlier = Fill("an older pad fills the new check", False, True)
+    assert pad_fills_beyond([asked, later, earlier]) == [later, earlier]
+    assert pad_fills_beyond([asked]) == []
+    assert pad_fills_beyond([]) == []
 
 
 # ---- the scale ---------------------------------------------------------------------------------------------------

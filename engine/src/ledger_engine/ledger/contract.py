@@ -48,7 +48,7 @@ from typing import Final, Literal, cast, get_args
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay, precision
-from ledger_engine.ledger.core import effect, entry_keys, ledger_set
+from ledger_engine.ledger.core import effect, entry_keys, ledger_set, pads
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.core.ledger_set import Fingerprint
@@ -132,6 +132,8 @@ class Prepared:
     errors: int
     net_effect: tuple[effect.Delta, ...] | None = None
     entries: tuple[effect.Entry, ...] | None = None
+    pads: tuple[pads.Fill, ...] = ()
+    """What the plan's pads fill, and what older pads fill of the checks it inserts (`core.pads`; S2000 round 3)."""
 
 
 class _Stop(Exception):
@@ -249,6 +251,8 @@ def _prepare(
 
     new_errors, fingerprint, count = _step("errors", errors)
     net_effect, entries = _step("errors", plan_effect)
+    texts = {p: b.decode("utf-8") for p, b in applied.files.items()}
+    fills = _step("errors", lambda: pads.plan_fills(found.entries, pads.inserted_lines(texts, applied.splices)))
     files = tuple(
         PlannedFile(
             p,
@@ -260,7 +264,7 @@ def _prepare(
         )
         for p in sorted(applied.files)
     )
-    return Prepared(files, fingerprint, new_errors, count, net_effect, entries)
+    return Prepared(files, fingerprint, new_errors, count, net_effect, entries, fills)
 
 
 def _about(error: object) -> tuple[str | None, datetime.date | None]:

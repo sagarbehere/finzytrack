@@ -5175,6 +5175,104 @@
         ],
         "type": "string"
       },
+      "EarlierPadFillsSecurityDetails": {
+        "description": "The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,\n`reconcile.propose_check`; owner, 2026-12-16: \"Refuse, same as a new pad (Recommended)\"): its date, the account it\npads (the checked account or one above it) and its source, and the security; the pad to change or remove first.",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "commodity": {
+            "title": "Commodity",
+            "type": "string"
+          },
+          "pad_date": {
+            "title": "Pad Date",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pad_date",
+          "account",
+          "source",
+          "commodity"
+        ],
+        "title": "EarlierPadFillsSecurityDetails",
+        "type": "object"
+      },
+      "EarlierPadFillsSecurityError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "EARLIER_PAD_FILLS_SECURITY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/EarlierPadFillsSecurityDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "EarlierPadFillsSecurityError",
+        "type": "object"
+      },
       "EditSentToAddError": {
         "properties": {
           "class": {
@@ -6416,6 +6514,7 @@
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
+                "EARLIER_PAD_FILLS_SECURITY": "#/components/schemas/EarlierPadFillsSecurityError",
                 "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
@@ -6524,6 +6623,9 @@
               },
               {
                 "$ref": "#/components/schemas/PadNotOfferedError"
+              },
+              {
+                "$ref": "#/components/schemas/EarlierPadFillsSecurityError"
               },
               {
                 "$ref": "#/components/schemas/EditSentToAddError"

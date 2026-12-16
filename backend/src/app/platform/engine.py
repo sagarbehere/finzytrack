@@ -443,6 +443,25 @@ class PreviewError:
 
 
 @dataclass(frozen=True, slots=True)
+class PreviewPad:
+    """A padding transaction of the plan's load whose pad or whose check the plan inserted (protocol v7, S2000 fix
+    round 3; the engine's `ledger.core.pads`): Beancount's pad of `pad_date` on `account` from `source` adds `amount`
+    `commodity` to `account` to meet the `balance` of `check_account` dated `check_date`; `new_pad`, `new_check`: which
+    of the two the plan inserted. Example: `(2026-11-30, Assets:A, Equity:Adj, 20.00, USD, Assets:A, 2026-12-10, True,
+    False)`: the new pad also fills a later USD check."""
+
+    pad_date: str
+    account: str
+    source: str
+    amount: str
+    commodity: str
+    check_account: str
+    check_date: str
+    new_pad: bool
+    new_check: bool
+
+
+@dataclass(frozen=True, slots=True)
 class PreviewDelta:
     """How much one account's balance in one commodity changes if the plan is saved (protocol v3): `delta` in plain
     notation, never zero."""
@@ -532,6 +551,8 @@ class PreviewAnswer:
     cannot be told exactly (exact or absent, never a partial list)."""
     later: tuple[str, ...] = ()
     """Protocol v5 (S0262), an undo's `touched_later` refusal only: the later changes it names, in the trail's order."""
+    pads: tuple[PreviewPad, ...] = ()
+    """Protocol v7 (S2000), a prepared plan's: what its pads fill, and what older pads fill of the checks it inserts."""
 
 
 type CreateOutcomeKind = Literal["created", "not_created"]

@@ -5727,6 +5727,7 @@
       "errors": [
         "ACCOUNT_UNKNOWN",
         "BUSY",
+        "EARLIER_PAD_FILLS_SECURITY",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",

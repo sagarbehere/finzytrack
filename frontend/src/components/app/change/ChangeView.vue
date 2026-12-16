@@ -17,7 +17,8 @@
 // Every text is drawn as text (INV-09); every number as the server sent it (EP-23).
 // S0264 (U2-8): a proposal before its save (`outcome: 'proposed'`, ProposalReview): "This save breaks a reconciled
 // balance." over the facts (no sentence about the ledger now: it is not saved yet), and "1 new ledger error. You can save
-// anyway." with each error; `focusTarget()` is where the dialog's focus starts: the table's active row (or its region
+// anyway." with each error (S2000 round 3, verifier X2: Finzytrack's advice is counted as advice, "1 piece of advice
+// from Finzytrack", never as a ledger error); `focusTarget()` is where the dialog's focus starts: the table's active row (or its region
 // before a row is drawn), else the open tab.
 import { computed, shallowRef, useTemplateRef, watch } from 'vue'
 
@@ -49,7 +50,15 @@ const breaks = computed(() => (props.outcome === 'not-saved' ? [] : (props.chang
 const warnings = computed(() => {
   const n = props.change.acknowledged_error_keys.length
   if (n === 0) return null
-  if (props.outcome === 'proposed') return `${plural(n, 'new ledger error', 'new ledger errors')}. You can save anyway.`
+  if (props.outcome === 'proposed') {
+    const advice = (props.change.acknowledged_errors ?? []).filter((e) => e.advice === true).length
+    const errors = n - advice
+    const parts = [
+      ...(errors > 0 ? [plural(errors, 'new ledger error', 'new ledger errors')] : []),
+      ...(advice > 0 ? [`${plural(advice, 'piece', 'pieces')} of advice from Finzytrack`] : []),
+    ]
+    return `${parts.join(' and ')}. You can save anyway.`
+  }
   const what = plural(n, 'warning', 'warnings')
   return props.outcome === 'saved' ? `Saved with ${what} accepted.` : `${what} accepted for this change.`
 })

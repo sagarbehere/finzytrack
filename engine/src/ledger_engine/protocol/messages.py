@@ -29,6 +29,10 @@ Version 6 (S0268; shared-layer §2.4 item 1, §3.3; BL-0401's engine half): the 
 transactions every plan removes (`change: removed`, with its values before) and changes (`change: changed`, with
 `old`, the fields that differ and their values before) beside the ones it adds, exact or null.
 
+Version 7 (S2000 fix round 3; owner, 2026-12-16: "Warn from Beancount's own pad entries (Recommended)"): the `preview`
+answer's `pads` lists what the plan's pads fill, and what older pads fill of the checks it inserts, read from
+Beancount's own padding transactions in the load of the plan (`ledger.core.pads`).
+
 Only plain data crosses: no Beancount objects, pickles, callbacks or shared memory (ADR-0054 decision 2).
 Adding an op adds its params and result models to `OPS`; changing a message's meaning bumps `PROTOCOL_VERSION`.
 One thing no version may change: every message is a JSON object whose top-level `v` is its sender's protocol
@@ -44,7 +48,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, WithJsonSchema, mo
 
 from ledger_engine.fs.pathmodel import HOST, POSIX
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 MAX_LINE_BYTES = 256 * 1024 * 1024
 MAX_ID = 2**31 - 1  # exact in every JSON reader; the client wraps its counter below it
 MAX_ECHO_CHARS = 128  # the longest `op` a refusal echoes (S0035 independent verifier F1)
@@ -139,7 +143,7 @@ class ProgressEvent(Message):
     """The job's phase changed (engine-jobs §5.4: shown, never judged)."""
 
     model_config = _job_example({"event": "progress", "phase": "reading"})
-    v: Literal[6]
+    v: Literal[7]
     id: RequestId
     op: str
     event: Literal["progress"]
@@ -150,7 +154,7 @@ class GateEvent(Message):
     """The job reached its commit point and waits for `proceed` (engine-jobs §4, §6.1 step 7)."""
 
     model_config = _job_example({"event": "gate"})
-    v: Literal[6]
+    v: Literal[7]
     id: RequestId
     op: str
     event: Literal["gate"]
@@ -160,7 +164,7 @@ class CommittedEvent(Message):
     """The save landed: its closed record is durable (engine-jobs §6.1 step 9)."""
 
     model_config = _job_example({"event": "committed"})
-    v: Literal[6]
+    v: Literal[7]
     id: RequestId
     op: str
     event: Literal["committed"]
@@ -170,7 +174,7 @@ class ProceedControl(Message):
     """The sidecar's answer to a gate: go past the commit point (engine-jobs §4)."""
 
     model_config = _job_example({"control": "proceed"})
-    v: Literal[6]
+    v: Literal[7]
     id: RequestId
     op: str
     control: Literal["proceed"]
@@ -649,6 +653,22 @@ class PreviewDelta(Message):
     delta: Number
 
 
+class PreviewPad(Message):
+    """A padding transaction of the plan's load whose pad or whose check the plan inserted (version 7;
+    `ledger.core.pads`): the pad's date, account and source, the amount (plain notation, signed as added to the
+    pad's account) and commodity, the check's account and date, and which of the pad and the check are the plan's."""
+
+    pad_date: IsoDate
+    account: str = Field(min_length=1)
+    source: str = Field(min_length=1)
+    amount: Number
+    commodity: str = Field(min_length=1)
+    check_account: str = Field(min_length=1)
+    check_date: IsoDate
+    new_pad: bool
+    new_check: bool
+
+
 class PreviewPosting(Message):
     """A posting of a listed transaction, as the load booked it: `amount` and `commodity` its units', both null when
     it has none (version 3)."""
@@ -767,7 +787,8 @@ class PreviewResult(Message):
     and changes, by file then line, or is null, never a partial list, when the plan touches an entry that is not a
     transaction, changes one only where no listed field shows it, removes one and adds one that show the same, or the
     baseline's rows of its removed and changed entries cannot be read (`core.effect.entries`), or when the list as
-    sent passes 32 MiB (`protocol.preview.MAX_LIST_BYTES`)."""
+    sent passes 32 MiB (`protocol.preview.MAX_LIST_BYTES`). Version 7 (S2000): `pads`, `prepared` only (empty
+    otherwise): what the plan's pads fill, and what older pads fill of the checks it inserts (`ledger.core.pads`)."""
 
     outcome: Literal["prepared", "refused", "moved", "paused", "stale"]
     files: list[PreviewFile]
@@ -783,6 +804,7 @@ class PreviewResult(Message):
     net_effect: list[PreviewDelta]
     entries: list[AnyPreviewEntry] | None
     later: list[ChangeId]
+    pads: list[PreviewPad]
 
 
 # -- The create (S0080; engine-jobs §1, §4, §8.2) ---------------------------------------------------------------------
@@ -1189,6 +1211,19 @@ OPS: dict[str, OpSpec] = {
                 },
             ],
             "later": [],
+            "pads": [
+                {
+                    "pad_date": "2026-01-02",
+                    "account": "Assets:Cash",
+                    "source": "Equity:Opening",
+                    "amount": "5",
+                    "commodity": "USD",
+                    "check_account": "Assets:Cash",
+                    "check_date": "2026-01-04",
+                    "new_pad": True,
+                    "new_check": False,
+                }
+            ],
         },
         {
             "root": "/ledgers/L/main.bean",
@@ -1279,7 +1314,7 @@ def model_stem(op: str) -> str:
 
 
 def _request_model(op: str, spec: OpSpec) -> type[Message]:
-    fields = {"v": Literal[6], "id": RequestId, "op": Literal[op], "params": spec.params}
+    fields = {"v": Literal[7], "id": RequestId, "op": Literal[op], "params": spec.params}
     params = spec.example_params or {}
     example: dict[str, Any] = {"v": PROTOCOL_VERSION, "id": 1, "op": op, "params": params}
     return _model(f"{model_stem(op)}Request", f"The `{op}` request.", fields, example)
@@ -1287,7 +1322,7 @@ def _request_model(op: str, spec: OpSpec) -> type[Message]:
 
 def _reply_model(op: str, spec: OpSpec) -> type[Message]:
     fields = {
-        "v": Literal[6],
+        "v": Literal[7],
         "id": RequestId,
         "op": Literal[op],
         "ok": Literal[True],
@@ -1326,7 +1361,7 @@ class Refusal(Message):
             ]
         },
     )
-    v: Literal[6]
+    v: Literal[7]
     id: RequestId | None
     op: str | None
     ok: Literal[False]

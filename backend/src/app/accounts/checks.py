@@ -8,7 +8,8 @@ reconcile`), this operation lives here until that move.
 It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-13): the plan is kept in the bounded
 `PlanStore`, and only `changes.apply` naming it may save it. In order, on one pinned generation:
 
-1. **The input's shape** (`ProposeCheck`, refused `VALIDATION_FAILED` at the field): the account; `day_end`, the day
+1. **The input's shape** (`ProposeCheck`, refused `VALIDATION_FAILED` at the field; a `pad_from` that is the account
+   itself at `/pad_from`, red team RF2-3): the account; `day_end`, the day
    whose end the check states (a real date with a next day); 1 to `MAX_AMOUNTS` amounts, each a number in plain
    notation (`app.ops.fields.AmountInput`) with its commodity, each commodity once; `pad_from` (optional); `reason`.
 2. **The accounts (INV-15)**: `account` and `pad_from` must be accounts the ledger declares (an `open`, the mirror's
@@ -31,19 +32,22 @@ It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-1
 5. **The plan**: an agent's or the assistant's propose takes the one AI preview slot, else `BUSY` (as
    `transactions.add`); the engine's preview of `balance.add` on the pinned generation, with the reconciled-balance
    guard (`app.ops.guard`: a pad, or a check placed between an older pad and the check it served, can make another
-   check fail; S0239), the account kinds (S0256) and Finzytrack's advice (`advise`, run on the balance changes of
-   Beancount's own load of the plan). **What the pad fills** (owner, 2026-12-16: "Ask Beancount, then refuse/advise
-   (Recommended)"; red team RF-1): Beancount's pad fills the next failing check of every commodity on the account and
-   the accounts under it, until the account's next pad, so the plan's balance changes say what it fills
-   (`app.domain.securities.pad_fills_beyond`). Beyond the check's own commodities: a security is refused
-   `PAD_NOT_OFFERED {why: pads_security}` and no plan is kept; any other commodity is advice (`PadFillsMore`).
+   check fail; S0239), the account kinds (S0256) and Finzytrack's advice (`advise`). **What the pads fill** (owner,
+   2026-12-16: "Ask Beancount, then refuse/advise (Recommended)", round 3 "Warn from Beancount's own pad entries
+   (Recommended)" and "Refuse, same as a new pad (Recommended)"; red team RF-1, RF2-1, RF2-2, verifier X1): Beancount's
+   pad fills the next failing check of every commodity on the account and the accounts under it, until the account's
+   next pad, so the engine answers Beancount's own padding entries that the plan's pad makes, or that an older pad
+   makes for a check the plan adds (protocol v7, `PreviewPad`), with or without `pad_from`. Every fill but the new
+   pad's fill of a new check is beyond what was asked (`app.domain.securities.pad_fills_beyond`): a security refuses
+   (`PAD_NOT_OFFERED {why: pads_security}` for the new pad, `EARLIER_PAD_FILLS_SECURITY` naming the older pad) and no
+   plan is kept; any other is advice naming the fill (`PadFillsMore`, `EarlierPadFills`).
 6. **The answer**: the kept plan's Proposal with the summary in Finzytrack's own words (`describe`: no account or
    ledger text). Accounting is advice (ADR-0067): a check that does not agree, a pad that fills nothing, a check
    before the account opens are Beancount's errors in `new_errors`, to acknowledge, never refusals ("Save anyway"
    keeps a failing check as a reminder). **A second check of one account, commodity and day** (the account itself
    already has a `balance` of that commodity on the check's date, `CheckFacts.existing`), which Beancount accepts
-   silently when it agrees, is Finzytrack's own advice (type `BalanceCheckExists`), as is a pad that fills more than
-   the check names (`PadFillsMore`, step 5): each listed with the new errors, marked `advice` (the ledger gets no
+   silently when it agrees, is Finzytrack's own advice (type `BalanceCheckExists`), as is a fill beyond what was asked
+   (`PadFillsMore`, `EarlierPadFills`, step 5): each listed with the new errors, marked `advice` (the ledger gets no
    error), bound into the plan by the preview's `advise`, so `ack_required` is true and the apply asks for its key
    (owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)"; integrity blocks, accounting advises). Advice names a
    check by the end of the day it confirms (conventions §1), its `date` field the written date.
@@ -71,9 +75,10 @@ from app.ops.fields import MAX_AMOUNT_DIGITS, AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
-from app.platform.engine import PreviewDelta, PreviewError
+from app.platform.engine import PreviewError, PreviewPad
 from app.platform.errors import (
     AccountUnknownDetails,
+    EarlierPadFillsSecurityDetails,
     ErrorCode,
     MirrorUnavailableDetails,
     PadNotOfferedDetails,
@@ -226,28 +231,53 @@ def advice(inp: ProposeCheck, existing: tuple[str, ...]) -> tuple[PreviewError, 
     )
 
 
-def signed(delta: str) -> str:
-    return delta if delta.startswith("-") else f"+{delta}"
+ADVICE_EARLIER: Final = "EarlierPadFills"
+"""The type of the advice that an older pad of the account (or of an account above it) fills a check this plan adds
+(step 5; verifier X1)."""
+
+
+def signed(amount: str) -> str:
+    return amount if amount.startswith("-") else f"+{amount}"
+
+
+def day_before(day: str) -> str:
+    """The day whose end a check dated `day` confirms (ADR-0028; conventions §1 names a check by it)."""
+    return (datetime.date.fromisoformat(day) - datetime.timedelta(days=1)).isoformat()
 
 
 def pad_advice(
-    inp: ProposeCheck, fills: list[tuple[str, str, str]], marks: dict[str, bool], operating: tuple[str, ...]
+    fills: list[PreviewPad], marks: dict[str, bool], operating: tuple[str, ...]
 ) -> tuple[PreviewError, ...] | DomainError:
-    """Step 5: what the pad fills beyond the check (`pad_fills_beyond`'s rows): a security refuses the plan
-    (`pads_security`), any other is one advice each, dated the pad's day (`day_end`)."""
-    if any(is_security(c, marks, operating) for _, c, _ in fills):
-        return error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails("pads_security"))
-    return tuple(
-        _advice(
-            ADVICE_PAD,
-            (inp.account, inp.day_end, a, c),
-            f"The pad also changes {a} by {signed(d)} {c} from {inp.pad_from}: Beancount uses it to fill a later {c}"
-            " balance check that does not agree today.",
-            a,
-            inp.day_end,
+    """Step 5: each fill beyond the check (`pad_fills_beyond`), as Beancount's own padding entry says it. A security
+    refuses the plan: `PAD_NOT_OFFERED {why: pads_security}` for the new pad, `EARLIER_PAD_FILLS_SECURITY` naming the
+    older pad (its date, account and source) for an older one. Any other is one advice each, naming the fill truthfully:
+    the pad, the account, the signed amount, the source, and the check it meets by the end of the day it confirms."""
+    for f in fills:
+        if not is_security(f.commodity, marks, operating):
+            continue
+        if f.new_pad:
+            return error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails("pads_security"))
+        return error(
+            ErrorCode.EARLIER_PAD_FILLS_SECURITY,
+            EarlierPadFillsSecurityDetails(f.pad_date, f.account, f.source, f.commodity),
         )
-        for a, c, d in fills
-    )
+    out: list[PreviewError] = []
+    for f in fills:
+        about = (f.pad_date, f.account, f.source, f.amount, f.commodity, f.check_account, f.check_date)
+        end = day_before(f.check_date)
+        if f.new_pad:
+            words = (
+                f"The pad also adds {signed(f.amount)} {f.commodity} to {f.account} from {f.source}, to meet the"
+                f" {f.commodity} balance check of {f.check_account} at the end of {end}."
+            )
+            out.append(_advice(ADVICE_PAD, about, words, f.account, f.pad_date))
+        else:
+            words = (
+                f"An earlier pad of {f.account}, dated {f.pad_date} from {f.source}, adds {signed(f.amount)}"
+                f" {f.commodity} to meet this {f.commodity} balance check at the end of {end}."
+            )
+            out.append(_advice(ADVICE_EARLIER, about, words, f.account, f.pad_date))
+    return tuple(out)
 
 
 def describe(inp: ProposeCheck) -> str:
@@ -269,6 +299,9 @@ def proposal_of(kept: Previewed, inp: ProposeCheck) -> Proposal:
 
 
 def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
+    if inp.pad_from == inp.account:  # red team RF2-3: its padding would cancel on the one account
+        message = "a pad must come from another account than the one checked"
+        raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/pad_from", message=message),))
     pinned = ctx.read()
     reader = pinned.reader
     names = inp.accounts()
@@ -298,19 +331,17 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     )
     same_day = advice(inp, facts.existing)
 
-    def advise(effect: tuple[PreviewDelta, ...]) -> tuple[PreviewError, ...] | DomainError:
-        """Step 5 and 6's advice on the plan Beancount loaded (`effect`: the balances it moves, on the pinned
-        generation's marks)."""
-        if inp.pad_from is None:
-            return same_day
-        rows = [(d.account, d.commodity, d.delta) for d in effect]
-        fills = pad_fills_beyond(rows, inp.account, inp.pad_from, checked)
+    def advise(pads: tuple[PreviewPad, ...]) -> tuple[PreviewError, ...] | DomainError:
+        """Steps 5 and 6 on the plan Beancount loaded (`pads`: Beancount's own padding entries that the plan's pads
+        make, or that older pads make for its checks; with or without `pad_from`, verifier X1), on the pinned
+        generation's marks."""
+        fills = pad_fills_beyond(pads)
         if not fills:
             return same_day
-        marks = reader.currency_marks([c for _, c, _ in fills])
-        if isinstance(marks, MirrorUnavailable):  # as the guard's (`app.ops.guard`)
+        marks = reader.currency_marks([f.commodity for f in fills])
+        if isinstance(marks, MirrorUnavailable):  # as the guard's (`app.ops.guard`): fail closed
             return error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails(unavailable(marks).answer))
-        padded = pad_advice(inp, fills, marks, facts.operating)
+        padded = pad_advice(fills, marks, facts.operating)
         return padded if isinstance(padded, DomainError) else (*same_day, *padded)
 
     kept = ctx.ws.preview(
@@ -343,6 +374,7 @@ PROPOSE_CHECK = Op(
     errors=(
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.PAD_NOT_OFFERED,
+        ErrorCode.EARLIER_PAD_FILLS_SECURITY,
         ErrorCode.WORKSPACE_NOT_READY,
         ErrorCode.WRITES_PAUSED,
         ErrorCode.LEDGER_CHANGING,

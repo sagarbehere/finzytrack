@@ -61,6 +61,7 @@ class ErrorCode(StrEnum):
     ACCOUNT_UNKNOWN = "ACCOUNT_UNKNOWN"
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
+    EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -352,6 +353,18 @@ class PadNotOfferedDetails:
     the account and the accounts under it)."""
 
     why: Literal["holds_security", "checks_security", "pads_security"]
+
+
+@dataclass(frozen=True, slots=True)
+class EarlierPadFillsSecurityDetails:
+    """The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,
+    `reconcile.propose_check`; owner, 2026-12-16: "Refuse, same as a new pad (Recommended)"): its date, the account it
+    pads (the checked account or one above it) and its source, and the security; the pad to change or remove first."""
+
+    pad_date: str
+    account: str
+    source: str
+    commodity: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -750,6 +763,20 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Record the balance check without a pad, and record what happened as transactions.",
             details=PadNotOfferedDetails,
             # S2000: Investments' holdings reconciliation (its own tool) is not built yet
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.EARLIER_PAD_FILLS_SECURITY,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the same pad fills it the next time too
+            # S2000 fix round 3 (verifier X1): Beancount's older, still active pad fills the new check, no pad asked
+            message=(
+                "An earlier pad on this account would meet this check with units of shares, funds or metals, with no"
+                " cost. Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step="Change or remove that pad first (the details name its date and source), then record the check.",
+            details=EarlierPadFillsSecurityDetails,
             see=None,
         ),
         ErrorSpec(

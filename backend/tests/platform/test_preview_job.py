@@ -85,6 +85,7 @@ BLANK: dict[str, object] = {
     "net_effect": [],
     "entries": None,
     "later": [],
+    "pads": [],  # protocol v7 (S2000)
 }
 
 

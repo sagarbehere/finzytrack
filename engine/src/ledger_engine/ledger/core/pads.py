@@ -1,0 +1,113 @@
+"""What a plan's pads fill, read from Beancount's own load of the plan (S2000 fix round 3; owner, 2026-12-16: "Warn
+from Beancount's own pad entries (Recommended)" and "Refuse, same as a new pad (Recommended)").
+
+Beancount's `pad` (`beancount.ops.pad`) stays active on its account until the account's next `pad`, and fills the next
+failing check of every commodity on the account and the accounts under it, whichever entry a plan inserted. For each
+fill it adds a padding transaction (flag `P`) dated the pad's day, whose meta is the pad's (`filename`, `lineno`) and
+whose two postings (the pad's account, then its source) carry the check's meta. So the load answers exactly which pad
+fills which check, by how much: a sum of balances cannot (a fill that moves from an older pad to a new one with the
+same source nets to zero, red team RF2-1).
+
+**A plan's fills** (`plan_fills`) are the padding transactions of the candidate's load whose pad, or whose check, lies
+on a line the plan inserted: a new pad's fills (of its own checks, and of any later check it now fills), and an older
+pad's fills of a new check (a check proposed with no pad, on an account whose older pad is still active, verifier
+X1). Each `Fill` says the pad's date, account and source, the amount and commodity added to the pad's account (plain
+notation, `rows.number`), the check's account and date, and which of the two the plan inserted. The sidecar decides
+what to refuse or advise from them (`app.accounts.checks`).
+
+A padding transaction this rule cannot read (not two postings, a check's place that is no `balance` of the load) is a
+fault of ours (`ValueError`, INV-22: the preview refuses), never left out.
+"""
+
+from __future__ import annotations
+
+import datetime
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+
+from ledger_engine.ledger import beancount_port as port
+from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.mirror.core import rows
+
+__all__ = ["PADDING", "Fill", "inserted_lines", "plan_fills"]
+
+PADDING = "P"
+"""Beancount's flag on the transactions its `pad` adds (`beancount.core.flags.FLAG_PADDING`)."""
+
+type Place = tuple[str, int]
+
+
+@dataclass(frozen=True, slots=True)
+class Fill:
+    """One padding transaction of the plan's load (the module's docstring)."""
+
+    pad_date: datetime.date
+    account: str
+    source: str
+    amount: str
+    commodity: str
+    check_account: str
+    check_date: datetime.date
+    new_pad: bool
+    new_check: bool
+
+
+def inserted_lines(after: Mapping[str, str], splices: Mapping[str, Sequence[se.Splice]]) -> frozenset[Place]:
+    """Every `(path, line)` (1-based) of the candidate texts that a splice's new text covers."""
+    out: set[Place] = set()
+    for path, made in splices.items():
+        text = after[path]
+        for s in made:
+            if not s.new:
+                continue
+            first = text.count("\n", 0, s.at) + 1
+            last = first + s.new.count("\n", 0, len(s.new.rstrip("\n")))
+            out.update((path, n) for n in range(first, last + 1))
+    return frozenset(out)
+
+
+def _place(meta: object) -> Place | None:
+    if not isinstance(meta, Mapping):
+        return None
+    filename, lineno = meta.get("filename"), meta.get("lineno")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    if isinstance(filename, str) and isinstance(lineno, int):
+        return filename, lineno
+    return None
+
+
+def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) -> tuple[Fill, ...]:
+    """The plan's fills (the module's docstring), in the load's order."""
+    loaded = list(entries)
+    checks = {p: e for e in loaded if isinstance(e, port.Balance) and (p := _place(e.meta)) is not None}
+    out: list[Fill] = []
+    for e in loaded:
+        if not isinstance(e, port.Transaction) or e.flag != PADDING:
+            continue
+        pad = _place(e.meta)
+        if len(e.postings) != 2:
+            msg = "a padding transaction without its two postings"
+            raise ValueError(msg)
+        into, source = e.postings
+        at = _place(into.meta)
+        check = None if at is None else checks.get(at)
+        if pad is None or at is None or check is None:
+            msg = "a padding transaction whose pad or check has no place in the load"
+            raise ValueError(msg)
+        new_pad, new_check = pad in inserted, at in inserted
+        if not (new_pad or new_check):
+            continue
+        number, commodity = into.units.number, into.units.currency
+        out.append(
+            Fill(
+                e.date,
+                into.account,
+                source.account,
+                str(rows.number(number)),
+                str(commodity),
+                check.account,
+                check.date,
+                new_pad,
+                new_check,
+            )
+        )
+    return tuple(out)

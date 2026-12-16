@@ -22,22 +22,24 @@ fills whatever its next check names, so a pad is refused when the account's subt
 when any commodity the check names is one**: a pad on an empty account checked for 25 VTI would create 25 VTI from
 equity with no cost (verifier V1, S2000 round 1).
 
-**What a pad fills** (`pad_fills_beyond`; owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)"; red
-team RF-1, S2000 round 2): Beancount's `pad` stays active on its account until the account's next `pad`, and fills the
-next failing check of **every** commodity on the account and the accounts under it, not only the commodities the new
-check names. So what a pad fills is read from the plan's own Beancount load (its balance changes), never predicted:
-every change other than the pad source's own side and the check's own commodities on its account is beyond what was
-asked. The operation refuses a pad that fills a security beyond the check (`is_security`) and advises on any other.
+**What a pad fills** (`pad_fills_beyond`; owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)", and
+in round 3 "Warn from Beancount's own pad entries (Recommended)" and "Refuse, same as a new pad (Recommended)"; red
+team RF-1, RF2-1, verifier X1): Beancount's `pad` stays active on its account until the account's next `pad`, and
+fills the next failing check of **every** commodity on the account and the accounts under it, not only the
+commodities the new check names. So what a pad fills is read from Beancount's own padding entries in the load of the
+plan (the engine's `ledger.core.pads`), never predicted or read from summed balances: a fill other than the new pad's
+fill of a check the plan adds is beyond what was asked (a new pad taking over a later check, or an older pad filling
+the new check when none was asked). The operation refuses a fill of a security and advises on any other.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from typing import Literal
+from typing import Literal, Protocol
 
 from app.domain.cash_codes import CASH
 
-__all__ = ["PadRefusal", "holds_or_allows_security", "is_security", "pad_fills_beyond", "pad_refusal"]
+__all__ = ["PadFill", "PadRefusal", "holds_or_allows_security", "is_security", "pad_fills_beyond", "pad_refusal"]
 
 
 def is_security(code: str, marks: Mapping[str, bool], operating: Collection[str]) -> bool:
@@ -77,10 +79,19 @@ def pad_refusal(
     return None
 
 
-def pad_fills_beyond(
-    effect: Iterable[tuple[str, str, str]], account: str, pad_from: str, checked: Collection[str]
-) -> list[tuple[str, str, str]]:
-    """Of a balance check's plan `effect` (each `(account, commodity, delta)` the plan's load moves), what its pad fills
-    beyond the check (the module's last rule): every change that is neither on the pad's source nor one of the checked
-    commodities on the checked account, in the order given."""
-    return [(a, c, d) for a, c, d in effect if a != pad_from and not (a == account and c in checked)]
+class PadFill(Protocol):
+    """What `pad_fills_beyond` reads of one of Beancount's padding entries: whether the plan inserted its pad and its
+    check (the sidecar's `PreviewPad`, protocol v7)."""
+
+    @property
+    def new_pad(self) -> bool: ...
+
+    @property
+    def new_check(self) -> bool: ...
+
+
+def pad_fills_beyond[F: PadFill](fills: Iterable[F]) -> list[F]:
+    """Of the padding entries of a balance check's plan (Beancount's own, the module's last rule), those beyond what
+    was asked: every fill except the new pad's fill of a check the plan adds (a new pad filling an older check, or an
+    older pad filling a new check), in the order given."""
+    return [f for f in fills if not (f.new_pad and f.new_check)]

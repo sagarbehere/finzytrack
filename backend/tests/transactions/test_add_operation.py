@@ -158,7 +158,7 @@ class FakePreviews:
         found = () if kinds is None else kinds(names)
         if isinstance(found, DomainError):
             return found
-        advice = () if advise is None else advise(self.answer.net_effect)
+        advice = () if advise is None else advise(self.answer.pads)
         if isinstance(advice, DomainError):
             return advice
         return dataclasses.replace(self.answer, breaks_reconciled=breaks, new_errors=(*self.answer.new_errors, *advice))

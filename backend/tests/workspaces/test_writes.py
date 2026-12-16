@@ -33,7 +33,7 @@ import pytest
 
 from app.changes import undo
 from app.domain.errors import DomainError
-from app.platform.engine import PreviewDelta, PreviewError, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewError, PreviewPad, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -44,6 +44,7 @@ from app.platform.errors import (
     EncryptedFileDetails,
     ErrorCode,
     MirrorUnavailableDetails,
+    PadNotOfferedDetails,
     UnpromotedDetails,
     error,
 )
@@ -206,6 +207,7 @@ class Rig:
             "net_effect": [],
             "entries": None,
             "later": [],
+            "pads": [],  # protocol v7 (S2000)
         }
         return {**out, **kw}
 
@@ -1207,6 +1209,60 @@ def test_a_guard_that_cannot_tell_keeps_no_plan(rig: Rig) -> None:
     assert isinstance(out, Done), out
     assert code_of(out.value) == "MIRROR_UNAVAILABLE"
     assert not isinstance(rig.plans.find(W1, PlanId("plan-1")), WritePlan)
+
+
+# -- S2000: a propose's own advice on what the plan's pads fill (`advise`, protocol v7) ------------------------------
+
+FILL = {
+    "pad_date": "2024-01-31",
+    "account": "Assets:Cash",
+    "source": "Equity:Adj",
+    "amount": "20.00",
+    "commodity": "USD",
+    "check_account": "Assets:Cash",
+    "check_date": "2024-03-10",
+    "new_pad": True,
+    "new_check": False,
+}
+ADVICE = PreviewError("c" * 64, "PadFillsMore", "The pad also adds +20.00 USD", None, None, advice=True)
+
+
+def test_the_advice_is_asked_with_the_pads_and_bound_as_a_new_error(rig: Rig) -> None:
+    """`advise` is asked with the engine's fills (protocol v7); its advice follows the engine's new errors in the kept
+    plan (its key bound in the hash, its text kept for the trail, verifier W4/X5) and in `Previewed`."""
+    asked: list[tuple[PreviewPad, ...]] = []
+
+    def advise(pads: tuple[PreviewPad, ...]) -> tuple[PreviewError, ...]:
+        asked.append(pads)
+        return (ADVICE,)
+
+    rig.engine.scripted["preview"].append(rig.answer(new_errors=(KEY_A,), pads=[FILL]))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, advise=advise)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    kept = out.value
+    assert isinstance(kept, Previewed), kept
+    assert [[(p.account, p.amount, p.commodity, p.new_pad, p.new_check) for p in a] for a in asked] == [
+        [("Assets:Cash", "20.00", "USD", True, False)]
+    ]
+    assert [e.key for e in kept.new_errors] == [KEY_A, ADVICE.key]
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    assert stored.new_error_keys == (KEY_A, ADVICE.key)
+    assert [e.key for e in stored.new_errors] == [KEY_A, ADVICE.key]  # the trail's texts (W4)
+
+
+def test_an_advise_refusal_keeps_no_plan(rig: Rig) -> None:
+    """Verifier X5: a pad that would fill a security refuses the preview with the hook's error; nothing is kept."""
+    refused = error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails("pads_security"))
+    rig.engine.scripted["preview"].append(rig.answer(pads=[FILL]))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, advise=lambda _p: refused)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    assert code_of(out.value) == "PAD_NOT_OFFERED"
+    assert len(rig.plans) == 0
 
 
 def test_a_plan_made_with_no_guard_is_not_checked(rig: Rig) -> None:

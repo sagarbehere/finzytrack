@@ -40,6 +40,11 @@ LEDGER = """option "operating_currency" "EUR"
 2020-01-01 open Assets:G:XYZ
 2020-01-01 open Assets:H
 2020-01-01 open Assets:H:X
+2020-01-01 open Equity:Old
+2020-01-01 open Assets:T1
+2020-01-01 open Assets:T2
+2020-01-01 open Assets:Z
+2020-01-01 open Assets:ZV
 
 2026-01-05 * "in"
   Assets:A  100.00 EUR
@@ -83,6 +88,38 @@ LEDGER = """option "operating_currency" "EUR"
   Assets:H:X  40.00 USD
   Income:X  -40.00 USD
 2026-12-10 balance Assets:H:X  45.00 USD
+
+2026-01-05 * "in"
+  Assets:T1  90.00 EUR
+  Income:X  -90.00 EUR
+2026-01-05 * "in"
+  Assets:T1  50.00 USD
+  Income:X  -50.00 USD
+2026-06-01 pad Assets:T1 Equity:Adj
+2026-07-01 balance Assets:T1  100.00 EUR
+2026-12-10 balance Assets:T1  70.00 USD
+
+2026-01-05 * "in"
+  Assets:T2  90.00 EUR
+  Income:X  -90.00 EUR
+2026-01-05 * "in"
+  Assets:T2  50.00 USD
+  Income:X  -50.00 USD
+2026-06-01 pad Assets:T2 Equity:Old
+2026-07-01 balance Assets:T2  100.00 EUR
+2026-12-10 balance Assets:T2  70.00 USD
+
+2026-01-05 * "in"
+  Assets:Z  100.00 EUR
+  Income:X  -100.00 EUR
+2026-06-01 pad Assets:Z Equity:Adj
+2026-07-01 balance Assets:Z  100.00 EUR
+
+2026-01-05 * "in"
+  Assets:ZV  100.00 EUR
+  Income:X  -100.00 EUR
+2026-06-01 pad Assets:ZV Equity:Adj
+2026-07-01 balance Assets:ZV  100.00 EUR
 """
 
 
@@ -167,3 +204,50 @@ def test_price_lines_do_not_make_a_currency_check_stricter_than_its_cents(user: 
     plan = propose(user, "Assets:G", [("996.30", "GBP")], pad=False)
     assert plan.new_errors == []
     assert plan.ack_required is False
+
+
+def test_a_pad_taking_over_an_older_pads_fill_is_advice(user: main.UserContainer) -> None:
+    """Red team RF2-1: the June pad (same source) filled the later USD check; the new pad takes it over, moving 20.00
+    USD to 2026-11-30. The summed balances do not move, but Beancount's padding entry says it: advice."""
+    plan = propose(user, "Assets:T1", [("100.00", "EUR")], pad=True)
+    assert kinds(plan) == [("PadFillsMore", "Assets:T1")]
+    assert plan.new_errors[0].message == (
+        "The pad also adds +20.00 USD to Assets:T1 from Equity:Adj, to meet the USD balance check of Assets:T1 at the"
+        " end of 2026-12-09."
+    )
+    assert plan.ack_required is True
+
+
+def test_a_takeover_from_another_source_names_the_account_filled_not_the_old_source(user: main.UserContainer) -> None:
+    """Red team RF2-2 (verifier X3): the advice names what Beancount's entry fills (Assets:T2 from Equity:Adj), not
+    the old pad's source whose balance moves back."""
+    plan = propose(user, "Assets:T2", [("100.00", "EUR")], pad=True)
+    assert [e.message for e in plan.new_errors if e.advice] == [
+        "The pad also adds +20.00 USD to Assets:T2 from Equity:Adj, to meet the USD balance check of Assets:T2 at the"
+        " end of 2026-12-09."
+    ]
+
+
+def test_an_earlier_pad_filling_a_check_proposed_without_a_pad_is_advice(user: main.UserContainer) -> None:
+    """Verifier X1 (owner, 2026-12-16: "Refuse, same as a new pad (Recommended)"): no pad asked, but the June pad is
+    still active for USD and fills the new 50.00 USD check: "Save anyway?" advice naming the fill and that pad."""
+    plan = propose(user, "Assets:Z", [("50.00", "USD")], pad=False)
+    assert kinds(plan) == [("EarlierPadFills", "Assets:Z")]
+    assert plan.new_errors[0].message == (
+        "An earlier pad of Assets:Z, dated 2026-06-01 from Equity:Adj, adds +50.00 USD to meet this USD balance check"
+        " at the end of 2026-11-30."
+    )
+    assert plan.ack_required is True
+
+
+def test_an_earlier_pad_that_would_create_a_security_refuses_naming_that_pad(user: main.UserContainer) -> None:
+    """Verifier X1's security form: no pad asked, the June pad would create 25 VTI at no cost: refused, naming it."""
+    with pytest.raises(DomainError) as refused:
+        propose(user, "Assets:ZV", [("25", "VTI")], pad=False)
+    assert refused.value.code == ErrorCode.EARLIER_PAD_FILLS_SECURITY
+    d = refused.value.details
+    assert (getattr(d, "pad_date", None), getattr(d, "source", None), getattr(d, "commodity", None)) == (
+        "2026-06-01",
+        "Equity:Adj",
+        "VTI",
+    )

@@ -87,7 +87,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import generation_number, pin
 from app.platform import windows_paths
 from app.platform.clock import Clock
-from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewPad, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared, Prepared, PreviewOrder, PreviewTarget
 from app.platform.engine_jobs.preview import submit_preview as submit_preview_job
 from app.platform.engine_jobs.rebuild import rebuild_submitter
@@ -198,6 +198,8 @@ class Previewed:
     """The reconciled balances the plan breaks (S0239; the guard's, bound in the plan), or None: made with no guard."""
     expires_at: datetime | None = None
     """The latest the store keeps the plan (`PlanStore.expires_at`; S0236, the `Proposal`'s)."""
+    pads: tuple[PreviewPad, ...] = ()
+    """Protocol v7 (S2000): what the plan's pads fill (what `advise` was asked with)."""
 
 
 # -- rule 5: the plan's own files -------------------------------------------------------------------------------------
@@ -297,11 +299,12 @@ type Guard = Callable[[tuple[PreviewError, ...]], tuple[BrokenBalance, ...] | Do
 reader of the generation it pinned, the preview's baseline): the balances the new errors break, or the refusal of a
 baseline that cannot be read. This layer never imports the rule (`app.ops` is above it)."""
 
-type Advise = Callable[[tuple[PreviewDelta, ...]], tuple[PreviewError, ...] | DomainError]
-"""A propose's own advice on its plan (S2000; owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)" and "Ask
-Beancount, then refuse/advise (Recommended)"): given the balances the engine's load of the plan moves, Finzytrack's
-advice (each `PreviewError.advice` true), listed after the engine's new errors so its key is bound in the hash and the
-apply asks for it as for any new error; or a refusal, which keeps no plan (a pad that would fill a security)."""
+type Advise = Callable[[tuple[PreviewPad, ...]], tuple[PreviewError, ...] | DomainError]
+"""A propose's own advice on its plan (S2000; owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)", "Ask
+Beancount, then refuse/advise (Recommended)" and, round 3, "Warn from Beancount's own pad entries (Recommended)"):
+given what the plan's pads fill in the engine's load of the plan (protocol v7, `PreviewPad`), Finzytrack's advice
+(each `PreviewError.advice` true), listed after the engine's new errors so its key is bound in the hash and the apply
+asks for it as for any new error; or a refusal, which keeps no plan (a pad that would fill a security)."""
 
 type Kinds = Callable[[tuple[str, ...]], tuple[tuple[str, AccountKind], ...] | DomainError]
 """The accounts' kinds an operation hands the preview (S0256; the mirror of the generation it pinned, as the guard's):
@@ -329,14 +332,15 @@ def submit_preview(
     engine's new errors before the plan is kept, its list bound in the plan; its refusal keeps no plan; with none the
     plan's list is None ("not checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the
     accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
-    with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `advise` (S2000): run on the
-    engine's balance changes, its advice listed after the engine's new errors (`Advise`); its refusal keeps no plan."""
+    with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `advise` (S2000): run on what the
+    plan's pads fill (protocol v7), its advice listed after the engine's new errors (`Advise`); its refusal keeps no
+    plan."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
         breaks = None if guard is None else guard(prepared.new_errors)  # Beancount's errors only
         if isinstance(breaks, DomainError):
             return NotPrepared(breaks)
-        advice = () if advise is None else advise(prepared.net_effect)
+        advice = () if advise is None else advise(prepared.pads)
         if isinstance(advice, DomainError):
             return NotPrepared(advice)
         new_errors = (*prepared.new_errors, *advice)  # the propose's advice, acknowledged as the errors are (S2000)
@@ -395,6 +399,7 @@ def submit_preview(
             plan.binding.entries,
             breaks,
             services.plans.expires_at(plan),
+            prepared.pads,
         )
 
     where = PreviewTarget(target.workspace, target.root, target.lineage, target.app_local_data)

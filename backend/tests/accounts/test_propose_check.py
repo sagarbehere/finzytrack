@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from app.platform.engine import PreviewDelta, PreviewSplice
+from app.platform.engine import PreviewPad, PreviewSplice
 from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -72,6 +72,7 @@ COMMODITIES = [
     {"code": "NOK", "is_currency": 1, "display_precision": 0},  # a ledger that writes NOK as whole numbers (RF-2)
     {"code": "GBP", "is_currency": 1, "display_precision": 4},  # price lines at 4 decimals (RF-3)
     {"code": "FUND", "is_currency": 0, "display_precision": 3},
+    {"code": "SEK", "is_currency": 0, "display_precision": 0},  # the ledger marks an ISO code a security (X7)
 ]
 
 ASSERTIONS = [  # the checks the ledger has: Assets:Bank's EUR at the start of 2024-03-01 (Q1)
@@ -196,6 +197,7 @@ def test_the_year_and_month_turn_over(rig: CheckRig) -> None:
         ("XYZ", "3", "3.00"),  # no row, no ISO unit: 2
         ("VTI", "3", "3"),  # a security: the ledger's display scale (units written as whole numbers stay whole)
         ("FUND", "1.5", "1.500"),  # a security written at 3 decimals
+        ("SEK", "3.5", "3.5"),  # verifier X7: a security by its row, though ISO gives SEK 2: the ledger's scale (0)
     ],
 )
 def test_each_number_is_sent_at_its_commoditys_scale_and_never_rounded(
@@ -385,34 +387,61 @@ def test_each_commodity_already_checked_that_day_is_its_own_advice_with_its_own_
     assert len({a["key"] for a in found}) == 2
 
 
-# ---- what the pad fills beyond the check (red team RF-1) -----------------------------------------------------------
+# ---- what the pads fill (red team RF-1, RF2-1, RF2-2; verifier X1, X6, X8) --------------------------------------
 
 PAD = "Equity:Adjustments"
 
 
-def padded(*rows: tuple[str, str, str]) -> Previewed:
-    """The fake job's plan with the balance changes Beancount's load gave the pad (`net_effect`)."""
-    return dataclasses.replace(kept(), net_effect=tuple(PreviewDelta(a, c, d) for a, c, d in rows))
+def fill(
+    commodity: str,
+    amount: str,
+    *,
+    new_pad: bool = True,
+    new_check: bool = False,
+    account: str = "Assets:Bank",
+    source: str = PAD,
+    pad_date: str = "2024-01-31",
+    check_account: str = "Assets:Bank",
+    check_date: str = "2024-03-10",
+) -> PreviewPad:
+    """One of Beancount's padding entries of the plan's load (protocol v7)."""
+    return PreviewPad(pad_date, account, source, amount, commodity, check_account, check_date, new_pad, new_check)
 
 
-def test_a_pad_that_also_fills_another_commodity_is_advice_naming_what_it_fills(rig: CheckRig) -> None:
-    """Owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)". The plan's own load says the pad also
-    fills 20.00 USD (a later failing USD check on the account): advice to acknowledge, bound like BalanceCheckExists."""
-    rig.previews.answer = padded(
-        ("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"), ("Assets:Bank", "USD", "20.00"), (PAD, "USD", "-20.00")
-    )
+OWN = fill("EUR", "12.00", new_check=True, check_date="2024-02-01")  # the new pad fills the new check: asked
+
+
+def padded(*fills: PreviewPad) -> Previewed:
+    """The fake job's plan with Beancount's padding entries of its load."""
+    return dataclasses.replace(kept(), pads=fills)
+
+
+def test_a_pad_that_also_fills_a_later_check_is_advice_naming_the_fill(rig: CheckRig) -> None:
+    """Owner, 2026-12-16: "Warn from Beancount's own pad entries (Recommended)". The new pad also fills the later USD
+    check of 2024-03-10 (Beancount's padding entry says so, whatever the summed balances show, RF2-1): advice naming
+    the account, the signed amount, the source and the check by the end of the day it confirms (RF2-2)."""
+    rig.previews.answer = padded(OWN, fill("USD", "20.00"))
     answer = ok(rig, check(pad_from=PAD))
     [advice] = advice_of(answer)
     assert (advice["type"], advice["account"], advice["date"]) == ("PadFillsMore", "Assets:Bank", "2024-01-31")
     assert advice["message"] == (
-        "The pad also changes Assets:Bank by +20.00 USD from Equity:Adjustments: Beancount uses it to fill a later"
-        " USD balance check that does not agree today."
+        "The pad also adds +20.00 USD to Assets:Bank from Equity:Adjustments, to meet the USD balance check of"
+        " Assets:Bank at the end of 2024-03-09."
     )
     assert answer["data"]["ack_required"] is True
 
 
-def test_a_pad_that_fills_only_what_the_check_names_has_no_advice(rig: CheckRig) -> None:
-    rig.previews.answer = padded(("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"))
+def test_a_pad_on_a_parent_that_fills_a_sub_accounts_check_names_both(rig: CheckRig) -> None:
+    rig.previews.answer = padded(fill("USD", "-5.00", account="Assets:Broker", check_account="Assets:Broker:Cash"))
+    [advice] = advice_of(ok(rig, check(account="Assets:Broker", amounts=[{"number": "0", "commodity": "USD"}])))
+    assert advice["message"] == (
+        "The pad also adds -5.00 USD to Assets:Broker from Equity:Adjustments, to meet the USD balance check of"
+        " Assets:Broker:Cash at the end of 2024-03-09."
+    )
+
+
+def test_a_pad_that_fills_only_its_own_check_has_no_advice(rig: CheckRig) -> None:
+    rig.previews.answer = padded(OWN)
     answer = ok(rig, check(pad_from=PAD))
     assert advice_of(answer) == []
     assert answer["data"]["ack_required"] is False
@@ -420,22 +449,75 @@ def test_a_pad_that_fills_only_what_the_check_names_has_no_advice(rig: CheckRig)
 
 @pytest.mark.error_code("PAD_NOT_OFFERED")
 @pytest.mark.parametrize("security", ["VTI", "XAU"])
-def test_a_pad_that_would_fill_a_security_is_refused_and_no_plan_is_kept(rig: CheckRig, security: str) -> None:
-    """Red team RF-1's case C: a EUR check with Pad on an account with a later failing 25 VTI check; Beancount's pad
-    would create 25 VTI with no cost. Refused with its own reason, and no plan is answered."""
-    rig.previews.answer = padded(
-        ("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"), ("Assets:Bank", security, "25"), (PAD, security, "-25")
-    )
+def test_a_pad_that_would_fill_a_security_is_refused(rig: CheckRig, security: str) -> None:
+    """Red team RF-1's case C: the new pad would also create 25 VTI with no cost: refused, `pads_security`."""
+    rig.previews.answer = padded(OWN, fill(security, "25"))
     status, code, details = refusal(rig.post(check(pad_from=PAD)))
     assert (status, code, details) == (422, "PAD_NOT_OFFERED", {"why": "pads_security"})
 
 
-def test_the_operation_hands_the_preview_its_advice_and_no_plan_without_a_pad_looks_at_fills(rig: CheckRig) -> None:
-    """Without a pad nothing is padded: the same balance changes give no pad advice."""
-    rig.previews.answer = padded(("Assets:Bank", "USD", "20.00"), (PAD, "USD", "-20.00"))
-    answer = ok(rig, check())
-    assert advice_of(answer) == []
-    assert rig.previews.advises[0] is not None
+EARLIER = {"new_pad": False, "new_check": True, "source": "Equity:Old", "pad_date": "2024-01-10"}
+
+
+def test_an_earlier_pad_filling_a_check_without_a_pad_is_advice_naming_that_pad(rig: CheckRig) -> None:
+    """Verifier X1 (owner, 2026-12-16: "Refuse, same as a new pad (Recommended)"): the check is proposed without a
+    pad, and the account's older pad, still active, fills it: "Save anyway?" advice naming the fill and the pad."""
+    rig.previews.answer = padded(fill("USD", "30.00", check_date="2024-02-01", **EARLIER))  # type: ignore[arg-type]
+    answer = ok(rig, check(amounts=[{"number": "80", "commodity": "USD"}]))
+    [advice] = advice_of(answer)
+    assert (advice["type"], advice["account"], advice["date"]) == ("EarlierPadFills", "Assets:Bank", "2024-01-10")
+    assert advice["message"] == (
+        "An earlier pad of Assets:Bank, dated 2024-01-10 from Equity:Old, adds +30.00 USD to meet this USD balance"
+        " check at the end of 2024-01-31."
+    )
+    assert answer["data"]["ack_required"] is True
+
+
+@pytest.mark.error_code("EARLIER_PAD_FILLS_SECURITY")
+def test_an_earlier_pad_that_would_fill_a_security_is_refused_naming_that_pad(rig: CheckRig) -> None:
+    """Verifier X1's security form: a check of 25 VTI without a pad that the older pad fills from equity at no cost.
+    Refused, naming the pad to fix first."""
+    rig.previews.answer = padded(fill("VTI", "25", check_date="2024-02-01", **EARLIER))  # type: ignore[arg-type]
+    status, code, details = refusal(rig.post(check(amounts=[{"number": "25", "commodity": "VTI"}])))
+    assert (status, code) == (422, "EARLIER_PAD_FILLS_SECURITY")
+    assert details == {"pad_date": "2024-01-10", "account": "Assets:Bank", "source": "Equity:Old", "commodity": "VTI"}
+
+
+def test_each_fill_has_its_own_key(rig: CheckRig) -> None:
+    """Verifier X8, red team RF2-7: the key covers the commodity, the amount and the source, so two fills never share
+    one and a changed fill is never taken as one acknowledged before."""
+    rig.previews.answer = padded(OWN, fill("USD", "20.00"), fill("GBP", "20.00"), fill("CHF", "21.00"))
+    keys = [a["key"] for a in advice_of(ok(rig, check(pad_from=PAD)))]
+    assert len(set(keys)) == 3
+    rig.previews.answer = padded(OWN, fill("USD", "20.00", source="Equity:Other"))
+    other = [a["key"] for a in advice_of(ok(rig, check(pad_from="Equity:Adjustments")))]
+    assert other[0] not in keys
+    rig.previews.answer = padded(OWN, fill("USD", "21.00"))  # the same fill, another amount
+    more = [a["key"] for a in advice_of(ok(rig, check(pad_from="Equity:Adjustments")))]
+    assert more[0] not in keys
+
+
+def test_marks_that_cannot_be_read_refuse_and_never_plan_a_fill(rig: CheckRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Verifier X6 (INV-22): the padded commodities' marks cannot be read: refused, never taken as money."""
+    from app.mirror.files import MirrorUnavailable
+    from app.mirror.reader import Reader
+
+    monkeypatch.setattr(Reader, "currency_marks", lambda _self, _codes: MirrorUnavailable("out_of_memory", "test"))
+    rig.previews.answer = padded(OWN, fill("VTI", "25"))
+    _, code, _ = refusal(rig.post(check(pad_from=PAD)))
+    assert code == "MIRROR_UNAVAILABLE"
+    assert isinstance(rig.previews.answer, Previewed)
+    assert rig.previews.answer.pads  # the fake did answer the fills; the refusal is the operation's
+
+
+@pytest.mark.parametrize("pad_from", ["Assets:Bank"])
+def test_a_pad_from_the_checked_account_itself_is_refused_at_its_field(rig: CheckRig, pad_from: str) -> None:
+    """Red team RF2-3: its padding would cancel on the one account; refused at `/pad_from`, nothing planned."""
+    r = rig.post(check(pad_from=pad_from))
+    status, code, _ = refusal(r)
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert [i["path"] for i in body(r)["error"]["issues"]] == ["/pad_from"]
+    assert rig.previews.orders == []
 
 
 # ---- the words (verifier W1, W3) -------------------------------------------------------------------------------
