@@ -4,8 +4,9 @@ by `transactions.add`).
 A `Proposal` says what a plan the server keeps would do, and nothing changes until `changes.apply` names `plan_id` and
 `preview_hash` (INV-13; `changes.apply` is S-W1b). Every field is the kept plan's, made by the engine (protocol v3,
 S0235): `net_effect` (each balance it moves), `entries` (the transactions it adds), `diff` (per-file hunks from its
-splices, `app.workspaces.diff`), `new_errors` (Beancount's errors the change adds: advice, never a block, ADR-0067,
-acknowledged to save anyway, so `ack_required` is true exactly when there is one).
+splices, `app.workspaces.diff`), `new_errors` (Beancount's errors the change adds, and Finzytrack's own advice on
+it, each marked `advice`, S2000: advice, never a block, ADR-0067, acknowledged to save anyway, so `ack_required` is
+true exactly when there is one).
 
 `entries` (S0230; §2.4 item 1): every entry the plan adds, changes or removes. It is the source of the review's entry
 table (D2) and of "find the change that wrote this row" (D3): `key_digest` is the entry's key digest
@@ -113,15 +114,19 @@ class FileDiff(BaseModel, frozen=True, extra="forbid"):
 
 
 class NewLedgerError(BaseModel, frozen=True, extra="forbid"):
-    """A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's
-    type and message, and the account and date of the entry it names when that entry has them (a balance assertion
-    does; a transaction names no one account: null)."""
+    """What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the
+    plan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`
+    true, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` "this account already has a
+    check of that commodity at the end of that day", `PadFillsMore` "the pad also fills a commodity or an account the
+    check does not name"), and the account and date of the entry it names when that entry has them (a balance
+    assertion does; a transaction names no one account: null)."""
 
     key: str
     type: str
     message: Untrusted
     account: Untrusted | None
     date: CivilDate | None
+    advice: bool
 
 
 class BrokenBalanceItem(BaseModel, frozen=True, extra="forbid"):
@@ -203,7 +208,7 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
             for f, splices in zip(kept.files, kept.splices, strict=True)
         ],
         new_errors=[
-            NewLedgerError(key=e.key, type=e.type, message=e.message, account=e.account, date=e.date)
+            NewLedgerError(key=e.key, type=e.type, message=e.message, account=e.account, date=e.date, advice=e.advice)
             for e in kept.new_errors
         ],
         ack_required=bool(kept.new_errors),

@@ -23,6 +23,10 @@ export function reasonLine(r: ReviewReason): string {
       return r.count === 1
         ? 'This save adds a new ledger error.'
         : `This save adds ${formatCount(r.count)} new ledger errors.`
+    case 'advice':
+      return r.count === 1
+        ? 'This save has advice to read first.'
+        : `This save has ${formatCount(r.count)} pieces of advice to read first.`
     case 'offscreen':
       if (r.total === null || r.unseen === null) return 'This save may change transactions that are not on screen.'
       if (r.unseen === 0) return 'This save changes transactions that are not on screen.'
@@ -37,7 +41,7 @@ export function reasonLine(r: ReviewReason): string {
  * count the why-lines and ChangeView say too). */
 export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | 'breaks_reconciled'>): number {
   const w = warningsOf(p)
-  return w.breaks + w.errors
+  return w.breaks + w.errors + w.advice
 }
 
 /** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
@@ -182,6 +186,10 @@ function undoReasonLine(r: ReviewReason): string {
       return r.count === 1
         ? 'This undo adds a new ledger error.'
         : `This undo adds ${formatCount(r.count)} new ledger errors.`
+    case 'advice':
+      return r.count === 1
+        ? 'This undo has advice to read first.'
+        : `This undo has ${formatCount(r.count)} pieces of advice to read first.`
     case 'offscreen':
       return 'This undo changes transactions that are not on screen.'
   }

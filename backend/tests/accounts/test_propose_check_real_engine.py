@@ -194,6 +194,7 @@ def test_a_second_check_of_the_same_day_is_advice_the_save_asks_to_acknowledge(
         ("BalanceCheckExists", BANK, "2026-11-01")
     ]
     assert again.ack_required is True
+    assert [e.advice for e in again.new_errors] == [True]  # Finzytrack's advice, not a Beancount error (W3)
     assert again.breaks_reconciled == []
     before = ledger_bytes(folder)
     with pytest.raises(DomainError) as refused:
@@ -205,6 +206,15 @@ def test_a_second_check_of_the_same_day_is_advice_the_save_asks_to_acknowledge(
         "preview_hash": again.preview_hash,
         "acknowledged_error_keys": [again.new_errors[0].key],
     }
-    assert call(copy, "changes.apply", key, args).envelope.data.status == "applied"
+    applied = call(copy, "changes.apply", key, args).envelope.data
+    assert applied.status == "applied"
+    # verifier W4: the change's record keeps the acknowledged advice's own text (its type and words)
+    record = call(copy, "changes.get", key, {"change_id": applied.change_id}).envelope.data.change
+    assert [(e.type, e.message) for e in record.acknowledged_errors] == [
+        (
+            "BalanceCheckExists",
+            "This account already has a balance check of USD at the end of 2026-10-31. Saving adds a second one.",
+        )
+    ]
     text = "".join(b.decode() for b in ledger_bytes(folder).values())
     assert text.count(f"2026-11-01 balance {BANK}  {figure:.2f} USD") == 2

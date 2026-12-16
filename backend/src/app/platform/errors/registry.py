@@ -344,11 +344,14 @@ class AccountUnknownDetails:
 
 @dataclass(frozen=True, slots=True)
 class PadNotOfferedDetails:
-    """Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1):
-    `holds_security`, the account or an account under it holds or allows a security, and a pad would also fill their
-    units, with no cost (Beancount pads every commodity of the account at its next check)."""
+    """Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a
+    pad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows
+    a security; `checks_security`: the check names one (owner, 2026-12-16: "Refuse Pad for a security");
+    `pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today
+    (owner, 2026-12-16: "Ask Beancount, then refuse/advise"; a pad fills the next failing check of every commodity on
+    the account and the accounts under it)."""
 
-    why: Literal["holds_security"]
+    why: Literal["holds_security", "checks_security", "pads_security"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -711,11 +714,14 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.ACK_REQUIRED,
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,  # the user decides: Save anyway or Cancel (ADR-0067)
-            message="This change adds new errors to your ledger, so Finzytrack did not save it yet.",
+            # S2000 round 2 (verifier W3): a plan may list only Finzytrack's advice, which adds no ledger error
+            message="This change has new errors or advice to accept, so Finzytrack did not save it yet.",
             data_safe=True,  # nothing of this change was written
             # S0317 (verifier V1-F2): one text true for the window (its review's save) and an agent (its acknowledged
             # keys), never a window button's name: an agent relays it
-            next_step="Check the new errors listed. To save the change anyway, accept them and save it again.",
+            next_step=(
+                "Check the new errors and advice listed. To save the change anyway, accept them and save it again."
+            ),
             details=AckRequiredDetails,
         ),
         # S0236 (INV-15; shared-layer §2.7): a propose that names an account the ledger does not declare is refused
@@ -734,12 +740,13 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.PAD_NOT_OFFERED,
             ErrorClass.CONTRACT_REFUSED,
-            retryable=False,  # the account holds or allows a security the next time too
+            retryable=False,  # the account, the check or the later checks are the same the next time
+            # S2000 round 2 (verifier W1): one text true for every reason (`why`): the account may hold nothing
             message=(
-                "Pad is not offered on an account that holds shares or funds: a pad would also fill their units, with"
-                " no cost. Nothing was changed."
+                "Pad is not offered for this check: a pad could add units of shares, funds or metals with no cost."
+                " Nothing was changed."
             ),
-            data_safe=True,  # refused before any plan was made: nothing was written
+            data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Record the balance check without a pad, and record what happened as transactions.",
             details=PadNotOfferedDetails,
             # S2000: Investments' holdings reconciliation (its own tool) is not built yet
@@ -764,7 +771,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorClass.CONTRACT_REFUSED,
             retryable=False,
             # S0117 round 1 (verifier V2): ACK_REQUIRED's words ("adds new errors") are false when none is listed
-            message="This change adds no new errors, but the request accepted some, so Finzytrack did not save it.",
+            message=(
+                "This change has no new errors or advice to accept, but the request accepted some, so Finzytrack did"
+                " not save it."
+            ),
             data_safe=True,  # nothing of this change was written
             next_step="Preview the change again.",
             details=None,

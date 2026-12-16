@@ -3944,15 +3944,20 @@ export interface components {
         };
         /**
          * NewLedgerError
-         * @description A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's
-         *     type and message, and the account and date of the entry it names when that entry has them (a balance assertion
-         *     does; a transaction names no one account: null).
+         * @description What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the
+         *     plan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`
+         *     true, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` "this account already has a
+         *     check of that commodity at the end of that day", `PadFillsMore` "the pad also fills a commodity or an account the
+         *     check does not name"), and the account and date of the entry it names when that entry has them (a balance
+         *     assertion does; a transaction names no one account: null).
          */
         NewLedgerError: {
             /** Account */
             account: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            /** Advice */
+            advice: boolean;
             /** Date */
             date: (string & {
                 readonly __ftBrand: 'CivilDate';
@@ -4223,16 +4228,19 @@ export interface components {
         };
         /**
          * PadNotOfferedDetails
-         * @description Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1):
-         *     `holds_security`, the account or an account under it holds or allows a security, and a pad would also fill their
-         *     units, with no cost (Beancount pads every commodity of the account at its next check).
+         * @description Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a
+         *     pad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows
+         *     a security; `checks_security`: the check names one (owner, 2026-12-16: "Refuse Pad for a security");
+         *     `pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today
+         *     (owner, 2026-12-16: "Ask Beancount, then refuse/advise"; a pad fills the next failing check of every commodity on
+         *     the account and the accounts under it).
          */
         PadNotOfferedDetails: {
             /**
              * Why
-             * @constant
+             * @enum {string}
              */
-            why: "holds_security";
+            why: "holds_security" | "checks_security" | "pads_security";
         };
         /** PadNotOfferedError */
         PadNotOfferedError: {
@@ -4919,9 +4927,10 @@ export interface components {
         };
         /**
          * RecordedError
-         * @description A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
-         *     holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
-         *     entry it names (null when that entry has none). Texts untrusted.
+         * @description A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: "Saved with 1
+         *     warning accepted"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message
+         *     (Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account
+         *     and date of the entry it names (null when that entry has none). Texts untrusted.
          */
         RecordedError: {
             /** Account */

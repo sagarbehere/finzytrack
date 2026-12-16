@@ -196,6 +196,10 @@ class Reader:
         S2000), read on one connection to this one file."""
         return self._read(lambda m: listing.check_facts(m.con, account, codes, date))
 
+    def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
+        """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
+        return self._read(lambda m: listing.currency_marks(m.con, codes))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))

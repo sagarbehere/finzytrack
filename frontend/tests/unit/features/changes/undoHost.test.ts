@@ -872,6 +872,7 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
             message: 'Invalid account',
             account: 'Expenses:Food',
             date: '2026-12-01',
+            advice: false,
           },
         ],
         ack_required: false,

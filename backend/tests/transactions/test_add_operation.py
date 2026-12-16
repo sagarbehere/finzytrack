@@ -38,7 +38,7 @@ from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotRead
 from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Guard, Kinds, Previewed
+from app.workspaces.writes import Advise, Guard, Kinds, Previewed
 from tests.api.support import body, client, create_app
 from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
@@ -121,6 +121,7 @@ class FakePreviews:
     bindings: list[Binding] = field(default_factory=lambda: [])
     guards: list[Guard | None] = field(default_factory=lambda: [])
     kinds: list[Kinds | None] = field(default_factory=lambda: [])
+    advises: list[Advise | None] = field(default_factory=lambda: [])
     use_guard: bool = True
 
     def preview(
@@ -135,15 +136,18 @@ class FakePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
     ) -> Previewed | DomainError:
         """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
         and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`); `kinds` is recorded
-        (S0256)."""
+        (S0256); `advise` runs on the plan's balance changes, its advice after the new errors, its refusal keeps no
+        plan (S2000)."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
         self.bindings.append(binding)
         self.guards.append(guard)
         self.kinds.append(kinds)
+        self.advises.append(advise)
         if isinstance(self.answer, DomainError) or guard is None or not self.use_guard:
             return self.answer
         breaks = guard(self.answer.new_errors)
@@ -154,7 +158,10 @@ class FakePreviews:
         found = () if kinds is None else kinds(names)
         if isinstance(found, DomainError):
             return found
-        return dataclasses.replace(self.answer, breaks_reconciled=breaks)
+        advice = () if advise is None else advise(self.answer.net_effect)
+        if isinstance(advice, DomainError):
+            return advice
+        return dataclasses.replace(self.answer, breaks_reconciled=breaks, new_errors=(*self.answer.new_errors, *advice))
 
 
 class AddRig(Rig):
@@ -373,6 +380,7 @@ def test_a_new_error_is_listed_and_asks_for_an_acknowledgement(rig: AddRig) -> N
             "message": "Transaction does not balance: (45.00 USD)",
             "account": None,
             "date": None,
+            "advice": False,  # Beancount's error, not Finzytrack's advice (S2000)
         }
     ]
     assert data["ack_required"] is True

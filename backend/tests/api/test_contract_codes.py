@@ -223,7 +223,7 @@ def test_acknowledgements_where_none_is_listed_are_ack_unexpected_at_422(scenari
     status, error = answer(scenarios, "ack_unexpected")
     assert status == 422
     assert (error["code"], error["class"]) == ("ACK_UNEXPECTED", "contract_refused")
-    assert "adds no new errors" in error["message"]
+    assert "has no new errors or advice to accept" in error["message"]
 
 
 @pytest.mark.error_code("PLAN_UNKNOWN")

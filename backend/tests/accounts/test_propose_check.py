@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 
-from app.platform.engine import PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewSplice
 from app.platform.plans import PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
@@ -69,10 +69,14 @@ COMMODITIES = [
     {"code": "USD", "is_currency": 1, "display_precision": 2},
     {"code": "VTI", "is_currency": 0, "display_precision": 0},
     {"code": "KWD", "is_currency": 1, "display_precision": 3},
+    {"code": "NOK", "is_currency": 1, "display_precision": 0},  # a ledger that writes NOK as whole numbers (RF-2)
+    {"code": "GBP", "is_currency": 1, "display_precision": 4},  # price lines at 4 decimals (RF-3)
+    {"code": "FUND", "is_currency": 0, "display_precision": 3},
 ]
 
 ASSERTIONS = [  # the checks the ledger has: Assets:Bank's EUR at the start of 2024-03-01 (Q1)
     {"date": "2024-03-01", "account": "Assets:Bank", "amount_number": "6900.00", "amount_currency": "EUR", "passed": 1},
+    {"date": "2024-03-01", "account": "Assets:Bank", "amount_number": "0.00", "amount_currency": "CHF", "passed": 0},
     {
         "date": "2024-03-01",
         "account": "Assets:Bank:Sub",
@@ -180,10 +184,18 @@ def test_the_year_and_month_turn_over(rig: CheckRig) -> None:
         ("EUR", "6992.505", "6992.505"),  # typed decimals kept, never rounded
         ("EUR", "-1212.6", "-1212.60"),  # the sign as given (MR14)
         ("EUR", "7", "7.00"),
-        ("KWD", "1.5", "1.500"),  # the ledger's display scale
-        ("JPY", "1000", "1000"),  # no number written in JPY: ISO's 0 decimals, no point added
+        ("KWD", "1.5", "1.500"),  # ISO's 3 decimals
+        ("JPY", "1000", "1000"),  # ISO's 0 decimals, no point added
+        # owner, 2026-12-16: "ISO for currencies (Recommended)": money at its ISO minor unit, whatever the habit
+        ("NOK", "291.5", "291.50"),  # red team RF-2: the ledger writes NOK whole; 291.5 would pass at 0.08 off
+        (
+            "GBP",
+            "996.30",
+            "996.30",
+        ),  # red team RF-3: price lines at 4 decimals; 996.3000 would fail where 996.30 passes
         ("XYZ", "3", "3.00"),  # no row, no ISO unit: 2
-        ("VTI", "3", "3"),  # units written as whole numbers stay whole
+        ("VTI", "3", "3"),  # a security: the ledger's display scale (units written as whole numbers stay whole)
+        ("FUND", "1.5", "1.500"),  # a security written at 3 decimals
     ],
 )
 def test_each_number_is_sent_at_its_commoditys_scale_and_never_rounded(
@@ -272,23 +284,27 @@ def test_pad_is_offered_on_an_account_that_holds_only_money(rig: CheckRig, accou
 
 @pytest.mark.error_code("PAD_NOT_OFFERED")
 @pytest.mark.parametrize(
-    ("account", "commodity"),
+    ("account", "commodity", "why"),
     [
-        ("Assets:Empty", "VTI"),  # verifier V1: an open with no list, nothing held: the pad would create 25 VTI
-        ("Assets:Bank", "VTI"),  # an open that names only money
-        ("Assets:Empty", "ZENFUND"),  # an unrowed fund code checked
-        ("Assets:Gold", "XAU"),  # verifier V2: a new gold account (unrowed XAU is a metal, the mirror's rule)
-        ("Assets:Empty", "XAU"),
+        # verifier V1: an open with no list, nothing held: the pad would create 25 VTI. Verifier W1 (round 2): the
+        # account holds and allows nothing, so the reason is the check's own commodity
+        ("Assets:Empty", "VTI", "checks_security"),
+        ("Assets:Bank", "VTI", "checks_security"),  # an open that names only money
+        ("Assets:Empty", "ZENFUND", "checks_security"),  # an unrowed fund code checked
+        ("Assets:Gold", "XAU", "holds_security"),  # verifier V2: a new gold account (its open allows XAU, a metal)
+        ("Assets:Empty", "XAU", "checks_security"),
     ],
 )
-def test_pad_is_refused_when_a_checked_commodity_is_a_security(rig: CheckRig, account: str, commodity: str) -> None:
+def test_pad_is_refused_when_a_checked_commodity_is_a_security(
+    rig: CheckRig, account: str, commodity: str, why: str
+) -> None:
     """Owner, 2026-12-16: "Refuse Pad for a security (Recommended)": Beancount pads whatever the check names, a
     security's units too, with no cost, so a pad is refused when any checked commodity is a security (conventions §1),
     whatever the account holds. Nothing is sent to the engine; the same check without a pad is planned."""
     amounts = [{"number": "25", "commodity": commodity}]
     payload = check(account=account, amounts=amounts, pad_from="Equity:Adjustments")
     status, code, details = refusal(rig.post(payload))
-    assert (status, code, details) == (422, "PAD_NOT_OFFERED", {"why": "holds_security"})
+    assert (status, code, details) == (422, "PAD_NOT_OFFERED", {"why": why})
     assert rig.previews.orders == []
     ok(rig, check(account=account, amounts=amounts))
 
@@ -315,22 +331,30 @@ def test_a_number_the_scale_would_push_past_64_digits_is_refused_at_its_field(ri
     assert (status, code) == (422, "VALIDATION_FAILED")
     assert [i["path"] for i in body(r)["error"]["issues"]] == ["/amounts/0/number"]
     assert rig.previews.orders == []
-    ok(rig, check(amounts=[{"number": "1" * 61 + ".5", "commodity": "EUR"}]))
-    assert rig.sent()["amounts"][0]["number"] == "1" * 61 + ".50"
+    ok(rig, check(amounts=[{"number": "1" * 62 + ".5", "commodity": "EUR"}]))  # exactly 64 at EUR's scale (W5)
+    assert rig.sent()["amounts"][0]["number"] == "1" * 62 + ".50"
 
 
 # ---- a second check of one account, commodity and day (Q1) ---------------------------------------------------------
 
 
+def advice_of(answer: dict[str, Any]) -> list[dict[str, Any]]:
+    return [e for e in answer["data"]["new_errors"] if e["advice"]]
+
+
 def test_a_second_check_of_the_same_account_commodity_and_day_is_advice_to_acknowledge(rig: CheckRig) -> None:
     """Owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)". The ledger has Assets:Bank's EUR check at the start
-    of 2024-03-01; a new one for the end of 2024-02-29 is planned, with one piece of advice bound into the plan as a new
-    error to acknowledge (`ack_required`), never a refusal (ADR-0067)."""
-    ok(rig, check(day_end="2024-02-29"))
-    [advice] = rig.previews.bindings[0].advice
-    assert (advice.type, advice.account, advice.date) == ("BalanceCheckExists", "Assets:Bank", "2024-03-01")
-    assert advice.message == "This account already has a balance check of EUR on 2024-03-01. Saving adds a second one."
-    assert len(advice.key) == 64
+    of 2024-03-01; a new one for the end of 2024-02-29 is planned, with one piece of Finzytrack's advice listed with the
+    new errors to acknowledge (`ack_required`), never a refusal (ADR-0067). It names the check by the end of the day it
+    confirms (conventions §1; red team RF-4, verifier W2); its `date` is the written one, as Beancount's errors have."""
+    answer = ok(rig, check(day_end="2024-02-29"))
+    [advice] = advice_of(answer)
+    assert (advice["type"], advice["account"], advice["date"]) == ("BalanceCheckExists", "Assets:Bank", "2024-03-01")
+    assert advice["message"] == (
+        "This account already has a balance check of EUR at the end of 2024-02-29. Saving adds a second one."
+    )
+    assert len(advice["key"]) == 64
+    assert answer["data"]["ack_required"] is True
     assert rig.sent()["date"] == "2024-03-01"
 
 
@@ -343,15 +367,108 @@ def test_a_second_check_of_the_same_account_commodity_and_day_is_advice_to_ackno
     ],
 )
 def test_no_advice_without_a_check_of_that_account_commodity_and_day(rig: CheckRig, payload: dict[str, Any]) -> None:
-    ok(rig, payload)
-    assert rig.previews.bindings[0].advice == ()
+    answer = ok(rig, payload)
+    assert advice_of(answer) == []
+    assert answer["data"]["ack_required"] is False
 
 
-def test_each_commodity_already_checked_that_day_is_its_own_advice(rig: CheckRig) -> None:
-    """Two commodities, one already checked: one advice, for it; the key differs by commodity."""
-    amounts = [{"number": "1", "commodity": "USD"}, {"number": "2", "commodity": "EUR"}]
-    ok(rig, check(day_end="2024-02-29", amounts=amounts))
-    assert [a.message.split(" of ")[1].split(" ")[0] for a in rig.previews.bindings[0].advice] == ["EUR"]
+def test_each_commodity_already_checked_that_day_is_its_own_advice_with_its_own_key(rig: CheckRig) -> None:
+    """Three commodities, two already checked that day (EUR, and CHF whose check fails): one advice each, in the order
+    asked, with keys that differ by commodity (verifier W6); USD has none."""
+    amounts = [
+        {"number": "1", "commodity": "CHF"},
+        {"number": "1", "commodity": "USD"},
+        {"number": "2", "commodity": "EUR"},
+    ]
+    found = advice_of(ok(rig, check(day_end="2024-02-29", amounts=amounts)))
+    assert [a["message"].split(" of ")[1].split(" ")[0] for a in found] == ["CHF", "EUR"]
+    assert len({a["key"] for a in found}) == 2
+
+
+# ---- what the pad fills beyond the check (red team RF-1) -----------------------------------------------------------
+
+PAD = "Equity:Adjustments"
+
+
+def padded(*rows: tuple[str, str, str]) -> Previewed:
+    """The fake job's plan with the balance changes Beancount's load gave the pad (`net_effect`)."""
+    return dataclasses.replace(kept(), net_effect=tuple(PreviewDelta(a, c, d) for a, c, d in rows))
+
+
+def test_a_pad_that_also_fills_another_commodity_is_advice_naming_what_it_fills(rig: CheckRig) -> None:
+    """Owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)". The plan's own load says the pad also
+    fills 20.00 USD (a later failing USD check on the account): advice to acknowledge, bound like BalanceCheckExists."""
+    rig.previews.answer = padded(
+        ("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"), ("Assets:Bank", "USD", "20.00"), (PAD, "USD", "-20.00")
+    )
+    answer = ok(rig, check(pad_from=PAD))
+    [advice] = advice_of(answer)
+    assert (advice["type"], advice["account"], advice["date"]) == ("PadFillsMore", "Assets:Bank", "2024-01-31")
+    assert advice["message"] == (
+        "The pad also changes Assets:Bank by +20.00 USD from Equity:Adjustments: Beancount uses it to fill a later"
+        " USD balance check that does not agree today."
+    )
+    assert answer["data"]["ack_required"] is True
+
+
+def test_a_pad_that_fills_only_what_the_check_names_has_no_advice(rig: CheckRig) -> None:
+    rig.previews.answer = padded(("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"))
+    answer = ok(rig, check(pad_from=PAD))
+    assert advice_of(answer) == []
+    assert answer["data"]["ack_required"] is False
+
+
+@pytest.mark.error_code("PAD_NOT_OFFERED")
+@pytest.mark.parametrize("security", ["VTI", "XAU"])
+def test_a_pad_that_would_fill_a_security_is_refused_and_no_plan_is_kept(rig: CheckRig, security: str) -> None:
+    """Red team RF-1's case C: a EUR check with Pad on an account with a later failing 25 VTI check; Beancount's pad
+    would create 25 VTI with no cost. Refused with its own reason, and no plan is answered."""
+    rig.previews.answer = padded(
+        ("Assets:Bank", "EUR", "12.00"), (PAD, "EUR", "-12.00"), ("Assets:Bank", security, "25"), (PAD, security, "-25")
+    )
+    status, code, details = refusal(rig.post(check(pad_from=PAD)))
+    assert (status, code, details) == (422, "PAD_NOT_OFFERED", {"why": "pads_security"})
+
+
+def test_the_operation_hands_the_preview_its_advice_and_no_plan_without_a_pad_looks_at_fills(rig: CheckRig) -> None:
+    """Without a pad nothing is padded: the same balance changes give no pad advice."""
+    rig.previews.answer = padded(("Assets:Bank", "USD", "20.00"), (PAD, "USD", "-20.00"))
+    answer = ok(rig, check())
+    assert advice_of(answer) == []
+    assert rig.previews.advises[0] is not None
+
+
+# ---- the words (verifier W1, W3) -------------------------------------------------------------------------------
+
+
+def test_the_pad_refusal_is_true_for_every_reason(rig: CheckRig) -> None:
+    """W1: the account need not hold anything (a check of 25 VTI on an empty account); gold is no share or fund."""
+    r = rig.post(check(account="Assets:Empty", amounts=[{"number": "25", "commodity": "VTI"}], pad_from=PAD))
+    message = body(r)["error"]["message"]
+    assert message == (
+        "Pad is not offered for this check: a pad could add units of shares, funds or metals with no cost."
+        " Nothing was changed."
+    )
+
+
+def test_the_acknowledgement_words_name_advice_beside_new_errors() -> None:
+    """W3: a plan whose only item is Finzytrack's advice adds no error to the ledger; ACK_REQUIRED's words must not say
+    it does, and ACK_UNEXPECTED's must count advice too."""
+    from app.platform.errors import ErrorCode
+    from app.platform.errors.registry import spec_for
+
+    required = spec_for(ErrorCode.ACK_REQUIRED)
+    unexpected = spec_for(ErrorCode.ACK_UNEXPECTED)
+    assert required is not None
+    assert unexpected is not None
+    assert required.message == "This change has new errors or advice to accept, so Finzytrack did not save it yet."
+    assert required.next_step == (
+        "Check the new errors and advice listed. To save the change anyway, accept them and save it again."
+    )
+    assert unexpected.message == (
+        "This change has no new errors or advice to accept, but the request accepted some, so Finzytrack did not save"
+        " it."
+    )
 
 
 # ---- the input's shape -------------------------------------------------------------------------------------------

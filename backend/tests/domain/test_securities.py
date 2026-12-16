@@ -13,7 +13,7 @@ import pytest
 
 from app.domain.cash_codes import CASH
 from app.domain.check_scale import at_scale, check_scale
-from app.domain.securities import holds_or_allows_security, is_security, pad_refused
+from app.domain.securities import holds_or_allows_security, is_security, pad_fills_beyond, pad_refusal
 
 pytestmark = [pytest.mark.cap("CAP-ACCT-ASSERTIONS")]
 
@@ -99,35 +99,77 @@ def test_pad_is_refused_when_a_checked_commodity_is_a_security() -> None:
     """Verifier V1: an empty account whose `open` names nothing (or only money), checked for 25 VTI with a pad: the
     pad would create 25 VTI from equity with no cost. A checked commodity counts as the subtree's own codes do."""
     marks = {"VTI": False}
-    assert pad_refused([], [], ["VTI"], marks, ("EUR",))
-    assert pad_refused(["EUR"], ["EUR"], ["EUR", "VTI"], marks, ("EUR",))
-    assert pad_refused([], [], ["XAU"], NO_ROWS, ("EUR",))  # unrowed gold: a security by the mirror's rule
-    assert pad_refused([], [], ["ZEN-MULTIASSET-G"], NO_ROWS, ("EUR",))
+    assert pad_refusal([], [], ["VTI"], marks, ("EUR",)) == "checks_security"
+    assert pad_refusal(["EUR"], ["EUR"], ["EUR", "VTI"], marks, ("EUR",)) == "checks_security"
+    assert pad_refusal([], [], ["XAU"], NO_ROWS, ("EUR",)) == "checks_security"  # unrowed gold: a security
+    assert pad_refusal([], [], ["ZEN-MULTIASSET-G"], NO_ROWS, ("EUR",)) == "checks_security"
 
 
 def test_pad_is_offered_on_a_new_eur_account_checked_in_eur() -> None:
-    assert not pad_refused(["EUR"], [], ["EUR"], NO_ROWS, ("EUR",))
-    assert not pad_refused([], [], ["EUR", "BEF"], NO_ROWS, ("EUR",))
-    assert pad_refused(["VTI"], [], ["EUR"], {"VTI": False}, ("EUR",))  # the subtree still counts
+    assert pad_refusal(["EUR"], [], ["EUR"], NO_ROWS, ("EUR",)) is None
+    assert pad_refusal([], [], ["EUR", "BEF"], NO_ROWS, ("EUR",)) is None
+    assert pad_refusal(["VTI"], [], ["EUR"], {"VTI": False}, ("EUR",)) == "holds_security"  # the subtree still counts
+    assert pad_refusal([], ["VTI"], ["VTI"], {"VTI": False}, ()) == "holds_security"  # the subtree's reason first
+
+
+def test_what_a_pad_fills_beyond_the_check() -> None:
+    """Red team RF-1 (owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)"): Beancount's pad fills the
+    next failing check of every commodity on the account and the accounts under it, so the plan's own balance changes
+    say what it fills. The check's own commodities on the account, and the pad source's side, are what was asked."""
+    effect = [
+        ("Assets:A", "EUR", "12.00"),  # the check's own commodity: asked
+        ("Equity:Adj", "EUR", "-12.00"),
+        ("Assets:A", "USD", "20.00"),  # a later failing USD check: beyond
+        ("Equity:Adj", "USD", "-20.00"),
+        ("Assets:A", "VTI", "25"),  # a later failing VTI check: beyond
+        ("Equity:Adj", "VTI", "-25"),
+    ]
+    assert pad_fills_beyond(effect, "Assets:A", "Equity:Adj", ["EUR"]) == [
+        ("Assets:A", "USD", "20.00"),
+        ("Assets:A", "VTI", "25"),
+    ]
+    assert pad_fills_beyond(effect, "Assets:A", "Equity:Adj", ["EUR", "USD", "VTI"]) == []
+    assert pad_fills_beyond([("Assets:Other", "EUR", "1.00")], "Assets:A", "Equity:Adj", ["EUR"]) == [
+        ("Assets:Other", "EUR", "1.00")  # any other account is beyond, whatever its commodity
+    ]
+    assert pad_fills_beyond([], "Assets:A", "Equity:Adj", ["EUR"]) == []
 
 
 # ---- the scale ---------------------------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
-    ("code", "display", "digits"),
+    ("code", "display", "money", "digits"),
     [
-        ("EUR", 2, 2),  # the ledger's own scale
-        ("EUR", 3, 3),  # the ledger's display wins over ISO's 2
-        ("KWD", None, 3),  # no number written yet: ISO 4217's minor unit
-        ("JPY", None, 0),
-        ("XAU", None, 2),  # ISO lists it with no minor unit: 2
-        ("VOO", None, 2),  # no row, no ISO unit: 2
-        ("VOO", 0, 0),  # units written as whole numbers
+        # Owner, 2026-12-16: "ISO for currencies (Recommended)": money is written at its ISO 4217 minor unit
+        ("EUR", 2, True, 2),
+        (
+            "CHF",
+            0,
+            True,
+            2,
+        ),  # red team RF-2: a ledger that writes CHF as whole numbers; 291.5 must not pass at 0.08 off
+        ("GBP", 4, True, 2),  # red team RF-3: price lines at 4 decimals; 996.30 must not fail where Beancount passes it
+        ("EUR", 3, True, 2),
+        ("KWD", None, True, 3),
+        ("KWD", 2, True, 3),
+        ("JPY", 2, True, 0),  # no point added to a whole yen amount
+        ("JPY", None, True, 0),
+        # securities, and money with no ISO minor unit: the ledger's own display scale, else 2
+        ("VOO", 0, False, 0),  # units written as whole numbers
+        ("ZEN-FUND", 3, False, 3),
+        ("VOO", None, False, 2),
+        ("XAU", None, False, 2),  # a metal: ISO gives no minor unit
+        ("XAU", 3, False, 3),
+        ("CLF", 0, False, 0),  # a fund ISO lists with 4 decimals: a security, so the ledger's scale, not ISO's
+        ("SATS", 8, True, 8),  # an operating currency ISO does not list
+        ("BEF", None, True, 2),  # a withdrawn currency: money, no minor unit listed
     ],
 )
-def test_the_checks_scale_is_the_ledgers_else_isos_else_two(code: str, display: int | None, digits: int) -> None:
-    assert check_scale(code, display) == digits
+def test_money_takes_isos_scale_and_the_rest_the_ledgers_else_two(
+    code: str, display: int | None, money: bool, digits: int
+) -> None:
+    assert check_scale(code, display, money=money) == digits
 
 
 @pytest.mark.parametrize(

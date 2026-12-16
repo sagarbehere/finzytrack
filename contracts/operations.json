@@ -2123,7 +2123,7 @@
           },
           "RecordedError": {
             "additionalProperties": false,
-            "description": "A new ledger error the change was saved with (S0256; ADR-0067: \"Saved with 1 warning accepted\"), as its record\nholds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the\nentry it names (null when that entry has none). Texts untrusted.",
+            "description": "A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: \"Saved with 1\nwarning accepted\"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message\n(Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account\nand date of the entry it names (null when that entry has none). Texts untrusted.",
             "properties": {
               "key": {
                 "title": "Key",
@@ -3634,7 +3634,7 @@
           },
           "NewLedgerError": {
             "additionalProperties": false,
-            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "description": "What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the\nplan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`\ntrue, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` \"this account already has a\ncheck of that commodity at the end of that day\", `PadFillsMore` \"the pad also fills a commodity or an account the\ncheck does not name\"), and the account and date of the entry it names when that entry has them (a balance\nassertion does; a transaction names no one account: null).",
             "properties": {
               "key": {
                 "title": "Key",
@@ -3672,6 +3672,10 @@
                   }
                 ],
                 "title": "Date"
+              },
+              "advice": {
+                "title": "Advice",
+                "type": "boolean"
               }
             },
             "required": [
@@ -3679,7 +3683,8 @@
               "type",
               "message",
               "account",
-              "date"
+              "date",
+              "advice"
             ],
             "title": "NewLedgerError",
             "type": "object"
@@ -5468,7 +5473,7 @@
           },
           "NewLedgerError": {
             "additionalProperties": false,
-            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "description": "What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the\nplan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`\ntrue, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` \"this account already has a\ncheck of that commodity at the end of that day\", `PadFillsMore` \"the pad also fills a commodity or an account the\ncheck does not name\"), and the account and date of the entry it names when that entry has them (a balance\nassertion does; a transaction names no one account: null).",
             "properties": {
               "key": {
                 "title": "Key",
@@ -5506,6 +5511,10 @@
                   }
                 ],
                 "title": "Date"
+              },
+              "advice": {
+                "title": "Advice",
+                "type": "boolean"
               }
             },
             "required": [
@@ -5513,7 +5522,8 @@
               "type",
               "message",
               "account",
-              "date"
+              "date",
+              "advice"
             ],
             "title": "NewLedgerError",
             "type": "object"
@@ -6569,7 +6579,7 @@
           },
           "NewLedgerError": {
             "additionalProperties": false,
-            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "description": "What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the\nplan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`\ntrue, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` \"this account already has a\ncheck of that commodity at the end of that day\", `PadFillsMore` \"the pad also fills a commodity or an account the\ncheck does not name\"), and the account and date of the entry it names when that entry has them (a balance\nassertion does; a transaction names no one account: null).",
             "properties": {
               "key": {
                 "title": "Key",
@@ -6607,6 +6617,10 @@
                   }
                 ],
                 "title": "Date"
+              },
+              "advice": {
+                "title": "Advice",
+                "type": "boolean"
               }
             },
             "required": [
@@ -6614,7 +6628,8 @@
               "type",
               "message",
               "account",
-              "date"
+              "date",
+              "advice"
             ],
             "title": "NewLedgerError",
             "type": "object"

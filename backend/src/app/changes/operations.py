@@ -291,9 +291,10 @@ class RecordedBreak(BaseModel, frozen=True, extra="forbid"):
 
 
 class RecordedError(BaseModel, frozen=True, extra="forbid"):
-    """A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
-    holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
-    entry it names (null when that entry has none). Texts untrusted."""
+    """A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: "Saved with 1
+    warning accepted"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message
+    (Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account
+    and date of the entry it names (null when that entry has none). Texts untrusted."""
 
     key: str
     type: Untrusted

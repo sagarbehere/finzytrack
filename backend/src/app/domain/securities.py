@@ -17,19 +17,27 @@ it allows one when its `open` names one. The callers gather the codes (`allowed`
   `open` and the postings of its subtree.
 Accounts and Investments call this one predicate (EP-23); nothing else reads a code's look.
 
-**Pad** (`pad_refused`; A-accounts §2; owner, 2026-12-16: "Refuse Pad for a security (Recommended)"): Beancount's pad
+**Pad** (`pad_refusal`; A-accounts §2; owner, 2026-12-16: "Refuse Pad for a security (Recommended)"): Beancount's pad
 fills whatever its next check names, so a pad is refused when the account's subtree holds or allows a security, **or
 when any commodity the check names is one**: a pad on an empty account checked for 25 VTI would create 25 VTI from
 equity with no cost (verifier V1, S2000 round 1).
+
+**What a pad fills** (`pad_fills_beyond`; owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)"; red
+team RF-1, S2000 round 2): Beancount's `pad` stays active on its account until the account's next `pad`, and fills the
+next failing check of **every** commodity on the account and the accounts under it, not only the commodities the new
+check names. So what a pad fills is read from the plan's own Beancount load (its balance changes), never predicted:
+every change other than the pad source's own side and the check's own commodities on its account is beyond what was
+asked. The operation refuses a pad that fills a security beyond the check (`is_security`) and advises on any other.
 """
 
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
+from typing import Literal
 
 from app.domain.cash_codes import CASH
 
-__all__ = ["holds_or_allows_security", "is_security", "pad_refused"]
+__all__ = ["PadRefusal", "holds_or_allows_security", "is_security", "pad_fills_beyond", "pad_refusal"]
 
 
 def is_security(code: str, marks: Mapping[str, bool], operating: Collection[str]) -> bool:
@@ -49,15 +57,30 @@ def holds_or_allows_security(
     return any(is_security(code, marks, operating) for codes in (allowed, posted) for code in codes)
 
 
-def pad_refused(
+type PadRefusal = Literal["holds_security", "checks_security"]
+
+
+def pad_refusal(
     allowed: Iterable[str],
     posted: Iterable[str],
     checked: Iterable[str],
     marks: Mapping[str, bool],
     operating: Collection[str],
-) -> bool:
-    """Whether a pad is refused on a check of `checked` (the module's Pad rule): `allowed` and `posted` are the codes of
-    the account's whole subtree, `checked` the commodities the check names."""
-    return holds_or_allows_security(allowed, posted, marks, operating) or any(
-        is_security(code, marks, operating) for code in checked
-    )
+) -> PadRefusal | None:
+    """Why a pad is refused on a check of `checked` before it is planned (the module's Pad rule), or None: `allowed`
+    and `posted` are the codes of the account's whole subtree (`holds_security`), `checked` the commodities the check
+    names (`checks_security`). What the plan's pad fills is `pad_fills_beyond`'s, after the plan."""
+    if holds_or_allows_security(allowed, posted, marks, operating):
+        return "holds_security"
+    if any(is_security(code, marks, operating) for code in checked):
+        return "checks_security"
+    return None
+
+
+def pad_fills_beyond(
+    effect: Iterable[tuple[str, str, str]], account: str, pad_from: str, checked: Collection[str]
+) -> list[tuple[str, str, str]]:
+    """Of a balance check's plan `effect` (each `(account, commodity, delta)` the plan's load moves), what its pad fills
+    beyond the check (the module's last rule): every change that is neither on the pad's source nor one of the checked
+    commodities on the checked account, in the order given."""
+    return [(a, c, d) for a, c, d in effect if a != pad_from and not (a == account and c in checked)]

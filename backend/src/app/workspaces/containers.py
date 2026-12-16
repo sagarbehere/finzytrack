@@ -69,7 +69,7 @@ from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
-from app.workspaces.writes import Guard, Kinds, Previewed
+from app.workspaces.writes import Advise, Guard, Kinds, Previewed
 
 LOCAL: Final = "local"
 """The folder of the workspaces' machine-local state under the app's folder (as the trail's, `trail_files.LOCAL`)."""
@@ -92,6 +92,7 @@ class Previews(Protocol):
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
     ) -> Previewed | DomainError: ...
 
 
@@ -307,6 +308,7 @@ class WorkspaceContainer:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
     ) -> Previewed | DomainError:
         """Plan `mutator`'s `request` on the published generation `generation` of this open's ledger and keep the plan
         (S0236; `app.workspaces.writes.WorkspacePreviews`): the kept plan, or the refusal. Blocking: it waits for the
@@ -314,11 +316,20 @@ class WorkspaceContainer:
         wiring bug (`NoOpenedLedger`, `INTERNAL`). `ai`: an agent's or the assistant's propose, which waits behind at
         most one other's and is otherwise answered `BUSY` (`WorkspacePreviews`). `binding`: what the propose shows,
         bound into the plan's preview hash (S0238); `guard`: the reconciled-balance guard on the pinned generation
-        (S0239); `kinds`: the accounts' kinds on it (S0256)."""
+        (S0239); `kinds`: the accounts' kinds on it (S0256); `advise`: the propose's own advice (S2000)."""
         if self.ledger is None or self.previews is None:
             raise NoOpenedLedger(self.key)
         return self.previews.preview(
-            self.key, self.ledger, generation, mutator, request, ai=ai, binding=binding, guard=guard, kinds=kinds
+            self.key,
+            self.ledger,
+            generation,
+            mutator,
+            request,
+            ai=ai,
+            binding=binding,
+            guard=guard,
+            kinds=kinds,
+            advise=advise,
         )
 
     def apply(

@@ -2078,6 +2078,13 @@ class CheckFacts:
     existing: tuple[str, ...]
 
 
+def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:
+    """The mirror's `is_currency` mark of each of `codes` it has a row for (ADR-0025; S2000 round 2: the commodities a
+    pad fills, read on the generation the propose pinned)."""
+    require_table(con, "m_commodities")
+    return _is_currency(con, tuple(dict.fromkeys(codes)))
+
+
 def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], date: str) -> CheckFacts:
     """`CheckFacts` of a check of `codes` on `account` dated `date` (the module's subtree test, `_under`: the account
     itself and every name below it). Its cost: one scan of the opens, one of the postings, one of the account's

@@ -41,6 +41,7 @@ export const BALANCE_ERROR = {
   message: 'Balance failed for Liabilities:Card',
   account: 'Liabilities:Card',
   date: '2026-12-01',
+  advice: false,
 } as NewError
 
 export const OTHER_ERROR = {
@@ -49,6 +50,17 @@ export const OTHER_ERROR = {
   message: 'Account Expenses:Old is closed',
   account: 'Expenses:Old',
   date: '2026-12-02',
+  advice: false,
+} as NewError
+
+/** Finzytrack's own advice on a plan (S2000): the ledger gets no error; acknowledged as the errors are. */
+export const ADVICE = {
+  key: 'adv-exists',
+  type: 'BalanceCheckExists',
+  message: 'This account already has a balance check of EUR at the end of 2026-11-30. Saving adds a second one.',
+  account: 'Assets:Bank:Checking',
+  date: '2026-12-01',
+  advice: true,
 } as NewError
 
 export const proposal = (over: Partial<Proposal> = {}): Proposal =>

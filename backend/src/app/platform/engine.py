@@ -436,6 +436,10 @@ class PreviewError:
     account: str | None = None
     date: str | None = None
     balance: PreviewBalance | None = None
+    advice: bool = False
+    """Finzytrack's own advice, not a Beancount error (S2000 round 2, verifier W3): a propose's `advise` adds it to
+    the plan's new errors (`app.workspaces.writes.submit_preview`), acknowledged the same way; the engine never sends
+    one."""
 
 
 @dataclass(frozen=True, slots=True)

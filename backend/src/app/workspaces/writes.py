@@ -297,6 +297,12 @@ type Guard = Callable[[tuple[PreviewError, ...]], tuple[BrokenBalance, ...] | Do
 reader of the generation it pinned, the preview's baseline): the balances the new errors break, or the refusal of a
 baseline that cannot be read. This layer never imports the rule (`app.ops` is above it)."""
 
+type Advise = Callable[[tuple[PreviewDelta, ...]], tuple[PreviewError, ...] | DomainError]
+"""A propose's own advice on its plan (S2000; owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)" and "Ask
+Beancount, then refuse/advise (Recommended)"): given the balances the engine's load of the plan moves, Finzytrack's
+advice (each `PreviewError.advice` true), listed after the engine's new errors so its key is bound in the hash and the
+apply asks for it as for any new error; or a refusal, which keeps no plan (a pad that would fill a security)."""
+
 type Kinds = Callable[[tuple[str, ...]], tuple[tuple[str, AccountKind], ...] | DomainError]
 """The accounts' kinds an operation hands the preview (S0256; the mirror of the generation it pinned, as the guard's):
 for the names asked, each one's canonical kind (ADR-0024) by name, a name of no known kind left out, or the refusal of
@@ -312,6 +318,7 @@ def submit_preview(
     binding: Binding = NO_BINDING,
     guard: Guard | None = None,
     kinds: Kinds | None = None,
+    advise: Advise | None = None,
 ) -> JobTicket | Failed:
     """Queue the preview of `mutator`'s `request`, resolved on the published generation `generation`. Its value is
     `Previewed` (the plan kept in the store) or `NotPrepared(error)` (`app.platform.engine_jobs.preview`; an engine
@@ -322,13 +329,17 @@ def submit_preview(
     engine's new errors before the plan is kept, its list bound in the plan; its refusal keeps no plan; with none the
     plan's list is None ("not checked", never answered as a `Proposal`). `kinds` (S0256): run after the guard on the
     accounts of the net effect and of the broken balances, its answer kept beside the plan (`WritePlan.account_kinds`)
-    with the new errors' texts; its refusal keeps no plan; with none no kind is kept."""
+    with the new errors' texts; its refusal keeps no plan; with none no kind is kept. `advise` (S2000): run on the
+    engine's balance changes, its advice listed after the engine's new errors (`Advise`); its refusal keeps no plan."""
 
     def keep(prepared: Prepared) -> Previewed | NotPrepared:
         breaks = None if guard is None else guard(prepared.new_errors)  # Beancount's errors only
         if isinstance(breaks, DomainError):
             return NotPrepared(breaks)
-        new_errors = (*prepared.new_errors, *binding.advice)  # the propose's advice, acknowledged as one (S2000 Q1)
+        advice = () if advise is None else advise(prepared.net_effect)
+        if isinstance(advice, DomainError):
+            return NotPrepared(advice)
+        new_errors = (*prepared.new_errors, *advice)  # the propose's advice, acknowledged as the errors are (S2000)
         names = tuple(sorted({d.account for d in prepared.net_effect} | {b.account for b in breaks or ()}))
         kept_kinds = () if kinds is None else kinds(names)
         if isinstance(kept_kinds, DomainError):
@@ -422,19 +433,25 @@ class WorkspacePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
     ) -> Previewed | DomainError:
         """Queue the preview on `generation` and wait for it (blocking: a worker thread, EP-25): the kept plan, or the
         refusal (`NotPrepared`'s, the queue's, `BUSY` for an AI caller while another AI preview runs, or `INTERNAL` for
         an answer that is neither). `binding`: what the propose shows, bound into the plan's hash (S0238); `guard`: the
-        reconciled-balance guard (S0239, `submit_preview`); `kinds`: the accounts' kinds (S0256, `submit_preview`)."""
+        reconciled-balance guard (S0239, `submit_preview`); `kinds`: the accounts' kinds (S0256, `submit_preview`);
+        `advise`: the propose's own advice (S2000, `submit_preview`)."""
         if ledger.lineage is None:
             return error(ErrorCode.INTERNAL)  # an open without a lineage serves no write (a wiring bug, fail closed)
         if not ai:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds)
+            return self._preview(
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise
+            )
         if not self.ai_slot.acquire(blocking=False):
             return error(ErrorCode.BUSY)
         try:
-            return self._preview(key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds)
+            return self._preview(
+                key, ledger.root, ledger.lineage, generation, mutator, request, binding, guard, kinds, advise
+            )
         finally:
             self.ai_slot.release()
 
@@ -449,9 +466,10 @@ class WorkspacePreviews:
         binding: Binding,
         guard: Guard | None,
         kinds: Kinds | None = None,
+        advise: Advise | None = None,
     ) -> Previewed | DomainError:
         target = WriteTarget(key, root, lineage, self.app_local_data, self.app_cache)
-        ticket = submit_preview(self.services, target, generation, mutator, request, binding, guard, kinds)
+        ticket = submit_preview(self.services, target, generation, mutator, request, binding, guard, kinds, advise)
         if isinstance(ticket, Failed):
             return ticket.error
         out = ticket.wait()
