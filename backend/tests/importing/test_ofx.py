@@ -558,6 +558,17 @@ def test_the_zones_the_closings_dates_state_are_kept(
     assert line.date == date(int(posted[:4]), int(posted[4:6]), int(posted[6:8]))
 
 
+def test_a_statement_without_dtend_whose_zoned_dates_agree_proves_one_zone() -> None:
+    # verifier V5-3: with no DTEND, DTASOF and the lines alone decide; they agree
+    data = v1(
+        bank(trn(posted=at("20260315", "220000[-5:EST]")), balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))
+    )
+    data = data.replace(b"<DTEND>20260316", b"")
+    s = only(data)
+    assert s.end is None
+    assert (s.zones, s.zones_differ) == (frozenset({"-05:00"}), False)
+
+
 def test_every_lines_zone_counts() -> None:
     # V3-4: the second line's zone, not only the first's
     first, second = trn(posted=at("20260315", "100000[-5:EST]")), trn(posted=at("20260315", "110000[+0:UTC]"))

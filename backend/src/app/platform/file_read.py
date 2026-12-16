@@ -165,7 +165,9 @@ def _local_links(path: str) -> None:
     """Windows: the text of each link of the name's own chain, put to `not_local` before anything resolves it, so a
     link of that chain to a share is refused without contacting its host (verifier Q-1). A drive path written with the
     long-path prefix (as the system may store a link's text) is a drive path. Stops at the first name that is no link;
-    a chain longer than the 63 links Windows follows is refused `link_out`, never handed on (verifier V4-2). A folder
+    a chain of 63 links or more (about what Windows follows, its count taking parent folders too) is refused
+    `link_out`, never handed on (verifier V4-2, V5-1); a cycle of links is refused so too (on POSIX the resolve answers
+    `missing`; BL-1507). A folder
     on the way that is a link to a share is not seen here (the module's stated limits)."""
     current = path
     for _ in range(_LINKS):
@@ -180,7 +182,7 @@ def _local_links(path: str) -> None:
         if _not_local(text):
             raise FileUnreadable("not_local")
         current = os.path.join(os.path.dirname(current), text)
-    raise FileUnreadable("link_out")  # longer than any chain the system follows: not in the name's folder
+    raise FileUnreadable("link_out")  # 63 links or more (or a cycle): about as many as the system follows
 
 
 def _look(target: str) -> os.stat_result:

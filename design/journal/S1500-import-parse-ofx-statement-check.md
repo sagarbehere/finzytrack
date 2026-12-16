@@ -187,4 +187,20 @@ Head verified: af635027. PASS WITH FINDINGS, no High or Medium (report in the pr
 - Checks changed, each with its must-not-pass test: the one zone rule → `test_the_zones_the_closings_dates_state_are_kept` (the mirror rows, the DTEND row, the all-agree row), `test_every_lines_zone_counts`; the link bound → `test_a_chain_of_links_ending_at_a_share_is_refused_before_the_resolve`, `test_a_chain_of_links_longer_than_windows_follows_is_refused_never_resolved`.
 - Self-mutation on the changed lines (the mutants runner, plan in the session scratchpad, each copy asserting `app.__file__` lies in it): 5 loosening mutants (V3-3's rule back, DTEND left out of the dates, the bound back at 40, the run-out silent, one link only): 5 killed.
 
+## Verifier round 5 (scoped to fix round 4)
+Head verified: c00895bc. PASS WITH FINDINGS, four Low, no High or Medium (report in the private review archive, `S1500-verifier-r5.md`). Landed with tests and docs only, no further round (PROCESS.md §3, review budget: Low (c)/(d) fixed with tests or docs, (e) a row or a stated limit).
+
+| ID | Sev | Class | Finding | Disposition |
+| --- | --- | --- | --- | --- |
+| V5-1 | L | e | `_local_links` refuses a chain of exactly 63 links; the docs said "longer than 63" | docs: "63 links or more" (the docstring, the comment, §4.3); the bound unchanged (Windows's 63 counts parent folders too, so the figure is approximate either way) |
+| V5-2 | L | e | a link cycle answers `link_out` on Windows and `missing` on POSIX; neither says "cycle" | BL-1507; stated in the docstring and §4.3 |
+| V5-3 | L | c | no test of a file without DTEND whose zoned dates agree (`dtend-always` survived) | test `test_a_statement_without_dtend_whose_zoned_dates_agree_proves_one_zone`; the mutant killed |
+| V5-4 | L | d | BL-1506 filed under `WS-IMPORT` | its Area is `WS-QA` |
+
+**At landing** the full push gate's `vue-tsc` refused the frontend's error-code list (`tests/unit/api/contract.test.ts`), which fix round 2's `ANCHOR_WRONG_CURRENCY` had not reached: the mid-slice gate does not run it. Added in the landing commit.
+
+**Rows at landing:** none of this slice's rows was set `in-progress` at hand-off, so none closes: BL-0498 stays open (part (3) moves with I6 and BL-1500), L4-04 stays open (its reconcile half and the CSV and XLS wiring, BL-1500), and BL-1500 to BL-1507 are open or deferred as filed. The capability rows (CAP-IMP-ANCHOR-CHECK, CAP-IMP-OFX-DETECT, CAP-RECON-IMPORT-CHECK, CAP-IMP-OFX) stay `partial`. A-import B.7 marks I4b part 1 built.
+
 ## Retro
+S1500 took four fix rounds and two red teams, mostly in the statement check and in the port's edges. The cheaper gate would have been the brief's neighbours listing a day's empty-cell tail, unzoned dates and Windows link texts.
+For the owner's batch: the common OFX shape (a zoned DTASOF beside date-only lines) now never shows the closed day, by the owner's "Only when they agree" rule; worth one look with real bank files when I10 shows it.

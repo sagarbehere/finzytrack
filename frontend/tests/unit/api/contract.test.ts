@@ -121,6 +121,7 @@ describe('[S0046] the generated API types', () => {
       | 'ANCHOR_NEEDED'
       | 'ANCHOR_WRONG_KIND'
       | 'ANCHOR_NOT_OPEN'
+      | 'ANCHOR_WRONG_CURRENCY'
       | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
