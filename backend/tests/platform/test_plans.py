@@ -247,7 +247,15 @@ def test_a_plan_holds_texts_and_hashes_never_entries() -> None:
 
 
 def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
-    from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
+    from app.platform.engine import (
+        PreviewBalance,
+        PreviewDelta,
+        PreviewEntry,
+        PreviewError,
+        PreviewOld,
+        PreviewPosting,
+        PreviewSplice,
+    )
     from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts
 
     plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None"}
@@ -262,6 +270,8 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
         PreviewSplice,
         BrokenBalance,
         UndoneFacts,
+        PreviewError,  # S2000 round 1: the propose's advice (`Binding.advice`)
+        PreviewBalance,
     )
     for record in records:
         for f in dataclasses.fields(record):
@@ -278,6 +288,9 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
                 "datetime",  # S0267: when that change was saved (an instant, bound as its ISO text)
                 "PreviewChange",  # S0268: a literal, "added" | "changed" | "removed"
                 "PreviewOld | None",
+                "tuple[PreviewError, ...]",  # S2000 round 1: `Binding.advice`
+                "int | None",  # a new error's line
+                "PreviewBalance | None",  # a failed check's numbers
             }, (record.__name__, f.name, f.type)
 
 
