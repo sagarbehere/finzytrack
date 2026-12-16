@@ -87,7 +87,7 @@ describe('[BL-1002] vitest: the slot count under the gate caps every run, its ow
     expect(ids).toEqual(new Set(['1']))
   })
 
-  it.skipIf(cpus().length < 3)('without it, vitest starts more than one worker', async () => {
-    expect((await vitestPoolIds(ungated(), [])).size).toBeGreaterThan(1)
+  it('without it, the command line count holds (vitest runs as it always did)', async () => {
+    expect(await vitestPoolIds(ungated(), ['--maxWorkers', '2'])).toEqual(new Set(['1', '2']))
   })
 })

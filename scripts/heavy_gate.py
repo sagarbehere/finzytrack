@@ -418,7 +418,7 @@ class Stop(Exception):
         self.sig = sig
 
 
-def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int) -> int:
+def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int | None = None) -> int:
     child: subprocess.Popen[bytes] | None = None
     got: list[int] = []
 
@@ -442,7 +442,7 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: 
             lease = gate.acquire([os.getpid()], label, max_wait)
             if lease is None:
                 return EXIT_STILL_WAITING
-        env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(count)}  # S1002: the slot's worker count
+        env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(count or workers(os.cpu_count()))}  # S1002
         held = True
         go_r, go_w = os.pipe()
         try:

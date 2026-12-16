@@ -607,7 +607,7 @@ class WorkerCount(Rig):
             + "".join(f"def test_{i}():\n    pathlib.Path(os.environ['SEEN'], os.environ['PYTEST_XDIST_WORKER'])"
                       f".write_text(os.environ['PYTEST_XDIST_WORKER_COUNT'])\n" for i in range(4)))
         cmd = [str(python), "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider", "--rootdir", str(suite),
-               "-c", os.devnull, str(suite)]
+               "-c", os.devnull, "--basetemp", str(self.base / "pytest"), str(suite)]
         ungated = {k: v for k, v in self.env.items() if k not in VARIABLES}
         ungated["SEEN"] = str(out)
 
