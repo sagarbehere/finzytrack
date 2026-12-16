@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from ledger_engine.ledger.core import pads
+from ledger_engine.ledger.core import source_edit as se
 from tests.ledger.test_balance_add import amt, ok, prepare, req, write
 
 pytestmark = [pytest.mark.inv("INV-22")]
@@ -120,3 +121,44 @@ def test_a_transaction_the_ledger_flags_p_itself_is_no_fill(tmp_path: Path) -> N
     (the producers' property found it: a generated ledger's `P` transaction refused every plan)."""
     main = TWO + '2024-01-06 P "by hand"\n  Assets:Bank  1.00 EUR\n  Income:Salary  -1.00 EUR\n'
     assert fills(tmp_path, main, amounts=[amt("101.00")]) == ()
+
+
+# ---- which lines the plan inserted (finance red team RF3-1, RF3-2; verifier F2) ------------------------------------
+
+
+def test_an_older_pad_on_the_last_line_of_a_file_without_a_final_newline_stays_older(tmp_path: Path) -> None:
+    """RF3-1: the append to a file with no final newline begins inside its old last line; that line (the account's
+    older pad) is not the plan's, so the fill is an older pad's fill of the new check (advice or refusal), never the
+    check's own."""
+    main = TWO + "2024-01-10 pad Assets:Bank Equity:Old"  # no final newline
+    got = fills(tmp_path, main, amounts=[amt("80.00", "USD")])
+    assert got == (
+        pads.Fill(
+            D(2024, 1, 10), "Assets:Bank", "Equity:Old", "30.00", "USD", "Assets:Bank", D(2024, 2, 1), False, True
+        ),
+    )
+
+
+def test_an_older_check_on_the_last_line_without_a_final_newline_is_not_the_plans(tmp_path: Path) -> None:
+    """RF3-2: an older pad fills the file's last line, an older check; a new check elsewhere does not make that fill
+    the plan's."""
+    main = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n2024-01-15 balance Assets:Bank  110.00 EUR"
+    assert fills(tmp_path, main, account="Assets:Bank", amounts=[amt("50.00", "USD")]) == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "splice", "expected"),
+    [
+        # an append after a final newline: the blank line before the entry is not counted, the entry's lines are
+        ("a\nb\n", se.Splice(4, 4, "", "\nc\nd\n", 4), {4, 5}),
+        # an append to a file with no final newline begins inside line 2: line 2 is not the plan's
+        ("a\nb", se.Splice(3, 3, "", "\n\nc\n", 3), {4}),
+        ("a\r\nb", se.Splice(4, 4, "", "\r\n\r\nc\r\n", 4), {4}),
+        # an insert before an existing line: that line (after the insert) is not the plan's (verifier F2)
+        ("a\nz\n", se.Splice(2, 2, "", "c\n\n", 2), {2}),
+        ("a\n", se.Splice(2, 2, "", "", 2), set()),
+    ],
+)
+def test_the_inserted_lines_are_the_new_entries_lines_only(text: str, splice: se.Splice, expected: set[int]) -> None:
+    new = text[: splice.start] + splice.new + text[splice.end :]
+    assert pads.inserted_lines({"/L/main": new}, {"/L/main": (splice,)}) == {("/L/main", n) for n in expected}

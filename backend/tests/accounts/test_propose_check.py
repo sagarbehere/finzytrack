@@ -261,9 +261,7 @@ def test_an_account_the_ledger_does_not_declare_is_refused_and_nothing_is_planne
 @pytest.mark.parametrize(
     "account",
     [
-        "Assets:Broker",  # a parent above an account that holds VTI
         "Assets:Broker:VTI",  # holds VTI
-        "Assets:Plan",  # a parent above an account whose open allows VTI
         "Assets:Plan:Fund",  # its open allows VTI, nothing posted yet
         "Assets:Unrowed",  # its open allows an unrowed fund code
     ],
@@ -274,6 +272,22 @@ def test_pad_is_refused_on_an_account_that_holds_or_allows_a_security(rig: Check
     assert (status, code, details) == (422, "PAD_NOT_OFFERED", {"why": "holds_security"})
     assert rig.previews.orders == []
     ok(rig, check(account=account, amounts=amounts))  # the same check without a pad is planned (MR2-1)
+
+
+@pytest.mark.parametrize("account", ["Assets:Broker", "Assets:Plan"])
+def test_pad_is_refused_on_a_parent_account(rig: CheckRig, account: str) -> None:
+    """Owner, 2026-12-16: "No Pad on a parent (Recommended)": Beancount books a parent's pad on the parent itself, so
+    it never meets a sub-account's check (red team RF3-3, verifier F1). Pad is offered only on an account with no
+    account under it; refused at `/pad_from`, nothing planned; the same check without a pad is planned."""
+    amounts = [{"number": "0", "commodity": "USD"}]
+    r = rig.post(check(account=account, amounts=amounts, pad_from="Equity:Adjustments"))
+    status, code, _ = refusal(r)
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert [(i["path"], i["message"]) for i in body(r)["error"]["issues"]] == [
+        ("/pad_from", "Pad the account you are checking: Pad is offered only on an account with no accounts under it.")
+    ]
+    assert rig.previews.orders == []
+    ok(rig, check(account=account, amounts=amounts))
 
 
 @pytest.mark.parametrize("account", ["Assets:Bank", "Assets:Fresh", "Assets:Broker:Cash", "Assets:Jpy"])
@@ -432,13 +446,21 @@ def test_a_pad_that_also_fills_a_later_check_is_advice_naming_the_fill(rig: Chec
     assert answer["data"]["ack_required"] is True
 
 
-def test_a_pad_on_a_parent_that_fills_a_sub_accounts_check_names_both(rig: CheckRig) -> None:
-    rig.previews.answer = padded(fill("USD", "-5.00", account="Assets:Broker", check_account="Assets:Broker:Cash"))
-    [advice] = advice_of(ok(rig, check(account="Assets:Broker", amounts=[{"number": "0", "commodity": "USD"}])))
+def test_an_earlier_pad_on_a_parent_says_it_books_on_the_parent_and_does_not_meet_the_check(rig: CheckRig) -> None:
+    """Verifier F1, red team RF3-3: an earlier pad on a parent (written by hand) fills around a sub-account's new
+    check. Beancount books the fill on the parent, and the check measures the sub-account only: the advice says so,
+    never "to meet"."""
+    parent = {"account": "Assets:Broker", "check_account": "Assets:Broker:Cash", "check_date": "2024-02-01"}
+    rig.previews.answer = padded(fill("USD", "5.00", **{**EARLIER, **parent}))  # type: ignore[arg-type]
+    [advice] = advice_of(ok(rig, check(account="Assets:Broker:Cash", amounts=[{"number": "45", "commodity": "USD"}])))
+    assert advice["type"] == "EarlierPadFills"
     assert advice["message"] == (
-        "The pad also adds -5.00 USD to Assets:Broker from Equity:Adjustments, to meet the USD balance check of"
-        " Assets:Broker:Cash at the end of 2024-03-09."
+        "An earlier pad of the parent account Assets:Broker, dated 2024-01-10 from Equity:Old, adds +5.00 USD to"
+        " Assets:Broker itself for this USD balance check at the end of 2024-01-31. It does not change"
+        " Assets:Broker:Cash, so it does not meet the check; Assets:Broker then holds +5.00 USD that no account"
+        " under it holds."
     )
+    assert "to meet" not in advice["message"]
 
 
 def test_a_pad_that_fills_only_its_own_check_has_no_advice(rig: CheckRig) -> None:

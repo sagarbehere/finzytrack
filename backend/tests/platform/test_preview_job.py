@@ -395,6 +395,17 @@ def test_a_moved_ledger_is_tried_again_in_a_fresh_engine(make: Any) -> None:
 
 
 DELTA: dict[str, object] = {"account": "Assets:Cash", "commodity": "USD", "delta": "-4.50"}
+PAD: dict[str, object] = {  # protocol v7 (S2000): one of the plan's pad fills
+    "pad_date": "2024-01-31",
+    "account": "Assets:Cash",
+    "source": "Equity:Adj",
+    "amount": "5.00",
+    "commodity": "USD",
+    "check_account": "Assets:Cash",
+    "check_date": "2024-02-01",
+    "new_pad": True,
+    "new_check": True,
+}
 ENTRY: dict[str, object] = {
     "change": "added",
     "key_digest": "d" * 64,
@@ -486,6 +497,8 @@ def test_a_failed_assertions_numbers_reach_the_kept_plan(make: Any) -> None:
         pytest.param(refused("load", "x") | {"net_effect": [DELTA]}, id="refused with a net effect"),
         pytest.param(MOVED | {"entries": list[object]()}, id="moved with an entry list"),
         pytest.param(stale("not_fresh", None) | {"entries": [ENTRY]}, id="stale with entries"),
+        pytest.param(refused("load", "x") | {"pads": [PAD]}, id="refused with a pad's fill"),  # S2000 (verifier F3)
+        pytest.param(MOVED | {"pads": [PAD]}, id="moved with a pad's fill"),
         # S0239 round 1 (verifier V1, INV-22): numbers only on a BalanceError that names its account and date
         pytest.param(answer(new_errors=[NUMBERED | {"type": "ValidationError"}]), id="numbers on another error"),
         pytest.param(answer(new_errors=[NUMBERED | {"account": None}]), id="numbers on an error with no account"),

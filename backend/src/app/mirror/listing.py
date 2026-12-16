@@ -2076,6 +2076,8 @@ class CheckFacts:
     operating: tuple[str, ...]
     precision: dict[str, int | None]
     existing: tuple[str, ...]
+    children: bool
+    """Whether an account the ledger opens lies under `account` (S2000 round 4: no Pad on a parent)."""
 
 
 def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:
@@ -2092,13 +2094,16 @@ def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], dat
     for table in ("m_accounts", "m_postings", "m_commodities", "m_balance_assertions"):
         require_table(con, table)
     allowed: list[str] = []
-    opens = f"SELECT currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
-    for (value,) in _run(con, opens, (account, account, account)):
+    children = False
+    opens = f"SELECT name, currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
+    for name, value in _run(con, opens, (account, account, account)):
         allowed += _currencies(value) or ()
+        children = children or _text(name) != account
     allowed_codes = tuple(dict.fromkeys(allowed))
     posted = _posted(con, account)
     marks = _is_currency(con, tuple(dict.fromkeys([*allowed_codes, *posted, *codes])))
     same_day = "SELECT amount_currency FROM m_balance_assertions WHERE account = ? AND date = ?"
     checked = {_text(c) for (c,) in _run(con, same_day, (account, date))}
     existing = tuple(c for c in dict.fromkeys(codes) if c in checked)
-    return CheckFacts(allowed_codes, posted, marks, _operating_currencies(con), _precisions(con, codes), existing)
+    operating = _operating_currencies(con)
+    return CheckFacts(allowed_codes, posted, marks, operating, _precisions(con, codes), existing, children)

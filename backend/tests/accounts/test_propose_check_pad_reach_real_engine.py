@@ -45,6 +45,8 @@ LEDGER = """option "operating_currency" "EUR"
 2020-01-01 open Assets:T2
 2020-01-01 open Assets:Z
 2020-01-01 open Assets:ZV
+2020-01-01 open Assets:PP
+2020-01-01 open Assets:PP:X
 
 2026-01-05 * "in"
   Assets:A  100.00 EUR
@@ -120,15 +122,33 @@ LEDGER = """option "operating_currency" "EUR"
   Income:X  -100.00 EUR
 2026-06-01 pad Assets:ZV Equity:Adj
 2026-07-01 balance Assets:ZV  100.00 EUR
+
+2026-01-05 * "in"
+  Assets:PP:X  40.00 USD
+  Income:X  -40.00 USD
+2026-06-01 pad Assets:PP Equity:Adj
 """
 
+NO_FINAL_NEWLINE = """option "operating_currency" "EUR"
 
-@pytest.fixture(scope="module")
-def user(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+2020-01-01 open Equity:Adj
+2020-01-01 open Income:X
+2020-01-01 open Assets:L
+2020-01-01 open Assets:O
+2026-01-05 * "in"
+  Assets:L  90.00 EUR
+  Income:X  -90.00 EUR
+2026-01-05 * "in"
+  Assets:O  10.00 EUR
+  Income:X  -10.00 EUR
+2026-06-01 pad Assets:L Equity:Adj"""
+
+
+def opened(tmp_path_factory: pytest.TempPathFactory, text: str) -> Iterator[main.UserContainer]:
     root = tmp_path_factory.mktemp("padreach")
     books = root / "Books"
     books.mkdir()
-    (books / "main.beancount").write_text(LEDGER, encoding="utf-8")
+    (books / "main.beancount").write_text(text, encoding="utf-8")
     (books / ".finzytrack").mkdir()
     (books / ".finzytrack" / "workspace.json").write_text(
         f'{{"format": 1, "min_reader": 1, "lineage_id": "{LINEAGE}", "ledger": {{"root": "main.beancount"}}}}',
@@ -136,6 +156,17 @@ def user(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContaine
     )
     with running(books, root) as container:
         yield container
+
+
+@pytest.fixture(scope="module")
+def user(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+    yield from opened(tmp_path_factory, LEDGER)
+
+
+@pytest.fixture(scope="module")
+def unended(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+    """Red team RF3-1: the root file's last line, with no final newline, is Assets:L's dangling pad."""
+    yield from opened(tmp_path_factory, NO_FINAL_NEWLINE)
 
 
 def propose(user: main.UserContainer, account: str, amounts: list[tuple[str, str]], pad: bool) -> Any:
@@ -172,12 +203,26 @@ def test_a_pad_that_would_create_a_security_is_refused(user: main.UserContainer)
     assert getattr(refused.value.details, "why", None) == "pads_security"
 
 
-def test_a_pad_on_a_parent_that_fills_a_sub_accounts_currency_is_advice(user: main.UserContainer) -> None:
-    """Case H: the parent checked for EUR with Pad; a sub-account's later USD check fails today. Beancount's pad puts
-    5.00 USD into the parent: advice naming it."""
-    plan = propose(user, "Assets:H", [("80.00", "EUR")], pad=True)
-    assert kinds(plan) == [("PadFillsMore", "Assets:H")]
-    assert "+5.00 USD" in plan.new_errors[0].message
+def test_pad_on_a_parent_is_refused(user: main.UserContainer) -> None:
+    """Case H (owner, 2026-12-16: "No Pad on a parent (Recommended)"): Beancount would book the parent's fill on
+    Assets:H itself, which never meets Assets:H:X's check: Pad is refused at its field; without it the check plans."""
+    with pytest.raises(DomainError) as refused:
+        propose(user, "Assets:H", [("80.00", "EUR")], pad=True)
+    assert refused.value.code == ErrorCode.VALIDATION_FAILED
+    assert propose(user, "Assets:H", [("80.00", "EUR")], pad=False).new_errors == []
+
+
+def test_an_earlier_pad_on_a_parent_says_it_does_not_meet_a_sub_accounts_check(user: main.UserContainer) -> None:
+    """Verifier F1, red team PP1: the parent's earlier pad (written by hand) still fills around a sub-account's new
+    check: the advice says the fill lands on the parent and does not meet the check, beside Beancount's own failure."""
+    plan = propose(user, "Assets:PP:X", [("45.00", "USD")], pad=False)
+    assert sorted(kinds(plan)) == [("BalanceError", "Assets:PP:X"), ("EarlierPadFills", "Assets:PP")]
+    [advice] = [e.message for e in plan.new_errors if e.advice]
+    assert advice == (
+        "An earlier pad of the parent account Assets:PP, dated 2026-06-01 from Equity:Adj, adds +5.00 USD to Assets:PP"
+        " itself for this USD balance check at the end of 2026-11-30. It does not change Assets:PP:X, so it does not"
+        " meet the check; Assets:PP then holds +5.00 USD that no account under it holds."
+    )
 
 
 def test_naming_every_commodity_or_no_pad_gives_no_fill_advice(user: main.UserContainer) -> None:
@@ -251,3 +296,30 @@ def test_an_earlier_pad_that_would_create_a_security_refuses_naming_that_pad(use
         "Equity:Adj",
         "VTI",
     )
+
+
+def test_an_earlier_pad_on_the_unended_last_line_still_refuses_a_security(unended: main.UserContainer) -> None:
+    """RF3-1: the check is appended after the old last line (no final newline), which holds Assets:L's pad; that pad
+    is an earlier one, so a 25 VTI fill is refused, never taken as the check's own."""
+    with pytest.raises(DomainError) as refused:
+        propose(unended, "Assets:L", [("25", "VTI")], pad=False)
+    assert refused.value.code == ErrorCode.EARLIER_PAD_FILLS_SECURITY
+
+
+@pytest.mark.parametrize(
+    ("number", "commodity", "amount"), [("50.00", "USD", "+50.00 USD"), ("100.00", "EUR", "+10.00 EUR")]
+)
+def test_an_earlier_pad_on_the_unended_last_line_is_advice(
+    unended: main.UserContainer, number: str, commodity: str, amount: str
+) -> None:
+    plan = propose(unended, "Assets:L", [(number, commodity)], pad=False)
+    assert kinds(plan) == [("EarlierPadFills", "Assets:L")]
+    assert amount in plan.new_errors[0].message
+    assert plan.ack_required is True
+
+
+def test_a_check_elsewhere_is_not_told_about_the_unended_last_line(unended: main.UserContainer) -> None:
+    """RF3-2: the old last line is not the plan's, so a check on another account gets no advice about it."""
+    plan = propose(unended, "Assets:O", [("10.00", "EUR")], pad=False)
+    assert plan.new_errors == []
+    assert plan.ack_required is False

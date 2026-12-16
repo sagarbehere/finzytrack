@@ -54,16 +54,20 @@ class Fill:
 
 
 def inserted_lines(after: Mapping[str, str], splices: Mapping[str, Sequence[se.Splice]]) -> frozenset[Place]:
-    """Every `(path, line)` (1-based) of the candidate texts that a splice's new text covers."""
+    """Every `(path, line)` (1-based) of the candidate texts that a splice's new entries cover: from the first
+    character after the splice's leading line breaks to its last before the trailing ones. An append to a file with no
+    final newline begins inside the old last line (its splice is `"\n\n<entry>"`), so that line, never the plan's, is
+    not counted (finance red team RF3-1, RF3-2, S2000 round 4); nor is the existing line after an insert."""
     out: set[Place] = set()
     for path, made in splices.items():
         text = after[path]
         for s in made:
-            if not s.new:
+            body = s.new.strip("\r\n")  # the entries' own text: never the line breaks around them (RF3-1)
+            if not body:
                 continue
-            first = text.count("\n", 0, s.at) + 1
-            last = first + s.new.count("\n", 0, len(s.new.rstrip("\n")))
-            out.update((path, n) for n in range(first, last + 1))
+            start = s.at + len(s.new) - len(s.new.lstrip("\r\n"))
+            first = text.count("\n", 0, start) + 1
+            out.update((path, n) for n in range(first, first + body.count("\n") + 1))
     return frozenset(out)
 
 

@@ -271,6 +271,15 @@ def pad_advice(
                 f" {f.commodity} balance check of {f.check_account} at the end of {end}."
             )
             out.append(_advice(ADVICE_PAD, about, words, f.account, f.pad_date))
+        elif f.check_account != f.account:  # a parent's pad: Beancount books it on the parent (verifier F1, RF3-3)
+            amount = f"{signed(f.amount)} {f.commodity}"
+            words = (
+                f"An earlier pad of the parent account {f.account}, dated {f.pad_date} from {f.source}, adds {amount}"
+                f" to {f.account} itself for this {f.commodity} balance check at the end of {end}. It does not change"
+                f" {f.check_account}, so it does not meet the check; {f.account} then holds {amount} that no account"
+                " under it holds."
+            )
+            out.append(_advice(ADVICE_EARLIER, about, words, f.account, f.pad_date))
         else:
             words = (
                 f"An earlier pad of {f.account}, dated {f.pad_date} from {f.source}, adds {signed(f.amount)}"
@@ -315,6 +324,9 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     facts = reader.check_facts(inp.account, checked, inp.check_date())
     if isinstance(facts, MirrorUnavailable):
         raise unavailable(facts)
+    if inp.pad_from is not None and facts.children:  # owner, 2026-12-16: "No Pad on a parent (Recommended)"
+        message = "Pad the account you are checking: Pad is offered only on an account with no accounts under it."
+        raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/pad_from", message=message),))
     if inp.pad_from is not None:
         refusal = pad_refusal(facts.allowed, facts.posted, checked, facts.is_currency, facts.operating)
         if refusal is not None:
