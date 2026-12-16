@@ -500,7 +500,6 @@ def at(day: str, clock: str) -> str:
         (at("20260316", "091200[-5:EST]"), "20260317", "20260315", {"-05:00"}, True),
         # a time with no zone beside a zoned DTASOF: not proven either (V3-3)
         (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000"), {"-05:00"}, True),
-        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, False),
         (
             at("20260316", "020000.000[+0:UTC]"),
             at("20260317", "000000[-5:EST]"),
@@ -524,6 +523,19 @@ def at(day: str, clock: str) -> str:
             True,
         ),
         ("20260316", "20260317", "20260315", set[str](), False),  # no zone anywhere: the file's own
+        # the mirror (verifier V4-1): DTASOF states none, the line one
+        (at("20260316", "000000"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        ("20260316", "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        # DTEND states none beside zoned DTASOF and lines: not every date states the zone (the owner's one rule, V4-1)
+        (at("20260316", "091200[-5:EST]"), "20260317", at("20260315", "220000[-5:EST]"), {"-05:00"}, True),
+        # every date in one zone: proven
+        (
+            at("20260316", "091200[-5:EST]"),
+            at("20260317", "000000[-5:EST]"),
+            at("20260315", "220000[-5:EST]"),
+            {"-05:00"},
+            False,
+        ),
         (
             at("20260316", "091200[-5:EST]"),
             at("20260317", "000000[+0:UTC]"),
@@ -536,9 +548,10 @@ def at(day: str, clock: str) -> str:
 def test_the_zones_the_closings_dates_state_are_kept(
     as_of: str, end: str, posted: str, zones: set[str], differ: bool
 ) -> None:
-    """S1500 finance red team RF-2 and verifier V3-3: the offsets that DTASOF, DTEND and the lines' DTPOSTED state, and
-    whether they fail to prove one zone (two offsets, or a zoned DTASOF beside a line that states none), so the closed
-    day is claimed only when the file proves it (the dates themselves are never moved through UTC)."""
+    """S1500 finance red team RF-2, verifier V3-3 and V4-1: the offsets that DTASOF, DTEND and the lines' DTPOSTED
+    state, and whether they fail to prove one zone; the owner's one rule (2026-12-16: "Only when they agree
+    (Recommended)"): proven only when every date states the same zone or none states one (the dates themselves are
+    never moved through UTC)."""
     s = only(v1(bank(trn(posted=posted), end=end, balance=ledgerbal("1.00", as_of))))
     assert (s.zones, s.zones_differ) == (frozenset(zones), differ)
     (line,) = lines(s)
@@ -548,7 +561,8 @@ def test_the_zones_the_closings_dates_state_are_kept(
 def test_every_lines_zone_counts() -> None:
     # V3-4: the second line's zone, not only the first's
     first, second = trn(posted=at("20260315", "100000[-5:EST]")), trn(posted=at("20260315", "110000[+0:UTC]"))
-    s = only(v1(bank(first, second, end="20260317", balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))))
+    end = at("20260317", "000000[-5:EST]")
+    s = only(v1(bank(first, second, end=end, balance=ledgerbal("1.00", at("20260316", "091200[-5:EST]")))))
     assert (s.zones, s.zones_differ) == (frozenset({"-05:00", "+00:00"}), True)
 
 

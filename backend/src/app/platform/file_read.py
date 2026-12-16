@@ -34,13 +34,15 @@ O(1) memory in the port; no size cap, owner, T6-T8, IC16). What the reader then 
 OFX reader holds the file whole, about 30 to 40 times its size: its docstring, "Bounds"). Nothing is written beside the
 file, and the file is never echoed back raw: the operation answers only what its reader parsed (§4.3).
 
-Stated limits: a hard link is not told apart from its file (the extension rule and `link_out` see links by name); the
-hash pass is not cancelled by a stop (it runs only after the head check passed); the hash is of the bytes as they
-stood at its pass; a writer that changes them between that pass and the
-reader's and restores the size and modification time is not seen (an outside writer, beside its own file). On Windows
-`O_NOFOLLOW` and `O_NONBLOCK` do not exist: the final open is of the resolved path, and a reparse point that is no
-link is followed as the system follows it. The path input is offered on the desktop and on loopback only (ADR-0040;
-the sidecar serves nothing else today).
+Stated limits: on Windows a folder on the way that is a link to a share is followed like any parent folder link (it is
+the user's own way to a folder, as a mapped drive is): the first look at the name goes through it before any link text
+is checked (verifier V4-3); a hard link is not told apart from its file (the extension rule and `link_out` see links
+by name); the hash pass is not cancelled by a stop (it runs only after the head check passed); the hash is of the
+bytes as they stood at its pass; a writer that changes them between that pass and the reader's and restores the size
+and modification time is not seen (an outside writer, beside its own file). On Windows `O_NOFOLLOW` and `O_NONBLOCK`
+do not exist: the final open is of the resolved path, and a reparse point that is no link is followed as the system
+follows it. The path input is offered on the desktop and on loopback only (ADR-0040; the sidecar serves nothing else
+today).
 """
 
 from __future__ import annotations
@@ -63,6 +65,8 @@ type FileWhy = Literal[
 
 CHUNK: Final = 1 << 20
 _MISSING: Final = frozenset({errno.ENOENT, errno.ENOTDIR, errno.ELOOP})
+_LINKS: Final = 63
+"""The most links in a chain that Windows follows (its reparse-point limit)."""
 # Windows's reserved device names: a file name whose stem (before its first dot, trailing spaces dropped) is one of
 # these names the device, whatever its extension and folder (the superscript digits count as digits there).
 _DEVICES: Final = frozenset(
@@ -158,12 +162,13 @@ def _target(path: str) -> str:
 
 
 def _local_links(path: str) -> None:
-    """Windows: each link's text on the way from `path`, put to `not_local` before anything resolves it, so a link to
-    a share never contacts its host (verifier Q-1). A drive path written with the long-path prefix (as the system may
-    store a link's text) is a drive path. Stops at the first name that is no link, or after 40 links (the resolve that
-    follows refuses the rest)."""
+    """Windows: the text of each link of the name's own chain, put to `not_local` before anything resolves it, so a
+    link of that chain to a share is refused without contacting its host (verifier Q-1). A drive path written with the
+    long-path prefix (as the system may store a link's text) is a drive path. Stops at the first name that is no link;
+    a chain longer than the 63 links Windows follows is refused `link_out`, never handed on (verifier V4-2). A folder
+    on the way that is a link to a share is not seen here (the module's stated limits)."""
     current = path
-    for _ in range(40):
+    for _ in range(_LINKS):
         try:
             if not stat.S_ISLNK(os.lstat(current).st_mode):
                 return
@@ -175,6 +180,7 @@ def _local_links(path: str) -> None:
         if _not_local(text):
             raise FileUnreadable("not_local")
         current = os.path.join(os.path.dirname(current), text)
+    raise FileUnreadable("link_out")  # longer than any chain the system follows: not in the name's folder
 
 
 def _look(target: str) -> os.stat_result:

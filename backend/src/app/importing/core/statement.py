@@ -62,8 +62,9 @@ known) and the statement's list ends (DTEND) after `stated`. Otherwise it is the
 are not). **The file's dates must state one zone** (S1500 finance red team RF-2): when DTASOF, DTEND and the lines'
 DTPOSTED state different offsets from UTC (`zones_differ`), a line's date and DTASOF's are not on one calendar, so the
 closed day is not claimed and a line near DTASOF, on either side of it by date, may or may not be in the figure (the
-window says so). A DTASOF that states a zone beside a line that states none proves no one zone either
-(`zones_differ`; verifier V3-3: OFX reads no zone as GMT, a bank may mean its local time). `stated_time`
+window says so). The dates agree only when every one of them states the same zone, or none states one (owner,
+2026-12-16: "Only when they agree (Recommended)"; verifier V3-3, V4-1: OFX reads no zone as GMT, a bank may mean its
+local time). `stated_time`
 keeps DTASOF's time of day as the file writes it (None for a date only), for the window's "as the bank states it (time
 given: 09:12)" (the answer's case 1, option 2; V-12). One flip turns the lines and the closing together (the answer's
 case 2, option 1: stated). An unreadable LEDGERBAL is a break with its reason; no LEDGERBAL is "no balance"

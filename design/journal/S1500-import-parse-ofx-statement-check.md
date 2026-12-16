@@ -165,4 +165,26 @@ Head verified: 3b72a750 (range cfc66e8a..3b72a750). PASS WITH FINDINGS, no High 
 - Self-mutation on the changed lines (`scripts/mutants.py`, plan in the session scratchpad, each copy asserting `app.__file__` lies in it): 6 loosening mutants (the ASCII rule off; an unzoned line ignored; the reversed chain from `before`; the link texts not checked; any prefix stripped from a link text; the NT prefix allowed): 6 killed. The verifier's five survivors, rerun on head with this round's tests: `zones-lines-only-first`, `minus-zero`, `head-uncaught-oserror`, `place-unshifted` and `device-last-dot` (not equivalent: `NUL.tar.ofx` names the device by its first part; a 13th Windows path now tests it): 5 killed.
 - Population: no new code or field; `OfxStatement` gains `zones_differ` (the wire field is unchanged).
 
+## Verifier round 4 (fresh, over fix round 3)
+Head verified: af635027. PASS WITH FINDINGS, no High or Medium (report in the private review archive, `S1500-verifier-r4.md`; probes in `s1500-v4/attacks/`).
+
+| ID | Sev | Class | Finding | Disposition |
+| --- | --- | --- | --- | --- |
+| V4-1 | L | b | the mirror of V3-3: a DTASOF with no zone beside lines that state one still claimed the closed day | fixed: the owner's one rule (below) |
+| V4-2 | L | e | `_local_links` stopped silently after 40 links; Windows follows 63, so a longer chain to a share reached the resolve | fixed: the bound is 63, and a longer chain is refused `link_out` |
+| V4-3 | L | d | a parent folder that is a link to a share is looked through before any text check; the docstring overclaimed | fixed: stated limit in the port's docstring and §4.3; the docstring narrowed to the name's own chain |
+| V4-4 | L | c | no test followed a chain of links (`local-links-one-hop`, `local-links-bound-1` survived) | fixed: chains of 1, 2, 3, 40, 41, 63 links to a share, 64 links, and a 3-link chain in its folder read |
+| V4-5 | L | d | V3-3's reach (the common shape never shows the closed day) not stated in B.2 | fixed: the cost stated in B.2, Part A and As built |
+
+## Fix round 4
+- **V4-1, the owner's answer** (2026-12-16): **"Only when they agree (Recommended)"**. One rule replaces V3-3's special case: the closed day is claimed only when every date (DTASOF, DTEND when the file has one, and each read line's DTPOSTED) states the same zone, or none states one (`OfxStatement.zones_differ`, decided in the reader). Stated cost, in A-import B.2, Part A and As built: the common shape, a zoned DTASOF beside date-only lines, shows its balance "as of" DTASOF's date and time, never the closed day.
+- **V4-2:** `_LINKS = 63` (Windows's reparse-point limit); the loop that runs out raises `link_out` (a chain that long cannot be the name's own file in its folder) instead of returning.
+- **V4-3:** the port's stated limits and §4.3 say that, on Windows, a folder on the way that is a link to a share is followed like any parent-folder link (the user's own way to a folder, as a mapped drive is); `_local_links`' docstring claims only the name's own chain.
+- **Flake row BL-1506** (lane/import's block, orchestrator): `measure_health.py`'s count-file handshake race, with the verifier's deterministic repro. Not this slice's code; seen once in fix round 3's full run at load about 50.
+- **Tests that fail on af635027** (in this checkout before any source change): `test_ofx.py` 3 (the mirror with a time and with a date only, and a zoned DTASOF and line beside a DTEND with no zone); `test_file_read.py` 3 (chains of 41 and 63 links to a share, a chain of 64). Passing on the base too, as they should: chains of 1, 2, 3 and 40 links to a share (they kill `local-links-one-hop` and `local-links-bound-1`), the 3-link chain read, and the table's agreeing rows.
+
+## Hand-off, fix round 4
+- Checks changed, each with its must-not-pass test: the one zone rule → `test_the_zones_the_closings_dates_state_are_kept` (the mirror rows, the DTEND row, the all-agree row), `test_every_lines_zone_counts`; the link bound → `test_a_chain_of_links_ending_at_a_share_is_refused_before_the_resolve`, `test_a_chain_of_links_longer_than_windows_follows_is_refused_never_resolved`.
+- Self-mutation on the changed lines (the mutants runner, plan in the session scratchpad, each copy asserting `app.__file__` lies in it): 5 loosening mutants (V3-3's rule back, DTEND left out of the dates, the bound back at 40, the run-out silent, one link only): 5 killed.
+
 ## Retro

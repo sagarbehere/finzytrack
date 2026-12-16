@@ -378,3 +378,64 @@ def test_a_windows_link_to_a_drive_path_is_not_refused_as_not_local(
     (tmp_path / "march.ofx").symlink_to(target)
     monkeypatch.setattr(file_read, "_windows", lambda: True)
     assert why(str(tmp_path / "march.ofx")) != "not_local"
+
+
+def _chain(tmp: Path, hops: int, last: str) -> Path:
+    """`march.ofx` -> `h1` -> ... -> `h{hops-1}` -> `last`: `hops` links in all, relative texts."""
+    names = ["march.ofx", *[f"h{i}" for i in range(1, hops)]]
+    for here, there in zip(names, [*names[1:], last], strict=True):
+        (tmp / here).symlink_to(there)
+    return tmp / "march.ofx"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the link texts here are Windows paths written on POSIX")
+@pytest.mark.parametrize("hops", [1, 2, 3, 40, 41, 63])
+def test_a_chain_of_links_ending_at_a_share_is_refused_before_the_resolve(
+    tmp_path: Path, hops: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # verifier V4-2, V4-4 (its probe `test_v4_links.py`): every link of the chain, up to Windows's own 63, is read
+    from app.platform import file_read
+
+    p = _chain(tmp_path, hops, "\\\\attacker.example\\s\\a.ofx")
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    resolved: list[str] = []
+
+    def no_realpath(path: str, **_kw: object) -> str:
+        resolved.append(path)
+        raise AssertionError
+
+    monkeypatch.setattr(file_read.os.path, "realpath", no_realpath)
+    assert (why(str(p)), resolved) == ("not_local", [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_a_chain_of_links_longer_than_windows_follows_is_refused_never_resolved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # V4-2: the text check never stops silently and hands the rest of a chain to the resolve
+    from app.platform import file_read
+
+    (tmp_path / "real.ofx").write_bytes(DATA)
+    p = _chain(tmp_path, 64, "real.ofx")
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    resolved: list[str] = []
+
+    def no_realpath(path: str, **_kw: object) -> str:
+        resolved.append(path)
+        raise AssertionError
+
+    monkeypatch.setattr(file_read.os.path, "realpath", no_realpath)
+    assert (why(str(p)), resolved) == ("link_out", [])
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_a_short_chain_of_links_in_its_folder_is_read_on_windows_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.platform import file_read
+
+    (tmp_path / "real.ofx").write_bytes(DATA)
+    p = _chain(tmp_path, 3, "real.ofx")
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    with read_by_path(str(p), EXTENSIONS) as f:
+        assert f.file.read() == DATA

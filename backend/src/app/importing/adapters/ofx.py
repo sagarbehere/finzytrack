@@ -62,10 +62,10 @@ about them is the owner's (inbox `20261212-ofx-closing-balance-meaning`). None w
 before it). `stated_time` is DTASOF's time of day as the file writes it, None for a date-only DTASOF (verifier
 R2-1: OFX reads that as 00:00, some banks mean the day's end, and the page must say it cannot tell). The statement's
 `zones` are the offsets from UTC that DTASOF, DTEND and the read lines' DTPOSTED state (`[-5:EST]` is `-05:00`; a date
-that states none adds nothing), and `zones_differ` says they do not prove one zone: two different offsets (S1500
-finance red team RF-2), or a DTASOF that states one beside a line that states none (verifier V3-3: OFX reads no zone
-as GMT, a bank may mean its local time; the owner's "only when the file proves it"), so the closed day is then not
-claimed; no date is moved through UTC. `BALAMT` and
+that states none adds nothing), and `zones_differ` says they do not prove one zone: the dates agree only when every
+one of them states the same zone, or none states one (owner, 2026-12-16: "Only when they agree (Recommended)"; S1500
+finance red team RF-2, verifier V3-3 and V4-1: OFX reads no zone as GMT, a bank may mean its local time), so the
+closed day is otherwise not claimed; no date is moved through UTC. `BALAMT` and
 `DTASOF` stated twice refuse the file.
 
 **Amounts against their currency, one decimal mark per file** (red team F4, N1, N2; verifier R2-3): OFX allows `.` or
@@ -567,9 +567,11 @@ def _zones(
         lines = [
             _offset(_value(t.find("DTPOSTED"))) for t, o in zip(trns, outcomes, strict=True) if isinstance(o, Line)
         ]
-    zones = frozenset(z for z in (stated, end, *lines) if z is not None)
-    # a zoned DTASOF beside a line that states none proves no one zone either (verifier V3-3)
-    return zones, len(zones) > 1 or (stated is not None and None in lines)
+    dates = [stated, *lines] if tranlist is None or tranlist.find("DTEND") is None else [stated, end, *lines]
+    zones = frozenset(z for z in dates if z is not None)
+    # proven only when every date states the same zone, or none states one (owner, 2026-12-16: "Only when they agree
+    # (Recommended)"; verifier V3-3, V4-1)
+    return zones, bool(zones) and (len(zones) > 1 or None in dates)
 
 
 def _offset(text: str | None) -> str | None:
