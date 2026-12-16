@@ -9,6 +9,7 @@ every checkout and lane, so the number of agents stops mattering:
     python3 scripts/heavy_gate.py acquire --pid PID [--label TEXT] [--max-wait S]    # the pre-push hook: a slot for PID
     python3 scripts/heavy_gate.py release --pid PID                                  # free PID's own slot
     python3 scripts/heavy_gate.py load [--max-wait S]                                # the load rule only, no slot
+    python3 scripts/heavy_gate.py workers                                            # a slot's worker count
     python3 scripts/heavy_gate.py status                                             # who holds the slots
 
 - **Two slots, machine-wide.** The slots are lease files in one folder outside every repository
@@ -31,6 +32,14 @@ every checkout and lane, so the number of agents stops mattering:
 - **Re-entrancy.** A holder gives its command `FT_HEAVY_SLOT=<slot>:<token>`. A gate called with the token of a live
   lease shares that slot at once, without the load rule (which would count its own parent), and its release frees
   nothing; so a push run inside a gated command, or a gated tool inside the pre-push hook, never deadlocks.
+- **A worker count per slot** (S1002, BL-1002): a holder's command gets `FT_HEAVY_WORKERS=<n>`, the slot's share of
+  the cores (`workers()`: the CPU count divided by the slots, at least one), and the same number in each test runner's
+  own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
+  `VITEST_MAX_WORKERS` (vitest applies it over its command line and config). Playwright's config and
+  `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`.
+  So two held slots together start at most the machine's cores in test workers; without the gate nothing is set and
+  each runner keeps its own default (CI is not gated). A count written on a command line (`pytest -n 12`,
+  `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
 - **Git's repository-locating variables** (`scripts/git_env.py`, S0229) are cleared at the start, as every gate
   runner clears them: the pre-push hook calls the gate outside its check timer, and a gated command started from a
   linked worktree's hook must not write into another repository.
@@ -39,8 +48,8 @@ every checkout and lane, so the number of agents stops mattering:
 
 Configuration for tests: `FT_HEAVY_GATE_DIR` names another slot folder; only then are `FT_HEAVY_GATE_READINGS` (a file
 of `load free` lines, one per reading, the last repeated; `x` is unreadable), `FT_HEAVY_GATE_INTERVAL_S`,
-`FT_HEAVY_GATE_SPACING_S` and `FT_HEAVY_GATE_CLAIM_DELAY_S` (a pause inside the claim, to widen a race) read, so a
-test's fast settings never reach the shared folder.
+`FT_HEAVY_GATE_SPACING_S`, `FT_HEAVY_GATE_CLAIM_DELAY_S` (a pause inside the claim, to widen a race) and
+`FT_HEAVY_GATE_WORKERS` (the worker count) read, so a test's settings never reach the shared folder.
 
 Stated limits: the gate is cooperative, not a security boundary (a run that skips it or names another folder is not
 held; the guard hook refuses agents' bare heavy commands, `.claude/hooks/guards.py`). A slot is held while the gate's
@@ -83,6 +92,19 @@ REPORT_EVERY_S = 60.0
 EXIT_STILL_WAITING = 75  # EX_TEMPFAIL: --max-wait passed, nothing started
 DEFAULT_FOLDER = Path.home() / ".cache" / "finzytrack" / "heavy-gate"
 TOKEN_ENV = "FT_HEAVY_SLOT"
+# S1002 (BL-1002): the slot's worker count, ours first, then each test runner's own variable for it
+WORKERS_ENV = "FT_HEAVY_WORKERS"
+WORKER_VARIABLES = (WORKERS_ENV, "PYTEST_XDIST_AUTO_NUM_WORKERS", "VITEST_MAX_WORKERS")
+
+
+def workers(cpus: int | None) -> int:
+    """A slot's share of the machine's cores, at least one: two held slots together start at most the cores."""
+    return max(1, (cpus or 1) // SLOTS)
+
+
+def worker_env(count: int) -> dict[str, str]:
+    """What a holder's command gets: the count in every variable a runner reads it from."""
+    return dict.fromkeys(WORKER_VARIABLES, str(count))
 
 
 @dataclass(frozen=True)
@@ -92,6 +114,7 @@ class Config:
     spacing: float = 60.0
     readings: Path | None = None
     claim_delay: float = 0.0
+    worker_count: int = workers(os.cpu_count())
 
 
 def config(env: dict[str, str] | os._Environ[str]) -> Config:
@@ -99,9 +122,11 @@ def config(env: dict[str, str] | os._Environ[str]) -> Config:
     if not env.get("FT_HEAVY_GATE_DIR"):
         return Config(DEFAULT_FOLDER)
     readings = env.get("FT_HEAVY_GATE_READINGS")
+    count = env.get("FT_HEAVY_GATE_WORKERS")
     return Config(Path(env["FT_HEAVY_GATE_DIR"]), float(env.get("FT_HEAVY_GATE_INTERVAL_S", 30)),
                   float(env.get("FT_HEAVY_GATE_SPACING_S", 60)), Path(readings) if readings else None,
-                  float(env.get("FT_HEAVY_GATE_CLAIM_DELAY_S", 0)))
+                  float(env.get("FT_HEAVY_GATE_CLAIM_DELAY_S", 0)),
+                  max(1, int(count)) if count else workers(os.cpu_count()))
 
 
 @dataclass(frozen=True)
@@ -393,7 +418,7 @@ class Stop(Exception):
         self.sig = sig
 
 
-def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str]) -> int:
+def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int) -> int:
     child: subprocess.Popen[bytes] | None = None
     got: list[int] = []
 
@@ -417,7 +442,7 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str]) -> int:
             lease = gate.acquire([os.getpid()], label, max_wait)
             if lease is None:
                 return EXIT_STILL_WAITING
-        env = {**os.environ, TOKEN_ENV: lease.env_token}
+        env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(count)}  # S1002: the slot's worker count
         held = True
         go_r, go_w = os.pipe()
         try:
@@ -462,6 +487,7 @@ def main(argv: list[str] | None = None) -> int:
             p.add_argument("cmd", nargs=argparse.REMAINDER)
     sub.add_parser("release").add_argument("--pid", type=int, required=True)
     sub.add_parser("load").add_argument("--max-wait", type=float, default=None)
+    sub.add_parser("workers")
     sub.add_parser("status")
     args = ap.parse_args(argv)
     git_env.scrub()  # S0229: nothing the gate starts (`ps`, a gated command) sees git's repository-locating variables
@@ -472,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
         if not cmd:
             ap.error("run needs a command after --")
-        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd)
+        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd, cfg.worker_count)
     if args.what == "acquire":
         label = args.label or f"pid {args.pid}"
         lease = gate.shared(os.environ.get(TOKEN_ENV))
@@ -484,6 +510,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.what == "release":
         gate.release_pid(args.pid)
+        return 0
+    if args.what == "workers":
+        print(cfg.worker_count)
         return 0
     if args.what == "load":
         ok, _ = gate.wait_for_load("the load rule", args.max_wait)

@@ -97,6 +97,14 @@ if [[ "$mode" != "mid-slice" ]]; then
     exit 1
   fi
   export FT_HEAVY_SLOT="$slot"
+  # S1002 (BL-1002): the slot's worker count, in our variable and in each runner's own (pytest-xdist's `-n auto`,
+  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. Two slots together then start
+  # at most the machine's cores in test workers.
+  if ! workers="$(python3 scripts/heavy_gate.py workers)"; then
+    echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2
+    exit 1
+  fi
+  export FT_HEAVY_WORKERS="$workers" PYTEST_XDIST_AUTO_NUM_WORKERS="$workers" VITEST_MAX_WORKERS="$workers"
   # In parallel, one process per test class; the same tests as `unittest discover -s scripts/tests` (S0034).
   run "check-script meta-tests" python3 scripts/run_meta_tests.py --junit "$reports/scripts.xml"
   run "capability map" python3 scripts/check_capabilities.py
@@ -120,9 +128,9 @@ if [[ "$mode" != "mid-slice" ]]; then
       run "import contracts" bash -c "cd backend && .venv/bin/lint-imports"
       run "declared dependencies" bash -c "cd backend && .venv/bin/deptry src"
       # S0147 (BL-0309): the process tests must run here; a refused process probe fails the run instead of skipping.
-      # S0172 (BL-0317): in parallel, one worker per CPU; `-x` stops every worker at the first failure. `--dist
-      # loadgroup` keeps a test with an `xdist_group` mark on one worker; a mark is set only on a failure seen in
-      # parallel runs (none needed so far).
+      # S0172 (BL-0317): in parallel, one worker per CPU (since S1002 the slot's share, from the variable above); `-x`
+      # stops every worker at the first failure. `--dist loadgroup` keeps a test with an `xdist_group` mark on one
+      # worker; a mark is set only on a failure seen in parallel runs (none needed so far).
       run "backend tests" bash -c "cd backend && FT_REQUIRE_PROCESS_TESTS=1 .venv/bin/pytest -q -x -n auto --dist loadgroup --junitxml='$reports/backend.xml'"
     fi
     # The ledger engine, its own environment (S0035, ADR-0054): format, lint, strict types and tests, incl. its

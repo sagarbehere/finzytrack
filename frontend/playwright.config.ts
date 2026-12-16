@@ -14,6 +14,9 @@ import { GALLERY_PORT, PREVIEW_PORT, printedPort, serverOrigin } from './e2e/har
 // into the run's environment, and the baseURLs follow (e2e/harness/ports.ts). Two runs never share a port.
 process.env['TZ'] = 'America/Los_Angeles'
 const west = { timezoneId: 'America/Los_Angeles', locale: 'en-US' }
+// S1002 (BL-1002): under the heavy-run gate (scripts/heavy_gate.py), the slot's worker count; otherwise Playwright's
+// own default (half the cores). A count on the command line (`--workers`) still wins.
+const gatedWorkers = Number.parseInt(process.env['FT_HEAVY_WORKERS'] ?? '', 10)
 const PREVIEW = serverOrigin(PREVIEW_PORT)
 const GALLERY = serverOrigin(GALLERY_PORT)
 
@@ -21,6 +24,7 @@ export default defineConfig({
   testDir: 'e2e',
   forbidOnly: true,
   retries: 0,
+  ...(gatedWorkers > 0 ? { workers: gatedWorkers } : {}),
   use: { baseURL: PREVIEW },
   projects: [
     { name: 'chromium', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Chrome'], ...west } },
