@@ -186,15 +186,29 @@ def test_payee_memo_and_reference_follow_v03() -> None:
     assert (b.payee.text, b.memo.text, b.reference) == ("", "0101", None)
 
 
+def _named(text: str) -> str:
+    return trn(name=text)
+
+
+def _memo(text: str) -> str:
+    return trn(memo=text)
+
+
+def _fitid(text: str) -> str:
+    return trn(fitid=text)
+
+
+def _payee_name(text: str) -> str:
+    return trn(name=None, extra=f"<PAYEE><NAME>{text}<ADDR1>1 MAIN ST</PAYEE>")
+
+
+def _checknum(text: str) -> str:
+    return trn(name=None, fitid=None, extra=f"<CHECKNUM>{text}")
+
+
 @pytest.mark.parametrize(
     ("field", "column"),
-    [
-        (lambda text: trn(name=text), 5),
-        (lambda text: trn(memo=text), 6),
-        (lambda text: trn(fitid=text), 4),
-        (lambda text: trn(name=None, extra=f"<PAYEE><NAME>{text}<ADDR1>1 MAIN ST</PAYEE>"), 5),
-        (lambda text: trn(name=None, fitid=None, extra=f"<CHECKNUM>{text}"), 4),
-    ],
+    [(_named, 5), (_memo, 6), (_fitid, 4), (_payee_name, 5), (_checknum, 4)],
     ids=["name", "memo", "fitid", "payee-name", "checknum"],
 )
 def test_a_text_field_longer_than_its_bound_is_listed_never_cut(field: Callable[[str], str], column: int) -> None:

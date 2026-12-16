@@ -1089,7 +1089,9 @@ def _codes(value: object) -> tuple[str, ...]:
     if not isinstance(value, str):
         return ()
     codes: object = json.loads(value, parse_float=Decimal)
-    return tuple(c for c in codes if isinstance(c, str)) if isinstance(codes, list) else ()
+    if not isinstance(codes, list):
+        return ()
+    return tuple(c for c in cast("list[object]", codes) if isinstance(c, str))
 
 
 def accounts_holding_ofx_id(con: sqlite3.Connection, account_id: str) -> tuple[str, ...]:
