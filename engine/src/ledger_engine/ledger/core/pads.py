@@ -15,8 +15,9 @@ X1). Each `Fill` says the pad's date, account and source, the amount and commodi
 notation, `rows.number`), the check's account and date, and which of the two the plan inserted. The sidecar decides
 what to refuse or advise from them (`app.accounts.checks`).
 
-A padding transaction this rule cannot read (not two postings, a check's place that is no `balance` of the load) is a
-fault of ours (`ValueError`, INV-22: the preview refuses), never left out.
+A transaction the ledger itself writes with flag `P` is no padding (its place is no `pad`'s) and is not read. A padding
+transaction this rule cannot read (not two postings, a check's place that is no `balance` of the load) is a fault of
+ours (`ValueError`, INV-22: the preview refuses), never left out.
 """
 
 from __future__ import annotations
@@ -79,11 +80,14 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
     """The plan's fills (the module's docstring), in the load's order."""
     loaded = list(entries)
     checks = {p: e for e in loaded if isinstance(e, port.Balance) and (p := _place(e.meta)) is not None}
+    pad_places = {p for e in loaded if isinstance(e, port.Pad) and (p := _place(e.meta)) is not None}
     out: list[Fill] = []
     for e in loaded:
         if not isinstance(e, port.Transaction) or e.flag != PADDING:
             continue
         pad = _place(e.meta)
+        if pad not in pad_places:  # a transaction the ledger itself flags `P`, not one Beancount's pad made
+            continue
         if len(e.postings) != 2:
             msg = "a padding transaction without its two postings"
             raise ValueError(msg)
@@ -91,7 +95,7 @@ def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) ->
         at = _place(into.meta)
         check = None if at is None else checks.get(at)
         if pad is None or at is None or check is None:
-            msg = "a padding transaction whose pad or check has no place in the load"
+            msg = "a pad's padding transaction whose check has no place in the load"
             raise ValueError(msg)
         new_pad, new_check = pad in inserted, at in inserted
         if not (new_pad or new_check):

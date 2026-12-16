@@ -240,6 +240,15 @@ REVIEWED: dict[Site, str] = {
         "ledger_engine.ledger.precision", "filled_in", "number-format", "a number written into text by hand (format)"
     ): "the warning's numbers, as in `_part`",
     Site(
+        "app.accounts.checks",
+        "pad_advice",
+        "number-format",
+        "an amount written into text by hand (f-string)",
+    ): (
+        "names a pad's fill in its advice with the engine's amount text as sent (`PreviewPad.amount`, the mirror's "
+        "plain notation), a sign added before a positive one; never formatted from a number (S2000 round 3)"
+    ),
+    Site(
         "app.content.demo.ledger_text",
         "transaction",
         "number-format",

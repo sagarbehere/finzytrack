@@ -53,7 +53,7 @@ def refusal(reply: dict[str, Any]) -> str:
 def test_protocol_version_is_five() -> None:
     """Version 2 (S0057; engine-jobs §5.5): progress, gate/proceed, committed and decision messages; version 3
     (S0235): the preview's effect (splices, the new errors' account and date, `net_effect`, `entries`)."""
-    assert PROTOCOL_VERSION == 6
+    assert PROTOCOL_VERSION == 7
 
 
 def test_handshake_reports_versions() -> None:
@@ -114,7 +114,7 @@ def test_malformed_lines_are_refused_with_no_id(raw: bytes) -> None:
     assert refusal(reply) == "protocol.malformed"
     assert reply["id"] is None
     assert reply["op"] is None
-    assert reply["v"] == 6
+    assert reply["v"] == 7
 
 
 @pytest.mark.parametrize("depth", [10_000, 200_000])
@@ -161,7 +161,7 @@ def test_the_line_limit_is_a_256_mib_guard() -> None:
     assert MAX_LINE_BYTES == 256 * 1024 * 1024
 
 
-@pytest.mark.parametrize("v", [0, 5, 7, "6", 6.0, None, True])
+@pytest.mark.parametrize("v", [0, 6, 8, "7", 7.0, None, True])
 def test_another_protocol_version_is_refused(v: object) -> None:
     reply = answer(ready(), line({"v": v, "id": 9, "op": "ping", "params": {}}))
     assert refusal(reply) == "protocol.version_mismatch"

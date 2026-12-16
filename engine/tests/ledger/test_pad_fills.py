@@ -113,3 +113,10 @@ def test_no_fill_when_no_pad_reaches_the_plan(tmp_path: Path) -> None:
     old_fill = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n" + "2024-01-15 balance Assets:Bank  110.00 EUR\n"
     (tmp_path / "b").mkdir()
     assert fills(tmp_path / "b", old_fill, amounts=[amt("110.00")]) == ()  # the older pad's fill is not the plan's
+
+
+def test_a_transaction_the_ledger_flags_p_itself_is_no_fill(tmp_path: Path) -> None:
+    """Beancount's padding flag `P` may also be written by hand on a transaction: it is no pad's fill, never a fault
+    (the producers' property found it: a generated ledger's `P` transaction refused every plan)."""
+    main = TWO + '2024-01-06 P "by hand"\n  Assets:Bank  1.00 EUR\n  Income:Salary  -1.00 EUR\n'
+    assert fills(tmp_path, main, amounts=[amt("101.00")]) == ()

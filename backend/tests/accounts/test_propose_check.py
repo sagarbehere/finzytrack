@@ -9,6 +9,7 @@ the real engine is `test_propose_check_real_engine.py`. Each refusal sits beside
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -502,7 +503,10 @@ def test_marks_that_cannot_be_read_refuse_and_never_plan_a_fill(rig: CheckRig, m
     from app.mirror.files import MirrorUnavailable
     from app.mirror.reader import Reader
 
-    monkeypatch.setattr(Reader, "currency_marks", lambda _self, _codes: MirrorUnavailable("out_of_memory", "test"))
+    def unreadable(_self: Reader, _codes: Sequence[str]) -> MirrorUnavailable:
+        return MirrorUnavailable("out_of_memory", "test")
+
+    monkeypatch.setattr(Reader, "currency_marks", unreadable)
     rig.previews.answer = padded(OWN, fill("VTI", "25"))
     _, code, _ = refusal(rig.post(check(pad_from=PAD)))
     assert code == "MIRROR_UNAVAILABLE"
