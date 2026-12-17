@@ -35,7 +35,8 @@ then links, sorted), the transaction's metadata lines indented two spaces, then 
 - the shape (`bad_request`); the texts follow `txn_add`'s invisible-character rule (`safe_text`) and names its names'
   rule, with none of `txn_add`'s caps (R2-T20: no count of postings, no length of payee or narration);
 - **at most one posting with no number** (Beancount fills one in; two are its `CategorizationError`, which drops the
-  transaction) and **at least one with a number** (none: Beancount books nothing; `postings.NOTHING_BOOKED`);
+  transaction) and, after the read-back, **at least one with a number** (none: Beancount books nothing;
+  `postings.booking_refusal`);
 - an identity key (`meta_values.IDENTITY_KEYS`) not in `allowed` is refused `identity_key` (INV-21 (c), B-J19); a
   location key or a `document*` key `bad_request`;
 - **Beancount reads the text back as exactly the request** (INV-02, `reads`): one transaction, no parser error, the
@@ -74,7 +75,6 @@ POSTING_KEYS: Final = frozenset({*pe.FIELDS, "meta"})
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")  # Beancount's tag and link names (as `txn_add`'s)
 TWO_LEFT_OUT: Final = "at most one posting may leave its number out (Beancount fills in one)"
-NOTHING_WRITTEN: Final = "no posting has a number written, so Beancount would book nothing"
 INDENT: Final = "  "
 
 type Meta = tuple[tuple[str, mv.Value], ...]
@@ -112,7 +112,8 @@ def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
 
 
 def meta_of(value: object, allowed: frozenset[str]) -> Meta | se.Refusal:
-    """A list of `{key, kind, value}`, each key once (`meta_values`' rules)."""
+    """A list of `{key, kind, value}` (`meta_values`' rules); a key given twice is Beancount's parser error, refused
+    by the read-back."""
     if not isinstance(value, list):
         return _bad("meta must be a list")
     out: list[tuple[str, mv.Value]] = []
@@ -129,8 +130,6 @@ def meta_of(value: object, allowed: frozenset[str]) -> Meta | se.Refusal:
         if isinstance(v, se.Refusal):
             return v
         out.append((key, v))
-    if len({k for k, _ in out}) != len(out):
-        return _bad("a metadata key is given twice")
     return tuple(out)
 
 
@@ -198,8 +197,6 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
     left_out = sum(1 for leg in legs if leg.units is None)
     if left_out > 1:
         return _bad(TWO_LEFT_OUT)
-    if left_out == len(legs):
-        return _bad(NOTHING_WRITTEN)
     return Txn(
         day,
         cast("str", flag),

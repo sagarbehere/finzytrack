@@ -274,8 +274,8 @@ def test_identity_keys_are_written_only_by_a_producer_that_may() -> None:
         txn(
             postings=[
                 {"account": "Assets:Cash", "units": "1", "commodity": "USD"},
-                {"account": "A"},
-                {"account": "B:C"},
+                {"account": "Expenses:A"},
+                {"account": "Expenses:B"},
             ]
         ),
         txn(postings=[{"account": "Assets:Cash", "units": "-0", "commodity": "USD"}, {"account": "Expenses:Food"}]),
@@ -400,3 +400,33 @@ def test_no_count_or_length_cap_of_txn_add_applies() -> None:
     legs = [{"account": f"Expenses:E{i}", "units": "1.00", "commodity": "USD"} for i in range(150)]
     text = built(txn(narration="n" * 1500, postings=[*legs, {"account": "Assets:Cash"}]))
     assert len(parse(text).postings) == 151
+
+
+def test_the_read_back_holds_an_added_postings_metadata_by_type_and_scale() -> None:
+    """Faults in a posting's metadata lines (never produced by `text_of`)."""
+    leg = {
+        "account": "Expenses:Food",
+        "units": "45.00",
+        "commodity": "USD",
+        "meta": [{"key": "rate", "kind": "number", "value": "1.50"}],
+    }
+    t = txn_build.spec_of(txn(postings=[leg, {"account": "Assets:Cash"}]))
+    assert isinstance(t, txn_build.Txn)
+    good = txn_build.text_of(t)
+    assert "    rate: 1.50\n" in good
+    assert txn_build.reads(good, PATH, t) is None
+    for bad in (
+        good.replace("    rate: 1.50\n", "    rate: 1.5\n"),
+        good.replace("    rate: 1.50\n", "    rate: 2.50\n"),
+        good.replace("    rate: 1.50\n", '    rate: "1.50"\n'),
+        good.replace("    rate: 1.50\n", ""),
+        good.replace("    rate: 1.50\n", "    rate: 1.50\n    more: 1\n"),
+        good.replace("  Assets:Cash\n", "  Assets:Cash\n    more: 1\n"),
+    ):
+        assert bad != good
+        assert txn_build.reads(bad, PATH, t) is not None, bad
+
+
+def test_a_key_given_twice_is_refused_by_beancounts_parse() -> None:
+    meta = [{"key": "memo", "kind": "text", "value": "x"}, {"key": "memo", "kind": "text", "value": "y"}]
+    refused(txn(meta=meta))

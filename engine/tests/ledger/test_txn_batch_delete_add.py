@@ -558,3 +558,10 @@ def test_the_brief_numbers_are_beancounts(tmp_path: Path) -> None:
     (sold,) = [e for e in entries if isinstance(e, data.Transaction) and e.narration == "sell"]
     gain = next(p for p in sold.postings if p.account == "Income:Gains")
     assert getattr(gain.units, "number", None) == Decimal("-150.00")
+
+
+def test_a_request_with_a_key_besides_edits_deletes_and_adds_is_refused(tmp_path: Path) -> None:
+    lg = make(tmp_path)
+    t = target(lg, "dinner")
+    refusal(run(lg, deletes=[t], other=[]), se.Reason.BAD_REQUEST)
+    assert isinstance(run(lg, deletes=[t]), sd.Produced)
