@@ -57,9 +57,9 @@ gate):
     `Gate: mid-slice`.
 A mark anywhere else (the subject, a body paragraph, a last paragraph with a prose line, an earlier commit of the
 range, a tag message, an environment variable) is not read. The pre-push hook runs the full-only checks unless this
-prints exactly `mid-slice` and exits 0. Stated limit: nothing stops a commit that lands a slice from carrying the
-mark (the gates' self-defence is frozen, PROCESS.md section 9); the whole-tree checks then run at the next unmarked
-push, and the range checks ran on this one.
+prints exactly `mid-slice` and exits 0; it runs `vue-tsc` in both modes (S1005, IMP-0132). Stated limit: nothing
+stops a commit that lands a slice from carrying the mark (the gates' self-defence is frozen, PROCESS.md section 9);
+the whole-tree checks then run at the next unmarked push, and the range checks ran on this one.
 
 A third mode, `docs` (S0172, BL-0317; owner, 2026-11-28, IMP-0081, on BL-0317's row): a push that is not mid-slice
 and whose changes since the last commit that passed a full or docs gate in this clone touch only document paths runs
@@ -479,7 +479,7 @@ def print_mode(stdin: str | None = None) -> int:
         mode, reason = FULL, f"the mode could not be read ({type(e).__name__})"
     if mode == MID_SLICE:
         print(f"pre-push: mid-slice push ({reason}): only the privacy, real-data, range, invariant and workflow "
-              "checks run; the landing push runs everything", file=sys.stderr)
+              "checks and the frontend's types run; the landing push runs everything", file=sys.stderr)
     elif mode == DOCS:
         print(f"pre-push: {reason}: the doc checks run, not the package checks", file=sys.stderr)
     else:

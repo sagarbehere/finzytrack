@@ -87,6 +87,12 @@ run "cargo 14-day rule (new entries verified)" --size-dependent python3 scripts/
 # inventory), or one of the closed list of root documents (check_push.ROOT_DOCS). Then the doc checks run and the
 # package checks do not. Anything but exactly `docs` runs the package checks.
 if ! mode="$(printf '%s\n' "$refs" | python3 scripts/check_push.py --mode)"; then mode="full"; fi
+# S1005 (IMP-0132): the frontend's types run in the mid-slice mode too, since a backend change reaches them through the
+# generated API files (S1500's landing escape, the second of IMP-0053's class). About 5 s and one process, not a heavy
+# run, so outside the slot; the docs mode runs no package check.
+if [[ "$mode" != "docs" && -f frontend/package.json ]]; then
+  run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
+fi
 if [[ "$mode" != "mid-slice" ]]; then
   # S1000 (BL-0626): the heavy part holds one of the machine's two heavy-run slots (scripts/heavy_gate.py), taken when
   # the load rule holds and outside `run`, whose hang detector would read a long wait as a hang. The lease names this
@@ -150,7 +156,6 @@ if [[ "$mode" != "mid-slice" ]]; then
     if [[ -f frontend/package.json ]]; then
       run "prettier (frontend)" bash -c "cd frontend && node_modules/.bin/prettier --check ."
       run "eslint (frontend)" bash -c "cd frontend && node_modules/.bin/eslint --max-warnings 0 ."
-      run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
       # --allowOnly=false: a `.only` in any spelling (`it.only`, `{ only: true }`, aliases) fails the run instead of
       # skipping the file's other tests (S0031 verifier R2-2).
       run "frontend unit tests" bash -c "cd frontend && node_modules/.bin/vitest run --allowOnly=false --reporter=default --reporter=junit --outputFile.junit='$reports/frontend.xml'"
