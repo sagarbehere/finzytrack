@@ -602,6 +602,12 @@ def test_the_key_filter_selects_the_keys_changes_whatever_name_each_was_recorded
     assert changes_of(select(lines, Filters(key="AbCdEfGh-_1", client="Ledger helper"))) == [cid(4)]
 
 
+def test_the_key_filter_finds_a_change_the_app_only_applied() -> None:
+    """S1006 verifier V1-F2: either party, the applier too (a plan another caller proposed and the app saved)."""
+    lines = timeline([change(1, proposer=WINDOW, applier=CLAUDE), change(2)])
+    assert changes_of(select(lines, Filters(key="AbCdEfGh-_1"))) == [cid(1)]
+
+
 # -- the net effect's order (S0251; T7, D9) ---------------------------------------------------------------------------
 
 

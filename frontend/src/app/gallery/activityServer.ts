@@ -277,11 +277,11 @@ export function agentKey(name: string): string {
   for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 2147483647
   return `k${h.toString(36)}`.padEnd(11, '0').slice(0, 11)
 }
-const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({
+const party = (kind: 'window' | 'agent' | 'assistant', client: string | null, keyless = false) => ({
   kind,
   client,
   conversation: null,
-  key: kind === 'agent' ? agentKey(client ?? '') : null,
+  key: kind === 'agent' && !keyless ? agentKey(client ?? '') : null,
 })
 const two = (n: number) => String(n).padStart(2, '0')
 
@@ -323,10 +323,11 @@ function changeRow(
   flaggedEvery = 1,
   undone: ReadonlyMap<string, string> = new Map(),
   maybe: ReadonlyMap<string, string> = new Map(),
+  keyless = false,
 ) {
   const k = i % 5
   const agent = agents[Math.floor(i / 5) % agents.length] ?? 'Claude Desktop'
-  const proposer = k === 0 ? party('agent', agent) : k === 4 ? party('assistant', null) : party('window', null)
+  const proposer = k === 0 ? party('agent', agent, keyless) : k === 4 ? party('assistant', null) : party('window', null)
   const applier = k === 0 && i % 10 === 5 ? party('window', null) : proposer
   const status = k === 2 ? 'unknown' : k === 3 ? 'not_applied' : 'applied'
   const minute = 59 - (i % 60)
@@ -390,6 +391,8 @@ export interface ActivityServerOptions {
   format1?: boolean
   /** S0263: the list holds a record by a newer Finzytrack, second from the top. */
   newer?: boolean
+  /** S1006: the agents' changes were recorded before keys (format 1-2): their parties hold no key. */
+  keyless?: boolean
 }
 
 /** S0280: an answer of `changes.propose_undo` a test queues: a plan (`warn`: it breaks the card's reconciled balance)
@@ -438,7 +441,7 @@ export function createActivityServer(options: ActivityServerOptions) {
   /** S0280 fix round 1: changes whose own outcome a test makes unknown (`not_settled`). */
   const unsettled = new Set<string>()
   const rowOf = (i: number) => {
-    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone)
+    const made = changeRow(i, options.agents, options.flaggedEvery, undone, maybeUndone, options.keyless === true)
     const r = unsettled.has(made.change.change_id)
       ? {
           ...made,

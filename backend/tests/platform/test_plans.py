@@ -465,7 +465,7 @@ def test_a_file_is_large_when_its_bytes_now_or_its_new_text_pass_15_mb(pre_size:
 # -- S0238: the binding, the quotas per caller class, the claim ------------------------------------------------------
 
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice  # noqa: E402
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile  # noqa: E402
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts  # noqa: E402
 
 SPLICE = PreviewSplice(5, 5, "", "x\n", 5)
 ENTRY = PreviewEntry(
@@ -562,6 +562,18 @@ def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, An
     """Shared-layer §2.4 item 2; ADR-0033: what was seen is what is bound, the reason included."""
     assert bound(**over).preview_hash != bound().preview_hash
     assert bound(2).preview_hash == bound().preview_hash  # must pass: the id is not part of it
+
+
+UNDONE_BY = PlanCaller("agent", "Tallyfox", None, "AbCdEfGh-_1")
+
+
+@pytest.mark.parametrize("party", ["proposer", "applier"])
+def test_the_preview_hash_binds_the_undone_changes_parties_by_key(party: str) -> None:
+    """S1006 verifier V1-F3: an undo's plan shows who proposed and applied the change it undoes; two such parties that
+    differ only by key are bound apart (the key is who the app is)."""
+    undone = UndoneFacts("c-1", datetime(2026, 12, 8, tzinfo=UTC), UNDONE_BY, UNDONE_BY, "Add 1 transaction.")
+    other = dataclasses.replace(undone, **{party: dataclasses.replace(UNDONE_BY, key="ZyXwVuTs012")})
+    assert bound(undoing=other).preview_hash != bound(undoing=undone).preview_hash
 
 
 @pytest.mark.parametrize(

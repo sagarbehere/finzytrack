@@ -600,6 +600,14 @@ describe('[CAP-DATA-UNDO] a change’s page', () => {
 describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)', () => {
   const agents = { agents: ['Claude Desktop'], count: 12 }
 
+  it('S1006: a change recorded before keys (no key) offers Undo of itself only, never the chain', async () => {
+    const { w } = await open(`/w/${WS}/activity`, { ...agents, keyless: true })
+    await focusRow(w, 'c10')
+    await openMenu(w)
+    expect(menuItem('Undo this and every later change')).toBeUndefined()
+    expect(menuItem('Undo')).toBeDefined()
+  })
+
   it('asks first, Cancel focused; Cancel undoes nothing', async () => {
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     await focusRow(w, 'c10')

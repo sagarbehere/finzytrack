@@ -251,6 +251,42 @@ def test_a_session_is_its_keys_whatever_the_keys_name(store: SessionStore, tmp_p
     assert again.repeated
 
 
+@pytest.mark.parametrize("folder_kept", [False, True], ids=["folder gone, the ended file", "folder kept"])
+def test_a_renamed_keys_repeat_of_the_call_that_ended_its_session_answers_it(
+    store: SessionStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder_kept: bool
+) -> None:
+    """S1006 verifier V1-F4 (T4's rename test at `_after_end`): the key discards its own session, is renamed, and
+    retries the discard with the same request id: the first answer, repeated (from the ended file, or from the last
+    line while the folder's removal failed). Another key under the same name is told `Unknown`. Must not pass: the
+    ender compared by `==` (the retry answered `Unknown`)."""
+    from app.platform import sessions
+
+    if folder_kept:
+
+        def fails(parent: Path, name: str) -> None:
+            raise OSError(errno.EIO, "remove")
+
+        monkeypatch.setattr(sessions.files, "retire_folder", fails)
+    session_id, _ = created(store, owner=AGENT)
+    rid = uid()
+    first = store.discard(AGENT, session_id, rid, Step("discarded", echo))
+    assert isinstance(first, Answered)
+    assert (root(tmp_path) / session_id).exists() is folder_kept
+    again = store.discard(RENAMED, session_id, rid, Step("discarded", echo))
+    assert isinstance(again, Answered)
+    assert (again.answer, again.repeated) == (first.answer, True)
+    assert store.discard(SAME_NAME, session_id, rid, Step("discarded", echo)) == Unknown()
+
+
+def test_a_renamed_keys_own_stage_is_recorded_as_its_own(store: SessionStore, tmp_path: Path) -> None:
+    """S1006 verifier V1-F4 (`by`): a stage by the renamed key in its own session writes no `by` (which names the
+    window ending another caller's session). Must not pass: `by` written for the owner's own call."""
+    session_id, _ = created(store, owner=AGENT)
+    assert isinstance(edit(store, session_id, "d0", owner=RENAMED, payee="Y"), Answered)
+    lines = [json.loads(line) for line in (root(tmp_path) / session_id / EDITS).read_bytes().splitlines()]
+    assert all("by" not in line for line in lines)
+
+
 def test_a_repeated_create_under_a_new_name_answers_the_session_it_made(store: SessionStore, tmp_path: Path) -> None:
     rid = uid()
     first = store.create(AGENT, uid(), rid, Step("source_added", echo, source=source()[1]))

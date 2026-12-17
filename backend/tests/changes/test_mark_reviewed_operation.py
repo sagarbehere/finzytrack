@@ -186,6 +186,7 @@ def test_a_trail_the_list_cannot_read_refuses_as_the_list_does(rig: ListRig, cod
         pytest.param({}, id="neither"),
         pytest.param({"change_ids": [cid(1)], "through": cid(1)}, id="both"),
         pytest.param({"change_ids": [cid(1)], "reviewed": False}, id="a filter beside ids"),
+        pytest.param({"change_ids": [cid(1)], "key": "AbCdEfGh-_1"}, id="the key filter beside ids (S1006)"),
         pytest.param({"change_ids": [cid(1)], "account_match": "subtree"}, id="a match beside ids"),
         pytest.param({"change_ids": [cid(1)], "skip_flagged": True}, id="skip_flagged beside ids"),
         pytest.param({"change_ids": [cid(1)], "skip_flagged": False}, id="skip_flagged false beside ids"),
