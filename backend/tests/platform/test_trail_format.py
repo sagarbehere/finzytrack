@@ -278,6 +278,29 @@ def test_a_format_3_record_under_a_later_format_number_reads_as_newer(later: int
     assert decode_pending(json.dumps(value).encode(), F3) == Newer(later, datetime(2026, 11, 5, 10, 0, tzinfo=UTC), 3)
 
 
+type Edit = Callable[[dict[str, Any]], None]
+
+
+def _set(key: str, value: object) -> Edit:
+    def edit(v: dict[str, Any]) -> None:
+        v[key] = value
+
+    return edit
+
+
+def _drop(key: str) -> Edit:
+    def edit(v: dict[str, Any]) -> None:
+        v.pop(key)
+
+    return edit
+
+
+def _edited(data: bytes, edit: Edit) -> bytes:
+    value = json.loads(data)
+    edit(value)
+    return json.dumps(value).encode()
+
+
 def _caller_member(party: str, key: str, value: object) -> Edit:
     def edit(v: dict[str, Any]) -> None:
         v[party][key] = value
@@ -305,13 +328,11 @@ def _caller_drop(party: str, key: str) -> Edit:
         pytest.param(_caller_member("proposer", "key", 7), id="a key id not text"),
         pytest.param(_caller_member("proposer", "key", "ftk_AbCdEfGh-_1_" + "x" * 43), id="a whole key"),
         pytest.param(
-            lambda v: v.update(proposer={"kind": "window", "client": None, "conversation": None, "key": "AbCdEfGh-_1"}),
+            _set("proposer", {"kind": "window", "client": None, "conversation": None, "key": "AbCdEfGh-_1"}),
             id="the window with a key",
         ),
         pytest.param(
-            lambda v: v.update(
-                applier={"kind": "assistant", "client": None, "conversation": "t1", "key": "AbCdEfGh-_1"}
-            ),
+            _set("applier", {"kind": "assistant", "client": None, "conversation": "t1", "key": "AbCdEfGh-_1"}),
             id="the assistant with a key",
         ),
     ],
@@ -353,29 +374,6 @@ def test_a_newer_record_reads_as_newer_with_its_time_and_place() -> None:
 def test_an_outcome_of_format_2_is_newer_since_this_build_writes_outcomes_in_format_1() -> None:
     data = json.dumps({"format": 2, "kind": "outcome", "change_id": F1, "at": "2026-11-02T09:30:01+00:00"}).encode()
     assert decode_outcome(data, F1) == Newer(2, datetime(2026, 11, 2, 9, 30, 1, tzinfo=UTC), None)
-
-
-type Edit = Callable[[dict[str, Any]], None]
-
-
-def _set(key: str, value: object) -> Edit:
-    def edit(v: dict[str, Any]) -> None:
-        v[key] = value
-
-    return edit
-
-
-def _drop(key: str) -> Edit:
-    def edit(v: dict[str, Any]) -> None:
-        v.pop(key)
-
-    return edit
-
-
-def _edited(data: bytes, edit: Edit) -> bytes:
-    value = json.loads(data)
-    edit(value)
-    return json.dumps(value).encode()
 
 
 @pytest.mark.parametrize(
