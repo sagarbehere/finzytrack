@@ -222,7 +222,10 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   early; only keys the list admits. A refused reservation first asks for a repeat (another apply of the same plan
   that claimed meanwhile is the answer); refused at the limit while another apply of the same plan holds a place it
   has not yet tried to claim with, it waits for that claim first, on that apply's completion (`wait_for_plan`,
-  `Reservation.settle`; fix round 1, red team F1), so a retry at the last place answers the change being saved.
+  `Reservation.settle`; fix round 1, red team F1), so a retry at the last place answers the change being saved
+  (but for the instant of §13 item 20). The wait has no time backstop, by design: the holder's path from its
+  reservation to `settle` is in memory only (the change id, `memory.queued`, the claim), with `settle` in a
+  `finally`, so it always ends in a few steps; a time limit would only add a second outcome to explain.
   Between the reservation and the claim are a few in-memory steps: a revoke or "Read only" landing there does not
   stop that apply (stated, red team F2). Fixed words with details `{name, per_hour, minutes}`: "This AI app
   has made as many changes in the last hour as its limit allows." / "Tell the user. It can make changes again after
@@ -400,6 +403,11 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
     (S1008); calling one is refused with the level's words.
 19. On macOS the hourly window runs on a clock that stops while the computer sleeps, so an hour holding a sleep is
     longer (stricter, S1008).
+20. A retry of an apply refused at the limit can still be told "limit reached" for a change the same plan's other
+    apply saves, when a place frees in the instant between the retry's refusal and its look for that apply (the
+    hour slides, or another plan's apply gives its place back) and that apply takes it just after (S1008 verifier
+    round 2, V2-3; the case where that apply already holds the place is closed, red team F1). It needs two applies
+    of one plan racing exactly as a place frees; `changes_list` and Activity then show the change saved.
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

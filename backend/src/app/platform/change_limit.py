@@ -19,7 +19,12 @@ more may start (rounded up, 1 to 60); else the time now is kept and answered as 
 **A repeat at the last place** (S1008 fix round 1, security red team F1): two applies of one plan by the same app,
 one place left. The first reserves it; the second, past the confirm before the first has claimed, is refused. Its
 apply then waits for the first to try its claim (`wait_for_plan`, on the first's completion, `Reservation.settle`) and
-answers the first's change by its repeat rule, so the app is never told "limit reached" for a change being saved.
+answers the first's change by its repeat rule, so the app is not told "limit reached" for a change being saved. The
+wait has no time backstop: the holder's path from its reservation to `settle` is a few in-memory steps (the change id,
+the memory's `queued`, the claim), with `settle` in a `finally`, so it always ends soon. Stated (verifier round 2,
+V2-3): a place that frees in the instant between the retry's refusal and its scan (the hour slides, or another plan's
+apply gives its place back), taken by the same plan's first apply after the scan, still leaves the retry told the
+limit for a change that apply saves (design §13 item 20).
 
 **Bound** (INV-10): a key's times grow only by a reservation, which is made only while fewer than its `per_hour` in
 force are kept, so a key never holds more than `PER_HOUR_MOST` times (the highest limit a key may have), and no time

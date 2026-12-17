@@ -85,3 +85,19 @@
 
 - **Fix round 1** changes product code (`change_limit.py`: the plan on a reservation, `settle`, `wait_for_plan`; `applies.py`: the wait at a limit refusal, `settle` in a `finally`, the id allocation inside it), tests and docs. A scoped verifier round 2 follows (Full row).
 - **Fix round 1 mutants** (IMP-0096, on the lines the fix changed; plan `s1008-r1-plan.toml` in the session scratchpad, through the heavy gate, `app.__file__` asserted in each copy): 5 tried, 5 killed: the wait dropped, the holder never found, `settle` never called (killed by timeout: the waiter hangs), the wait on another plan's holder (timeout), and the verifier's `mA` (no second `_repeat`).
+- Round 2 (scoped to fix round 1), head `5797b44a`: PASS WITH FINDINGS, three Low (`finzytrack-design/…/reviews/S1008-verifier-r2.md`). No hang, deadlock or leak; the wait answers only the same plan's change.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | c | `settle` in the `finally` was untested (mW1 survived). Fixed: the verifier's tests adopted in `test_applies_limit_races.py` (a holder whose claim raises still wakes the waiter; two waiters; the holder losing its claim to the window; the deterministic F1 form). Mutants mW1 and mW0 killed (plan `s1008-r2-plan.toml`). |
+| V2-2 | Low | d | The F1 test's docstring said "Deterministic" though A is let go when B's place is refused. Fixed: the docstring says so and points to the deterministic form. |
+| V2-3 | Low | a | Residual F1: a place freeing between the retry's refusal and its scan, taken by the same plan's first apply after the scan, still tells the retry "limit reached" for a saved change. Option (a), as the orchestrator directed: stated in S-K §13 item 20; "never" softened in S-K §6 As built and `change_limit.py`'s docstring, which also state that the wait has no time backstop and why (the holder's path to `settle` is in memory only). No product code change. |
+
+- **Fix round 2** changes tests and docs only (one docstring in `change_limit.py`), so no further round (PROCESS.md §3, review budget).
+
+## Lands
+S1008 lands at the commit "S1008 lands", after verifier round 1 (PASS WITH FINDINGS at `8292f662`), the security red team (PASS WITH FINDINGS at `8292f662`), fix round 1 (`5797b44a`, product code: the same-plan wait), verifier round 2 (PASS WITH FINDINGS at `5797b44a`, three Low) and fix round 2 (tests and docs). Verifier head: `5797b44a`. BL-0518 stays `in-progress` (K3a, K3b, K4); CAP-MCP-KEYS stays `partial`. No new backlog rows.
+
+## Retro
+- Build about 170 min (load and the gate's queue included), fix about 60 min, 2 verifier rounds + 1 security red team, findings 0H/1M/8L (+5 Info). Cheaper gate: the brief's Neighbours named "two applies of one plan" under stale or racing but listed only the lost-claim case, not a retry refused at the limit's last place; a race neighbour at a count boundary should name both sides of the boundary (the one that gets the last place and the one refused next to it). Process checks: mutants 4 survivors at hand-off (2 tests added, 2 equivalent; M13 showed a wrong bound claim in the brief) + 0 in fix rounds / 0 false positive; meta-tests 2 catches (math.ceil in product code; a retired term) / 0 false positive; frontend contract inventory test 1 catch (new declared codes unclassified) / 0 false positive; architecture tests 2 catches (unregistered store; a caller name read outside the display sites) / 0 false positive; heavy-gate 0 / 0.
+- For the owner's batch: AI app keys now enforce "Read only" (write tools hidden and refused) and the changes-per-hour limit (60 by default); a retry at the exact moment a place frees can still be told "limit reached" for a change that saved (stated, very rare).

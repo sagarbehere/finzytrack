@@ -3055,8 +3055,10 @@ def test_s1008_a_repeat_at_the_last_place_waits_for_the_first_applys_claim_and_a
 ) -> None:
     """Must not pass (red team F1; T3): with one place left, apply A of a plan reserves it and is held before its
     claim; apply B of the same plan (the app's retry) passes the confirm, is refused the place, and must answer A's
-    change once A has claimed, never `AGENT_CHANGE_LIMIT` for a change A saves. Deterministic: A is held until B has
-    asked for its place."""
+    change once A has claimed, never `AGENT_CHANGE_LIMIT` for a change A saves. A is let go once B's place has been
+    refused, so on a no-wait mutant the outcome hangs on whether B's repeat beats A's claim (in practice it fails
+    every run); the deterministic form, which lets A go only from inside B's wait, is
+    `test_applies_limit_races.py::test_the_retry_waits_for_the_first_apply_and_answers_its_change` (V2-2)."""
     limited(rig, 1)
     rig.script_saved()
     p = rig.propose()
