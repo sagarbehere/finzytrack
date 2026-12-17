@@ -187,7 +187,7 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   app to see the new tools. Every call is checked against the level now.
 - **As built (K2, S1008):** on `next` the table is 14 queries (the 12 above plus accounts.balances and guide.get) and 5
   more for "Read and change" (the 5 above); `tests/mcp/test_levels.py` pins it. The level is read from the key's entry
-  in force (`AgentKeys.in_force`, in the same lookup as its admission; while a change is written, the more restricted
+  in force (`AgentKeys.in_force`, in the same lookup that tells whether the list admits it; while a change is written, the more restricted
   version), in `Dispatcher.call` after the operation's name and before its address, input and gate. The "Read only"
   listing describes each tool among the listed ones only, so no "use <tool>" points to a hidden tool; stated: an
   operation's one-line summary may name one (`changes_get`'s names `changes_apply`), and `guide_get`'s recipes name

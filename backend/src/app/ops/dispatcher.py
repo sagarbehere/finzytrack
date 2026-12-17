@@ -12,11 +12,12 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    asked through the host); then **the operation** by name (`OPERATION_UNKNOWN`); an operation declared
    `agents=False` is unknown to every caller but the window; then **the key's level** (S1008, BL-0518 K2;
    `design/specs/verticals/S-K-ai-app-keys.md` §5): the level the list holds for the key now, read in the same
-   lookup as its admission; `level_allows`: a `query` needs "Read only" or more, every other kind "Read and change",
-   else `AGENT_READ_ONLY` (the key's name and level as details), nothing run, so a level lowered after the route's
-   check stops every call not yet dispatched. An AI caller's `apply` is served like any operation
-   offered to it (S0317, S-U2 U2-11; ADR-0076: AI changes apply directly, reviewed afterwards); the operation's own
-   rules decide (`changes.apply`: an AI caller applies only a plan it proposed, S0286; INV-13). Then **the address**
+   lookup that tells whether the list admits it; `level_allows`: a `query` needs "Read only" or more, every other
+   kind "Read and change", else `AGENT_READ_ONLY` (the key's name and level as details), nothing run, so a level
+   lowered after the route's check stops every call not yet dispatched. An AI caller's `apply` is served like any
+   operation offered to it (S0317, S-U2 U2-11; ADR-0076: AI changes apply directly, reviewed afterwards); the
+   operation's own rules decide (`changes.apply`: an AI caller applies only a plan it proposed, S0286; INV-13). Then
+   **the address**
    (an app operation takes no workspace, a workspace operation needs one: else `VALIDATION_FAILED` at `/workspace`)
    and the **input** validated against its model (`VALIDATION_FAILED` with located issues). Nothing of the
    operation has run, and no gate was asked;

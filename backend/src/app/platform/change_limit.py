@@ -25,7 +25,6 @@ with none left in the window. Nothing here logs (INV-23).
 
 from __future__ import annotations
 
-import math
 import threading
 import time
 from collections.abc import Callable, Mapping
@@ -79,7 +78,7 @@ class ChangesPerHour:
             if len(times) >= entry.per_hour:
                 # one more may start once only per_hour - 1 are left: when the (len - per_hour)th oldest leaves
                 frees = times[len(times) - entry.per_hour].at + WINDOW_S
-                minutes = min(60, max(1, math.ceil((frees - now) / 60)))
+                minutes = min(60, max(1, -int((now - frees) // 60)))  # whole minutes, rounded up
                 details = AgentChangeLimitDetails(name=entry.name, per_hour=entry.per_hour, minutes=minutes)
                 return error(ErrorCode.AGENT_CHANGE_LIMIT, details)
             reservation = Reservation(key_id, now)
