@@ -16,6 +16,11 @@ written, so a lowered level or limit holds at once); none is `AGENT_NO_KEY` and 
 than the window are dropped and, when `per_hour` or more are left, `AGENT_CHANGE_LIMIT` with the minutes until one
 more may start (rounded up, 1 to 60); else the time now is kept and answered as the `Reservation`.
 
+**A repeat at the last place** (S1008 fix round 1, security red team F1): two applies of one plan by the same app,
+one place left. The first reserves it; the second, past the confirm before the first has claimed, is refused. Its
+apply then waits for the first to try its claim (`wait_for_plan`, on the first's completion, `Reservation.settle`) and
+answers the first's change by its repeat rule, so the app is never told "limit reached" for a change being saved.
+
 **Bound** (INV-10): a key's times grow only by a reservation, which is made only while fewer than its `per_hour` in
 force are kept, so a key never holds more than `PER_HOUR_MOST` times (the highest limit a key may have), and no time
 is dropped before it leaves the window (a limit lowered and raised again within the hour forgets none); only the keys
@@ -28,14 +33,14 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 from app.domain.errors import DomainError
 from app.platform.agent_keys import KeyEntry
 from app.platform.errors import AgentChangeLimitDetails, AgentReadOnlyDetails, ErrorCode, error
 
-__all__ = ["WINDOW_S", "ChangesPerHour", "Reservation"]
+__all__ = ["WINDOW_S", "ChangesPerHour", "PlanRef", "Reservation"]
 
 WINDOW_S: Final = 3600.0
 """The window of the changes per hour, in seconds: the last hour, sliding."""
@@ -44,13 +49,24 @@ type InForce = Callable[[str], KeyEntry | None]
 type Monotonic = Callable[[], float]
 
 
+type PlanRef = tuple[str, str]
+"""The plan an apply is for: its workspace's key and the plan's id."""
+
+
 @dataclass(frozen=True, slots=True, eq=False)
 class Reservation:
-    """One counted change of the key `key_id`, made at `at` (the monotonic clock); compared by identity, so `release`
-    gives back exactly this one."""
+    """One counted change of the key `key_id` for the plan `plan`, made at `at` (the monotonic clock); compared by
+    identity, so `release` gives back exactly this one. `claimed` is set once its apply has tried the plan's claim,
+    won or lost (`settle`), so another apply of the same plan can wait for that answer (`wait_for_plan`)."""
 
     key_id: str
+    plan: PlanRef
     at: float
+    claimed: threading.Event = field(default_factory=threading.Event, repr=False)
+
+    def settle(self) -> None:
+        """The apply holding this place has tried the plan's claim (won or lost): it wakes any apply waiting for it."""
+        self.claimed.set()
 
 
 class ChangesPerHour:
@@ -64,8 +80,9 @@ class ChangesPerHour:
         self._lock = threading.Lock()
         self._times: dict[str, list[Reservation]] = {}  # by key id, oldest first; read and changed under the lock
 
-    def reserve(self, key_id: str) -> Reservation | DomainError:
-        """One change of the key `key_id` counted now, or why not (the module's docstring); in memory, no wait."""
+    def reserve(self, key_id: str, plan: PlanRef) -> Reservation | DomainError:
+        """One change of the key `key_id` for `plan` counted now, or why not (the module's docstring); in memory, no
+        wait."""
         with self._lock:
             now = self._monotonic()
             self._trim(now)
@@ -81,7 +98,7 @@ class ChangesPerHour:
                 minutes = min(60, max(1, -int((now - frees) // 60)))  # whole minutes, rounded up
                 details = AgentChangeLimitDetails(name=entry.name, per_hour=entry.per_hour, minutes=minutes)
                 return error(ErrorCode.AGENT_CHANGE_LIMIT, details)
-            reservation = Reservation(key_id, now)
+            reservation = Reservation(key_id, plan, now)
             self._times[key_id] = [*times, reservation]  # fewer than per_hour <= PER_HOUR_MOST (the bound)
             return reservation
 
@@ -95,6 +112,17 @@ class ChangesPerHour:
                     self._times[reservation.key_id] = kept
                 else:
                     del self._times[reservation.key_id]
+
+    def wait_for_plan(self, key_id: str, plan: PlanRef) -> None:
+        """S1008 fix round 1 (red team F1): wait until the apply that holds a place of the key `key_id` for the same
+        `plan` has tried its claim, so a repeat of that apply refused at the limit answers its change (`_repeat`),
+        never "limit reached" for a change about to be saved. Waits on that apply's own completion (`settle`, which
+        `WorkspaceApplies.apply` calls once its claim is tried, whatever happens, a few in-memory steps after its
+        reservation), never on a time; returns at once when no unsettled place holds that plan."""
+        with self._lock:
+            holder = next((t for t in self._times.get(key_id, ()) if t.plan == plan and not t.claimed.is_set()), None)
+        if holder is not None:
+            holder.claimed.wait()
 
     def held(self) -> Mapping[str, int]:
         """How many changes each key has in the window as last trimmed (the tests' look at the bound)."""

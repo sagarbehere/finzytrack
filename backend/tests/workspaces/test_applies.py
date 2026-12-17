@@ -33,7 +33,7 @@ from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
-from app.platform.change_limit import ChangesPerHour
+from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -99,12 +99,12 @@ from tests.workspaces.test_writes import (
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
 
-APP_KEY = "AbCdEfGh-_1"
+APP_KEY = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id (design S-K §10)
 
 
 def key_entry(key_id: str, per_hour: int, may: str = "change") -> KeyEntry:
     """S1008: a key as the list holds it in force (`AgentKeys.in_force`)."""
-    return KeyEntry(key_id, "Claude Desktop", may, per_hour, "2026-12-17T00:00:00+00:00", None, None, None, "0" * 64)  # pyright: ignore[reportArgumentType]  # S1006: an AI app is known by its key's id (design S-K §10)
+    return KeyEntry(key_id, "Claude Desktop", may, per_hour, "2026-12-17T00:00:00+00:00", None, None, None, "0" * 64)  # pyright: ignore[reportArgumentType]
 
 
 OTHER_KEY = "ZyXwVuTs012"
@@ -3025,3 +3025,87 @@ def test_s1008_concurrent_applies_at_the_limit_claim_no_more_than_it(rig: ApplyR
         "applied",
     ]
     assert rig.saves() == 2
+
+
+class HeldAfterReserve(ChangesPerHour):
+    """S1008 fix round 1 (red team F1): the first reservation's apply is held just after its reservation, before its
+    claim, until the test lets it go (`go_on`); `second_in` tells that a second reservation was asked."""
+
+    def __init__(self, rig: ApplyRig) -> None:
+        super().__init__(rig.keys.get, lambda: rig.now)
+        self.calls = 0
+        self.first_in = threading.Event()
+        self.second_in = threading.Event()
+        self.go_on = threading.Event()
+
+    @override
+    def reserve(self, key_id: str, plan: PlanRef) -> Reservation | DomainError:
+        self.calls += 1
+        out = super().reserve(key_id, plan)
+        if self.calls == 1:
+            self.first_in.set()
+            assert self.go_on.wait(DEADLINE)
+        else:
+            self.second_in.set()
+        return out
+
+
+def test_s1008_a_repeat_at_the_last_place_waits_for_the_first_applys_claim_and_answers_its_change(
+    rig: ApplyRig,
+) -> None:
+    """Must not pass (red team F1; T3): with one place left, apply A of a plan reserves it and is held before its
+    claim; apply B of the same plan (the app's retry) passes the confirm, is refused the place, and must answer A's
+    change once A has claimed, never `AGENT_CHANGE_LIMIT` for a change A saves. Deterministic: A is held until B has
+    asked for its place."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    held = HeldAfterReserve(rig)
+    rig.applies = dataclasses.replace(rig.applies, limit=held)
+    answers: dict[str, Applied | DomainError] = {}
+    first = threading.Thread(target=lambda: answers.__setitem__("A", rig.apply(p, applier=AGENT)), daemon=True)
+    first.start()
+    assert held.first_in.wait(DEADLINE)
+    second = threading.Thread(target=lambda: answers.__setitem__("B", rig.apply(p, applier=AGENT)), daemon=True)
+    second.start()
+    assert held.second_in.wait(DEADLINE)  # B was refused the last place (A holds it, unclaimed)
+    held.go_on.set()
+    first.join(DEADLINE)
+    second.join(DEADLINE)
+    assert not first.is_alive()
+    assert not second.is_alive()
+    a = applied(answers["A"])
+    b = answers["B"]
+    assert isinstance(b, Applied), b  # never AGENT_CHANGE_LIMIT for the change A saved
+    assert b.change_id == a.change_id
+    assert rig.saves() == 1
+    assert held.held() == {APP_KEY: 1}
+
+
+def test_s1008_a_repeat_racing_the_first_apply_at_the_limit_answers_its_change(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier round 1, V1 (T3): a repeat that got past step 1 and the confirm before the first apply claimed, and
+    whose place is refused after the first has claimed and saved, answers the first's change (the second `_repeat`),
+    never `AGENT_CHANGE_LIMIT`."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    real = WorkspaceApplies._reserve  # pyright: ignore[reportPrivateUsage]
+    first: list[Applied | DomainError] = []
+    started: list[bool] = []
+
+    def reserve_after_the_first_claims(self: WorkspaceApplies, applier: PlanCaller, plan: PlanRef) -> object:
+        if not started:
+            started.append(True)
+            first.append(rig.apply(p, applier=AGENT))  # the first apply runs to its end now
+        return real(self, applier, plan)
+
+    monkeypatch.setattr(WorkspaceApplies, "_reserve", reserve_after_the_first_claims)
+    repeat = rig.apply(p, applier=AGENT)
+    (one,) = first
+    assert isinstance(one, Applied), one
+    assert isinstance(repeat, Applied), repeat
+    assert repeat.change_id == one.change_id
+    assert rig.saves() == 1
+    assert rig.limit.held() == {APP_KEY: 1}

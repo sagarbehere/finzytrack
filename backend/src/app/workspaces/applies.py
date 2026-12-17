@@ -24,10 +24,12 @@
    one lock, so concurrent applies cannot overshoot), reading the key in force now: a key revoked or blocked since
    the dispatch is `AGENT_NO_KEY`, one set to "Read only" `AGENT_READ_ONLY`, one at its limit `AGENT_CHANGE_LIMIT`
    (its name, limit and minutes as details); each refuses with nothing claimed or recorded, unless an apply of the
-   same plan claimed it meanwhile (that change is the answer, as after a refused confirm). Counted once claimed,
-   whatever the save then answers; given back (`release`) when the claim is lost to another apply of the plan. A
-   repeat (step 1) and a refused confirm (step 2) never count. The window and the built-in assistant have no key and
-   no limit.
+   same plan claimed it meanwhile (that change is the answer, as after a refused confirm); refused at the limit while
+   another apply of the same plan holds a place it has not yet tried to claim with, it first waits for that claim
+   (`ChangesPerHour.wait_for_plan`, on that apply's `Reservation.settle`, called once the claim is tried whatever
+   happens; fix round 1, red team F1). Counted once claimed, whatever the save then answers; given back (`release`)
+   when the claim is lost to another apply of the plan. A repeat (step 1) and a refused confirm (step 2) never count.
+   The window and the built-in assistant have no key and no limit.
 3. **A change id** (`Ids`, uuid7 in the product) is allocated and **claimed** for the plan (`PlanStore.claim`): a second
    apply of the same plan meanwhile gets the first's id. The change is `queued` in this session's memory
    (`ChangeMemory`).
@@ -146,7 +148,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
-from app.platform.change_limit import ChangesPerHour, Reservation
+from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
@@ -614,19 +616,28 @@ class WorkspaceApplies:
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
             return again if again is not None else checked.error
         plan = checked
-        reserved = self._reserve(applier)  # step 2a (S1008): an AI app's change counted before the claim
+        reserved = self._reserve(applier, (key, plan_id))  # step 2a (S1008): an AI app's change counted first
         if isinstance(reserved, DomainError):
+            if reserved.code == ErrorCode.AGENT_CHANGE_LIMIT and applier.key is not None:
+                # fix round 1 (red team F1): another apply of this plan may hold the last place; its claim is the
+                # answer, so wait until it has tried it (on its completion, a few in-memory steps away)
+                self.limit.wait_for_plan(applier.key, (key, plan_id))
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
             return again if again is not None else reserved
-        change_id = services.ids.new_id()
-        # in memory before the claim: once another apply can find the claim, its status reads `queued`, never
-        # "no record: not applied" for a change about to be queued
-        self.memory.queued(key, change_id)
-        owner = services.plans.claim(key, plan_id, change_id)
-        if owner != change_id:
-            self.memory.forget_if_queued(key, change_id)
+        try:
+            change_id = services.ids.new_id()
+            # in memory before the claim: once another apply can find the claim, its status reads `queued`, never
+            # "no record: not applied" for a change about to be queued
+            self.memory.queued(key, change_id)
+            owner = services.plans.claim(key, plan_id, change_id)
+            if owner != change_id:
+                self.memory.forget_if_queued(key, change_id)
+                if reserved is not None:
+                    self.limit.release(reserved)  # the claim was lost: this apply made no change
+        finally:
             if reserved is not None:
-                self.limit.release(reserved)  # the claim was lost: this apply made no change
+                reserved.settle()  # the claim is tried: an apply of this plan waiting at the limit reads it now
+        if owner != change_id:
             if owner is not None:
                 return self._answer(key, owner)
             again = self._repeat(key, plan_id, preview_hash)
@@ -783,7 +794,7 @@ class WorkspaceApplies:
 
         threading.Thread(target=finish, name="apply-finish", daemon=True).start()
 
-    def _reserve(self, applier: PlanCaller) -> Reservation | DomainError | None:
+    def _reserve(self, applier: PlanCaller, plan: PlanRef) -> Reservation | DomainError | None:
         """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
         assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
         already; fail closed)."""
@@ -791,7 +802,7 @@ class WorkspaceApplies:
             return None
         if applier.key is None:
             return error(ErrorCode.AGENT_NO_KEY)
-        return self.limit.reserve(applier.key)
+        return self.limit.reserve(applier.key, plan)
 
     def _repeat(self, key: str, plan_id: str, preview_hash: str) -> Applied | DomainError | None:
         known = self.services.plans.change_of(key, plan_id)

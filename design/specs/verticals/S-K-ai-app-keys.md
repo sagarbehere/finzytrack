@@ -116,7 +116,9 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   changes by id, so also those made under an old name.
 - **Revoke, level and limit changes** work like the "Allow AI apps" switch (`AgentSwitch.turn`): they hold in memory at
   once (the next call is checked against them; a call already admitted finishes; "admitted" means dispatched: the MCP route checks the key and every
-  dispatch asks the list again, `Dispatcher.check_caller`, built in K1c, S1006, BL-0552), then the file is written. A failed write:
+  dispatch asks the list again, `Dispatcher.check_caller`, built in K1c, S1006, BL-0552; for an apply the cut is
+  later, at its place in the hourly count, just before the plan's claim: §6 "As built", K2, S1008), then the file is
+  written. A failed write:
   the change's words (`AGENT_KEY_BLOCKED`): "Not saved: Finzytrack could not save the change to this AI app's
   key. The app is blocked until Finzytrack restarts. It may then connect again, as before the change. Try again."; a
   revoke's own words (`AGENT_KEY_REVOKE_NOT_SAVED`, S0323 round 1, RT-4): "Not revoked: Finzytrack could not save the
@@ -204,8 +206,8 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   a reservation under a lock (four calls at once cannot overshoot), released when the claim is lost (`:607`) or the
   apply is refused before it. So a repeat apply at the limit still gets its change id and status, and the app is never
   pushed to re-propose a saved change (test: a repeat at the limit answers the same change id and status).
-- **Window:** the last 60 minutes, sliding, per key id; at most `per_hour` times kept per key (INV-10), monotonic clock,
-  in memory. Stated: a restart starts every count again.
+- **Window:** the last 60 minutes, sliding, per key id; at most 1000 (`PER_HOUR_MOST`) times kept per key (INV-10:
+  a lowered limit keeps the times made under the higher one until they leave the hour), monotonic clock, in memory. Stated: a restart starts every count again.
 - **Refusal** (no elicitation), a tool error, not retryable; a registry message with name and minutes as details, never
   composed: "Tallyfox has made 60 changes in the last hour, its limit. It can make changes again in 12 minutes. To raise
   the limit, open Finzytrack's Settings, AI apps." The instructions say to relay it and not to retry before then.
@@ -215,9 +217,14 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   by `WorkspaceApplies.apply` after `confirm_checks` and before `memory.queued` and the claim. It reads the key's
   entry in force, so a key revoked, blocked or set to "Read only" between the dispatch and the claim is refused there
   too (`AGENT_NO_KEY`, `AGENT_READ_ONLY`; stricter than "a call already admitted finishes", for applies only). Kept:
-  a key's times grow only while fewer than its limit are kept, so at most `per_hour` (at most 1000), and none is
-  dropped before it leaves the hour; only keys the list admits. A refused reservation first asks for a repeat (another apply of the
-  same plan that claimed meanwhile is the answer). Fixed words with details `{name, per_hour, minutes}`: "This AI app
+  a key's times grow only while fewer than its limit in force are kept, so never more than 1000 (`PER_HOUR_MOST`;
+  after a limit is lowered, the times made under the higher one stay until they leave the hour), and none is dropped
+  early; only keys the list admits. A refused reservation first asks for a repeat (another apply of the same plan
+  that claimed meanwhile is the answer); refused at the limit while another apply of the same plan holds a place it
+  has not yet tried to claim with, it waits for that claim first, on that apply's completion (`wait_for_plan`,
+  `Reservation.settle`; fix round 1, red team F1), so a retry at the last place answers the change being saved.
+  Between the reservation and the claim are a few in-memory steps: a revoke or "Read only" landing there does not
+  stop that apply (stated, red team F2). Fixed words with details `{name, per_hour, minutes}`: "This AI app
   has made as many changes in the last hour as its limit allows." / "Tell the user. It can make changes again after
   the minutes in the details. To raise the limit, open Finzytrack's Settings, AI apps." The count for Settings' row
   ("12 in the last hour", state 10) is K3a's to read. Stated: on macOS the monotonic clock stops during sleep, so an

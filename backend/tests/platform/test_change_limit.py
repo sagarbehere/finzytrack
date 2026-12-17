@@ -11,19 +11,25 @@ from __future__ import annotations
 
 import sys
 import threading
+import uuid
 from dataclasses import dataclass, field, replace
 
 import pytest
 
 from app.domain.errors import DomainError
 from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
-from app.platform.change_limit import WINDOW_S, ChangesPerHour, Reservation
+from app.platform.change_limit import WINDOW_S, ChangesPerHour, PlanRef, Reservation
 from app.platform.errors import AgentChangeLimitDetails, AgentReadOnlyDetails, ErrorCode
 
 pytestmark = [pytest.mark.cap("CAP-MCP-KEYS"), pytest.mark.inv("INV-10")]
 
 KEY = "AbCdEfGh-_1"
 OTHER = "ZyXwVuTs012"
+
+
+def plan() -> PlanRef:
+    """A plan of its own for each reservation (an apply's workspace key and plan id)."""
+    return ("000000000000000a", uuid.uuid4().hex)
 
 
 def entry(key_id: str = KEY, *, per_hour: int = 3, may: str = "change", name: str = "Tallyfox") -> KeyEntry:
@@ -42,12 +48,12 @@ class Rig:
         self.keys[KEY] = replace(self.keys[KEY], **kw)
 
     def reserve(self, key_id: str = KEY) -> Reservation:
-        got = self.limit.reserve(key_id)
+        got = self.limit.reserve(key_id, plan())
         assert isinstance(got, Reservation), got
         return got
 
     def refusal(self, key_id: str = KEY) -> DomainError:
-        got = self.limit.reserve(key_id)
+        got = self.limit.reserve(key_id, plan())
         assert isinstance(got, DomainError), got
         return got
 
@@ -167,7 +173,7 @@ def test_concurrent_reservations_never_overshoot(threads: int) -> None:
 
     def go() -> None:
         barrier.wait(30)
-        out = rig.limit.reserve(KEY)
+        out = rig.limit.reserve(KEY, plan())
         with lock:
             got.append(out)
 
@@ -219,7 +225,7 @@ def test_racing_reservations_are_counted_one_at_a_time() -> None:
 
     def go() -> None:
         barrier.wait(30)
-        mine = sum(isinstance(rig.limit.reserve(KEY), Reservation) for _ in range(each))
+        mine = sum(isinstance(rig.limit.reserve(KEY, plan()), Reservation) for _ in range(each))
         with lock:
             got.append(mine)
 
@@ -236,3 +242,30 @@ def test_racing_reservations_are_counted_one_at_a_time() -> None:
     assert len(got) == threads
     assert sum(got) == 400
     assert rig.limit.held() == {KEY: 400}
+
+
+# -- an apply of the same plan waiting at the last place (S1008 fix round 1, red team F1) ---------------------------
+
+
+def test_wait_for_plan_returns_at_once_when_no_place_holds_that_plan(rig: Rig) -> None:
+    rig.reserve()
+    rig.limit.wait_for_plan(KEY, ("000000000000000a", "no such plan"))  # returns: nothing to wait for
+    settled = rig.limit.reserve(KEY, ("000000000000000a", "p1"))
+    assert isinstance(settled, Reservation)
+    settled.settle()
+    rig.limit.wait_for_plan(KEY, ("000000000000000a", "p1"))  # returns: its claim is tried already
+
+
+def test_wait_for_plan_waits_for_the_holder_of_that_plan_to_try_its_claim(rig: Rig) -> None:
+    """The waiter wakes on the holder's `settle`, never on a time: until then it waits."""
+    held = rig.limit.reserve(KEY, ("000000000000000a", "p1"))
+    assert isinstance(held, Reservation)
+    woke = threading.Event()
+    waiter = threading.Thread(
+        target=lambda: (rig.limit.wait_for_plan(KEY, ("000000000000000a", "p1")), woke.set()), daemon=True
+    )
+    waiter.start()
+    assert not woke.wait(0.2)  # still waiting: the holder has not tried its claim
+    held.settle()
+    assert woke.wait(30)
+    waiter.join(30)
