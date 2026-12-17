@@ -84,3 +84,4 @@
 
 ## Golden changes
 - `scripts/oracle/tests/test_booked.py::ErrorUndoTest` (renamed `test_an_error_the_intended_ledger_has_new_is_the_changes_own`): its must-not-pass, an edit posting to an account never opened read UNEXPLAINED because no undo removed the error, held the 2026-11-28 rule the owner changed on 2026-12-17 (D6); it now reads EXPECTED_DIVERGENCE with only the I2 copies. The must-not-pass of an error the intended ledger does not have stays (the next test, and `IntendedErrorsTest`). Finding: F1.
+- Fix round 1 gates at 1b560410 (one heavy-gate slot, started at load 8.1): meta-tests green (1253), `scripts/oracle/tests` green (370), engine suite 13594 passed, 28 skipped; backend suite 12215 passed, 17 skipped, 11 xfailed; pyright on every platform, backend and engine, 0 errors; `check_invariants`, `check_capabilities`, `check_generated` green.
