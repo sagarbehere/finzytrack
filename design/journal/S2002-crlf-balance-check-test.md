@@ -26,3 +26,14 @@
 - Base failure (IMP-0128): a `git archive` of de5ccaa6 in the session scratchpad, the new fixture with S2001's old assertion, `PYTHONPATH=<tree>/backend/src:<tree>/engine/src`, `app.__file__` in the tree: `[crlf]` FAILED with `assert b'\r\n2026-12...00.00 USD\r\n' == b'\n2026-12-0... 100.00 USD\n'` (the CI's error), `[lf]` passed. With the new assertion in the checkout: the module's 9 tests passed.
 - Self-mutation: not applicable (no check guarding data; test only).
 - Population: S2001's test diff searched for byte expectations ending in a bare `\n`: one, this test.
+- Gates at 5115fc86 (the hand-off): meta-tests (1253), `check_invariants`, `check_capabilities`, `check_generated`, pyright on Darwin, Linux and Windows for `backend/`, the backend suite (12216 passed, 17 skipped, 11 xfailed): green.
+
+## Verifier
+- Round 1, head 5115fc86: PASS WITH FINDINGS. Attacks: 7 (the diagnosis against `source_edit.py:310` and the engine's CRLF tests; the engine mutant "always LF" fails `[crlf]` in a tree with its own engine venv; S2001's other tests checked for the same shape, none; `[lf]` on Windows; a mixed-ending root).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | Nothing tied the fixture's param to the root's bytes, so a `with_newline` that ignored it made `[crlf]` a second LF run. Fixed (test only, no new round): the `Rig` carries the param and the test asserts `nl == rig.newline`; the verifier's mutant (`with_newline` returns `data`) now fails `[crlf]` (`assert b'\n' == b'\r\n'`), `app.__file__` in the mutant tree. |
+
+## Retro
+- Build 25 min, fix 5 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: a byte-exact real-engine test that hard-codes `\n` against checked-out demo bytes could be refused by a small test-lint rule (use `newline_of`), but one sighting since S0247 does not pay for it yet. Process checks: privacy scan 0 catch / 1 false positive (a CI run ID read as an account number).

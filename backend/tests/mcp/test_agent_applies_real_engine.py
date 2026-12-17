@@ -87,6 +87,7 @@ class Rig:
     key: str
     folder: Path
     log: Logged
+    newline: bytes | None = None  # the line ending `rig_newline` gave every line of the root file (S2002)
 
     def tool(self, name: str, **arguments: Any) -> dict[str, Any]:
         return self.agent.call(name, {"workspace": self.key, **arguments})
@@ -118,10 +119,10 @@ def rig_newline(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Rig]
     """A rig whose root file ends every line with the param, the same on every OS (S2002: S2001's test assumed LF and
     failed on the Windows runner, where git checks the demo ledger out with CRLF)."""
     nl: bytes = request.param
-    yield from rigged(tmp_path, lambda root: with_newline(root + OURS, nl))
+    yield from rigged(tmp_path, lambda root: with_newline(root + OURS, nl), nl)
 
 
-def rigged(tmp_path: Path, root_bytes: Callable[[bytes], bytes]) -> Iterator[Rig]:
+def rigged(tmp_path: Path, root_bytes: Callable[[bytes], bytes], newline: bytes | None = None) -> Iterator[Rig]:
     log = Logged()
     user = started(tmp_path, root_bytes, log)
     try:
@@ -129,7 +130,7 @@ def rigged(tmp_path: Path, root_bytes: Callable[[bytes], bytes]) -> Iterator[Rig
         key = user.current_workspace().key
         assert key is not None
         agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT, key=a_key(user))
-        yield Rig(user, agent, key, tmp_path / "Demo", log)
+        yield Rig(user, agent, key, tmp_path / "Demo", log, newline)
     finally:
         stopped(user)
 
@@ -222,7 +223,8 @@ def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig_newline: 
     [changed] = [p for p in after if after[p] != before.get(p)]
     assert after[changed].startswith(before[changed])  # inserts only
     nl = newline_of(before[changed]).encode()
-    assert nl == (b"\r\n" if b"\r\n" in before[changed] else b"\n")  # the rig's root: one ending throughout
+    assert nl == rig.newline  # the root really has the param's ending (S2002 verifier F1)
+    assert (b"\r\n" in before[changed]) == (nl == b"\r\n")  # and one ending throughout
     assert after[changed][len(before[changed]) :] == nl + b"2026-12-02 balance Assets:Pocket  100.00 USD" + nl
     got = data_of(rig.tool("changes_get", change_id=applied["change_id"]))
     assert got["change"]["applier"]["kind"] == "agent"
