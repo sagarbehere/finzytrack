@@ -564,20 +564,23 @@ class ErrorUndoTest(unittest.TestCase):
         self.assertEqual(error_classes(c), ["UNEXPLAINED", "UNEXPLAINED"], c)
         self.assertEqual(c.report.verdict, "UNEXPLAINED", c)
 
-    def test_an_error_the_undo_did_not_remove_is_not_explained_even_when_the_reference_has_it(self) -> None:
+    def test_an_error_the_intended_ledger_has_new_is_the_changes_own(self) -> None:
         # Must-pass: the glob coffee copied into the root (I2) and the old name left behind (the plain rename case).
         c = Case(self.GLOB, self.LEGACY, to_cafe)
         self.assertEqual(c.report.verdict, "EXPECTED_DIVERGENCE", c)
-        # Must-not-pass: an edit that itself posts to an account the ledger never opens, so the reference has the
-        # error too; the legacy writes the edit and copies the glob file's coffee into the root (I2). Undoing the
-        # copies leaves exactly the reference's errors, but the undo did not remove the new one: UNEXPLAINED.
+        # An edit that itself posts to an account the ledger never opens, so the reference has the error too; the
+        # legacy writes the edit and copies the glob file's coffee into the root (I2). Until 2026-12-17 this was
+        # UNEXPLAINED (the undo did not remove the new error); since the ADR-0014 amendment of 2026-12-17 (S2001;
+        # owner: "Count it as explained (Recommended)") a new error the intended ledger has new too is the intended
+        # change's own, so only the I2 copies are left. An error the reference does not have stays UNEXPLAINED
+        # (the next test, and `test_balance_add.IntendedErrorsTest`).
         bad = T1_EDITED.replace("Expenses:Food", "Expenses:Never")
         after = {"main.beancount": CAFE_HEAD + bad + "\n" + COFFEE, "y/2020.beancount": COFFEE}
         c = Case(self.GLOB, after, lambda b: model.update_transaction(b, "t-1", bad.strip("\n") + "\n"))
         self.assertEqual(sorted(d.cls for d in c.report.divergences if "new Beancount error" not in d.note),
                          ["I2", "I2"], c)
-        self.assertEqual(error_classes(c), ["UNEXPLAINED"], c)
-        self.assertEqual(c.report.verdict, "UNEXPLAINED", c)
+        self.assertEqual(error_classes(c), [], c)
+        self.assertEqual(c.report.verdict, "EXPECTED_DIVERGENCE", c)
 
     def test_the_errors_left_after_the_undo_must_be_exactly_the_references(self) -> None:
         # Must-pass: the legacy copies the glob file's `open` into the root (I2), a "duplicate open" error; taking

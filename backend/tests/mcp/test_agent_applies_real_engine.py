@@ -177,6 +177,28 @@ def test_an_agent_applies_its_own_plan_activity_lists_it_not_reviewed_with_undo_
         assert sent not in text, sent
 
 
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig: Rig) -> None:
+    """S2001 (verifier F7; `balance.add` promoted, owner 2026-12-17: "Clear balance.add now (Recommended)"): an
+    agent's own check, through `reconcile_propose_check` then `changes_apply`, is saved on the workspace with no
+    test-copy mark (A-accounts AI path item 6), recorded as the agent's. Before S2001:
+    `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written."""
+    before = ledger_bytes(rig.folder)
+    amounts = [{"number": "100.00", "commodity": "USD"}]
+    plan = data_of(rig.tool("reconcile_propose_check", account="Assets:Pocket", day_end="2026-12-01", amounts=amounts))
+    assert plan["new_errors"] == []
+    applied = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert applied["status"] == "applied"
+    after = ledger_bytes(rig.folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]
+    assert after[changed].startswith(before[changed])  # inserts only
+    assert after[changed][len(before[changed]) :] == b"\n2026-12-02 balance Assets:Pocket  100.00 USD\n"
+    got = data_of(rig.tool("changes_get", change_id=applied["change_id"]))
+    assert got["change"]["applier"]["kind"] == "agent"
+
+
 @pytest.mark.op("changes.apply")
 @pytest.mark.error_code("PLAN_NOT_PROPOSED_BY_CALLER")
 def test_an_agents_apply_of_the_windows_plan_is_refused_with_nothing_written_and_the_window_then_saves_it(

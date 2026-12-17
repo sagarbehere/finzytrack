@@ -12,7 +12,9 @@ An entry the legacy wrote differently is paired with the entry it should have be
 of classes whose erasers make the two equal ("I10+M28"). Each pairing allows only the erasers that can apply to it:
 an untargeted entry may differ only by what the load made of it, booking's fills (I10) or a plugin's change (I3), each
 checked against Beancount's own load; M28 applies only to entries the mutator creates. A new Beancount error after
-the write is explained only by undoing its tagged causes (below; BL-0047). Anything else is UNEXPLAINED (an unexpected
+the write that the intended ledger has new too is the intended change's own (ADR-0014 amendment of 2026-12-17); any
+other is explained only by undoing its tagged causes (below; BL-0047). A class the mutator's intent-table row does not
+name blocks too (`restricted`, applied by the harness). Anything else is UNEXPLAINED (an unexpected
 change) or NOT_APPLIED (an intended change that did not happen); either blocks promotion.
 
 The parsed comparison cannot see a change of money that leaves every entry as written: Beancount sorts entries by
@@ -351,8 +353,9 @@ def rebook(after: LedgerSet, after_facts: LoadFacts, undo: list[Undo]) -> Rebook
 def errors_after_undo(before_facts: LoadFacts, after_facts: LoadFacts, ref_errors: Counter[str], undo: list[Undo],
                       rebooked: Callable[[], Rebooked], rebook_only: Callable[[list[Undo]], Rebooked],
                       root: str) -> tuple[list[Divergence], bool]:
-    """Beancount errors after the write that the source did not have (BL-0047; ADR-0014 amendment of 2026-11-28).
-    They are explained only when the tagged causes are undone (*undo*, `rebooked`) and the errors left are exactly
+    """Beancount errors after the write that the source did not have (BL-0047; ADR-0014 amendments of 2026-11-28 and
+    2026-12-17). A new error the reference has new too (the intended change brings it) is no divergence. The others
+    are explained only when the tagged causes are undone (*undo*, `rebooked`) and the errors left are exactly
     *ref_errors*, the reference's (the intended ledger booked by Beancount), and the undo itself took every new error
     away: an error the reference has too, which the undo did not remove, is no class's cause (the intended change
     made it). Otherwise each is UNEXPLAINED. An explained error is tagged with the smallest set of the case's classes
@@ -360,6 +363,11 @@ def errors_after_undo(before_facts: LoadFacts, after_facts: LoadFacts, ref_error
     tagged with the smallest set of erasers; the whole set when no smaller one does. The second result tells whether
     the undo was used."""
     new = after_facts.errors - before_facts.errors
+    # ADR-0014 amendment of 2026-12-17 (S2001; owner: "Count it as explained (Recommended)"): a new error the intended
+    # ledger has too, counted as often as the reference has it new, is the intended change's own (a balance check
+    # that does not agree, a pad that is not used: the intent row's `ack`), so it is no divergence; only the rest
+    # must be removed by undoing a tagged cause.
+    new -= new & (ref_errors - before_facts.errors)
     if not new:
         return [], False
 
@@ -379,6 +387,18 @@ def errors_after_undo(before_facts: LoadFacts, after_facts: LoadFacts, ref_error
     return [Divergence(tag or "UNEXPLAINED", root, None, None,
                        f"new Beancount error: {k.split('|', 1)[0]}" + (f", gone after undoing {tag}" if tag else ""))
             for k in new.elements()], bool(undo)
+
+
+def restricted(report: Report, named: frozenset[str]) -> Report:
+    """*report* with every divergence whose class (each part of a `+` tag) the mutator's intent-table row does not
+    name (*named*, its `oracle` classes) turned UNEXPLAINED (ADR-0014: the intent table records each mutator's
+    expected divergence classes; S2001 verifier F2). UNEXPLAINED and NOT_APPLIED stay as they are."""
+    def check(d: Divergence) -> Divergence:
+        if d.cls in BLOCKING or set(d.cls.split("+")) <= named:
+            return d
+        return Divergence("UNEXPLAINED", d.file, d.intended, d.written,
+                          f"class {d.cls} is not named by the intent row" + (f"; {d.note}" if d.note else ""), d.check)
+    return Report([check(d) for d in report.divergences], report.undone)
 
 
 def compare(before: LedgerSet, after: LedgerSet, expected: Expected, before_facts: LoadFacts,

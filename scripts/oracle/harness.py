@@ -39,6 +39,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta
 from decimal import Decimal
@@ -72,6 +73,21 @@ def expected_change(before: sd.LedgerSet, case: dict[str, Any]) -> model.Expecte
             return model.balance_add(before, p["account"], date.fromisoformat(p["date"]), p["amount"], p["currency"],
                                      p.get("pad_from"))
     raise ValueError(f"unknown mutator {case['mutator']!r}")
+
+
+INTENT_TABLE = Path(__file__).resolve().parents[2] / "design/specs/write-path/intent-table.toml"
+ROW_CLASS = re.compile(r"(I\d+|M\d+|FIX-[A-Z][A-Za-z0-9.]*(?:-\d+)?|CUSTOM-ACCT)\b")
+
+
+def row_classes(mutator: str, table: Path = INTENT_TABLE) -> frozenset[str]:
+    """The divergence classes the intent-table row of harness mutator *mutator* (`model.INTENT_ROWS`) names in its
+    `oracle` column: each entry's leading class (`"I2 (glob includes)"` names I2); `none:` and `non-comparable:`
+    entries name none. A class outside this set is UNEXPLAINED (`classify.restricted`; S2001 verifier F2)."""
+    row_id = model.INTENT_ROWS[mutator]
+    with table.open("rb") as f:
+        rows = tomllib.load(f)["mutator"]
+    (row,) = [r for r in rows if r["id"] == row_id]
+    return frozenset(m.group(1) for o in row["oracle"] if (m := ROW_CLASS.match(o)))
 
 
 def seed_template(work: Path, port: int) -> Path:
@@ -149,7 +165,7 @@ def stray_files(run: Run, ledgers: Path, after: sd.LedgerSet) -> list[classify.D
 
 def run_case(case: dict[str, Any], run: Run) -> dict[str, Any]:
     t0 = time.monotonic()
-    out: dict[str, Any] = {"id": case["id"], "mutator": case["mutator"]}
+    out: dict[str, Any] = {"id": case["id"], "mutator": case["mutator"], **({"kind": case["kind"]} if "kind" in case else {})}
     try:
         expected = expected_change(run.before, case)
     except model.NonComparable as err:
@@ -173,6 +189,7 @@ def run_case(case: dict[str, Any], run: Run) -> dict[str, Any]:
         report = classify.refused(run.before, after, expected, run.facts, after_facts, case["mutator"], error.get("code"))
     else:
         report = classify.compare(run.before, after, expected, run.facts, after_facts)
+    report = classify.restricted(report, row_classes(case["mutator"]))
     out |= case_fields(report.divergences + stray_files(run, ledgers, after), report.undone)
     out |= {"legacy_http": status, "legacy_code": error.get("code"),
             "legacy_message": error.get("message"), "legacy_details": error.get("details"),
@@ -263,13 +280,19 @@ def gen_imports(before: sd.LedgerSet, n: int, rng: random.Random) -> list[dict[s
 CENT = Decimal("0.01")
 
 
+BALANCE_KINDS = ("agrees", "padded", "fails", "unused_pad")
+
+
 def gen_balance_checks(before: sd.LedgerSet, booked: tuple[Any, ...], n: int, rng: random.Random) -> list[dict[str, Any]]:
-    """Balance checks v0.3 can save (S2001): its endpoint refuses a write that brings a new Beancount error, so every
-    check agrees with the ledger (a failing check is advice in v0.4, ADR-0067, and not comparable). On a leaf asset or
-    liability with postings, no cost, no `pad` and no `close`; every other case is padded: a check of 12.34 more than
-    the balance after the account's last entry, filled from an equity account open by then that allows the currency.
-    The amount is Beancount's own sum of the booked postings before the check's date, written with at least two
-    decimals (the scale the operation sends for a currency, A-accounts Finance meaning 8)."""
+    """Balance checks (S2001), one kind per case in turn (`BALANCE_KINDS`, starting where the seed says): a check
+    that agrees; a padded one (12.34 more than the balance, filled by the pad); one that does not agree (7.77 more, no
+    pad: Beancount's BalanceError); and a pad that is not used (the check agrees anyway: Beancount's PadError). The two
+    errors are the intended change's own (the intent row's `ack`; ADR-0014 amendment of 2026-12-17), and v0.3 saves
+    them too: its gate counts booking errors only. On a leaf asset or liability with postings, no cost, no `pad` and
+    no `close`; a padded check comes after the account's last entry, from an equity account open by then that allows
+    the currency (else the case is one with no pad). The amount is Beancount's own sum of the booked postings before
+    the check's date, written with at least two decimals (the scale the operation sends for a currency, A-accounts
+    Finance meaning 8)."""
     opens = {e.account: e for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Open)}
     closed = {e.account for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Close)}
     padded = {e.account for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Pad)}
@@ -286,23 +309,25 @@ def gen_balance_checks(before: sd.LedgerSet, booked: tuple[Any, ...], n: int, rn
     pool = [a for a in leaves if postings[a] and all(p.cost is None for _, p in postings[a])]
     equity = sorted(a for a in opens if a.startswith("Equity:") and a not in closed)
     cases = []
-    first = rng.randrange(2)  # which half is padded: every other case, from the first or the second
+    first = rng.randrange(len(BALANCE_KINDS))
     for i, acct in enumerate(rng.sample(pool, min(n, len(pool)))):
+        kind = BALANCE_KINDS[(i + first) % len(BALANCE_KINDS)]
         currency = postings[acct][0][1].units.currency
         pad = None
-        if i % 2 == first:
+        if kind in ("padded", "unused_pad"):
             end = max([d for d, _ in postings[acct]] + ([last[acct]] if acct in last else []))
             day = end + timedelta(days=2)
             pad = next((q for q in equity if opens[q].date <= day - timedelta(days=1)
                         and (not opens[q].currencies or currency in opens[q].currencies)), None)
+            if pad is None:
+                kind = "agrees" if kind == "unused_pad" else "fails"
         if pad is None:
             day = rng.choice(postings[acct])[0] + timedelta(days=1)
         held = sum((p.units.number for d, p in postings[acct] if d < day and p.units.currency == currency), Decimal(0))
-        if pad is not None:
-            held += Decimal("12.34")
+        held += {"padded": Decimal("12.34"), "fails": Decimal("7.77")}.get(kind, Decimal(0))
         exponent = held.as_tuple().exponent
         amount = held.quantize(CENT) if isinstance(exponent, int) and exponent > -2 else held
-        cases.append({"id": f"bal-{i:03d}", "mutator": "balance_add",
+        cases.append({"id": f"bal-{i:03d}", "mutator": "balance_add", "kind": kind,
                       "params": {"account": acct, "date": day.isoformat(), "amount": format(amount, "f"),
                                  "currency": currency, "pad_from": pad}})
     return cases

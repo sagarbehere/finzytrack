@@ -4,12 +4,14 @@ and its case generator, without starting the legacy app."""
 from __future__ import annotations
 
 import unittest
+from collections import Counter
 from datetime import date
 from decimal import Decimal
 
 from helpers import LedgerDir
 
 import adapters
+import classify
 import harness
 import model
 import semantic_diff as sd
@@ -119,30 +121,37 @@ class BalanceAddCasesTest(unittest.TestCase):
         between a pad and its check changes what the pad fills)."""
         self.assertEqual({c["params"]["account"] for c in self.cases()}, {"Assets:Bank:Checking"})
 
+    def all_cases(self) -> list[dict]:
+        return [c for seed in range(12) for c in self.cases(seed=seed)]
+
+    def test_every_kind_is_generated(self) -> None:
+        self.assertEqual({c["kind"] for c in self.all_cases()}, set(harness.BALANCE_KINDS))
+
     def test_the_amount_is_beancounts_own_balance_before_the_day_at_two_decimals(self) -> None:
-        for seed in range(12):
-            for c in self.cases(seed=seed):
-                p = c["params"]
-                with self.subTest(seed=seed, case=p):
-                    day = date.fromisoformat(p["date"])
-                    held = sum((Decimal(x) for d, x in (("2020-01-02", "-10.5"), ("2020-02-03", "-20.25"))
-                                if date.fromisoformat(d) < day), Decimal(0))
-                    if p["pad_from"] is not None:
-                        held += Decimal("12.34")
-                    self.assertEqual(Decimal(p["amount"]), held)
-                    self.assertEqual(len(p["amount"].split(".")[1]), 2)
-                    self.assertEqual(p["currency"], "USD")
+        offsets = {"agrees": Decimal(0), "unused_pad": Decimal(0), "padded": Decimal("12.34"), "fails": Decimal("7.77")}
+        for c in self.all_cases():
+            p = c["params"]
+            with self.subTest(case=c):
+                day = date.fromisoformat(p["date"])
+                held = sum((Decimal(x) for d, x in (("2020-01-02", "-10.5"), ("2020-02-03", "-20.25"))
+                            if date.fromisoformat(d) < day), Decimal(0))
+                self.assertEqual(Decimal(p["amount"]), held + offsets[c["kind"]])
+                self.assertEqual(len(p["amount"].split(".")[1]), 2)
+                self.assertEqual(p["currency"], "USD")
+                self.assertEqual(p["pad_from"] is not None, c["kind"] in ("padded", "unused_pad"))
 
     def test_a_padded_check_comes_after_the_accounts_last_entry_from_an_equity_account_allowing_the_currency(self) -> None:
-        padded = [c["params"] for seed in range(12) for c in self.cases(seed=seed) if c["params"]["pad_from"]]
+        padded = [c["params"] for c in self.all_cases() if c["params"]["pad_from"]]
         self.assertTrue(padded)
         for p in padded:
             self.assertEqual(p["pad_from"], "Equity:Opening-Balances")  # never Equity:Euros, which allows EUR only
             self.assertGreater(date.fromisoformat(p["date"]), date(2020, 3, 2))  # after the existing check
 
-    def test_the_cases_are_ones_beancount_accepts(self) -> None:
-        """v0.3 refuses a write that brings a new Beancount error, so every generated case must bring none."""
-        for c in self.cases():
+    def test_each_kind_brings_exactly_its_own_beancount_error(self) -> None:
+        """A check that does not agree brings one BalanceError, an unused pad one PadError, the others none (the
+        intended change's own errors, the intent row's `ack`; must not pass: any other error)."""
+        expected = {"agrees": [], "padded": [], "fails": ["BalanceError"], "unused_pad": ["PadError"]}
+        for c in self.all_cases():
             p = c["params"]
             text = (self.d.path / "main.beancount").read_text()
             pad = p["pad_from"]
@@ -152,13 +161,116 @@ class BalanceAddCasesTest(unittest.TestCase):
                 extra += f"{date.fromordinal(day.toordinal() - 1).isoformat()} pad {p['account']} {pad}\n"
             d = LedgerDir({"main.beancount": text + extra})
             try:
-                self.assertEqual(sum(sd.load_facts(d.path, "main.beancount").errors.values()), 0, p)
+                errors = sd.load_facts(d.path, "main.beancount").errors
             finally:
                 d.close()
+            with self.subTest(case=c):
+                self.assertEqual(sorted(k.split("|", 1)[0] for k in errors.elements()), expected[c["kind"]])
 
     def test_the_default_keeps_the_earlier_mutators_cases(self) -> None:
         """The runs before S2001 generate the same cases for the same seed."""
         self.assertNotIn("balance_add", {c["mutator"] for c in harness.generate_cases(self.before, 3, 9, self.facts.booked)})
+
+
+SMALL = """2020-01-01 open Assets:Cash USD
+2020-01-01 open Equity:Open USD
+2020-01-05 * "x"
+  Assets:Cash  100.00 USD
+  Equity:Open
+"""
+
+
+def compared(written: str, day: date, amount: str, pad: str | None = None) -> classify.Report:
+    """`classify.compare` of a v0.3 result (*written* appended to the root) against `model.balance_add`'s intent,
+    restricted to the `balance.add` row's classes, as the harness reports it."""
+    b, a = LedgerDir({"main.beancount": SMALL}), LedgerDir({"main.beancount": SMALL + "\n" + written})
+    try:
+        before, after = sd.parse_set(b.path, "main.beancount"), sd.parse_set(a.path, "main.beancount")
+        exp = model.balance_add(before, "Assets:Cash", day, amount, "USD", pad)
+        report = classify.compare(before, after, exp, sd.load_facts(b.path, "main.beancount"),
+                                  sd.load_facts(a.path, "main.beancount"))
+        return classify.restricted(report, harness.row_classes("balance_add"))
+    finally:
+        b.close()
+        a.close()
+
+
+class BalanceAddCompareTest(unittest.TestCase):
+    """The comparison itself, offline (S2001 verifier F5): a v0.3 write that is the intended one matches, and each
+    wrong one blocks."""
+
+    def test_the_intended_check_written_matches(self) -> None:
+        self.assertEqual(compared("2020-02-01 balance Assets:Cash  100.00 USD\n", date(2020, 2, 1), "100.00").verdict, "MATCH")
+
+    def test_a_check_that_does_not_agree_written_as_intended_is_explained(self) -> None:
+        """ADR-0014 amendment of 2026-12-17 (owner: "Count it as explained (Recommended)"): the BalanceError is the
+        intended ledger's own. Before it: UNEXPLAINED ("new Beancount error")."""
+        r = compared("2020-02-01 balance Assets:Cash  107.77 USD\n", date(2020, 2, 1), "107.77")
+        self.assertEqual(r.verdict, "MATCH", r.divergences)
+
+    def test_an_unused_pad_written_as_intended_is_explained(self) -> None:
+        text = "2020-01-31 pad Assets:Cash Equity:Open\n\n2020-02-01 balance Assets:Cash  100.00 USD\n"
+        r = compared(text, date(2020, 2, 1), "100.00", "Equity:Open")
+        self.assertEqual(r.verdict, "MATCH", r.divergences)
+
+    def test_an_amount_a_cent_off_blocks(self) -> None:
+        r = compared("2020-02-01 balance Assets:Cash  100.01 USD\n", date(2020, 2, 1), "100.00")
+        self.assertEqual(r.verdict, "UNEXPLAINED")
+        self.assertIn("NOT_APPLIED", r.class_counts())
+
+    def test_a_pad_on_the_checks_own_day_blocks(self) -> None:
+        text = "2020-02-01 pad Assets:Cash Equity:Open\n\n2020-02-01 balance Assets:Cash  112.34 USD\n"
+        r = compared(text, date(2020, 2, 1), "112.34", "Equity:Open")
+        self.assertEqual(r.verdict, "UNEXPLAINED")
+        self.assertIn("NOT_APPLIED", r.class_counts())
+
+    def test_a_class_the_row_does_not_name_blocks(self) -> None:
+        """S2001 verifier F2: v0.3 writing the check with metadata is M28, which `balance.add`'s row does not name.
+        Must not pass: EXPECTED_DIVERGENCE {M28}."""
+        r = compared('2020-02-01 balance Assets:Cash  100.00 USD\n  id: "abc"\n', date(2020, 2, 1), "100.00")
+        self.assertEqual(r.verdict, "UNEXPLAINED")
+        self.assertTrue(any("not named by the intent row" in d.note for d in r.divergences))
+
+    def test_a_tag_is_named_only_when_every_class_in_it_is(self) -> None:
+        named = frozenset({"I10", "I2"})
+        r = classify.restricted(classify.Report([classify.Divergence("I10+I2", "m", None, None),
+                                                 classify.Divergence("I10+M28", "m", None, None),
+                                                 classify.Divergence("NOT_APPLIED", "m", None, None)]), named)
+        self.assertEqual([d.cls for d in r.divergences], ["I10+I2", "UNEXPLAINED", "NOT_APPLIED"])
+
+    def test_the_row_names_its_classes(self) -> None:
+        self.assertEqual(harness.row_classes("balance_add"), {"I10", "I2", "I3", "CUSTOM-ACCT"})
+        self.assertIn("M28", harness.row_classes("import_append"))
+
+
+def facts(errors: dict[str, int]) -> sd.LoadFacts:
+    return sd.LoadFacts(frozenset(), {}, {}, Counter(errors))
+
+
+class IntendedErrorsTest(unittest.TestCase):
+    """ADR-0014 amendment of 2026-12-17: only a new error the intended ledger has new too is explained."""
+
+    def run_it(self, before: dict[str, int], after: dict[str, int], ref: dict[str, int]) -> list[str]:
+        def never() -> classify.Rebooked:
+            raise AssertionError("no undo was asked for")
+        out, _ = classify.errors_after_undo(facts(before), facts(after), Counter(ref), [], never, lambda _: never(),
+                                            "main.beancount")
+        return [d.cls for d in out]
+
+    def test_an_error_the_intended_ledger_has_is_explained(self) -> None:
+        self.assertEqual(self.run_it({}, {"A": 1}, {"A": 1}), [])
+
+    def test_an_error_the_intended_ledger_does_not_have_stays_unexplained(self) -> None:
+        """Must not pass: every new error explained because one of them is intended."""
+        self.assertEqual(self.run_it({}, {"A": 1, "B": 1}, {"A": 1}), ["UNEXPLAINED"])
+
+    def test_one_more_of_an_intended_error_stays_unexplained(self) -> None:
+        self.assertEqual(self.run_it({}, {"A": 2}, {"A": 1}), ["UNEXPLAINED"])
+
+    def test_an_error_the_source_had_is_not_intended_by_the_change(self) -> None:
+        """The source had A once; the intended ledger keeps it once, v0.3 has it twice: the second is not the
+        change's."""
+        self.assertEqual(self.run_it({"A": 1}, {"A": 2}, {"A": 1}), ["UNEXPLAINED"])
 
 
 if __name__ == "__main__":

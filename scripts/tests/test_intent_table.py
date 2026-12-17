@@ -39,7 +39,7 @@ VOCABULARY = {"name", "asset-class", "exposure", "fetch-symbol", "isin", "issue-
               "folio", "cash-position", "paid-into", "renewed-from", "institution", "demat-account"}
 NOT_WRITTEN = {"id", "content_hash", "source_account", "external_id", "external_id_type", "source_rule", "status",
                "import-batch", "import-key-override", "advisor"}
-ORACLE = re.compile(r"^(I2|I3|I10|M28)\b|^FIX-(?P<finding>[A-Z][A-Za-z0-9.]*(?:-\d+)?)\b|^none: no old endpoint|^non-comparable: ")
+ORACLE = re.compile(r"^(I2|I3|I10|M28|CUSTOM-ACCT)\b|^FIX-(?P<finding>[A-Z][A-Za-z0-9.]*(?:-\d+)?)\b|^none: no old endpoint|^non-comparable: ")
 
 
 def load() -> dict:

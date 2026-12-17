@@ -10,6 +10,7 @@ account, each checked against Beancount's own loader on a copy with the candidat
 from __future__ import annotations
 
 import datetime
+import hashlib
 import shutil
 import unicodedata
 from collections.abc import Mapping
@@ -300,6 +301,7 @@ def test_an_insert_entry_option_routes_each_entry_by_its_own_accounts(tmp_path: 
     out = ok(prepare(root, current, req(amounts=[amt("130.00")], pad_from="Equity:Adjustments")))
     (f,) = out.files
     assert f.path.endswith("bank.beancount")
+    assert (f.path, f.pre) in {(p, hashlib.sha256(b).hexdigest()) for p, b in current.items()}  # S2001 F6: no create
     assert f.text == (
         "; the bank\n"
         "2024-01-31 pad Assets:Bank Equity:Adjustments\n\n"
@@ -370,6 +372,9 @@ def corpus_case(case: str, tmp_path: Path) -> int:
     out = contract.prepare(current, made, root, base, DESKTOP, baseline_sums=before)
     assert isinstance(out, contract.Prepared), (case, out)
     files = {f.path: f.text for f in out.files}
+    # S2001 (BL-0001's S0161 trust, verifier F6): the promoted plan never creates a file; it writes only files of the
+    # ledger, each at its bytes now. Must not pass: a planned file the snapshot does not hold, or another `pre`.
+    assert {f.path: f.pre for f in out.files} == {p: hashlib.sha256(current[p]).hexdigest() for p in files}, case
     expected = oracle_new_errors(case_dir, tmp_path / "errors", files)
     assert strip_entries(out.new_errors) == expected, case
     copy = tmp_path / "written"
