@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -105,6 +106,7 @@ class _Scan(ast.NodeVisitor):
         named = isinstance(node, ast.Name) and (self.module, ".".join(self.where), node.id) in NOT_CALLERS
         return _caller_like(node) and not named
 
+    @override
     def visit_Compare(self, node: ast.Compare) -> None:
         operands = [node.left, *node.comparators]
         for op, left, right in zip(node.ops, operands, operands[1:], strict=False):
@@ -114,6 +116,7 @@ class _Scan(ast.NodeVisitor):
                 self._at(node, f"compares callers with {type(op).__name__}: use PlanCaller.same")
         self.generic_visit(node)
 
+    @override
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr == "client" and _caller_like(node.value):
             place = (self.module, ".".join(self.where))
