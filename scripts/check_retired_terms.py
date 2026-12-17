@@ -241,14 +241,17 @@ ACTIVE: tuple[Term, ...] = (
     Term("R4 could not check", r"\bR4\b[^.\n]{0,80}\bcould not check\b"),
     Term("background save given another's ticket", r"\ba second one is (?:answered with )?the first one(?:'s ticket)?\b"),
     # S0069 round 1 (verifier V2, V3, V7): more of the same families, in words no "(to be built)" note uses
-    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`"),
+    # S1009: "queues R4" too, the bare term's own old line (below)
+    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`|\bqueues R4\b"),
     Term("an empty file is another program's", r"\ban empty file (?:there )?is another program's\b"),
     Term("reconciliation job", r"\breconciliation job\b"),
     Term("WRITES_PAUSED says not saved", r"\bsaving is paused in this workspace, so finzytrack did not save your change\b"),
     # S0070 (ADR-0068 D1, BL-0178): the save does no Beancount load of its own and R4 is gone; a background rebuild
-    # with Beancount's own loader follows every landed save. R4 is matched as written (the model's own `R4_*` names
-    # are refused since S0072, below).
-    code("R4"),
+    # with Beancount's own loader follows every landed save (the model's own `R4_*` names are refused since S0072,
+    # below). The bare `R4` was refused too until S1009 (owner, 2026-12-17: "Drop the bare R4 term (Recommended)"):
+    # reviews and designs number their own issues and risks R4, so it needed an ALLOW line per citation; the old
+    # re-check's phrases stay refused one by one. Stated limit: a bare "R4" that means the re-check, in none of them,
+    # passes.
     code("r4_check"),
     Term("`r4` job kind", r"`r4`"),
     Term("R4 module", r"\b(?:engine_jobs|ledger|protocol)[./]r4\b"),
@@ -345,14 +348,6 @@ ALLOW: tuple[Allow, ...] = (
           "the redirect from the spec's old name (owner, 2026-10-27)"),
     Allow("design/specs/roadmap.md", "Share workspace or mode", "v0.4 has no Share mode (ADR-0062)",
           "the dogfood rule R5 tells the owner that Share mode does not exist"),
-    Allow("design/specs/roadmap.md", "R4", "- **R4. Beancount's own result after each write**",
-          "the dogfood rules' own number R4 (R1 to R6), not the removed re-check; the rule describes the rebuild"),
-    Allow("design/specs/verticals/B-dashboards-boards.md", "R4", "3. **Expenses Pivot Table**, its rows **the account tree**",
-          "the UX re-check's finding R4 ([UX-R4], where the pivot opens), not the removed re-check (S1007)"),
-    Allow("design/specs/verticals/B-dashboards-boards.md", "R4", "| BB2c | The pivot's finish:",
-          "the UX re-check's finding R4 ([UX-R4]), not the removed re-check (S1007)"),
-    Allow("design/specs/verticals/B-dashboards-boards.md", "R4", "- **R4: The chart keyboard model is our own code over ECharts.**",
-          "the design's own risk number R4 (R1 to R20), not the removed re-check (S1007)"),
     Allow("design/ARCHITECTURE.md", "Share workspace or mode",
           "the design grew (parallel engines, Share workspaces, shared files between workspaces)",
           "§0's own history sentence, which introduces the Abandoned paragraph"),

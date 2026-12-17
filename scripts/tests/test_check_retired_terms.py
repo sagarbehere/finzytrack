@@ -159,7 +159,6 @@ RETIRED_LINES = {
     "reconciliation job": "full loads only from `ledger/overlay.py` and the reconciliation job",
     "WRITES_PAUSED says not saved": "Saving is paused in this workspace, so Finzytrack did not save your change.",
     # S0070 (ADR-0068 D1): the re-check after a save and the save's own load, as the old design wrote them
-    "R4": "After every landed save the sidecar queues R4 to compare Beancount's load with the prediction.",
     "r4_check": "the engine answers `r4_check` on one named closed record",
     "`r4` job kind": "a newer save's `r4` takes the queued one's place",
     "R4 module": "the sidecar's work is `engine_jobs.r4`; the check is `ledger/r4.py` over `protocol/r4.py`",
@@ -735,7 +734,63 @@ class LiveModelDocsAfterS0068Review(unittest.TestCase):
         done = self.run_on({"design/decisions/README.md": index})
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
         hits = [line for line in done.stdout.splitlines() if line.startswith("design/decisions/README.md:")]
-        # S0070: the status cell's "R4" is refused too; the title cell's "R4" is the ADR's own (history)
-        self.assertEqual(len(hits), 2, hits)
-        self.assertEqual({h.split(": retired term ")[1].split("'")[1] for h in hits}, {"R4 gate", "R4"}, hits)
+        # the status cell's "R4 gate" is refused; the title cell's "R4" is the ADR's own (history), and a bare "R4"
+        # is no term since S1009 (owner, 2026-12-17: "Drop the bare R4 term (Recommended)")
+        self.assertEqual(len(hits), 1, hits)
+        self.assertEqual({h.split(": retired term ")[1].split("'")[1] for h in hits}, {"R4 gate"}, hits)
         self.assertTrue(all(h.startswith("design/decisions/README.md:4:") for h in hits), hits)
+
+
+class BareR4AfterS1009(unittest.TestCase):
+    """S1009 (owner, 2026-12-17: "Drop the bare R4 term (Recommended)"): a bare "R4" is no longer refused, so a review's
+    issue or a design's risk numbered R4 needs no `ALLOW` line; every phrase of the removed re-check still is."""
+
+    # The old re-check's phrase terms (S0068-S0072), each with the old design's own line.
+    OLD_RECHECK = (
+        "could not check (R4)", "R4 attempt count", "r4_confirm", "r4_resume", "R4 mismatch outcome",
+        "R4 nondeterministic outcome", "owed R4", "R4 first", "R4 gate", "pause on R4", "NoSaveWhileR4Owed",
+        "R4GateLiftedOnlyByUser", "OwedR4BeforeNextSave", "R4 differs notice", "R4 could not check",
+        "R4 queued after a save", "r4_check", "`r4` job kind", "R4 module", "R4 log event", "R4_DIFFERS",
+        "the model's R4 job",
+    )
+    # A review's or a design's own numbering R4, as the designs write it (S1007 on next, S1502 on lane/import).
+    NUMBERINGS = (
+        "| R4 | review:13 L6-07 |",
+        "the import of a statement by email (V 6.3; R4)",
+        "CAP-IMP-EMAIL-RULES, R4-R10, R13, R15",
+        "| CAP-IMP-EMAIL-AI, R4 |",
+        "- **R4: The chart keyboard model is our own code over ECharts.**",
+        "3. **Expenses Pivot Table**, its rows **the account tree** ([UX-R4])",
+        "- **R4. Beancount's own result after each write** (ADR-0068 D1): after every save the screens rebuild",
+    )
+
+    def test_the_bare_term_is_gone(self) -> None:
+        self.assertNotIn("R4", {t.name for t in crt.ACTIVE})
+        self.assertFalse([a for a in crt.ALLOW if a.term == "R4"])
+
+    def test_a_review_or_design_numbering_r4_passes(self) -> None:  # must pass
+        for line in self.NUMBERINGS:
+            with self.subTest(line=line):
+                self.assertEqual(names(hits(line)), [], line)
+
+    def test_every_old_recheck_phrase_is_still_refused(self) -> None:  # must not pass; @regression-guard
+        active = {t.name for t in crt.ACTIVE}
+        for term in self.OLD_RECHECK:
+            with self.subTest(term=term):
+                self.assertIn(term, active)
+                self.assertIn(term, names(hits(RETIRED_LINES[term])), RETIRED_LINES[term])
+
+    def test_old_recheck_lines_in_a_live_spec_fail_the_check_beside_a_numbering_that_passes(self) -> None:
+        lines = [RETIRED_LINES[t] for t in self.OLD_RECHECK]
+        root = make_root(self, {"design/specs/a.md": "\n".join([*self.NUMBERINGS, *lines]) + "\n"})
+        problems = crt.check(root, allow=())
+        refused = {int(p.split(":")[1]) for p in problems if p.startswith("design/specs/a.md:")}
+        # every old line is refused (a line may also be reported joined with its neighbour); no numbering line is
+        first_old = len(self.NUMBERINGS) + 1
+        self.assertTrue(set(range(first_old, first_old + len(lines))) <= refused, problems)
+        self.assertFalse({n for n in refused if n < first_old} - {first_old - 1}, problems)
+        self.assertFalse([p for p in problems if "'R4'" in p], problems)
+
+    def test_the_old_bare_r4_sentence_is_still_refused_by_its_phrase(self) -> None:
+        line = "After every landed save the sidecar queues R4 to compare Beancount's load with the prediction."
+        self.assertEqual(names(hits(line)), ["R4 queued after a save"], line)

@@ -1186,3 +1186,13 @@ Format:
 - Why: the generated API files are the frontend's input, so a backend change can break the frontend's types; the type check is the frontend's cheapest check that catches it, and the mid-slice push is where review starts.
 - Expected effect: no frontend type error found first at a landing push. Metric: landing commits that fix a `vue-tsc` failure (target 0).
 - Status: new. Not added: the frontend's unit tests (about 55 s) in the mid-slice mode; no escape asks for them yet.
+
+## IMP-0133: the retired-terms check drops the bare `R4` term (S1009, 2026-12-17)
+- Trigger: retro and verifier question (S1502 verifier round 1, lane/import; S1007 on `next`). `scripts/check_retired_terms.py` refused the bare token `R4` (S0070: the removed re-check's name), so every design that cites a review issue or risk numbered R4 needed one `ALLOW` line per citation: seven in two consecutive design commits (S1007: three; S1502: four), none of them the re-check. The roadmap's dogfood rule R4 had one more since S0070.
+- Owner, 2026-12-17, answering the options (keep the per-line `ALLOW` entries, Cheapest; drop the bare term and rely on the specific phrases, Cleanest; a pattern that guesses the context): "Drop the bare R4 term (Recommended)".
+- What changed: gate input (a loosening). `code("R4")` is gone; every phrase of the old re-check stays refused (`R4 gate`, `owed R4`, `R4 first`, `R4 queued after a save`, `R4 could not check`, `r4_check`, the `r4` job kind, module and log events, `R4_DIFFERS`, the model's `R4_*` names, ...), and "R4 queued after a save" also takes "queues R4", the bare term's own old line. Next's four `R4` entries are removed; lane/import's four go at its next merge of `next` (BL-1011). Stated limit (in the check's comment): a bare "R4" meaning the re-check, in none of those phrases, passes. `scripts/tests/test_check_retired_terms.py`'s `BareR4AfterS1009` pins both sides.
+- Supersedes S1502's unnumbered proposal "narrow the bare `R4` retired term" in lane/import's `IMPROVEMENTS.md` (BL-1011 marks it at the merge).
+- PROCESS.md section: none (the check's own lists).
+- Why: the bare token now mostly caught other numberings, and the phrases that would bring the re-check back are refused one by one.
+- Expected effect: no new `ALLOW` entry for a numbering R4. Metric: `ALLOW` entries with term `R4` (target 0 after lane/import's merge).
+- Status: new.
