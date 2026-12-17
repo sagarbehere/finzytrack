@@ -41,7 +41,7 @@ Private sources (read, not edited): B-boards draft 5b, the owner-input record of
 |---|---|---|---|
 | F1 | Medium | c | B.15a named owners whose Carries cells lacked the finding (T13 on BC14, M4 on BC12b; and T13 on BC11, found by the rerun): added to the three cells; the Carries-against-owner script now reports 0 gaps (as on the base). |
 | F2 | Low | d | ADR-0029's note said "one addition": it now names the owner's picked extras ([OWN-B8]: the Savings rate card, the income breakdown table, the pivot as the account tree) besides the header Currency. |
-| F3 | Low | c | BL-1010's milestone `L-A` → `L-Accounts` (as BL-0643). |
+| F3 | Low | c | BL-1010's milestone `L-A` → `L-Accounts` (as BL-0643). The landing push's deferral check refused the move without a decision on the row: the row now cites ADR-0072's lanes and the verifier finding (a correction at filing, not a deferral; `L-Accounts` also holds CAP-ACCT-PERIOD-BAL). |
 | F4 | Low | d | B-core: BC4 alone in the Light-batch sentence; BC7 depends on BC8 too (its SQL-frame vectors); the stale "joint review runs before the first slice" lines (status, B.15a, Reviews) and the "31 slices" lines (B.17, shared-layer §8, roadmap's B-core line) now say what S1007 changed; CAP-DASH-SEED-OVERVIEW's "future excluded" clause reworded to the amended rule; the joint read's count is 12 Medium (M1-M12; its own verdict line said 11), in B-core and B-boards' edit 31. |
 | F5 | Low | d | CAP-UI-DATE-PRESETS and CAP-ACCT-PERIOD-BAL gain a one-line "Changing: … BL-1009 / BL-1010" pointer; A-accounts.md stays the lane's. |
 
