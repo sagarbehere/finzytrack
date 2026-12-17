@@ -35,9 +35,13 @@ def test_an_undeclared_family_has_no_bound_of_its_own() -> None:
         bound_for("drafts", PlanCaller("window"))
 
 
-def test_a_clients_threads_share_one_count_and_clients_count_apart() -> None:
-    a1 = count_key(PlanCaller("agent", "Claude Desktop", "c1"))
-    a2 = count_key(PlanCaller("agent", "Claude Desktop", "c2"))
-    assert a1 == a2
-    assert a1 != count_key(PlanCaller("agent", "Other", "c1"))
+def test_a_keys_threads_and_names_share_one_count_and_keys_count_apart() -> None:
+    """S1006: the count is the key's (design S-K §10), whatever name the key has or the app claims; another key with
+    the same name counts apart. Must not pass: a count by name."""
+    a1 = count_key(PlanCaller("agent", "Claude Desktop", "c1", "AbCdEfGh-_1"))
+    a2 = count_key(PlanCaller("agent", "Claude Desktop", "c2", "AbCdEfGh-_1"))
+    renamed = count_key(PlanCaller("agent", "Ledger helper", "c1", "AbCdEfGh-_1"))
+    assert a1 == a2 == renamed
+    assert a1 != count_key(PlanCaller("agent", "Claude Desktop", "c1", "ZyXwVuTs012"))
+    assert a1 != count_key(PlanCaller("agent", "Claude Desktop", "c1"))
     assert count_key(PlanCaller("window")) == ("window", None)

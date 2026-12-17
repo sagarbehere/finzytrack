@@ -90,7 +90,9 @@ from tests.workspaces.test_writes import (
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
 
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
+APP_KEY = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id (design S-K §10)
+OTHER_KEY = "ZyXwVuTs012"
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", APP_KEY)
 WINDOW = PlanCaller("window")
 BINDING = Binding(op="transactions.add@1", proposer=AGENT, reason="lunch on Tuesday", summary="Add 1 transaction.")
 SPLICE = PreviewSplice(28, 28, "", '2026-01-02 note Assets:Cash "s0117"\n', 28)
@@ -2396,7 +2398,7 @@ def test_an_apply_records_format_2_with_the_proposals_diff_the_errors_saved_anyw
     assert record.undoes == ()
     assert record.entries is not None
     assert [(e.change, e.old) for e in record.entries] == [("added", None)]
-    assert json.loads(encode_pending(record))["format"] == 2
+    assert json.loads(encode_pending(record))["format"] == 3  # S1006: format 3, which holds format 2's fields
 
 
 def test_a_plan_made_without_kinds_records_none_known(rig: ApplyRig) -> None:
@@ -2426,7 +2428,7 @@ NEWER_ID = uuid_like(95)
 
 
 def newer_change(seq: int = 70, outcome: object = None) -> ScannedChange:
-    return ScannedChange(NEWER_ID, Newer(3, AT, seq), outcome, False)  # pyright: ignore[reportArgumentType]
+    return ScannedChange(NEWER_ID, Newer(4, AT, seq), outcome, False)  # pyright: ignore[reportArgumentType]
 
 
 def test_numbering_counts_the_place_a_newer_record_holds(rig: ApplyRig) -> None:
@@ -2447,7 +2449,7 @@ def test_a_newer_record_is_listed_by_its_time_and_place_never_damaged(rig: Apply
     rows = applies.listed(W1)
     assert isinstance(rows, tuple), rows
     newer = next(r for r in rows if r.change_id == NEWER_ID)
-    assert (newer.seq, newer.summary, newer.newer, newer.status) == (70, Newer(3, AT, 70), True, "unknown")
+    assert (newer.seq, newer.summary, newer.newer, newer.status) == (70, Newer(4, AT, 70), True, "unknown")
     good = next(r for r in rows if r.change_id == GOOD.change_id)
     assert (isinstance(good.summary, Summary), good.newer) == (True, False)
 
@@ -2465,7 +2467,7 @@ def test_get_of_a_newer_change_says_newer_with_no_record(rig: ApplyRig) -> None:
         @override
         def read(self, workspace: str, change_id: str) -> TrailRead:
             if change_id == NEWER_ID:
-                return TrailRead(Newer(3, AT, 70), OutcomeRecord(NEWER_ID, AT, "applied", None))
+                return TrailRead(Newer(4, AT, 70), OutcomeRecord(NEWER_ID, AT, "applied", None))
             return super().read(workspace, change_id)
 
     applies = dataclasses.replace(rig.applies, trail=Later(rig))
@@ -2544,7 +2546,7 @@ def test_the_status_carries_the_changes_review_marker_on_every_path(
         pytest.param("ended", pending(change_id=CID, applier=WINDOW), None, True, id="ended in memory"),
         pytest.param("pending", pending(change_id=CID, applier=WINDOW), None, True, id="saving"),
         pytest.param(None, pending(change_id=CID, applier=AGENT), None, False, id="an agent's record"),
-        pytest.param(None, Newer(3, AT, 70), None, False, id="a newer record: the list's rule"),
+        pytest.param(None, Newer(4, AT, 70), None, False, id="a newer record: the list's rule"),
         pytest.param(None, Unreadable(), OutcomeRecord(CID, AT, "applied", None), None, id="a damaged record"),
         pytest.param(None, Unreadable(passing=True), None, None, id="a record that failed to read"),
         pytest.param(None, None, OutcomeRecord(CID, AT, "applied", None), None, id="an outcome with no record"),
@@ -2603,11 +2605,13 @@ def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(
 @pytest.mark.parametrize(
     ("proposer", "applier"),
     [
-        pytest.param(AGENT, PlanCaller("agent", "Cursor", "conv-1"), id="another agent's name"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2"), id="the same name, another conversation"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None), id="the same name, no conversation"),
-        pytest.param(AGENT, PlanCaller("agent"), id="a nameless agent, a named one's plan"),
-        pytest.param(PlanCaller("agent"), AGENT, id="a named agent, a nameless one's plan"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1", OTHER_KEY), id="another key, same name"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1"), id="no key, the same name"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2", APP_KEY), id="same key, another thread"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None, APP_KEY), id="the same key, no conversation"),
+        pytest.param(PlanCaller("agent", "Claude Desktop", "conv-1"), AGENT, id="a keyed app, a keyless one's plan"),
+        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "B"), id="keyless, another name"),
+        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "A"), id="keyless, the same name"),
         pytest.param(AGENT, ASSISTANT, id="the assistant, an agent's plan"),
         pytest.param(ASSISTANT, AGENT, id="an agent, the assistant's plan"),
         pytest.param(ASSISTANT, PlanCaller("assistant", None, "thread-2"), id="the assistant, another thread's plan"),
@@ -2619,12 +2623,27 @@ def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(
 def test_an_ai_caller_that_did_not_propose_the_plan_is_refused(
     rig: ApplyRig, proposer: PlanCaller, applier: PlanCaller
 ) -> None:
-    """D1: the whole recorded caller (kind, claimed name, conversation) is compared, for every AI applier. The
-    nameless cases fail a rule that compares names alone (both None); the last fails one that ignores the kind."""
+    """D1, by key id since S1006 (K1c, design S-K §10, T4): the caller's identity (kind, key, conversation) is
+    compared, for every AI applier, never the name. Another key under the same name, and an app without a key, are
+    refused; an agent without a key never applies, even its "own" plan (every dispatched agent has one: fail closed);
+    the last fails a rule that ignores the kind."""
     p = rig.propose(binding=dataclasses.replace(BINDING, proposer=proposer))
     rig.script_saved()
     assert code(rig.apply(p, applier=applier)) == NOT_PROPOSER
     nothing_happened(rig, p)
+
+
+def test_a_renamed_key_applies_the_plan_it_proposed_under_its_old_name(rig: ApplyRig) -> None:
+    """S1006 (K1c, T4's rename test): the user renamed the key between the propose and the apply; the app is the same
+    key, so the apply is its own. The record keeps both names as they were at each step. Must not pass: a rule that
+    compares names refuses it."""
+    renamed = PlanCaller("agent", "Ledger helper", "conv-1", APP_KEY)
+    p = rig.propose(binding=BINDING)
+    rig.script_saved()
+    out = rig.apply(p, applier=renamed)
+    assert isinstance(out, Applied), out
+    record = rig.trail.pending[out.change_id]
+    assert (record.proposer, record.applier) == (AGENT, renamed)
 
 
 def test_an_agents_apply_of_the_windows_undo_plan_is_refused(rig: ApplyRig) -> None:

@@ -80,6 +80,10 @@ class AgentKeysPort(Protocol):
         """S0331: the key's entry when the list admits it now; in memory, no wait (the MCP route, on the loop)."""
         ...
 
+    def admits(self, key_id: str) -> bool:
+        """S1006: whether the list admits the key now, by its id; in memory, no wait (the dispatcher's re-check)."""
+        ...
+
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         """S0331: an admitted call's use, in memory; True when `save_uses` should run (on a worker)."""
         ...
@@ -151,6 +155,10 @@ class ApiContainer(Protocol):
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents (S0232, `app.platform.agent_access`); in memory, no wait."""
+        ...
+
+    def agent_key_admitted(self, key_id: str, /) -> bool:
+        """Whether the AI app keys admit the key `key_id` now (S1006, `AgentKeys.admits`); in memory, no wait."""
         ...
 
 

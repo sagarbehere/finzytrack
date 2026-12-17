@@ -39,7 +39,7 @@ from app.workspaces.applies import ChangeMemory, Listed, Summary, WorkspaceAppli
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import WriteServices
-from tests.api.support import body, client, create_app
+from tests.api.support import AGENT_KEY_ID, body, client, create_app
 from tests.changes.test_list_operation import CLAUDE, ROOT, WINDOW, ListRig, agent_of, cid, listed
 from tests.mcp.support import error_of
 from tests.mcp.test_tools import tools
@@ -232,7 +232,7 @@ def test_an_agent_calling_it_is_told_it_does_not_exist_and_nothing_is_read(rig: 
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
 def test_no_ai_caller_reaches_it_through_the_dispatcher(rig: ListRig, kind: str) -> None:
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
-    caller = Caller(kind, "Claude Desktop")  # pyright: ignore[reportArgumentType]
+    caller = Caller(kind, "Claude Desktop", key=AGENT_KEY_ID if kind == "agent" else None)  # pyright: ignore[reportArgumentType]
     with pytest.raises(DomainError) as e:
         asyncio.run(dispatcher.call(NAME, K, {"change_ids": [cid(1)]}, caller))
     assert e.value.code == ErrorCode.OPERATION_UNKNOWN

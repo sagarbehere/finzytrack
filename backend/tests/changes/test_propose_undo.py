@@ -141,8 +141,9 @@ class UndoRig(Rig):
         return r
 
     def newer(self, n: int) -> None:
-        """A pending record of change `n` written by a newer Finzytrack (format 3): only its envelope is read."""
-        data = {"format": 3, "kind": "pending", "change_id": cid(n), "at": AT.isoformat(), "seq": n}
+        """A pending record of change `n` written by a newer Finzytrack (format 4 since S1006): only its envelope is
+        read."""
+        data = {"format": 4, "kind": "pending", "change_id": cid(n), "at": AT.isoformat(), "seq": n}
         (self.activity / f"{cid(n)}.pending.json").write_bytes(json.dumps(data).encode())
 
     def post(self, payload: Any) -> Any:
@@ -217,8 +218,8 @@ def test_undoing_a_change_with_no_later_change_sends_its_record_and_answers_the_
     assert data["undoing"] == {
         "change_id": cid(1),
         "at": (AT + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
-        "proposer": {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1"},
-        "applier": {"kind": "window", "client": None, "conversation": None},
+        "proposer": {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": None},
+        "applier": {"kind": "window", "client": None, "conversation": None, "key": None},
         "summary": "Add 1 transaction dated 2024-02-03 with 2 postings.",
     }
     assert answer["meta"]["ledger_version"].startswith("1/")

@@ -218,10 +218,11 @@ function undoRow(v: RowView | null): void {
   }
   requestUndo(ws, c.change_id)
 }
-/** "Undo this and every later change by <agent>…" (D8): only on a change an agent with a name proposed. */
+/** "Undo this and every later change by <agent>…" (D8): only on a change an AI app with a key proposed (S1006: the
+ * chain follows the key; a change recorded before keys has none, so it offers Undo of itself only). */
 function chainItem(c: ListedChange): RowMenuItem | null {
-  const name = c.proposer.client
-  if (c.proposer.kind !== 'agent' || name === null || name === '') return null
+  const key = c.proposer.key
+  if (c.proposer.kind !== 'agent' || key === null || key === '') return null
   const label = partyName(c.proposer)
   const why = stale.value ? STALE_TEXT : undoRunning.value ? UNDO_RUNNING : null
   return {
@@ -229,7 +230,7 @@ function chainItem(c: ListedChange): RowMenuItem | null {
     disabled: why !== null,
     ...(why === null ? {} : { note: why }),
     run: () => {
-      requestUndoChain(ws, { changeId: c.change_id, client: name, label })
+      requestUndoChain(ws, { changeId: c.change_id, key, label })
     },
   }
 }

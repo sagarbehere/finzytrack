@@ -917,7 +917,7 @@
           },
           "Party": {
             "additionalProperties": false,
-            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "description": "Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its\nconversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),\nand `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).",
             "properties": {
               "kind": {
                 "enum": [
@@ -951,12 +951,25 @@
                   }
                 ],
                 "title": "Conversation"
+              },
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An AI app's key id (who it is, whatever its name; changes.list's key filter). null: the window, the assistant, or a change recorded before keys.",
+                "title": "Key"
               }
             },
             "required": [
               "kind",
               "client",
-              "conversation"
+              "conversation",
+              "key"
             ],
             "title": "Party",
             "type": "object"
@@ -1695,6 +1708,20 @@
             "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
           },
+          "key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{11}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An AI app's key id (a party's key): every change it proposed or applied, under any name.",
+            "title": "Key"
+          },
           "account_match": {
             "default": "exact",
             "description": "subtree: the account and every account below it; exact: that account only.",
@@ -2005,7 +2032,7 @@
           },
           "Party": {
             "additionalProperties": false,
-            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "description": "Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its\nconversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),\nand `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).",
             "properties": {
               "kind": {
                 "enum": [
@@ -2039,12 +2066,25 @@
                   }
                 ],
                 "title": "Conversation"
+              },
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An AI app's key id (who it is, whatever its name; changes.list's key filter). null: the window, the assistant, or a change recorded before keys.",
+                "title": "Key"
               }
             },
             "required": [
               "kind",
               "client",
-              "conversation"
+              "conversation",
+              "key"
             ],
             "title": "Party",
             "type": "object"
@@ -2300,6 +2340,20 @@
             "default": null,
             "description": "true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back.",
             "title": "Flagged"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{11}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "An AI app's key id (a party's key): every change it proposed or applied, under any name.",
+            "title": "Key"
           },
           "request_id": {
             "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
@@ -2753,7 +2807,7 @@
           },
           "Party": {
             "additionalProperties": false,
-            "description": "Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it\nand its conversation, if any.",
+            "description": "Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its\nconversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),\nand `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).",
             "properties": {
               "kind": {
                 "enum": [
@@ -2787,12 +2841,25 @@
                   }
                 ],
                 "title": "Conversation"
+              },
+              "key": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "An AI app's key id (who it is, whatever its name; changes.list's key filter). null: the window, the assistant, or a change recorded before keys.",
+                "title": "Key"
               }
             },
             "required": [
               "kind",
               "client",
-              "conversation"
+              "conversation",
+              "key"
             ],
             "title": "Party",
             "type": "object"

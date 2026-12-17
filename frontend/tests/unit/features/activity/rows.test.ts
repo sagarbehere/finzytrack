@@ -18,13 +18,14 @@ import {
 
 type T = ChangeParty['client']
 const text = (s: string) => s as NonNullable<T>
-const you: ChangeParty = { kind: 'window', client: null, conversation: null }
+const you: ChangeParty = { kind: 'window', client: null, conversation: null, key: null }
 const agent = (name: string | null): ChangeParty => ({
   kind: 'agent',
   client: name === null ? null : text(name),
   conversation: null,
+  key: 'AbCdEfGh-_1',
 })
-const assistant: ChangeParty = { kind: 'assistant', client: null, conversation: null }
+const assistant: ChangeParty = { kind: 'assistant', client: null, conversation: null, key: null }
 
 function change(over: Partial<ListedChange> = {}): ListedChange {
   return {

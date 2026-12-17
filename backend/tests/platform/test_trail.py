@@ -457,7 +457,7 @@ def test_what_is_damaged_and_what_the_set_aside_moves(
 
 # -- S0256 (S-U2 U2-1, T1): a record of a newer format is never damaged, never moved, never trimmed --------------------
 
-NEWER = Newer(3, AT, 9)
+NEWER = Newer(4, AT, 9)
 NEWER_OUT = Newer(2, AT, None)
 
 

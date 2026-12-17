@@ -213,8 +213,10 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
   })
 })
 
-const party = (kind: 'window' | 'agent' | 'assistant', client: string | null): ChangeParty =>
-  ({ kind, client, conversation: null }) as ChangeParty
+const KEY_A = 'AbCdEfGh-_1' // S1006: an AI app is known by its key's id
+const KEY_B = 'ZyXwVuTs012'
+const party = (kind: 'window' | 'agent' | 'assistant', client: string | null, key: string | null = null): ChangeParty =>
+  ({ kind, client, conversation: null, key }) as ChangeParty
 
 describe('[CAP-DATA-UNDO] the preview’s line (board 5)', () => {
   it('names the change it undoes, who and when, in the computer’s time', () => {
@@ -244,8 +246,8 @@ const row = (id: string, over: Partial<ListedChange> = {}): ActivityRow =>
       change_id: id,
       status: 'applied',
       code: null,
-      proposer: party('agent', 'Claude Desktop'),
-      applier: party('agent', 'Claude Desktop'),
+      proposer: party('agent', 'Claude Desktop', KEY_A),
+      applier: party('agent', 'Claude Desktop', KEY_A),
       reason: null,
       summary: `summary ${id}`,
       net_effect: [],
@@ -263,8 +265,8 @@ const row = (id: string, over: Partial<ListedChange> = {}): ActivityRow =>
 describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8)', () => {
   const rows = [
     row('c5'),
-    row('c4', { proposer: party('agent', 'Budget Helper'), applier: party('agent', 'Budget Helper') }),
-    row('c3', { proposer: party('window', null), applier: party('agent', 'Claude Desktop') }),
+    row('c4', { proposer: party('agent', 'Budget Helper', KEY_B), applier: party('agent', 'Budget Helper', KEY_B) }),
+    row('c3', { proposer: party('window', null), applier: party('agent', 'Claude Desktop', KEY_A) }),
     row('c2', { undo_refused: 'undone', undone: true, undone_by: 'u1' }),
     row('u1', { undo_refused: 'an_undo' }),
     row('c1b', { undo_refused: 'not_applied', status: 'not_applied' }),
@@ -274,7 +276,7 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
   ]
   it('newest first, from the top down to the picked change, only this agent’s own, skipping nothing to undo', () => {
     const clear = rows.filter((r) => r.id !== 'c1a')
-    expect(chainOf(clear, 'c1', 'Claude Desktop')).toEqual({
+    expect(chainOf(clear, 'c1', KEY_A)).toEqual({
       found: true,
       steps: [
         { changeId: 'c5', summary: 'summary c5' },
@@ -284,14 +286,14 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     })
   })
   it('F5: a change it cannot undo now ends the list there: the ones above it, and it named (never skipped)', () => {
-    expect(chainOf(rows, 'c1', 'Claude Desktop')).toEqual({
+    expect(chainOf(rows, 'c1', KEY_A)).toEqual({
       found: true,
       steps: [{ changeId: 'c5', summary: 'summary c5' }],
       blocked: { changeId: 'c1a', summary: 'summary c1a', refused: 'not_settled', undoneBy: null },
     })
   })
   it('must not pass: an older change, another agent’s, a window change saved by the agent', () => {
-    const ids = chainOf(rows, 'c1', 'Claude Desktop').steps.map((t) => t.changeId)
+    const ids = chainOf(rows, 'c1', KEY_A).steps.map((t) => t.changeId)
     expect(ids).not.toContain('c0')
     expect(ids).not.toContain('c4')
     expect(ids).not.toContain('c3')
@@ -299,8 +301,18 @@ describe('[CAP-DATA-UNDO] the chain: this and every later change by an agent (D8
     expect(ids).not.toContain('u1')
     expect(ids).not.toContain('c1b')
   })
+  it('S1006: the key’s changes under every name it had, never another app that had its name', () => {
+    const named = [
+      row('n4', { proposer: party('agent', 'Ledger helper', KEY_A) }), // the key, renamed
+      row('n3', { proposer: party('agent', 'Claude Desktop', KEY_B) }), // another key, the same name
+      row('n2', { proposer: party('agent', 'Claude Desktop') }), // a change recorded before keys
+      row('n1'),
+    ]
+    expect(chainOf(named, 'n1', KEY_A).steps.map((t) => t.changeId)).toEqual(['n4', 'n1'])
+    expect(chainOf(named, 'n3', KEY_B).steps.map((t) => t.changeId)).toEqual(['n3'])
+  })
   it('a picked change not in the read: nothing', () => {
-    expect(chainOf(rows, 'missing', 'Claude Desktop')).toEqual({ found: false, steps: [], blocked: null })
+    expect(chainOf(rows, 'missing', KEY_A)).toEqual({ found: false, steps: [], blocked: null })
   })
   it('the question and the summary', () => {
     expect(chainQuestion(4, 'Claude Desktop (agent)')).toEqual({

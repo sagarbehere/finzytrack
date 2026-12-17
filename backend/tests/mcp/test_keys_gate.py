@@ -28,8 +28,8 @@ from pydantic import BaseModel
 
 from app.api import mcp_route
 from app.domain.dates import civil_date
-from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
-from app.ops.op import NoInput, query
+from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS, McpServer
+from app.ops.op import Caller, NoInput, query
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
@@ -63,9 +63,11 @@ class Runs:
 
     def __init__(self) -> None:
         self.ran = 0
+        self.callers: list[Any] = []
 
     def quick(self, ctx: Any, inp: NoInput) -> Out:
         self.ran += 1
+        self.callers.append(ctx.caller)
         return Out(n=1)
 
     def registry(self) -> Registry:
@@ -196,6 +198,87 @@ def test_a_key_revoked_between_two_calls_is_refused_at_the_next(tmp_path: Path) 
     r.keys.revoke(r.key_id)
     assert error_of(agent.call("test_quick"))["code"] == "AGENT_NO_KEY"
     assert r.runs.ran == 1
+
+
+# --- the key checked again at the dispatch (S1006, BL-0552: S0331's security red team RT-1, its probe P2) ---
+
+
+def _revoke(r: Rig) -> None:
+    r.keys.revoke(r.key_id)
+
+
+def _block(r: Rig) -> None:
+    assert isinstance(r.keys.change(r.key_id, per_hour=5), Blocked)
+
+
+def _remove(r: Rig) -> None:
+    r.keys.revoke(r.key_id)
+    r.keys.remove(r.key_id)
+
+
+@pytest.mark.error_code("AGENT_NO_KEY")
+@pytest.mark.parametrize("change", [_revoke, _block, _remove])
+def test_a_key_revoked_after_the_routes_check_stops_the_call_before_it_runs(
+    tmp_path: Path, change: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Must not pass (BL-0552): the route admitted the key; while the server prepares the call (on a worker, before
+    the dispatch) the key is revoked, blocked by a failed write, or removed. The dispatch asks the list again and the
+    call answers `AGENT_NO_KEY` with nothing run, as switching "Allow AI apps" off at that point answers
+    `AGENT_ACCESS_OFF`."""
+    r = rig(tmp_path, fails=change is _block)
+    agent = r.agent(r.key)
+    assert data_of(agent.call("test_quick")) == {"n": 1}  # must pass: admitted
+    prepare = McpServer._prepare  # pyright: ignore[reportPrivateUsage]
+
+    def prepared(self: McpServer, *args: Any) -> Any:
+        change(r)
+        return prepare(self, *args)
+
+    monkeypatch.setattr(McpServer, "_prepare", prepared)
+    refused = error_of(agent.call("test_quick"))
+    assert (refused["code"], refused["message"]) == ("AGENT_NO_KEY", NO_KEY_MESSAGE)
+    assert r.runs.ran == 1
+
+
+@pytest.mark.error_code("AGENT_ACCESS_OFF")
+def test_allow_ai_apps_turned_off_at_the_same_point_is_told_as_before(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The neighbour the re-check sits beside: the switch turned off while the server prepares the call."""
+    r = rig(tmp_path)
+    agent = r.agent(r.key)
+    prepare = McpServer._prepare  # pyright: ignore[reportPrivateUsage]
+
+    def prepared(self: McpServer, *args: Any) -> Any:
+        r.container.agents = False
+        return prepare(self, *args)
+
+    monkeypatch.setattr(McpServer, "_prepare", prepared)
+    assert error_of(agent.call("test_quick"))["code"] == "AGENT_ACCESS_OFF"
+    assert r.runs.ran == 0
+
+
+# --- who the caller is (S1006, K1c: design S-K §10; conventions §1 as amended) ---
+
+
+def test_a_keyed_call_is_the_keys_caller_named_by_the_key_and_never_by_the_apps_claim(tmp_path: Path) -> None:
+    """The operation sees the key's id and the name the user chose for it; what the app calls itself is only "last
+    seen as". Must not pass: the app's claimed name as the caller's name, or no key id on the caller."""
+    r = rig(tmp_path)
+    assert data_of(r.agent(r.key, client="Some Other Name").call("test_quick")) == {"n": 1}
+    assert r.runs.callers == [Caller("agent", "Tallyfox", None, r.key_id)]
+    assert r.listed()[0].last_seen_as == "Some Other Name"
+
+
+def test_a_renamed_key_is_the_same_caller_under_its_new_name(tmp_path: Path) -> None:
+    r = rig(tmp_path)
+    agent = r.agent(r.key)
+    assert data_of(agent.call("test_quick")) == {"n": 1}
+    r.keys.change(r.key_id, name="Ledger helper")
+    assert data_of(agent.call("test_quick")) == {"n": 1}
+    first, second = r.runs.callers
+    assert (first.client, second.client) == ("Tallyfox", "Ledger helper")
+    assert first.same(second)
 
 
 @pytest.mark.error_code("AGENT_ACCESS_OFF")

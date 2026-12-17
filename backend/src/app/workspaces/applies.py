@@ -4,17 +4,16 @@
 `WorkspaceApplies.apply` is `changes.apply`'s use case. In order:
 
 0. **The proposer rule** (S0286, BL-0476; S0269 verifier F3; INV-13; `may_apply`): an AI caller (an agent or the
-   assistant) applies only a plan it proposed itself, the same `PlanCaller` (kind, claimed name, conversation), else
-   `PLAN_NOT_PROPOSED_BY_CALLER`; the window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
+   assistant) applies only a plan it proposed itself, the same caller by `PlanCaller.same` (kind, key, conversation:
+   an AI app is its key since S1006, K1c, whatever its name), else `PLAN_NOT_PROPOSED_BY_CALLER`; an AI app without a
+   key never applies. The window applies any plan (ADR-0033: the person confirms an AI's proposal; S-U2's
    "Claude Desktop, saved by You"). It is asked of the plan store before anything else (`PlanStore.proposer_of`: a
    held plan, claimed or not, or one taken), so a refused caller is never told a repeat's change, a stale hash or
    anything of the plan, and nothing is claimed or recorded. A plan the store neither holds nor remembers has no
    proposer to compare: the confirm's checks answer it as before. An id is used once, so its proposer cannot change
-   between this check and the claim. Stated limit: agents share one token and name themselves (T6), so an agent
-   that knows another agent's plan id and hash, and claims its name or none (as a nameless agent's), passes; the plan
-   id and hash are told only to the caller whose propose made them until the plan is applied, after which
-   `changes.get` shows them to any agent and the rule still refuses another caller (S0317, security red team RT-2,
-   RT-3; BL-0518's server-set token names close it).
+   between this check and the claim. Before S1006 agents shared one token and named themselves (T6), so an agent that
+   claimed another's name could apply its plan; the key (S0331's gate, the dispatcher's re-check) closes it: a name
+   is no longer an identity.
 1. **A repeat** of an apply this session claimed or took (`PlanStore.change_of`) answers that change's id and status
    (T1: never a blind "succeeded"), when it names the same preview hash (else `PREVIEW_STALE`).
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
@@ -524,8 +523,11 @@ class ChangeMemory:
 
 def may_apply(proposer: PlanCaller, applier: PlanCaller) -> bool:
     """The proposer rule (the module's docstring, step 0): the window applies any plan; an AI caller only one it
-    proposed itself, the same kind, claimed name and conversation."""
-    return applier.kind == "window" or applier == proposer
+    proposed itself: the same kind, key and conversation (`PlanCaller.same`; S1006, never the name). An AI app without
+    a key never applies (every dispatched one has a key: fail closed)."""
+    if applier.kind == "window":
+        return True
+    return applier.same(proposer) and (applier.kind != "agent" or applier.key is not None)
 
 
 def no_mark(_key: str) -> CopyMark | None:

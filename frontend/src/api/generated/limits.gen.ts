@@ -25,6 +25,7 @@ export const queryLimits = {
     cursor: {"maxLength":4096},
     entry: {"pattern":"^[0-9a-f]{64}$"},
     flagged: {},
+    key: {"pattern":"^[A-Za-z0-9_-]{11}$"},
     kind: {},
     limit: {"minimum":1,"maximum":1000},
     reviewed: {},

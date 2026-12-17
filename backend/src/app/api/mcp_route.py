@@ -13,7 +13,9 @@ be about 13 MB); the loop only awaits. A client that leaves stops the stream; it
 server's bound counts work). Never SSE.
 
 The client's name is taken from `X-FT-Client` as claimed (T6): one header of 1 to 100 printable ASCII characters,
-else none. It is never logged here.
+else none. It is never logged here, and since S1006 (K1c) it is only the key's "last seen as": the caller of an
+admitted key is that key, `Caller("agent", client=<the key's name>, key=<its id>)`; a call with no admitted key is
+`Caller("agent")`, which the dispatcher refuses (`AGENT_NO_KEY`).
 
 **The AI app's key** (S0331, BL-0518 K1b; `design/specs/verticals/S-K-ai-app-keys.md` §3, §4.1): the gate leaves the
 call's `X-FT-Agent-Key` in the scope only once the call's signature holds (`AGENT_KEY_SCOPE`); the route checks it
@@ -77,10 +79,11 @@ def mcp_router(ops: Registry, callers: Callers, *, strict: bool = False, fresh: 
         nonce, challenge = cast("tuple[str, str]", exchange)
         ctx = context_of(request)
         client = claimed_client(request.headers.getlist(CLIENT_HEADER))
-        caller = Caller("agent", client=client)
         keys = ctx.container.agent_keys
         text = request.scope.get(AGENT_KEY_SCOPE)
         key = keys.check(text) if isinstance(text, str) else None  # S0331: after the signature held (the gate)
+        # S1006 (K1c): the app is its key, named by the key's name; its claim is only "last seen as" (note_use)
+        caller = Caller("agent") if key is None else Caller("agent", client=key.name, key=key.id)
         if key is not None and keys.note_use(key.id, client):
             save = asyncio.ensure_future(run_in_threadpool(keys.save_uses))
             saving.add(save)

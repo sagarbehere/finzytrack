@@ -15,11 +15,11 @@ import { computed, shallowRef, type ComputedRef } from 'vue'
 import { showToast } from '../../components/app/useToasts'
 import { OTHER_WORKSPACE, UNDO_RUNNING } from './undoWords'
 
-/** Where the chain starts (D8): the change picked, and the agent's claimed name and its words. */
+/** Where the chain starts (D8): the change picked, and the app's key id and its words. */
 export interface ChainStart {
   readonly changeId: string
-  /** The claimed name, exactly (the list's `client` filter). */
-  readonly client: string
+  /** The app's key id (the list's `key` filter; S1006: an app is its key, whatever its name). */
+  readonly key: string
   /** The name as the list draws it, in plain text ("Claude Desktop (agent)"). */
   readonly label: string
 }

@@ -104,7 +104,9 @@ from app.platform.clock import Clock
 
 __all__ = [
     "FORMAT",
+    "ID_PATTERN",
     "KEYS_FILE",
+    "KEY_ID_PATTERN",
     "KEY_PATTERN",
     "MAX_BYTES",
     "MAX_KEYS",
@@ -153,7 +155,10 @@ ID_BYTES: Final = 8
 SECRET_BYTES: Final = 32
 KEY_PATTERN: Final = re.compile(r"ftk_([A-Za-z0-9_-]{11})_([A-Za-z0-9_-]{43})")
 """A key, read only with `fullmatch` (the design's `^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$`)."""
+KEY_ID_PATTERN: Final = r"^[A-Za-z0-9_-]{11}$"
+"""A key's id as an input's pattern (S1006: `changes.list`'s `key`); `ID_PATTERN` reads it with `fullmatch`."""
 ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{11}")
+"""A key's id (not secret: it finds the entry), read only with `fullmatch` (the trail's callers too, S1006)."""
 HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 OBJECT_START: Final = re.compile(rb"\A[ \t\n\r]*\{")
 SIGNIFICANT: Final = re.compile(rb'["{}\[\]]')
@@ -537,6 +542,15 @@ class AgentKeys:
         stored = entry.hash if usable and entry is not None and entry.hash is not None else DUMMY
         same = hmac.compare_digest(key_hash(key_id, secret), stored)
         return entry if same and usable else None
+
+    def admits(self, key_id: str) -> bool:
+        """Whether the list admits the key `key_id` now (S1006, BL-0552: the dispatcher's check again, after the MCP
+        route's `check`): listed, its fingerprint kept (not revoked), not blocked; in memory, no wait. Reads the
+        entries first, then the blocked set, as `check` does: a failed write restricts the entry, blocks the key, then
+        puts the entry back (`_write`), so an entry read before the block is the restricted one or the one before the
+        change."""
+        entry = self._entries.get(key_id)
+        return entry is not None and entry.hash is not None and key_id not in self._blocked
 
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         """Note that a call the gate admitted used the key `key_id` (which `check` admitted), now, as the app that

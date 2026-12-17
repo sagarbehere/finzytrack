@@ -506,6 +506,7 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
         pytest.param({"proposer": PlanCaller("window")}, id="the proposer's kind"),
         pytest.param({"proposer": PlanCaller("agent", "Other", "c1")}, id="the proposer's client"),
         pytest.param({"proposer": PlanCaller("agent", "Claude", "c2")}, id="the proposer's conversation"),
+        pytest.param({"proposer": PlanCaller("agent", "Claude", "c1", "AbCdEfGh-_1")}, id="the proposer's key (S1006)"),
         pytest.param({"reason": "dinner"}, id="the reason"),
         pytest.param({"reason": None}, id="no reason"),
         pytest.param({"reason": ""}, id="an empty reason"),

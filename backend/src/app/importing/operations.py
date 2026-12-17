@@ -102,7 +102,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
-    mine = v.owner == viewer.as_plan()
+    mine = v.owner.same(viewer.as_plan())  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
         state=v.state,

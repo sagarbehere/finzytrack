@@ -5,7 +5,7 @@
 // tests drive the real API layer, the paging adapter and the page with no backend. The list holds `count` changes,
 // newest first, cycling through the kinds of row board 1 shows (an agent's change that broke a reconciled balance and is
 // not reviewed, a window change, a change that cannot be told, one not saved, an assistant's with a review mark that
-// cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `reviewed`,
+// cannot be read), with an outside row below every fifth change. Filters it honours: `kind`, `client`, `key`, `reviewed`,
 // `flagged` and (S0263) `entry` (and any of them drops the outside rows, as the server does); `since`, `until` and
 // `account` are recorded, not applied. It computes no amount (EP-23): each line's delta is a fixed string.
 // S0257: it also answers `changes.mark_reviewed` as the sidecar does (S0254: by ids, or by the list's filters at or
@@ -271,7 +271,18 @@ function recordEntries(i: number, format1: boolean) {
   return [base(0, { date: '2026-12-02' })]
 }
 
-const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({ kind, client, conversation: null })
+/** An invented AI app's key id (S1006: an app is its key; the gallery gives each name one, 11 base64url characters). */
+export function agentKey(name: string): string {
+  let h = 7
+  for (const ch of name) h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 2147483647
+  return `k${h.toString(36)}`.padEnd(11, '0').slice(0, 11)
+}
+const party = (kind: 'window' | 'agent' | 'assistant', client: string | null) => ({
+  kind,
+  client,
+  conversation: null,
+  key: kind === 'agent' ? agentKey(client ?? '') : null,
+})
 const two = (n: number) => String(n).padStart(2, '0')
 
 type Refused = 'not_applied' | 'not_settled' | 'newer' | 'an_undo' | 'undone' | 'cannot_tell'
@@ -450,7 +461,9 @@ export function createActivityServer(options: ActivityServerOptions) {
   })
 
   function rows(query: Readonly<Record<string, string>>): Row[] {
-    const narrowed = ['kind', 'client', 'reviewed', 'flagged', 'account', 'entry'].some((n) => query[n] !== undefined)
+    const narrowed = ['kind', 'client', 'key', 'reviewed', 'flagged', 'account', 'entry'].some(
+      (n) => query[n] !== undefined,
+    )
     const out: Row[] = []
     for (let i = 0; i < options.count; i++) {
       const r = rowOf(i)
@@ -459,6 +472,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       const names = [c.proposer.client, c.applier.client]
       if (query['kind'] !== undefined && !kinds.includes(query['kind'] as never)) continue
       if (query['client'] !== undefined && !names.includes(query['client'])) continue
+      if (query['key'] !== undefined && ![c.proposer.key, c.applier.key].includes(query['key'])) continue
       if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
       if (query['flagged'] !== undefined && flaggedOf(c) !== (query['flagged'] === 'true')) continue
       // S0263: the entry filter matches the changes whose entries hold that key digest

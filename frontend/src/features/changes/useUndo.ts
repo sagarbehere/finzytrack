@@ -13,7 +13,7 @@
 //   apply since S0317, U2-11) is learnt only from the server: the press is refused `CHANGE_NOT_SETTLED`, nothing
 //   written.
 // - **The chain** (`chain`; D8, as simplified by the owner, 2026-12-09, S0280 fix round 3: "B: Simplify chain"): one
-//   `changes.list` read by the agent's name (`kind: agent`, every page down to the picked change); `chainOf` picks the
+//   `changes.list` read by the app's key id (`kind: agent`, every page down to the picked change; S1006); `chainOf` picks the
 //   changes, newest first; a question first (INV-16: Cancel focused, "Undo 4 changes"); then one undo at a time, each
 //   its own change in Activity. **It never opens a preview, and never uses the flow**: for each change it proposes the
 //   undo; when `decideUndo` says the undo needs a look (a warning, a break, `ack_required`), it sends nothing for it and
@@ -239,14 +239,14 @@ export function useUndo(ws: string): UndoFlow {
     }
   }
 
-  /** Every change of the agent's, newest first, down to the picked one (or every page, at most `CHAIN_PAGES`). */
+  /** Every change of the app's key, newest first, down to the picked one (or every page, at most `CHAIN_PAGES`). */
   async function agentRows(start: ChainStart): Promise<ActivityRow[]> {
     const rows: ActivityRow[] = []
     let cursor: string | null = null
     for (let page = 0; page < CHAIN_PAGES; page += 1) {
       const params: ReadParams<typeof LIST> = {
         path: { ws },
-        query: { client: start.client, kind: 'agent', limit: 1000, ...(cursor === null ? {} : { cursor }) },
+        query: { key: start.key, kind: 'agent', limit: 1000, ...(cursor === null ? {} : { cursor }) },
       }
       const answer = (await api.get(LIST, params)).data
       rows.push(...answer.items)
@@ -268,7 +268,7 @@ export function useUndo(ws: string): UndoFlow {
       }
       // the workspace was closed while the list was read: nothing was done, and no question is asked for it
       if (gone()) return
-      const plan = chainOf(rows, start.changeId, start.client)
+      const plan = chainOf(rows, start.changeId, start.key)
       if (!plan.found) {
         showToast({
           tone: 'error',

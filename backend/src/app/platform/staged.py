@@ -52,8 +52,9 @@ def bound_for(family: str, owner: PlanCaller) -> int | None:
 
 
 def count_key(owner: PlanCaller) -> tuple[str, str | None]:
-    """Whose count a session falls in: the window's, or an AI caller's kind and claimed client."""
-    return ("window", None) if owner.kind == "window" else (owner.kind, owner.client)
+    """Whose count a session falls in: the window's, or an AI caller's kind and key id (S1006: an AI app is its key,
+    whatever its name; the assistant and an owner written before keys have none, and share one count of their kind)."""
+    return ("window", None) if owner.kind == "window" else (owner.kind, owner.key)
 
 
 @dataclass(frozen=True, slots=True)

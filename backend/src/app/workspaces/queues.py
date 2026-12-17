@@ -29,9 +29,9 @@ def session_key(family: str, session_id: str) -> str:
     return f"{family}:s:{session_id}"
 
 
-def creation_key(family: str, kind: str, client: str | None) -> str:
-    """The key of an owner's count (`app.platform.staged.count_key`): the window, or an AI caller's claimed client."""
-    return f"{family}:n:{kind}:{client or ''}"
+def creation_key(family: str, kind: str, who: str | None) -> str:
+    """The key of an owner's count (`app.platform.staged.count_key`): the window, or an AI caller's key id (S1006)."""
+    return f"{family}:n:{kind}:{who or ''}"
 
 
 class _Entry:

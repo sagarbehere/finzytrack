@@ -14,12 +14,12 @@ from app.platform.plans import PlanCaller
 from app.platform.sessions import Answered, NewSource, SessionStore, Step, View
 from app.workspaces.containers import Checks, WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from tests.api.support import body, client, create_app
+from tests.api.support import AGENT_KEY_ID, body, client, create_app
 from tests.mcp.support import Agent
 from tests.transactions.support import K, Rig
 
 WINDOW = PlanCaller("window")
-AGENT = PlanCaller("agent", "tests-agent", None)
+AGENT = PlanCaller("agent", "Tests", None, AGENT_KEY_ID)  # S1006: the test key's app, as `tests.mcp.support.Agent` is
 T0 = datetime(2026, 12, 12, 9, 0, tzinfo=UTC)
 ROOT = "/books/main.beancount"
 

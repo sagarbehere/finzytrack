@@ -25,7 +25,10 @@ entry of the key the call carried when the list admits it (`app.api.mcp_route`),
 revoked or blocked one. A keyless call is still served the public parts: `tools/list` (the same catalogue), `ping`,
 and `initialize`, whose instructions are then `KEYLESS_INSTRUCTIONS` (tell the user how to connect the app). Its
 `tools/call` answers one tool error, `AGENT_NO_KEY`, after the agent switch (so a switched-off app is told that first,
-design §11) and before the tool's name is looked up (a keyless app learns no more than a switched-off one).
+design §11) and before the tool's name is looked up (a keyless app learns no more than a switched-off one). Since
+S1006 (K1c, BL-0552) that refusal is the dispatcher's (`Dispatcher.check_caller`, from the caller's `key`, the id the
+route set from the admitted entry): it asks the key list again at every dispatch, so a key revoked, blocked or
+removed after the route's check stops every call not yet dispatched (the freshness check's and the tool's own).
 
 **The tool** of an operation: `name` its MCP name (`area_verb`), `description` its summary followed by the jobs it is
 for and not for (S0333, `app.mcp.jobs.describe`; shared-layer §4.6), `inputSchema` its input
@@ -288,12 +291,12 @@ class McpServer:
             case "tools/list":
                 return self.listed  # the public catalogue, with or without a key (S0331, design §4.1 step 4)
             case "tools/call":
-                return self._tool_call(params, caller, dispatcher, key)
+                return self._tool_call(params, caller, dispatcher)
             case _:
                 raise _ProtocolFault(METHOD_NOT_FOUND, "Method not found")
 
     def _tool_call(
-        self, params: Any, caller: Caller, dispatcher: Dispatcher, key: KeyEntry | None
+        self, params: Any, caller: Caller, dispatcher: Dispatcher
     ) -> bytes | tuple[Tool, str | None, dict[str, Any]]:
         call = _object(params)
         name = call.get("name") if call is not None else None
@@ -305,9 +308,9 @@ class McpServer:
             raise _ProtocolFault(INVALID_PARAMS, "A tool's arguments are an object")
         inp = dict(arguments)
         try:
-            dispatcher.check_caller(caller)  # an agent whose access is off learns nothing more, not even the names
-            if key is None:  # S0331: no valid key; told after the switch, before the name is looked up
-                raise error(ErrorCode.AGENT_NO_KEY)
+            # an agent whose access is off, or whose key the list does not admit now (S1006), learns nothing more,
+            # not even the names
+            dispatcher.check_caller(caller)
             tool = self.tools.get(name)
             if tool is None:
                 raise error(ErrorCode.OPERATION_UNKNOWN)

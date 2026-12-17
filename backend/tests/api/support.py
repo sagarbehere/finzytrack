@@ -188,12 +188,20 @@ class FakeKeys:
 
     uses: list[tuple[str, str | None]] = field(default_factory=lambda: [])
     checked: list[str] = field(default_factory=lambda: [])
+    gone: str | None = None
+    """S1006: "revoked", "blocked" or "removed": the test key is no longer admitted (as `AgentKeys.admits` says)."""
+    extra: str | None = None
+    """S1006: a second key id the list admits (another AI app), for the identity tests."""
 
     def check(self, text: str) -> KeyEntry | None:
         self.checked.append(text)
-        if text != AGENT_KEY:
+        if text != AGENT_KEY or self.gone is not None:
             return None
         return KeyEntry(AGENT_KEY_ID, "Tests", "change", 60, "2026-12-14T00:00:00+00:00", None, None, None, "0" * 64)
+
+    def admits(self, key_id: str) -> bool:
+        """S1006 (BL-0552): whether the list admits the key now (the dispatcher's check again)."""
+        return (key_id == AGENT_KEY_ID and self.gone is None) or (self.extra is not None and key_id == self.extra)
 
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         self.uses.append((key_id, seen_as))
@@ -228,6 +236,10 @@ class FakeContainer:
     def agents_allowed(self) -> bool:
         """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""
         return self.agents
+
+    def agent_key_admitted(self, key_id: str) -> bool:
+        """Whether the key list (`keys`: `FakeKeys`, or a test's real `AgentKeys`) admits the key now (S1006)."""
+        return bool(self.keys.admits(key_id))
 
     @property
     def agent_switch(self) -> FakeSwitch:

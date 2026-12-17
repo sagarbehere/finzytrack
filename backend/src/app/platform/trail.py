@@ -18,8 +18,8 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   not tell: never guessed, INV-22) writes none since S0259, so it can be settled; the codec still reads an `unknown`
   outcome, which an earlier build may have written.
 
-**The codec** is strict both ways: `encode_*` writes one JSON object (keys sorted, ASCII): a pending record in format 2
-(`PENDING_FORMAT`), an outcome in format 1 (`OUTCOME_FORMAT`), the only formats this build writes (INV-17);
+**The codec** is strict both ways: `encode_*` writes one JSON object (keys sorted, ASCII): a pending record in format 3
+(`PENDING_FORMAT`, S1006), an outcome in format 1 (`OUTCOME_FORMAT`), the only formats this build writes (INV-17);
 `decode_*` reads **by version** (S0256, S-U2 U2-1, T1): the `format` (an integer, at least 1) is read first, then
 - a known format strictly: the record, or `Unreadable` for anything else (another kind, a missing or extra key, a
   value of another type, a change id outside `CHANGE_ID`), so a torn or foreign file is read as "cannot tell", never
@@ -31,6 +31,11 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   `acknowledged_errors` (each new error saved anyway with its type, message, account and date) and `account_kinds`
   (each account of the net effect and of the broken balances with its canonical kind from the mirror the propose
   read, ADR-0024);
+  **Format 3** (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md` §10) is format 2 with a `key` in each caller
+  (`proposer`, `applier`): the AI app's key id (`agent_keys.ID_PATTERN`), or null; only an `agent` may hold one, and
+  `client` is then the key's name at the change. A format 1-2 caller reads with `key` None and the name the app
+  claimed (design §11: "Undo recent changes" cannot find them). A format-2 build reads a format-3 record as `Newer`
+  (its envelope is format 2's);
 - a format above the newest this build reads: **`Newer`** when the record holds the envelope every format keeps
   (the file's own `kind`, its `change_id`, an `at` with an instant in UTC, and for a pending record a `seq` as format
   1's), whatever else it holds; else `Unreadable`. The envelope, the size bound (`MAX_RECORD_BYTES`) and the pair's
@@ -94,6 +99,7 @@ from typing import Final, Literal, Protocol, cast
 from app.domain.accounts import KINDS as ACCOUNT_KINDS
 from app.domain.accounts import AccountKind
 from app.domain.money import PLAIN_NOTATION
+from app.platform.agent_keys import ID_PATTERN
 from app.platform.engine import OLD_FIELDS as ENGINE_OLD_FIELDS
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
 from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
@@ -140,8 +146,8 @@ __all__ = [
     "valid_name",
 ]
 
-PENDING_FORMAT: Final = 2
-"""The newest pending record this build reads, and the only one it writes (S0256; INV-17)."""
+PENDING_FORMAT: Final = 3
+"""The newest pending record this build reads, and the only one it writes (S0256; S1006; INV-17)."""
 OUTCOME_FORMAT: Final = 1
 """The newest outcome record this build reads, and the only one it writes."""
 NAME: Final = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
@@ -611,7 +617,7 @@ def _encode(value: Mapping[str, object]) -> bytes:
 
 
 def _caller(c: PlanCaller) -> dict[str, object]:
-    return {"kind": c.kind, "client": c.client, "conversation": c.conversation}
+    return {"kind": c.kind, "client": c.client, "conversation": c.conversation, "key": c.key}
 
 
 def _posting(p: PreviewPosting) -> dict[str, object]:
@@ -648,10 +654,11 @@ def _entry(e: TrailEntry) -> dict[str, object]:
 
 
 def encode_pending(r: PendingRecord) -> bytes:
-    """The record as format 2, the only format this build writes (INV-17). `ValueError` for a record that holds none
-    of format 2's fields (one read from a format-1 record): a bug of ours, never written as format 1 or with nulls."""
+    """The record as format 3, the only format this build writes (INV-17; S1006). `ValueError` for a record that holds
+    none of format 2's fields (one read from a format-1 record): a bug of ours, never written as format 1 or with
+    nulls. A record read from format 2 is written as format 3 with each caller's `key` null (it had none)."""
     if r.undoes is None or r.diff is None or r.acknowledged_errors is None or r.account_kinds is None:
-        msg = "a pending record is written in format 2 only, with every field of it"
+        msg = "a pending record is written in format 3 only, with every field of format 2 and 3"
         raise ValueError(msg)
     return _encode(
         {
@@ -798,6 +805,8 @@ def _id(v: object) -> str:
 
 
 CALLER: Final = frozenset({"kind", "client", "conversation"})
+CALLER_3: Final = frozenset({"kind", "client", "conversation", "key"})
+"""S1006 (K1c): format 3's caller adds `key`, the AI app's key id (`agent_keys.ID_PATTERN`), null for any other."""
 SPLICE: Final = frozenset({"start", "end", "old", "new", "at"})
 FILE: Final = frozenset({"path", "pre_sha", "post_sha", "splices"})
 POSTING: Final = frozenset({"account", "amount", "commodity"})
@@ -877,12 +886,16 @@ PENDING_2: Final = frozenset(
 OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
 
 
-def _caller_of(v: object) -> PlanCaller:
-    o = _obj(v, CALLER)
+def _caller_of(v: object, fmt: int) -> PlanCaller:
+    """A caller: formats 1 and 2 hold no key (`key` None, the name as the app claimed it); format 3's `key` is null or,
+    for an AI app (`agent`) only, a key id."""
+    o = _obj(v, CALLER_3 if fmt >= 3 else CALLER)
     kind = _str(o["kind"])
     if kind not in KINDS:
         raise _Bad
-    return PlanCaller(cast("CallerKind", kind), _opt_str(o["client"]), _opt_str(o["conversation"]))
+    key = _opt_shaped(o["key"], ID_PATTERN) if fmt >= 3 else None
+    _check(key is None or kind == "agent")
+    return PlanCaller(cast("CallerKind", kind), _opt_str(o["client"]), _opt_str(o["conversation"]), key)
 
 
 def _splice_of(v: object) -> PreviewSplice:
@@ -1092,8 +1105,8 @@ def _pending_of(o: dict[str, object], change_id: str, fmt: int) -> PendingRecord
         at=_at(o["at"]),
         workspace=_str(o["workspace"]),
         lineage=_str(o["lineage"]),
-        proposer=_caller_of(o["proposer"]),
-        applier=_caller_of(o["applier"]),
+        proposer=_caller_of(o["proposer"], fmt),
+        applier=_caller_of(o["applier"], fmt),
         reason=_opt_str(o["reason"]),
         summary=_str(o["summary"]),
         op=_str(o["op"]),
@@ -1131,7 +1144,7 @@ def decode_pending(data: bytes, change_id: str) -> PendingRecord | Newer | Unrea
         o, fmt = _format_of(_loaded(data))
         if fmt > PENDING_FORMAT:
             return _newer(o, "pending", change_id)
-        return _pending_of(_obj(o, PENDING_1 if fmt == 1 else PENDING_2), change_id, fmt)
+        return _pending_of(_obj(o, PENDING_1 if fmt == 1 else PENDING_2), change_id, fmt)  # format 3: 2's keys
     except _Bad:
         return Unreadable()
 

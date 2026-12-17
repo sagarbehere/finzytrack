@@ -34,7 +34,7 @@ from app.platform.trail import decode_pending as decode
 from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, summary_of
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from tests.api.support import body, client, create_app
+from tests.api.support import AGENT_KEY_ID, body, client, create_app
 from tests.mcp.support import Agent, data_of, error_of
 from tests.platform.test_trail import ENTRY, pending
 from tests.transactions.support import K, Rig, refusal
@@ -129,12 +129,20 @@ def agent_apply(rig: ChangesRig, **args: Any) -> dict[str, Any]:
 
 def test_s0317_an_agents_apply_reaches_the_use_case_as_that_agent_and_answers_the_change(rig: ChangesRig) -> None:
     """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."): an agent's `changes_apply` is the
-    use case's call with the agent as the applier (its claimed name kept, for S0286's proposer rule and the trail),
+    use case's call with the agent as the applier (since S1006 its key and the key's name, for S0286's proposer rule
+    and the trail),
     and answers `{change_id, status, link}`. Before S0317 the dispatcher refused it `AGENT_APPLY_NOT_YET`."""
     data = data_of(agent_apply(rig, plan_id="plan-1", preview_hash=HASH, acknowledged_error_keys=["k1"]))
     assert data == {"change_id": CID, "status": "applied", "link": None}
     assert rig.applies.applied == [
-        (K, OpenedLedger(ROOT, "lineage-1"), "plan-1", HASH, frozenset({"k1"}), PlanCaller("agent", "Claude Desktop"))
+        (
+            K,
+            OpenedLedger(ROOT, "lineage-1"),
+            "plan-1",
+            HASH,
+            frozenset({"k1"}),
+            PlanCaller("agent", "Tests", None, AGENT_KEY_ID),
+        )
     ]
 
 
@@ -273,8 +281,8 @@ def test_get_answers_the_status_and_the_record_with_every_text_marked(rig: Chang
     assert rig.applies.asked == [(K, CID)]
     assert (data["change_id"], data["status"], data["code"]) == (CID, "applied", None)
     change = data["change"]
-    assert change["proposer"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1"}
-    assert change["applier"] == {"kind": "window", "client": None, "conversation": None}
+    assert change["proposer"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": None}
+    assert change["applier"] == {"kind": "window", "client": None, "conversation": None, "key": None}
     assert change["reason"] == "import my November statement"
     assert change["accounts"] == ["Expenses:Food", "Liabilities:Card"]
     assert change["files"] == [{"path": "/L/main.bean", "pre_sha": "a" * 64, "post_sha": "b" * 64}]
@@ -792,7 +800,7 @@ def test_s0300_r1_f3_a_pending_answer_never_says_undone(rig: ChangesRig) -> None
 
 def test_s0300_bl0465_get_says_newer_after_for_a_newer_record_after_the_change(rig: ChangesRig) -> None:
     rig.applies.state = ChangeStatus(CID, "applied", None, pending())
-    newer = Listed(UNDO, "applied", None, 2, False, Newer(3, datetime(2026, 12, 5, 10, 0, tzinfo=UTC), 2), newer=True)
+    newer = Listed(UNDO, "applied", None, 2, False, Newer(4, datetime(2026, 12, 5, 10, 0, tzinfo=UTC), 2), newer=True)
     rig.applies.rows = (*trail_of((CID, 1, "applied", ())), newer)
     data = rig.get("changes.get", change_id=CID)["data"]
     assert (data["undone"], data["undone_by"], data["undo_refused"]) == (None, UNDO, "newer_after")

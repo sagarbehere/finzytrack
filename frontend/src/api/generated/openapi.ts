@@ -3269,6 +3269,11 @@ export interface components {
              */
             flagged?: boolean | null;
             /**
+             * Key
+             * @description An AI app's key id (a party's key): every change it proposed or applied, under any name.
+             */
+            key?: string | null;
+            /**
              * Kind
              * @description Who took part, as either party (who proposed it or who applied it).
              */
@@ -3701,8 +3706,9 @@ export interface components {
         };
         /**
          * Party
-         * @description Who proposed or applied a change: the window, an outside agent or the assistant, with its name as it claimed it
-         *     and its conversation, if any.
+         * @description Who proposed or applied a change: the window, an outside AI app or the assistant, with its name and its
+         *     conversation, if any. An AI app's name is its key's at the change (S1006, K1c; before keys, the name it claimed),
+         *     and `key` the key's id: who it is, whatever its name (`changes.list`'s `key` filter finds its changes).
          */
         Party: {
             /** Client */
@@ -3713,6 +3719,11 @@ export interface components {
             conversation: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            /**
+             * Key
+             * @description An AI app's key id (who it is, whatever its name; changes.list's key filter). null: the window, the assistant, or a change recorded before keys.
+             */
+            key: string | null;
             /**
              * Kind
              * @enum {string}
@@ -6274,6 +6285,8 @@ export interface operations {
                 kind?: ("window" | "agent" | "assistant") | null;
                 /** @description true: it broke a reconciled balance when it was made and no person has looked yet. A change not saved, or undone by a person, is not flagged; one an agent undid stays flagged though its undo put the balance back. */
                 flagged?: boolean | null;
+                /** @description An AI app's key id (a party's key): every change it proposed or applied, under any name. */
+                key?: string | null;
                 /** @description subtree: the account and every account below it; exact: that account only. */
                 account_match?: "exact" | "subtree";
             };

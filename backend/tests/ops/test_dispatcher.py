@@ -40,12 +40,13 @@ from app.platform.errors import ErrorCode, MirrorUnavailableDetails, WorkspaceNo
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
-from tests.api.support import FakeContainer
+from tests.api.support import AGENT_KEY_ID, FakeContainer
 from tests.mirror.support import META, make_mirror, publish
 
 K = WorkspaceKey("000000000000000a")
 KB = WorkspaceKey("000000000000000b")
 TEST = Caller("window")
+APP = Caller("agent", "Tests", key=AGENT_KEY_ID)  # S1006: an AI app the fake key list admits
 V1 = "1/sha256:" + "1" * 64
 
 
@@ -449,8 +450,9 @@ def test_a_name_the_registry_does_not_hold_is_operation_unknown(rig: Rig) -> Non
 
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
 def test_T7_an_operation_not_offered_to_agents_is_unknown_to_an_agent_and_nothing_runs(rig: Rig, kind: Any) -> None:
+    caller = APP if kind == "agent" else Caller(kind, client="c")
     with pytest.raises(DomainError) as e:
-        rig.call({"limit": 99}, registry=rig.registry(agents=False), caller=Caller(kind, client="c"))
+        rig.call({"limit": 99}, registry=rig.registry(agents=False), caller=caller)
     assert e.value.code == ErrorCode.OPERATION_UNKNOWN  # before the input: an invalid one tells nothing either
     assert rig.ran == []
     assert rig.gate.asked == []
@@ -462,7 +464,7 @@ def test_T7_the_window_is_served_an_operation_not_offered_to_agents(rig: Rig) ->
 
 @pytest.mark.parametrize("kind", ["agent", "assistant"])
 def test_T7_an_operation_offered_to_agents_is_served_to_them(rig: Rig, kind: Any) -> None:
-    assert rig.call({"limit": 2}, caller=Caller(kind)).envelope.data == Out(n=2)
+    assert rig.call({"limit": 2}, caller=APP if kind == "agent" else Caller(kind)).envelope.data == Out(n=2)
 
 
 # -- agent access and agent applies (S0232; shared-layer §2.4, §4.2; the architecture read's T7; T2) -------------------
@@ -476,7 +478,7 @@ def test_S0232_an_agent_is_refused_while_access_is_off_before_anything_else(
     """Before the name, the address, the input and the gate: an agent learns nothing while access is off."""
     rig.host.agents = False
     with pytest.raises(DomainError) as e:
-        rig.call(payload, caller=Caller("agent", client="c"), name=name, ws=None)
+        rig.call(payload, caller=APP, name=name, ws=None)
     assert e.value.code == ErrorCode.AGENT_ACCESS_OFF
     assert rig.ran == []
     assert rig.gate.asked == []
@@ -491,7 +493,102 @@ def test_S0232_the_window_and_the_assistant_are_served_while_agent_access_is_off
 
 def test_S0232_an_agent_is_served_once_access_is_on(rig: Rig) -> None:
     rig.host.agents = True
-    assert rig.call({"limit": 4}, caller=Caller("agent")).envelope.data == Out(n=4)
+    assert rig.call({"limit": 4}, caller=APP).envelope.data == Out(n=4)
+
+
+# -- the key, checked again at dispatch (S1006, BL-0552; design S-K §12 K1c: S0331's red team RT-1) ---------------
+
+
+@pytest.mark.parametrize(
+    "caller",
+    [
+        pytest.param(Caller("agent"), id="no key"),
+        pytest.param(Caller("agent", "Tests"), id="the key's name without its id"),
+        pytest.param(Caller("agent", "Tests", key="unknownkey1"), id="an id the list does not hold"),
+    ],
+)
+@pytest.mark.parametrize("name", ["test.read", "test.nothing"])
+def test_S1006_an_agent_without_a_key_the_list_admits_now_is_refused_before_anything_else(
+    rig: Rig, caller: Caller, name: str
+) -> None:
+    """Must not pass: an agent served without a key the list admits at the dispatch. Told after the switch (a
+    switched-off app hears that first) and before the name, the address, the input and the gate."""
+    with pytest.raises(DomainError) as e:
+        rig.call({"limit": 2}, caller=caller, name=name, ws=None)
+    assert e.value.code == ErrorCode.AGENT_NO_KEY
+    rig.host.agents = False
+    with pytest.raises(DomainError) as off:
+        rig.call({"limit": 2}, caller=caller, name=name, ws=None)
+    assert off.value.code == ErrorCode.AGENT_ACCESS_OFF
+    assert rig.ran == []
+    assert rig.gate.asked == []
+
+
+@pytest.mark.parametrize("how", ["revoked", "blocked", "removed"])
+def test_S1006_a_key_revoked_after_the_routes_check_stops_the_call_at_the_dispatch(rig: Rig, how: str) -> None:
+    """BL-0552: the route admitted the key; before the dispatch it was revoked, blocked by a failed write, or removed.
+    The dispatch asks the list again (in memory) and refuses: nothing runs."""
+    assert rig.call({"limit": 1}, caller=APP).envelope.data == Out(n=1)  # must pass: admitted now
+    rig.host.keys.gone = how
+    with pytest.raises(DomainError) as e:
+        rig.call({"limit": 1}, caller=APP)
+    assert e.value.code == ErrorCode.AGENT_NO_KEY
+    assert len(rig.ran) == 1
+
+
+def test_S1006_the_window_and_the_assistant_need_no_key(rig: Rig) -> None:
+    rig.host.keys.gone = "revoked"
+    assert rig.call({"limit": 2}).envelope.data == Out(n=2)
+    assert rig.call({"limit": 3}, caller=Caller("assistant", None, "t1")).envelope.data == Out(n=3)
+
+
+class Staged(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_id: str
+    limit: int = 1
+
+
+def stage_registry(rig: Rig) -> Registry:
+    """A stage whose state keeps no answers (`own_answers` False): its repeats come from the kernel's answer book."""
+
+    def run(ctx: OpContext, inp: Staged) -> Out:
+        rig.ran.append(threading.current_thread().name)
+        ctx.answered(V1)
+        return Out(n=len(rig.ran))
+
+    op = Op(
+        name="test.stage",
+        version=1,
+        kind="stage",
+        scope="ledger",
+        summary="s",
+        input=Staged,
+        output=Out,
+        errors=(),
+        run=run,
+    )
+    registry = object.__new__(Registry)
+    object.__setattr__(registry, "ops", (op,))
+    return registry
+
+
+def test_S1006_the_answer_book_knows_an_app_by_its_key_not_its_name(rig: Rig) -> None:
+    """T4's rename test for the answer book (`dispatcher._once`): the same key renamed between a call and its repeat
+    gets the first answer, nothing run again; another key that claims the same name is its own caller (its request
+    runs). Must not pass: a book keyed by the name (the renamed repeat runs again, or the other key gets the first
+    one's answer)."""
+    registry = stage_registry(rig)
+    rig.host.keys.extra = "otherkey002"
+    first = rig.call({"request_id": "r1"}, caller=APP, registry=registry, name="test.stage")
+    renamed = Caller("agent", "Renamed", key=AGENT_KEY_ID)
+    again = rig.call({"request_id": "r1"}, caller=renamed, registry=registry, name="test.stage")
+    assert (first.envelope.data, again.envelope.data) == (Out(n=1), Out(n=1))
+    assert len(rig.ran) == 1
+    other = Caller("agent", "Tests", key="otherkey002")
+    theirs = rig.call({"request_id": "r1"}, caller=other, registry=registry, name="test.stage")
+    assert theirs.envelope.data == Out(n=2)
+    assert len(rig.ran) == 2
 
 
 def apply_registry(rig: Rig) -> Registry:
@@ -519,7 +616,8 @@ def test_S0317_an_ai_caller_reaches_an_apply_and_it_runs(rig: Rig, kind: Any) ->
     """S-U2 U2-11 (ADR-0076, owner 2026-12-12: "For AI changes, let's go with B."): an AI caller's apply is no longer
     refused at step 1; it is served as the window's is, and the operation's own rules decide (S0286: only its own
     plan). Before S0317 it was `AGENT_APPLY_NOT_YET` with nothing run."""
-    answered = rig.call({"limit": 2}, caller=Caller(kind), registry=apply_registry(rig), name="test.apply")
+    caller = APP if kind == "agent" else Caller(kind)
+    answered = rig.call({"limit": 2}, caller=caller, registry=apply_registry(rig), name="test.apply")
     assert answered.envelope.data == Out(n=2)
     assert len(rig.ran) == 1
     assert rig.gate.asked == [K]
@@ -533,7 +631,7 @@ def test_S0232_the_window_reaches_an_apply(rig: Rig) -> None:
 def test_S0232_an_agent_whose_access_is_off_is_refused_an_apply_before_anything_runs(rig: Rig) -> None:
     rig.host.agents = False
     with pytest.raises(DomainError) as e:
-        rig.call({"limit": 2}, caller=Caller("agent"), registry=apply_registry(rig), name="test.apply")
+        rig.call({"limit": 2}, caller=APP, registry=apply_registry(rig), name="test.apply")
     assert e.value.code == ErrorCode.AGENT_ACCESS_OFF
     assert rig.ran == []
     assert rig.gate.asked == []
@@ -546,8 +644,9 @@ def test_S0317_an_apply_not_offered_to_agents_stays_unknown_to_every_ai_caller(r
     hidden = dataclasses.replace(registry.ops[0], agents=False)
     object.__setattr__(registry, "ops", (hidden,))
     for kind in ("agent", "assistant"):
+        caller = APP if kind == "agent" else Caller(kind)
         with pytest.raises(DomainError) as e:
-            rig.call({"limit": 2}, caller=Caller(kind), registry=registry, name="test.apply")
+            rig.call({"limit": 2}, caller=caller, registry=registry, name="test.apply")
         assert e.value.code == ErrorCode.OPERATION_UNKNOWN
     assert rig.ran == []
 

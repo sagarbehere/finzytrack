@@ -36,9 +36,10 @@ or the last line when its file is missing, before the revision check, so a retry
 twice and never refused as stale. **The call that ended a session** keeps its answer for a repeat after the folder is
 gone (`.ended/<session_id>.json`, the last `ENDED_KEPT` of the family), so a retried discard answers its first answer
 while another caller's id stays unknown (owner, 2026-12-12, F5: "Unknown (Recommended)"); any other call on an ended
-session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (kind, client and
-conversation), never another thread's. **The revision** rises by one per applied call; a call naming another
-`expected_revision` is `Stale`.
+session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (`PlanCaller.same`: kind, key
+and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
+call; a call naming another `expected_revision` is `Stale`. **The owner** is written as `[kind, client, conversation,
+key]`; one of three items (no key), written before S1006, still reads.
 **One writer** (J-D1): only the owner stages into or proposes from a session; another caller's id is `Unknown`, so
 its existence is not told. **The window may discard any session of the family** (`discard`; owner, 2026-12-12: the
 user may trash an AI's session even while it works, and the AI's next call fails, so it tells the user to start
@@ -87,6 +88,7 @@ from pathlib import Path
 from typing import Any, BinaryIO, Final
 
 from app.platform.adapters import session_files as files
+from app.platform.agent_keys import ID_PATTERN
 from app.platform.plans import PlanCaller
 from app.platform.staged import Chart, bound_for, count_key
 
@@ -298,16 +300,21 @@ def _earlier_of(raw: Mapping[str, Any]) -> _Earlier:
 
 
 def _owner_json(owner: PlanCaller) -> list[str | None]:
-    return [owner.kind, owner.client, owner.conversation]
+    return [owner.kind, owner.client, owner.conversation, owner.key]
 
 
 def _owner(raw: Any) -> PlanCaller:
-    if not (isinstance(raw, list) and len(raw) == 3 and raw[0] in ("window", "agent", "assistant")):  # pyright: ignore[reportUnknownArgumentType]
+    """An owner as written: `[kind, client, conversation, key]` (S1006), or the three items every session written
+    before it holds (no key: INV-21 as the K1c dispatch asks it). A key is an AI app's id (`agent` only)."""
+    if not (isinstance(raw, list) and len(raw) in (3, 4) and raw[0] in ("window", "agent", "assistant")):  # pyright: ignore[reportUnknownArgumentType]
         raise Unreadable
-    kind, client, conversation = raw  # pyright: ignore[reportUnknownVariableType]
+    kind, client, conversation = raw[:3]  # pyright: ignore[reportUnknownVariableType]
+    key = raw[3] if len(raw) == 4 else None  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
     if not all(v is None or isinstance(v, str) for v in (client, conversation)):  # pyright: ignore[reportUnknownVariableType]
         raise Unreadable
-    return PlanCaller(kind, client, conversation)  # pyright: ignore[reportUnknownArgumentType]
+    if key is not None and not (kind == "agent" and isinstance(key, str) and ID_PATTERN.fullmatch(key)):
+        raise Unreadable
+    return PlanCaller(kind, client, conversation, key)  # pyright: ignore[reportUnknownArgumentType]
 
 
 def _dumps(value: Any) -> bytes:
@@ -549,7 +556,7 @@ class SessionStore:
                 self._finish_end(got)  # RT-10: an ended session whose removal failed
         open_ = [got.view for got in scanned if isinstance(got, _Loaded) and not got.ended]
         for v in open_:
-            if v.owner == owner:  # the very caller: another thread's request ids are its own (F10(c))
+            if v.owner.same(owner):  # the very caller: another thread's request ids are its own (F10(c))
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
                     return earlier.outcome(step, v)
@@ -626,7 +633,7 @@ class SessionStore:
             if loaded is None or loaded.ended:
                 return self._after_end(owner, session_id, request_id, step, loaded)
             v = loaded.view
-            if v.owner != owner and not anyones:
+            if not v.owner.same(owner) and not anyones:
                 return Unknown()
             earlier = self._repeat(session_id, request_id, loaded)
             if earlier is not None:
@@ -641,10 +648,10 @@ class SessionStore:
         to = self._family.chart.to(v.state, step.event)
         if to is None:
             return NotNow(v.state, v.state in self._family.chart.held)
-        if to not in self._family.chart.ends and v.owner != owner:
+        if to not in self._family.chart.ends and not v.owner.same(owner):
             raise BadCall(BAD_CALL)  # another caller's session is only ever ended (discarded) by the window
         try:
-            done, clean = self._apply(folder, v, request_id, step, to, stop, by=owner if v.owner != owner else None)
+            done, clean = self._apply(folder, v, request_id, step, to, stop, by=None if v.owner.same(owner) else owner)
         except files.Stopped:
             return StoppedWrite()
         # After the commit point nothing turns the applied call's answer into a failure: the end's removal and the
@@ -875,13 +882,13 @@ class SessionStore:
         if loaded is not None:  # ended, its folder still here
             last = loaded.last
             self._finish_end(loaded)
-            if last is not None and _ender(loaded.view, last) == owner and last.q == request_id and "a" in last.raw:
+            if last is not None and _ender(loaded.view, last).same(owner) and last.q == request_id and "a" in last.raw:
                 return _earlier_of(last.raw).outcome(step, None)
             return Unknown()
         try:
             data = files.read(self._root / ENDED / f"{session_id}.json")
             raw = _loads(data) if data is not None else None
-            if isinstance(raw, dict) and _owner(raw.get("owner")) == owner and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
+            if isinstance(raw, dict) and _owner(raw.get("owner")).same(owner) and raw.get("q") == request_id:  # pyright: ignore[reportUnknownMemberType]
                 return _earlier_of(raw).outcome(step, None)  # pyright: ignore[reportUnknownArgumentType]
         except (OSError, Unreadable):
             pass  # a kept answer that does not read answers nothing
@@ -985,12 +992,12 @@ def _ender(v: View, last: _Line) -> PlanCaller:
 
 def _prefix(owner: PlanCaller) -> str:
     """A file-name-safe name of the owner's count (its creates are serialized by its creation turn)."""
-    kind, client = count_key(owner)
-    return f"{kind}-{hashlib.sha256((client or '').encode()).hexdigest()[:16]}"
+    kind, who = count_key(owner)
+    return f"{kind}-{hashlib.sha256((who or '').encode()).hexdigest()[:16]}"
 
 
 def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:
-    return viewer == owner or (viewer.kind == "window" and owner.kind != "window")
+    return viewer.same(owner) or (viewer.kind == "window" and owner.kind != "window")
 
 
 def _write_source(folder: Path, source: NewSource, stop: Callable[[], bool], gen: int = 0) -> Source:

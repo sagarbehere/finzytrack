@@ -225,6 +225,10 @@ class UserContainer:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
         return self.agent_switch.allowed()
 
+    def agent_key_admitted(self, key_id: str, /) -> bool:
+        """Whether the AI app keys admit the key now (S1006, BL-0552; the dispatcher's caller policy): in memory."""
+        return self.agent_keys.admits(key_id)
+
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
 

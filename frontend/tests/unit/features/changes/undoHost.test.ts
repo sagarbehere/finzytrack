@@ -18,6 +18,7 @@ import { defineComponent, h, nextTick, ref, type App } from 'vue'
 import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
 
 import {
+  agentKey,
   createActivityServer,
   type ActivityServer,
   type ActivityServerOptions,
@@ -611,7 +612,9 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     await settle()
     expect(proposes(server)).toHaveLength(0)
     const list = calls(server, 'changes.list').at(-1)
-    expect(list?.query).toMatchObject({ client: 'Claude Desktop', kind: 'agent', limit: '1000' })
+    // S1006: the chain reads the app's changes by its key's id, never by its name
+    expect(list?.query).toMatchObject({ key: agentKey('Claude Desktop'), kind: 'agent', limit: '1000' })
+    expect(list?.query).not.toHaveProperty('client')
   })
 
   it('then undoes each, newest first, with one summary toast and none per step', async () => {

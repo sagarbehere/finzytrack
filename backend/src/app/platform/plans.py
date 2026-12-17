@@ -68,12 +68,22 @@ type PlanClass = Literal["window", "ai"]
 @dataclass(frozen=True, slots=True)
 class PlanCaller:
     """Who asked for a plan or its apply (shared-layer §2.1's `Caller`, as the platform keeps it): the window, an
-    outside agent, or the built-in assistant; `client` its own name as claimed (never verified), `conversation` its
-    thread, if any. Both texts are the caller's (untrusted)."""
+    outside AI app, or the built-in assistant; `conversation` its thread, if any (the caller's text, untrusted).
+
+    **Identity is by key id** (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md` §10): an AI app is its key,
+    `key` (the key's id, set by the MCP route from the key the list admitted; never a secret), and `client` is only a
+    name shown: the key's name at the call (chosen by the user), or for a record or session written before keys the
+    name the app claimed. Whether two callers are the same is `same`, `(kind, key, conversation)`, never the name; the
+    dataclass's `==` still compares every field (so a record's round trip keeps its name: D1)."""
 
     kind: CallerKind
     client: str | None = None
     conversation: str | None = None
+    key: str | None = None
+
+    def same(self, other: PlanCaller) -> bool:
+        """Whether `other` is this very caller: the same kind, key and conversation, whatever either's name (S1006)."""
+        return (self.kind, self.key, self.conversation) == (other.kind, other.key, other.conversation)
 
 
 WINDOW: Final = PlanCaller("window")
@@ -206,7 +216,7 @@ def _old_value(o: PreviewOld) -> list[object]:
 def _binding_value(b: Binding) -> dict[str, object]:
     return {
         "op": b.op,
-        "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation],
+        "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation, b.proposer.key],
         "reason": b.reason,
         "summary": b.summary,
         "net_effect": [[d.account, d.commodity, d.delta] for d in b.net_effect],
@@ -238,8 +248,13 @@ def _binding_value(b: Binding) -> dict[str, object]:
         else [
             b.undoing.change_id,
             b.undoing.at.isoformat(),
-            [b.undoing.proposer.kind, b.undoing.proposer.client, b.undoing.proposer.conversation],
-            [b.undoing.applier.kind, b.undoing.applier.client, b.undoing.applier.conversation],
+            [
+                b.undoing.proposer.kind,
+                b.undoing.proposer.client,
+                b.undoing.proposer.conversation,
+                b.undoing.proposer.key,
+            ],
+            [b.undoing.applier.kind, b.undoing.applier.client, b.undoing.applier.conversation, b.undoing.applier.key],
             b.undoing.summary,
         ],
     }
