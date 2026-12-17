@@ -46,3 +46,12 @@
 | F1 | Low | d | A-import's licence note still said importing ofxtools loads its client; reworded to as built (the client never loaded since S1501). |
 | F2 | Low | d | The brief counted 28 `test_parse_file` failures; CI had 31 (+1 `test_stage_request_id`, 42 on Windows in all); corrected in the brief. |
 | F3 | Low | c | `test_importing_the_reader_opens_no_connection` ran no ofxtools code once the load became lazy; it now calls `header_classes()` and `date_pattern()` first, and kills the `_enter_unrun` no-op mutant (`s1501_mutants3.toml`: 1 tried, 1 killed). |
+
+## Landing
+- CI on 5ddefc03: every job green (the three backend-windows jobs, engine-windows, backend, engine, frontend) but repo-checks, which failed on a new flake unrelated to this slice: `test_git_isolation`'s shared-repository snapshot saw `objects/maintenance.lock` (git's background auto-maintenance). Filed BL-1509 with its options, not fixed here (IMP-0120 flake batch).
+- The local suite at 1470c65d (load below 12, free memory over 30%) failed once on `test_measure_scripts.py::test_measurement_script_runs[measure_health.py]` with `ValueError: invalid literal for int() with base 10: ''` reading the count file: BL-1506's race, a second sighting; it passed alone on the rerun. This round changed only a test of `test_ofx.py` and docs.
+- BL-1508 done.
+
+## Retro
+- Build 150 min, fix 20 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: the whole backend suite before the first hand-off commit would have caught the write scan and the globals scan an hour earlier (I ran only the touched files). Process checks: write scan (test_workspace_open) 1 catch / 0 false positive; globals scan (INV-11) 1 catch / 0 false positive; privacy scan 0 catch / 1 false positive (a CI run ID read as an account number).
+- Owner batch: a third-party package's import (ofxtools' config asking for the home folder) could stop the app from starting on Windows; the reader now loads only the two ofxtools parts it uses.
