@@ -29,7 +29,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 | Import-linter layers: `main → api → boot → workspaces → mirror → platform → domain` | `backend/.importlinter` | Reusable; `ops` is added (§2.2) |
 | `UserContainer`, which builds `EngineJobs`, the `PlanStore` and the workspace slot | `main.py:158,311,335,345` | Reusable |
 | `PlanStore` and `WritePlan`: bounded, used once, bound to one workspace, dropped on a switch, remembers used ids, `preview_hash` | `platform/plans.py` | Reusable. It gains quotas per caller class and a used-plan→change map (§2.4). |
-| `submit_preview` and `submit_confirm`: plan, hash, acknowledgements, promotion guard, confinement | `workspaces/writes.py:263,303` | Reusable. **`PROMOTED` was empty**, so every confirm on a real ledger was refused; S0281 (§8 W2e) promoted `txn.add` and `data.undo`. |
+| `submit_preview` and `submit_confirm`: plan, hash, acknowledgements, promotion guard, confinement | `workspaces/writes.py:263,303` | Reusable. **`PROMOTED` was empty**, so every confirm on a real ledger was refused; S0281 (§8 W2e) promoted `txn.add` and `data.undo`; S2001 (lane Accounts) `balance.add`. |
 | Engine jobs: the FIFO queue, the preview, save and rebuild jobs | `platform/engine_jobs/*` | Reusable |
 | Error registry: code, class, message, `data_safe`, `next_step`, details | `platform/errors/registry.py` | Reusable; operations declare their codes from it |
 | `QueryRunner` (ADR-0016). No route uses it yet (BL-0365). | `mirror/query.py:305` | Reusable |

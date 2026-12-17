@@ -13,10 +13,11 @@
   directly and are reviewed afterwards in Activity, "Not reviewed" with Undo): an AI caller applies only a plan it
   proposed itself (S0286, BL-0476: the same kind, claimed name and conversation), else `PLAN_NOT_PROPOSED_BY_CALLER`
   before anything; the window applies any plan. No review reason refuses an AI caller's apply (ADR-0076 decision 1).
-  `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), so the window's apply saves on a
-  real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER` there. An undo's plan
-  (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it undoes, from the plan's
-  binding (S0276, W2d, BL-0453): W2a's rule then reads that change undone, and the undo is never undone (INV-13).
+  `txn.add` and `data.undo` are promoted since S0281 (W2e; ADR-0014 as amended), `balance.add` since S2001, so the
+  window's apply saves them on a real ledger; a plan of any other mutator is `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`
+  there. An undo's plan (`changes.propose_undo`) is applied the same way and recorded with `undoes`, the change it
+  undoes, from the plan's binding (S0276, W2d, BL-0453): W2a's rule then reads that change undone, and the undo is never
+  undone (INV-13).
 - **`changes.get {change_id}`** (a query, offered to agents): the change's status (`queued`, `pending`, `applied`,
   `not_applied`, `unknown`; the rule is `app.workspaces.applies`'), or `CHANGE_NOT_FOUND` for an id this session did
   not issue here that this workspace's trail has no record of (S0238 round 1), the registry code that said "not

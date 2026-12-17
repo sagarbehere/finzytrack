@@ -2,9 +2,9 @@
 ADR-0067, ADR-0014 as amended; INV-13, INV-15, INV-01).
 
 The figures come from `accounts.balances` on the same copy (the ledger's own balance at the end of the day), so a check
-that agrees and one that does not are told apart by Beancount, never by this test. `balance.add` is not promoted: its
-plan saves only on a workspace carrying the test-copy mark (`recorded_mark`, as `test_apply_real_engine.py`), and a real
-ledger refuses it.
+that agrees and one that does not are told apart by Beancount, never by this test. Most tests run on a workspace
+carrying the test-copy mark (`recorded_mark`, as `test_apply_real_engine.py`); `balance.add` is promoted since S2001,
+so a real ledger saves it too (`test_s2001_…`).
 """
 
 from __future__ import annotations
@@ -147,21 +147,39 @@ def test_a_pad_that_breaks_an_earlier_passing_check_is_reported_by_the_guard(cop
     assert [(str(b.account), str(b.date)) for b in plan.breaks_reconciled] == [(EQUITY, "2026-11-01")]
 
 
-def test_on_a_real_ledger_the_unpromoted_check_is_refused_and_nothing_is_written(tmp_path: Path) -> None:
-    """ADR-0014 as amended: `balance.add` saves on a test copy only until the owner promotes `balance.*`."""
+def test_s2001_on_a_real_ledger_the_padded_check_is_saved_recorded_and_undone_back_to_its_bytes(
+    tmp_path: Path,
+) -> None:
+    """S2001 (ADR-0014 as amended; owner, 2026-12-17: "Clear balance.add now (Recommended)"): `balance.add` is
+    promoted, so on a workspace with no test-copy mark (every workspace before M3: a real ledger) the check and its
+    pad are saved as planned and recorded, and the undo gives back the ledger's bytes before exactly. Before S2001
+    the apply was `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written."""
     user = started(tmp_path)
     try:
         key = key_of(user)
         folder = tmp_path / "Demo"
         before = ledger_bytes(folder)
-        figure = balance(user, key, BANK, "2026-10-31")
-        plan = propose(
-            user, key, account=BANK, day_end="2026-10-31", amounts=[{"number": str(figure), "commodity": "USD"}]
+        figure = balance(user, key, BANK, "2026-10-31") + Decimal("60.00")
+        amounts = [{"number": str(figure), "commodity": "USD"}]
+        plan = propose(user, key, account=BANK, day_end="2026-10-31", amounts=amounts, pad_from=EQUITY)
+        assert plan.new_errors == []
+        applied = apply(user, key, plan)
+        assert applied.status == "applied"
+        after = ledger_bytes(folder)
+        [changed] = [p for p in after if after[p] != before.get(p)]
+        old, new = before[changed].decode(), after[changed].decode()
+        assert new.startswith(old)  # inserts only
+        nl = newline_of(before[changed])
+        assert new[len(old) :] == (
+            f"{nl}2026-10-31 pad {BANK} {EQUITY}{nl}{nl}2026-11-01 balance {BANK}  {figure:.2f} USD{nl}"
         )
-        with pytest.raises(DomainError) as refused:
-            apply(user, key, plan)
-        assert refused.value.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+        call(user, "workspace.version", key, {})  # waits for the save's rebuild
+        undo = call(user, "changes.propose_undo", key, {"change_id": applied.change_id}).envelope.data
+        undone = call(user, "changes.apply", key, {"plan_id": undo.plan_id, "preview_hash": undo.preview_hash})
+        assert undone.envelope.data.status == "applied"
         assert ledger_bytes(folder) == before
+        got = call(user, "changes.get", key, {"change_id": applied.change_id}).envelope.data
+        assert (got.status, got.undone) == ("applied", True)
     finally:
         stopped(user)
 

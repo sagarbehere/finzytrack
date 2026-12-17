@@ -40,12 +40,13 @@ nothing; one inside the job before the save ends it `INTERNAL` (the scheduler's 
 
 **The promotion guard** (ADR-0014). `PROMOTED` names the mutators the owner has cleared for real ledgers; it is code,
 changed only with the owner's one-line approval quoted in the slice journal (ADR-0014 as amended on 2026-12-03), never a
-setting or a request field: `txn.add` and `data.undo` since S0281. Promotion lifts only the refusal on a workspace with
-no test-copy mark: an unpromoted mutator's plan is confirmed only on a test copy (`WriteTarget.copy`), and on a test
-copy every plan, promoted or not, is confirmed only when every file the plan writes, resolved through links as the save
-resolves them (ADR-0008 step 5: a linked file is written at its real path), lies inside the copy's folder as the mark
-recorded it. The sidecar never resolves that folder: the mark holds its real path and identity, taken when the copy was
-made (S0117 round 2). A test copy's save is confined to that folder whatever the mutator (S0281 round 1, V1, RT-F2).
+setting or a request field: `txn.add` and `data.undo` since S0281, `balance.add` since S2001. Promotion lifts only the
+refusal on a workspace with no test-copy mark: an unpromoted mutator's plan is confirmed only on a test copy
+(`WriteTarget.copy`), and on a test copy every plan, promoted or not, is confirmed only when every file the plan writes,
+resolved through links as the save resolves them (ADR-0008 step 5: a linked file is written at its real path), lies
+inside the copy's folder as the mark recorded it. The sidecar never resolves that folder: the mark holds its real path
+and identity, taken when the copy was made (S0117 round 2). A test copy's save is confined to that folder whatever the
+mutator (S0281 round 1, V1, RT-F2).
 **No workspace carries the mark yet:** the manifest's
 format 1 has no such field (an unknown field written by hand is ignored, EP-14), and the mark comes with the test copy
 (CAP-WS-TEST-COPY, M3), so no product code builds a `WriteTarget` with one, and every confirm of an unpromoted
@@ -118,9 +119,10 @@ from app.platform.windows_paths import ordinal_upper
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.records import keeps_list
 
-PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo"})
-"""The mutators promoted for real ledgers (ADR-0014), by intent-table id: `txn.add` and `data.undo`, on the owner's
-one line (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e)."""
+PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo", "balance.add"})
+"""The mutators promoted for real ledgers (ADR-0014), by intent-table id, each on the owner's one line: `txn.add` and
+`data.undo` (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e); `balance.add` (2026-12-17: "Clear
+balance.add now (Recommended)"; S2001, after its old-app oracle comparison)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
 """ADR-0059 (the engine's `overlay.ENCRYPTED_SUFFIXES`, any case): never written."""

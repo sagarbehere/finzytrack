@@ -17,10 +17,12 @@ no amount, account or lot). A
 Usage (from the repo root):
     uv run --project scripts/oracle python scripts/oracle/harness.py --demo [--per-mutator 5]
     uv run --project scripts/oracle python scripts/oracle/harness.py --ledger-dir DIR --root-file main.beancount \\
-        [--cases cases.json | --per-mutator N] [--report out.json] [--port 18960]
+        [--cases cases.json | --per-mutator N] [--mutator balance_add] [--report out.json] [--port 18960]
 
-A case is {"id", "mutator": "update_transaction" | "rename_account" | "import_append", "params": {...}}:
-update_transaction {"txn_id", "entry"}, rename_account {"old", "new"}, import_append {"entries": [...]}.
+A case is {"id", "mutator": "update_transaction" | "rename_account" | "import_append" | "balance_add", "params": {...}}:
+update_transaction {"txn_id", "entry"}, rename_account {"old", "new"}, import_append {"entries": [...]},
+balance_add {"account", "date" (the check's own date), "amount", "currency", "pad_from" (or null)} (S2001).
+`--mutator NAME` (repeatable) generates cases for those mutators only.
 Exit status: 0 when no case is UNEXPLAINED, 1 otherwise, 2 on a refused input, 3 when a run had to stop
 because the copy was not contained (the source changed, or an include escaped the copy).
 """
@@ -38,6 +40,8 @@ import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass
+from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -51,7 +55,7 @@ import semantic_diff as sd
 from copies import legacy_root, mark_generated, may_show_entries, refuse_dir, refuse_local_tier_source, stage_root
 from launch_legacy import LegacyApp
 
-MUTATORS = ("update_transaction", "rename_account", "import_append")
+MUTATORS = ("update_transaction", "rename_account", "import_append", "balance_add")
 DEMO_ANCHOR = "2026-04"  # a fixed calendar, so the demo ledger is byte-identical on every run
 
 
@@ -64,6 +68,9 @@ def expected_change(before: sd.LedgerSet, case: dict[str, Any]) -> model.Expecte
             return model.rename_account(before, p["old"], p["new"])
         case "import_append":
             return model.import_append(before, p["entries"])
+        case "balance_add":
+            return model.balance_add(before, p["account"], date.fromisoformat(p["date"]), p["amount"], p["currency"],
+                                     p.get("pad_from"))
     raise ValueError(f"unknown mutator {case['mutator']!r}")
 
 
@@ -253,9 +260,71 @@ def gen_imports(before: sd.LedgerSet, n: int, rng: random.Random) -> list[dict[s
     return cases
 
 
-def generate_cases(before: sd.LedgerSet, per_mutator: int, seed: int) -> list[dict[str, Any]]:
+CENT = Decimal("0.01")
+
+
+def gen_balance_checks(before: sd.LedgerSet, booked: tuple[Any, ...], n: int, rng: random.Random) -> list[dict[str, Any]]:
+    """Balance checks v0.3 can save (S2001): its endpoint refuses a write that brings a new Beancount error, so every
+    check agrees with the ledger (a failing check is advice in v0.4, ADR-0067, and not comparable). On a leaf asset or
+    liability with postings, no cost, no `pad` and no `close`; every other case is padded: a check of 12.34 more than
+    the balance after the account's last entry, filled from an equity account open by then that allows the currency.
+    The amount is Beancount's own sum of the booked postings before the check's date, written with at least two
+    decimals (the scale the operation sends for a currency, A-accounts Finance meaning 8)."""
+    opens = {e.account: e for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Open)}
+    closed = {e.account for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Close)}
+    padded = {e.account for f in before.files.values() for e in f.by_key.values() if isinstance(e, data.Pad)}
+    leaves = [a for a in sorted(opens) if a.startswith(adapters.SOURCE_ROOTS) and not any(b.startswith(a + ":") for b in opens)
+              and a not in closed and a not in padded]
+    postings: dict[str, list[tuple[Any, Any]]] = {a: [] for a in leaves}
+    last: dict[str, Any] = {}
+    for e in booked:
+        for p in getattr(e, "postings", ()):
+            if p.account in postings:
+                postings[p.account].append((e.date, p))
+        if isinstance(e, data.Balance) and e.account in postings:
+            last[e.account] = max(last.get(e.account, e.date), e.date)
+    pool = [a for a in leaves if postings[a] and all(p.cost is None for _, p in postings[a])]
+    equity = sorted(a for a in opens if a.startswith("Equity:") and a not in closed)
+    cases = []
+    first = rng.randrange(2)  # which half is padded: every other case, from the first or the second
+    for i, acct in enumerate(rng.sample(pool, min(n, len(pool)))):
+        currency = postings[acct][0][1].units.currency
+        pad = None
+        if i % 2 == first:
+            end = max([d for d, _ in postings[acct]] + ([last[acct]] if acct in last else []))
+            day = end + timedelta(days=2)
+            pad = next((q for q in equity if opens[q].date <= day - timedelta(days=1)
+                        and (not opens[q].currencies or currency in opens[q].currencies)), None)
+        if pad is None:
+            day = rng.choice(postings[acct])[0] + timedelta(days=1)
+        held = sum((p.units.number for d, p in postings[acct] if d < day and p.units.currency == currency), Decimal(0))
+        if pad is not None:
+            held += Decimal("12.34")
+        exponent = held.as_tuple().exponent
+        amount = held.quantize(CENT) if isinstance(exponent, int) and exponent > -2 else held
+        cases.append({"id": f"bal-{i:03d}", "mutator": "balance_add",
+                      "params": {"account": acct, "date": day.isoformat(), "amount": format(amount, "f"),
+                                 "currency": currency, "pad_from": pad}})
+    return cases
+
+
+def generate_cases(before: sd.LedgerSet, per_mutator: int, seed: int, booked: tuple[Any, ...] = (),
+                   mutators: tuple[str, ...] = MUTATORS[:3]) -> list[dict[str, Any]]:
+    """Cases for *mutators*, each with its own generator; the default keeps the first three (the runs before S2001
+    generate the same cases for the same seed)."""
     rng = random.Random(seed)
-    return gen_updates(before, per_mutator, rng) + gen_renames(before, per_mutator, rng) + gen_imports(before, per_mutator, rng)
+    out: list[dict[str, Any]] = []
+    for name in mutators:
+        match name:
+            case "update_transaction":
+                out += gen_updates(before, per_mutator, rng)
+            case "rename_account":
+                out += gen_renames(before, per_mutator, rng)
+            case "import_append":
+                out += gen_imports(before, per_mutator, rng)
+            case "balance_add":
+                out += gen_balance_checks(before, booked, per_mutator, rng)
+    return out
 
 
 def generate_demo(work: Path) -> tuple[Path, str]:
@@ -312,6 +381,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root-file", help="the root file, relative to --ledger-dir")
     ap.add_argument("--cases", type=Path, help="JSON list of cases; default: generated")
     ap.add_argument("--per-mutator", type=int, default=5)
+    ap.add_argument("--mutator", action="append", choices=MUTATORS,
+                    help="generate cases for this mutator only (repeatable); default: the first three")
     ap.add_argument("--seed", type=int, default=9)
     ap.add_argument("--port", type=int, default=18960)
     ap.add_argument("--work", type=Path, help="work folder (default: a new temp dir)")
@@ -341,10 +412,11 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, Unsafe) as err:
         return refuse(str(err))
     show = may_show_entries(src)
+    facts = sd.load_facts(src, root_file)
     if cases is None:
-        cases = generate_cases(before, args.per_mutator, args.seed)
-    run = Run(src, root_file, before, sd.load_facts(src, root_file), ledger_files_bytes(src),
-              seed_template(work, args.port), work, args.port)
+        cases = generate_cases(before, args.per_mutator, args.seed, facts.booked,
+                               tuple(args.mutator) if args.mutator else MUTATORS[:3])
+    run = Run(src, root_file, before, facts, ledger_files_bytes(src), seed_template(work, args.port), work, args.port)
     results = []
     try:
         for case in cases:

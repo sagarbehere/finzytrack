@@ -1,4 +1,4 @@
-"""Expected-change models: what each S9 mutator is meant to change, as per-file entry multisets.
+"""Expected-change models: what each S9 mutator (and, since S2001, `balance.add`) is meant to change, as per-file entry multisets.
 
 Each model implements the `intent` column of its row in the per-mutator intent table
 (design/specs/write-path/intent-table.toml), which is the authority. Where the table is not settled (a row waiting
@@ -8,6 +8,7 @@ for the owner), the model refuses the case as non-comparable instead of guessing
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -18,7 +19,8 @@ from semantic_diff import FileDiff, LedgerSet, Parsed, canonical_key, location, 
 
 
 # Harness mutator → its row in the intent table (scripts/tests/test_intent_table.py checks both sides).
-INTENT_ROWS = {"update_transaction": "txn.edit", "rename_account": "account.rename", "import_append": "import.commit"}
+INTENT_ROWS = {"update_transaction": "txn.edit", "rename_account": "account.rename", "import_append": "import.commit",
+               "balance_add": "balance.add"}
 
 
 class NonComparable(Exception):
@@ -140,13 +142,17 @@ def rename_account(before: LedgerSet, old: str, new: str) -> Expected:
     return exp
 
 
-def import_append(before: LedgerSet, texts: list[str]) -> Expected:
-    """Append the imported entries to the root file."""
-    exp = Expected()
+def _refuse_routed_inserts(before: LedgerSet) -> None:
     for f in before.files.values():
         if any(isinstance(e, data.Custom) and e.type == "fava-option" and e.values and e.values[0].value == "insert-entry"
                for e in f.by_key.values()):
             raise NonComparable("the ledger routes new entries with insert-entry; the intended file is not modelled yet")
+
+
+def import_append(before: LedgerSet, texts: list[str]) -> Expected:
+    """Append the imported entries to the root file."""
+    exp = Expected()
+    _refuse_routed_inserts(before)
     pieces = []  # (entry, its own text, its `@@` totals): v0.4 inserts each entry as one text
     for text in texts:
         entries, totals = parse_intent(text)
@@ -163,6 +169,23 @@ def import_append(before: LedgerSet, texts: list[str]) -> Expected:
         exp.add(before.root, e, created=True, totals=totals_of, offset=offset)
         offset += own.count("\n") + 1
     return exp
+
+
+def balance_add(before: LedgerSet, account: str, day: date, amount: str, currency: str, pad_from: str | None) -> Expected:
+    """One `balance` of *amount* *currency* for *account* dated *day* (the check's date: the day after the statement's
+    end, ADR-0028; the operation sends the date already plus one and the amount at the commodity's scale), and with
+    *pad_from* one `pad` from it dated the day before, inserted at the root file's end (intent table `balance.add`;
+    the engine's `balance_add` producer). The old endpoint takes one commodity, so a case names one. Both apps refuse
+    an account the ledger does not open, so such a case is not a write to compare."""
+    _refuse_routed_inserts(before)
+    opened = _accounts(before)
+    for name in (account, pad_from):
+        if name is not None and name not in opened:
+            raise NonComparable(f"{name} is not opened in this ledger; both apps refuse it")
+    texts = [f"{day.isoformat()} balance {account}  {amount} {currency}\n"]
+    if pad_from is not None:
+        texts.append(f"{(day - timedelta(days=1)).isoformat()} pad {account} {pad_from}\n")
+    return import_append(before, texts)
 
 
 class Unbuildable(Exception):

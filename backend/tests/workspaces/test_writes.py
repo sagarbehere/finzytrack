@@ -31,6 +31,7 @@ from typing import Any, cast
 
 import pytest
 
+from app.accounts import checks
 from app.changes import undo
 from app.domain.errors import DomainError
 from app.platform.engine import PreviewDelta, PreviewError, PreviewPad, PreviewSplice
@@ -664,15 +665,28 @@ def test_a_real_workspace_with_an_unpromoted_mutator_is_refused_by_default(rig: 
 
 @pytest.mark.inv("INV-13")
 @pytest.mark.inv("INV-01")
-def test_s0281_exactly_txn_add_and_data_undo_are_promoted() -> None:
-    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)"): the owner
-    promoted `txn.add` and `data.undo` for real ledgers, and nothing else. Each is the product's own mutator id, the
-    one its plans carry as `mutator` (the engine's producers by the same ids: `test_writes_end_to_end.py`,
-    `test_the_shipped_engine_has_no_producer`). Must not pass: a third id, one missing, or a misspelled id the guard
-    would never match (a promotion that promotes nothing)."""
+def test_s2001_exactly_txn_add_data_undo_and_balance_add_are_promoted() -> None:
+    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)") promoted
+    `txn.add` and `data.undo`; S2001 (owner, 2026-12-17: "Clear balance.add now (Recommended)") promoted `balance.add`,
+    and nothing else. Each is the product's own mutator id, the one its plans carry as `mutator` (the engine's
+    producers by the same ids: `test_writes_end_to_end.py`, `test_the_shipped_engine_has_no_producer`). Must not pass:
+    a fourth id, one missing, or a misspelled id the guard would never match (a promotion that promotes nothing)."""
     promoted = writes.PROMOTED
-    assert promoted == frozenset({"txn.add", "data.undo"})
-    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR})
+    assert promoted == frozenset({"txn.add", "data.undo", "balance.add"})
+    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR, checks.MUTATOR})
+
+
+@pytest.mark.inv("INV-01")
+@pytest.mark.parametrize("mutator", ["account.edit", "txn.batch", "balance.edit", "balance.delete", MUTATOR])
+def test_s2001_every_other_mutator_is_still_refused_on_a_real_workspace(mutator: str) -> None:
+    """S2001: the owner cleared `balance.add` only; the engine's other shipped producers (`account.edit`, `txn.batch`),
+    the check's edit and delete (AC4b, not built) and the test producer stay refused on a workspace with no test-copy
+    mark. Must not pass: promotion by prefix (`balance.`), or every mutator let through."""
+    real = WriteTarget("k1", "/L/main.bean", "lin1", Path("/L"), Path("/L"), None)
+    out = promotion_refusal(make_plan(mutator=mutator), real)
+    assert out is not None
+    assert out.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert promotion_refusal(make_plan(mutator=checks.MUTATOR), real) is None
 
 
 def test_the_guard_comes_before_the_acknowledgements(rig: Rig) -> None:
