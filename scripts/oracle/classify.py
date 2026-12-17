@@ -31,13 +31,15 @@ out; for every other class, the written entry with its eraser's change applied),
 Beancount's own steps, and only an exact match with the intended booked result explains the difference. Whatever is
 left is UNEXPLAINED. No class hides a booked difference by being present.
 
-New Beancount errors follow the same rule (BL-0047, S0164; ADR-0014 amendment of 2026-11-28): the errors of the
-legacy's result that the source did not have are explained only when, with the tagged causes undone and the result
-booked again, the errors are exactly the reference's (the intended ledger's) and the undo itself took every new one
-away (`errors_after_undo`). Each is then tagged with the smallest set of the classes undone that does so. The shape
-it serves: a rename on a glob-include ledger leaves the old account name in the glob-reached file the legacy never
-rewrites ("Invalid reference to unknown account"), and I2's undo puts the renamed entry back there. Otherwise every
-new error is UNEXPLAINED.
+New Beancount errors (`errors_after_undo`): an error of the legacy's result that the source did not have, and that
+the reference (the intended ledger) has new too, is the intended change's own and no divergence, counted as often as
+the reference has it new (ADR-0014 amendment of 2026-12-17: a balance check that does not agree, a pad not used).
+Every other new error follows the rule above (BL-0047, S0164; ADR-0014 amendment of 2026-11-28): it is explained only
+when, with the tagged causes undone and the result booked again, the errors are exactly the reference's and the undo
+itself took every such error away; it is then tagged with the smallest set of the classes undone that does so. The
+shape it serves: a rename on a glob-include ledger leaves the old account name in the glob-reached file the legacy
+never rewrites ("Invalid reference to unknown account"), and I2's undo puts the renamed entry back there. Otherwise
+it is UNEXPLAINED.
 """
 
 from __future__ import annotations

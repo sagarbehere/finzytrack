@@ -163,6 +163,19 @@ def stray_files(run: Run, ledgers: Path, after: sd.LedgerSet) -> list[classify.D
     return out
 
 
+def verdict_of(mutator: str, run: Run, expected: model.Expected, after: sd.LedgerSet, after_facts: sd.LoadFacts,
+               strays: list[classify.Divergence], status: int, code: str | None) -> classify.Report:
+    """The case's report from the legacy's result: `classify.refused` when it answered an error status, else
+    `classify.compare`, with the stray files' divergences added, and every class held to the ones the mutator's
+    intent-table row names (`classify.restricted`; S2001 verifier F2 and round 2 F-A)."""
+    if status >= 400:
+        report = classify.refused(run.before, after, expected, run.facts, after_facts, mutator, code)
+    else:
+        report = classify.compare(run.before, after, expected, run.facts, after_facts)
+    report = classify.Report(report.divergences + strays, report.undone)
+    return classify.restricted(report, row_classes(mutator))
+
+
 def run_case(case: dict[str, Any], run: Run) -> dict[str, Any]:
     t0 = time.monotonic()
     out: dict[str, Any] = {"id": case["id"], "mutator": case["mutator"], **({"kind": case["kind"]} if "kind" in case else {})}
@@ -185,12 +198,9 @@ def run_case(case: dict[str, Any], run: Run) -> dict[str, Any]:
     after_facts = sd.load_facts(ledgers, run.root_file)  # its parse: a class is undone on it (`classify.booked`)
     error = body.get("error") or {}
     error = error if isinstance(error, dict) else {}
-    if status >= 400:
-        report = classify.refused(run.before, after, expected, run.facts, after_facts, case["mutator"], error.get("code"))
-    else:
-        report = classify.compare(run.before, after, expected, run.facts, after_facts)
-    report = classify.restricted(report, row_classes(case["mutator"]))
-    out |= case_fields(report.divergences + stray_files(run, ledgers, after), report.undone)
+    report = verdict_of(case["mutator"], run, expected, after, after_facts, stray_files(run, ledgers, after), status,
+                        error.get("code"))
+    out |= case_fields(report.divergences, report.undone)
     out |= {"legacy_http": status, "legacy_code": error.get("code"),
             "legacy_message": error.get("message"), "legacy_details": error.get("details"),
             "seconds": {"stage": round(t_staged - t0, 2), "start": round(t_up - t_staged, 2), "write": round(t_done - t_up, 2),

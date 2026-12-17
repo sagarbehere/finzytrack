@@ -243,6 +243,59 @@ class BalanceAddCompareTest(unittest.TestCase):
         self.assertIn("M28", harness.row_classes("import_append"))
 
 
+class HarnessVerdictTest(unittest.TestCase):
+    """S2001 verifier round 2, F-A: the harness's own verdict holds every class to the row, the stray files' too.
+    Must not pass: `harness.verdict_of` without `classify.restricted`."""
+
+    def verdict(self, written: str, strays: list[classify.Divergence]) -> classify.Report:
+        b, a = LedgerDir({"main.beancount": SMALL}), LedgerDir({"main.beancount": SMALL + "\n" + written})
+        try:
+            before, after = sd.parse_set(b.path, "main.beancount"), sd.parse_set(a.path, "main.beancount")
+            run = harness.Run(b.path, "main.beancount", before, sd.load_facts(b.path, "main.beancount"), {}, b.path,
+                              b.path, 0)
+            exp = model.balance_add(before, "Assets:Cash", date(2020, 2, 1), "100.00", "USD", None)
+            return harness.verdict_of("balance_add", run, exp, after, sd.load_facts(a.path, "main.beancount"), strays,
+                                      201, None)
+        finally:
+            b.close()
+            a.close()
+
+    def test_a_class_the_row_does_not_name_blocks_in_the_harness(self) -> None:
+        r = self.verdict('2020-02-01 balance Assets:Cash  100.00 USD\n  id: "abc"\n', [])
+        self.assertEqual(r.verdict, "UNEXPLAINED")
+
+    def test_a_stray_files_class_is_held_to_the_row_too(self) -> None:
+        stray = classify.Divergence("FIX-L3-02", "other.beancount", None, None, "a stand-in class")
+        r = self.verdict("2020-02-01 balance Assets:Cash  100.00 USD\n", [stray])
+        self.assertEqual(r.verdict, "UNEXPLAINED")
+        ok = classify.Divergence("I2", "other.beancount", None, None, "created an empty file named after a glob")
+        self.assertEqual(self.verdict("2020-02-01 balance Assets:Cash  100.00 USD\n", [ok]).verdict,
+                         "EXPECTED_DIVERGENCE")
+
+
+class IntendedErrorPlusAnUndoneOneTest(unittest.TestCase):
+    """S2001 verifier round 2, F-B (its repro, `test_r2_combo.py`): a must-pass of the ADR-0014 amendment of
+    2026-12-17. v0.3 writes the intended failing check and copies a glob file's `open` into the root (I2, a duplicate
+    open the undo removes): the intended error is the change's own, the copy's is tagged I2. Must not pass: the undo
+    also asked to remove the intended error (UNEXPLAINED)."""
+
+    def test_the_intended_error_and_an_i2_error_the_undo_removes(self) -> None:
+        head, glob = 'include "y/*.beancount"\n\n', "2020-01-01 open Assets:Glob USD\n"
+        b = LedgerDir({"main.beancount": head + SMALL, "y/a.beancount": glob})
+        a = LedgerDir({"main.beancount": head + SMALL + "\n2020-02-01 balance Assets:Cash  107.77 USD\n" + glob,
+                       "y/a.beancount": glob})
+        try:
+            before, after = sd.parse_set(b.path, "main.beancount"), sd.parse_set(a.path, "main.beancount")
+            exp = model.balance_add(before, "Assets:Cash", date(2020, 2, 1), "107.77", "USD", None)
+            bf, af = sd.load_facts(b.path, "main.beancount"), sd.load_facts(a.path, "main.beancount")
+            r = classify.restricted(classify.compare(before, after, exp, bf, af), harness.row_classes("balance_add"))
+            errs = [d.cls for d in r.divergences if "new Beancount error" in (d.note or "")]
+            self.assertEqual((r.verdict, errs), ("EXPECTED_DIVERGENCE", ["I2"]), r.divergences)
+        finally:
+            b.close()
+            a.close()
+
+
 def facts(errors: dict[str, int]) -> sd.LoadFacts:
     return sd.LoadFacts(frozenset(), {}, {}, Counter(errors))
 

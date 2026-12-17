@@ -85,3 +85,18 @@
 ## Golden changes
 - `scripts/oracle/tests/test_booked.py::ErrorUndoTest` (renamed `test_an_error_the_intended_ledger_has_new_is_the_changes_own`): its must-not-pass, an edit posting to an account never opened read UNEXPLAINED because no undo removed the error, held the 2026-11-28 rule the owner changed on 2026-12-17 (D6); it now reads EXPECTED_DIVERGENCE with only the I2 copies. The must-not-pass of an error the intended ledger does not have stays (the next test, and `IntendedErrorsTest`). Finding: F1.
 - Fix round 1 gates at 1b560410 (one heavy-gate slot, started at load 8.1): meta-tests green (1253), `scripts/oracle/tests` green (370), engine suite 13594 passed, 28 skipped; backend suite 12215 passed, 17 skipped, 11 xfailed; pyright on every platform, backend and engine, 0 errors; `check_invariants`, `check_capabilities`, `check_generated` green.
+- Round 2 (scoped, on a2126a54..315b90a6), head 315b90a6: PASS WITH FINDINGS, three Low; no new round needed for them (the orchestrator). Data-safety red team on the same head: PASS WITH FINDINGS, Info only (bytes, Undo, a two-file save and a crash between the files, links, an encrypted target, an AI app over MCP; no plan created a file).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-A | Low | c | The harness's row-check call was pinned by no test, and the stray files' divergences were added after it. Fixed: `harness.verdict_of` holds both to the row; tests `test_balance_add.HarnessVerdictTest` (the harness without the check, and the strays after it, are killed). |
+| F-B | Low | c | No must-pass of an intended error plus another new error the tagged undo removes (mutant M3 survived). Fixed: `IntendedErrorPlusAnUndoneOneTest` (the verifier's repro). |
+| F-C | Low | d | `classify.py`'s module docstring still stated the 2026-11-28 rule as the whole rule. Fixed. |
+| RTD-1 | Info | e | A routed pad on a real ledger is written into an included file outside the ledger folder or through a link, by design (the unconfined save `txn.add` has since S0281). Stated on the promotion in ADR-0014's note of 2026-12-17. |
+| RTD-2 | Info | e | Copy versus real plans cannot be crossed end to end before M3. Noted on BL-0267 and CAP-WS-TEST-COPY for the slice that writes the mark. |
+
+- Round 2 fixes' self-mutation (`s2001/plan-r2.toml` in the session scratchpad; under the heavy gate, load 7.5): 3 tried, 3 killed: M1 the harness without the row check, M1b the strays added after it, M3 the undo asked to remove the intended errors too.
+
+## Retro
+- Build about 3 h (most of it load waits and the oracle runs), fix about 2.5 h, 2 verifier rounds plus the data-safety red team, findings 0H/2M/8L (plus 2 Info). Cheaper gate: a five-minute hand-made case of the one kind the brief excluded (a failing check through v0.3) would have shown D2's false premise before the hand-off; a premise about the old app is checked against it, not read from its code. Process checks: meta-tests 1 catch (the intent-table pin of the harness's models), pre-commit privacy scan 1 false positive (port numbers read as an account number), ruff 1 catch, 0 other false positives.
+- For the owner's batch: `balance.add` now writes your real ledger (a check and its pad, by you or an AI app, undoable); the old-app comparison ran 100 cases with none unexplained, under your new rule that an error the intended change itself brings is no divergence; T-local skipped by your choice.
