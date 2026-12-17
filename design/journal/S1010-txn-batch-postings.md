@@ -74,3 +74,20 @@
 - **Checks changed, each with its must-not-pass test:** `postings.booking_refusal` (no number left → `test_no_posting_left_with_a_number_is_refused_as_a_delete`, 4 shapes; near miss `test_one_number_left_beside_an_elided_leg_is_planned`; zero under a total → `test_zero_units_under_a_total_are_refused`, 4 shapes; near miss `test_zero_units_under_a_per_unit_price_are_planned`); `txn_batch.reads_back` now returns the written forms with the parse (no behaviour change). `test_a_second_amount_left_out_is_beancounts_error_listed_never_refused` now adds a second elided leg beside a numbered one (its old shape left no number, now refused by RF-1).
 - **Mutants on the changed lines and the verifier's survivors** (plan `s1010/plan-r1.toml`): 13 (M5, M10, M19, M23, M27, M28, M29 from the verifier's list; the no-number check off; the zero check off, price-only, cost-only, any number; the producer's call off): 13 killed.
 - **Population:** unchanged (D1 corpus 14 edited, 2 none, 1 not editable; the property test's generator draws no zero units now, `0.010` in their place).
+
+- Round 2, head 1b49b5b5: PASS WITH FINDINGS (`S1010-verifier-r2.md`). Orchestrator's calls applied; no round 3 (tests kill the named mutants).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Medium | e | Two or more legs left out beside a written number: Beancount drops the transaction with a CategorizationError (listed). Orchestrator: (a)+(b): stated as a limit in `booking_refusal` and B.2.4; BL-1013 (a contract-level check that an edited transaction is still loaded with a posting, with TS4). |
+| V2-2 | Low | d | `NOTHING_BOOKED` now says "Beancount books no posting for it", true for the empty and the dropped shapes. |
+| V2-3 | Low | e | The zero check applies only to a posting whose units, cost or price the edit sets, or that it adds; `test_a_zero_already_under_a_total_is_left_to_beancounts_error` (the other leg, an account-only edit, a bulk recategorise holding it). |
+| V2-4 | Low | c | N5, N7, N10 killed: an added `0 … @@`, the near miss `0 VTI {per}`, the untouched zero beside an edit. |
+| V2-5 | Low | c | The property generator draws `0.000` again where zero is legal (plain, `@`, cash legs), `0.010` only under a total. |
+
+### Fix round 2 (no further review)
+- Mutants on the changed lines (plan `s1010/plan-r2.toml`): N5, N5b (an account-only edit checked), N7, N10: 4 killed.
+
+## Retro
+- Build about 300 min, fix about 90 min, 2 verifier rounds plus the finance red team, findings 0H/4M/16L (r1 F1-F7 and RF-1-RF-4, r2 V2-1-V2-5). Cheaper gate: a check that stands in for Beancount's outcome ("no written number left" for "books nothing") should have been written as Beancount's outcome itself, the candidate load's entries (BL-1013), which would have caught RF-1 and V2-1 at once. Process checks: mutants 3 catch (read-back guards untested; F1's plugin numbers; V2-4) / 0 false positive; producer property test 1 catch (zero units under a total) / 0 false positive; meta-test intent vocabulary 1 catch / 0 false positive; check_invariants 1 catch (BL-1012 columns) / 0 false positive.
+- For the owner: posting edits (amounts, accounts, costs, prices, add and remove) are built in the engine; a `@@` total stays as written when the units change (your Q4), and an edit that would leave Beancount nothing to book is refused as a delete.

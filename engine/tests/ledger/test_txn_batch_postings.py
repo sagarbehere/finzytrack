@@ -982,6 +982,17 @@ def test_the_read_back_refuses_a_head_read_otherwise_than_asked(tmp_path: Path) 
         ("sell", {"index": 0, "units": "0.00"}),  # under @@ 2300.00 USD: Beancount reads the price as 0
         ("buyv", {"index": 0, "units": "0", "cost": {"form": "{}", "per": "1", "total": "5", "currency": "USD"}}),
         ("dinner", {"index": 0, "units": "0", "price": {"form": "@@", "number": "5", "currency": "USD"}}),
+        (
+            "dinner",
+            {
+                "add": {
+                    "account": "Assets:Cash",
+                    "units": "0",
+                    "commodity": "EUR",
+                    "price": {"form": "@@", "number": "5", "currency": "USD"},
+                }
+            },
+        ),  # an added posting (V2-4, N7)
     ],
 )
 def test_zero_units_under_a_total_are_refused(tmp_path: Path, who: str, op: dict[str, Any]) -> None:
@@ -992,9 +1003,36 @@ def test_zero_units_under_a_total_are_refused(tmp_path: Path, who: str, op: dict
     assert refused.detail == postings.ZERO_UNDER_TOTAL
 
 
-def test_zero_units_under_a_per_unit_price_are_planned(tmp_path: Path) -> None:
+def test_zero_units_under_a_per_unit_price_or_cost_are_planned(tmp_path: Path) -> None:
+    """Near misses (V2-4, N10): zero units under a per-unit price or a per-unit cost are Beancount's to judge."""
     lg = make(tmp_path)
     assert "0 EUR @ 1.10 USD" in lg.after(edit(lg, "fx", postings=[{"index": 0, "units": "0"}]))
+    assert '  Assets:Broker  0 VTI {200.00 USD, 2024-01-10, "first"}\n' in lg.after(
+        edit(lg, "buyv", postings=[{"index": 0, "units": "0"}])
+    )
+
+
+ZERO_ATAT = '2024-03-03 * "zero fx"\n  Assets:Cash  0 EUR @@ 11.00 USD\n  Liabilities:Card  -11.00 USD\n'
+
+
+def test_a_zero_already_under_a_total_is_left_to_beancounts_error(tmp_path: Path) -> None:
+    """V2-3, V2-4 (N5): the edit did not write the zero, so an edit of the other leg, or of that posting's account
+    only, plans (Beancount's balance error stays as it was); a bulk recategorise holding it plans whole."""
+    lg = make(tmp_path, MAIN + "\n" + ZERO_ATAT)
+    text = MAIN + "\n" + ZERO_ATAT
+    assert lg.after(edit(lg, "zero fx", postings=[{"index": 1, "units": "-11.0"}])) == text.replace(
+        "-11.00 USD\n", "-11.0 USD\n"
+    )
+    assert lg.after(edit(lg, "zero fx", postings=[{"index": 0, "account": "Assets:Broker"}])) == text.replace(
+        "  Assets:Cash  0 EUR @@", "  Assets:Broker  0 EUR @@"
+    )
+    bulk = lg.after(
+        edit(lg, "zero fx", postings=[{"index": 0, "account": "Assets:Broker"}]),
+        edit(lg, "fx", postings=[{"index": 1, "account": "Assets:Broker"}]),
+    )
+    assert bulk == text.replace("  Assets:Cash  0 EUR @@", "  Assets:Broker  0 EUR @@").replace(
+        "@ 1.10 USD\n  Assets:Cash\n", "@ 1.10 USD\n  Assets:Broker\n"
+    )
 
 
 EL = '2024-03-01 * "el"\n  Expenses:Food  10.00 USD\n  Assets:Cash\n'

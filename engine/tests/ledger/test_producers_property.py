@@ -301,7 +301,7 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
 
 
-NUMBERS = ("12.50", "-3", "0.010", "1500.10", "7")
+NUMBERS = ("12.50", "-3", "0.000", "1500.10", "7")
 COSTS: tuple[dict[str, str], ...] = (
     {"form": "{{}}", "total": "1046.10", "currency": "USD", "date": "2024-01-02"},
     {"form": "{}", "per": "100.5", "currency": "USD", "label": "lot b"},
@@ -321,8 +321,6 @@ def posting_ops(draw: st.DrawFn, b: Block) -> list[dict[str, Any]]:
     and one added."""
     ops: list[dict[str, Any]] = []
     first: dict[str, Any] = {}
-    if draw(st.booleans()):
-        first["units"] = draw(st.sampled_from(NUMBERS))  # never zero: refused under a total (S1010 round 1, F6)
     if b.shape == "plain" and draw(st.booleans()):
         first["account"] = draw(st.sampled_from(ACCOUNTS))
     if b.shape == "price" and draw(st.booleans()):
@@ -331,6 +329,12 @@ def posting_ops(draw: st.DrawFn, b: Block) -> list[dict[str, Any]]:
         first["cost"] = draw(st.sampled_from(COSTS))
     if b.shape != "cost" and draw(st.booleans()):
         first["price"] = draw(st.sampled_from(PRICES))
+    if draw(st.booleans()):
+        units = draw(st.sampled_from(NUMBERS))
+        price = first.get("price")
+        total = b.shape == "cost" or (price is not None and price["form"] == "@@")
+        # zero under a total is refused (S1010 round 1, F6); zero elsewhere is legal and drawn (round 2, V2-5)
+        first["units"] = "0.010" if total and not units.strip("-0.") else units
     if first:
         ops.append({"index": 0, **first})
     second = draw(st.sampled_from(["keep", "units", "account", "remove", "leave out"]))

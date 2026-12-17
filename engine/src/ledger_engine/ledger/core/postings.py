@@ -627,7 +627,7 @@ def _forms_equal(a: port.WrittenPosting, b: port.WrittenPosting) -> bool:
 
 
 NOTHING_BOOKED: Final = (
-    "no posting left has a number written, so Beancount books an empty transaction: delete the transaction instead"
+    "no posting left has a number written, so Beancount books no posting for it: delete the transaction instead"
 )
 ZERO_UNDER_TOTAL: Final = (
     "zero units under a total price or cost: Beancount cannot spread the total over them; write the units, or the "
@@ -637,15 +637,26 @@ ZERO_UNDER_TOTAL: Final = (
 
 def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expect]) -> str | None:
     """What Beancount's reading of the new postings would book, refused (S1010 fix round 1): no posting with a
-    written number left (RF-1: Beancount loads such a transaction with no postings and no error, and nothing could
-    name it again: a delete, TS4's), and zero units written under a total (`@@` or a cost's `# total` / `{{}}`) on a
-    posting the edit changes or adds (F6: Beancount reads a `@@` price as 0 there, and its load raises under a total
-    cost). None when neither."""
+    written number left (RF-1: Beancount loads such a transaction with no postings and no error, or drops it with a
+    CategorizationError when two legs are left out, and nothing could name it again: a delete, TS4's), and zero units
+    written under a total (`@@` or a cost's `# total` / `{{}}`) on a posting whose units, cost or price the edit sets,
+    or that it adds (F6: Beancount reads a `@@` price as 0 there, and its load raises under a total cost; round 2,
+    V2-3: a zero already written is left to Beancount's error, so an account-only edit of that posting still plans).
+    None when neither.
+
+    **Stated limit (round 2, V2-1):** a number is still written but two or more legs are left out (an elided leg
+    added beside one, or one of three left out while another is): Beancount drops the whole transaction from its
+    entries with a CategorizationError ("more than one auto-posting per currency"). The contract lists that error,
+    and a save made anyway keeps the entry in its file with no mirror row, so only `data.undo` of that save reaches
+    it. A contract-level check that an edited transaction is still among Beancount's loaded entries with a posting
+    is BL-1013 (with TS4's deletes)."""
     if not any(_units(p)[0] is not None for p in new.postings):
         return NOTHING_BOOKED
     for i, (p, e) in enumerate(zip(new.postings, expects, strict=True)):
-        if e.change is None and e.add is None:
-            continue
+        if e.add is None and (
+            e.change is None or all(x is KEEP for x in (e.change.units, e.change.cost, e.change.price))
+        ):
+            continue  # the edit sets none of this posting's units, cost or price
         number = _units(p)[0]
         form = forms[i]
         if number is not None and number.is_zero() and (form.price == "@@" or form.cost_total is not None):
