@@ -164,8 +164,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
-| CAP-DASH-TABS | Dashboard tabs: open, close, reorder (drag, Alt+←/→), persisted and synced across browser tabs… | keep | planned | L-B | yes | none |
-| CAP-DASH-PICKER | Dashboard picker: add, "Added" badge, delete a user recipe (timestamped backup kept) | keep | planned | L-B | yes | config |
+| CAP-DASH-TABS | Dashboard tabs: open, close, reorder (drag, Alt+←/→), persisted and synced across browser tabs… | change | planned | L-B | yes | none |
+| CAP-DASH-PICKER | Dashboard picker: add, "Added" badge, delete a user recipe (timestamped backup kept) | change | planned | L-B | yes | config |
 | CAP-DASH-URL | URL state `?tab=<id>&<param>=…` | change | planned | L-B | yes | none |
 | CAP-DASH-LOAD-ERRORS | Banners for recipe files that fail to load (invalid JSON, N validation errors) and for duplicate… | change | planned | L-B | yes | none |
 | CAP-DASH-RELOAD | Reload recipes from the toolbar | change | planned | L-B | yes | none |
@@ -196,8 +196,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-DASH-SEED-OVERVIEW | Financial Overview: Net Worth, Total Assets, Total Liabilities, assets and liabilities breakdown… | change | planned | L-B | yes | ledger |
-| CAP-DASH-SEED-MONTH | Month Summary: income, expenses, savings, expense treemap (year and month pickers) | keep | planned | L-B | yes | none |
-| CAP-DASH-SEED-YEAR | Year Summary: income, expenses, savings, monthly income vs expenses, expenses pivot | keep | planned | L-B | yes | none |
+| CAP-DASH-SEED-MONTH | Month Summary: income, expenses, savings, expense treemap (year and month pickers) | change | planned | L-B | yes | none |
+| CAP-DASH-SEED-YEAR | Year Summary: income, expenses, savings, monthly income vs expenses, expenses pivot | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-BALANCES | Account Balances: tree-table as of a date with the assertion check | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-HOLDINGS | Holdings & Performance: Invested, Current Value, Unrealized Gain, Value Over Time, Holdings, Market… | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-CASH | Cash & Deposits: total cash and deposits, Unattributed Interest KPI ("All interest attributed" when… | change | planned | L-B | yes | none |
@@ -246,8 +246,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-VIZ-KPI | `kpi`: one metric with icon and color, format, trend, secondary value, `multiCurrency` stack… | change | planned | L-B | yes | none |
 | CAP-VIZ-CHART | `chart`: ECharts with `chartType`, `options`, `encode`, series/axis label formats, click and… | change | planned | L-B | yes | none |
 | CAP-VIZ-TABLE | `table`: columns with formats, alignment, per-row currency, column links, `emptyText` | change | planned | L-B | yes | none |
-| CAP-VIZ-TREETABLE | `tree-table`: hierarchy from a path field (separator, skip levels, group by, label field, fold… | keep | planned | L-B | yes | none |
-| CAP-VIZ-PIVOT | `pivot`: row header, row and column totals, color by value, `warnAt`, value links, column lines… | keep | planned | L-B | yes | none |
+| CAP-VIZ-TREETABLE | `tree-table`: hierarchy from a path field (separator, skip levels, group by, label field, fold… | change | planned | L-B | yes | none |
+| CAP-VIZ-PIVOT | `pivot`: row header, row and column totals, color by value, `warnAt`, value links, column lines… | change | planned | L-B | yes | none |
 | CAP-VIZ-BUDGET | `budget-progress`: bars per account (budget, actual, remaining, % used, direction), `warnAt`… | change | planned | L-B | yes | none |
 | CAP-CHART-BAR | Chart type `bar` | keep | planned | L-B | yes | none |
 | CAP-CHART-LINE | Chart type `line` | keep | planned | L-B | yes | none |

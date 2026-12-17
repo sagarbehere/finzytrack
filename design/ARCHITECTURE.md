@@ -665,7 +665,8 @@ frontend/src/
                     DateField/DateRangeField, ConfirmHost + useConfirm, DialogShell/SheetShell,
                     useUnsavedGuard, Field + useFieldErrors, QueryState/EmptyState/ErrorState,
                     PageHeader/PageTabs, IconButton, FileDropZone/ServerFilePicker, DataTable,
-                    SafeMarkdown, useECharts (a thin own composable over echarts, ADR-0050 item 11);
+                    SafeMarkdown, useECharts (a thin own composable over echarts, ADR-0050 item 11; planned at
+                    charts/useECharts.ts by B-boards' BB3a);
                     built so far: ConfirmHost + useConfirm, DialogShell (S0197), ToastHost + useToasts
                     (S0198), IconButton, Field (file FormField.vue) + useFieldErrors, PageTabs and the
                     popup layer (PopupLayer + popupLayer.ts; S0175, S0200), useUnsavedGuard (S0202:
@@ -1204,6 +1205,7 @@ The versions below are the newest stable releases published on or before **2026-
 | temporal-polyfill | 1.0.8 (S0227; brings temporal-spec 1.0.1, temporal-utils 1.0.4) | ADR-0023 |
 | decimal.js | pinned when first used (candidate 10.6.0) | behind `Money` |
 | echarts | pinned when first used (candidate 6.1.0) | behind the own `useECharts` composable (ADR-0050 item 11); ADR-0053 also allows `vue-echarts` (candidate 8.3.2), not adopted |
+| @codemirror/* (CodeMirror 6) | pinned when first used (B-boards' BB12a, the recipe editor; owner, 2026-12-15: "Code editor (Recommended)") | the dashboards recipe editor only; Tab never traps focus (conventions §5) |
 | markdown-it / dompurify | pinned when first used (candidates 14.3.2 / 3.4.16) | html off + sanitize |
 | ai / @ai-sdk/vue | pinned when first used (candidates 7.0.136 / 4.0.136) | AI SDK v7, matched to pydantic-ai `sdk_version=7`; upgraded together (§4.3) |
 | openapi-typescript / openapi-fetch | 7.13.0 / 0.17.0 | §4.1; openapi-typescript is a dev dependency (S0046) and declares a peer `typescript ^5`; it runs on 6.0.3 (the generated types are checked by `check_generated.py`); openapi-fetch since S0166 |
