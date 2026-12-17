@@ -465,7 +465,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** n/a
 - **Edits:** replace
 - **Files:** the file holding the pending entry
-- **Intended change:** the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation). Producer: the append core that A-accounts' RC4b builds (used inside `recon.proceed`), reused here and by `import.link-element` (JB-4)
+- **Intended change:** the pending entry (flag `!`, every import-key element of kind `auth`) replaced by itself with the statement element appended to the anchor's `import-key` and the flag set to `*`; amounts unchanged (a difference goes to reconciliation). Producer: the append core that A-accounts' RC4b builds (used inside `recon.proceed`), reused here and by `import.link-element` (JB-4). **No v0.4 producer** (S1502, verifier V2): since the ADR-0027 amendment of 2026-12-17 nothing writes an `auth` element (email alerts are always posted, Q2, Q10; file lines get `ofx`, `h` or a reference), so no entry is pending by the derived rule and this mutator has nothing to settle; a hold the user flags `!` by hand is never settled. The outcome stays (ADR-0027 amendment: "`settle-pending` stays an outcome for Reconcile"); retiring it needs its own decision (an ADR), not this row
 - **Metadata written:** import-key
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** target: the entry is not pending by the derived rule (a user's own `!` is never settled)

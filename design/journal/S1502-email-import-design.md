@@ -38,7 +38,14 @@ Private sources (read, not edited): the email import draft 5b, the owner's input
 - Population: B.11's A-import edits 1-16, each applied once (edits 4 and 6 at two places each, as their text says; edit 7 at three); B.11's "Other records" (shared-layer §2.1, §2.8, conventions §1, the two intent rows, three capability rows, three ADR amendments, two backlog rows) each applied; A-accounts' three edits filed as BL-1512; every archive file name in the draft (the maps, the joint read, the technical review, the owner's input record, the earlier drafts, the mock-up and render folders) replaced (grep for `applied.md`, `joint-read`, `tech-review`, `owner-input`, `before-draft`, `mockup/`, `shots` and `/Users/` in the committed design finds none).
 
 ## Verifier
-(Filled after the verifier's round.)
+- Round 1, head 13eb0140: PASS WITH FINDINGS. Attacks: 13 (the design against draft 5b by diff, the owner's screenshot and real names, the mock-up's bytes and its data, the sniff exemption and its pin test with two mutants, the four ALLOW entries, the ADR texts against the draft and the owner's record, A-import's 16 edits word by word, the other records and roadmap sums recomputed, the implementer's calls, a merge-tree against `next`, the matching rule's finance meaning, the document checks).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | e | BL-1511 was `L-A` open, holding lane A's exit, though the design makes it conditional: now `post-v0.4` with its trigger stated (the reason shown on a real alert), citing the owner's Q7 "Not sure". |
+| V2 | Low | d | After the ADR-0027 amendment nothing writes an `auth` element, yet `import.settle-pending` and CAP-IMP-FX-PENDING read as live: both now say "no v0.4 producer" (the outcome kept; retiring it is the owner's), and BL-1512 carries the same note for A-accounts' RC4b line. |
+
+- The verifier's questions: the bare `R4` retired term (seven ALLOW lines across S1007 and S1502) is a proposal for the owner in `IMPROVEMENTS.md` ("Proposed (S1502 …)", options with (b) recommended), no gate change here; `import.link-element`'s intent row lacks T29's two refusals: left to EM5, the slice that builds and amends the row (named in its B.9 row). Two textual merge conflicts with `next` (the ADR index rows, `check_retired_terms.py`'s ALLOW tail) resolve by keeping both sides. The ADR-0043 note is a text change to an accepted ADR: the orchestrator names it to the owner in the landing summary. Docs-only fixes: no new round (orchestrator). The intent row's first wording ("retiring it is the owner's") failed `test_intent_table`'s rule that a `decided` row names no open owner question; it reads "retiring it needs its own decision (an ADR), not this row".
 
 ## Retro
-(Filled at landing.)
+- About 2.5 h build and 20 min fix, 1 verifier round, findings 0H/0M/2L. Cheaper gate: when a design's answers withdraw a producer (alerts no longer pending), grep the intent table for mutators fed only by it before the hand-off; and run the staged-file guard on an accepted mock-up before the first commit, so the sniff exemption and its pin test go in together. Process checks: verifier doc check 2 catches / 0 false positives; retired terms 2 hits (1 rewording, 1 allowlisted number); the statement sniff 1 expected refusal (exempted under IMP-0127).
