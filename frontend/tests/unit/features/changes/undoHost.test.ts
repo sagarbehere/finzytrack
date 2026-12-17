@@ -735,7 +735,7 @@ describe('[CAP-DATA-UNDO] [INV-16] this and every later change by an agent (D8)'
     const { w, server } = await open(`/w/${WS}/activity`, agents)
     const push = server.reads.push.bind(server.reads)
     server.reads.push = (...items: (typeof server.reads)[number][]) => {
-      for (const it of items) if (it.path === 'changes.list' && it.query['client'] !== undefined) hostOn.value = false
+      for (const it of items) if (it.path === 'changes.list' && it.query['key'] !== undefined) hostOn.value = false
       return push(...items)
     }
     await focusRow(w, 'c10')
