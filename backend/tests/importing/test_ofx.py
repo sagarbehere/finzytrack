@@ -683,8 +683,8 @@ def test_nothing_of_the_file_is_logged(caplog: pytest.LogCaptureFixture) -> None
 
 def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guard (verifier F9, red team F8)
     """ofxtools' package `__init__` imports its network client (`ofxtools.Client`: urllib, http.client, ssl); the
-    reader loads only its header and types modules, never the client (S1501), and a fresh interpreter importing the
-    reader raises no socket or URL audit event."""
+    reader loads only its header and types modules, on first use, never the client (S1501), and a fresh interpreter
+    importing the reader and loading those parts raises no socket or URL audit event."""
     import subprocess
     import sys
 
@@ -693,6 +693,8 @@ def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guar
         "events = []\n"
         "sys.addaudithook(lambda e, a: events.append(e) if e.startswith(('socket.', 'urllib.')) else None)\n"
         "import app.importing.adapters.ofx\n"
+        "from app.importing.adapters.ofxtools_parts import date_pattern, header_classes\n"
+        "header_classes(), date_pattern()\n"  # the parts load on first use (S1501, verifier F3)
         "assert 'ofxtools.Client' not in sys.modules\n"
         "print(events)\n"
     )
