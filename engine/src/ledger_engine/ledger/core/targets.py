@@ -310,7 +310,9 @@ def postings_as_written(entry: port.Transaction, shown: Sequence[ShownPosting]) 
     A number left out is filled in by booking (any number, any commodity, several when filled in two). A plugin that
     adds a posting with no written place, drops one, changes an account or a number, or splits a posting without a
     cost fails it; a plugin that copies a written posting's metadata onto a posting of its own making with the same
-    account and number is not seen (the mirror's own stated limit of `source_posting_index`)."""
+    account and number is not seen (the mirror's own stated limit of `source_posting_index`), and neither is a plugin
+    that sets or changes a posting's cost or price (S1010 RF-2, F7: the rows hold the booked cost and price, which
+    booking fills in; Beancount's balance error usually shows the gap)."""
     by_index: dict[int, list[ShownPosting]] = {}
     for leg in shown:
         if leg.index is None or not 0 <= leg.index < len(entry.postings):

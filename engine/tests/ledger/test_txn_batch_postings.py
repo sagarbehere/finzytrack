@@ -594,11 +594,38 @@ def drop(entries, options):
     return out, []
 """
 """A plugin that drops the dinner's second posting."""
+PLUGIN_COMMODITY = """from beancount.core import data, amount
+__plugins__ = ["cur"]
+def cur(entries, options):
+    out = []
+    for e in entries:
+        if isinstance(e, data.Transaction) and e.narration == "dinner":
+            p = e.postings[0]
+            e = e._replace(postings=[p._replace(units=amount.Amount(p.units.number, "EUR"))] + e.postings[1:])
+        out.append(e)
+    return out, []
+"""
+"""A plugin that changes the dinner's first posting's commodity (the verifier's F1)."""
+PLUGIN_NUMBER = (
+    PLUGIN_COMMODITY.replace(
+        'amount.Amount(p.units.number, "EUR")', "amount.Amount(p.units.number * 2, p.units.currency)"
+    )
+    .replace('"cur"', '"num"')
+    .replace("def cur", "def num")
+)
+"""A plugin that doubles the dinner's first posting's number (the verifier's F1)."""
 
 
 @pytest.mark.parametrize(
     ("name", "source"),
-    [("split", PLUGIN_SPLIT), ("leg", PLUGIN_LEG), ("acct", PLUGIN_ACCOUNT), ("drop", PLUGIN_DROP)],
+    [
+        ("split", PLUGIN_SPLIT),
+        ("leg", PLUGIN_LEG),
+        ("acct", PLUGIN_ACCOUNT),
+        ("drop", PLUGIN_DROP),
+        ("cur", PLUGIN_COMMODITY),
+        ("num", PLUGIN_NUMBER),
+    ],
 )
 def test_a_posting_edit_on_a_transaction_whose_postings_a_plugin_changes_is_refused(
     tmp_path: Path, name: str, source: str
@@ -824,14 +851,12 @@ def test_a_comment_line_between_a_posting_and_its_metadata_goes_with_it(tmp_path
 
 def test_a_second_amount_left_out_is_beancounts_error_listed_never_refused(tmp_path: Path) -> None:
     lg = make(tmp_path)
-    made = lg.produce(edit(lg, "dinner", postings=[{"index": 0, "units": None, "commodity": None}]))
+    made = lg.produce(edit(lg, "dinner", postings=[{"add": {"account": "Assets:Cash"}}]))
     assert not isinstance(made, se.Refusal), made
     out = contract.prepare(lg.files, made, lg.root, baseline(lg.root), DESKTOP)
     assert isinstance(out, contract.Prepared), out
     files = {f.path: f.text for f in out.files}
-    assert files[lg.root] == MAIN.replace(
-        "  Expenses:Food  20 USD\n  Liabilities:Card\n", "  Expenses:Food\n  Liabilities:Card\n"
-    )
+    assert files[lg.root] == MAIN.replace("  Liabilities:Card\n", "  Liabilities:Card\n  Assets:Cash\n", 1)
     assert strip_entries(out.new_errors) == oracle_new_errors(lg.folder, tmp_path / "errors", files)
     assert out.new_errors
 
@@ -904,6 +929,10 @@ U11 = ("10.50 USD {", "11 USD {")  # the asked units of the first posting, writt
             [('{100 USD, 2020-01-01, "l"}', "{{1050 USD, 2020-01-01}}")],
         ),  # a cost part not asked
         ([postings.Change(1, price=None)], []),  # a price asked away, left
+        (
+            [postings.Change(1, price=postings.Price(True, "4", "USD"))],
+            [("@@ 3 USD", "@@ 4 EUR")],
+        ),  # an asked price's currency
         ([postings.Change(2, account="Assets:D")], [("  Assets:C\n", "  Assets:D  0 USD\n")]),  # a number not asked
         ([postings.Add("Assets:D", "1", "USD", None, None)], [("  Assets:C\n", "  Assets:C\n  Assets:D  1 EUR\n")]),
     ],
@@ -942,16 +971,109 @@ def test_the_read_back_refuses_a_head_read_otherwise_than_asked(tmp_path: Path) 
     assert isinstance(span, se.Span)
     t = et.span_text(se.Snapshot(lg.files), span)
     made = txn_batch.splice(t, located.entry, w)
-    assert txn_batch.reads_back(made.new, t.path, made) is not None
+    assert txn_batch.reads_back(made.new, t.path, made) is not None  # the faultless text
     assert txn_batch.reads_back(made.new.replace('"dinner"', '"supper"'), t.path, made) is None
 
 
-def test_zero_units_under_a_total_cost_are_refused_by_the_contracts_load(tmp_path: Path) -> None:
-    """Beancount's own load raises on `0 VTI {{1000.00 USD}}` (its booking divides the total by the units): the plan
-    is made (the text reads as asked), and the contract refuses it at its load step, so nothing is saved."""
+@pytest.mark.parametrize(
+    ("who", "op"),
+    [
+        ("bring", {"index": 0, "units": "0"}),  # under {{1000.00 USD}}: Beancount's load raises
+        ("sell", {"index": 0, "units": "0.00"}),  # under @@ 2300.00 USD: Beancount reads the price as 0
+        ("buyv", {"index": 0, "units": "0", "cost": {"form": "{}", "per": "1", "total": "5", "currency": "USD"}}),
+        ("dinner", {"index": 0, "units": "0", "price": {"form": "@@", "number": "5", "currency": "USD"}}),
+    ],
+)
+def test_zero_units_under_a_total_are_refused(tmp_path: Path, who: str, op: dict[str, Any]) -> None:
+    """F6 (S1010 round 1): a total (`@@`, a cost's `# total` or `{{}}`) cannot be spread over zero units; Beancount
+    reads such a `@@` as a price of 0 and raises under a total cost, so the producer refuses it with its reason."""
     lg = make(tmp_path)
-    made = lg.produce(edit(lg, "bring", postings=[{"index": 0, "units": "0"}]))
-    assert not isinstance(made, se.Refusal), made
-    out = contract.prepare(lg.files, made, lg.root, baseline(lg.root), DESKTOP)
-    assert isinstance(out, contract.Refused), out
-    assert out.step == "load"
+    refused = refusal(lg.produce(edit(lg, who, postings=[op])), se.Reason.BAD_REQUEST)
+    assert refused.detail == postings.ZERO_UNDER_TOTAL
+
+
+def test_zero_units_under_a_per_unit_price_are_planned(tmp_path: Path) -> None:
+    lg = make(tmp_path)
+    assert "0 EUR @ 1.10 USD" in lg.after(edit(lg, "fx", postings=[{"index": 0, "units": "0"}]))
+
+
+EL = '2024-03-01 * "el"\n  Expenses:Food  10.00 USD\n  Assets:Cash\n'
+START = (
+    '2024-03-02 * "start" #starting-holdings\n'
+    '  Assets:Broker  10 VTI {{1000.00 USD, 2024-03-02, "valued at statement"}}\n'
+    "  Equity:Opening\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("who", "ops"),
+    [
+        ("el", [{"remove": 0}]),  # the red team's `orphan`: only an elided leg is left
+        ("el", [{"index": 0, "units": None}]),  # the number left out: both legs elided
+        ("start", [{"remove": 0}]),  # `remove_start` on a Bring in whose Equity leg is elided
+        ("el", [{"remove": 0}, {"add": {"account": "Expenses:Food"}}]),  # an added leg with no number either
+    ],
+)
+def test_no_posting_left_with_a_number_is_refused_as_a_delete(
+    tmp_path: Path, who: str, ops: list[dict[str, Any]]
+) -> None:
+    """RF-1 (S1010 round 1): Beancount loads a transaction whose postings all leave their number out with no posting
+    and no error, and the mirror then has no row to name it by: that is a delete (TS4), refused here."""
+    lg = make(tmp_path, MAIN + "\n" + EL + "\n" + START)
+    refused = refusal(lg.produce(edit(lg, who, postings=ops)), se.Reason.BAD_REQUEST)
+    assert refused.detail == postings.NOTHING_BOOKED
+
+
+def test_one_number_left_beside_an_elided_leg_is_planned(tmp_path: Path) -> None:
+    lg = make(tmp_path, MAIN + "\n" + EL)
+    new = lg.after(edit(lg, "el", postings=[{"index": 0, "units": "0.00"}]))
+    assert "  Expenses:Food  0.00 USD\n  Assets:Cash\n" in new
+
+
+def test_the_read_back_refuses_an_untouched_total_cost_written_in_another_form() -> None:
+    """F2: Beancount reads `{{1000 USD}}` and `{0 # 1000 USD}` as equal cost specs; only its record of the written
+    form tells them apart, so an untouched posting whose cost changed form is refused."""
+    old = '2024-01-01 * "x"\n  Assets:A  10 VTI {{1000 USD}}\n  Assets:B  1 USD\n  Assets:C\n'
+    read = postings.parse_alone(old, "/x.beancount")
+    assert read is not None
+    t, forms = read
+    w = postings.Wanted(len(t.postings))
+    assert w.fold([postings.Change(1, units="2")]) is None
+    _, expects = postings.splice(old, txn_batch.read_text(old).postings, t, forms, w, "  ")
+    for alt in ("{0 # 1000 USD}", "{# 1000 USD}"):
+        new = old.replace("{{1000 USD}}", alt).replace("Assets:B  1 USD", "Assets:B  2 USD")
+        got = postings.parse_alone(new, "/x.beancount")
+        assert got is not None
+        assert postings.reads_as(got[0], got[1], expects) is False
+    right = postings.parse_alone(old.replace("Assets:B  1 USD", "Assets:B  2 USD"), "/x.beancount")
+    assert right is not None
+    assert postings.reads_as(right[0], right[1], expects) is True
+
+
+def test_an_added_posting_goes_after_the_last_postings_metadata(tmp_path: Path) -> None:
+    """F3: the last posting has metadata; the new posting goes after it, never between the posting and its
+    metadata."""
+    text = MAIN.replace("  Liabilities:Card\n", '  Liabilities:Card\n    lm: "z"\n', 1)
+    lg = make(tmp_path, text)
+    new = lg.after(edit(lg, "dinner", postings=[{"add": {"account": "Assets:Cash", "units": "0", "commodity": "USD"}}]))
+    assert new == text.replace(
+        '  Liabilities:Card\n    lm: "z"\n', '  Liabilities:Card\n    lm: "z"\n  Assets:Cash  0 USD\n'
+    )
+
+
+def test_the_same_cost_written_in_another_order_is_no_change(tmp_path: Path) -> None:
+    """F4: "nothing to change" is by Beancount's reading of the written cost, not by its bytes."""
+    text = MAIN.replace('{200.00 USD, 2024-01-10, "first"}', '{ "first" ,2024-01-10,  200.00 USD }')
+    lg = make(tmp_path, text)
+    cost = {"form": "{}", "per": "200.00", "currency": "USD", "date": "2024-01-10", "label": "first"}
+    refusal(lg.produce(edit(lg, "buyv", postings=[{"index": 0, "cost": cost}])), se.Reason.NOTHING_TO_CHANGE)
+
+
+def test_a_crlf_cost_label_over_two_lines_is_kept_when_the_units_change(tmp_path: Path) -> None:
+    """F5: a cost not asked keeps the file's own parse in the intended entry (`\\r\\n` inside its label there)."""
+    text = MAIN.replace('{200.00 USD, 2024-01-10, "first"}', '{200.00 USD, 2024-01-10, "fi\n rst"}').replace(
+        "\n", "\r\n"
+    )
+    lg = Ledger.make(tmp_path, {"main.beancount": text.encode()})
+    new = lg.after(edit(lg, "buyv", postings=[{"index": 0, "units": "10.0"}, {"index": 1, "units": "-2000.0"}]))
+    assert new == text.replace("10 VTI {200.00", "10.0 VTI {200.00").replace("-2000.00 USD", "-2000.0 USD")

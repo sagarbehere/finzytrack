@@ -140,7 +140,9 @@ ALONE: Final = "the entry's text does not read alone"
 POSTINGS_GIVEN: Final = "a plugin adds, removes or changes this transaction's postings (why: plugin)"
 """S1010 (B.2.4 "As built (S0330)": TS3 adds the postings to the plugin rule): a posting edit is refused when a
 loaded transaction at the entry's place shows other postings than the written ones as booking leaves them
-(`targets.postings_as_written`); an edit of the transaction's own fields still plans."""
+(`targets.postings_as_written`); an edit of the transaction's own fields still plans. Stated limit (S1010 RF-2,
+F7): the comparison sees each posting's account, commodity and number, never its cost or price, so a plugin that sets
+or changes those is not seen (Beancount's balance error usually shows the gap)."""
 
 
 # ---- the request ---------------------------------------------------------------------------------------------------
@@ -797,20 +799,20 @@ def splice(
     return Spliced(new, alone, expected_alone, expected_file, None if expects is None else tuple(expects))
 
 
-def reads_back(new: str, path: str, made: Spliced) -> port.Transaction | None:
-    """Beancount's parse of the new text alone, when it is one transaction, with no error, whose key is the expected
-    one's; with a posting edit, its fields' key is the expected one's and its postings are the asked ones as
-    Beancount's parser received them (`postings.reads_as`). None otherwise."""
+def reads_back(new: str, path: str, made: Spliced) -> tuple[port.Transaction, pe.Forms] | None:
+    """Beancount's parse of the new text alone (with how its postings were written), when it is one transaction,
+    with no error, whose key is the expected one's; with a posting edit, its fields' key is the expected one's and its
+    postings are the asked ones as Beancount's parser received them (`postings.reads_as`). None otherwise."""
     read = pe.parse_alone(new, path)
     if read is None:
         return None
     got, forms = read
     if made.expects is None:
-        return got if entry_keys.entry_key(got) == entry_keys.entry_key(made.expected_alone) else None
+        return read if entry_keys.entry_key(got) == entry_keys.entry_key(made.expected_alone) else None
     head = entry_keys.entry_key(got._replace(postings=[]))
     if head != entry_keys.entry_key(made.expected_alone._replace(postings=[])):
         return None
-    return got if pe.reads_as(got, forms, made.expects) else None
+    return read if pe.reads_as(got, forms, made.expects) else None
 
 
 # ---- whole-entry edits only ----------------------------------------------------------------------------------------
@@ -891,9 +893,12 @@ def produce(
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the transaction's text: {e}")
         if made.new == t.old:
             continue
-        read = reads_back(made.new, t.path, made)
-        if read is None:
+        reading = reads_back(made.new, t.path, made)
+        if reading is None:
             return _bad("Beancount does not read the text as the requested edit")
+        read, read_forms = reading
+        if made.expects is not None and (why := pe.booking_refusal(read, read_forms, made.expects)) is not None:
+            return se.Refusal(se.Reason.BAD_REQUEST, target.path, why)
         expected_file = made.expected_file
         if made.expects is not None:  # the postings as Beancount read them, each held to the asked one above
             expected_file = expected_file._replace(postings=pe.file_postings(read.postings, found.entry, made.expects))

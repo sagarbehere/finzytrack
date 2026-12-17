@@ -25,7 +25,10 @@ entry's text: Beancount's lexer and parser only (`entry_text`, `beancount_port`)
 - `{"add": {"account", "units"?, "commodity"?, "cost"?, "price"?}}`: a new posting after the last posting's last
   line (its metadata included), indented as the first posting, `account  units commodity {cost} @ price`.
 Several items on one place compose, a later value winning; an item on a removed place, a place out of range, a
-place removed twice and every posting removed with none added (a delete: TS4) are refused `bad_request`. A value
+place removed twice and every posting removed with none added (a delete: TS4) are refused `bad_request`; so,
+after Beancount's read-back (`booking_refusal`, S1010 round 1), are no posting left with a written number (RF-1:
+Beancount loads that with no posting and no error, so nothing could name it again: a delete) and zero units written
+under a total (`@@`, a cost's `# total` or `{{}}`) on a posting the edit changes or adds (F6). A value
 asked that is the posting's own (the same number with the same scale, the same written cost or price) changes
 nothing, so an edit of only such values is "nothing to change".
 
@@ -621,6 +624,33 @@ def _price_reads(
 
 def _forms_equal(a: port.WrittenPosting, b: port.WrittenPosting) -> bool:
     return _cost_facts(a) == _cost_facts(b) and _price_facts(a) == _price_facts(b) and a.auto == b.auto
+
+
+NOTHING_BOOKED: Final = (
+    "no posting left has a number written, so Beancount books an empty transaction: delete the transaction instead"
+)
+ZERO_UNDER_TOTAL: Final = (
+    "zero units under a total price or cost: Beancount cannot spread the total over them; write the units, or the "
+    "price or cost per unit"
+)
+
+
+def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expect]) -> str | None:
+    """What Beancount's reading of the new postings would book, refused (S1010 fix round 1): no posting with a
+    written number left (RF-1: Beancount loads such a transaction with no postings and no error, and nothing could
+    name it again: a delete, TS4's), and zero units written under a total (`@@` or a cost's `# total` / `{{}}`) on a
+    posting the edit changes or adds (F6: Beancount reads a `@@` price as 0 there, and its load raises under a total
+    cost). None when neither."""
+    if not any(_units(p)[0] is not None for p in new.postings):
+        return NOTHING_BOOKED
+    for i, (p, e) in enumerate(zip(new.postings, expects, strict=True)):
+        if e.change is None and e.add is None:
+            continue
+        number = _units(p)[0]
+        form = forms[i]
+        if number is not None and number.is_zero() and (form.price == "@@" or form.cost_total is not None):
+            return ZERO_UNDER_TOTAL
+    return None
 
 
 def reads_as(new: port.Transaction, forms: Forms, expects: Sequence[Expect]) -> bool:

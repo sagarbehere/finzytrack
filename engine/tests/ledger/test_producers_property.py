@@ -301,7 +301,7 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
 
 
-NUMBERS = ("12.50", "-3", "0.000", "1500.10", "7")
+NUMBERS = ("12.50", "-3", "0.010", "1500.10", "7")
 COSTS: tuple[dict[str, str], ...] = (
     {"form": "{{}}", "total": "1046.10", "currency": "USD", "date": "2024-01-02"},
     {"form": "{}", "per": "100.5", "currency": "USD", "label": "lot b"},
@@ -322,9 +322,7 @@ def posting_ops(draw: st.DrawFn, b: Block) -> list[dict[str, Any]]:
     ops: list[dict[str, Any]] = []
     first: dict[str, Any] = {}
     if draw(st.booleans()):
-        # never zero units under a total cost: Beancount's own load raises on it (the contract refuses that plan at
-        # its load step; pinned in `test_txn_batch_postings.py`)
-        first["units"] = draw(st.sampled_from([n for n in NUMBERS if b.shape != "cost" or n.strip("-0.")]))
+        first["units"] = draw(st.sampled_from(NUMBERS))  # never zero: refused under a total (S1010 round 1, F6)
     if b.shape == "plain" and draw(st.booleans()):
         first["account"] = draw(st.sampled_from(ACCOUNTS))
     if b.shape == "price" and draw(st.booleans()):
