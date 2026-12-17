@@ -18,7 +18,7 @@ from __future__ import annotations
 import functools
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,7 +33,15 @@ from app.platform.trail import TrailPolicy
 from app.workspaces.applies import WorkspaceApplies
 from tests.api.support import create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.ops.test_operations_real_engine import DEADLINE, ENGINE_VENV, call, ledger_bytes, started, stopped
+from tests.ops.test_operations_real_engine import (
+    DEADLINE,
+    ENGINE_VENV,
+    call,
+    ledger_bytes,
+    newline_of,
+    started,
+    stopped,
+)
 
 pytestmark = [
     pytest.mark.needs_process_control,
@@ -97,8 +105,25 @@ def a_key(user: main.UserContainer) -> str:
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
+    yield from rigged(tmp_path, lambda root: root + OURS)
+
+
+def with_newline(data: bytes, nl: bytes) -> bytes:
+    """`data` with every line ended by `nl` (the demo root is CRLF in a Windows checkout, LF elsewhere; S2002)."""
+    return data.replace(b"\r\n", b"\n").replace(b"\n", nl)
+
+
+@pytest.fixture(params=[b"\n", b"\r\n"], ids=["lf", "crlf"])
+def rig_newline(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Rig]:
+    """A rig whose root file ends every line with the param, the same on every OS (S2002: S2001's test assumed LF and
+    failed on the Windows runner, where git checks the demo ledger out with CRLF)."""
+    nl: bytes = request.param
+    yield from rigged(tmp_path, lambda root: with_newline(root + OURS, nl))
+
+
+def rigged(tmp_path: Path, root_bytes: Callable[[bytes], bytes]) -> Iterator[Rig]:
     log = Logged()
-    user = started(tmp_path, lambda root: root + OURS, log)
+    user = started(tmp_path, root_bytes, log)
     try:
         assert user.agent_switch.turn(on=True)
         key = user.current_workspace().key
@@ -180,11 +205,13 @@ def test_an_agent_applies_its_own_plan_activity_lists_it_not_reviewed_with_undo_
 @pytest.mark.op("reconcile.propose_check")
 @pytest.mark.op("changes.apply")
 @pytest.mark.cap("CAP-RECON-MCP")
-def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig: Rig) -> None:
+def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig_newline: Rig) -> None:
     """S2001 (verifier F7; `balance.add` promoted, owner 2026-12-17: "Clear balance.add now (Recommended)"): an
     agent's own check, through `reconcile_propose_check` then `changes_apply`, is saved on the workspace with no
     test-copy mark (A-accounts AI path item 6), recorded as the agent's. Before S2001:
-    `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written."""
+    `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written. S2002: the added lines end as the file's own lines do (the
+    engine's rule, `source_edit`: its first line's ending), on an LF and on a CRLF root alike."""
+    rig = rig_newline
     before = ledger_bytes(rig.folder)
     amounts = [{"number": "100.00", "commodity": "USD"}]
     plan = data_of(rig.tool("reconcile_propose_check", account="Assets:Pocket", day_end="2026-12-01", amounts=amounts))
@@ -194,7 +221,9 @@ def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig: Rig) -> 
     after = ledger_bytes(rig.folder)
     [changed] = [p for p in after if after[p] != before.get(p)]
     assert after[changed].startswith(before[changed])  # inserts only
-    assert after[changed][len(before[changed]) :] == b"\n2026-12-02 balance Assets:Pocket  100.00 USD\n"
+    nl = newline_of(before[changed]).encode()
+    assert nl == (b"\r\n" if b"\r\n" in before[changed] else b"\n")  # the rig's root: one ending throughout
+    assert after[changed][len(before[changed]) :] == nl + b"2026-12-02 balance Assets:Pocket  100.00 USD" + nl
     got = data_of(rig.tool("changes_get", change_id=applied["change_id"]))
     assert got["change"]["applier"]["kind"] == "agent"
 
