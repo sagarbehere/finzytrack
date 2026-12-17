@@ -4733,7 +4733,7 @@ export interface components {
             day_end: string;
             /**
              * Pad From
-             * @description Optional: an account to fill any difference from (Beancount's pad), dated day_end. It hides where a difference came from; leave it out unless the user asked for it.
+             * @description Optional: an account to fill any difference from (Beancount's pad), dated day_end. It hides where a difference came from; leave it out unless the user asked for it. Offered only on an account with no accounts under it; check and pad the sub-account the difference belongs to.
              */
             pad_from?: string | null;
             /** Reason */

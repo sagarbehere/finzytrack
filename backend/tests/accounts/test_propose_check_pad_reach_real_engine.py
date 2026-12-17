@@ -143,6 +143,36 @@ NO_FINAL_NEWLINE = """option "operating_currency" "EUR"
   Income:X  -10.00 EUR
 2026-06-01 pad Assets:L Equity:Adj"""
 
+UNENDED_CHECK = NO_FINAL_NEWLINE + "\n2026-07-01 balance Assets:L  100.00 EUR"
+"""Red team RF3-2's shape (verifier V5-2): the root's last line, with no final newline, is an older check that the June
+pad fills (+10.00 EUR)."""
+
+PARENTS = """option "operating_currency" "EUR"
+
+2020-01-01 open Equity:Adj
+2020-01-01 open Income:X
+2020-01-01 open Assets:Bank
+2020-01-01 open Assets:Bank:Old
+2020-02-01 * "old"
+  Assets:Bank:Old  10.00 EUR
+  Income:X  -10.00 EUR
+2020-03-01 * "move"
+  Assets:Bank:Old  -10.00 EUR
+  Assets:Bank  10.00 EUR
+2021-01-01 close Assets:Bank:Old
+2020-01-01 open Assets:U
+2026-01-05 * "a sub-account with no open"
+  Assets:U:Sub  40.00 EUR
+  Income:X  -40.00 EUR
+2020-01-01 open Assets:Fut
+2027-01-01 open Assets:Fut:Later
+2026-01-05 * "in"
+  Assets:Fut  50.00 EUR
+  Income:X  -50.00 EUR
+"""
+"""Round 5 (owner, 2026-12-17: "Count only open ones (Recommended)"): the finance red team's PR2 (a sub-account closed
+in 2021), verifier V5-1 (a sub-account with postings and no `open`) and PR3 (a sub-account opened after the pad)."""
+
 
 def opened(tmp_path_factory: pytest.TempPathFactory, text: str) -> Iterator[main.UserContainer]:
     root = tmp_path_factory.mktemp("padreach")
@@ -167,6 +197,16 @@ def user(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContaine
 def unended(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
     """Red team RF3-1: the root file's last line, with no final newline, is Assets:L's dangling pad."""
     yield from opened(tmp_path_factory, NO_FINAL_NEWLINE)
+
+
+@pytest.fixture(scope="module")
+def unended_check(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+    yield from opened(tmp_path_factory, UNENDED_CHECK)
+
+
+@pytest.fixture(scope="module")
+def parents(tmp_path_factory: pytest.TempPathFactory) -> Iterator[main.UserContainer]:
+    yield from opened(tmp_path_factory, PARENTS)
 
 
 def propose(user: main.UserContainer, account: str, amounts: list[tuple[str, str]], pad: bool) -> Any:
@@ -220,8 +260,8 @@ def test_an_earlier_pad_on_a_parent_says_it_does_not_meet_a_sub_accounts_check(u
     [advice] = [e.message for e in plan.new_errors if e.advice]
     assert advice == (
         "An earlier pad of the parent account Assets:PP, dated 2026-06-01 from Equity:Adj, adds +5.00 USD to Assets:PP"
-        " itself for this USD balance check at the end of 2026-11-30. It does not change Assets:PP:X, so it does not"
-        " meet the check; Assets:PP then holds +5.00 USD that no account under it holds."
+        " itself for this USD balance check at the end of 2026-11-30. It does not change Assets:PP:X; Assets:PP then"
+        " holds +5.00 USD that no account under it holds."
     )
 
 
@@ -318,8 +358,36 @@ def test_an_earlier_pad_on_the_unended_last_line_is_advice(
     assert plan.ack_required is True
 
 
-def test_a_check_elsewhere_is_not_told_about_the_unended_last_line(unended: main.UserContainer) -> None:
-    """RF3-2: the old last line is not the plan's, so a check on another account gets no advice about it."""
-    plan = propose(unended, "Assets:O", [("10.00", "EUR")], pad=False)
+def test_a_check_elsewhere_is_not_told_about_the_unended_last_line(unended_check: main.UserContainer) -> None:
+    """RF3-2 (verifier V5-2): the old last line, an older check the June pad fills, is not the plan's, so a check on
+    another account gets no advice about that fill."""
+    plan = propose(unended_check, "Assets:O", [("10.00", "EUR")], pad=False)
     assert plan.new_errors == []
     assert plan.ack_required is False
+
+
+def test_pad_on_a_parent_whose_only_sub_account_was_closed_before_is_planned(parents: main.UserContainer) -> None:
+    """Red team RF4-2's PR2: Assets:Bank:Old was closed in 2021, so no check of it can follow the pad; Beancount books
+    +5.00 EUR on Assets:Bank and its check agrees."""
+    plan = propose(parents, "Assets:Bank", [("15.00", "EUR")], pad=True)
+    assert plan.new_errors == []
+    assert plan.ack_required is False
+    assert any("pad Assets:Bank Equity:Adj" in line for f in plan.diff for h in f.hunks for line in str(h).splitlines())
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        "Assets:U",  # verifier V5-1: Assets:U:Sub has postings but no open
+        "Assets:Fut",  # PR3: Assets:Fut:Later opens in 2027; the pad would stay active and reach its later checks
+    ],
+)
+def test_pad_on_a_parent_whose_sub_account_the_pad_can_reach_is_refused(
+    parents: main.UserContainer, account: str
+) -> None:
+    with pytest.raises(DomainError) as refused:
+        propose(parents, account, [("60.00", "EUR")], pad=True)
+    assert refused.value.code == ErrorCode.VALIDATION_FAILED
+    assert [(i.path, i.message) for i in refused.value.issues] == [
+        ("/pad_from", f"{account} has accounts under it. Check and pad the sub-account the difference belongs to.")
+    ]

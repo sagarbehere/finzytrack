@@ -2077,7 +2077,30 @@ class CheckFacts:
     precision: dict[str, int | None]
     existing: tuple[str, ...]
     children: bool
-    """Whether an account the ledger opens lies under `account` (S2000 round 4: no Pad on a parent)."""
+    """Whether a sub-account a pad of `account` on the day before `date` could reach lies under it (S2000 round 4,
+    owner 2026-12-16: "No Pad on a parent (Recommended)"; round 5, owner 2026-12-17: "Count only open ones
+    (Recommended)"): see `_CHILDREN`."""
+
+
+_CHILDREN: Final = (
+    f"SELECT 1 FROM m_accounts a WHERE a.name <> ? AND {_under('a.name')} AND (a.close_date IS NULL"  # noqa: S608 (fixed fragments, every value bound)
+    " OR a.close_date >= ? OR EXISTS (SELECT 1 FROM m_balance_assertions b WHERE b.account = a.name AND b.date >= ?))"
+    f" UNION ALL SELECT 1 FROM m_postings p WHERE p.account <> ? AND {_under('p.account')}"
+    " AND p.account NOT IN (SELECT name FROM m_accounts)"
+    f" UNION ALL SELECT 1 FROM m_balance_assertions c WHERE c.account <> ? AND {_under('c.account')}"
+    " AND c.account NOT IN (SELECT name FROM m_accounts) LIMIT 1"
+)
+"""A sub-account a pad of the account, dated the day before the check's date (bound twice), can reach. Beancount's
+`ops.pad` walks the padded account's whole subtree and fills the next failing check of any account in it, so a
+sub-account counts:
+- when it has an `open` and is not closed before the check's date (a `close` sorts after a `balance` of its day, so a
+  sub-account closed on the pad's day or earlier can have no valid check after the pad): one opened later counts
+  too, since the pad stays active and reaches its later checks (the finance red team's PR3);
+- when it is closed by then but still has a check dated on or after the check's date (a ledger already in error,
+  which the pad still fills);
+- when it has postings or checks but no `open` at all (verifier V5-1: Beancount still books the pad's fill there).
+A sub-account closed by the pad's day with no later check does not count (the finance red team's RF4-2: a bank's
+retired sub-account no longer blocks Pad on its parent)."""
 
 
 def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, bool]:
@@ -2090,15 +2113,14 @@ def currency_marks(con: sqlite3.Connection, codes: Sequence[str]) -> dict[str, b
 def check_facts(con: sqlite3.Connection, account: str, codes: Sequence[str], date: str) -> CheckFacts:
     """`CheckFacts` of a check of `codes` on `account` dated `date` (the module's subtree test, `_under`: the account
     itself and every name below it). Its cost: one scan of the opens, one of the postings, one of the account's
-    checks on that date."""
+    checks on that date, and one of the opens, postings and checks for a sub-account a pad could reach (`_CHILDREN`)."""
     for table in ("m_accounts", "m_postings", "m_commodities", "m_balance_assertions"):
         require_table(con, table)
     allowed: list[str] = []
-    children = False
     opens = f"SELECT name, currencies_json FROM m_accounts WHERE {_under('name')}"  # noqa: S608 (fixed fragments, every value bound)
-    for name, value in _run(con, opens, (account, account, account)):
+    for _, value in _run(con, opens, (account, account, account)):
         allowed += _currencies(value) or ()
-        children = children or _text(name) != account
+    children = bool(_run(con, _CHILDREN, (*(account,) * 4, date, date, *(account,) * 4, *(account,) * 4)))
     allowed_codes = tuple(dict.fromkeys(allowed))
     posted = _posted(con, account)
     marks = _is_currency(con, tuple(dict.fromkeys([*allowed_codes, *posted, *codes])))

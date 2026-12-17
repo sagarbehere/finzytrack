@@ -15,12 +15,17 @@ It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-1
 2. **The accounts (INV-15)**: `account` and `pad_from` must be accounts the ledger declares (an `open`, the mirror's
    `m_accounts`), compared exactly (`listing.known_accounts`); else `ACCOUNT_UNKNOWN {accounts}`. Nothing is opened
    here.
-3. **Pad** (BL-0645, conventions §1; owner, 2026-12-13: "Not on security accounts (Recommended)", and 2026-12-16:
-   "Refuse Pad for a security (Recommended)"): with `pad_from`, refused `PAD_NOT_OFFERED` before anything is planned
-   when the account or an account under it holds or allows a security (`why: holds_security`, over the `open`s and
-   postings of the whole subtree) or the check names one (`checks_security`; `app.domain.securities.pad_refusal`).
-   A check without a pad is never refused for it (a brokerage's units are checked like money, MR2-1). What the pad
-   fills is read after the plan (step 5).
+3. **Pad on a parent**: with `pad_from`, an account with a sub-account the pad could reach (`CheckFacts.children`:
+   one not closed by the pad's day, opened then or later, or one with postings or checks but no `open`) is refused
+   `VALIDATION_FAILED` at `/pad_from`, "<account> has accounts under it. Check and pad the sub-account the difference
+   belongs to." (owner, 2026-12-16: "No Pad on a parent (Recommended)": Beancount books a parent's pad on the parent
+   itself; 2026-12-17: "Count only open ones (Recommended)" and "Use proposed (Recommended)"). Then **Pad and
+   securities** (BL-0645, conventions §1; owner, 2026-12-13: "Not on security accounts (Recommended)", and
+   2026-12-16: "Refuse Pad for a security (Recommended)"): with `pad_from`, refused `PAD_NOT_OFFERED` before anything
+   is planned when the account or an account under it (one closed by the pad's day, the only kind left) holds or
+   allows a security (`why: holds_security`, over the `open`s and postings of the whole subtree) or the check names
+   one (`checks_security`; `app.domain.securities.pad_refusal`). A check without a pad is never refused for it (a
+   brokerage's units are checked like money, MR2-1). What the pad fills is read after the plan (step 5).
 4. **The request** (`engine_request`): the check dated `day_end + 1` (ADR-0028: a `balance` states the balance at the
    start of its day; Finzytrack does the plus one, never the user); each number written with at least its
    commodity's scale (`app.domain.check_scale`, Finance meaning 8: money at its ISO 4217 minor unit, a security at the
@@ -142,7 +147,8 @@ class ProposeCheck(BaseModel, frozen=True, extra="forbid"):
         max_length=MAX_NAME,
         description=(
             "Optional: an account to fill any difference from (Beancount's pad), dated day_end. It hides where a"
-            " difference came from; leave it out unless the user asked for it."
+            " difference came from; leave it out unless the user asked for it. Offered only on an account with no"
+            " accounts under it; check and pad the sub-account the difference belongs to."
         ),
     )
     reason: str | None = Field(default=None, max_length=MAX_TEXT)
@@ -276,7 +282,7 @@ def pad_advice(
             words = (
                 f"An earlier pad of the parent account {f.account}, dated {f.pad_date} from {f.source}, adds {amount}"
                 f" to {f.account} itself for this {f.commodity} balance check at the end of {end}. It does not change"
-                f" {f.check_account}, so it does not meet the check; {f.account} then holds {amount} that no account"
+                f" {f.check_account}; {f.account} then holds {amount} that no account"
                 " under it holds."
             )
             out.append(_advice(ADVICE_EARLIER, about, words, f.account, f.pad_date))
@@ -325,7 +331,7 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
     if isinstance(facts, MirrorUnavailable):
         raise unavailable(facts)
     if inp.pad_from is not None and facts.children:  # owner, 2026-12-16: "No Pad on a parent (Recommended)"
-        message = "Pad the account you are checking: Pad is offered only on an account with no accounts under it."
+        message = f"{inp.account} has accounts under it. Check and pad the sub-account the difference belongs to."
         raise error(ErrorCode.VALIDATION_FAILED, issues=(Issue(path="/pad_from", message=message),))
     if inp.pad_from is not None:
         refusal = pad_refusal(facts.allowed, facts.posted, checked, facts.is_currency, facts.operating)

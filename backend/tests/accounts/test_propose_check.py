@@ -34,11 +34,14 @@ pytestmark = [
 ROOT = "/books/main.beancount"
 
 
-def account(name: str, kind: str, currencies: str = "[]") -> dict[str, Any]:
+def account(
+    name: str, kind: str, currencies: str = "[]", opened: str = "2024-01-01", closed: str | None = None
+) -> dict[str, Any]:
     return {
         "name": name,
         "account_kind": kind,
-        "open_date": "2024-01-01",
+        "open_date": opened,
+        "close_date": closed,
         "currencies_json": currencies,
         "open_key_digest": f"open-{name}",
     }
@@ -57,6 +60,20 @@ ACCOUNTS = [
     account("Assets:Empty", "Assets"),  # an open with no list, nothing posted
     account("Assets:Gold", "Assets", '["XAU"]'),  # a new gold account: XAU has no row yet
     account("Assets:Old", "Assets", '["BEF"]'),  # a historic currency: money
+    # Round 5 (owner, 2026-12-17: "Count only open ones (Recommended)"): which sub-accounts make a parent, for a pad
+    # dated 2024-01-31 (the check's date 2024-02-01)
+    account("Assets:Retired", "Assets", '["EUR"]'),
+    account("Assets:Retired:Old", "Assets", closed="2024-01-31"),  # closed on the pad's day: no check can follow
+    account("Assets:Shut", "Assets", '["EUR"]'),
+    account("Assets:Shut:Old", "Assets", closed="2024-02-01"),  # closed on the check's day: a check that day is valid
+    account("Assets:Later", "Assets", '["EUR"]'),
+    account("Assets:Later:Kid", "Assets", opened="2025-01-01"),  # opened after the pad: the pad reaches its checks
+    account("Assets:Loose", "Assets", '["EUR"]'),  # Assets:Loose:Sub has postings but no open (V5-1)
+    account("Assets:Stray", "Assets", '["EUR"]'),  # Assets:Stray:Sub has a check but no open
+    account("Assets:Kept", "Assets", '["EUR"]'),
+    account("Assets:Kept:Old", "Assets", closed="2023-12-31"),  # closed, but a check of it follows the pad
+    account("Assets:Gone", "Assets", '["EUR"]'),
+    account("Assets:Gone:Old", "Assets", closed="2023-12-31"),  # closed, its stray check on the pad's day
     account("Equity:Adjustments", "Equity"),
     account("Income:Salary", "Income"),
 ]
@@ -64,6 +81,7 @@ PARENTS = [("Assets", "Assets"), ("Equity", "Equity"), ("Income", "Income")]
 LEDGER = [
     T("2024-01-05", "Employer", "pay", (P("Assets:Bank", "6900.00"), P("Income:Salary", "-6900.00"))),
     T("2024-01-06", "Broker", "buy", (P("Assets:Broker:VTI", "3", "VTI"), P("Assets:Broker:Cash", "-300.00", "USD"))),
+    T("2024-01-07", "Employer", "pay", (P("Assets:Loose:Sub", "40.00"), P("Income:Salary", "-40.00"))),
 ]
 COMMODITIES = [
     {"code": "EUR", "is_currency": 1, "display_precision": 2},
@@ -81,10 +99,31 @@ ASSERTIONS = [  # the checks the ledger has: Assets:Bank's EUR at the start of 2
     {"date": "2024-03-01", "account": "Assets:Bank", "amount_number": "0.00", "amount_currency": "CHF", "passed": 0},
     {
         "date": "2024-03-01",
-        "account": "Assets:Bank:Sub",
+        "account": "Assets:Broker:Cash",
         "amount_number": "1.00",
         "amount_currency": "USD",
         "passed": 1,
+    },
+    {
+        "date": "2024-06-01",
+        "account": "Assets:Stray:Sub",
+        "amount_number": "1.00",
+        "amount_currency": "EUR",
+        "passed": 0,
+    },
+    {
+        "date": "2024-02-01",
+        "account": "Assets:Kept:Old",
+        "amount_number": "0.00",
+        "amount_currency": "EUR",
+        "passed": 0,
+    },
+    {
+        "date": "2024-01-31",
+        "account": "Assets:Gone:Old",
+        "amount_number": "0.00",
+        "amount_currency": "EUR",
+        "passed": 0,
     },
 ]
 
@@ -284,10 +323,43 @@ def test_pad_is_refused_on_a_parent_account(rig: CheckRig, account: str) -> None
     status, code, _ = refusal(r)
     assert (status, code) == (422, "VALIDATION_FAILED")
     assert [(i["path"], i["message"]) for i in body(r)["error"]["issues"]] == [
-        ("/pad_from", "Pad the account you are checking: Pad is offered only on an account with no accounts under it.")
-    ]
+        ("/pad_from", f"{account} has accounts under it. Check and pad the sub-account the difference belongs to.")
+    ]  # owner, 2026-12-17: "Use proposed (Recommended)" (red team RF4-3)
     assert rig.previews.orders == []
     ok(rig, check(account=account, amounts=amounts))
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        "Assets:Shut",  # its sub-account is closed on the check's day, so a check of it that day follows the pad
+        "Assets:Later",  # its sub-account opens after the pad's day: the pad stays active and reaches its checks
+        "Assets:Loose",  # its sub-account has postings but no `open` (verifier V5-1)
+        "Assets:Stray",  # its sub-account has a check but no `open`
+        "Assets:Kept",  # its sub-account is closed, but a check of it is dated after the pad
+    ],
+)
+def test_pad_is_refused_on_a_parent_whose_sub_account_the_pad_can_reach(rig: CheckRig, account: str) -> None:
+    """Owner, 2026-12-17: "Count only open ones (Recommended)": a sub-account counts while a check of it can follow
+    the pad, by Beancount's `ops.pad` (it walks the whole subtree until the account's next pad)."""
+    amounts = [{"number": "0", "commodity": "EUR"}]
+    status, code, _ = refusal(rig.post(check(account=account, amounts=amounts, pad_from="Equity:Adjustments")))
+    assert (status, code) == (422, "VALIDATION_FAILED")
+    assert rig.previews.orders == []
+
+
+@pytest.mark.parametrize(
+    "account",
+    [
+        "Assets:Retired",  # its only sub-account was closed on the pad's day (red team RF4-2, PR2)
+        "Assets:Gone",  # its closed sub-account's stray check is on the pad's day, before the pad in Beancount's order
+    ],
+)
+def test_pad_is_offered_on_a_parent_whose_sub_accounts_were_closed_before_it(rig: CheckRig, account: str) -> None:
+    """Red team RF4-2: a sub-account closed by the pad's day can have no check the pad reaches (a `balance` after its
+    `close` is a Beancount error, and one on the pad's day sorts before the pad), so it does not block Pad."""
+    ok(rig, check(account=account, amounts=[{"number": "0", "commodity": "EUR"}], pad_from="Equity:Adjustments"))
+    assert rig.sent()["pad_from"] == "Equity:Adjustments"
 
 
 @pytest.mark.parametrize("account", ["Assets:Bank", "Assets:Fresh", "Assets:Broker:Cash", "Assets:Jpy"])
@@ -379,7 +451,9 @@ def test_a_second_check_of_the_same_account_commodity_and_day_is_advice_to_ackno
     "payload",
     [
         check(),  # another day
-        check(day_end="2024-02-29", amounts=[{"number": "1", "commodity": "USD"}]),  # USD: a sub-account's check only
+        check(  # USD: a sub-account's check only
+            day_end="2024-02-29", account="Assets:Broker", amounts=[{"number": "1", "commodity": "USD"}]
+        ),
         check(day_end="2024-02-29", account="Assets:Fresh", amounts=[{"number": "1", "commodity": "EUR"}]),
     ],
 )
@@ -457,10 +531,9 @@ def test_an_earlier_pad_on_a_parent_says_it_books_on_the_parent_and_does_not_mee
     assert advice["message"] == (
         "An earlier pad of the parent account Assets:Broker, dated 2024-01-10 from Equity:Old, adds +5.00 USD to"
         " Assets:Broker itself for this USD balance check at the end of 2024-01-31. It does not change"
-        " Assets:Broker:Cash, so it does not meet the check; Assets:Broker then holds +5.00 USD that no account"
-        " under it holds."
-    )
-    assert "to meet" not in advice["message"]
+        " Assets:Broker:Cash; Assets:Broker then holds +5.00 USD that no account under it holds."
+    )  # red team RF4-1: whether the check is met is Beancount's to tell (its BalanceError, or none)
+    assert "meet" not in advice["message"]
 
 
 def test_a_pad_that_fills_only_its_own_check_has_no_advice(rig: CheckRig) -> None:

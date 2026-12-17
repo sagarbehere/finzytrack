@@ -109,6 +109,39 @@ def test_a_pad_on_a_parent_filling_a_sub_accounts_later_check_names_both(tmp_pat
     )
 
 
+PARENT = (
+    'option "operating_currency" "EUR"\n'
+    "2024-01-01 open Assets:H\n"
+    "2024-01-01 open Equity:Adjustments\n"
+    "2024-01-01 open Income:Salary\n"
+    '2024-01-05 * "in"\n'
+    "  Assets:H  80.00 EUR\n"
+    "  Income:Salary  -80.00 EUR\n"
+)
+
+
+def test_a_parents_pad_reaches_a_sub_account_opened_after_it(tmp_path: Path) -> None:
+    """The fact behind counting a sub-account opened after the pad's day (S2000 round 5, owner 2026-12-17: "Count only
+    open ones (Recommended)"; the finance red team's PR3): Beancount's pad stays active and fills the later check of a
+    sub-account opened after it, booking the fill on the parent."""
+    main = PARENT + '2024-03-01 open Assets:H:Late\n2024-03-02 * "in"\n  Assets:H:Late  40.00 USD\n  Income:Salary\n'
+    main += "2024-03-10 balance Assets:H:Late  45.00 USD\n"
+    got = fills(tmp_path, main, account="Assets:H", amounts=[amt("80.00")], pad_from=PAD)
+    assert got == (
+        pads.Fill(D(2024, 1, 31), "Assets:H", PAD, "5.00", "USD", "Assets:H:Late", D(2024, 3, 10), True, False),
+    )
+
+
+def test_a_parents_pad_reaches_no_sub_account_closed_by_its_day(tmp_path: Path) -> None:
+    """The fact behind not counting a sub-account closed by the pad's day (red team RF4-2): its last valid check is
+    dated on or before its close, and a check on the pad's own day sorts before the pad, so the pad fills only the
+    parent's own check."""
+    main = PARENT + "2024-01-01 open Assets:H:Old\n2024-01-31 balance Assets:H:Old  0.00 EUR\n"
+    main += "2024-01-31 close Assets:H:Old\n"
+    got = fills(tmp_path, main, account="Assets:H", amounts=[amt("85.00")], pad_from=PAD)
+    assert got == (pads.Fill(D(2024, 1, 31), "Assets:H", PAD, "5.00", "EUR", "Assets:H", D(2024, 2, 1), True, True),)
+
+
 def test_no_fill_when_no_pad_reaches_the_plan(tmp_path: Path) -> None:
     assert fills(tmp_path, TWO, amounts=[amt("100.00")]) == ()
     old_fill = TWO + "2024-01-10 pad Assets:Bank Equity:Old\n" + "2024-01-15 balance Assets:Bank  110.00 EUR\n"
