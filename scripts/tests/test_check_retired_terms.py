@@ -794,3 +794,13 @@ class BareR4AfterS1009(unittest.TestCase):
     def test_the_old_bare_r4_sentence_is_still_refused_by_its_phrase(self) -> None:
         line = "After every landed save the sidecar queues R4 to compare Beancount's load with the prediction."
         self.assertEqual(names(hits(line)), ["R4 queued after a save"], line)
+
+    def test_every_form_of_queue_r4_is_refused(self) -> None:  # S1009 verifier r1 V2
+        for line in ("the sidecar will queue R4 after every save", "the save queues R4", "a save queued R4",
+                     "queueing R4 after each landed save", "queuing R4 after each landed save"):
+            with self.subTest(line=line):
+                self.assertEqual(names(hits(line)), ["R4 queued after a save"], line)
+
+    def test_the_job_kind_is_matched_as_written(self) -> None:  # S1009 verifier r1 V1
+        self.assertEqual(names(hits("the review's issue `R4` (where the pivot opens)")), [])  # must pass
+        self.assertEqual(names(hits("a newer save's `r4` takes the queued one's place")), ["`r4` job kind"])

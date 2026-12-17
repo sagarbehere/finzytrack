@@ -241,8 +241,8 @@ ACTIVE: tuple[Term, ...] = (
     Term("R4 could not check", r"\bR4\b[^.\n]{0,80}\bcould not check\b"),
     Term("background save given another's ticket", r"\ba second one is (?:answered with )?the first one(?:'s ticket)?\b"),
     # S0069 round 1 (verifier V2, V3, V7): more of the same families, in words no "(to be built)" note uses
-    # S1009: "queues R4" too, the bare term's own old line (below)
-    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`|\bqueues R4\b"),
+    # S1009: "queues R4" and the verb's other forms too, the bare term's own old line (below; verifier r1 V2)
+    Term("R4 queued after a save", r"\bR4 (?:is )?queued\b|\bqueue the `r4`|\bqueu(?:e|es|ed|eing|ing) R4\b"),
     Term("an empty file is another program's", r"\ban empty file (?:there )?is another program's\b"),
     Term("reconciliation job", r"\breconciliation job\b"),
     Term("WRITES_PAUSED says not saved", r"\bsaving is paused in this workspace, so finzytrack did not save your change\b"),
@@ -253,7 +253,8 @@ ACTIVE: tuple[Term, ...] = (
     # re-check's phrases stay refused one by one. Stated limit: a bare "R4" that means the re-check, in none of them,
     # passes.
     code("r4_check"),
-    Term("`r4` job kind", r"`r4`"),
+    # the job kind as written, lowercase; a review's numbering written as code, `R4`, passes (S1009 verifier r1 V1)
+    Term("`r4` job kind", r"`r4`", case=True),
     Term("R4 module", r"\b(?:engine_jobs|ledger|protocol)[./]r4\b"),
     Term("R4 log event", r"\br4\.(?:differs|not_compared)\b"),
     code("R4_DIFFERS"),

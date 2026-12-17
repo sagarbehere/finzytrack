@@ -28,3 +28,16 @@
   - Fail on base: the new tests were run with `python3 -m unittest` before the script was edited, so the imported `scripts/check_retired_terms.py` was b459eb68's (a plain script, no venv): 12 failures, every new or changed test but the `@regression-guard` one.
 - Self-mutation: not run (optional on tooling; the check guards no ledger data, finance result, real-data privacy or product security).
 - Population: the old re-check's phrase terms, from the check's own S0068-S0072 blocks by what they name (the R4 gate, its records, ops, outcomes, texts, model properties, job, module, log events, code): 22 terms in, the bare `R4` out; next's `ALLOW` entries with term `R4`: 4 in, 4 removed.
+
+## Verifier
+- Round 1, head 4cc2c155: PASS WITH FINDINGS (two Low). Attacks: 10 (the tests on a base tree, 4 mutants (M3 survived), a corpus scan of 388 old bare-R4 lines (233 now pass: the stated limit the owner accepted), the lane/import merge, the ALLOW removals, the numbering). The brief's "runs in pre-commit" is wrong: the check runs in the meta-tests (`RealRepository`) and CI, not `.githooks/pre-commit`.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V1 | Low | e | A review numbering written as code, `` `R4` ``, was still refused by the case-insensitive `` `r4` `` job-kind term. Fixed: the term is matched as written (`case=True`); `test_the_job_kind_is_matched_as_written` (must pass `` `R4` ``, must not pass `` `r4` ``). |
+| V2 | Low | c | `queues R4` covered one verb form. Fixed: `queu(?:e\|es\|ed\|eing\|ing) R4`; `test_every_form_of_queue_r4_is_refused` (5 forms). |
+
+Fixes are tests and the check's term list only (tooling, Low): no new round (PROCESS.md §3 review budget). The verifier's repro (its V1 and V2 lines) failed at 4cc2c155 and passes at the landing commit.
+
+## Retro
+- Build about 35 min, fix about 10 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: the brief's must-pass list had no code-formatted numbering and the tightening listed one verb form; a must-pass/must-not-pass pair per neighbouring term that matches the dropped token (here the `` `r4` `` job kind) would have found V1 before hand-off. Process checks: the backlog row-shape meta-test 1 catch (BL-1011's escaped pipes), 0 false positives.
