@@ -487,7 +487,7 @@ adrs = ["ADR-0027", "ADR-0026", "ADR-0009"]
 
 [[mutator]]
 id = "import.settle-pending"
-caps = ["CAP-IMP-COMMIT", "CAP-IMP-TRANSFER-PAIR", "CAP-IMP-FX-PENDING"]
+caps = ["CAP-IMP-COMMIT", "CAP-IMP-TRANSFER-PAIR"]
 kind = "change-one"
 old = "n/a"
 edits = ["replace"]
@@ -508,7 +508,7 @@ kind = "change-one"
 old = "n/a"
 edits = ["replace"]
 files = "the file holding the matched entry"
-intent = "the anchor posting's `import-key` line replaced (the entry replaced by the same entry with that one meta line changed, spliced into its own text, ADR-0009 amendment 2026-11-28) by the same elements plus one appended (a transfer counterpart, a confirmed scored duplicate, or a reconciliation match); elements never reordered or recomputed"
+intent = "the anchor posting's `import-key` line replaced (the entry replaced by the same entry with that one meta line changed, spliced into its own text, ADR-0009 amendment 2026-11-28) by the same elements plus the line's elements appended, in their order (a transfer counterpart, a confirmed scored duplicate, or a reconciliation match); elements never reordered or recomputed"
 meta = ["import-key"]
 ack = []
 refuses = ["target: the element is already present"]

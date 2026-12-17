@@ -42,6 +42,17 @@ Owner: "1. Yes to forbidding two workspaces sharing a file. If it'll help we can
 - The deferred live library (CAP-WS-LIBRARY) stays deferred; building it needs an ADR that revisits ADR-0063 ("no sharing anywhere").
 - **Unchanged:** the rest of this ADR, including copy-based sharing of settings and shipped items shared read-only by `pack:` reference.
 
+## Amendment (2026-12-17): email passwords are kept per mailbox sign-in
+Owner, 2026-12-17, on the email import design's Q16, verbatim: "Per mailbox sign-in (Recommended)".
+- An email rule's password is stored in the workspace's `app/secrets/<key>.env` under its **mailbox sign-in** (server, port, user name), not under a name. A rule finds its password by its own sign-in; rules that read one mailbox share it.
+- A v0.3 rule's `${IMAP_PASSWORD}` (or any `${NAME}` in `imap_server.password`) is read as "this rule's sign-in's password"; the name is kept in the file and no longer chooses the value.
+- Changing a rule's server, port or user name never drops or renames a stored password: the rule finds the other sign-in's password, or reads "needs its password" until one is typed in the window. Undo of the change finds the old one. A password is only ever sent to the sign-in it was typed for, so a synced rule file or an AI app's rule change cannot redirect it.
+- A password no rule uses any more is listed with the workspace's secrets, with Remove.
+- **Unchanged:** secrets are scoped to one workspace and never in the folder; other rules' `${NAME}` secrets resolve by name as decided above; the AI key stays in `app.env`, unreachable from rules; a missing secret disables the rule, never runs it empty; the Connect card lists what is missing (per sign-in for email rules).
+- A user name written as `${NAME}` (`imap_server.username`, as v0.3 allowed) resolves by name, as decided above, before the sign-in is formed (joint read L9).
+- References: `design/specs/verticals/A-email-import.md` (B.2 "Secrets", Flow 6, Q16); its technical review T12, T38.
+- **Confirmed and recorded:** the owner confirmed this text, 2026-12-17: "Confirm all three (Recommended)" (with the ADR-0021, ADR-0026 and ADR-0027 amendments of the same day); appended by S1502 with the email import design.
+
 ## References
 
 review:23 §1.3, §2, §2a, §7.3 Q1–Q2; review:13 §5 Q2; review:18 M-3; ADR-0017, ADR-0033, ADR-0034; INV-13, INV-15, INV-27; CAP-WS-ALLOW-AI, CAP-WS-SECRETS, CAP-WS-COPY-ITEM, CAP-WS-LIBRARY; ADR-0063.

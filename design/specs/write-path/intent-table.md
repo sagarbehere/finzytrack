@@ -460,7 +460,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `import.settle-pending`
 
-- **Capabilities:** CAP-IMP-COMMIT; CAP-IMP-TRANSFER-PAIR; CAP-IMP-FX-PENDING
+- **Capabilities:** CAP-IMP-COMMIT; CAP-IMP-TRANSFER-PAIR
 - **Kind of edit:** change-one
 - **Old endpoint:** n/a
 - **Edits:** replace
@@ -481,7 +481,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 - **Old endpoint:** n/a
 - **Edits:** replace
 - **Files:** the file holding the matched entry
-- **Intended change:** the anchor posting's `import-key` line replaced (the entry replaced by the same entry with that one meta line changed, spliced into its own text, ADR-0009 amendment 2026-11-28) by the same elements plus one appended (a transfer counterpart, a confirmed scored duplicate, or a reconciliation match); elements never reordered or recomputed
+- **Intended change:** the anchor posting's `import-key` line replaced (the entry replaced by the same entry with that one meta line changed, spliced into its own text, ADR-0009 amendment 2026-11-28) by the same elements plus the line's elements appended, in their order (a transfer counterpart, a confirmed scored duplicate, or a reconciliation match); elements never reordered or recomputed
 - **Metadata written:** import-key
 - **The preview may list (never a refusal, ADR-0067):** —
 - **Refused when:** target: the element is already present

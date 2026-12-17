@@ -127,7 +127,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-RULES-TABULAR | CSV/XLS rule files: column mappings, date formats, amount parsing (decimal separator, cleanup… | change | partial | L-A | yes | config |
 | CAP-IMP-RULE-EDITOR | Settings → Import Rules: list per type (valid and invalid with reason), YAML editor, New from… | change | planned | L-A | yes | config |
 | CAP-IMP-SEED-RULES | Shipped example rules: BofA and Axis CSV, Axis and ICICI XLS, Axis and ICICI email | change | planned | L-A | yes | none |
-| CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, Reload, fetch with… | change | planned | L-A | yes | config |
+| CAP-IMP-EMAIL | Email import: IMAP profiles, date range, regex or AI mode, Test Connection, no Reload, fetch with… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-RULES | Email rule files: `imap_server` with `${ENV}` expansion, `bank_emails`, `body_keyword`… | change | planned | L-A | yes | config |
 | CAP-IMP-EMAIL-AI | AI parsing mode for email bodies | change | planned | L-A | yes | none |
 | CAP-IMP-EMAIL-TRIAL | Try a rule's extraction on one email (used when writing rules) | keep | planned | L-A | yes | none |
@@ -142,7 +142,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-IMP-TRANSFER-PAIR | Matching outcomes beyond "duplicate": an imported line that is the other side of a transfer already… | new | planned | L-A | yes | ledger |
 | CAP-IMP-BUCKETS | Every row of a file is accounted for: a line, rejected with a reason, or a recognised… | new | partial | L-A | yes | none |
 | CAP-IMP-ANCHOR-CHECK | The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows… | change | partial | L-A | yes | none |
-| CAP-IMP-FX-PENDING | Foreign-currency card lines (original amount in metadata, price on the expense leg if shown) and… | new | planned | L-A | yes | ledger |
+| CAP-IMP-FX-PENDING | Foreign-currency card lines (original amount in metadata, price on the expense leg if shown) | new | planned | L-A | yes | ledger |
 | CAP-IMP-COMMIT | Register: confirm when duplicates or unbalanced rows exist ("Register Anyway"), then write, routed… | change | planned | L-A | yes | ledger |
 
 ## Reconciliation
