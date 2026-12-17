@@ -766,7 +766,7 @@ Next comes `reconcile.propose_fix` (`recon.proceed`), then the import, reconcile
 
 **Lane B, first three slices** (one design pass, a mock-up, before B3; ADR-0072 amendment: port v0.3's dashboards, not invent):
 - **B1 `dashboards.validate`**: `contracts/recipe.schema.json`, the one strict validator with located issues (ADR-0029), as a query op. Light. About 3–4 d.
-- **B2 `dashboards.run`** (the Decision's `recipes:run`, renamed by ADR-0029's amendment of 2026-12-14): the step DAG over the `QueryRunner` with `dsum` and the transforms the year and month reviews need. Full (money), with the v0.3 oracle on the seed dashboards. About 5–7 d. **Superseded as a plan by the B-core design** (`verticals/B-dashboards-core.md` B.15, S0335: 31 slices, about 39.5-55 agent days, with a cross-lane gate on A-import's I12 for BC10, BC19 and BC20).
+- **B2 `dashboards.run`** (the Decision's `recipes:run`, renamed by ADR-0029's amendment of 2026-12-14): the step DAG over the `QueryRunner` with `dsum` and the transforms the year and month reviews need. Full (money), with the v0.3 oracle on the seed dashboards. About 5–7 d. **Superseded as a plan by the B-core design** (`verticals/B-dashboards-core.md` B.15, S0335: 31 slices, about 39.5-55 agent days; since the B-boards commit, S1007, 35 slices, about 43.25-59.5, in Year-and-Month-first order; with a cross-lane gate on A-import's I12 for BC10, BC19 and BC20).
 - **B3 Year and month reviews**: ported as recipes, plus the Dashboards page with ECharts and the viz registry. Every figure is a drill-down link through `useDrillLink` (D6), and filters use AccountCombobox. Light. About 4–6 d. The owner sees their two main dashboards in v0.4, and agents can validate and run recipes.
 
 ---

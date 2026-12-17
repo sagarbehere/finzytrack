@@ -33,3 +33,19 @@ Private sources (read, not edited): B-boards draft 5b, the owner-input record of
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Base 1f63313d. Checks that accept, tag or refuse: none added or changed (docs only). Self-mutation: not applicable.
 - Population: B.8b's 32 edits, each applied once (edits 1-32; the list above names where an edit's place had nothing to change); B.11's records, each applied or handed to its named slice; every placeholder of the draft (`S____`, `2026-12-__`, `BL-xxxx`, `BL-yyyy`) resolved (grep finds none in `design/`); every archive file name in the draft (14 distinct names) replaced (grep for `.md`, `mockup/`, `.png` outside the repo's own files finds none).
+
+## Verifier
+- Round 1, head 72c2df40: PASS WITH FINDINGS. Attacks: 13 (B.8b edit by edit with a word diff, B.15 totals and order recomputed, Carries against B.15a's owners by script, codes and link keys, ADR quotes against the owner's words, a contradiction sweep against code and specs, the backlog rows, privacy over the range, the mock-up's bytes, three mutants on the ALLOW lines, the document checks).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Medium | c | B.15a named owners whose Carries cells lacked the finding (T13 on BC14, M4 on BC12b; and T13 on BC11, found by the rerun): added to the three cells; the Carries-against-owner script now reports 0 gaps (as on the base). |
+| F2 | Low | d | ADR-0029's note said "one addition": it now names the owner's picked extras ([OWN-B8]: the Savings rate card, the income breakdown table, the pivot as the account tree) besides the header Currency. |
+| F3 | Low | c | BL-1010's milestone `L-A` → `L-Accounts` (as BL-0643). |
+| F4 | Low | d | B-core: BC4 alone in the Light-batch sentence; BC7 depends on BC8 too (its SQL-frame vectors); the stale "joint review runs before the first slice" lines (status, B.15a, Reviews) and the "31 slices" lines (B.17, shared-layer §8, roadmap's B-core line) now say what S1007 changed; CAP-DASH-SEED-OVERVIEW's "future excluded" clause reworded to the amended rule; the joint read's count is 12 Medium (M1-M12; its own verdict line said 11), in B-core and B-boards' edit 31. |
+| F5 | Low | d | CAP-UI-DATE-PRESETS and CAP-ACCT-PERIOD-BAL gain a one-line "Changing: … BL-1009 / BL-1010" pointer; A-accounts.md stays the lane's. |
+
+- The verifier's question (TS23's dependencies outside the queue): recorded in roadmap §1, not reordered: after TS10 the queue reaches TS23 only through TS7, TS11, TS12, TS14, TS15, TS17, TS18, TS19 and TS21 (computed from A-transactions B.3's dependency column, transitively). Docs-only fixes: no new round (orchestrator).
+
+## Retro
+- About 3 h build and 30 min fix, 1 verifier round, findings 0H/1M/4L. Cheaper gate: when an edit list moves a carried finding to a new owner, run the Carries-against-owner script before the hand-off; and run `check_retired_terms.py` on the draft before the commit. Process checks: verifier doc check 5 catches / 0 false positives; retired terms 2 hits (1 rewording, 1 allowlisted number).
