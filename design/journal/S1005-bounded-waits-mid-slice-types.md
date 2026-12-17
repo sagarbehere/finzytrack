@@ -26,6 +26,22 @@ Base: 71d8dfbd.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Base 71d8dfbd. Red at the base: `HookModes.test_a_marked_push_runs_exactly_the_mid_slice_checks` (the base hook ran no `vue-tsc` in the mid-slice mode; the other 10 `HookModes` tests passed). Green after: `test_push_gate` and `test_hook_pins`, 104 tests.
-- Checks changed, each with its must-not-pass test: the mid-slice mode now runs `vue-tsc` → `test_a_marked_push_runs_exactly_the_mid_slice_checks` (exact list); the docs mode must not run it → `test_a_docs_push_runs_exactly_the_docs_checks` (exact list, `vue-tsc` filtered out); the full mode runs it exactly once → `test_an_unmarked_push_runs_every_check` (the hook's labels, in order, against what ran); the green record still needs it → `test_the_record_requires_exactly_what_each_mode_runs`.
+- Checks changed, each with its must-not-pass test: the mid-slice mode now runs `vue-tsc` → `test_a_marked_push_runs_exactly_the_mid_slice_checks` (exact list); the docs mode must not run it → `test_a_docs_push_runs_exactly_the_docs_checks` (exact list, `vue-tsc` filtered out); the full mode runs it exactly once and the green record still needs it → `test_the_record_requires_exactly_what_each_mode_runs` (the verifier's mutant M3: `test_an_unmarked_push_runs_every_check` reads its list from the hook, so it misses a duplicate line).
 - Self-mutation: optional on tooling and not run; the two loosenings (the condition dropped to `full` only, or widened to `docs`) each change an exact list one of the tests above compares.
 - Population: none claimed.
+
+## Verifier
+(Report in the private review archive, `S1005-verifier-r1.md`.)
+- Round 1, head b0ce5ef3: PASS WITH FINDINGS, one Low. Attacks: 9 (red at the base run as old code; mutants M1-M3 on the mode condition, all killed; a probe error code in the generated types fails `vue-tsc` in the contract test; the tree check; the full mode's order; every lane checkout has `vue-tsc`; odd mode outputs).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | d | PROCESS.md §6's docs-mode sentence said "the mid-slice set" though that set now holds `vue-tsc`, and `check_push.py`'s docstring said "both modes" of three: now "the mid-slice set but `vue-tsc`" and "the mid-slice and full modes". Docs only, no further round. |
+
+Also from the report, no finding: the hand-off named the wrong test for "full runs it once" (M3 is caught by the record-list test), corrected above; stated limit: a checkout without the frontend's packages now fails a mid-slice push too (the full mode already needed them; every lane checkout has them).
+
+**Rows at landing:** none (the slice filed and closed no backlog row).
+
+## Retro
+- Build 75 min, fix 10 min, 1 verifier round, findings 0H/0M/1L. Cheaper gate: none beyond this slice's own, which is the cheaper gate for S1500's escape. Process checks: push gate 0 catch / 0 false positive; generated 0 / 0; invariants 0 / 0.
+- For the owner's batch: the agent harness's own guidance suggests unbounded `until grep` waits, the likely source of the stuck loops; IMP-0131 overrides it in our agent files, and the orchestrator's prompts should say the same.
