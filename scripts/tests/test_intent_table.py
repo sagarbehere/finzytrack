@@ -328,7 +328,7 @@ class IntentTableTest(unittest.TestCase):
 
     def test_the_harness_models_name_existing_rows(self) -> None:
         rows = harness_rows()
-        self.assertEqual(set(rows), {"update_transaction", "rename_account", "import_append"})
+        self.assertEqual(set(rows), {"update_transaction", "rename_account", "import_append", "balance_add"})  # S2001
         self.assertLessEqual(set(rows.values()), set(self.ids))
 
 
