@@ -554,7 +554,9 @@ def test_the_brief_numbers_are_beancounts(tmp_path: Path) -> None:
     lg = make(tmp_path, {"main.beancount": fragment("FIFO", 2)})
     out = prepared(lg, adds=[sale(EMPTY)])
     assert out.new_errors == ()
-    entries, _, _ = loader.load_string(out.files[0].text)
+    written = tmp_path / "written.beancount"
+    written.write_text(out.files[0].text)
+    entries, _, _ = loader.load_file(str(written))
     (sold,) = [e for e in entries if isinstance(e, data.Transaction) and e.narration == "sell"]
     gain = next(p for p in sold.postings if p.account == "Income:Gains")
     assert getattr(gain.units, "number", None) == Decimal("-150.00")
