@@ -832,11 +832,11 @@ def test_a_key_written_twice_on_one_entry_is_beancounts_error_and_refused(tmp_pa
 
 def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
     ref = targets.Ref("i", "h" * 64)
-    f = ("2024-01-05", "*", None, "n", '["t"]', "[]")
+    f = ("2024-01-05", "*", None, "n", '["t"]', "[]", "Assets:A", "1.50", "USD", 0)
     meta = '{"filename": "/f", "lineno": 3, "k": 1}'
     rows = [
         ("i", "h" * 64, 2, "d", meta, *f),
-        ("i", "h" * 64, 2, "d", meta, *f),
+        ("i", "h" * 64, 2, "d", meta, *f[:6], "Assets:B", None, None, None),
         ("i", "h" * 64, 1, None, None, *f),
         ("j", "h" * 64, 5, "d", meta, *f),
         ("i", "h" * 64, "x", "d", "{}", *f),
@@ -846,14 +846,31 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
         ("i", "h" * 64, 8, "d", "[1]", *f),
         ("i", "h" * 64, 9, "d", meta, "2024-01-05", "*", None, "n", "[", "[]"),
         ("i", "h" * 64, 10, "d", meta, *f[:-1]),
+        ("i", "h" * 64, 11, "d", meta, *f[:7], "x", "USD", 0),  # a posting's number that cannot be read
+        ("i", "h" * 64, 11, "d", meta, *f),
+        ("i", "h" * 64, 12, "d", meta, *f[:6], 5, "1", "USD", 0),  # an account that is not text
+        ("i", "h" * 64, 13, "d", meta, *f[:9], "0"),  # an index that is not an integer
     ]
+    leg = targets.ShownPosting(0, "Assets:A", Decimal("1.50"), "USD")
     shown = targets.Shown(
-        "2024-01-05", "*", None, "n", frozenset({"t"}), frozenset(), {"filename": "/f", "lineno": 3, "k": 1}
+        "2024-01-05",
+        "*",
+        None,
+        "n",
+        frozenset({"t"}),
+        frozenset(),
+        {"filename": "/f", "lineno": 3, "k": 1},
+        (leg,),
     )
     assert targets.found_of_rows(rows, [ref]) == {
         ref: (
             targets.Found(1, None, None, dataclasses.replace(shown, meta={})),
-            targets.Found(2, "d", ("/f", 3), shown),
+            targets.Found(
+                2,
+                "d",
+                ("/f", 3),
+                dataclasses.replace(shown, postings=(leg, targets.ShownPosting(None, "Assets:B", None, None))),
+            ),
             targets.Found(4, "d", None, dataclasses.replace(shown, meta={"filename": "/f", "lineno": "3"})),
             targets.Found(5, "d", ("/f", 3), shown),  # another reference at the place the reference names (V2-1)
             targets.Found(6, "d", ("/f", 3), None),
@@ -861,6 +878,9 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
             targets.Found(8, "d", None, None),
             targets.Found(9, "d", ("/f", 3), None),
             targets.Found(10, "d", ("/f", 3), None),
+            targets.Found(11, "d", ("/f", 3), None),
+            targets.Found(12, "d", ("/f", 3), None),
+            targets.Found(13, "d", ("/f", 3), None),
         )
     }
 
@@ -870,8 +890,9 @@ def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
     key digest and place), in the load's order; never one at another place with the same digest (twins), nor one whose
     digest is none (no written entry, or a place two parsed entries claim)."""
     ref = targets.Ref("i", "h" * 64)
-    f = ("2024-01-05", "*", None, "n", "[]", "[]")
-    g = ("2024-02-05", "*", None, "n", "[]", "[]")
+    leg = ("Assets:A", "1", "USD", 0)
+    f = ("2024-01-05", "*", None, "n", "[]", "[]", *leg)
+    g = ("2024-02-05", "*", None, "n", "[]", "[]", *leg)
     at3 = '{"filename": "/f", "lineno": 3}'
     rows = [
         ("j", "k" * 64, 1, "d", at3, *g),  # another reference at the place: added
@@ -880,9 +901,18 @@ def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
         ("u", "u" * 64, 4, None, at3, *g),  # no written entry named
         ("v", "v" * 64, 5, "e", at3, *g),  # another digest
         ("w", "w" * 64, 6, "d", '{"filename": "/g", "lineno": 3}', *g),  # another file
-        ("x", "x" * 64, 7, "d", at3, "2024-03-05", "*", None, None, "[]", "[]"),  # unreadable shown: kept, as None
+        ("x", "x" * 64, 7, "d", at3, "2024-03-05", "*", None, None, "[]", "[]", *leg),  # unreadable shown: as None
     ]
-    shown = targets.Shown("2024-01-05", "*", None, "n", frozenset(), frozenset(), {"filename": "/f", "lineno": 3})
+    shown = targets.Shown(
+        "2024-01-05",
+        "*",
+        None,
+        "n",
+        frozenset(),
+        frozenset(),
+        {"filename": "/f", "lineno": 3},
+        (targets.ShownPosting(0, "Assets:A", Decimal("1"), "USD"),),
+    )
     assert targets.found_of_rows(rows, [ref]) == {
         ref: (
             targets.Found(1, "d", ("/f", 3), dataclasses.replace(shown, date="2024-02-05")),

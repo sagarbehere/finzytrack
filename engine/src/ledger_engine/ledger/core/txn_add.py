@@ -189,7 +189,7 @@ NAME_RULE: Final = "{what}, in NFC, without invisible characters (zero-width joi
 PLAIN: Final = "an amount must be a plain number: an optional minus sign, digits, and an optional decimal part"
 
 
-def _amount_refusal(amount: str) -> se.Refusal | None:
+def amount_refusal(amount: str) -> se.Refusal | None:
     if not plain_number(amount):
         return _bad(PLAIN)
     if sum(c.isdigit() for c in amount) > MAX_DIGITS:
@@ -213,7 +213,7 @@ def _leg(value: object) -> Leg | se.Refusal:
     if amount is not None and not isinstance(amount, str):
         return _bad(PLAIN)
     if amount is not None:
-        refused = _amount_refusal(amount)
+        refused = amount_refusal(amount)
         if refused is not None:
             return refused
     if commodity is not None and (not isinstance(commodity, str) or not _name_ok(commodity)):

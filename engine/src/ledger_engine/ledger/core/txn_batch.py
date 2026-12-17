@@ -1,11 +1,12 @@
-"""The `txn.batch` mutator's edit producer, part 1: edits of existing transactions' own fields (A-transactions B.2.4
-the `txn.batch` row, TS2; intent-table row `txn.batch`; ADR-0009 with its amendment of 2026-11-28 and S0326's
-implementation note; ADR-0026; S0330). Pure over the snapshot and the generation's rows (`targets.Lookup`):
-Beancount's parser and lexer only, nothing read or written.
+"""The `txn.batch` mutator's edit producer: edits of existing transactions' own fields (part 1: A-transactions B.2.4
+the `txn.batch` row, TS2; S0330) and of their postings (part 2: TS3; S1010; `ledger.core.postings`); intent-table
+row `txn.batch`; ADR-0009 with its amendment of 2026-11-28 and S0326's implementation note; ADR-0026. Pure over
+the snapshot and the generation's rows (`targets.Lookup`): Beancount's parser and lexer only, nothing read or
+written.
 
 **The request** (`PreviewParams.request`, JSON the sidecar's `transactions.propose_changes` builds, TS6): `{"edits":
 [edit, ...]}`, applied in order; each edit `{"target": {"id", "content_hash", "base"}, "date"?, "flag"?, "payee"?,
-"narration"?, "tags"?, "links"?, "meta"?}`, a key left out changing nothing:
+"narration"?, "tags"?, "links"?, "meta"?, "postings"?}`, a key left out changing nothing:
 - `target`: the transaction's TransactionId and content hash as the mirror shows them, and `base`, the key digest of
   the transaction the caller read (`transactions.list`'s `key_digest`; R2-T1), null when that row had none (a pad's or
   a plugin's transaction: refused `target_not_editable`, as the row's state is);
@@ -17,7 +18,10 @@ Beancount's parser and lexer only, nothing read or written.
   order; `kind` is `text`, `date`, `number` (a plain number, written as given), `bool` (`TRUE` or `FALSE`), `account`
   (under the ledger's own root names), `commodity` or `amount` (`"<plain number> <commodity>"`); a set overwrites
   the value the entry holds (the `base` check makes sure the caller saw it); removing a key the entry lacks changes
-  nothing. Posting fields and posting metadata are TS3's.
+  nothing;
+- `postings`: posting edits by `source_posting_index` (account, units, commodity, cost, price, add, remove; Q4's
+  `@@` rule; the written scale kept), applied after the fields above: `ledger.core.postings`' docstring, which states
+  their splice and their read-back. Posting metadata is not edited here (it passes through byte for byte).
 Several edits of one entry (by the place its reference resolves to) compose in order into one `Replace`; their
 `base`s must agree, else `target_changed` (one of them was made on an older reading).
 
@@ -56,7 +60,8 @@ the first line's last token (before its comment); a metadata value in place (its
 characters kept), a removed key's whole lines (a value over two lines included), a new key as one line after the
 transaction's last metadata line (else after the first line), indented as its first metadata line, else as its first
 posting, else two spaces. Every other character of the entry stays: comments, spacing, the postings with their
-amounts, costs, prices and metadata. The new text is a whole-entry `Replace` of the entry's span (`source_edit.locate`).
+amounts, costs, prices and metadata, except the posting parts a `postings` edit asks. The new text is a whole-entry
+`Replace` of the entry's span (`source_edit.locate`).
 
 **Whole-entry edits only** (R2-T15; BL-0471 (2); ADR-0074: the undo's tie rule relies on every recorded splice being
 its producer's whole edit range): every plan is held, before it is returned, to `whole_entry_only`: each edit a
@@ -67,7 +72,9 @@ edit, an undo's `Restore`, a narrowed span, or one that joins two entries.
 given by `pushtag`; a metadata key to remove only given by `pushmeta`; a tag or key to remove that is written on the
 entry and also pushed (it would stay: S0330 round 1, V4); a change of a tag, link or key whose loaded state differs
 from the written one (a plugin gives, takes or changes it: `Given`, F1; a request that leaves it as the user sees it
-changes nothing of it); a first line of another shape; mixed line endings in the entry. (A key written twice on one
+changes nothing of it); a posting edit of a transaction whose loaded postings are not its written ones as booked
+(`targets.postings_as_written`: a plugin adds, drops or changes a posting; `POSTINGS_GIVEN`; S1010); a first line of
+another shape; mixed line endings in the entry. (A key written twice on one
 entry is Beancount's parser error, refused by `locate`.)
 
 **The intended change:** per edited entry, the replacement of its key (as Beancount parses its file: `pushtag` and
@@ -97,11 +104,12 @@ from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import grammar
 from ledger_engine.ledger.core import entry_keys, targets, txn_add
 from ledger_engine.ledger.core import entry_text as et
+from ledger_engine.ledger.core import postings as pe
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 
 MUTATOR: Final = "txn.batch"
-FIELDS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "meta"})
+FIELDS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "meta", "postings"})
 TARGET_KEYS: Final = frozenset({"id", "content_hash", "base"})
 FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 """What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
@@ -129,6 +137,10 @@ DOCUMENT_RULE: Final = "a document key is attached or detached through the attac
 """Q1 (S0330 round 1): a `document*` key links a file (Fava's `link_documents`, the mirror's document count); setting
 or removing one is an attach or a detach, which `doc.txn-attach` (TS29) owns with its own gate (B.2.4 "Promotion")."""
 ALONE: Final = "the entry's text does not read alone"
+POSTINGS_GIVEN: Final = "a plugin adds, removes or changes this transaction's postings (why: plugin)"
+"""S1010 (B.2.4 "As built (S0330)": TS3 adds the postings to the plugin rule): a posting edit is refused when a
+loaded transaction at the entry's place shows other postings than the written ones as booking leaves them
+(`targets.postings_as_written`); an edit of the transaction's own fields still plans."""
 
 
 # ---- the request ---------------------------------------------------------------------------------------------------
@@ -174,6 +186,7 @@ class Edit:
     tags: Names | None
     links: Names | None
     meta: tuple[MetaOp, ...]
+    postings: tuple[pe.Op, ...] = ()
 
 
 def _bad(detail: str) -> se.Refusal:
@@ -365,6 +378,9 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
     meta = _meta_ops(o["meta"]) if "meta" in o else ()
     if isinstance(meta, se.Refusal):
         return meta
+    ops = pe.ops_of(o["postings"]) if "postings" in o else ()
+    if isinstance(ops, se.Refusal):
+        return ops
     return Edit(
         target[0],
         target[1],
@@ -376,6 +392,7 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
         tags,
         links,
         meta,
+        ops,
     )
 
 
@@ -439,9 +456,11 @@ class Given:
     links: Plugged
     keys: frozenset[str]  # metadata keys whose loaded value differs from the written one
     shown_keys: frozenset[str]  # of those, the ones a loaded transaction shows
+    postings_written: bool  # every loaded transaction's postings are the written ones as booked (S1010)
 
     @classmethod
-    def of(cls, written: targets.Shown, views: Sequence[targets.Shown]) -> Given:
+    def of(cls, entry: port.Transaction, views: Sequence[targets.Shown]) -> Given:
+        written = targets.Shown.of(entry)
         names = set(written.meta).union(*(v.meta for v in views)) - entry_keys.LOCATION
         missing = object()
         keys = frozenset(k for k in names if any(v.meta.get(k, missing) != written.meta.get(k, missing) for v in views))
@@ -450,6 +469,7 @@ class Given:
             Plugged.of(written.links, [v.links for v in views]),
             keys,
             frozenset(k for k in keys if any(k in v.meta for v in views)),
+            all(targets.postings_as_written(entry, v.postings) for v in views),
         )
 
     def allows(self, edit: Edit) -> bool:
@@ -470,17 +490,24 @@ class Wanted:
     links: set[str]
     meta: dict[str, object]  # without its location; the order Beancount gives (new keys last)
     given: Given
+    postings: pe.Wanted
     kinds: dict[str, str] = field(default_factory=dict[str, str])
 
     @classmethod
     def of(cls, located: targets.Located) -> Wanted:
         e = located.entry
         meta = {k: v for k, v in (e.meta or {}).items() if k not in entry_keys.LOCATION}
-        given = Given.of(targets.Shown.of(e), located.shown)
-        return cls(e.date, str(e.flag), e.payee, str(e.narration), set(e.tags), set(e.links), meta, given)
+        given = Given.of(e, located.shown)
+        legs = pe.Wanted(len(e.postings))
+        return cls(e.date, str(e.flag), e.payee, str(e.narration), set(e.tags), set(e.links), meta, given, legs)
 
     def fold(self, edit: Edit) -> se.Refusal | None:
-        """The edit applied after the ones before it; an edit of a name or key a plugin gives refuses (`Given`)."""
+        """The edit applied after the ones before it; an edit of a name or key a plugin gives refuses (`Given`), and
+        so does a posting edit of a transaction whose postings a plugin changes (`POSTINGS_GIVEN`)."""
+        if edit.postings and not self.given.postings_written:
+            return se.Refusal(se.Reason.NOT_EDITABLE, None, POSTINGS_GIVEN)
+        if (refused := self.postings.fold(edit.postings)) is not None:
+            return refused
         if not self.given.allows(edit):
             return se.Refusal(se.Reason.NOT_EDITABLE, None, GIVEN)
         if edit.date is not None:
@@ -543,6 +570,7 @@ class Text:
     items: tuple[Item, ...]  # the transaction's own metadata lines
     name_lines: tuple[et.Line, ...]  # lines holding only tags and links
     posting_indent: str | None
+    postings: tuple[pe.Lines, ...] = ()  # each posting's line, to the end of its last metadata line
 
 
 def read_text(text: str) -> Text:
@@ -553,6 +581,7 @@ def read_text(text: str) -> Text:
         raise et.NotEditable(FIRST_LINE)
     items: list[Item] = []
     names: list[et.Line] = []
+    legs: list[pe.Lines] = []
     posting_indent: str | None = None
     for line in ls[1:]:
         body = line.body
@@ -571,10 +600,13 @@ def read_text(text: str) -> Text:
                 items.append(
                     Item(cast("str", body[0].value), line.start, body[1].end, start, end, line.end, line.indent)
                 )
+            else:  # a posting's own metadata: the posting's lines reach to its end
+                legs[-1] = pe.Lines(legs[-1].line, line.end)
             continue
         if posting_indent is None:
             posting_indent = line.indent
-    return Text(head, tuple(items), tuple(names), posting_indent)
+        legs.append(pe.Lines(line, line.end))
+    return Text(head, tuple(items), tuple(names), posting_indent, tuple(legs))
 
 
 def _only(text: Text, key: str) -> Item | None:
@@ -679,13 +711,14 @@ class Spliced:
     alone: port.Transaction  # the old text's own reading, as the new text must read with the edit applied
     expected_alone: port.Transaction
     expected_file: port.Transaction
+    expects: tuple[pe.Expect, ...] | None = None  # the postings as asked (None: no posting edit, all as they were)
 
 
-def _alone(t: et.SpanText) -> port.Transaction:
-    entries, errors, _ = port.parse_string(t.old.encode(), t.path)
-    if errors or len(entries) != 1 or not isinstance(entries[0], port.Transaction):  # never: `locate` read it alone
+def _alone(t: et.SpanText) -> tuple[port.Transaction, dict[int, port.WrittenPosting]]:
+    read = pe.parse_alone(t.old, t.path)
+    if read is None:  # never: `locate` read it alone
         raise et.NotEditable(ALONE)
-    return entries[0]
+    return read
 
 
 def _no_push() -> tuple[frozenset[str], frozenset[str]]:
@@ -717,7 +750,7 @@ def splice(
     """The entry's text with the wanted fields spliced in (the module's "The splice"), and what Beancount must read;
     `pushed`: the tags and keys a push gives the entry (`pushes`)."""
     text = read_text(t.old)
-    alone = _alone(t)
+    alone, forms = _alone(t)
     plan = _Plan()
     head = text.head.body
     if w.date != file_entry.date:
@@ -738,6 +771,11 @@ def splice(
         at = text.items[-1].line_end if text.items else text.head.end
         indent = text.items[0].indent if text.items else (text.posting_indent or "  ")
         plan.pieces.append(et.Piece(at, at, "".join(f"{indent}{line}\n" for line in plan.added)))
+    expects: list[pe.Expect] | None = None
+    if w.postings.touched():
+        indent = text.posting_indent or (text.items[0].indent if text.items else "  ")
+        legs, expects = pe.splice(t.old, text.postings, alone, forms, w.postings, indent)
+        plan.pieces += legs
     new = et.spliced(t.old, plan.pieces)
     asked = {
         name: value
@@ -756,15 +794,23 @@ def splice(
     expected_file = _expected(file_entry, asked, removed, added)._replace(
         tags=frozenset(w.tags), links=frozenset(w.links)
     )
-    return Spliced(new, alone, expected_alone, expected_file)
+    return Spliced(new, alone, expected_alone, expected_file, None if expects is None else tuple(expects))
 
 
-def _reads_back(new: str, path: str, expected: port.Transaction) -> bool:
-    """Beancount's parse of the new text alone is one transaction, with no error, whose key is `expected`'s."""
-    entries, errors, _ = port.parse_string(new.encode(), path)
-    if errors or len(entries) != 1 or not isinstance(entries[0], port.Transaction):
-        return False
-    return entry_keys.entry_key(entries[0]) == entry_keys.entry_key(expected)
+def reads_back(new: str, path: str, made: Spliced) -> port.Transaction | None:
+    """Beancount's parse of the new text alone, when it is one transaction, with no error, whose key is the expected
+    one's; with a posting edit, its fields' key is the expected one's and its postings are the asked ones as
+    Beancount's parser received them (`postings.reads_as`). None otherwise."""
+    read = pe.parse_alone(new, path)
+    if read is None:
+        return None
+    got, forms = read
+    if made.expects is None:
+        return got if entry_keys.entry_key(got) == entry_keys.entry_key(made.expected_alone) else None
+    head = entry_keys.entry_key(got._replace(postings=[]))
+    if head != entry_keys.entry_key(made.expected_alone._replace(postings=[])):
+        return None
+    return got if pe.reads_as(got, forms, made.expects) else None
 
 
 # ---- whole-entry edits only ----------------------------------------------------------------------------------------
@@ -790,6 +836,7 @@ def whole_entry_only(snapshot: se.Snapshot, plan: se.EditPlan) -> se.Refusal | N
 def _accounts(snapshot: se.Snapshot, edits: Sequence[Edit], root: str) -> se.Refusal | None:
     """Each `account` value is an account under the ledger's own root names (`grammar.parse_account`, EP-23)."""
     names = [op.value.text for e in edits for op in e.meta if op.kind == "account" and op.value is not None]
+    names += [name for e in edits for name in pe.accounts_of(e.postings)]
     if not names:
         return None
     parsed = snapshot.parsed(root)
@@ -832,6 +879,8 @@ def produce(
     for target in located:
         lines.setdefault(target.path, []).append(target.lineno)
     for target, (found, _, wanted) in located.items():
+        if (refused := wanted.postings.refusal()) is not None:
+            return se.Refusal(refused.reason, target.path, refused.detail)
         span = se.locate(snapshot, target)
         if isinstance(span, se.Refusal):
             return span
@@ -842,14 +891,16 @@ def produce(
             return se.Refusal(se.Reason.NOT_EDITABLE, target.path, f"the transaction's text: {e}")
         if made.new == t.old:
             continue
-        if not _reads_back(made.new, t.path, made.expected_alone):
+        read = reads_back(made.new, t.path, made)
+        if read is None:
             return _bad("Beancount does not read the text as the requested edit")
+        expected_file = made.expected_file
+        if made.expects is not None:  # the postings as Beancount read them, each held to the asked one above
+            expected_file = expected_file._replace(postings=pe.file_postings(read.postings, found.entry, made.expects))
         if entry_keys.key_of_text(made.new.replace("\n", t.newline), target.path) is None:
             return _bad("Beancount does not read the text in the file's line endings as one entry")
         replaces.append(se.Replace(span, made.new))
-        intents.append(
-            sd.Replacement(target, entry_keys.entry_key(found.entry), entry_keys.entry_key(made.expected_file))
-        )
+        intents.append(sd.Replacement(target, entry_keys.entry_key(found.entry), entry_keys.entry_key(expected_file)))
     if not replaces:
         return se.Refusal(se.Reason.NOTHING_TO_CHANGE, None, "the transactions already are as asked")
     plan = se.EditPlan.of(snapshot, {r.span.target.path for r in replaces}, replaces)

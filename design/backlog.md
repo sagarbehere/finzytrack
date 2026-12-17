@@ -266,8 +266,8 @@ Evidence: `review:L3`, `review:L3-verif`, `review:11`; index `review:99 §4.4`.
 | ID | Title | Sev | Area | Milestone | Status | Doubles | Ref |
 |---|---|---|---|---|---|---|---|
 | L3-01 | The sale form submits exact units (no 2-dp rounding) | Critical | WS-KERNEL | L-Investments | open | — | `review:L3` |
-| L3-02 | Transactions with a cost or price can be edited (`@@`, cost date and lot label kept) | High | WS-WRITE | L-A | open | L3.M-5, L3.M-6, L8.M-3 | `review:L3` |
-| L3-03 | `@@` total prices are kept as written (design point open, D1 §8; resolve before WS-WRITE stage 4) | Medium | WS-WRITE | L-A | open | L3.M-3, L3.M-4 | `review:L3` |
+| L3-02 | Transactions with a cost or price can be edited (`@@`, cost date and lot label kept) **Engine half done (S1010, TS3):** `txn.batch` edits a posting's cost and price keeping `@@`, cost dates and labels; the screen is TS16. | High | WS-WRITE | L-A | open | L3.M-5, L3.M-6, L8.M-3 | `review:L3` |
+| L3-03 | `@@` total prices are kept as written (design point open, D1 §8; resolve before WS-WRITE stage 4) **Decided (Q4, owner 2026-12-10: "Keep the total (Recommended)") and built in the engine (S1010):** a units edit never touches a `@@` total; the per-unit display is TS16. | Medium | WS-WRITE | L-A | open | L3.M-3, L3.M-4 | `review:L3` |
 | L3-04 | Account-name validation matches Beancount, including custom root names | High | WS-KERNEL | L-Accounts | open | L3.M-2 | `review:L3` |
 | L3-05 | The written decimal scale is preserved; derived amounts are quantized | High | WS-KERNEL | L-Accounts | open | L3.M-7, L3.M-8 | `review:L3` |
 | L3-06 | Period balances are exact; Equity is cumulative; one meaning of "as of" **S0324 (AC1b) built `accounts.balances`: Income and Expenses over the period, every other kind a balance at the end of `as_of`, exact; stays in-progress after S0324 lands: UI1a's period control and header show the one "as of"** | High | WS-KERNEL | L-Accounts | in-progress | — | `review:L3` |
@@ -279,7 +279,7 @@ Evidence: `review:L3`, `review:L3-verif`, `review:11`; index `review:99 §4.4`.
 | L3-12 | One PriceIndex: as-of, quote currency, staleness, future prices excluded (built by lane B's BC11 to I-investments B.2a's definition, ADR-0077; staleness by Investments' M1; BL-0651; S0339) | Medium | WS-KERNEL | L-B | open | — | `review:L3` |
 | L3-13 | Reporting currency and cash are separate concepts (currency roles) | Medium | WS-KERNEL | L-Investments | open | — | `review:L3` |
 | L3-14 | The unknown-account default comes from the Ledger Profile | Low | WS-KERNEL | L-Accounts | open | — | `review:L3` |
-| L3-15 | Typed metadata keeps its type on edit; one document-key rule | Medium | WS-WRITE | L-A | open | — | `review:L3` |
+| L3-15 | Typed metadata keeps its type on edit; one document-key rule **Engine (S0330, S1010):** transaction metadata keeps its type on a field edit, posting metadata passes through every posting edit byte for byte. | Medium | WS-WRITE | L-A | open | — | `review:L3` |
 | L3-16 | Dead constants removed; one meaning of `source_account` | Low | WS-KERNEL | L-Accounts | open | — | `review:L3` |
 | L3-17 | Small kernel fixes (commodity regex, treemap rollup, sort comparators, OFX currency default) | Low | WS-KERNEL | L-B | open | — | `review:L3` |
 | L3.M-9 | Rounding is HALF_EVEN on both sides | Low | WS-KERNEL | L-Accounts | open | — | `review:L3-verif` |

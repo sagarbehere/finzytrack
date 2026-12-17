@@ -13,7 +13,9 @@ with or without a payee (quotes, backslashes and non-ASCII among them), a narrat
 comment on the first line, a line of tags of its own, typed metadata, comment lines, postings with an amount left out,
 a total cost with a date and a label and a total price (`{{...}} @@`), a price per unit (`@`), posting metadata, inline
 comments; column-0 comments, org headings and blank lines between them; an optional `pushtag` and an optional
-`pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7).
+`pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7). `txn.batch`'s requests also
+edit those postings (S1010, TS3: `posting_ops`): account, units, commodity, cost, price, an amount left out, a posting
+removed and one added.
 
 **Two tiers** (as `test_write_sequence_model.py`'s): 40 examples per producer at every push and in T1;
 `FT_PRODUCERS_PROPERTY=deep` runs 400 per producer (about 3 s each) for T2 and the owner's long runs.
@@ -80,6 +82,7 @@ class Block:
     links: tuple[str, ...]
     keys: tuple[str, ...]
     pushed: bool
+    shape: str = "plain"  # the first posting: `plain`, `cost` (`{{...}} @@`) or `price` (`@`); S1010
 
 
 @dataclasses.dataclass
@@ -95,7 +98,7 @@ def q(text: str) -> str:
 @st.composite
 def txn_lines(
     draw: st.DrawFn, narration: str, indent: str
-) -> tuple[list[str], tuple[str, ...], tuple[str, ...], tuple[str, ...]]:
+) -> tuple[list[str], tuple[str, ...], tuple[str, ...], tuple[str, ...], str]:
     date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 300)))
     flag = draw(st.sampled_from(["*", "!", "txn"]))
     head = [date.isoformat(), flag]
@@ -133,7 +136,7 @@ def txn_lines(
     if draw(st.booleans()):
         lines.append(f'{indent}{indent}pm: "p"')
     lines.append(f"{indent}{second}" + ("" if shape != "plain" or draw(st.booleans()) else f"  {amount} USD"))
-    return lines, tags, links, tuple(keys)
+    return lines, tags, links, tuple(keys), shape
 
 
 @st.composite
@@ -184,11 +187,11 @@ def ledgers(draw: st.DrawFn) -> Gen:
             indent = draw(st.sampled_from(["  ", "\t", "    "]))
             narration = f"t{count}"
             count += 1
-            lines, tags, links, keys = draw(txn_lines(narration, indent))
+            lines, tags, links, keys, shape = draw(txn_lines(narration, indent))
             start = offset
             for line in lines:
                 put(line)
-            blocks.append(Block(name, start, offset, narration, tags, links, keys, pushing))
+            blocks.append(Block(name, start, offset, narration, tags, links, keys, pushing, shape))
         if pushing:
             put("poptag #trip")
         if pushing_meta:
@@ -292,8 +295,60 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
             fields["narration"] = f"{b.narration} edited"
         if draw(st.booleans()):
             fields["meta"] = [*fields.get("meta", []), {"set": "src", "kind": "text", "value": "mine"}]
+        if draw(st.booleans()):
+            fields["postings"] = draw(posting_ops(b))
         edits.append({"target": target_of(m, b.narration), **fields})
     return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
+
+
+NUMBERS = ("12.50", "-3", "0.000", "1500.10", "7")
+COSTS: tuple[dict[str, str], ...] = (
+    {"form": "{{}}", "total": "1046.10", "currency": "USD", "date": "2024-01-02"},
+    {"form": "{}", "per": "100.5", "currency": "USD", "label": "lot b"},
+    {"form": "{}", "per": "10", "total": "5.00", "currency": "USD", "date": "2023-12-31"},
+)
+PRICES: tuple[dict[str, str] | None, ...] = (
+    {"form": "@", "number": "1.25", "currency": "USD"},
+    {"form": "@@", "number": "99.90", "currency": "USD"},
+    None,
+)
+
+
+@st.composite
+def posting_ops(draw: st.DrawFn, b: Block) -> list[dict[str, Any]]:
+    """Posting edits on a generated transaction's two written postings (S1010; TS3): the account, the units (Q4:
+    under a `@@` total, the total stays), the commodity, the cost, the price, an amount left out, a posting removed
+    and one added."""
+    ops: list[dict[str, Any]] = []
+    first: dict[str, Any] = {}
+    if draw(st.booleans()):
+        # never zero units under a total cost: Beancount's own load raises on it (the contract refuses that plan at
+        # its load step; pinned in `test_txn_batch_postings.py`)
+        first["units"] = draw(st.sampled_from([n for n in NUMBERS if b.shape != "cost" or n.strip("-0.")]))
+    if b.shape == "plain" and draw(st.booleans()):
+        first["account"] = draw(st.sampled_from(ACCOUNTS))
+    if b.shape == "price" and draw(st.booleans()):
+        first["commodity"] = draw(st.sampled_from(["GBP", "EUR"]))
+    if b.shape == "cost" and draw(st.booleans()):
+        first["cost"] = draw(st.sampled_from(COSTS))
+    if b.shape != "cost" and draw(st.booleans()):
+        first["price"] = draw(st.sampled_from(PRICES))
+    if first:
+        ops.append({"index": 0, **first})
+    second = draw(st.sampled_from(["keep", "units", "account", "remove", "leave out"]))
+    if second == "units":
+        ops.append({"index": 1, "units": draw(st.sampled_from(NUMBERS)), "commodity": "USD"})
+    elif second == "account":
+        ops.append({"index": 1, "account": draw(st.sampled_from(ACCOUNTS))})
+    elif second == "remove":
+        ops.append({"remove": 1})
+    elif second == "leave out":
+        ops.append({"index": 1, "units": None, "commodity": None})
+    if second == "remove" or draw(st.booleans()):
+        ops.append({"add": {"account": draw(st.sampled_from(ACCOUNTS)), "units": "1.00", "commodity": "USD"}})
+    if not ops:
+        ops.append({"index": 0, "units": "4.20"})
+    return ops
 
 
 def record(change_id: str, out: contract.Prepared) -> dict[str, Any]:

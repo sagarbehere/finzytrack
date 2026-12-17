@@ -376,8 +376,8 @@ engine/src/ledger_engine/
                  contract's steps 1, 2 and 2b: parse, diff, outside_spans; S0116);
                  ledger_set.py: LedgerSet, the extended Fingerprint as a value, encode/digest (S0051);
                  the producers txn_add.py (S0235), undo.py (S0262) and txn_batch.py (S0330: the transaction's own
-                 fields spliced into a whole-entry Replace); targets.py (the TransactionId resolver over the pinned
-                 generation's rows, BL-0059, S0330); entry_text.py (an entry's text token by token and spliced, the
+                 fields spliced into a whole-entry Replace; S1010: its posting edits, postings.py); targets.py (the
+                 TransactionId resolver over the pinned generation's rows, BL-0059, S0330); entry_text.py (an entry's text token by token and spliced, the
                  splicing producers' shared reading, S0330)
     overlay.py   load(root, overlay, policy) -> Loaded | LoadRefused  (the D2 replica of _parse_recursive, pinned;
                  ADR-0010; encrypted files, unreached candidates and policy refusals refuse the whole load) (S0049);
