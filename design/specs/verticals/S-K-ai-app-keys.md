@@ -361,6 +361,14 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
     defended (POSIX), at every start (S0323 round 3, V3-1); the user's own app folder that others may write in is
     made private at start (S0323 round 2, V2-1); on Windows neither is checked (S0323, RT-1), and on macOS an ACL
     that opens a folder of private mode to others is not judged (V3-4).
+16. The undo chain cannot see a record a newer Finzytrack wrote (S1006 data-safety red team RT-2; since S0280): it
+    reads Activity by the app's key, and a newer record's parties are not read, so its "stop before a change it cannot
+    judge" never fires for one; each undo is still its own propose and the chain stops at one that needs a look. K3b
+    fixes it (BL-1008).
+17. Import sessions written by K1c (S1006) hold a four-item owner in session format 1: an older build reads them as
+    damaged and offers to remove them (RT-3, D5). No released build reads sessions, so this stays a stated limit; the
+    rule for the next change to a session owner's shape (or any other field an older build would refuse) is to bump
+    the session file's `format` and give the reader a "newer" refusal first, as the trail did (INV-17).
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

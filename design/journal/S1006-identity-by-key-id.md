@@ -88,3 +88,20 @@
 
 - **Fix round 1** changes tests, docs, the backlog and the gallery's invented server (`frontend/src/app/gallery/activityServer.ts`, a test fixture shipped only in the dev gallery); no product code. The architecture test's stated limits are in its docstring (by names; a module that imports neither caller type is not read); one name reviewed as no caller: `owner` in `WorkspaceApplies.apply` (a change id).
 - **Fix round 1 mutants** (IMP-0096: on what the fix covers; plans `s1006-r1-plan.toml` and `s1006-r1-fe-plan.toml` in the session scratchpad, at `3e8ac5dd`, through the heavy gate): the verifier's survivors M11, M24 (and its proposer twin M24b), M28, M29, M31, M33 and F01: 8 tried, 8 killed. The architecture test (tooling) is held by its own must-not-pass list, which includes lane/import's four shapes; run on lane/import's head files it reports exactly those sites plus the pre-merge forms of this slice's own.
+
+## Data-safety red team
+- On `1cd915be` (`finzytrack-design/…/reviews/S1006-redteam-data.md`): PASS WITH FINDINGS, no High. Held: takeover after a rename or a same-name re-create, format-3 records across builds (a format-2 build reads every one as `Newer` and never settles, trims or sets it aside), every name the key may have round-trips, revoke/block/remove against dispatch, who a record names, listing and marking by key.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | c | V1-F1 sharpened: after lane/import's merge, a create's retry after a rename makes a second session, and creates turn by name while the sweep goes by key. Covered by fix round 1's architecture test and §7.2 note; BL-1007 names both consequences. |
+| RT-2 | Low | e | Pre-existing (S0280): the chain's list filters never select a newer build's record, so its "stop at a newer record" rule cannot fire. Stated (S-K §13 item 16); BL-1008 for K3b. |
+| RT-3 | Low | e | An older build reads a session this build writes as damaged (D5). Option (a), as the orchestrator directed: kept as a stated limit (S-K §13 item 17); shared-layer §2.8 gains the rule that the next change to a session file's shape bumps its format with a "newer" refusal first. |
+| RT-4 | Info | e | "Dispatched" includes a queued save or turn a revoke does not reach; already stated in §3. No change. |
+
+## Lands
+S1006 lands at the commit "S1006 lands", after one verifier round (PASS WITH FINDINGS at `1cd915be`, no High) and the data-safety red team (PASS WITH FINDINGS at `1cd915be`, no High); fix round 1 (`1cd915be..27614c13` and this commit) changed tests, docs, the backlog and the gallery's invented server only, so no fresh round (PROCESS.md §3 review budget, Full row: a fresh round follows a product-code fix). BL-0552 done; BL-0518 stays `in-progress` (K2-K4); CAP-MCP-KEYS stays `partial`. Gates at `27614c13`: backend pytest (11774 passed), vitest (3154 passed), the fix round's mutants (8 of 8 killed).
+
+## Retro
+- Build about 150 min (much of it waiting on the load gate), fix about 35 min, 1 verifier round + 1 data-safety red team, findings 0H/3M/6L (+1 Info). Cheaper gate: the brief's Neighbours named "every site that compares callers" but no check kept it so; an identity change should bring its architecture scan in the same slice (the `==` trap and the lane's sites were the one Medium pair). Process checks: heavy-gate 0 catch / 0 false positive (it held runs at load 25-80 for long stretches; one run timed out unstarted); pre-commit generated-files check 1 catch (limits.gen.ts) / 0 false positive; pyright platforms 1 catch (untyped lambdas in a test) / 0 false positive; mutants 2 survivors across rounds, 1 equivalent.
+- For the owner's batch: an AI app is now its key everywhere (a rename keeps its work its own; a revoke stops calls not yet started); lane/import must switch four places to the key when it merges next (BL-1007), and an architecture test will fail its merge until it does.
