@@ -738,6 +738,8 @@ def test_the_app_imports_and_reads_ofx_with_no_home_folder(tmp_path: Path) -> No
         "    raise RuntimeError('Could not determine home directory.')\n"
         "pathlib.Path.home = classmethod(no_home)\n"
         "import app.main\n"
+        "from app.importing.adapters.ofxtools_parts import date_pattern\n"
+        "assert date_pattern().match('20260305')\n"  # either part may be the first one asked for
         "from app.importing.adapters.ofx import read_ofx\n"
         "with open(sys.argv[1], 'rb') as f:\n"
         "    (statement,) = read_ofx(f).statements\n"

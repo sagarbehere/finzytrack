@@ -214,9 +214,13 @@ def read_by_path(
         raise FileUnreadable("extension")  # a link's final target, before it is opened (RS-4)
     if not stat.S_ISREG(_look(target).st_mode):
         raise FileUnreadable("not_a_file")  # before it is opened (V-5)
-    flags, nonblocking = _open_flags()
     try:
-        fd = os.open(target, flags)
+        # read only; no final link followed; a FIFO never holds the open (Windows has neither flag). The flags are
+        # written in place: the write scan reads them (tests/integrity/test_workspace_open.py)
+        fd = os.open(
+            target,
+            os.O_RDONLY | os.O_BINARY if sys.platform == "win32" else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
     except ValueError:
         raise FileUnreadable("missing") from None
     except OSError as e:
@@ -225,7 +229,7 @@ def read_by_path(
         raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
     opened = False
     try:
-        before = _regular(fd, nonblocking)
+        before = _regular(fd)
         raw = os.fdopen(fd, "rb", buffering=0)
         opened = True
     finally:
@@ -255,21 +259,13 @@ def _of_type(name: str, extensions: frozenset[str]) -> bool:
     return os.path.splitext(name)[1].lower() in extensions
 
 
-def _open_flags() -> tuple[int, bool]:
-    """The final open's flags, and whether they hold `O_NONBLOCK`. POSIX: read only, no final link followed, and a
-    FIFO never holds the open. Windows has neither of those flags (`O_BINARY`: no newline translation), and its
-    `set_blocking` serves pipes only, refusing a file (S1501): so nothing is to be reset there."""
-    if sys.platform == "win32" or _windows():  # the platform test, for the type checker; the seam, for tests
-        return os.O_RDONLY | getattr(os, "O_BINARY", 0), False
-    return os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, True
-
-
-def _regular(fd: int, nonblocking: bool) -> os.stat_result:
+def _regular(fd: int) -> os.stat_result:
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode):
         raise FileUnreadable("not_a_file")
-    if nonblocking:
-        # O_NONBLOCK only kept a FIFO from holding the open; reset, as a file system may honour it on a file and a
-        # read would then return short
+    if not _windows():
+        # POSIX: O_NONBLOCK only kept a FIFO from holding the open; reset, as a file system may honour it on a file
+        # and a read would then return short. Windows: the open sets no O_NONBLOCK, and its `set_blocking` serves
+        # pipes only, refusing a file (S1501)
         os.set_blocking(fd, True)
     return st

@@ -104,9 +104,9 @@ size ofxtools' patterns fail in seconds and at a size where the work, not the ca
 goes only through the parts it knows, a fixed depth.
 
 Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
-module loads only ofxtools' `header` and `Types` (`ofxtools_parts`, S1501): never its package `__init__`, so neither its
-network client (`ofxtools.Client`: `urllib.request`, `http.client`, `ssl`) nor `ofxtools.config` (which asks for the
-home folder) is loaded, and importing opens no connection (tests).
+module loads nothing of ofxtools; the first read loads only its `header` and `Types` (`ofxtools_parts`, S1501), never
+its package `__init__`, so neither its network client (`ofxtools.Client`: `urllib.request`, `http.client`, `ssl`) nor
+`ofxtools.config` (which asks for the home folder) is loaded, and nothing opens a connection (tests).
 """
 
 from __future__ import annotations
@@ -116,15 +116,18 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, time, timedelta
 from decimal import Decimal
-from typing import BinaryIO, Final
+from typing import TYPE_CHECKING, BinaryIO, Final
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.sax import saxutils
 
 from app.domain.minor_units import minor_unit
 from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, DecimalMark, Unreadable, parse_amount
 from app.domain.text import UntrustedText
-from app.importing.adapters.ofxtools_parts import DT_REGEX, OFXHeaderV1, OFXHeaderV2
+from app.importing.adapters.ofxtools_parts import date_pattern, header_classes
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, raw_text
+
+if TYPE_CHECKING:
+    from ofxtools.header import OFXHeaderV1, OFXHeaderV2
 
 __all__ = [
     "HEAD",
@@ -345,12 +348,13 @@ def _head(data: bytes) -> tuple[str, int]:
     while data.startswith(_BOM, pos):  # one or more (red team N3): each says only "UTF-8"
         pos += len(_BOM)
     pos = _spaces(data, pos)
+    header_v1, header_v2 = header_classes()
     if (v1 := _V1_HEADER.match(data, pos)) is not None:
         f = {k: v.decode("ascii") for k, v in v1.groupdict().items() if v is not None}
-        if f["charset"] not in OFXHeaderV1.codecs:
+        if f["charset"] not in header_v1.codecs:
             raise UnreadableFile(_CHARSET)
         header: OFXHeaderV1 | OFXHeaderV2 = _header(
-            lambda: OFXHeaderV1(
+            lambda: header_v1(
                 f["version"],
                 int(f["ofxheader"]),
                 f["data"],
@@ -374,7 +378,7 @@ def _head(data: bytes) -> tuple[str, int]:
         if len(f) != len(attributes) or not f.keys() <= _V2_FIELDS or "VERSION" not in f:
             raise UnreadableFile(NOT_OFX)
         header = _header(
-            lambda: OFXHeaderV2(
+            lambda: header_v2(
                 f["VERSION"],
                 int(f.get("OFXHEADER", "200")),
                 f.get("SECURITY"),
@@ -575,7 +579,7 @@ def _zones(
 def _offset(text: str | None) -> str | None:
     """The offset from UTC an OFX date states (`[-5:EST]`, `[5.45]`) as `±HH:MM`, its name aside; None when it states
     none. An offset that is no number is kept as written after a `?`, told apart from every other."""
-    match = DT_REGEX.match(text) if text else None
+    match = date_pattern().match(text) if text else None
     if match is None or match["gmt_offset_hours"] is None:
         return None
     hours = match["gmt_offset_hours"]
@@ -800,7 +804,7 @@ def _moment(text: str) -> tuple[date, time | None] | Unreadable:
     moved through UTC)."""
     if not text:
         return DATE_EMPTY
-    match = DT_REGEX.match(text)
+    match = date_pattern().match(text)
     if match is None or match.end() != len(text):
         return OFX_DATE
     try:
