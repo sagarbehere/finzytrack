@@ -41,8 +41,8 @@ by name); the hash pass is not cancelled by a stop (it runs only after the head 
 bytes as they stood at its pass; a writer that changes them between that pass and the reader's and restores the size
 and modification time is not seen (an outside writer, beside its own file). On Windows `O_NOFOLLOW` and `O_NONBLOCK`
 do not exist: the final open is of the resolved path, and a reparse point that is no link is followed as the system
-follows it. The path input is offered on the desktop and on loopback only (ADR-0040; the sidecar serves nothing else
-today).
+follows it; with no `O_NONBLOCK`, nothing is reset after the open (Windows's `set_blocking` refuses a file, S1501).
+The path input is offered on the desktop and on loopback only (ADR-0040; the sidecar serves nothing else today).
 """
 
 from __future__ import annotations
@@ -214,12 +214,9 @@ def read_by_path(
         raise FileUnreadable("extension")  # a link's final target, before it is opened (RS-4)
     if not stat.S_ISREG(_look(target).st_mode):
         raise FileUnreadable("not_a_file")  # before it is opened (V-5)
+    flags, nonblocking = _open_flags()
     try:
-        # read only; no final link followed; a FIFO never holds the open (Windows has neither flag)
-        fd = os.open(
-            target,
-            os.O_RDONLY | os.O_BINARY if sys.platform == "win32" else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
-        )
+        fd = os.open(target, flags)
     except ValueError:
         raise FileUnreadable("missing") from None
     except OSError as e:
@@ -228,7 +225,7 @@ def read_by_path(
         raise FileUnreadable("missing" if e.errno in _MISSING else "unreadable") from None
     opened = False
     try:
-        before = _regular(fd)
+        before = _regular(fd, nonblocking)
         raw = os.fdopen(fd, "rb", buffering=0)
         opened = True
     finally:
@@ -258,10 +255,21 @@ def _of_type(name: str, extensions: frozenset[str]) -> bool:
     return os.path.splitext(name)[1].lower() in extensions
 
 
-def _regular(fd: int) -> os.stat_result:
+def _open_flags() -> tuple[int, bool]:
+    """The final open's flags, and whether they hold `O_NONBLOCK`. POSIX: read only, no final link followed, and a
+    FIFO never holds the open. Windows has neither of those flags (`O_BINARY`: no newline translation), and its
+    `set_blocking` serves pipes only, refusing a file (S1501): so nothing is to be reset there."""
+    if sys.platform == "win32" or _windows():  # the platform test, for the type checker; the seam, for tests
+        return os.O_RDONLY | getattr(os, "O_BINARY", 0), False
+    return os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, True
+
+
+def _regular(fd: int, nonblocking: bool) -> os.stat_result:
     st = os.fstat(fd)
     if not stat.S_ISREG(st.st_mode):
         raise FileUnreadable("not_a_file")
-    if hasattr(os, "set_blocking"):
-        os.set_blocking(fd, True)  # O_NONBLOCK only kept a FIFO from holding the open
+    if nonblocking:
+        # O_NONBLOCK only kept a FIFO from holding the open; reset, as a file system may honour it on a file and a
+        # read would then return short
+        os.set_blocking(fd, True)
     return st

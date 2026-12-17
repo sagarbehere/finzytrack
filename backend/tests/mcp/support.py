@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+from anyio.from_thread import BlockingPortal
 from fastapi import FastAPI
 
 from app.api.callers import CLIENT_HEADER
@@ -45,7 +46,11 @@ class SignedResponse:
 
 class Agent:
     """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the signed exchange with the agent token, a claimed
-    client name and an AI app key (S0331: `AGENT_KEY`, which the fake container's keys admit; None sends none)."""
+    client name and an AI app key (S0331: `AGENT_KEY`, which the fake container's keys admit; None sends none).
+
+    Each call runs in an event loop of its own, which ends when the answer is read and cancels what the route left
+    running; `loop`, a portal on an event loop that outlives the call as the app's does, runs the calls there instead,
+    so work the route did not wait for (a key's use written, S0331) is not cancelled with the call (S1501)."""
 
     def __init__(
         self,
@@ -54,8 +59,10 @@ class Agent:
         token: str = AGENT_TOKEN,
         client: str | None = "tests-agent",
         key: str | None = AGENT_KEY,
+        loop: BlockingPortal | None = None,
     ) -> None:
         self.app = app
+        self.loop = loop
         self.token = token
         self.client = client
         self.key = key
@@ -69,7 +76,7 @@ class Agent:
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
                 return await exchange(c, token, body, self.client, headers, self.key)
 
-        return asyncio.run(go())
+        return asyncio.run(go()) if self.loop is None else self.loop.call(go)
 
     def rpc(self, method: str, params: Any = None) -> dict[str, Any]:
         """One request; the whole JSON-RPC answer (its `id` checked)."""

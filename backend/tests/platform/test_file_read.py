@@ -439,3 +439,34 @@ def test_a_short_chain_of_links_in_its_folder_is_read_on_windows_too(
     monkeypatch.setattr(file_read, "_windows", lambda: True)
     with read_by_path(str(p), EXTENSIONS) as f:
         assert f.file.read() == DATA
+
+
+def test_a_file_is_read_on_windows_where_set_blocking_refuses_a_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # S1501 (CI on 22295f3f): Windows's `os.set_blocking` serves pipes only and refuses a file (WinError 87); the
+    # Windows open sets no O_NONBLOCK, so nothing is to be reset there, and the open names neither POSIX flag
+    from app.platform import file_read
+
+    p = tmp_path / "march.ofx"
+    p.write_bytes(DATA)
+    flags: list[int] = []
+    real_open = os.open
+
+    def spy_open(path: Any, how: int, *args: Any, **kwargs: Any) -> int:
+        flags.append(how)
+        return real_open(path, how, *args, **kwargs)
+
+    def pipes_only(fd: int, blocking: bool) -> None:
+        """Windows: the parameter is incorrect (a file is no pipe)."""
+        raise OSError(22, "The parameter is incorrect")
+
+    monkeypatch.setattr(file_read, "_windows", lambda: True)
+    monkeypatch.setattr(file_read.os, "open", spy_open)
+    monkeypatch.setattr(file_read.os, "set_blocking", pipes_only, raising=False)
+    with read_by_path(str(p), EXTENSIONS) as f:
+        assert f.file.read() == DATA
+    assert f.sha256 == hashlib.sha256(DATA).hexdigest()
+    (how,) = flags
+    posix_only = getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
+    assert how & posix_only == 0

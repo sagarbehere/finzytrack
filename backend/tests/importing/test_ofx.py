@@ -8,6 +8,7 @@ import logging
 from collections.abc import Callable
 from datetime import date, time
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -681,8 +682,9 @@ def test_nothing_of_the_file_is_logged(caplog: pytest.LogCaptureFixture) -> None
 
 
 def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guard (verifier F9, red team F8)
-    """Importing ofxtools loads its network client's modules (`ofxtools/__init__` imports `ofxtools.Client`: urllib,
-    http.client, ssl); a fresh interpreter importing the reader raises no socket or URL audit event."""
+    """ofxtools' package `__init__` imports its network client (`ofxtools.Client`: urllib, http.client, ssl); the
+    reader loads only its header and types modules, never the client (S1501), and a fresh interpreter importing the
+    reader raises no socket or URL audit event."""
     import subprocess
     import sys
 
@@ -691,7 +693,7 @@ def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guar
         "events = []\n"
         "sys.addaudithook(lambda e, a: events.append(e) if e.startswith(('socket.', 'urllib.')) else None)\n"
         "import app.importing.adapters.ofx\n"
-        "assert 'ofxtools.Client' in sys.modules\n"
+        "assert 'ofxtools.Client' not in sys.modules\n"
         "print(events)\n"
     )
     out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter and a constant)
@@ -701,8 +703,8 @@ def test_importing_the_reader_opens_no_connection() -> None:  # @regression-guar
 
 
 def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Importing ofxtools loads its network client's modules (its package imports `ofxtools.Client`); the reader never
-    calls them, and opens no file of its own (ofxtools' `config` only computes its folders at import)."""
+    """The reader never reaches the network, and opens no file of its own (ofxtools' client and `config` are not even
+    loaded, S1501)."""
     import builtins
     import socket
     import urllib.request
@@ -717,3 +719,34 @@ def test_reading_opens_no_connection_and_no_file(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(builtins, "open", refuse)
     (line,) = lines(only(v1(bank(trn()))))
     assert line.amount == Decimal("-12.50")
+
+
+def test_the_app_imports_and_reads_ofx_with_no_home_folder(tmp_path: Path) -> None:
+    """S1501 (the CI run on 22295f3f): ofxtools' package `__init__` imports its client, whose `config` asks for the home
+    folder at import (`Path.home()`, which raises on Windows when `USERPROFILE` is not set). A fresh interpreter with
+    no home folder (the variables removed, and `Path.home()` raising as Windows does) imports the whole app, reads an
+    OFX file, and has loaded neither the client nor its config."""
+    import os
+    import subprocess
+    import sys
+
+    statement = tmp_path / "march.ofx"
+    statement.write_bytes(v1(bank(trn())))
+    code = (
+        "import pathlib, sys\n"
+        "def no_home(cls):\n"
+        "    raise RuntimeError('Could not determine home directory.')\n"
+        "pathlib.Path.home = classmethod(no_home)\n"
+        "import app.main\n"
+        "from app.importing.adapters.ofx import read_ofx\n"
+        "with open(sys.argv[1], 'rb') as f:\n"
+        "    (statement,) = read_ofx(f).statements\n"
+        "assert 'ofxtools.Client' not in sys.modules, 'client'\n"
+        "assert 'ofxtools.config' not in sys.modules, 'config'\n"
+        "print(len(statement.outcomes))\n"
+    )
+    homeless = {k: v for k, v in os.environ.items() if k not in {"HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH"}}
+    out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter, a constant and a file of the test)
+        [sys.executable, "-c", code, str(statement)], capture_output=True, text=True, env=homeless, check=False
+    )
+    assert (out.returncode, out.stdout.strip()) == (0, "1"), out.stderr

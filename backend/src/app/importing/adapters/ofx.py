@@ -104,9 +104,9 @@ size ofxtools' patterns fail in seconds and at a size where the work, not the ca
 goes only through the parts it knows, a fixed depth.
 
 Silent: nothing is logged (the reader calls none of ofxtools' logging code) and no warning is raised. Importing this
-module imports ofxtools, whose package imports its network client (`ofxtools.Client`: `urllib.request`,
-`http.client`, `ssl`) and `ofxtools.config` (which only computes its folders); neither is called, and importing
-opens no connection (test).
+module loads only ofxtools' `header` and `Types` (`ofxtools_parts`, S1501): never its package `__init__`, so neither its
+network client (`ofxtools.Client`: `urllib.request`, `http.client`, `ssl`) nor `ofxtools.config` (which asks for the
+home folder) is loaded, and importing opens no connection (tests).
 """
 
 from __future__ import annotations
@@ -120,12 +120,10 @@ from typing import BinaryIO, Final
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.sax import saxutils
 
-from ofxtools.header import OFXHeaderV1, OFXHeaderV2
-from ofxtools.Types import DT_REGEX
-
 from app.domain.minor_units import minor_unit
 from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, DecimalMark, Unreadable, parse_amount
 from app.domain.text import UntrustedText
+from app.importing.adapters.ofxtools_parts import DT_REGEX, OFXHeaderV1, OFXHeaderV2
 from app.importing.core.buckets import Line, Rejected, RowOutcome, UnreadableFile, raw_text
 
 __all__ = [
