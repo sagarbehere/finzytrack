@@ -65,6 +65,7 @@ from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import grammar
 from ledger_engine.ledger.core import entry_keys, txn_add
 from ledger_engine.ledger.core import entry_text as et
+from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import source_edit as se
 
 
@@ -182,11 +183,16 @@ class Remove:
 
 @dataclass(frozen=True, slots=True)
 class Add:
+    """A new posting: `account  units commodity {cost} @ price`, then its own metadata lines (`meta`: each key with
+    its value as written and as Beancount reads it; the transaction builder's, S1011; an edit's added posting has
+    none)."""
+
     account: str
     units: str | None
     commodity: str | None
     cost: Cost | None
     price: Price | None
+    meta: tuple[tuple[str, mv.Value], ...] = ()
 
     def text(self) -> str:
         out = self.account
@@ -198,6 +204,13 @@ class Add:
         if self.price is not None:
             out += " " + self.price.text()
         return out
+
+    def lines(self, indent: str) -> str:
+        """The posting's line and its metadata lines (indented twice), each ending in `\n`."""
+        return f"{indent}{self.text()}\n" + "".join(f"{indent}{indent}{k}: {v.text}\n" for k, v in self.meta)
+
+    def meta_read(self) -> dict[str, object]:
+        return {k: v.read for k, v in self.meta}
 
 
 type Op = Change | Remove | Add
@@ -294,7 +307,7 @@ def _index(value: object) -> int | se.Refusal:
     return value
 
 
-def _parts(o: Mapping[str, object]) -> dict[str, object] | se.Refusal:
+def parts_of(o: Mapping[str, object]) -> dict[str, object] | se.Refusal:
     """The asked parts of a change or an add, checked; absent parts are not in the result."""
     out: dict[str, object] = {}
     if "account" in o:
@@ -325,7 +338,7 @@ def _op(i: int, value: object) -> Op | se.Refusal:
         leg = o["add"]
         if not isinstance(leg, dict) or "account" not in leg or not frozenset(cast("dict[str, object]", leg)) <= FIELDS:
             return _bad(f"posting item {i}: an add is {{account, units?, commodity?, cost?, price?}}")
-        parts = _parts(cast("dict[str, object]", leg))
+        parts = parts_of(cast("dict[str, object]", leg))
         if isinstance(parts, se.Refusal):
             return parts
         return Add(
@@ -342,7 +355,7 @@ def _op(i: int, value: object) -> Op | se.Refusal:
     index = _index(o["index"])
     if isinstance(index, se.Refusal):
         return index
-    parts = _parts(o)
+    parts = parts_of(o)
     if isinstance(parts, se.Refusal):
         return parts
     return Change(
@@ -574,7 +587,7 @@ def _reads_expect(p: port.Posting, form: port.WrittenPosting, e: Expect) -> bool
         cost: Cost | Keep | None = a.cost
         price: Price | Keep | None = a.price
         flag: object = None
-        meta: dict[str, object] = {}
+        meta: dict[str, object] = a.meta_read()
         old_number: Decimal | None = None
         old_currency: str | None = None
     else:
@@ -586,7 +599,7 @@ def _reads_expect(p: port.Posting, form: port.WrittenPosting, e: Expect) -> bool
         old_number, old_currency = _units(old)
     want_number = old_number if units is KEEP else None if units is None else _dec(units)
     want_currency = old_currency if commodity is KEEP else commodity
-    if p.account != account or p.flag != flag or dict(_without_location(p).meta or {}) != meta:
+    if p.account != account or p.flag != flag or repr(dict(_without_location(p).meta or {})) != repr(meta):
         return False
     if not _exact(number, want_number) or currency != want_currency:
         return False
@@ -796,7 +809,7 @@ def splice(
         at = lines[-1].end if lines else None
         if at is None:
             raise et.NotEditable(POSTINGS_READ)  # never: a transaction Beancount reads alone has a posting row
-        pieces.append(et.Piece(at, at, "".join(f"{indent}{a.text()}\n" for a in w.added)))
+        pieces.append(et.Piece(at, at, "".join(a.lines(indent) for a in w.added)))
         expects += [Expect(None, None, None, a) for a in w.added]
     return pieces, expects
 

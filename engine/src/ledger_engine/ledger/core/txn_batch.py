@@ -1,11 +1,22 @@
 """The `txn.batch` mutator's edit producer: edits of existing transactions' own fields (part 1: A-transactions B.2.4
-the `txn.batch` row, TS2; S0330) and of their postings (part 2: TS3; S1010; `ledger.core.postings`); intent-table
-row `txn.batch`; ADR-0009 with its amendment of 2026-11-28 and S0326's implementation note; ADR-0026. Pure over
-the snapshot and the generation's rows (`targets.Lookup`): Beancount's parser and lexer only, nothing read or
-written.
+the `txn.batch` row, TS2; S0330) and of their postings (part 2: TS3; S1010; `ledger.core.postings`), deletes and
+adds (part 3: TS4; S1011; adds by the engine's one transaction builder, `ledger.core.txn_build`); intent-table row
+`txn.batch`; ADR-0009 with its amendment of 2026-11-28 and S0326's implementation note; ADR-0026. Pure over the
+snapshot and the generation's rows (`targets.Lookup`): Beancount's parser and lexer only, nothing read or written.
 
-**The request** (`PreviewParams.request`, JSON the sidecar's `transactions.propose_changes` builds, TS6): `{"edits":
-[edit, ...]}`, applied in order; each edit `{"target": {"id", "content_hash", "base"}, "date"?, "flag"?, "payee"?,
+**The request** (`PreviewParams.request`, JSON the sidecar's `transactions.propose_changes` builds, TS6): `{"edits"?:
+[edit, ...], "deletes"?: [target, ...], "adds"?: [transaction, ...]}`, at least one item in all, folded into one plan
+(S1011): every edit, delete and add a whole-entry `Replace`, `Delete` or `Insert`, and one intended change.
+- **`deletes`**: each `{"id", "content_hash", "base"}` (an edit's `target`), found as an edit's target is; its
+  entry's whole span is removed (`Delete`), listed as a `Removal`. A transaction both edited and deleted, or deleted
+  twice, in one request is refused `bad_request` (`BOTH`, `TWICE`: the operation folds a draft's steps so that a
+  deleted row sends only its delete). Deleting a transaction takes its identity keys with it (I-investments
+  [R11-TQ]).
+- **`adds`**: each a transaction as `txn_build`'s docstring states (metadata, cost, price, a reduction's `{}` or lot
+  spec, `{{total}}`, one leg left out), built and read back by Beancount there, with no identity key (`allowed`
+  empty, B-J19), placed by Fava's `insert-entry` options else at the root's end (`source_edit.route_insert`), listed
+  as an `Insertion`; its accounts are held to the ledger's roots as an edit's are.
+- **`edits`**: applied in order; each edit `{"target": {"id", "content_hash", "base"}, "date"?, "flag"?, "payee"?,
 "narration"?, "tags"?, "links"?, "meta"?, "postings"?}`, a key left out changing nothing:
 - `target`: the transaction's TransactionId and content hash as the mirror shows them, and `base`, the key digest of
   the transaction the caller read (`transactions.list`'s `key_digest`; R2-T1), null when that row had none (a pad's or
@@ -39,9 +50,12 @@ a series included; S0330 round 2, V2-1).
 **The rules**, each refused before anything is planned:
 - the shape above (`bad_request`); an edit that names no field; a key both set and removed in one edit, a name both
   added and removed;
-- **identity keys never set or removed** (INV-21 (a); B-J19: only Import's and Reconcile's producers write
-  `import-key`): `IDENTITY_KEYS`, refused `identity_key`; Beancount's location keys (`filename`, `lineno`) are refused
-  `bad_request`, and so is a `document*` key (`DOCUMENT_RULE`: an attach or a detach, `doc.txn-attach`'s, TS29);
+- **identity keys never set or removed** (INV-21 (a) and (c); B-J19: only Import's, Reconcile's and Investments'
+  event producers write `import-key`): `IDENTITY_KEYS` (`meta_values`), refused `identity_key`, in an edit's
+  metadata, in an add's (the transaction's or a posting's), and **a written posting removed while it carries one**
+  (an imported line's anchor posting: the transaction would stay without its key; S1011, `_identity_removed`);
+  Beancount's location keys (`filename`, `lineno`) are refused `bad_request`, and so is a `document*` key
+  (`DOCUMENT_RULE`: an attach or a detach, `doc.txn-attach`'s, TS29);
 - **texts** follow `txn_add`'s invisible-character rule (`safe_text`, at most `txn_add.MAX_TEXT` characters), names
   its names' rule (`name_safe`);
 - **Beancount reads the new text back as exactly the asked change** (INV-02): the entry's text parsed alone after
@@ -78,8 +92,11 @@ another shape; mixed line endings in the entry. (A key written twice on one
 entry is Beancount's parser error, refused by `locate`.)
 
 **The intended change:** per edited entry, the replacement of its key (as Beancount parses its file: `pushtag` and
-`pushmeta` included) by the key of the same parse with the asked fields changed; the contract's steps 2 and 2b then
-hold every other entry and byte.
+`pushmeta` included) by the key of the same parse with the asked fields changed; per deleted entry, the removal of
+its key; per added transaction, the insertion of its text's key in the file it lands in; the contract's steps 2 and
+2b then hold every other entry and byte. Accounting is not checked (ADR-0067): a sale Beancount cannot book is
+planned and its error listed, even when Beancount then books no posting of it (the owner, 2026-12-17, "Show later
+only"; BL-1013 keeps such a transaction in Transactions).
 
 **Stated limits:** the entry is read alone with Beancount's default root names, so an entry with a posting under a
 renamed root is refused (`span_not_whole_entry`, BL-0402), and so is an `account` value under a root the ledger
@@ -97,13 +114,13 @@ import datetime
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from decimal import Decimal
 from typing import Final, cast
 
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import grammar
-from ledger_engine.ledger.core import entry_keys, targets, txn_add
+from ledger_engine.ledger.core import entry_keys, targets, txn_add, txn_build
 from ledger_engine.ledger.core import entry_text as et
+from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import postings as pe
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
@@ -114,17 +131,14 @@ TARGET_KEYS: Final = frozenset({"id", "content_hash", "base"})
 FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 """What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
 `CAPITAL`); the read-back holds each to Beancount's reading."""
-KINDS: Final = frozenset({"text", "date", "number", "bool", "account", "commodity", "amount"})
-IDENTITY_KEYS: Final = frozenset(
-    {"id", "transaction_id", "import-key", "external_id", "external_id_type", "ofx_id", "source_account"}
-)
-"""INV-21 (a): the keys that carry a transaction's identity or an import's exact match; never set or removed here."""
+KINDS: Final = mv.KINDS
+IDENTITY_KEYS: Final = mv.IDENTITY_KEYS
+"""INV-21 (a): the keys that carry a transaction's identity or an import's exact match; never set or removed here
+(`meta_values`, their one home)."""
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 _DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")  # Beancount's tag and link names (as `txn_add`'s)
-_KEY: Final = re.compile(r"[a-z][a-zA-Z0-9\-_]{1,199}")  # Beancount's lexer's KEY: two characters or more
 _HEAD: Final = re.compile(r"DATE (?:TXN|FLAG|ASTERISK|HASH|CAPITAL)(?: STRING){0,2}(?: (?:TAG|LINK))*")
-_PROBE: Final = "2000-01-01 open Assets:Probe\n  kk: {}\n"
 
 FIRST_LINE: Final = "the first line"
 META_LINE: Final = "a metadata line"
@@ -132,10 +146,7 @@ NAME_LINE: Final = "a tag or link to remove is written on a line of its own"
 PUSHED: Final = "a tag, link or key to remove is given by pushtag or pushmeta, not written on the entry"
 PUSHED_TOO: Final = "a tag or key to remove is also given by pushtag or pushmeta, so it would stay"
 GIVEN: Final = "a tag, link or key the edit changes is given or changed by a plugin, not as written on the entry"
-DOCUMENT: Final = "document"
-DOCUMENT_RULE: Final = "a document key is attached or detached through the attach action, not edited here"
-"""Q1 (S0330 round 1): a `document*` key links a file (Fava's `link_documents`, the mirror's document count); setting
-or removing one is an attach or a detach, which `doc.txn-attach` (TS29) owns with its own gate (B.2.4 "Promotion")."""
+DOCUMENT_RULE: Final = mv.DOCUMENT_RULE
 ALONE: Final = "the entry's text does not read alone"
 POSTINGS_GIVEN: Final = "a plugin adds, removes or changes this transaction's postings (why: plugin)"
 """S1010 (B.2.4 "As built (S0330)": TS3 adds the postings to the plugin rule): a posting edit is refused when a
@@ -148,10 +159,7 @@ or changes those is not seen (Beancount's balance error usually shows the gap)."
 # ---- the request ---------------------------------------------------------------------------------------------------
 
 
-@dataclass(frozen=True, slots=True)
-class Value:
-    text: str  # as written in the file
-    read: object  # as Beancount reads it
+Value = mv.Value
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,83 +230,6 @@ def _names(value: object, what: str) -> Names | se.Refusal:
     return Names(None, add, remove)
 
 
-def _key_refusal(key: str) -> se.Refusal | None:
-    if key in IDENTITY_KEYS:
-        return se.Refusal(se.Reason.IDENTITY_KEY, None, "an identity key is never set or removed (INV-21)")
-    if key in entry_keys.LOCATION:
-        return _bad("filename and lineno are Beancount's location, never metadata to edit")
-    if key.startswith(DOCUMENT):
-        return _bad(DOCUMENT_RULE)
-    return None
-
-
-def _read(text: str) -> object:
-    """Beancount's reading of `text` as a metadata value; a parser error or another reading: `_bad`'s None."""
-    entries, errors, _ = port.parse_string(_PROBE.format(text).encode())
-    if errors or len(entries) != 1 or not entries[0].meta or "kk" not in entries[0].meta:
-        return None
-    return entries[0].meta["kk"]
-
-
-def _value(kind: object, value: object) -> Value | se.Refusal:
-    if kind not in KINDS or not isinstance(value, str):
-        return _bad(f"a value's kind is one of {', '.join(sorted(KINDS))}, and its value text")
-    if kind == "text":
-        if not _text_ok(value):
-            return _bad(f"a text value is at most {txn_add.MAX_TEXT} characters, without invisible characters")
-        written = txn_add.quoted(value)
-    elif kind == "date":
-        if not _DATE.fullmatch(value):
-            return _bad("a date value is YYYY-MM-DD")
-        written = value
-    elif kind == "number":
-        if not txn_add.plain_number(value) or sum(c.isdigit() for c in value) > txn_add.MAX_DIGITS:
-            return _bad(txn_add.PLAIN)
-        written = value
-    elif kind == "bool":
-        if value not in ("TRUE", "FALSE"):
-            return _bad("a true/false value is TRUE or FALSE")
-        written = value
-    elif kind == "amount":
-        number, _, commodity = value.partition(" ")
-        if not txn_add.plain_number(number) or sum(c.isdigit() for c in number) > txn_add.MAX_DIGITS:
-            return _bad("an amount value is a plain number, one space and a commodity")
-        if not txn_add.name_safe(commodity) or isinstance(grammar.parse_currency(commodity), grammar.Invalid):
-            return _bad("an amount value is a plain number, one space and a commodity")
-        written = value
-    else:  # account or commodity: one name
-        if not txn_add.name_safe(value) or not value or any(c.isspace() or c in '";\\' for c in value):
-            return _bad(txn_add.NAME_RULE.format(what=f"an {kind} value must be one name"))
-        if kind == "commodity" and isinstance(grammar.parse_currency(value), grammar.Invalid):
-            return _bad("a commodity value is a currency as Beancount reads one")  # EP-23: the currency grammar
-        written = value
-    read = _read(written)
-    if not _reads_as(cast("str", kind), value, read):
-        return _bad(f"Beancount does not read the value as a {kind}")
-    return Value(written, read)
-
-
-def _reads_as(kind: str, given: str, read: object) -> bool:
-    """Beancount's reading of a written value is the asked value of the asked kind (INV-02)."""
-    match kind:
-        case "text" | "account" | "commodity":
-            return isinstance(read, str) and read == given
-        case "date":
-            return type(read) is datetime.date and read.isoformat() == given
-        case "number":
-            return isinstance(read, Decimal) and read.as_tuple() == Decimal(given).as_tuple()  # exact: the written text
-        case "bool":
-            return type(read) is bool and read == (given == "TRUE")
-        case _:  # amount
-            number, _, commodity = given.partition(" ")
-            got = getattr(read, "number", None)
-            return (
-                isinstance(got, Decimal)
-                and got.as_tuple() == Decimal(number).as_tuple()  # exact: the written text
-                and getattr(read, "currency", None) == commodity
-            )
-
-
 def _meta_ops(value: object) -> tuple[MetaOp, ...] | se.Refusal:
     if not isinstance(value, list):
         return _bad("meta must be a list")
@@ -311,14 +242,14 @@ def _meta_ops(value: object) -> tuple[MetaOp, ...] | se.Refusal:
         if keys not in (frozenset({"set", "kind", "value"}), frozenset({"remove"})):
             return _bad(f"meta item {i} is {{set, kind, value}} or {{remove}}")
         key = o.get("set", o.get("remove"))
-        if not isinstance(key, str) or not _KEY.fullmatch(key):
+        if not isinstance(key, str) or not mv.KEY.fullmatch(key):
             return _bad(f"meta item {i}: a key is a Beancount metadata key")
-        if (refused := _key_refusal(key)) is not None:
+        if (refused := mv.key_refusal(key)) is not None:
             return refused
         if "remove" in o:
             ops.append(MetaOp(key, None, None))
             continue
-        v = _value(o["kind"], o["value"])
+        v = mv.value_of(o["kind"], o["value"])
         if isinstance(v, se.Refusal):
             return v
         ops.append(MetaOp(key, v, cast("str", o["kind"])))
@@ -398,17 +329,68 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
     )
 
 
-def request_of(value: Mapping[str, object]) -> tuple[Edit, ...] | se.Refusal:
-    """The request, checked for its shape (the module's rules up to Beancount's reading of the entry)."""
-    if frozenset(value) != frozenset({"edits"}) or not isinstance(value["edits"], list) or not value["edits"]:
-        return _bad("the request is {edits: [edit, ...]}, at least one edit")
+@dataclass(frozen=True, slots=True)
+class Delete:
+    ref: targets.Ref
+    base: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class Added:
+    """A transaction to add: the checked request and its text, read back by Beancount (`txn_build.build`)."""
+
+    txn: txn_build.Txn
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
+class Request:
+    edits: tuple[Edit, ...] = ()
+    deletes: tuple[Delete, ...] = ()
+    adds: tuple[Added, ...] = ()
+
+
+REQUEST_KEYS: Final = frozenset({"edits", "deletes", "adds"})
+
+
+def _list(value: Mapping[str, object], key: str) -> list[object] | se.Refusal:
+    items = value.get(key, [])
+    if not isinstance(items, list):
+        return _bad(f"{key} must be a list")
+    return cast("list[object]", items)
+
+
+def request_of(value: Mapping[str, object], root: str) -> Request | se.Refusal:
+    """The request, checked for its shape (the module's rules up to Beancount's reading of each entry); each add is
+    built and read back as the file `root` (`txn_build.build`; where it lands is `route_insert`'s)."""
+    if not value or not frozenset(value) <= REQUEST_KEYS:
+        return _bad("the request is {edits?, deletes?, adds?}, at least one item in all")
+    lists = {k: _list(value, k) for k in REQUEST_KEYS}
+    for items in lists.values():
+        if isinstance(items, se.Refusal):
+            return items
+    got = cast("dict[str, list[object]]", lists)
+    if not any(got.values()):
+        return _bad("the request is {edits?, deletes?, adds?}, at least one item in all")
     edits: list[Edit] = []
-    for i, item in enumerate(cast("list[object]", value["edits"])):
+    for i, item in enumerate(got["edits"]):
         made = _edit(i, item)
         if isinstance(made, se.Refusal):
             return made
         edits.append(made)
-    return tuple(edits)
+    deletes: list[Delete] = []
+    for item in got["deletes"]:
+        target = _target(item)
+        if isinstance(target, se.Refusal):
+            return target
+        deletes.append(Delete(*target))
+    adds: list[Added] = []
+    for item in got["adds"]:
+        built = txn_build.build(item, root)
+        if isinstance(built, se.Refusal):
+            return built
+        adds.append(Added(*built))
+    return Request(tuple(edits), tuple(deletes), tuple(adds))
 
 
 # ---- what is wanted of one entry -----------------------------------------------------------------------------------
@@ -835,10 +817,11 @@ def whole_entry_only(snapshot: se.Snapshot, plan: se.EditPlan) -> se.Refusal | N
 # ---- the producer --------------------------------------------------------------------------------------------------
 
 
-def _accounts(snapshot: se.Snapshot, edits: Sequence[Edit], root: str) -> se.Refusal | None:
+def _accounts(snapshot: se.Snapshot, r: Request, root: str) -> se.Refusal | None:
     """Each `account` value is an account under the ledger's own root names (`grammar.parse_account`, EP-23)."""
-    names = [op.value.text for e in edits for op in e.meta if op.kind == "account" and op.value is not None]
-    names += [name for e in edits for name in pe.accounts_of(e.postings)]
+    names = [op.value.text for e in r.edits for op in e.meta if op.kind == "account" and op.value is not None]
+    names += [name for e in r.edits for name in pe.accounts_of(e.postings)]
+    names += [p.account for add in r.adds for p in add.txn.postings]
     if not names:
         return None
     parsed = snapshot.parsed(root)
@@ -851,20 +834,36 @@ def _accounts(snapshot: se.Snapshot, edits: Sequence[Edit], root: str) -> se.Ref
     return None
 
 
+def _identity_removed(found: targets.Located, wanted: Wanted) -> se.Refusal | None:
+    """B-J19, INV-21 (c): a written posting removed while it carries an identity key (an imported line's anchor
+    posting carries `import-key`, ADR-0026) would leave the transaction in the ledger without its key: refused
+    `identity_key`. Deleting the whole transaction takes its keys with it and is not refused."""
+    for i in sorted(wanted.postings.removed):
+        meta = found.entry.postings[i].meta or {}
+        if any(k in IDENTITY_KEYS for k in meta):
+            return se.Refusal(se.Reason.IDENTITY_KEY, None, "a posting carrying an identity key is never removed")
+    return None
+
+
+BOTH: Final = "a transaction is both edited and deleted in one request: send its delete alone"
+TWICE: Final = "a transaction is deleted twice in one request"
+
+
 def produce(
     snapshot: se.Snapshot, request: Mapping[str, object], root: str, lookup: targets.Lookup
 ) -> sd.Produced | se.Refusal:
-    """The plan and the intended change of the edits (the module's docstring)."""
-    edits = request_of(request)
-    if isinstance(edits, se.Refusal):
-        return edits
-    if (refused := _accounts(snapshot, edits, root)) is not None:
+    """The plan and the intended change of the edits, deletes and adds (the module's docstring)."""
+    r = request_of(request, root)
+    if isinstance(r, se.Refusal):
+        return r
+    if (refused := _accounts(snapshot, r, root)) is not None:
         return refused
-    rows = lookup({e.ref for e in edits})
+    refs = {e.ref for e in r.edits} | {d.ref for d in r.deletes}
+    rows: Mapping[targets.Ref, tuple[targets.Found, ...]] | None = lookup(refs) if refs else {}
     if rows is None:
         return se.Refusal(se.Reason.TARGETS_UNREAD, None, "the published mirror's transactions could not be read")
     located: dict[se.Target, tuple[targets.Located, str | None, Wanted]] = {}
-    for e in edits:
+    for e in r.edits:
         found = targets.resolve(snapshot, e.base, rows.get(e.ref, ()))
         if isinstance(found, se.Refusal):
             return found
@@ -875,13 +874,25 @@ def produce(
             return se.Refusal(se.Reason.TARGET_CHANGED, found.target.path, "two edits of one entry read it apart")
         if (refused := held[2].fold(e)) is not None:
             return se.Refusal(refused.reason, found.target.path, refused.detail)
-    replaces: list[se.Replace] = []
+    deleted: dict[se.Target, targets.Located] = {}
+    for d in r.deletes:
+        found = targets.resolve(snapshot, d.base, rows.get(d.ref, ()))
+        if isinstance(found, se.Refusal):
+            return found
+        if found.target in located:
+            return se.Refusal(se.Reason.BAD_REQUEST, found.target.path, BOTH)
+        if found.target in deleted:
+            return se.Refusal(se.Reason.BAD_REQUEST, found.target.path, TWICE)
+        deleted[found.target] = found
+    edits: list[se.Edit] = []
     intents: list[sd.Replacement] = []
     lines: dict[str, list[int]] = {}
     for target in located:
         lines.setdefault(target.path, []).append(target.lineno)
     for target, (found, _, wanted) in located.items():
         if (refused := wanted.postings.refusal()) is not None:
+            return se.Refusal(refused.reason, target.path, refused.detail)
+        if (refused := _identity_removed(found, wanted)) is not None:
             return se.Refusal(refused.reason, target.path, refused.detail)
         span = se.locate(snapshot, target)
         if isinstance(span, se.Refusal):
@@ -904,11 +915,29 @@ def produce(
             expected_file = expected_file._replace(postings=pe.file_postings(read.postings, found.entry, made.expects))
         if entry_keys.key_of_text(made.new.replace("\n", t.newline), target.path) is None:
             return _bad("Beancount does not read the text in the file's line endings as one entry")
-        replaces.append(se.Replace(span, made.new))
+        edits.append(se.Replace(span, made.new))
         intents.append(sd.Replacement(target, entry_keys.entry_key(found.entry), entry_keys.entry_key(expected_file)))
-    if not replaces:
+    removals: list[sd.Removal] = []
+    for target, found in deleted.items():
+        span = se.locate(snapshot, target)
+        if isinstance(span, se.Refusal):
+            return span
+        edits.append(se.Delete(span))
+        removals.append(sd.Removal(target, entry_keys.entry_key(found.entry)))
+    inserts: list[sd.Insertion] = []
+    for add in r.adds:
+        insert = se.route_insert(snapshot, add.text, root)
+        if isinstance(insert, se.Refusal):
+            return insert
+        key = entry_keys.key_of_text(add.text, insert.path)
+        if key is None:  # never: the text was read back alone as one transaction
+            return _bad("the text does not parse as one entry in its file")
+        edits.append(insert)
+        inserts.append(sd.Insertion(insert.path, key))
+    if not edits:
         return se.Refusal(se.Reason.NOTHING_TO_CHANGE, None, "the transactions already are as asked")
-    plan = se.EditPlan.of(snapshot, {r.span.target.path for r in replaces}, replaces)
+    plan = se.EditPlan.of(snapshot, {se.edit_path(x) for x in edits}, edits)
     if (refused := whole_entry_only(snapshot, plan)) is not None:
         return refused
-    return sd.Produced(plan, sd.IntendedChange(replaces=tuple(intents)))
+    intent = sd.IntendedChange(inserts=tuple(inserts), replaces=tuple(intents), removes=tuple(removals))
+    return sd.Produced(plan, intent)

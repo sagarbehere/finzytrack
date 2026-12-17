@@ -15,7 +15,7 @@ a total cost with a date and a label and a total price (`{{...}} @@`), a price p
 comments; column-0 comments, org headings and blank lines between them; an optional `pushtag` and an optional
 `pushmeta` region (the D1 corpus's shapes among them, B.2.4; S0330 round 1, V7). `txn.batch`'s requests also
 edit those postings (S1010, TS3: `posting_ops`): account, units, commodity, cost, price, an amount left out, a posting
-removed and one added.
+removed and one added; and delete other generated transactions, or add one by the builder (S1011, TS4: `added`).
 
 **Two tiers** (as `test_write_sequence_model.py`'s): 40 examples per producer at every push and in T1;
 `FT_PRODUCERS_PROPERTY=deep` runs 400 per producer (about 3 s each) for T2 and the owner's long runs.
@@ -260,8 +260,16 @@ def target_of(m: Mirror, narration: str) -> dict[str, str | None]:
 
 
 def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
+    """Edits of one or two generated transactions, deletes of others (S1011, TS4), or adds alone (an insert, so
+    property 2 is the insert's: one inserted run)."""
     m = mirror_of(w.root, files)
-    chosen = draw(st.lists(st.sampled_from(w.gen.blocks), min_size=1, max_size=2, unique_by=lambda b: b.narration))
+    if draw(st.integers(0, 3)) == 0:
+        made = txn_batch.produce(se.Snapshot(files), {"adds": [draw(added())]}, w.root, m.lookup)
+        return made, "insert"
+    chosen = draw(st.lists(st.sampled_from(w.gen.blocks), min_size=1, max_size=3, unique_by=lambda b: b.narration))
+    deletes = [target_of(m, b.narration) for b in chosen[1:] if draw(st.booleans())]
+    deleted = {d["id"] for d in deletes}
+    chosen = [b for b in chosen if target_of(m, b.narration)["id"] not in deleted]
     edits: list[dict[str, Any]] = []
     for b in chosen:
         fields: dict[str, Any] = {}
@@ -298,7 +306,41 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
         if draw(st.booleans()):
             fields["postings"] = draw(posting_ops(b))
         edits.append({"target": target_of(m, b.narration), **fields})
-    return txn_batch.produce(se.Snapshot(files), {"edits": edits}, w.root, m.lookup), "replace"
+    request: dict[str, Any] = {"edits": edits}
+    if deletes:
+        request["deletes"] = deletes
+    return txn_batch.produce(se.Snapshot(files), request, w.root, m.lookup), "replace"
+
+
+@st.composite
+def added(draw: st.DrawFn) -> dict[str, Any]:
+    """A transaction for `txn.batch` to add (S1011, TS4): typed metadata, a cost or a price, one leg left out."""
+    date = datetime.date(2024, 1, 1) + datetime.timedelta(days=draw(st.integers(0, 400)))
+    first: dict[str, Any] = {"account": draw(st.sampled_from(ACCOUNTS)), "units": draw(st.sampled_from(NUMBERS))}
+    shape = draw(st.sampled_from(["plain", "cost", "price"]))
+    if shape == "plain":
+        first["commodity"] = "USD"
+    elif shape == "cost":
+        first = {"account": BROKER, "units": "10", "commodity": "HOO", "cost": draw(st.sampled_from(COSTS))}
+    else:
+        first = {**first, "account": BROKER, "commodity": "EUR", "price": draw(st.sampled_from(PRICES[:2]))}
+        if first["price"]["form"] == "@@" and not first["units"].strip("-0."):
+            first["units"] = "0.010"
+    if draw(st.booleans()):
+        first["meta"] = [{"key": "rate", "kind": "number", "value": "1.50"}]
+    value: dict[str, Any] = {
+        "date": date.isoformat(),
+        "flag": draw(st.sampled_from(["*", "!", "P"])),
+        "narration": "added",
+        "postings": [first, {"account": draw(st.sampled_from(["Assets:Cash", "Liabilities:Card"]))}],
+    }
+    if draw(st.booleans()):
+        value["payee"] = draw(st.sampled_from(PAYEES))
+    if draw(st.booleans()):
+        value["tags"] = sorted(draw(st.sets(st.sampled_from(TAGS), max_size=2)))
+    if draw(st.booleans()):
+        value["meta"] = [{"key": "memo", "kind": "text", "value": "new é"}]
+    return value
 
 
 NUMBERS = ("12.50", "-3", "0.000", "1500.10", "7")
@@ -433,9 +475,9 @@ def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -
 
 
 def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
-    by_name: dict[str, list[tuple[Block, se.Replace]]] = {}
+    by_name: dict[str, list[tuple[Block, se.Replace | se.Delete]]] = {}
     for edit in made.plan.edits:
-        assert isinstance(edit, se.Replace), edit
+        assert isinstance(edit, se.Replace | se.Delete), edit
         name = Path(edit.span.target.path).name
         block = next(b for b in w.gen.blocks if b.name == name and b.start == edit.span.start)
         assert block.end == edit.span.end, (block, edit.span)
@@ -448,7 +490,7 @@ def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Ma
         pos = 0
         for block, edit in sorted(by_name.get(name, []), key=lambda x: x[0].start):
             expected.append(text[pos : block.start])
-            replaced = edit.text.replace("\n", nl)
+            replaced = edit.text.replace("\n", nl) if isinstance(edit, se.Replace) else ""
             if block.end == len(text) and not text.endswith("\n"):
                 replaced = replaced.removesuffix(nl)
             expected.append(replaced)
