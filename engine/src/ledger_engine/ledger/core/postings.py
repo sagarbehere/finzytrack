@@ -648,8 +648,8 @@ def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expec
     added beside one, or one of three left out while another is): Beancount drops the whole transaction from its
     entries with a CategorizationError ("more than one auto-posting per currency"). The contract lists that error,
     and a save made anyway keeps the entry in its file with no mirror row, so only `data.undo` of that save reaches
-    it. A contract-level check that an edited transaction is still among Beancount's loaded entries with a posting
-    is BL-1013 (with TS4's deletes)."""
+    it. The owner chose to show such a transaction rather than refuse the save (2026-12-17, "Show later only";
+    ADR-0067 unchanged): BL-1013 keeps it in the mirror and Transactions, so it stays editable."""
     if not any(_units(p)[0] is not None for p in new.postings):
         return NOTHING_BOOKED
     for i, (p, e) in enumerate(zip(new.postings, expects, strict=True)):

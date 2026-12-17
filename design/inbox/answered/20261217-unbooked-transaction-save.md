@@ -21,3 +21,6 @@ BL-1013 (filed by S1010's review, the orchestrator's call "(a)+(b)") asks for a 
 **Option 2 now, and option 4 filed as a backlog row due before TS23.** It keeps your rule (accounting errors advise, never block) and tells the truth about the one consequence the current list hides; option 4 then removes the consequence itself, for saves and for hand-typed entries alike. Nothing can reach your real ledger meanwhile: `txn.batch` is unpromoted until TS23, and the promoted `txn.add` writes no cost or lot spec, so it cannot write such a sale. Review history of the mechanism: the contract's load step (S0116, S0235, S0268) has had no fix round on its error list; the posting-edit family it would sit beside took two rounds in S1010.
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-12-17, in session (relayed by the orchestrator), picking from: warn now + show later (Recommended); show later only; do nothing; refuse (ADR-0067 amendment): **"Show later only"**.
+
+Applied (S1011): no preview warning and no refusal; ADR-0067 unchanged, so such a sale is saved with Beancount's error listed. BL-1013 is recast as option 4, the mirror and Transactions slice that shows a transaction whose postings Beancount does not book, so it stays editable (hand-typed ones too), due before TS23; S1010's stated limit points at it.
