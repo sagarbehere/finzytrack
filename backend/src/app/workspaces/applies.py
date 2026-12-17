@@ -19,6 +19,15 @@
 2. **The confirm's checks** as they are (`writes.confirm_checks`: the plan, its root, its hash, its files, the
    promotion guard with the workspace's test-copy mark, the acknowledgements); a refusal writes nothing and records
    nothing.
+2a. **An AI app's change is counted** (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §6, T3): an
+   agent's apply reserves one change against its key's changes per hour (`app.platform.change_limit.ChangesPerHour`,
+   one lock, so concurrent applies cannot overshoot), reading the key in force now: a key revoked or blocked since
+   the dispatch is `AGENT_NO_KEY`, one set to "Read only" `AGENT_READ_ONLY`, one at its limit `AGENT_CHANGE_LIMIT`
+   (its name, limit and minutes as details); each refuses with nothing claimed or recorded, unless an apply of the
+   same plan claimed it meanwhile (that change is the answer, as after a refused confirm). Counted once claimed,
+   whatever the save then answers; given back (`release`) when the claim is lost to another apply of the plan. A
+   repeat (step 1) and a refused confirm (step 2) never count. The window and the built-in assistant have no key and
+   no limit.
 3. **A change id** (`Ids`, uuid7 in the product) is allocated and **claimed** for the plan (`PlanStore.claim`): a second
    apply of the same plan meanwhile gets the first's id. The change is `queued` in this session's memory
    (`ChangeMemory`).
@@ -137,6 +146,7 @@ from typing import Final, Literal
 
 from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
+from app.platform.change_limit import ChangesPerHour, Reservation
 from app.platform.engine import PreviewDelta
 from app.platform.engine_jobs.rebuild import rebuild_submitter
 from app.platform.engine_jobs.save import NotDone, Saved, new_job_name, save_spec, save_work
@@ -575,6 +585,9 @@ class WorkspaceApplies:
     """The window's origin the change links are made under (`--ui-origin`, checked by `app.main`; None: no link)."""
     agent_wait: float = MCP_WAIT_S
     """`MCP_WAIT` (S0253): how long an AI caller's apply waits for its save (the module's docstring)."""
+    limit: ChangesPerHour = field(kw_only=True)
+    """S1008 (K2): every AI app's changes per hour (`app.platform.change_limit`), one for the app (the module's
+    docstring, step 2a)."""
 
     def apply(
         self,
@@ -601,6 +614,10 @@ class WorkspaceApplies:
             again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
             return again if again is not None else checked.error
         plan = checked
+        reserved = self._reserve(applier)  # step 2a (S1008): an AI app's change counted before the claim
+        if isinstance(reserved, DomainError):
+            again = self._repeat(key, plan_id, preview_hash)  # claimed or taken by an apply meanwhile
+            return again if again is not None else reserved
         change_id = services.ids.new_id()
         # in memory before the claim: once another apply can find the claim, its status reads `queued`, never
         # "no record: not applied" for a change about to be queued
@@ -608,6 +625,8 @@ class WorkspaceApplies:
         owner = services.plans.claim(key, plan_id, change_id)
         if owner != change_id:
             self.memory.forget_if_queued(key, change_id)
+            if reserved is not None:
+                self.limit.release(reserved)  # the claim was lost: this apply made no change
             if owner is not None:
                 return self._answer(key, owner)
             again = self._repeat(key, plan_id, preview_hash)
@@ -763,6 +782,16 @@ class WorkspaceApplies:
                 self._never_started(key, plan_id, change_id, out.error.code)
 
         threading.Thread(target=finish, name="apply-finish", daemon=True).start()
+
+    def _reserve(self, applier: PlanCaller) -> Reservation | DomainError | None:
+        """Step 2a: an AI app's change reserved against its key's changes per hour (None: the window and the built-in
+        assistant, which have no key and no limit). An AI app without a key never applies (`may_apply` refused it
+        already; fail closed)."""
+        if applier.kind != "agent":
+            return None
+        if applier.key is None:
+            return error(ErrorCode.AGENT_NO_KEY)
+        return self.limit.reserve(applier.key)
 
     def _repeat(self, key: str, plan_id: str, preview_hash: str) -> Applied | DomainError | None:
         known = self.services.plans.change_of(key, plan_id)

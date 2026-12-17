@@ -105,6 +105,8 @@ class ErrorCode(StrEnum):
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
     AGENT_NO_KEY = "AGENT_NO_KEY"
+    AGENT_READ_ONLY = "AGENT_READ_ONLY"
+    AGENT_CHANGE_LIMIT = "AGENT_CHANGE_LIMIT"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
     AGENT_KEYS_UNAVAILABLE = "AGENT_KEYS_UNAVAILABLE"
     AGENT_KEYS_FULL = "AGENT_KEYS_FULL"
@@ -145,6 +147,26 @@ class AgentKeysUnavailableDetails:
     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
+
+
+@dataclass(frozen=True, slots=True)
+class AgentReadOnlyDetails:
+    """An AI app whose key may only read called a tool that is not a query (S1008, BL-0518 K2;
+    `design/specs/verticals/S-K-ai-app-keys.md` §5): `name` the key's name (the user's), `may` its level now."""
+
+    name: str
+    may: Literal["read"]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentChangeLimitDetails:
+    """An AI app's change past its changes per hour (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md`
+    §6): `name` the key's name (the user's), `per_hour` its limit now, `minutes` until it may make one more (1 to 60,
+    rounded up)."""
+
+    name: str
+    per_hour: int
+    minutes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -1249,6 +1271,29 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything was read or run
             next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
+        ),
+        # S1008 (BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §5, §6): what a key allows. Fixed texts; the
+        # key's name, level, limit and minutes are details (S0323 D11: never composed into the words)
+        ErrorSpec(
+            ErrorCode.AGENT_READ_ONLY,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same call is refused until the user lets the app make changes
+            message="This AI app may only read your ledger.",
+            data_safe=True,  # refused before the operation's input, gate or run
+            next_step="To let it make changes, open Finzytrack's Settings, AI apps.",
+            details=AgentReadOnlyDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_CHANGE_LIMIT,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # not before the minutes in the details have passed (design §6: "not retryable")
+            message="This AI app has made as many changes in the last hour as its limit allows.",
+            data_safe=True,  # refused before the plan's claim: nothing recorded, nothing saved
+            next_step=(
+                "Tell the user. It can make changes again after the minutes in the details. To raise the limit, "
+                "open Finzytrack's Settings, AI apps."
+            ),
+            details=AgentChangeLimitDetails,
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way
         ErrorSpec(

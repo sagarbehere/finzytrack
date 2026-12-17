@@ -32,6 +32,7 @@ from app.ops.dispatcher import Dispatcher
 from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name
+from app.platform.change_limit import ChangesPerHour
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import OutcomeRecord, ReviewMarks, TrailUnavailableError
@@ -46,6 +47,12 @@ from tests.mcp.test_tools import tools
 from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import trail_with
 from tests.transactions.support import K
+
+
+def no_key(_key_id: str) -> None:
+    """S1008: no AI app key in force (these tests apply as the window only; an app's apply would be refused)."""
+    return None
+
 
 pytestmark = [
     pytest.mark.op("changes.mark_reviewed"),
@@ -263,7 +270,9 @@ def real_trail(
         files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=AGENT, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
     # the use case's list and marks need no write service (only `apply` does)
-    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+    real = WorkspaceApplies(
+        cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache", limit=ChangesPerHour(no_key)
+    )
 
     class Hooked(WorkspaceApplies):
         @override
@@ -272,7 +281,7 @@ def real_trail(
                 between(real)
             return super().mark_reviewed(key, change_ids, reviewed)
 
-    applies = Hooked(real.services, files, real.memory, app.path, tmp_path / "cache")
+    applies = Hooked(real.services, files, real.memory, app.path, tmp_path / "cache", limit=real.limit)
     rig.container.containers[K] = WorkspaceContainer(
         K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=applies
     )
@@ -343,7 +352,9 @@ def test_an_agents_change_marked_by_the_window_is_reviewed_in_the_list(rig: List
         files.write_pending(K, pending(change_id=cid(n), seq=n, workspace=K, applier=agent, breaks_reconciled=()))
         files.write_outcome(K, OutcomeRecord(cid(n), AT, "applied", None))
     # the use case's list and marks need no write service (only `apply` does)
-    real = WorkspaceApplies(cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache")
+    real = WorkspaceApplies(
+        cast("WriteServices", None), files, ChangeMemory(), app.path, tmp_path / "cache", limit=ChangesPerHour(no_key)
+    )
     rig.container.containers[K] = WorkspaceContainer(
         K, str(rig.folder), rig.floors, OpenedLedger(ROOT, "lineage-1"), applies=real
     )

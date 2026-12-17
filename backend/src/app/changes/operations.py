@@ -965,6 +965,10 @@ APPLY: Final[Op[Any, Any]] = Op(
         ErrorCode.TRAIL_UNAVAILABLE,
         ErrorCode.TRAIL_RECORD_UNREADABLE,
         ErrorCode.CHANGE_NOT_FOUND,
+        # S1008 (K2): an AI app's change counted before the claim (`app.workspaces.applies` step 2a)
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        ErrorCode.AGENT_READ_ONLY,
+        ErrorCode.AGENT_NO_KEY,
     ),
     run=_apply,
     use_for=("change.save",),

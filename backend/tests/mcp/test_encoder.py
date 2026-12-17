@@ -511,8 +511,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
                 assert mark not in bare, (spec.code, name, text)
                 assert mark in text, (spec.code, name)
     # the free-text fields today, over 23 codes (8 of them ours, passed back); S0236: ACCOUNT_UNKNOWN; S0267: four
-    # change ids of ours (CHANGE_NOT_SETTLED, CHANGE_ALREADY_UNDONE, both touched-later codes) and two paths
-    assert seen == 29
+    # change ids of ours (CHANGE_NOT_SETTLED, CHANGE_ALREADY_UNDONE, both touched-later codes) and two paths; S1008:
+    # the key's name in AGENT_READ_ONLY and AGENT_CHANGE_LIMIT (the user's text, wrapped as every free text is)
+    assert seen == 31
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:

@@ -159,6 +159,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
         "AGENT_NO_KEY": ErrorClass.FORBIDDEN,  # S0331: an AI app's call with no key the list admits
+        "AGENT_READ_ONLY": ErrorClass.FORBIDDEN,  # S1008 (K2): a "Read only" key's call of a tool that is not a query
+        "AGENT_CHANGE_LIMIT": ErrorClass.FORBIDDEN,  # S1008 (K2): an AI app's change past its changes per hour
         "PLAN_NOT_PROPOSED_BY_CALLER": ErrorClass.FORBIDDEN,  # S0286: an AI caller's apply of another's plan
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
@@ -210,6 +212,8 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "REQUEST_TOO_LARGE",
         "AGENT_ACCESS_OFF",  # S0232: refused before the operation is looked up
         "AGENT_NO_KEY",  # S0331: refused before the operation is looked up
+        "AGENT_READ_ONLY",  # S1008: refused before the operation's input, gate or run
+        "AGENT_CHANGE_LIMIT",  # S1008: refused before the plan's claim: nothing recorded or saved
         "BUSY",  # S0232: refused before anything starts
     ):
         spec = spec_for(code)

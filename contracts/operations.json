@@ -565,6 +565,9 @@
       "errors": [
         "ACK_REQUIRED",
         "ACK_UNEXPECTED",
+        "AGENT_CHANGE_LIMIT",
+        "AGENT_NO_KEY",
+        "AGENT_READ_ONLY",
         "CHANGE_NOT_FOUND",
         "CHANGE_NOT_SAVED",
         "CHANGE_OUTCOME_UNKNOWN",

@@ -797,6 +797,99 @@
         "title": "AgentAccessOffError",
         "type": "object"
       },
+      "AgentChangeLimitDetails": {
+        "description": "An AI app's change past its changes per hour (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md`\n§6): `name` the key's name (the user's), `per_hour` its limit now, `minutes` until it may make one more (1 to 60,\nrounded up).",
+        "properties": {
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "per_hour": {
+            "title": "Per Hour",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "per_hour",
+          "minutes"
+        ],
+        "title": "AgentChangeLimitDetails",
+        "type": "object"
+      },
+      "AgentChangeLimitError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_CHANGE_LIMIT",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AgentChangeLimitDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentChangeLimitError",
+        "type": "object"
+      },
       "AgentKeyBlockedError": {
         "properties": {
           "class": {
@@ -1649,6 +1742,95 @@
           "correlation_id"
         ],
         "title": "AgentNoKeyError",
+        "type": "object"
+      },
+      "AgentReadOnlyDetails": {
+        "description": "An AI app whose key may only read called a tool that is not a query (S1008, BL-0518 K2;\n`design/specs/verticals/S-K-ai-app-keys.md` §5): `name` the key's name (the user's), `may` its level now.",
+        "properties": {
+          "may": {
+            "const": "read",
+            "title": "May",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "may"
+        ],
+        "title": "AgentReadOnlyDetails",
+        "type": "object"
+      },
+      "AgentReadOnlyError": {
+        "properties": {
+          "class": {
+            "const": "forbidden",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AGENT_READ_ONLY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AgentReadOnlyDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AgentReadOnlyError",
         "type": "object"
       },
       "AgentSwitchNotSavedError": {
@@ -5605,6 +5787,7 @@
                 "ACK_REQUIRED": "#/components/schemas/AckRequiredError",
                 "ACK_UNEXPECTED": "#/components/schemas/AckUnexpectedError",
                 "AGENT_ACCESS_OFF": "#/components/schemas/AgentAccessOffError",
+                "AGENT_CHANGE_LIMIT": "#/components/schemas/AgentChangeLimitError",
                 "AGENT_KEYS_FULL": "#/components/schemas/AgentKeysFullError",
                 "AGENT_KEYS_NOT_SAVED": "#/components/schemas/AgentKeysNotSavedError",
                 "AGENT_KEYS_UNAVAILABLE": "#/components/schemas/AgentKeysUnavailableError",
@@ -5615,6 +5798,7 @@
                 "AGENT_KEY_REVOKE_NOT_SAVED": "#/components/schemas/AgentKeyRevokeNotSavedError",
                 "AGENT_KEY_UNKNOWN": "#/components/schemas/AgentKeyUnknownError",
                 "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
+                "AGENT_READ_ONLY": "#/components/schemas/AgentReadOnlyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
                 "APP_CONFIG_INVALID": "#/components/schemas/AppConfigInvalidError",
                 "APP_CONFIG_UNREADABLE": "#/components/schemas/AppConfigUnreadableError",
@@ -5892,6 +6076,12 @@
               },
               {
                 "$ref": "#/components/schemas/AgentNoKeyError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentReadOnlyError"
+              },
+              {
+                "$ref": "#/components/schemas/AgentChangeLimitError"
               },
               {
                 "$ref": "#/components/schemas/AgentSwitchNotSavedError"

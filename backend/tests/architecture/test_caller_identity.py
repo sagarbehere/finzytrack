@@ -40,6 +40,7 @@ SHOWN = frozenset(
         ("app.importing.operations", "_info"),  # an import's `client`, shown to the window
         ("app.changes.activity", "_selects"),  # Activity's Who filter by the recorded name (display; BL-1006)
         ("app.changes.activity", "clients_of"),  # the Who filter's names
+        ("app.ops.dispatcher", "_allowed"),  # S1008: the level's refusal names the key (its details, shown)
     }
 )
 

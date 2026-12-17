@@ -29,6 +29,7 @@ import pytest
 from app.changes.undo import MUTATOR, SUMMARY
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.change_limit import ChangesPerHour
 from app.platform.engine import PreviewChange, PreviewDelta, PreviewEntry, PreviewOld, PreviewSplice
 from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error, spec_for
 from app.platform.plans import (
@@ -51,6 +52,12 @@ from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import unreadable
 from tests.transactions.support import K, Rig, refusal
 from tests.transactions.test_add_operation import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews, kept
+
+
+def no_key(_key_id: str) -> None:
+    """S1008: no AI app key in force (these tests apply as the window only; an app's apply would be refused)."""
+    return None
+
 
 pytestmark = [pytest.mark.op("changes.propose_undo"), pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22")]
 
@@ -93,7 +100,9 @@ class UndoRig(Rig):
         self.app = AppFolder.of(tmp / "app")
         self.trail = TrailFiles(self.app)
         self.memory = ChangeMemory()
-        self.real = WorkspaceApplies(cast("WriteServices", None), self.trail, self.memory, self.app.path, tmp / "c")
+        self.real = WorkspaceApplies(
+            cast("WriteServices", None), self.trail, self.memory, self.app.path, tmp / "c", limit=ChangesPerHour(no_key)
+        )
         self.previews = FakePreviews(answer=removal())
         self.container.containers[K] = WorkspaceContainer(
             K,
@@ -692,7 +701,12 @@ def test_a_record_that_named_other_files_at_the_first_read_is_refused_as_a_read_
             return dataclasses.replace(got, pending=dataclasses.replace(got.pending, files=got.pending.files[:1]))
 
     shifted = WorkspaceApplies(
-        cast("WriteServices", None), cast("TrailFiles", Shifting()), rig.memory, rig.app.path, rig.app.path
+        cast("WriteServices", None),
+        cast("TrailFiles", Shifting()),
+        rig.memory,
+        rig.app.path,
+        rig.app.path,
+        limit=ChangesPerHour(no_key),
     )
     rig.container.containers[K] = dataclasses.replace(rig.container.containers[K], applies=shifted)
     assert rig.refused(1) == ("TRAIL_UNREADABLE", None)

@@ -33,10 +33,17 @@ from app.ops.dispatcher import (
     NoWorkspaceContainer,
     UndeclaredErrorCode,
     http_json,
+    level_allows,
 )
 from app.ops.op import Caller, NoInput, Op, query
 from app.ops.registry import Registry
-from app.platform.errors import ErrorCode, MirrorUnavailableDetails, WorkspaceNotOpenDetails, error
+from app.platform.errors import (
+    AgentReadOnlyDetails,
+    ErrorCode,
+    MirrorUnavailableDetails,
+    WorkspaceNotOpenDetails,
+    error,
+)
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
 from app.workspaces.access import Access, NotOpen, Open, Unknown, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
@@ -783,3 +790,93 @@ def test_a_burst_of_joined_calls_waits_on_at_most_two_threads(rig: Rig) -> None:
     answers = asyncio.run(burst())
     assert len(answers) == 13
     assert most == 2
+
+
+# -- the key's level (S1008, BL-0518 K2; design S-K §5) ------------------------------------------------------------
+
+
+def kind_registry(rig: Rig, kind: str) -> Registry:
+    """A registry holding one operation of `kind` named `test.<kind>` (built around the registry's own checks, as
+    `apply_registry` is: the level rule must hold whatever kind the registry lets through)."""
+
+    def run(ctx: OpContext, inp: NoInput) -> Out:
+        rig.ran.append(kind)
+        ctx.answered(V1)
+        return Out(n=1)
+
+    op = Op(name=f"test.{kind}", version=1, kind=kind, scope="ledger", summary="s", input=NoInput, output=Out,  # pyright: ignore[reportArgumentType]
+            errors=(), run=run)  # fmt: skip
+    registry = object.__new__(Registry)
+    object.__setattr__(registry, "ops", (op,))
+    return registry
+
+
+@pytest.mark.parametrize("kind", ["propose", "stage", "apply"])
+def test_S1008_a_read_only_key_is_refused_every_kind_but_query_before_anything_runs(rig: Rig, kind: str) -> None:
+    """Must not pass: a "Read only" key's propose, stage or apply runs (or is even validated or gated). Refused with
+    `AGENT_READ_ONLY`, the key's name and level as details; the same key's query runs, and a "Read and change" key runs
+    the same operation."""
+    registry = kind_registry(rig, kind)
+    rig.host.keys.level = "read"
+    with pytest.raises(DomainError) as e:
+        rig.call({}, caller=APP, registry=registry, name=f"test.{kind}")
+    assert e.value.code == ErrorCode.AGENT_READ_ONLY
+    assert e.value.details == AgentReadOnlyDetails(name="Tests", may="read")
+    assert rig.ran == []
+    assert rig.gate.asked == []
+    assert rig.call({"limit": 2}, caller=APP).envelope.data == Out(n=2)  # its query runs
+    rig.host.keys.level = "change"
+    assert rig.call({}, caller=APP, registry=registry, name=f"test.{kind}").envelope.data == Out(n=1)
+    assert rig.ran[-1] == kind
+
+
+def test_S1008_a_level_lowered_after_the_routes_check_stops_a_write_not_yet_dispatched(rig: Rig) -> None:
+    """The route admitted a "Read and change" key; the user set it to "Read only" before the dispatch. The dispatch
+    reads the level in force now (in memory) and refuses: nothing runs."""
+    registry = kind_registry(rig, "stage")
+    assert rig.call({}, caller=APP, registry=registry, name="test.stage").envelope.data == Out(n=1)
+    rig.host.keys.level = "read"
+    with pytest.raises(DomainError) as e:
+        rig.call({}, caller=APP, registry=registry, name="test.stage")
+    assert e.value.code == ErrorCode.AGENT_READ_ONLY
+    assert rig.ran == ["stage"]
+
+
+@pytest.mark.parametrize("kind", ["propose", "stage", "apply"])
+def test_S1008_the_window_and_the_assistant_have_no_level(rig: Rig, kind: str) -> None:
+    rig.host.keys.level = "read"
+    registry = kind_registry(rig, kind)
+    rig.call({}, registry=registry, name=f"test.{kind}")
+    rig.call({}, caller=Caller("assistant", None, "t1"), registry=registry, name=f"test.{kind}")
+    assert rig.ran == [kind, kind]
+
+
+def test_S1008_an_operation_offered_to_no_app_stays_unknown_to_a_read_only_key(rig: Rig) -> None:
+    """A window-only operation is unknown to every app (T7): a "Read only" key learns nothing more of it."""
+    rig.host.keys.level = "read"
+    registry = kind_registry(rig, "stage")
+    hidden = dataclasses.replace(registry.ops[0], agents=False)
+    object.__setattr__(registry, "ops", (hidden,))
+    with pytest.raises(DomainError) as e:
+        rig.call({}, caller=APP, registry=registry, name="test.stage")
+    assert e.value.code == ErrorCode.OPERATION_UNKNOWN
+
+
+@pytest.mark.parametrize(
+    ("may", "kind", "allowed"),
+    [
+        ("read", "query", True),
+        ("read", "propose", False),
+        ("read", "stage", False),
+        ("read", "apply", False),
+        ("change", "query", True),
+        ("change", "propose", True),
+        ("change", "stage", True),
+        ("change", "apply", True),
+        ("other", "query", False),  # fail closed: a level not ours allows nothing
+        ("other", "apply", False),
+    ],
+)
+def test_S1008_the_level_rule(may: str, kind: str, allowed: bool) -> None:
+    """Design §5: `query` needs `read`, every other kind `change`."""
+    assert level_allows(may, kind) is allowed  # pyright: ignore[reportArgumentType]

@@ -543,14 +543,19 @@ class AgentKeys:
         same = hmac.compare_digest(key_hash(key_id, secret), stored)
         return entry if same and usable else None
 
-    def admits(self, key_id: str) -> bool:
-        """Whether the list admits the key `key_id` now (S1006, BL-0552: the dispatcher's check again, after the MCP
-        route's `check`): listed, its fingerprint kept (not revoked), not blocked; in memory, no wait. Reads the
-        entries first, then the blocked set, as `check` does: a failed write restricts the entry, blocks the key, then
-        puts the entry back (`_write`), so an entry read before the block is the restricted one or the one before the
-        change."""
+    def in_force(self, key_id: str) -> KeyEntry | None:
+        """The key's entry in force when the list admits the key `key_id` now (S1006, BL-0552: the dispatcher's check
+        again, after the MCP route's `check`; S1008, K2: its level and its limit): listed, its fingerprint kept (not
+        revoked), not blocked; else None. In memory, no wait. While a change of the key is written, the entry is the
+        more restricted of the old and the new (the module's docstring). Reads the entries first, then the blocked
+        set, as `check` does: a failed write restricts the entry, blocks the key, then puts the entry back
+        (`_write`), so an entry read before the block is the restricted one or the one before the change."""
         entry = self._entries.get(key_id)
-        return entry is not None and entry.hash is not None and key_id not in self._blocked
+        return entry if entry is not None and entry.hash is not None and key_id not in self._blocked else None
+
+    def admits(self, key_id: str) -> bool:
+        """Whether the list admits the key `key_id` now (`in_force`)."""
+        return self.in_force(key_id) is not None
 
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         """Note that a call the gate admitted used the key `key_id` (which `check` admitted), now, as the app that

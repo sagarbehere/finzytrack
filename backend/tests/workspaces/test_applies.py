@@ -32,11 +32,20 @@ from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
+from app.platform.change_limit import ChangesPerHour
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
 from app.platform.engine_jobs.scheduler import Failed, JobTicket, WorkResult
-from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
+from app.platform.errors import (
+    AgentChangeLimitDetails,
+    ChangeNotSavedDetails,
+    EngineStoppedDetails,
+    ErrorCode,
+    WritesPausedDetails,
+    error,
+)
 from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
 from app.platform.trail import (
     MAX_SEQ,
@@ -90,7 +99,14 @@ from tests.workspaces.test_writes import (
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
 
-APP_KEY = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id (design S-K §10)
+APP_KEY = "AbCdEfGh-_1"
+
+
+def key_entry(key_id: str, per_hour: int, may: str = "change") -> KeyEntry:
+    """S1008: a key as the list holds it in force (`AgentKeys.in_force`)."""
+    return KeyEntry(key_id, "Claude Desktop", may, per_hour, "2026-12-17T00:00:00+00:00", None, None, None, "0" * 64)  # pyright: ignore[reportArgumentType]  # S1006: an AI app is known by its key's id (design S-K §10)
+
+
 OTHER_KEY = "ZyXwVuTs012"
 AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", APP_KEY)
 WINDOW = PlanCaller("window")
@@ -219,8 +235,12 @@ class ApplyRig(Rig):
         self.trail = FakeTrail(self)
         self.memory = ChangeMemory()
         self.marked = mark(self.folder)
+        # S1008 (K2): the AI app's key in force, and its changes per hour (a test lowers `per_hour`)
+        self.keys: dict[str, KeyEntry] = {APP_KEY: key_entry(APP_KEY, PER_HOUR_MOST)}
+        self.now = 1000.0
+        self.limit = ChangesPerHour(self.keys.get, lambda: self.now)
         self.applies = WorkspaceApplies(
-            self.services, self.trail, self.memory, tmp / "app", tmp / "cache", mark=self.mark_of
+            self.services, self.trail, self.memory, tmp / "app", tmp / "cache", mark=self.mark_of, limit=self.limit
         )
         self.ledger = OpenedLedger(str(self.main), "lin1")
 
@@ -455,7 +475,9 @@ def test_an_outcome_the_save_could_not_tell_is_unknown_with_no_outcome_record(
     assert rig.trail.outcomes == {}
     ((cid, _),) = rig.trail.pending.items()
     assert known(rig.applies, cid).status == "unknown"
-    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    restarted = WorkspaceApplies(
+        rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache", limit=rig.limit
+    )
     assert known(restarted, cid).status == "unknown"
 
 
@@ -732,7 +754,9 @@ def test_an_undo_whose_save_could_not_tell_reads_its_change_cannot_tell_until_se
     assert rig.trail.pending[u].undoes == (c,)
     assert u not in rig.trail.outcomes
     assert undone(rig)[c] == Undone(None, u, "cannot_tell")
-    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    restarted = WorkspaceApplies(
+        rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache", limit=rig.limit
+    )
     assert undone(rig, restarted)[c] == Undone(None, u, "cannot_tell")
     rig.trail.outcomes[u] = OutcomeRecord(u, AT, "applied", None)  # settled from `.closed`
     assert undone(rig, restarted)[c] == Undone(True, u, "undone")
@@ -2858,3 +2882,146 @@ def test_s0291_named_refusals_at_submit_never_push_a_change_whose_job_ran_out_of
     assert memory.get(W1, "c-saved") == ("ended", "applied", None)
     assert memory.get(W1, "c-refused-0") is None
     assert memory.get(W1, "c-refused-2") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+# -- an AI app's changes per hour (S1008, BL-0518 K2; design S-K §6, T3) ----------------------------------------------
+
+
+def limited(rig: ApplyRig, per_hour: int, may: str = "change") -> None:
+    rig.keys[APP_KEY] = key_entry(APP_KEY, per_hour, may)
+
+
+def applied(out: object) -> Applied:
+    assert isinstance(out, Applied), out
+    assert out.status == "applied", out
+    return out
+
+
+@pytest.mark.error_code("AGENT_CHANGE_LIMIT")
+def test_s1008_an_app_at_its_limit_is_refused_before_the_claim_and_nothing_is_saved_or_recorded(rig: ApplyRig) -> None:
+    """Must not pass: an AI app's apply past its changes per hour claims its plan, records a change or saves. The plan
+    stays held (unclaimed): the window can still save it."""
+    limited(rig, 1)
+    rig.script_saved()
+    applied(rig.apply(rig.propose(), applier=AGENT))
+    p = rig.propose()
+    refused = rig.apply(p, applier=AGENT)
+    assert code(refused) == ErrorCode.AGENT_CHANGE_LIMIT
+    assert isinstance(refused, DomainError)
+    assert refused.details == AgentChangeLimitDetails(name="Claude Desktop", per_hour=1, minutes=60)
+    assert rig.saves() == 1
+    assert len(rig.trail.pending) == 1
+    assert rig.services.plans.change_of(W1, p.plan_id) is None  # never claimed
+    rig.script_saved()
+    applied(rig.apply(p, applier=WINDOW))  # the plan stays the user's to save
+
+
+def test_s1008_the_window_and_the_assistant_never_count(rig: ApplyRig) -> None:
+    """Design §6: "The built-in AI Assistant has no key and no limit"; the window is the person."""
+    limited(rig, 1)
+    rig.script_saved()
+    applied(rig.apply(rig.propose(), applier=AGENT))
+    for _ in range(2):
+        rig.script_saved()
+        applied(rig.apply(rig.propose(), applier=WINDOW))
+    assistant = PlanCaller("assistant", None, "t1")
+    for _ in range(2):
+        rig.script_saved()
+        applied(rig.apply(rig.propose(binding=dataclasses.replace(BINDING, proposer=assistant)), applier=assistant))
+    assert rig.limit.held() == {APP_KEY: 1}
+
+
+def test_s1008_a_repeat_apply_at_the_limit_answers_the_same_change(rig: ApplyRig) -> None:
+    """T3's test: a repeat apply at the limit answers the same change id and status, so the app is never pushed to
+    propose a saved change again."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    first = applied(rig.apply(p, applier=AGENT))
+    again = applied(rig.apply(p, applier=AGENT))
+    assert again.change_id == first.change_id
+    assert rig.limit.held() == {APP_KEY: 1}
+
+
+def test_s1008_an_apply_the_confirm_refuses_never_counts(rig: ApplyRig) -> None:
+    limited(rig, 1)
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT, preview_hash="sha256:" + "0" * 64)) == ErrorCode.PREVIEW_STALE
+    assert rig.limit.held() == {}
+    rig.script_saved()
+    applied(rig.apply(p, applier=AGENT))
+
+
+def test_s1008_an_apply_that_loses_the_claim_gives_its_place_back(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T3: the reservation is released when the claim is lost (`plans.claim` answers another change, or none)."""
+    limited(rig, 1)
+    p = rig.propose()
+
+    def lost(workspace: str, plan_id: str, change_id: str) -> str | None:
+        return None  # another apply took the plan meanwhile
+
+    monkeypatch.setattr(rig.services.plans, "claim", lost)
+    assert isinstance(rig.apply(p, applier=AGENT), DomainError)
+    assert rig.limit.held() == {}
+
+
+def test_s1008_an_apply_whose_save_is_refused_still_counts(rig: ApplyRig) -> None:
+    """Design §6: counted once it reaches its claim, "whatever its outcome"."""
+    limited(rig, 1)
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    assert code(rig.apply(rig.propose(), applier=AGENT)) == ErrorCode.LEDGER_EXTERNALLY_CHANGED
+    assert code(rig.apply(rig.propose(), applier=AGENT)) == ErrorCode.AGENT_CHANGE_LIMIT
+
+
+@pytest.mark.error_code("AGENT_READ_ONLY")
+def test_s1008_a_key_set_to_read_only_after_the_dispatch_cannot_claim(rig: ApplyRig) -> None:
+    """D6: the reservation reads the key's level in force; a key set to "Read only" between the dispatch and the
+    claim is refused with nothing claimed (a save already claimed finishes: design §7)."""
+    limited(rig, 60, "read")
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.AGENT_READ_ONLY
+    assert rig.services.plans.change_of(W1, p.plan_id) is None
+    assert rig.saves() == 0
+
+
+@pytest.mark.error_code("AGENT_NO_KEY")
+def test_s1008_a_key_revoked_after_the_dispatch_cannot_claim(rig: ApplyRig) -> None:
+    del rig.keys[APP_KEY]
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.AGENT_NO_KEY
+    assert rig.services.plans.change_of(W1, p.plan_id) is None
+    assert rig.saves() == 0
+
+
+def test_s1008_concurrent_applies_at_the_limit_claim_no_more_than_it(rig: ApplyRig) -> None:
+    """Must not pass (design §6: "four calls at once cannot overshoot"): four applies of four plans at once by an app
+    of 2 per hour; exactly 2 reach their claim (and save), 2 are refused."""
+    limited(rig, 2)
+    plans = [rig.propose() for _ in range(4)]
+    for _ in range(2):
+        rig.script_saved()
+    barrier = threading.Barrier(4)
+    answers: list[Applied | DomainError] = []
+    lock = threading.Lock()
+
+    def go(p: Previewed) -> None:
+        barrier.wait(DEADLINE)
+        out = rig.apply(p, applier=AGENT)
+        with lock:
+            answers.append(out)
+
+    workers = [threading.Thread(target=go, args=(p,), daemon=True) for p in plans]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(DEADLINE)
+    assert len(answers) == 4
+    assert sorted(code(a) if isinstance(a, DomainError) else a.status for a in answers) == [
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        "applied",
+        "applied",
+    ]
+    assert rig.saves() == 2

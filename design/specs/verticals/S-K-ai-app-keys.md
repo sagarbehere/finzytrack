@@ -185,6 +185,15 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   Finzytrack's Settings, AI apps." (name and level as details).
 - **Stated:** AI apps read the tool list when they connect and get no notifications; after a level change, restart that
   app to see the new tools. Every call is checked against the level now.
+- **As built (K2, S1008):** on `next` the table is 14 queries (the 12 above plus accounts.balances and guide.get) and 5
+  more for "Read and change" (the 5 above); `tests/mcp/test_levels.py` pins it. The level is read from the key's entry
+  in force (`AgentKeys.in_force`, in the same lookup as its admission; while a change is written, the more restricted
+  version), in `Dispatcher.call` after the operation's name and before its address, input and gate. The "Read only"
+  listing describes each tool among the listed ones only, so no "use <tool>" points to a hidden tool; stated: an
+  operation's one-line summary may name one (`changes_get`'s names `changes_apply`), and `guide_get`'s recipes name
+  the write tools (a "Read only" app that follows one is refused with the level's words). The refusal is
+  `AGENT_READ_ONLY` with fixed words ("This AI app may only read your ledger." / "To let it make changes, open
+  Finzytrack's Settings, AI apps."), the key's name (wrapped as text for the app) and level as details.
 
 ## 6. The hourly limit
 
@@ -202,6 +211,17 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   the limit, open Finzytrack's Settings, AI apps." The instructions say to relay it and not to retry before then.
 - **Range** 1 to 1000; default 60 (§14 Q3). No "no limit". No separate burst limit (§14 Q4). The built-in
   **AI Assistant** has no key and no limit (stated).
+- **As built (K2, S1008):** `app.platform.change_limit.ChangesPerHour`, one per app (made beside `AgentKeys`), asked
+  by `WorkspaceApplies.apply` after `confirm_checks` and before `memory.queued` and the claim. It reads the key's
+  entry in force, so a key revoked, blocked or set to "Read only" between the dispatch and the claim is refused there
+  too (`AGENT_NO_KEY`, `AGENT_READ_ONLY`; stricter than "a call already admitted finishes", for applies only). Kept:
+  a key's times grow only while fewer than its limit are kept, so at most `per_hour` (at most 1000), and none is
+  dropped before it leaves the hour; only keys the list admits. A refused reservation first asks for a repeat (another apply of the
+  same plan that claimed meanwhile is the answer). Fixed words with details `{name, per_hour, minutes}`: "This AI app
+  has made as many changes in the last hour as its limit allows." / "Tell the user. It can make changes again after
+  the minutes in the details. To raise the limit, open Finzytrack's Settings, AI apps." The count for Settings' row
+  ("12 in the last hour", state 10) is K3a's to read. Stated: on macOS the monotonic clock stops during sleep, so an
+  hour holding a sleep lasts longer (stricter).
 
 ## 7. "Undo recent changes" (BL-0526): a new way into S0280's chain
 
@@ -330,7 +350,7 @@ Copy key; Done never disabled.
 | K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
 | K1b (S0331) | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file). Identity (Activity's "who", the proposer rule) stays the claimed name until K1c | K1a | Full + security red team. Hand-off: S0331 |
 | K1c (S1006) | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended. The admitted key's id on `Caller`, checked again in `Dispatcher.check_caller` beside "Allow AI apps", so a revoke stops a call not yet dispatched (S0331 red team RT-1, BL-0552) | K1b | Full + data-safety red team. Hand-off: S1006 |
-| K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |
+| K2 (S1008) | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team. Hand-off: S1008 |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
 | K3b | "Undo recent changes": a start into S0280's chain, `chainOf` by key, the workspace named | K1c, K3a | Full + data-safety red team (the new start and filter) |
 | K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; BL-0359 for headless | Full + security red team (with M2's exit red team) |
@@ -369,6 +389,10 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
     damaged and offers to remove them (RT-3, D5). No released build reads sessions, so this stays a stated limit; the
     rule for the next change to a session owner's shape (or any other field an older build would refuse) is to bump
     the session file's `format` and give the reader a "newer" refusal first, as the trail did (INV-17).
+18. A "Read only" app still meets write tools by name in an operation's summary line and in `guide_get`'s recipes
+    (S1008); calling one is refused with the level's words.
+19. On macOS the hourly window runs on a clock that stops while the computer sleeps, so an hour holding a sleep is
+    longer (stricter, S1008).
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

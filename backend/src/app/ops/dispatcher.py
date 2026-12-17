@@ -10,7 +10,11 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    `AGENT_NO_KEY` (S1006, BL-0552: the MCP route checked the key, and every dispatch asks the list again, in memory,
    so a revoke stops each call not yet dispatched as the switch does; `app.platform.agent_keys.AgentKeys.admits`,
    asked through the host); then **the operation** by name (`OPERATION_UNKNOWN`); an operation declared
-   `agents=False` is unknown to every caller but the window. An AI caller's `apply` is served like any operation
+   `agents=False` is unknown to every caller but the window; then **the key's level** (S1008, BL-0518 K2;
+   `design/specs/verticals/S-K-ai-app-keys.md` §5): the level the list holds for the key now, read in the same
+   lookup as its admission; `level_allows`: a `query` needs "Read only" or more, every other kind "Read and change",
+   else `AGENT_READ_ONLY` (the key's name and level as details), nothing run, so a level lowered after the route's
+   check stops every call not yet dispatched. An AI caller's `apply` is served like any operation
    offered to it (S0317, S-U2 U2-11; ADR-0076: AI changes apply directly, reviewed afterwards); the operation's own
    rules decide (`changes.apply`: an AI caller applies only a plan it proposed, S0286; INV-13). Then **the address**
    (an app operation takes no workspace, a workspace operation needs one: else `VALIDATION_FAILED` at `/workspace`)
@@ -69,9 +73,10 @@ from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
 from app.ops.fields import request_digest
 from app.ops.gate import served
-from app.ops.op import Caller, Op
+from app.ops.op import Caller, Kind, Op
 from app.ops.registry import Registry
-from app.platform.errors import ErrorCode, MirrorUnavailableDetails, error
+from app.platform.agent_keys import May
+from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
 from app.platform.observability.events import MIRROR_READ_UNAVAILABLE, OP_NO_LEDGER_VERSION, OP_UNDECLARED_ERROR
@@ -89,6 +94,7 @@ __all__ = [
     "OpsHost",
     "UndeclaredErrorCode",
     "http_json",
+    "level_allows",
 ]
 
 type Offload = Callable[[Callable[[], Any]], Awaitable[Any]]
@@ -131,9 +137,9 @@ class OpsHost(Protocol):
         """Whether the user allows outside agents (S0232); in memory, no wait (it is asked on the event loop)."""
         ...
 
-    def agent_key_admitted(self, key_id: str, /) -> bool:
-        """Whether the AI app keys admit the key `key_id` now (S1006, BL-0552): listed, not revoked, not blocked; in
-        memory, no wait (it is asked on the event loop)."""
+    def agent_key_may(self, key_id: str, /) -> May | None:
+        """The level of the key `key_id` when the AI app keys admit it now (listed, not revoked, not blocked), else
+        None (S1006, BL-0552; S1008, K2: the level in force); in memory, no wait (it is asked on the event loop)."""
         ...
 
 
@@ -206,9 +212,10 @@ class Dispatcher:
         request_id: str | None = None,
         encode: Encoder = http_json,
     ) -> Answered:
-        self.check_caller(caller)
+        may = self.check_caller(caller)
         op = self.registry.get(name)
         _offered(op, caller)
+        _allowed(op, caller, may)
         _addressed(op, ws)
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
@@ -265,16 +272,19 @@ class Dispatcher:
         admitted."""
         return admitted is not None and not same_open(self.host.workspace, admitted)
 
-    def check_caller(self, caller: Caller) -> None:
+    def check_caller(self, caller: Caller) -> May | None:
         """Step 1's first rule: an outside agent is served only while the user allows agents (`AGENT_ACCESS_OFF`),
-        and only with a key the list admits now (`AGENT_NO_KEY`, S1006). The MCP adapter asks it too for a tool name
-        no operation has, so a refused agent learns nothing of the names."""
+        and only with a key the list admits now (`AGENT_NO_KEY`, S1006); answers that key's level now (S1008), None
+        for the window and the assistant. The MCP adapter asks it too for a tool name no operation has, so a refused
+        agent learns nothing of the names."""
         if caller.kind != "agent":
-            return
+            return None
         if not self.host.agents_allowed():
             raise error(ErrorCode.AGENT_ACCESS_OFF)
-        if caller.key is None or not self.host.agent_key_admitted(caller.key):
+        may = None if caller.key is None else self.host.agent_key_may(caller.key)
+        if may is None:
             raise error(ErrorCode.AGENT_NO_KEY)
+        return may
 
     def _admitted(self, op: Op[Any, Any], ws: str | None) -> WorkspaceContainer | None:
         """Step 2, on the caller's thread (the event loop for the edge): in memory, no wait."""
@@ -358,6 +368,20 @@ def _offered(op: Op[Any, Any], caller: Caller) -> None:
     An AI caller's apply is offered since S0317 (ADR-0076)."""
     if caller.kind != "window" and not op.agents:
         raise error(ErrorCode.OPERATION_UNKNOWN)
+
+
+def level_allows(may: May, kind: Kind) -> bool:
+    """The level rule (S1008, BL-0518 K2; design S-K §5): a `query` needs `read`, every other kind `change`. A level
+    that is neither allows nothing (INV-22)."""
+    return may == "change" or (may == "read" and kind == "query")
+
+
+def _allowed(op: Op[Any, Any], caller: Caller, may: May | None) -> None:
+    """Step 1's rule on the key's level (S1008): an AI app whose key may not run this kind is `AGENT_READ_ONLY`, the
+    key's name and level as details, before the address, the input and the gate. The window and the assistant have
+    no key (`may` None) and no level."""
+    if caller.kind == "agent" and (may is None or not level_allows(may, op.kind)):
+        raise error(ErrorCode.AGENT_READ_ONLY, AgentReadOnlyDetails(name=caller.client or "", may="read"))
 
 
 def _addressed(op: Op[Any, Any], ws: str | None) -> None:

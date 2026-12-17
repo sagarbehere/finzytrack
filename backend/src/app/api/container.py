@@ -157,8 +157,9 @@ class ApiContainer(Protocol):
         """Whether the user allows outside agents (S0232, `app.platform.agent_access`); in memory, no wait."""
         ...
 
-    def agent_key_admitted(self, key_id: str, /) -> bool:
-        """Whether the AI app keys admit the key `key_id` now (S1006, `AgentKeys.admits`); in memory, no wait."""
+    def agent_key_may(self, key_id: str, /) -> May | None:
+        """The level of the key `key_id` when the AI app keys admit it now, else None (S1006; S1008,
+        `AgentKeys.in_force`); in memory, no wait."""
         ...
 
 

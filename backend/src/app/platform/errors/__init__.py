@@ -3,6 +3,8 @@
 from app.platform.errors.registry import (
     AccountUnknownDetails,
     AckRequiredDetails,
+    AgentChangeLimitDetails,
+    AgentReadOnlyDetails,
     AppConfigInvalidDetails,
     AppConfigInvalidReason,
     AppConfigUnreadableDetails,
@@ -53,6 +55,8 @@ from app.platform.errors.registry import (
 __all__ = [
     "AccountUnknownDetails",
     "AckRequiredDetails",
+    "AgentChangeLimitDetails",
+    "AgentReadOnlyDetails",
     "AppConfigInvalidDetails",
     "AppConfigInvalidReason",
     "AppConfigUnreadableDetails",

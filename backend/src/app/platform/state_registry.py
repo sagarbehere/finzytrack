@@ -178,6 +178,15 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app restarts",
     ),
     StateEntry(
+        "app.platform.change_limit",
+        "ChangesPerHour",
+        "UserContainer",  # S1008 (BL-0518 K2): each AI app's changes in the last hour, asked by every open's apply
+        "the reservation times of the last hour, at most PER_HOUR_MOST (1000) per key, of the keys the list admits "
+        "only (at most MAX_KEYS, 50), and one lock",
+        "each reservation drops the times older than an hour and the keys the list no longer admits; a restart "
+        "forgets every count",
+    ),
+    StateEntry(
         "app.workspaces.registry",
         "WorkspaceRegistry",
         "UserContainer",  # S0182: the workspace registry (ARCHITECTURE §2.5), asked by the open-workspace gate
