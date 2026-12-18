@@ -39,7 +39,7 @@ COLUMN = {name: i for i, name in enumerate(bk.COLUMNS)}
 def row(*legs: tuple[object, ...], **changed: object) -> list[tuple[object, ...]]:
     """The rows of one transaction: `HEAD` with `changed` columns (by name), one row per leg (account, amount,
     currency, index)."""
-    head = list(HEAD)
+    head: list[object] = list(HEAD)
     for name, value in changed.items():
         head[COLUMN[name]] = value
     return [(*head, *leg) for leg in legs or [("Expenses:Food", "10.50", "USD", 0)]]
