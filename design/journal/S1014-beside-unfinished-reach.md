@@ -41,3 +41,17 @@
   - `_settle`'s durability check skipping `edited_after` → `test_an_edit_after_a_died_recovery_resolved_the_record_is_the_editor_s_to_sync` (fails on the base model: "s1-j1 resolved, but /L/tx.bean's data is not durable", run with `PYTHONPATH` at a `git archive` of the base and `ledger_engine.__file__` in it); its must-not-pass half: an edit while the record is `.open` is not marked (the record's promise still covers it).
 - Self-mutation (test-only; optional on tooling, run anyway since the model guards the write path's coverage): plan in the session scratchpad, run by `scripts/mutants.py` through the heavy gate on the self-tests (`-k 'not reaches_every_rule and not newest_16'`, `PYTHONPATH` at each copy's `engine/src`, checked in the command): `fixed-step-25-as-proposed`, `event-cut-never-fires`, `open-without-purge`, `rebuild-without-a-save` (the rebuild's cut drawn past its length), `edited-after-ignored`, `edited-after-marks-every-edit`: 6 tried, 6 killed, 0 survived.
 - Population: the reach items of `REACHED` drawn only by `crash_during` (an inventory of the tally over the runs above): `crash:confirm` (at least 136), `crash:open` and `crash:rebuild` (now targeted); the refusals `mirror_stale` (at least 7, from `confirm_on_a_newer_generation`'s `put_back` draw) and `ledger_changed` (at least 104), `keep:Done` (at least 14) stay drawn. Not changed here: `mirror_stale` at 7 in the alone run is the lowest; if it ever falls to 0, the same pattern applies.
+
+## Verifier
+- Round 1, head 27840c92: PASS WITH FINDINGS (two Low, class c). Fixed here, test-only, so no round 2 (PROCESS.md §3 step 7).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | c | `_settle` skipped durability for `edited_after` files, so a `.resolved` recovery that skipped its flush went unseen when an unsynced edit followed (the base model caught it). Fixed: `_mark_edited_after` checks the record's promise (a `.closed`, `.resolved` or `.kept` record's file durable) before it marks the edit as the editor's; must-not-pass `test_an_edit_cannot_hide_a_resolved_record_s_unflushed_file` (the verifier's repro, with and without the edit) |
+| F2 | Low | c | `power_loss`'s `edited_after.clear()` had no test (the verifier's mutant m5 survived). Fixed: `test_a_power_loss_that_undoes_the_resolve_puts_the_edit_back_under_the_record` |
+
+- Fix-round mutants on the changed lines (plan in the session scratchpad, heavy gate, each copy's `engine/src` on `PYTHONPATH`): `F1-drop-the-promise-check`, `F1-check-only-closed`, `m5-power-loss-keeps-edited-after`: 3 tried, 3 killed. Bounded run after the fix: alone and with `tests/ledger` collected both pass; `confirm_beside_unfinished:reached` 89 and 96, `crash:open` 563 and 429, `crash:rebuild` 104 and 159; the lowest drawn item is `keep:Done` at 7 (alone).
+
+## Retro
+- Build ~150 min, fix ~25 min, 1 verifier round, findings 0H/0M/2L. Cheaper gate: a self-test per targeted rule run over several prior states would have shown at the brief that a fixed cut step misses after a landed save, without the bounded run's draws. Process checks: Stop-hook privacy scan fired once (CI run IDs read as account numbers; cited by commit instead, no harm either way: counted as a false positive).
+- For the owner: the Windows CI red was a test that depended on random draws, not a product bug; three reach items now stop depending on them, and a model gap that could hide an unflushed recovery is closed.

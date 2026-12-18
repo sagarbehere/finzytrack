@@ -922,10 +922,20 @@ class WriteSequence(RuleBasedStateMachine):
         self.do_outside_edit(path, kind, pick, text, durable=durable or path == ROOT)
 
     def _mark_edited_after(self, path: str) -> None:
-        """An outside edit of a file of the unfinished save whose record already left `.open` (S1014)."""
+        """An outside edit of a file of the unfinished save whose record already left `.open` (S1014). The record's
+        promise is checked first, as `_settle` would: a `.closed`, `.resolved` or `.kept` record's file is durable
+        before the edit, so an edit can never hide a promise broken before it (S1014 verifier F1)."""
         pend = self.ref.pending
-        if pend is not None and path in pend.files and record_state(self.fs, pend.name) is not State.OPEN:
-            pend.edited_after.add(path)
+        if pend is None or path not in pend.files or path in pend.edited_after:
+            return
+        state = record_state(self.fs, pend.name)
+        if state is State.OPEN:
+            return
+        if state in (State.CLOSED, State.RESOLVED, State.KEPT):
+            now = self.fs.file(path)
+            durable = now is None or self.fs.synced_file(path) == now
+            assert durable, f"{pend.name} {state}, but {path}'s data is not durable before an outside edit"
+        pend.edited_after.add(path)
 
     def do_outside_edit(self, path: str, kind: str, pick: int, text: str, *, durable: bool) -> None:
         fs, ref = self.fs, self.ref
@@ -1546,6 +1556,69 @@ def test_an_edit_after_a_died_recovery_resolved_the_record_is_the_editor_s_to_sy
     m.check_all()
     m.power_loss(0)
     m.check_all()
+
+
+def _resolved_after_a_died_recovery_from_post() -> tuple[WriteSequence, str, bytes]:
+    """A save cut with its file at post, then recover-all dies right after renaming the record `.resolved` (before
+    its journal folder's sync): the file back at pre, the record's rename not yet durable (S1014 verifier F1)."""
+    for k in range(LENGTH["confirm"]):
+        m = booted()
+        m.do_preview("insert", 0, SPARE, None)
+        m.do_confirm((k, False))
+        pend = m.ref.pending
+        if pend is None or not open_journals(m.fs):
+            continue
+        path = sorted(pend.files)[0]
+        pre, post = pend.files[path]
+        if m.fs.file(path) != post:
+            continue
+        for r in range(LENGTH["recover"] + 8):  # a put-back from post takes more steps than `LENGTH`'s recover
+            n = booted()
+            n.do_preview("insert", 0, SPARE, None)
+            n.do_confirm((k, False))
+            n.restart()
+            TALLY.clear()
+            n.do_recover((r, False))
+            npend = n.ref.pending
+            assert npend is not None
+            if TALLY["crash:recover"] and record_state(n.fs, npend.name) is State.RESOLVED:
+                assert n.fs.file(path) == pre
+                return n, path, post
+    pytest.fail("no save cut at post whose recover-all died after `.resolved`")
+
+
+def test_an_edit_cannot_hide_a_resolved_record_s_unflushed_file() -> None:
+    """S1014 verifier F1 (must-not-pass): a recovery that put the pre bytes back without its flush (the disk durably
+    holds the post bytes under `.resolved`) fails the model when an unsynced outside edit follows, as it does without
+    one: the record's promise is checked before the edit is marked as the editor's."""
+    for edit in (False, True):
+        m, path, post = _resolved_after_a_died_recovery_from_post()
+        m.fs.outside_unsynced(path, synced=post)  # the restore's flush skipped: post is what a power loss keeps
+        with pytest.raises(AssertionError, match="not durable"):
+            _edit_then_recover(m, edit=edit)
+
+
+def _edit_then_recover(m: WriteSequence, *, edit: bool) -> None:
+    if edit:
+        m.edit_unfinished("comment", 0, SPARE, durable=False)
+    m.recover(then_keep=False)
+
+
+def test_a_power_loss_that_undoes_the_resolve_puts_the_edit_back_under_the_record() -> None:
+    """S1014 verifier F2: an edit after the died recover-all's rename is the editor's; a power loss that loses the
+    rename (the record `.open` again) clears `edited_after`, so the next settle asks durability of the file again."""
+    m, path, _ = _resolved_after_a_died_recovery_from_post()
+    m.edit_unfinished("comment", 0, SPARE, durable=False)
+    pend = m.ref.pending
+    assert pend is not None
+    assert pend.edited_after == {path}
+    states = list(m.fs.power_loss_states())
+    pick = next(i for i, st_ in enumerate(states) if record_state(st_, pend.name) is State.OPEN)
+    m.power_loss(pick)
+    m.check_all()
+    assert record_state(m.fs, pend.name) is State.OPEN
+    assert m.ref.pending is pend
+    assert pend.edited_after == set()
 
 
 def test_each_job_s_steps_fit_its_crash_range() -> None:
