@@ -609,7 +609,7 @@ class PreviewFile(Message):
 
 
 Number = Annotated[str, Field(pattern=r"^-?[0-9]+(\.[0-9]+)?$")]
-"""A number in the mirror's plain notation (`rows.number`: no exponent, no grouping)."""
+"""A number in the mirror's plain notation (`values.number`: no exponent, no grouping)."""
 
 
 class PreviewBalance(Message):

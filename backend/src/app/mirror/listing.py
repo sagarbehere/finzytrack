@@ -692,7 +692,7 @@ def account_kinds(con: sqlite3.Connection, names: Sequence[str]) -> dict[str, st
 
 
 _AMOUNT: Final = re.compile(PLAIN_NOTATION)
-"""A running balance as the mirror writes it (`rows.number`): the wire's one plain-notation shape."""
+"""A running balance as the mirror writes it (`values.number`): the wire's one plain-notation shape."""
 _NEXT_COMMODITY: Final = "SELECT MIN(commodity) FROM m_running_balances WHERE account = ? AND commodity > ?"
 _SUMS_AT: Final = (
     "SELECT posting_id, units, cleared_units FROM m_running_balances WHERE account = ? AND commodity = ?"
@@ -756,7 +756,7 @@ def in_subtree(con: sqlite3.Connection, account: str, names: Sequence[str]) -> f
 
 @dataclass(frozen=True, slots=True)
 class Assertion:
-    """A balance assertion as written: its date (ISO), account, amount in the mirror's notation (`rows.number`: the
+    """A balance assertion as written: its date (ISO), account, amount in the mirror's notation (`values.number`: the
     scale as written, so `10.0` is not `10.00`) and commodity."""
 
     date: str

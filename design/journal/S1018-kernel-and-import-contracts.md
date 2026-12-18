@@ -113,11 +113,12 @@
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
   - `engine/.importlinter` `engine-layers` → `engine/tests/architecture/test_contracts.py::test_a_planted_violation_breaks_its_contract` (mirror → ledger shell or core, mirror.core → a ledger job, kernel → mirror.core or ledger.core, ledger → protocol, protocol → `__main__`, fs → kernel, fs → tla); must pass: `test_the_allowed_directions_pass`.
+  - `cores-pure` round 1 (V-2): every module of `fs` but `fs.port` and `fs.pathmodel` (themselves sources) → plants of a new `fs` module with no I/O import, `fs.port` importing `this_os`, `fs.pathmodel` importing `os`.
   - `port-at-the-bottom` → the same test (the port importing the kernel, a module of `ledger/`, `fs.port`).
   - `cores-pure` → the same test (a core or the kernel importing a shell, an adapter, `protocol`, a sibling module with no I/O: `ledger.policy`, `mirror.build`) and `test_each_forbidden_module_is_refused_in_each_core` (16 modules x 3 sources).
   - Engine inventories → `test_a_new_top_level_package_in_no_layer_is_reported`, `test_a_new_core_package_outside_the_purity_contract_is_reported`.
   - `backend/.importlinter` `slice-layers`, `cores-pure`, `boot-core-direct` → `backend/tests/architecture/test_contracts.py::test_planted_violation_breaks_its_contract` (new rows), `test_each_forbidden_entry_is_enforced` (rule 3's list for the import core; for the boot core's own imports), `test_a_new_slice_core_outside_the_contract_is_reported`; must pass: `test_allowed_direction_passes` (a core using the domain and the platform's pure tables; operations importing their core).
-  - BL-1051 scanner (`tests/test_main.py::test_ops_uses`) → `test_BL1051_a_request_for_the_test_ops_is_seen` (four shapes); must pass: `test_BL1051_the_default_command_is_not_flagged`. Stated limit: a flag assembled at run time from pieces is not seen; the behavioural test (`..._commands_never_carry_test_ops`) covers the commands the product builds.
+  - BL-1051 scanner (`tests/test_main.py::flag_requests`) → `test_BL1051_a_request_for_the_test_ops_is_seen` (seven shapes since round 1: by position to `_bootstrapped`, and `**` to a constructor); must pass: `test_BL1051_the_default_command_is_not_flagged`. Stated limit: a flag assembled at run time from pieces is not seen; the behavioural test (`..._commands_never_carry_test_ops`) covers the commands the product builds.
 - **Self-mutation** (`scripts/mutants.py`, plans in the session scratchpad; each command imports the copy's own `app` / `ledger_engine`, asserted in the command: the module's file lies under the copy's `src`): backend 7 tried, 7 killed (`_bootstrapped`
   always adding the flag; `main` asking for it in the venv and the packaged command; the scanner missing the keyword;
   `cores-pure` without `app.importing.core` or without `app.platform.adapters`; `slice-layers` without `core`). A
@@ -125,6 +126,11 @@
   `-k` meant for `test_main.py` (the plan's fault, not the tests'); rerun with two commands, all killed. Engine 6 tried,
   6 killed (`cores-pure` without `ledger.*`, or naming the packages instead of their modules, or without `uuid`; the
   port's contract naming `ledger` as a package; `ledger | mirror` as one line; the kernel not a source).
+- **Dependencies added (engine dev group only, never bundled; V-3):** `import-linter` 2.15 (BSD-2-Clause, published
+  2026-09-04), and as the lock resolved them under `exclude-newer = "14 days"`: `grimp` 3.20 (BSD-2-Clause,
+  2026-11-13), `rich` 15.0.0 (MIT, 2026-04-12), `markdown-it-py` 4.3.0 (MIT, 2026-11-10), `mdurl` 0.1.2 (MIT,
+  2022-08-14); `click` and `pygments` were already locked. The backend's lock has `grimp` 3.17 (resolved earlier);
+  each environment's lock is its own and both pass their contract tests, so they are left as resolved.
 - **Population:**
   - Engine top-level parts, by disk: 7 (`__main__`, `fs`, `kernel`, `ledger`, `mirror`, `protocol`, `tla`; `__init__` excluded), every one in a layer.
   - Engine `core` packages and the kernel, by disk: 3 (`kernel`, `ledger.core`, `mirror.core`), all sources of `cores-pure`.
@@ -132,3 +138,18 @@
   - Backend slices: 6 on rule 1's line = the 6 containers of `slice-layers`.
   - BL-1051: every `.py` under `backend/src` (189 files) scanned; 1 allowed site (`EngineCommand._bootstrapped`'s literal).
   - Moved names: every importer found by pyright (strict, 0 errors) and the tokens of each module; the string paths by `git grep` (tests' path lists, concept homes, capability rows, current docs; journals left as history).
+
+## Verifier
+- Round 1, head 4bc16b9c: PASS WITH FINDINGS (all Low). Settled in the landing commit; no round 2 (Light).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | c | The BL-1051 scanner missed `_bootstrapped(python, site, True, ...)` and `**{"test_ops": True}`. It now flags any `_bootstrapped` call outside its home and any `**` to a command constructor; three plants added (`test_BL1051_a_request_for_the_test_ops_is_seen`). |
+| V-2 | Low | c | `cores-pure` forbade five named `fs` adapters, so a new one passed. It forbids `ledger_engine.fs.*` and allows only `fs.port`, `fs.pathmodel`, now sources themselves; plants of a new adapter and of the two importing I/O. |
+| V-3 | Low | d | The transitive dev dependencies, licences and dates are listed in the Hand-off; the grimp version difference is noted there. |
+| V-4 | Low | d | Stale homes in docstrings and specs (`rows.number`, `rows.EXACT`, `rows.place`, `rows.json_value`, `effect.Booked`, the decoders, `targets.Shown`, the session family, the write-port sentence) now name the kernel; the protocol schema is unchanged (regenerated, no diff). |
+| V-5 | Low | d | The journal named the helper `test_ops_uses`; now `flag_requests`. |
+| Q (attack 5) | — | c | An import contract cannot catch a clock or file read through an allowed stdlib module (`datetime.now()`, `glob.glob`, `io.open`) in a core: BL-1065 (an AST check), stated in ARCHITECTURE §2.4 rule 3. |
+
+## Retro
+- Build about 200 min, fix about 25 min, 1 verifier round, findings 0H/0M/5L. Cheaper gate: an import-linter forbidden contract should be checked with a plant per kind of target it claims (a sibling module, a new module) before it is trusted; two of the five findings were such gaps (the overlap rule, the named adapters). Process checks: the pytest collection of a `test_`-named helper (caught by the full suite at the hand-off head, 1 catch).

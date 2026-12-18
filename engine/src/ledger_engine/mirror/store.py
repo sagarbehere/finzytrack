@@ -114,7 +114,7 @@ class SqliteStore:
 
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
         """The generation's balance per account and commodity, summed over its `postings` rows' amounts in the exact
-        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `ledger.core.effect.sums_of_rows`), opened
+        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `kernel.booked.sums_of_rows`), opened
         read-only as `meta` is; None when it cannot be read or a sum would round."""
         if self.meta(d, name) is None:
             return None
@@ -132,7 +132,7 @@ class SqliteStore:
 
     def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[bk.Booked, ...]] | None:
         """The generation's booked transactions whose `transaction_key_digest` is one of `digests` (`pb.BaselineStore`,
-        the preview's removed and changed entries, S0268; `ledger.core.effect.booked_of_rows`), opened read-only as
+        the preview's removed and changed entries, S0268; `kernel.booked.booked_of_rows`), opened read-only as
         `meta` is, the rows of those digests only, in posting order; None when it cannot be read or a row has another
         shape. The table has no index (BL-0122): one scan of `postings`, as `sums` makes."""
         if self.meta(d, name) is None:
@@ -158,7 +158,7 @@ class SqliteStore:
         self, d: DirHandle, name: str, refs: Collection[fd.Ref]
     ) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
         """The generation's transactions each reference names, with every other one standing at the written places
-        they name (`pb.BaselineStore`; S0330, the preview's resolver, `ledger.core.targets.found_of_rows`), opened
+        they name (`pb.BaselineStore`; S0330, the preview's resolver, `kernel.found.found_of_rows`), opened
         read-only as `meta` is, in one statement (one snapshot of the file): the rows whose content hash is one of the
         references', and the rows that share a key digest with those (V2-1: a plugin's occurrences of the entry), then
         matched by TransactionId and place by `found_of_rows`; None when it cannot be read. Two scans of `postings`

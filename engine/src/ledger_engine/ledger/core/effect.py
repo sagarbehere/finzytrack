@@ -8,7 +8,7 @@ shared-layer §2.4 item 1; S0235). Pure: it reads only what it is given.
   changes as a result is counted too. Example: adding a 45.00 USD dinner paid by card gives `Expenses:Food +45.00
   USD` and `Liabilities:Card -45.00 USD`; if the dinner is dated before a `pad` and the `balance` it pads to, the pad's
   own transaction changes by 45.00 USD as well, and its two accounts are listed (shared-layer §3.4). Every sum is in
-  the mirror's exact context (`rows.EXACT`: 64 digits, a result that would round raises), so the numbers are exact or
+  the mirror's exact context (`values.EXACT`: 64 digits, a result that would round raises), so the numbers are exact or
   there are none (the contract's step refuses, INV-06, INV-22). A posting without units, or with a number that is not
   a `Decimal`, counts on neither side, as the mirror stores no amount for it.
 - **`entries`** (protocol v6, S0268; BL-0401's engine half): every transaction the plan adds, removes or changes, with
@@ -26,7 +26,7 @@ shared-layer §2.4 item 1; S0235). Pure: it reads only what it is given.
     written, and as the books hold it when they hold exactly one.
   - *New values* (an added entry, a changed entry's after): the entries of the candidate whose content a splice's new
     text touches (`source_edit.touches`, the rule `undo` uses for its insertions), each shown as the candidate's load
-    booked it at its place (`rows.place`) with its `content_hash`, or parsed with no hash when no single loaded
+    booked it at its place (`values.place`) with its `content_hash`, or parsed with no hash when no single loaded
     transaction stands there. A replacement's new entry is the one entry its own edits' splices touch; the rest are
     the insertions. Found entries that are not the intent's (by key) raise `ValueError` (the contract's step refuses).
   - *Changed:* the fields `FIELDS` compared exactly, **like for like** (`like_for_like`; S0268 round 1, RT-1): booked
@@ -74,7 +74,7 @@ FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", 
 
 @dataclass(frozen=True, slots=True)
 class Delta:
-    """One account's change in one commodity, in the mirror's plain notation (`rows.number`)."""
+    """One account's change in one commodity, in the mirror's plain notation (`values.number`)."""
 
     account: str
     commodity: str

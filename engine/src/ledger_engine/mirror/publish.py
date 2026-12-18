@@ -581,7 +581,7 @@ class BaselineStore(Protocol):
 
     def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> Mapping[str, Sequence[Booked]] | None:
         """The generation's booked transactions whose key digest is one of `digests` (S0268: the preview's removed and
-        changed entries, `ledger.core.effect.Booked`); None when it cannot be read."""
+        changed entries, `kernel.booked.Booked`); None when it cannot be read."""
         ...
 
     def referenced(

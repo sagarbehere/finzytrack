@@ -1136,6 +1136,10 @@ TEST_OPS_HOME = "app/platform/adapters/engine_client.py"
 """The one product module that may name the flag: `EngineCommand._bootstrapped` adds it only when asked."""
 
 
+COMMANDS = frozenset({"for_venv", "for_packaged", "EngineCommand"})
+"""The constructors of an engine command: a `**` argument to one could carry `test_ops` (V-1)."""
+
+
 def flag_requests(source: str) -> list[str]:
     """Each place a module's source could ask for the test ops: a call that passes `test_ops` by keyword, or a string
     that names the flag (BL-1051). Stated limit: a flag assembled at run time from pieces is not seen."""
@@ -1143,6 +1147,11 @@ def flag_requests(source: str) -> list[str]:
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             out += [f"line {node.lineno}: test_ops=" for k in node.keywords if k.arg == "test_ops"]
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if name == "_bootstrapped":  # S1018 round 1 (V-1): it takes the flag by position
+                out.append(f"line {node.lineno}: _bootstrapped(...)")
+            elif name in COMMANDS and any(k.arg is None for k in node.keywords):  # V-1: `**options`
+                out.append(f"line {node.lineno}: {name}(**...)")
         elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "test-ops" in node.value:
             out.append(f"line {node.lineno}: {node.value!r}")
     return out
@@ -1174,7 +1183,8 @@ def test_BL1051_no_product_module_asks_for_the_test_ops() -> None:
         if name != TEST_OPS_HOME and (uses := flag_requests(path.read_text(encoding="utf-8")))
     }
     assert found == {}
-    assert len(flag_requests(scanned[TEST_OPS_HOME].read_text(encoding="utf-8"))) == 1  # the flag, in one place
+    home = flag_requests(scanned[TEST_OPS_HOME].read_text(encoding="utf-8"))
+    assert len([u for u in home if "test-ops" in u]) == 1  # the flag, in one place (its own calls pass it on)
 
 
 @pytest.mark.parametrize(
@@ -1184,6 +1194,10 @@ def test_BL1051_no_product_module_asks_for_the_test_ops() -> None:
         "EngineCommand.for_packaged(p, s, engine_lock=lock, test_ops=flag)\n",
         "replace(command, argv=(*command.argv, '--test-ops'))\n",
         "ARGS = ['--app-cache', '--test-ops']\n",
+        # S1018 round 1 (V-1): by position, and by a mapping of options.
+        "EngineCommand._bootstrapped(python, site, True, None, None, None, None)\n",
+        "opts = {'test_ops': True}\nEngineCommand.for_venv(venv, **opts)\n",
+        "command = EngineCommand(**fields)\n",
     ],
 )
 def test_BL1051_a_request_for_the_test_ops_is_seen(planted: str) -> None:

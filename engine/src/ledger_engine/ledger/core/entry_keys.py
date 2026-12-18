@@ -16,7 +16,7 @@
 - **An error's key** (step 3) is its type, its entry and its message, each without locations, so a splice that shifts
   lines does not make an old error new. It is read from a `ledger_errors` row (`mirror.core.rows.error_rows`), the
   form in which the baseline is published (the published mirror generation's `ledger_errors`): the candidate's
-  errors are keyed from the same rows. The entry is the row's JSON (`rows.json_value`) with every `filename` and
+  errors are keyed from the same rows. The entry is the row's JSON (`values.json_value`) with every `filename` and
   `lineno` key of its metadata dropped (the printer's text cannot be had from a published row; the JSON keeps every
   field and every number exactly). The message has the locations Beancount puts in a message dropped: the
   `'filename': ...` and `'lineno': N` of an entry or posting printed into it (a booking error prints the posting),
@@ -64,7 +64,7 @@ def entry_key(entry: port.Directive) -> str:
 def parse_keys(
     entries: Iterable[port.Directive], forms: Mapping[port.WrittenPlace, port.WrittenPosting]
 ) -> dict[rows.Spot, rows.Parsed | None]:
-    """Each kind (`rows.KEYED`) and place (`rows.place`) a directive of the parse `entries` stands at -> what the
+    """Each kind (`rows.KEYED`) and place (`values.place`) a directive of the parse `entries` stands at -> what the
     mirror keeps of it: the digest of its key, stored as `transaction_key_digest` for the loaded transaction at that
     place (S0234, BL-0388; protocol v3's `entries` carry the same digest) and as the `key_digest` of the loaded
     `balance`, `pad`, `note` or `document` and the `open_key_digest`, `close_key_digest` of an account (S0322); for a

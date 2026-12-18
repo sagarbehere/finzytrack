@@ -33,7 +33,7 @@ planned:
   signs of Devanagari, say) are allowed;
 - **an amount is a plain number** (`plain_number`): an optional `-`, digits, then `.` and digits or nothing; no `+`,
   grouping, exponent, bracket or second sign; at most `MAX_DIGITS` (64) digits, the exact context's precision
-  (`rows.EXACT`, S0236: V2-F1, so a longer one is a refused request, never a `fault` in the sums); never a negative
+  (`values.EXACT`, S0236: V2-F1, so a longer one is a refused request, never a `fault` in the sums); never a negative
   zero (`-0`, `-0.00`: Beancount books it as zero without the sign, so the written amount could never be the booked
   one; S0236, V2-F2: refused with its own words rather than written as other text than given). It is written
   exactly as given and never re-formatted (INV-06); the
@@ -91,7 +91,7 @@ TXN_FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 _NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # an account or commodity before Beancount's grammar reads it
 _UNSAFE: Final = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})  # controls, format, separators, unassigned
 JOINERS: Final = frozenset({"\u200c", "\u200d"})  # the zero-width non-joiner and joiner: allowed in texts only
-MAX_DIGITS: Final = 64  # an amount's digits: the exact context's precision (`rows.EXACT`)
+MAX_DIGITS: Final = 64  # an amount's digits: the exact context's precision (`values.EXACT`)
 IGNORABLE: Final = (
     (0x00AD, 0x00AD),
     (0x034F, 0x034F),

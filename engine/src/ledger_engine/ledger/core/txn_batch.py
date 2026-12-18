@@ -433,7 +433,7 @@ class Given:
     from the written one would be answered falsely ("already as asked") or undone by the plugin. Such a change is
     refused `target_not_editable` (`GIVEN`), the same rule as a name only `pushtag` gives; a request that leaves it as
     the user sees it (adding a tag the plugin shows, removing a key no loaded transaction shows) changes nothing of
-    it. A key's states are compared as the mirror shows them (`targets.Shown.meta`)."""
+    it. A key's states are compared as the mirror shows them (`found.Shown.meta`)."""
 
     tags: Plugged
     links: Plugged

@@ -45,7 +45,7 @@ forbidden_modules =
 [importlinter:contract:cores-pure]
 # Rule 3 in the engine: the kernel and every `*.core` package are pure. Default-deny inside the engine: they may
 # import each other's own package, the kernel, the Beancount port, the file-system port's values (`fs.port`,
-# `fs.pathmodel`) and the TLA marker, nothing else of `ledger_engine`; `ledger.core` may also read `mirror.core` (the
+# `fs.pathmodel`, sources here too, so their own imports are held) and the TLA marker, nothing else of `ledger_engine`; `ledger.core` may also read `mirror.core` (the
 # mirror's row builders: errors and metadata keyed as the mirror writes them; `ledger > mirror`). Never a file-system
 # adapter, a shell, or a module that does I/O, reads a clock or draws a random number. The packages are named by their
 # modules (`ledger_engine.ledger.*`, `ledger_engine.mirror.*`), so a shell beside a core in its own package is refused
@@ -56,16 +56,14 @@ source_modules =
     ledger_engine.kernel
     ledger_engine.ledger.core
     ledger_engine.mirror.core
+    ledger_engine.fs.port
+    ledger_engine.fs.pathmodel
 forbidden_modules =
     ledger_engine.__main__
     ledger_engine.protocol
     ledger_engine.ledger.*
     ledger_engine.mirror.*
-    ledger_engine.fs.this_os
-    ledger_engine.fs.posix
-    ledger_engine.fs.darwin
-    ledger_engine.fs.linux
-    ledger_engine.fs.windows
+    ledger_engine.fs.*
     pydantic
     sqlite3
     os
@@ -87,5 +85,11 @@ ignore_imports =
     ledger_engine.ledger.core.** -> ledger_engine.ledger.beancount_port
     ledger_engine.mirror.core.** -> ledger_engine.ledger.beancount_port
     ledger_engine.ledger.core.** -> ledger_engine.mirror.core.**
+    # The file-system port's values, held pure as sources above: the only modules of `fs` a core may import.
+    ledger_engine.kernel.** -> ledger_engine.fs.port
+    ledger_engine.kernel.** -> ledger_engine.fs.pathmodel
+    ledger_engine.ledger.core.** -> ledger_engine.fs.port
+    ledger_engine.ledger.core.** -> ledger_engine.fs.pathmodel
+    ledger_engine.fs.port -> ledger_engine.fs.pathmodel
     # The file-system port's only `uuid` use is a fixed uuid5 namespace constant (deterministic, no I/O).
     ledger_engine.fs.port -> uuid

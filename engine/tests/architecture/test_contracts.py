@@ -98,10 +98,19 @@ def test_the_contracts_hold_on_the_tree() -> None:
         ("ledger_engine.ledger.core.planted", "import ledger_engine.ledger.grammar_twin\n", "Kernel and cores"),
         ("ledger_engine.mirror.core.planted", "import ledger_engine.mirror.build\n", "Kernel and cores are pure"),
         ("ledger_engine.kernel.planted", "import ledger_engine.ledger.grammar_twin\n", "Kernel and cores are pure"),
+        # S1018 round 1 (V-2): any module of `fs` but the port's values, a new one with no I/O import of its own
+        # included; and the port's values are held pure themselves.
+        ("ledger_engine.kernel.planted", "import ledger_engine.fs.planted_adapter\n", "Kernel and cores are pure"),
+        ("ledger_engine.ledger.core.planted", "import ledger_engine.fs.planted_adapter\n", "Kernel and cores"),
+        ("ledger_engine.fs.port", "import ledger_engine.fs.this_os\n", "Kernel and cores are pure"),
+        ("ledger_engine.fs.pathmodel", "import os\n", "Kernel and cores are pure"),
     ],
 )
 def test_a_planted_violation_breaks_its_contract(tree: Path, module: str, text: str, contract: str) -> None:
     plant(tree, "ledger_engine.ledger.grammar_twin", "")  # every other target of a plant is a real module
+    plant(tree, "ledger_engine.fs.planted_adapter", "import io\n")  # V-2: an adapter with no `os` import
+    if module in ("ledger_engine.fs.port", "ledger_engine.fs.pathmodel"):
+        text = tree.joinpath(*module.split(".")).with_suffix(".py").read_text(encoding="utf-8") + text
     if module == "ledger_engine.ledger.beancount_port":
         port = tree / "ledger_engine" / "ledger" / "beancount_port.py"
         text = port.read_text(encoding="utf-8") + text

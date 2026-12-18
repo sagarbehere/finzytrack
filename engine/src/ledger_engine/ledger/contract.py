@@ -99,7 +99,7 @@ class PlannedFile:
 class BalanceOff:
     """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4): the assertion's own amount
     (`expected`), the balance Beancount computed for it (`actual`: the account and its children, at the start of the
-    assertion's day) and their commodity, in the mirror's notation (`rows.number`). Example: `2024-01-10 balance
+    assertion's day) and their commodity, in the mirror's notation (`values.number`). Example: `2024-01-10 balance
     Assets:Cash -14.50 USD` after a 5.00 USD cash payment on 2024-01-07 is `(-14.50, -19.50, USD)`. `actual` is None
     when Beancount's 28 digits may have rounded the numbers (`precision.may_be_rounded` of the amount, the difference
     or the balance: S0239 round 1, finance F1): never a rounded number; `expected` still names the assertion."""
