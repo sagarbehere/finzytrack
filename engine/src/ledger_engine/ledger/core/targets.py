@@ -9,9 +9,9 @@ in the contract (one load with plugins per engine process). The generation the p
 for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows and the text agree.
 
 **The rules** (`resolve`), each refused before anything is planned:
-- the rows (`Found`, one per loaded transaction with postings: its `transaction_ordinal`, `transaction_key_digest`
-  and the place its metadata names) of every transaction whose `transaction_id` and `transaction_content_hash` are
-  the reference's. None: `target_changed` (the entry was edited, removed, or never had that reference);
+- the rows (`kernel.booked.BookedTxn`, one per loaded transaction with postings: its ordinal, its key digest and
+  Beancount's own place from its metadata) of every transaction whose TransactionId and content hash are the
+  reference's. None: `target_changed` (the entry was edited, removed, or never had that reference);
 - they must name one written entry: a key digest and a place, the same on every row (a plugin's copy that keeps its
   entry's metadata stands at that entry's place with its digest; the last rule decides whether it may be edited).
   Two places: `target_ambiguous` (a legacy `id` copied with the same content; BL-0059). A
@@ -27,9 +27,9 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
   key).
 - **a plugin-generated target is refused** (A-transactions B.2.4 the `txn.batch` row; B.2.2 `TARGET_NOT_EDITABLE
   {why: plugin}`; S0330 round 1, V1, and round 2, V2-1): every loaded transaction that stands at the written entry's
-  place (the reference's own and every other: `found_of_rows` reads both, by the place's key digest, in the same
-  generation) must show the written entry's date, flag, payee and narration (`Shown`, read from the rows and
-  computed from the written entry by the mirror's own functions, so the two sides are compared in one form). A
+  place (the reference's own and every other: `kernel.booked.referenced` reads both, by the place's key digest, in
+  the same generation) must show the written entry's date, flag, payee and narration (`BookedTxn.head`, read from the
+  rows, against the written entry's `head`). A
   transaction a plugin made from the entry (an occurrence of a recurrence, forecast or spread, which keeps the
   entry's `filename` and `lineno`) or rewrote is refused `target_not_editable` (`PLUGIN`), and so is every other
   transaction at that place, the first occurrence included, whose head equals the entry's (owner, 2026-12-14, option
@@ -37,12 +37,12 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
   end the whole series. An exact copy shows the same fields, so it and its source still edit the source (the user
   sees the same transaction twice). Why these four and not "any difference": a plugin that only adds a tag, link or
   key (Fava's `link_documents`, an auto-tagger) touches every transaction; refusing it would block editing whole
-  ledgers. The tags, links and metadata each loaded transaction at the place shows are returned with the target
-  (`Located.shown`), and the producer refuses an edit of a name or key whose loaded state differs from the written
+  ledgers. Each loaded transaction at the place is returned with the target (`Located.shown`: its tags, links,
+  metadata and postings), and the producer refuses an edit of a name or key whose loaded state differs from the written
   one (`txn_batch`, F1). Postings are not compared here: a field edit leaves them as they are; a posting edit
   (TS3, S1010) is refused by the producer when a loaded transaction at the place shows other postings than the
-  written ones as booking leaves them (`postings_as_written`, over `Shown.postings`, the rows' `account`, `amount`,
-  `currency` and `source_posting_index`).
+  written ones as booking leaves them (`postings_as_written`, over `BookedTxn.postings`, the rows' `account`,
+  `amount`, `currency` and `source_posting_index`).
   Only transactions at the written place are seen (BL-0623, S0330 round 3, V3-1): a series plugin that keeps the
   first occurrence (or the source) at the place but gives the later occurrences fresh metadata (`lineno` 0, or
   Beancount's `new_metadata(...)`) leaves nothing that links them to the entry; the later ones are refused (no written
@@ -50,20 +50,23 @@ for the very bytes of the snapshot (`preview.run` steps 1 and 2), so its rows an
   entry, which moves the whole series once saved (TS3/TS5's change list is to tell the user before saving).
 
 **Stated limits:** a transaction with no postings has no `postings` row, so no reference finds it (`target_changed`).
-A generation's row whose metadata cannot be read as JSON with a text `filename` and an integer `lineno` has no place
-(`target_not_editable`); a row whose shown fields cannot be read refuses (`targets_unread`). A value a plugin
+A transaction whose metadata holds no text `filename` and integer `lineno` (a user's `lineno:` line) has no place
+(`target_not_editable`); a generation with a row of another shape than the mirror writes cannot be read at all
+(`kernel.booked.decode`; `txn_batch` refuses `targets_unread`). A value a plugin
 changes only in type (a number to the same text) reads as the same value, so it is not seen as the plugin's.
 """
 
 from __future__ import annotations
 
-import decimal
-from collections.abc import Sequence
+import datetime
+import json
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, cast
 
-from ledger_engine.kernel import found as fd
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import place, values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import source_edit as se
@@ -74,18 +77,27 @@ PLUGIN: Final = "a plugin made or changed this transaction (why: plugin)"
 @dataclass(frozen=True, slots=True)
 class Located:
     """A resolved reference: the target of its written entry, that entry as Beancount parses its file, and each
-    loaded transaction at the entry's place as shown (`Shown`; equal to the entry in `Shown.head`)."""
+    loaded transaction at the entry's place as its rows show it (equal to the entry in `head`)."""
 
     target: se.Target
     entry: port.Transaction
-    shown: tuple[fd.Shown, ...]
+    shown: tuple[bk.BookedTxn, ...]
 
 
-_SUM: Final = decimal.Context(prec=200, traps=[decimal.Inexact, decimal.InvalidOperation])
-"""Exact sums of a posting's booked parts (the mirror's numbers have at most 64 digits)."""
+def head(entry: port.Transaction) -> tuple[datetime.date, str, str | None, str]:
+    """The written entry's fields a plugin's occurrence or rewrite differs in, as `BookedTxn.head` shows a loaded
+    one (a narration written as none is `\"\"`, as the mirror stores it)."""
+    return entry.date, str(entry.flag), entry.payee, entry.narration or ""
 
 
-def postings_as_written(entry: port.Transaction, shown: Sequence[fd.ShownPosting]) -> bool:
+def meta_shown(entry: port.Transaction) -> Mapping[str, object]:
+    """The written entry's metadata as the mirror shows a loaded one (`values.meta_json` read back, as
+    `BookedTxn.meta`), so the two are compared in one form."""
+    text = values.meta_json(entry.meta)
+    return {} if text is None else cast("dict[str, object]", json.loads(text, parse_float=Decimal))
+
+
+def postings_as_written(entry: port.Transaction, shown: Sequence[bk.BookedPosting]) -> bool:
     """Whether a loaded transaction's booked postings are the written entry's postings as Beancount's booking leaves
     them (S1010; the plugin rule's posting half, A-transactions B.2.4 "As built (S0330)"): each booked posting stands
     at a written posting's place, every written posting has at least one, each has the written account and, when
@@ -97,7 +109,7 @@ def postings_as_written(entry: port.Transaction, shown: Sequence[fd.ShownPosting
     account and number is not seen (the mirror's own stated limit of `source_posting_index`), and neither is a plugin
     that sets or changes a posting's cost or price (S1010 RF-2, F7: the rows hold the booked cost and price, which
     booking fills in; Beancount's balance error usually shows the gap)."""
-    by_index: dict[int, list[fd.ShownPosting]] = {}
+    by_index: dict[int, list[bk.BookedPosting]] = {}
     for leg in shown:
         if leg.index is None or not 0 <= leg.index < len(entry.postings):
             return False
@@ -120,10 +132,10 @@ def postings_as_written(entry: port.Transaction, shown: Sequence[fd.ShownPosting
         if any(a is None for a in amounts):
             return False
         try:
-            total = _SUM.create_decimal(0)
+            total = Decimal(0)
             for a in cast("list[Decimal]", amounts):
-                total = _SUM.add(total, a)
-        except ArithmeticError:
+                total = values.EXACT.add(total, a)
+        except ArithmeticError:  # a sum that would round (`values.ROUNDING`): not the written number
             return False
         if total != number:
             return False
@@ -134,12 +146,12 @@ def _refused(reason: se.Reason, path: str | None, detail: str) -> se.Refusal:
     return se.Refusal(reason, path, detail)
 
 
-def resolve(snapshot: se.Snapshot, base: str | None, found: tuple[fd.Found, ...]) -> Located | se.Refusal:
+def resolve(snapshot: se.Snapshot, base: str | None, found: tuple[bk.BookedTxn, ...]) -> Located | se.Refusal:
     """The written entry `found` (a reference's rows) names, held to `base` (the module's rules)."""
     if not found:
         return _refused(se.Reason.TARGET_CHANGED, None, "no transaction has that id and content hash")
     named = {(f.key_digest, f.place) for f in found}
-    if any(digest is None or place is None for digest, place in named):
+    if any(d is None or p is None for d, p in named):
         return _refused(se.Reason.NOT_EDITABLE, None, "no written transaction stands where the transaction was loaded")
     if len(named) > 1:
         return _refused(se.Reason.TARGET_AMBIGUOUS, None, f"{len(named)} written transactions have that reference")
@@ -153,14 +165,11 @@ def resolve(snapshot: se.Snapshot, base: str | None, found: tuple[fd.Found, ...]
     entry = parsed.entries.get(lineno)
     if not isinstance(entry, port.Transaction):
         return _refused(se.Reason.TARGET_CHANGED, path, f"no transaction is written at line {lineno}")
-    if type(entry.meta.get("lineno")) is not int:
+    if place.lineno(entry.meta) is None:
         return _refused(se.Reason.NOT_EDITABLE, path, f"line {lineno} is claimed by a lineno key")
     if entry_keys.digest(entry_keys.entry_key(entry)) != base:
         return _refused(se.Reason.TARGET_CHANGED, path, f"the transaction at line {lineno} is not the one read")
-    shown = tuple(f.shown for f in found if f.shown is not None)
-    if len(shown) != len(found):
-        return _refused(se.Reason.TARGETS_UNREAD, path, "a loaded transaction's fields could not be read")
-    written = fd.Shown.of(entry).head()
-    if any(s.head() != written for s in shown):
+    written = head(entry)
+    if any(f.head() != written for f in found):
         return _refused(se.Reason.NOT_EDITABLE, path, PLUGIN)
-    return Located(se.Target(path, lineno, entry.date, "txn"), entry, shown)
+    return Located(se.Target(path, lineno, entry.date, "txn"), entry, found)

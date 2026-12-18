@@ -37,7 +37,6 @@ the new errors; and the count of Beancount's errors in the candidate. No entry o
 from __future__ import annotations
 
 import datetime
-import decimal
 import hashlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -47,7 +46,7 @@ from typing import Final, Literal, cast, get_args
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.kernel import booked as bk
-from ledger_engine.kernel import ledger_set, values
+from ledger_engine.kernel import ledger_set, place, values
 from ledger_engine.kernel.ledger_set import Fingerprint
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay, precision
@@ -284,7 +283,7 @@ def _assertions(entries: Sequence[port.Directive]) -> dict[tuple[str, int], list
     out: dict[tuple[str, int], list[port.Balance]] = {}
     for entry in entries:
         if isinstance(entry, port.Balance):
-            at = values.location(entry.meta)
+            at = place.location(entry.meta)
             if at is not None:
                 out.setdefault(at, []).append(entry)
     return out
@@ -304,7 +303,7 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     entry = getattr(error, "entry", None)
     if not isinstance(entry, port.Balance):
         return None
-    at = values.location(entry.meta)
+    at = place.location(entry.meta)
     if at is None:
         return None
     copies = [
@@ -323,5 +322,8 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     shown = cast("str", values.number(expected))
     if precision.may_be_rounded(expected) or precision.may_be_rounded(diff):
         return BalanceOff(shown, None, entry.amount.currency)
-    actual = decimal.Context(prec=decimal.MAX_PREC).add(expected, diff)  # exact: two finite decimals' sum
+    try:
+        actual = values.EXACT.add(expected, diff)
+    except values.ROUNDING:  # more than 64 digits: more than 28, so it may be rounded anyway
+        return BalanceOff(shown, None, entry.amount.currency)
     return BalanceOff(shown, None if precision.may_be_rounded(actual) else values.number(actual), entry.amount.currency)

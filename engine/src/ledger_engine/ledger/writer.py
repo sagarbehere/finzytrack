@@ -192,12 +192,6 @@ def _check_anchor(fs: FileSystem, anchor: Anchor | None) -> None:
         raise _Stop(Reason.APP_FOLDER_MISSING, None, anchor.app_local_data)
 
 
-ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
-"""ADR-0059: never written. The overlay's candidate rule (`overlay.ENCRYPTED_SUFFIXES`, pinned equal by
-`tests/ledger/test_save.py`); here for a path that resolves to such a file only once the save is past its step 0
-(S0070 red team r1 F1: a link swapped in after the gate). The writer imports nothing that loads Beancount."""
-
-
 class Reason(StrEnum):
     IO_ERROR = "io_error"  # an operation failed (a full disk, an I/O error)
     IN_USE = "in_use"  # another program holds the file the save was working on (S0148, BL-0284): the adapter's
@@ -400,7 +394,9 @@ def _check_replaced(st: EntryStat | None, identity: tuple[int, int] | None, cano
 def _target(fs: FileSystem, handles: Handles, index: int, c: Commit, ch: Change) -> _Target:
     r = fs.resolve(ch.path)
     canonical, key = core_paths.canonical_path(r), core_paths.path_key(r)
-    if canonical.lower().endswith(ENCRYPTED_SUFFIXES):
+    # ADR-0059: never written; here for a path that resolves to such a file only once the save is past its step 0
+    # (S0070 red team r1 F1: a link swapped in after the gate)
+    if canonical.lower().endswith(core_paths.ENCRYPTED_SUFFIXES):
         # the path leads to an encrypted file since the save's step 0 (a link): ADR-0059's refusal, naming that file
         # (S0165, G1 L1-F6: it was `changed` before)
         raise _Stop(Reason.ENCRYPTED_FILE, canonical)
@@ -520,7 +516,7 @@ def _confined_target(handles: Handles, root: str, root_key: str, index: int, c: 
         canonical.append(name)
         key.append(fold(name, rule))
     full, full_key = sep.join(canonical), sep.join(key)
-    if full.lower().endswith(ENCRYPTED_SUFFIXES):
+    if full.lower().endswith(core_paths.ENCRYPTED_SUFFIXES):
         raise _Stop(Reason.ENCRYPTED_FILE, full)  # as `_target` (S0165, G1 L1-F6)
     try:
         full.encode()

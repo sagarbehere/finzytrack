@@ -51,7 +51,7 @@ from ledger_engine.ledger.fingerprint import read_regular, regular
 
 DIGITS: Final = 28
 """Beancount's precision: Python's default context (`beancount_port.BEANCOUNT_CONTEXT`), the one every load runs in."""
-CHECK_DIGITS: Final = 64
+CHECK_DIGITS: Final = values.EXACT.prec
 """The precision the filled-in check computes the exact amount with (the mirror's, README "Exact numbers")."""
 
 WRITTEN_KEY: Final = "Number longer than 28 digits"
@@ -64,9 +64,6 @@ digits is in one (its digits from the first to the last are), so a file without 
 _RUN: Final = re.compile(rb"[0-9.,]+")
 """A run of digits, separators and points: a number Beancount's lexer reads is inside one (`Lexed.as_written`)."""
 
-_SUM: Final = decimal.Context(
-    prec=CHECK_DIGITS, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
-)
 _QUANTIZE: Final = decimal.Context(prec=CHECK_DIGITS, traps=[decimal.InvalidOperation, decimal.Overflow])
 _NORMAL: Final = decimal.Context(prec=10_000)
 """Wide enough to normalize a written number without cutting it below 28 digits (normalizing rounds to the context)."""
@@ -250,7 +247,7 @@ def _exact(written: Sequence[port.Posting], currency: str, options: port.Options
     """Beancount's fill of `currency` with 64 digits, from the postings as written (the weight and the tolerance it
     infers both: a number Beancount cut also coarsens the tolerance it infers); None when 64 digits are too few."""
     try:
-        with decimal.localcontext(_SUM):
+        with decimal.localcontext(values.EXACT):  # the engine's one exact context (64 digits)
             weight = port.fill_weight(written, currency)
         with decimal.localcontext(_QUANTIZE):
             return port.quantize_fill(written, currency, weight, options)

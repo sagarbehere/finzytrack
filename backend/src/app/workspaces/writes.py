@@ -123,7 +123,7 @@ PROMOTED: Final[frozenset[str]] = frozenset({"txn.add", "data.undo"})
 one line (2026-12-09: "Promote (Recommended)"; S0281, shared-layer §8 W2e)."""
 
 ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
-"""ADR-0059 (the engine's `overlay.ENCRYPTED_SUFFIXES`, any case): never written."""
+"""ADR-0059 (the engine's `kernel.paths.ENCRYPTED_SUFFIXES`, any case): never written."""
 
 
 @dataclass(frozen=True, slots=True)

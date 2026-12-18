@@ -468,14 +468,17 @@ engine/src/ledger_engine/
     grammar.py   parse_account(text, roots), account_root, account_roots, parse_currency, transaction_balance,
                  balance_assertion, via beancount_port (ADR-0024) (S0049); the one home of the account and currency
                  grammar, the root names and the balance check (`@concept`, scripts/concept_counters.py, S0104)
-    values.py    EXACT and ROUNDING (the 64-digit context that refuses to round), number (the mirror's plain
-                 notation), iso, json_value and meta_json (README "Metadata JSON"), Place, place, location, the content
-                 hash (INV-21), KINDS and kinds (the one homes of number-format and the account kinds, `@concept`)
+    values.py    EXACT and ROUNDING (the engine's one exact context, 64 digits, refuses to round; S1019), number (the
+                 mirror's plain notation), iso, json_value and meta_json (README "Metadata JSON"), the content hash
+                 (INV-21), KINDS and kinds (the one homes of number-format and the account kinds, `@concept`)
+    place.py     every reader of an entry's `filename` and `lineno` metadata, each rule named: Place.of (Beancount's
+                 own place), lineno, key (an identity), location (the pad pairing's), line (a parse's index) (S1019)
     ledger_set.py  LedgerSet, the extended Fingerprint as a value, encode/digest (S0051)
-    paths.py     canonical_path and path_key as values: the folding (engine-jobs §6.3; S0060)
-    booked.py    the baseline's `postings` rows read back: sums_of_rows, Booked, booked_of_rows (S0235, S0268)
-    found.py     the rows a reference names read back: Ref, Found, found_of_rows (S0330); BL-1034 joins it to
-                 booked.py
+    paths.py     canonical_path and path_key as values: the folding (engine-jobs §6.3; S0060); ENCRYPTED_SUFFIXES
+    booked.py    the one decoder of the mirror's `postings` rows (S1019, BL-1034): COLUMNS and the three reads'
+                 statements, decode into BookedTxn under one validation (a row of another shape fails the whole
+                 read), by_digest (the preview's old values, S0268), referenced (the resolver's targets, S0330),
+                 sums_of_rows (S0235)
   fs/            pathmodel.py (S0127, BL-0279: the path model per OS, pure; HOST by sys.platform, host() at each use:
                  POSIX exactly as before, Windows a drive, UNC or volume-GUID root first, `\`, the `\\?\` prefix as a
                  spelling, reserved device names, trailing dots and spaces and Windows' invalid characters refused,

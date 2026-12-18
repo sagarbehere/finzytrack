@@ -51,9 +51,8 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, FileSystem, Kind, NotOffered, check_name, split_absolute
-from ledger_engine.kernel import found as fd
+from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel import paths as core_paths
-from ledger_engine.kernel.booked import Booked
 from ledger_engine.kernel.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
@@ -579,14 +578,14 @@ class BaselineStore(Protocol):
         `net_effect`); None when it cannot be read."""
         ...
 
-    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> Mapping[str, Sequence[Booked]] | None:
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> Mapping[str, Sequence[bk.BookedTxn]] | None:
         """The generation's booked transactions whose key digest is one of `digests` (S0268: the preview's removed and
-        changed entries, `kernel.booked.Booked`); None when it cannot be read."""
+        changed entries, `kernel.booked.BookedTxn`); None when it cannot be read."""
         ...
 
     def referenced(
-        self, d: DirHandle, name: str, refs: Collection[fd.Ref]
-    ) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
+        self, d: DirHandle, name: str, refs: Collection[bk.Ref]
+    ) -> Mapping[bk.Ref, tuple[bk.BookedTxn, ...]] | None:
         """The generation's transactions each reference names (S0330: `ledger.core.targets`, the preview's resolver);
         None when it cannot be read."""
         ...
@@ -621,7 +620,7 @@ def read_baseline(fs: FileSystem, app_cache: str, key: str, store: BaselineStore
 
 def read_booked(
     fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, digests: Collection[str]
-) -> Mapping[str, Sequence[Booked]] | None:
+) -> Mapping[str, Sequence[bk.BookedTxn]] | None:
     """The preview's second read (S0268), after the plan: the booked transactions of `digests` from the generation
     named `name` (the one `read_baseline` returned and the preview pinned, read by its name: a generation file is
     never rewritten), through one handle on `mirror/`. It makes, cleans and writes nothing. None when the folder or
@@ -634,8 +633,8 @@ def read_booked(
 
 
 def read_targets(
-    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, refs: Collection[fd.Ref]
-) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
+    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, refs: Collection[bk.Ref]
+) -> Mapping[bk.Ref, tuple[bk.BookedTxn, ...]] | None:
     """The preview's read of the transactions its producer names by reference (S0330, BL-0059), from the generation
     named `name` (the one the preview pinned), as `read_booked` reads: one handle on `mirror/`, nothing made, cleaned
     or written. None when the folder or the generation cannot be read."""

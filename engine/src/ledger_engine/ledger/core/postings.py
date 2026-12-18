@@ -62,7 +62,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Final, cast
 
-from ledger_engine.kernel import grammar
+from ledger_engine.kernel import grammar, place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys, txn_add
 from ledger_engine.ledger.core import entry_text as et
@@ -510,8 +510,8 @@ def parse_alone(text: str, path: str) -> tuple[port.Transaction, dict[int, port.
     t = entries[0]
     forms: dict[int, port.WrittenPosting] = {}
     for i, p in enumerate(t.postings):
-        lineno = (p.meta or {}).get("lineno")
-        form = into.get((path, lineno)) if type(lineno) is int else None
+        lineno = place.lineno(p.meta)
+        form = None if lineno is None else into.get((path, lineno))
         if form is None:
             return None
         forms[i] = form

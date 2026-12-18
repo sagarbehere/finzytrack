@@ -435,7 +435,7 @@ def test_a_plugin_that_drops_the_new_transaction_leaves_no_hash_and_no_effect(tm
     assert out.entries is not None
     (e,) = out.entries
     assert e.content_hash is None
-    assert e.postings == (bk.Leg("Expenses:Food", "45.00", "USD"), bk.Leg("Liabilities:Card", None, None))
+    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
     assert out.net_effect == ()
 
 
@@ -450,7 +450,7 @@ def test_a_plugin_that_copies_the_new_transaction_counts_both_and_names_no_hash(
     assert out.entries is not None
     (e,) = out.entries
     assert e.content_hash is None
-    assert e.postings == (bk.Leg("Expenses:Food", "45.00", "USD"), bk.Leg("Liabilities:Card", None, None))
+    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
     assert ours(out.net_effect) == {
         ("Expenses:Food", "USD"): Decimal("90.00"),
         ("Liabilities:Card", "USD"): Decimal("-90.00"),
@@ -593,8 +593,8 @@ def test_the_added_entry_is_as_the_mirror_will_show_it(tmp_path: Path) -> None:
         ("l",),
     )
     assert e.postings == (
-        bk.Leg("Expenses:Food", "45.00", "USD"),
-        bk.Leg("Liabilities:Card", "-45.00", "USD"),  # Beancount filled the amount left out
+        effect.Leg("Expenses:Food", "45.00", "USD"),
+        effect.Leg("Liabilities:Card", "-45.00", "USD"),  # Beancount filled the amount left out
     )
 
 
@@ -711,10 +711,10 @@ def oracle_entry(written_root: str, narration: str) -> tuple[data.Transaction, l
     raise AssertionError(narration)
 
 
-def booked_leg(p: data.Posting) -> bk.Leg:
+def booked_leg(p: data.Posting) -> effect.Leg:
     units = p.units
     assert units is not None
-    return bk.Leg(p.account, values.number(units.number), units.currency)
+    return effect.Leg(p.account, values.number(units.number), units.currency)
 
 
 def corpus_case(case: str, tmp_path: Path) -> int:

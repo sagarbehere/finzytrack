@@ -23,8 +23,7 @@ from datetime import date
 from decimal import Decimal
 
 from ledger_engine.fs.port import DirHandle
-from ledger_engine.kernel import found as fd
-from ledger_engine.kernel.booked import Booked
+from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel.ledger_set import Fingerprint, digest, encode
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.mirror import publish as pb
@@ -107,14 +106,14 @@ class FakeStore:
         file. A preview over the fake then counts every balance of the candidate as a change (S0235)."""
         return {} if self.meta(d, name) is not None else None
 
-    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[Booked, ...]] | None:
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[bk.BookedTxn, ...]] | None:
         """No postings rows in a fake mirror: nothing booked; None where `meta` refuses the file (S0268). A preview
         over the fake that removes or changes an entry then lists its parsed values with no hash."""
         return {} if self.meta(d, name) is not None else None
 
     def referenced(
-        self, d: DirHandle, name: str, refs: Collection[fd.Ref]
-    ) -> dict[fd.Ref, tuple[fd.Found, ...]] | None:
+        self, d: DirHandle, name: str, refs: Collection[bk.Ref]
+    ) -> dict[bk.Ref, tuple[bk.BookedTxn, ...]] | None:
         """No postings rows in a fake mirror: no reference names a transaction; None where `meta` refuses the file
         (S0330)."""
         return {} if self.meta(d, name) is not None else None

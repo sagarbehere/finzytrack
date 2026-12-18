@@ -1,5 +1,6 @@
 """The ledger's domain values that the ledger and the mirror both use (S1018, BL-1033; moved from
-`mirror/core/rows.py` unchanged): the exact context, a number's text, a place, the content hash and the account kinds.
+`mirror/core/rows.py` unchanged): the exact context, a number's text, the content hash and the account kinds (an
+entry's place: `kernel.place`).
 Pure. Their rules are the mirror spec's (`design/specs/mirror/README.md` "Exact numbers", "Metadata JSON", "Ids";
 INV-21) and the ledger's (ADR-0024: the account kinds through the `name_*` options).
 """
@@ -91,30 +92,6 @@ def kinds(options: port.OptionsMap) -> dict[str, str]:
     roots = grammar.account_roots(options)
     names = (roots.assets, roots.liabilities, roots.equity, roots.income, roots.expenses)
     return dict(zip(names, KINDS, strict=True))
-
-
-type Place = tuple[object, object]
-"""Where an entry stands, as its metadata says: its `filename` and `lineno` values as Beancount (or a user's own
-metadata line) set them."""
-
-
-def place(meta: Mapping[str, Any] | None) -> Place | None:
-    """The entry's place, or None when its metadata lacks one or holds a value that cannot name it (unhashable: only a
-    plugin can put one there)."""
-    if not meta or "filename" not in meta or "lineno" not in meta:
-        return None
-    at: Place = (meta["filename"], meta["lineno"])
-    try:
-        hash(at)
-    except TypeError:
-        return None
-    return at
-
-
-def location(meta: Mapping[str, Any] | None) -> tuple[str, int] | None:
-    if not meta or meta.get("filename") is None:
-        return None
-    return str(meta["filename"]), int(meta.get("lineno") or 0)
 
 
 # ---- content hash (README "Ids"; INV-21) -----------------------------------------------------------------------

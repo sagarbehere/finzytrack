@@ -421,10 +421,6 @@ def test_a_link_to_an_encrypted_file_swapped_in_after_the_gate_is_not_written(le
     assert led.main.is_symlink()
 
 
-def test_the_writer_and_the_overlay_name_the_same_encrypted_suffixes() -> None:
-    assert writer.ENCRYPTED_SUFFIXES == overlay.ENCRYPTED_SUFFIXES
-
-
 def test_a_save_that_creates_a_file_named_by_a_new_include_lands(led: Ledger) -> None:
     new = led.root / "prices.bean"
     main = MAIN + b'include "prices.bean"\n'

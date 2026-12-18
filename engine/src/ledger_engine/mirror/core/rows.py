@@ -27,7 +27,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Final, cast
 
-from ledger_engine.kernel import grammar, values
+from ledger_engine.kernel import grammar, place, values
+from ledger_engine.kernel.place import Key
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.core import iso4217, schema
 
@@ -81,7 +82,7 @@ class Written:
     `price_number` (the number as written, the total for `@@`), `cost` (`{}`, `{{}}` or None) with `cost_numbers`
     (JSON: `per`, `total`, `currency`, `date`, `label` as written), and `auto` (1 when the number was left out)."""
 
-    place: values.Place
+    place: Key
     price: str | None
     price_number: str | None
     cost: str | None
@@ -115,7 +116,7 @@ KEYED: Final[tuple[type, ...]] = (
 Prices, events, commodities, custom and query directives are not keyed (nothing targets them; a ledger may hold many
 prices)."""
 
-type Spot = tuple[type, values.Place]
+type Spot = tuple[type, Key]
 """A parsed directive's kind (its Beancount class, one of `KEYED`) and its place. Kinds are kept apart: Beancount
 puts a `pad`'s padding transaction at the pad's place, and it must not take the pad's digest."""
 
@@ -146,7 +147,7 @@ def written(
     a posting has no place or no record."""
     out: list[Written] = []
     for posting in txn.postings:
-        at = values.place(posting.meta)
+        at = place.key(posting.meta)
         form = None if at is None else forms.get(cast("port.WrittenPlace", at))
         if at is None or form is None:
             return None
@@ -225,7 +226,7 @@ def parsed_at(kind: type, entry: port.Directive, keys: ParseKeys) -> Parsed | No
     document Beancount found in a documents folder, one a plugin made at a place of its own or another directive's),
     and, for a kind other than a transaction, when the entry names another account or date than the parsed line (a
     plugin's copy or change of a written directive that keeps its metadata)."""
-    at = values.place(entry.meta)
+    at = place.key(entry.meta)
     parsed = None if at is None else keys.get((kind, at))
     if parsed is None or parsed.names is None:
         return parsed
@@ -240,7 +241,7 @@ def loaded_keys(entries: Sequence[port.Directive], keys: ParseKeys) -> ParseKeys
     twice: dict[Spot, None] = {}
     for entry in entries:
         kind = type(entry)
-        at = values.place(entry.meta)
+        at = place.key(entry.meta)
         if kind is port.Transaction or kind not in KEYED or at is None or parsed_at(kind, entry, keys) is None:
             continue
         if (kind, at) in seen:
@@ -266,13 +267,13 @@ def written_columns(parsed: Parsed | None) -> Callable[[port.Posting], tuple[Val
     plugin that keeps the posting's metadata; NOT_WRITTEN for a posting at no written place (one a plugin made, with
     no metadata or the transaction's own) and for every posting of a transaction with no parsed transaction (or an
     incomplete record) at its place."""
-    index: dict[values.Place, int | None] = {}
+    index: dict[Key, int | None] = {}
     for i, w in enumerate(() if parsed is None or parsed.postings is None else parsed.postings):
         index[w.place] = None if w.place in index else i  # one line holds one posting; two claiming it name neither
     postings = () if parsed is None or parsed.postings is None else parsed.postings
 
     def columns(posting: port.Posting) -> tuple[Value, ...]:
-        at = values.place(posting.meta)
+        at = place.key(posting.meta)
         i = None if at is None else index.get(at)
         if i is None:
             return NOT_WRITTEN
@@ -518,13 +519,13 @@ def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> 
 def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port.Pad]:
     """README "Pad pairing": each padding transaction (flag `P`) carries its pad's location on the transaction and
     its assertion's location on its postings; assertion location -> pad."""
-    pads = {loc: e for e in entries if isinstance(e, port.Pad) and (loc := values.location(e.meta)) is not None}
+    pads = {loc: e for e in entries if isinstance(e, port.Pad) and (loc := place.location(e.meta)) is not None}
     paired: dict[tuple[str, int], port.Pad] = {}
     for entry in entries:
         if not isinstance(entry, port.Transaction) or entry.flag != "P" or not entry.postings:
             continue
-        pad = pads.get(values.location(entry.meta) or ("", -1))
-        assertion = values.location(entry.postings[0].meta)
+        pad = pads.get(place.location(entry.meta) or ("", -1))
+        assertion = place.location(entry.postings[0].meta)
         if pad is not None and assertion is not None:
             paired.setdefault(assertion, pad)
     return paired
@@ -537,7 +538,7 @@ def balance_rows(entries: Sequence[port.Directive], keys: ParseKeys) -> list[Row
         if not isinstance(entry, port.Balance):
             continue
         diff = entry.diff_amount  # set by Beancount's balance check on a failing assertion, and only then
-        pad = paired.get(values.location(entry.meta) or ("", -1))
+        pad = paired.get(place.location(entry.meta) or ("", -1))
         out.append(
             (
                 len(out) + 1,
@@ -566,7 +567,7 @@ FOLDER_LINE: Final = 0
 def folder_document(entry: port.Document, options: port.OptionsMap) -> bool:
     """README "Document source": a document Beancount's documents step made from a file in an `option "documents"`
     folder, by the place it gives every such document: the root file, line 0."""
-    return values.place(entry.meta) == (options.get("filename"), FOLDER_LINE)
+    return place.key(entry.meta) == (options.get("filename"), FOLDER_LINE)
 
 
 def document_source(entry: port.Document, options: port.OptionsMap, keys: ParseKeys) -> tuple[str | None, str | None]:

@@ -35,7 +35,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any, Final, cast
 
-from ledger_engine.kernel import values
+from ledger_engine.kernel import place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.core import rows
 from ledger_engine.mirror.core.rows import Row
@@ -64,7 +64,7 @@ def entry_key(entry: port.Directive) -> str:
 def parse_keys(
     entries: Iterable[port.Directive], forms: Mapping[port.WrittenPlace, port.WrittenPosting]
 ) -> dict[rows.Spot, rows.Parsed | None]:
-    """Each kind (`rows.KEYED`) and place (`values.place`) a directive of the parse `entries` stands at -> what the
+    """Each kind (`rows.KEYED`) and place (`place.key`) a directive of the parse `entries` stands at -> what the
     mirror keeps of it: the digest of its key, stored as `transaction_key_digest` for the loaded transaction at that
     place (S0234, BL-0388; protocol v3's `entries` carry the same digest) and as the `key_digest` of the loaded
     `balance`, `pad`, `note` or `document` and the `open_key_digest`, `close_key_digest` of an account (S0322); for a
@@ -77,7 +77,7 @@ def parse_keys(
         kind = type(entry)
         if kind not in rows.KEYED:
             continue
-        at = values.place(entry.meta)
+        at = place.key(entry.meta)
         if at is None:
             continue
         spot = (kind, at)

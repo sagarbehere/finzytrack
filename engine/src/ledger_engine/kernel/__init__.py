@@ -2,8 +2,8 @@
 S1018, BL-1033). It depends only on the Beancount port and the file-system port's values (`fs.port`,
 `fs.pathmodel`); `engine/.importlinter` holds it there (`engine-layers`, `cores-pure`).
 
-`grammar` (account and currency grammar, the balance check), `values` (a number's text, a place, the content hash,
-the account kinds, the exact context), `ledger_set` (the ledger set and its fingerprint), `paths` (a path's key), and
-the `postings` rows read back: `booked` (the preview's baseline) and `found` (a reference's targets; BL-1034 makes
-them one decoder).
+`grammar` (account and currency grammar, the balance check), `values` (a number's text, the content hash, the
+account kinds, the engine's one exact context), `place` (every reader of an entry's `filename` and `lineno`),
+`ledger_set` (the ledger set and its fingerprint), `paths` (a path's key, the encrypted files' suffixes), and `booked`
+(the one decoder of the mirror's `postings` rows, S1019, BL-1034).
 """

@@ -25,6 +25,7 @@ import sys
 import threading
 import time
 from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast, override
 
@@ -1113,8 +1114,11 @@ def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation
     assert got is not None
     assert list(got) == [lunch]
     [b] = got[lunch]
-    assert (b.filename, b.lineno, b.date.isoformat(), b.payee, b.narration) == (inc, 2, "2026-01-02", None, "Lunch")
-    assert b.postings == (bk.Leg("Expenses:Food", "5", "USD"), bk.Leg("Assets:Cash", "-5", "USD"))
+    assert (b.place, b.date.isoformat(), b.payee, b.narration) == ((inc, 2), "2026-01-02", None, "Lunch")
+    assert b.postings == (
+        bk.BookedPosting(0, "Expenses:Food", Decimal(5), "USD"),
+        bk.BookedPosting(1, "Assets:Cash", Decimal(-5), "USD"),
+    )
     assert len(b.content_hash) == 64
     assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), ["0" * 64]) == {}
 
@@ -1137,31 +1141,3 @@ def test_read_booked_is_none_for_a_generation_it_cannot_read(
         os.rename(mirror_of(cache), cache / "away")
     digests = [k.digest for k in keys.values() if k is not None]
     assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), digests) is None
-
-
-def test_booked_rows_of_another_shape_read_as_none() -> None:
-    """A row whose values are not the mirror's shapes (a hand-edited generation) gives no list, never a guess."""
-    good = (
-        1,
-        "a" * 64,
-        '{"filename": "/L/main.bean", "lineno": 3}',
-        "b" * 64,
-        "2026-01-02",
-        "*",
-        None,
-        "x",
-        "[]",
-        "[]",
-    )
-    assert bk.booked_of_rows([(*good, "Assets:Cash", "-5", "USD")])["a" * 64][0].lineno == 3
-    for bad in [
-        (*good[:4], 20260102, *good[5:], "Assets:Cash", "-5", "USD"),
-        (*good[:8], "x", *good[9:], "Assets:Cash", "-5", "USD"),
-        (*good, None, "-5", "USD"),
-    ]:
-        with pytest.raises((TypeError, ValueError)):
-            bk.booked_of_rows([bad])
-    with pytest.raises(ValueError, match="disagree"):
-        bk.booked_of_rows(
-            [(*good, "Assets:Cash", "-5", "USD"), (1, *good[1:5], "!", *good[6:], "Assets:Bank", "5", "USD")]
-        )

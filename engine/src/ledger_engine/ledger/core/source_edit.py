@@ -81,7 +81,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Literal
 
-from ledger_engine.kernel import grammar
+from ledger_engine.kernel import grammar, paths, place
 from ledger_engine.ledger import beancount_port as port
 
 
@@ -147,7 +147,6 @@ _CLASSES: Final[dict[Keyword, type]] = {
     "commodity": port.Commodity,
 }
 _FORBIDDEN: Final = frozenset({"INCLUDE", "OPTION", "PLUGIN", "PUSHTAG", "POPTAG", "PUSHMETA", "POPMETA"})
-_ENCRYPTED: Final = (".gpg", ".asc")  # as `overlay.ENCRYPTED_SUFFIXES`; pinned equal by the tests
 _PROBE: Final = '1970-01-01 txn "probe"\n'
 _RANK: Final[dict[type, int]] = {port.Open: -2, port.Balance: -1, port.Document: 1, port.Close: 2}  # Fava's sort
 
@@ -294,7 +293,7 @@ class _Option:
 
 
 def _decode(path: str, data: bytes) -> _Text | Refusal:
-    if path.lower().endswith(_ENCRYPTED):
+    if path.lower().endswith(paths.ENCRYPTED_SUFFIXES):
         return Refusal(Reason.ENCRYPTED, path, "an encrypted file is never edited")
     try:
         text = data.decode("utf-8")
@@ -338,7 +337,7 @@ class Snapshot:
         if path not in self._parsed:
             entries, errors, options = port.parse_string(self.files[path], path)
             self._parsed[path] = _Parsed(
-                {int(e.meta["lineno"]): e for e in entries}, tuple(entries), tuple(errors), options
+                {place.line(e.meta): e for e in entries}, tuple(entries), tuple(errors), options
             )
         return self._parsed[path]
 
@@ -436,7 +435,7 @@ def contents(snapshot: Snapshot, path: str) -> tuple[tuple[Target, int, int], ..
 def _contents(path: str, text: _Text, order: Sequence[port.Directive]) -> tuple[tuple[Target, int, int], ...]:
     found: list[tuple[Target, int, int]] = []
     for entry in order:
-        first = int(entry.meta["lineno"]) - 1
+        first = place.line(entry.meta) - 1
         if 0 <= first < len(text.lines):
             a, b = entry_content(text, first)
             found.append((Target(path, first + 1, entry.date, KEYWORDS[type(entry)]), a, b))
@@ -529,7 +528,7 @@ def _insert_options(snapshot: Snapshot) -> list[_Option] | Refusal:
                 pattern = re.compile(value)
             except re.error:
                 continue
-            found.append(_Option(e.date, pattern, path, int(e.meta["lineno"])))
+            found.append(_Option(e.date, pattern, path, place.line(e.meta)))
     found.sort(key=lambda o: (o.date, o.lineno))
     snapshot._options = sorted(found, key=lambda o: o.date, reverse=True)  # pyright: ignore[reportPrivateUsage]
     return snapshot._options  # pyright: ignore[reportPrivateUsage]
@@ -679,7 +678,7 @@ def replace_token(
     entry = parsed.entries[span.target.lineno]
     own = {span.target.lineno}
     if isinstance(entry, port.Transaction):
-        own |= {int(p.meta["lineno"]) for p in entry.postings if p.meta and "lineno" in p.meta}
+        own |= {place.line(p.meta) for p in entry.postings if p.meta and "lineno" in p.meta}
     if lineno not in own:
         return Refusal(Reason.NOT_ENTRY_LINE, path, f"line {lineno} is not the entry's or a posting's line")
     line = text.lines[lineno - 1].removesuffix("\n").removesuffix("\r")

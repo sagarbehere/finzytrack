@@ -19,14 +19,15 @@ shared-layer §2.4 item 1; S0235). Pure: it reads only what it is given.
   of a transaction is a removed and an added row (owner, 2026-12-08: "Removed + Added rows").
   - *Old values* (a removed entry, a changed entry's before): the parsed entry at the target's line of the text before
     (step 1's parse), shown as the baseline generation booked it: the one loaded transaction whose `postings` rows
-    carry the digest of the target's key and whose metadata names the target's file and line (`Booked`, read from the
-    published generation the preview pinned, `mirror.store.SqliteStore.booked`), with its `content_hash`. None or
+    carry the digest of the target's key and whose metadata names the target's file and line as Beancount set them
+    (`kernel.booked.BookedTxn` and its `place`, read from the published generation the preview pinned,
+    `mirror.store.SqliteStore.booked`), with its `content_hash`. None or
     several there (a plugin dropped or copied it; a `lineno:` metadata line, `entry_keys`' stated limit; a transaction
     without postings, which has no rows): the parsed fields and postings, the hash None. Each side is a `Seen`: as
     written, and as the books hold it when they hold exactly one.
   - *New values* (an added entry, a changed entry's after): the entries of the candidate whose content a splice's new
     text touches (`source_edit.touches`, the rule `undo` uses for its insertions), each shown as the candidate's load
-    booked it at its place (`values.place`) with its `content_hash`, or parsed with no hash when no single loaded
+    booked it at its place (`place.key`) with its `content_hash`, or parsed with no hash when no single loaded
     transaction stands there. A replacement's new entry is the one entry its own edits' splices touch; the rest are
     the insertions. Found entries that are not the intent's (by key) raise `ValueError` (the contract's step refuses).
   - *Changed:* the fields `FIELDS` compared exactly, **like for like** (`like_for_like`; S0268 round 1, RT-1): booked
@@ -59,7 +60,7 @@ from decimal import Decimal
 from typing import Final, Literal
 
 from ledger_engine.kernel import booked as bk
-from ledger_engine.kernel import values
+from ledger_engine.kernel import place, values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
@@ -70,6 +71,16 @@ type Change = Literal["added", "changed", "removed"]
 FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
 """The fields of an entry the list shows and compares, in the order `Old.changed` names them (the trail's
 `OLD_FIELDS`, S0256)."""
+
+
+@dataclass(frozen=True, slots=True)
+class Leg:
+    """One posting of a listed transaction: its account, and its units' number (`values.number`) and commodity, None
+    when it has none."""
+
+    account: str
+    amount: str | None
+    commodity: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,7 +104,7 @@ class Old:
     narration: str | None = None
     tags: tuple[str, ...] | None = None
     links: tuple[str, ...] | None = None
-    postings: tuple[bk.Leg, ...] | None = None
+    postings: tuple[Leg, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +122,7 @@ class Entry:
     narration: str
     tags: tuple[str, ...]
     links: tuple[str, ...]
-    postings: tuple[bk.Leg, ...]
+    postings: tuple[Leg, ...]
     old: Old | None = None
 
 
@@ -125,7 +136,7 @@ class Shown:
     narration: str
     tags: tuple[str, ...]
     links: tuple[str, ...]
-    postings: tuple[bk.Leg, ...]
+    postings: tuple[Leg, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,19 +217,18 @@ def net_effect(
     return tuple(out)
 
 
-def _legs(t: port.Transaction) -> tuple[bk.Leg, ...]:
-    out: list[bk.Leg] = []
+def _legs(t: port.Transaction) -> tuple[Leg, ...]:
+    out: list[Leg] = []
     for p in t.postings:
         units = _units(p)
-        out.append(
-            bk.Leg(p.account, None, None) if units is None else bk.Leg(p.account, values.number(units[1]), units[0])
-        )
+        out.append(Leg(p.account, None, None) if units is None else Leg(p.account, values.number(units[1]), units[0]))
     return tuple(out)
 
 
-def _shown(t: port.Transaction | bk.Booked) -> Shown:
-    if isinstance(t, bk.Booked):
-        return Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, t.postings)
+def _shown(t: port.Transaction | bk.BookedTxn) -> Shown:
+    if isinstance(t, bk.BookedTxn):
+        legs = tuple(Leg(p.account, values.number(p.amount), p.currency) for p in t.postings)
+        return Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, legs)
     return Shown(
         t.date,
         str(t.flag),
@@ -280,7 +290,7 @@ def _new_side(
 ) -> tuple[dict[int, int], list[int], dict[int, port.Directive]]:
     """Per file: the new line of each replacement's entry (by its old line), the new lines of the inserted entries,
     and the candidate's parsed entries by line. Raises `ValueError` when they are not the intent's."""
-    by_line = {int(e.meta["lineno"]): e for e in parsed}
+    by_line = {place.line(e.meta): e for e in parsed}
     made = [s for s in applied.splices.get(path, ()) if s.new]
     found = se.touched_lines(path, applied.files[path], sorted(by_line), [(s.at, s.at + len(s.new)) for s in made])
     if isinstance(found, se.Refusal):
@@ -332,21 +342,21 @@ def entries(
     for r in [*intent.removes, *intent.replaces]:
         path, line = r.target.path, r.target.lineno
         if path not in old_at:
-            old_at[path] = {int(e.meta["lineno"]): e for e in parses.old[path].entries}
+            old_at[path] = {place.line(e.meta): e for e in parses.old[path].entries}
         entry = old_at[path].get(line)
         if not isinstance(entry, port.Transaction):
             return None
         digest = entry_keys.digest(r.old)
-        there = [b for b in (booked or {}).get(digest, ()) if b.filename == path and b.lineno == line]
+        there = [b for b in (booked or {}).get(digest, ()) if b.place == (path, line)]
         one = there[0] if len(there) == 1 else None
         before[(path, line)] = Seen(
             digest, _shown(entry), None if one is None else _shown(one), None if one is None else one.content_hash
         )
-    at_place: dict[values.Place, list[port.Transaction]] = {}
+    at_place: dict[place.Key, list[port.Transaction]] = {}
     for e in loaded:
-        place = values.place(e.meta) if isinstance(e, port.Transaction) else None
-        if place is not None:
-            at_place.setdefault(place, []).append(e)  # pyright: ignore[reportArgumentType] (a Transaction)
+        at = place.key(e.meta) if isinstance(e, port.Transaction) else None
+        if at is not None:
+            at_place.setdefault(at, []).append(e)  # pyright: ignore[reportArgumentType] (a Transaction)
     out: list[tuple[tuple[str, int, int], Entry]] = []
     added: list[Seen] = []
 

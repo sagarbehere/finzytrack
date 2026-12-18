@@ -18,9 +18,9 @@ from typing import Any, override
 
 import pytest
 
-from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel.ledger_set import decode
 from ledger_engine.ledger import overlay, preview
+from ledger_engine.ledger.core import effect
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core import schema
 from ledger_engine.mirror.store import SqliteStore
@@ -1027,9 +1027,8 @@ def test_another_mutators_answer_names_no_later_change(ws: tuple[Path, Path, dic
 
 
 def _listed(n: int, narration: str) -> list[Any]:
-    from ledger_engine.ledger.core import effect
 
-    legs = tuple(bk.Leg(f"Expenses:Food:{i:02d}", f"{i}.37", "USD") for i in range(8))
+    legs = tuple(effect.Leg(f"Expenses:Food:{i:02d}", f"{i}.37", "USD") for i in range(8))
     return [
         effect.Entry("removed", f"{k:064x}", None, datetime.date(2024, 1, 5), "*", "Shop", narration, (), (), legs)
         for k in range(n)

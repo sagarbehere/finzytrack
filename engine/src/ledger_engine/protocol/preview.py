@@ -23,7 +23,6 @@ from pydantic import TypeAdapter
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.this_os import for_this_os
-from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import effect
@@ -102,7 +101,7 @@ def _file(f: contract.PlannedFile) -> PreviewFile:
     return PreviewFile(path=f.path, pre=f.pre, post=f.post, text=f.text, pre_size=f.pre_size, splices=splices)
 
 
-def _postings(legs: tuple[bk.Leg, ...]) -> list[PreviewPosting]:
+def _postings(legs: tuple[effect.Leg, ...]) -> list[PreviewPosting]:
     return [PreviewPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in legs]
 
 

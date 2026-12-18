@@ -49,7 +49,7 @@ pytestmark = [
 ]
 
 D = datetime.date
-Leg = bk.Leg
+Leg = effect.Leg
 _dbs = itertools.count(1)
 
 
@@ -223,7 +223,10 @@ def test_of_two_identical_transactions_the_removed_one_is_read_at_its_own_place(
     def mark_the_copy(found: bk.Baseline | None) -> bk.Baseline | None:
         assert found is not None
         return {
-            k: tuple(dataclasses.replace(b, content_hash="f" * 64) if b.lineno == 6 else b for b in v)
+            k: tuple(
+                dataclasses.replace(b, content_hash="f" * 64) if b.place is not None and b.place.line == 6 else b
+                for b in v
+            )
             for k, v in found.items()
         }
 
@@ -236,6 +239,27 @@ def test_of_two_identical_transactions_the_removed_one_is_read_at_its_own_place(
     out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=mark_the_copy)
     assert out is not None
     assert [e.content_hash for e in out] == ["f" * 64]
+
+
+def test_a_booked_transaction_without_beancounts_own_place_is_never_the_entry(tmp_path: Path) -> None:
+    """S1019 (the one decoder's place rule): a booked transaction whose metadata holds no text file and integer line
+    (a user's `lineno:` line, a plugin's value: `BookedTxn.place` None) stands at no written place, so the removed
+    entry is shown as written, with no hash. Must not pass: its booked values and hash taken as the entry's."""
+    root, current = ledger(tmp_path, MAIN)
+
+    def no_place(found: bk.Baseline | None) -> bk.Baseline | None:
+        assert found is not None
+        return {
+            k: tuple(dataclasses.replace(b, place=None, content_hash="f" * 64) for b in v) for k, v in found.items()
+        }
+
+    out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=no_place)
+    assert out is not None
+    (e,) = out
+    assert (e.change, e.content_hash) == ("removed", None)
+    out = listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))])
+    assert out is not None
+    assert [e.content_hash for e in out] == [loaded_hash(root, root, at(LUNCH, root).lineno)]
 
 
 DROP_DINNER = """from beancount.core import data
