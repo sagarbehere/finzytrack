@@ -611,8 +611,9 @@ def _check_marks(parts: list[tuple[bool, Element]]) -> None:
 
 def _fits(text: str, unit: int | None) -> bool:
     """Whether an amount OFX allows (`_AMOUNT`) fits its currency's minor unit (`app.domain.minor_units`, the one rule
-    every reader applies)."""
-    return fits_minor_unit(Decimal(text.replace(",", ".")), unit)  # exact: `_AMOUNT`'s digits and one mark
+    every reader applies), read by the kernel's parser; one it cannot read is `_amount`'s to refuse."""
+    value = parse_amount(text, _mark(text) or ".")
+    return isinstance(value, Unreadable) or fits_minor_unit(value, unit)
 
 
 def _mark(text: str) -> DecimalMark | None:
