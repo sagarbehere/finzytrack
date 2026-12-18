@@ -809,11 +809,11 @@ class SessionStore:
             moved = True  # what cannot be read again is kept as it was
         if moved:
             try:
-                files.unhide_folder(self._root, v.session_id)
+                files.unhide_folder(self._root, v.session_id, held)
             except OSError:
                 return False  # a create's sweep put it back meanwhile (`files.sweep`): it stays
             return False
-        return files.remove_hidden(self._root, v.session_id)
+        return files.remove_hidden(held)
 
     def _written_lately(self, path: Path) -> bool:
         """Whether the file was written within the family's idle time (a torn last line then is a line being written;

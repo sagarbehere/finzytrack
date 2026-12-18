@@ -502,3 +502,38 @@ def test_f_r2_4_an_idle_ai_draft_with_an_old_torn_line_is_released(
     clock.at = T0 + 30 * idle
     assert isinstance(store.create(AGENT, uid(), uid(), staged(1)), Answered)
     assert _gone(tmp_path, x)
+
+
+def test_f_r3_1_a_stale_release_never_removes_another_releases_hold(
+    store: SessionStore, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier r3 F-R3-1 (the ABA repro, adopted): release A holds X and finds it unmoved; before A removes it, a
+    create's sweep puts X back, X's owner stages (answered "staged"), and release B holds X again. Must not pass: A's
+    removal taking B's hold with the late step in it."""
+    root = tmp_path / "local" / "k" / FAMILY.folder
+    x = uid()
+    rid = uid()
+    assert isinstance(store.create(AGENT, x, rid, _draft_call(rid, ["a"])), Answered)
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + idle
+    real_remove = files.remove_hidden
+    late: list[object] = []
+
+    def remove(held: Path) -> bool:
+        if x in held.name and not late:
+            files.sweep(root, "window-0000")  # another create's sweep: A's hold put back as X
+            r2 = uid()
+            late.append(store.stage(AGENT, x, r2, _draft_call(r2, ["late"])))  # the owner's late call
+            files.hide_folder(root, x)  # release B holds X (its look-again is not run here)
+        return real_remove(held)
+
+    monkeypatch.setattr(files, "remove_hidden", remove)
+    r3 = uid()
+    store.create(AGENT_OTHER_THREAD, uid(), r3, _draft_call(r3, ["b"]))  # release A
+    monkeypatch.undo()
+    assert isinstance(late[0], Answered)
+    files.sweep(root, "window-0000")  # B's hold, as any sweep finds it, is put back
+    got = store.edits(AGENT, x)
+    assert not isinstance(got, Unknown)
+    assert got[0].revision == 2  # X with its late step

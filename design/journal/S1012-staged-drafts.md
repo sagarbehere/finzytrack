@@ -109,3 +109,15 @@
 - (agent) The new tests (but F-R2-5's, which fills a test gap) fail on the round-1 head d3fbd0d5 (an archive tree with its `src` first on `PYTHONPATH`, `app.__file__` in the tree): 7 failed, 1 passed.
 - (agent) **A sweep racing a release:** when a create's sweep puts a held draft back while its release still looks, the release's put-back or removal finds the hold gone and keeps the draft counted; nothing is removed. A late call's append already under way at the hide stays the stated limit of fix round 1.
 - (agent) Self-mutation on the round's lines (`s1012/plan5.toml`): 6 tried, 6 killed (the stream reading past its revision; removes unbounded; a sweep removing a held draft; a torn tail always, and never, counted as being written; the previous page one too long).
+- Round 3, head 39f9a5d5 (scoped to fix round 2): PASS WITH FINDINGS (two Low). Report: `session-1213/reviews/S1012-verifier-r3.md`. Fixed in the landing commit, no further round (coordinator).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-R3-1 | Low | (a) | ABA on the hold name: a stale release's removal could take another release's hold of the same draft, a late step in it. Fixed: each hold has its own name (`.<id>.<nonce>.hold`); put back and removed only by the path `hide_folder` returned; a sweep puts back any `.<id>.*.hold`; `test_f_r3_1_a_stale_release_never_removes_another_releases_hold` (the verifier's repro, adopted). |
+| F-R3-2 | Low | (d) | B.2.2's paragraph no longer says "its size is never refused"; its As built names the 1 MiB headroom for removes. |
+
+- (agent) Self-mutation on the hold-name lines (`s1012/plan6.toml`): 2 tried, 2 killed (one shared hold name; a sweep ignoring holds). The verifier's last head is 39f9a5d5, the parent of the landing commit.
+
+## Retro
+- Build about 240 min, fix about 210 min (three rounds), 3 verifier rounds plus one data-safety red team, findings 1H/8M/18L (r1 verifier 0/4/7, red team 1/2/5, r2 0/2/4, r3 0/0/2). Cheaper gate: a hostile-input pass over every free text (a lone surrogate) and a read racing a write, run at the hand-off on any new store family, would have caught RT-1 and F-R2-1 before review; and exporting the contract right after the first model would have caught the response-field rule and the name collision. Process checks: mutants 6 catch / 0 false positive (survivors that became tests: M08, M16, R3b, F-R2-5's prev page); pyright 2 catch / 0 false positive (committed before running it, twice); heavy gate load rule 0 / 0.
+- For the owner's daily batch: the owner's 64 MB per-draft cap is in (fixed, not a setting); a stage that only removes may pass it by 1 MiB so an undo at the cap still works.

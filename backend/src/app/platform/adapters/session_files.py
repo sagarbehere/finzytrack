@@ -44,6 +44,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import secrets
 import shutil
 import stat
 import sys
@@ -392,40 +393,33 @@ def retire_folder(parent: Path, name: str) -> None:
 HOLD: Final = ".hold"
 
 
-def _held(parent: Path, name: str) -> Path:
-    return parent / ("." + name + HOLD)
-
-
 def hide_folder(parent: Path, name: str) -> Path:
-    """The session folder `name` renamed out of the listing as `.<name>.hold`, synced; its new path (S1012: the idle
-    release looks again before it removes). A create's sweep never removes a held folder: it puts it back under its
-    name when that is free (a crash's leftover, or a release still looking, which then finds it back and keeps it;
-    verifier r2, F-R2-3). `FileExistsError` when one is held already."""
-    held = _held(parent, name)
-    if os.path.lexists(held):
-        raise FileExistsError(held.name)
+    """The session folder `name` renamed out of the listing as `.<name>.<nonce>.hold`, synced; its new path, which only
+    this holder knows, so a hold is put back or removed only by the one that made it (S1012 verifier r3, F-R3-1: a
+    stale release never removes another's hold of the same folder). A create's sweep never removes a held folder: it
+    puts it back under its name when that is free (a crash's leftover, or a release still looking, which then finds it
+    back and keeps it; verifier r2, F-R2-3)."""
+    held = parent / f".{name}.{secrets.token_hex(8)}{HOLD}"
     os.rename(parent / name, held)
     sync_folder(parent)
     return held
 
 
-def unhide_folder(parent: Path, name: str) -> None:
-    """A held folder put back under its name (never over another), synced."""
+def unhide_folder(parent: Path, name: str, held: Path) -> None:
+    """The hold `held` (`hide_folder`'s path) put back under `name` (never over another), synced."""
     target = parent / name
     if os.path.lexists(target):
         raise FileExistsError(name)
-    os.rename(_held(parent, name), target)
+    os.rename(held, target)
     sync_folder(parent)
 
 
-def remove_hidden(parent: Path, name: str) -> bool:
-    """A held folder removed: renamed to `.<name>.gone` (which a sweep finishes), then removed; whether it went (False
-    when a sweep put it back meanwhile: it stays)."""
-    gone = parent / ("." + name + ".gone")
+def remove_hidden(held: Path) -> bool:
+    """The hold `held` (`hide_folder`'s path) removed: renamed to `<it>.gone` (which a sweep finishes), then removed;
+    whether it went (False when a sweep put it back meanwhile: it stays)."""
+    gone = held.with_name(held.name.removesuffix(HOLD) + ".gone")
     try:
-        if os.path.lexists(gone):
-            shutil.rmtree(gone)
-        os.rename(_held(parent, name), gone)
+        os.rename(held, gone)
     except OSError:
         return False
     shutil.rmtree(gone, ignore_errors=True)
@@ -450,8 +444,9 @@ def sweep(parent: Path, prefix: str) -> None:
         if name.endswith(".gone") or (name.startswith(f".{prefix}-") and name.endswith(PART)):
             shutil.rmtree(parent / name, ignore_errors=True)
         elif name.startswith(".") and name.endswith(HOLD):
+            session = name[1 : -len(HOLD)].rsplit(".", 1)[0]  # `.<name>.<nonce>.hold`
             with contextlib.suppress(OSError):  # its name taken, or put back meanwhile: it stays held for now
-                unhide_folder(parent, name[1 : -len(HOLD)])
+                unhide_folder(parent, session, parent / name)
 
 
 def listed(parent: Path) -> list[str]:
