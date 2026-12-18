@@ -3,7 +3,8 @@
 // CAP-NOTIFY-SERVER, CAP-NOTIFY-PANEL): one per open, as the shell mounts it keyed by the workspace (INV-28), drawing
 // `features/activity`'s view (`useActivityAlerts`).
 // - **The band:** one data notice with "Review" and **no Dismiss** (the design's decision: it leaves when the change is
-//   reviewed or undone, one key away; a Dismiss would hide a broken balance that is still broken). Review opens the
+//   reviewed or a person undoes it, one key away (an AI's undo leaves it: S0310, BL-0525); a Dismiss would hide a
+//   broken balance that is still broken). Review opens the
 //   change's own page when the line tells of one change (S0263, BL-0448), else Activity filtered to the changes that
 //   broke a reconciled balance and are not reviewed. Withdrawn when the view has
 //   no line (none left, or the read failed) and when the open ends.

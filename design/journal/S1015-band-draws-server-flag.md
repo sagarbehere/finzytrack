@@ -126,3 +126,18 @@
     status or undone fact, found by grepping `breaks_reconciled`): 3 found; `alerts.ts` (removed: the band now
     draws the server's answer), `app/gallery/activityServer.ts` (the invented server, aligned with `flagged_of`),
     `rows.ts` `markers` (the Status column's "Breaks balance": a different meaning, kept; D6).
+
+## Verifier
+- Round 1, head 7d91b9a1: PASS WITH FINDINGS. A short round 2 follows (V-1 is class (a) in product copy).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | a | The band now admitted changes not plainly saved but kept the present-tense gap: an AI-undone change read "your ledger would need +100.35 EUR". Fixed by the change page's rule: saved "broke" with the gap anchored "after this change" (`balanceWords.breakNeed`, one source with `breakRest`); unknown/saving titled "If an AI’s change was saved, it broke …"; undone or cannot-tell-undone name only the checks; plural "broke, or may have broken" unless certain. Tests: `alerts.test.ts` "S1015 fix round 1 (V-1, INV-22) …", "several, any not plainly saved …", the shell's BL-0525 test (no gap after an AI's undo); the verifier's repro passes. |
+| V-1b (question) | — | d | Bell entries stay as history of what was told when: true only because every entry's words now hold whatever happens later; said in S-U2's Bell line, test "a bell entry first told as “(Saving)” stays true …". |
+| V-2 | Low | d | `ActivityAlerts.vue`'s comment said the band leaves on any undo; now "a person's undo". |
+
+- Fix round 1 self-mutation (changed lines only, IMP-0096; vitest over `alerts.test.ts` and `activityAlerts.test.ts`,
+  load 3.4): 4 tried, 4 killed (the gap told for an undone change, the title ignoring the save, the plural's
+  certainty ignoring the save, and ignoring the total).
+- Decision (agent): the conditional title is in the past ("If an AI’s change was saved, it broke …") where the page
+  says "it breaks": the past stays true after a later undo, which a bell entry (history) needs.

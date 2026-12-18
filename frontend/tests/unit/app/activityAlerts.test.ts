@@ -181,7 +181,7 @@ describe('the band (board 1)', () => {
     expect(bandText()[0]).toContain('Claude Desktop (agent), ')
     // S0306 (BL-0520, UX-D8; JA-7): the change the ledger would need, signed, the check named by the end of its day
     expect(bandText()[0]).toContain(
-      ': Liabilities:Card at the end of 2026-11-30: to agree, your ledger would need +100.35 EUR.',
+      ': Liabilities:Card at the end of 2026-11-30: after this change, to agree, your ledger would need +100.35 EUR.',
     )
     const buttons = [...(bandLines()[0]?.querySelectorAll('button') ?? [])].map(
       (b) => b.getAttribute('aria-label') ?? b.textContent.trim(),
@@ -278,7 +278,8 @@ describe('the band (board 1)', () => {
     server.unsettle('c0')
     await shell(server)
     expect(bandText()).toHaveLength(1)
-    expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
+    // fix round 1 (V-1): conditional, as the change's page says
+    expect(bandText()[0]).toContain('If an AI’s change was saved, it broke a reconciled balance.')
     expect(bandText()[0]).toContain('Claude Desktop (agent), ')
     expect(bandText()[0]).toContain('(Cannot tell whether it was saved): ')
   })
@@ -307,6 +308,9 @@ describe('the band (board 1)', () => {
     expect(bandText()).toHaveLength(1)
     expect(bandText()[0]).toContain('An AI’s change broke a reconciled balance.')
     expect(bandText()[0]).toContain(' (Undone): ')
+    // fix round 1 (V-1): the AI's undo may have put the balance back, so no gap is told
+    expect(bandText()[0]).toContain(' (Undone): Liabilities:Card at the end of 2026-11-30.')
+    expect(bandText()[0]).not.toContain('would need')
     expect(server.undone().get('c10')).toBeDefined()
   })
 
