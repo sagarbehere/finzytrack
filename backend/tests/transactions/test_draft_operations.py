@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -582,6 +583,15 @@ def test_f11_a_failed_append_leaves_nothing_and_its_retry_applies_once(
     assert [s["label"] for s in rig.draft()["draft"]["steps"]["items"]] == ["a", "b"]
 
 
+def _bounded(limit: int | None) -> Callable[[str], int | None]:
+    """A family's byte bound replaced by `limit` (a test's small bound in place of 64 MiB)."""
+
+    def bound(_family: str) -> int | None:
+        return limit
+
+    return bound
+
+
 # -- the byte bound (owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead.") ---------------------------------------
 
 
@@ -609,26 +619,24 @@ def test_a_stage_past_the_byte_bound_is_refused_whole_at_the_boundary(
     size = edits.stat().st_size
     rid2 = uid()
     payload = {"request_id": rid2, "draft_id": mine, "append": [step("b")]}
-    bound = [0]
-    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: bound[0])
-    bound[0] = size  # nothing more fits
+    monkeypatch.setattr(sessions, "bytes_bound", _bounded(size))  # nothing more fits
     before = rig.files()
     r = rig.stage(**payload)
     assert code(r) == (409, "DRAFT_TOO_LARGE")
     assert body(r)["error"]["details"] == {"bound": size}
     assert rig.files() == before
-    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: None)
+    monkeypatch.setattr(sessions, "bytes_bound", _bounded(None))
     out = rig.staged(**payload)  # the same call, unbounded: its line's size
     line = edits.stat().st_size - size
     assert out["revision"] == 2
     # a fresh draft to try the boundary again: exactly at the bound is applied, a byte under is refused
     rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine})
     for room, expected in ((line - 1, 409), (line, 200)):
-        monkeypatch.setattr(sessions, "bytes_bound", lambda _family: None)
+        monkeypatch.setattr(sessions, "bytes_bound", _bounded(None))
         rid3 = uid()
         again = rig.staged(request_id=rid3, append=[step("a")])["draft_id"]
         first = (rig.sessions_dir / again / EDITS).stat().st_size
-        monkeypatch.setattr(sessions, "bytes_bound", lambda _family, b=first + room: b)
+        monkeypatch.setattr(sessions, "bytes_bound", _bounded(first + room))
         same = {"request_id": uid(), "draft_id": again, "append": [step("b")]}
         assert rig.stage(**same).status_code == expected
         # a remove past the bound is still applied: it only takes away
@@ -640,7 +648,7 @@ def test_a_stage_past_the_byte_bound_is_refused_whole_at_the_boundary(
 def test_a_create_past_the_byte_bound_makes_no_draft(rig: DraftRig, monkeypatch: pytest.MonkeyPatch) -> None:
     from app.platform import sessions
 
-    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: 10)
+    monkeypatch.setattr(sessions, "bytes_bound", _bounded(10))
     r = rig.stage(append=[step("a")])
     assert code(r) == (409, "DRAFT_TOO_LARGE")
     assert [p for p in rig.sessions_dir.iterdir() if not p.name.startswith(".")] == []
