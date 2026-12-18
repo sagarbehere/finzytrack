@@ -371,7 +371,7 @@ def test_a_spreadsheet_reads_the_callers_currency_as_the_rules() -> None:
     """S1503 verifier V-1 (probe p1): one file, one currency, one outcome whether the rule states it or the caller
     gives it: the sheet's money floor and the minor-unit check both read `for_statement`'s rule."""
     data = xlsx(Sheet("S", [["2026-03-02", "SHOP", Fmt(312.416666666667, "#,##0")]]))
-    outcomes = []
+    outcomes: list[list[Line | Rejected]] = []
     for r in (_rule({**SINGLE, "default_currency": "USD"}), for_statement(_rule(SINGLE), "USD")):
         result = read_rows(open_spreadsheet(io.BytesIO(data), r), r)
         assert not isinstance(result, ColumnsNotConfirmed)
