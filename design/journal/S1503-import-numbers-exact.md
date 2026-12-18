@@ -61,7 +61,15 @@
 | V-5 | Low | d | `amount_minor_unit`'s next step named only the rule's separator. Fixed: "Check the rule's decimal separator, or the cell's number format in a spreadsheet." |
 
 - Fix round 1 mutants (changed lines only): 8 tried, 8 killed.
+- Round 2, head 802922d3: PASS WITH FINDINGS. V-1 to V-5 closed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V2-1 | Low | d | A-import B.2 and `tabular`'s step 6 still said a balance line whose Balance does not read is listed as "no amount". Fixed in the landing commit: both say it is listed at the Balance column with the cell's own reason. |
 
 ## Golden changes
 - `backend/tests/importing/test_spreadsheet.py::test_a_number_format_longer_than_excel_allows_is_refused`: its "fits" half read a cell shown with 253 decimals (254 digits) as a line; that amount is now `amount_too_long` (no operation could take it, and the mirror could not sum it). The format-length point it guards is kept (the file is read, not refused), and a 60-decimal format still reads a line.
 - `backend/tests/importing/test_tabular.py::test_a_dated_row_whose_balance_cell_does_not_read_as_a_number_is_listed` (fix round 1, V-4): the row is still listed; its reason is now the Balance cell's own at its column, not `amount_missing` ("a date but no amount"), which did not say what was wrong.
+
+## Retro
+- Build about 2 h, fix about 40 min, 2 verifier rounds, findings 0H/1M/5L. Cheaper gate: the brief's ways in listed the spreadsheet's money floor as a neighbour but not as a second reader of the currency, which V-1 found; a brief that adds a parameter to one half of a pipeline names every other half that reads the same fact. Process checks: concept_counters 1 catch / 0 false positive; test_globals 1 catch / 0 false positive.

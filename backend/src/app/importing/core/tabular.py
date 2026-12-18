@@ -72,8 +72,10 @@ row is decided in this order:
 6. no digit in any amount cell (`amount`, or both `amount_debit` and `amount_credit`): with no readable date, not a
    transaction (`no_amount`); with a readable date, empty amount cells (or placeholders) and a Balance cell that reads
    as a number (S0282 RT8-F3), `no_amount` keeping that balance (an opening or closing balance line, for the
-   statement check); any other dated row is listed (`amount_missing`) (owner, 2026-12-10: "List it; balance-only rows
-   quiet (Recommended)");
+   statement check); such a row whose Balance cell holds a digit but does not read (or has more decimals than the
+   statement's currency, step 8b) is listed at the Balance column with that cell's own reason (S1503 verifier V-4);
+   any other dated row is listed (`amount_missing`) (owner, 2026-12-10: "List it; balance-only rows quiet
+   (Recommended)");
 7. the date: empty or not readable in the rule's `date_format`: listed at the date column;
 8. the amount: not readable: listed at its column. With a `dr_cr` column (BL-0502; owner, 2026-12-10: "Rule states
    it (Recommended)"), the rule's `dr_cr_values` say which of its texts mean debit and credit (trimmed, any case); a
