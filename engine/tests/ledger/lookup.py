@@ -12,9 +12,10 @@ from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from ledger_engine.kernel import found as fd
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay
-from ledger_engine.ledger.core import targets
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.core import rows, schema
 
@@ -27,9 +28,9 @@ class Mirror:
 
     rows: list[dict[str, Any]]
 
-    def lookup(self, refs: Collection[targets.Ref]) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
-        picked = [tuple(r[c] for c in targets.COLUMNS) for r in self.rows]
-        return targets.found_of_rows(picked, refs)
+    def lookup(self, refs: Collection[fd.Ref]) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
+        picked = [tuple(r[c] for c in fd.COLUMNS) for r in self.rows]
+        return fd.found_of_rows(picked, refs)
 
     def target(self, narration: str, nth: int = 0) -> dict[str, str]:
         """The window's reference to the `nth` loaded transaction (in the load's order) with this narration: its id,
@@ -53,6 +54,6 @@ def mirror_of(root: str, files: Mapping[str, bytes]) -> Mirror:
     txns = [e for e in loaded.entries if isinstance(e, port.Transaction)]
     keys = rows.loaded_keys(loaded.entries, loaded.keys)
     built = rows.posting_rows(
-        txns, rows.kinds(loaded.options), keys, rows.unbalanced_marks(txns, loaded.errors, loaded.options)
+        txns, values.kinds(loaded.options), keys, rows.unbalanced_marks(txns, loaded.errors, loaded.options)
     )
     return Mirror([dict(zip(POSTINGS, r, strict=True)) for r in built])

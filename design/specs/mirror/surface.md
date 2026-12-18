@@ -104,7 +104,7 @@ Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 fr
 - **One row is:** One parent of a declared account that has no `open` of its own: every root (Beancount refuses `open Expenses`) and, for example, `Expenses:Food` when only `Expenses:Food:Bakery` is opened. Each name once.
 - **As of:** entry
 - **Origin:** v0.4; **status:** decided; **cites:** ADR-0024
-- **Note:** Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`ledger.grammar.account_parents`, EP-23).
+- **Note:** Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`kernel.grammar.account_parents`, EP-23).
 
 | Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
 |---|---|---|---|---|---|---|---|---|

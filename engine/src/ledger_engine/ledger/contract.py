@@ -46,12 +46,14 @@ from decimal import Decimal
 from typing import Final, Literal, cast, get_args
 
 from ledger_engine.fs.pathmodel import host
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import ledger_set, values
+from ledger_engine.kernel.ledger_set import Fingerprint
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay, precision
-from ledger_engine.ledger.core import effect, entry_keys, ledger_set
+from ledger_engine.ledger.core import effect, entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.core.ledger_set import Fingerprint
 from ledger_engine.ledger.policy import LoadPolicy
 from ledger_engine.mirror.core import rows
 
@@ -162,8 +164,8 @@ def prepare(
     policy: LoadPolicy,
     *,
     load: Load = overlay.load,
-    baseline_sums: effect.Sums | None = None,
-    booked: effect.Baseline | None = None,
+    baseline_sums: bk.Sums | None = None,
+    booked: bk.Baseline | None = None,
 ) -> Prepared | Refused:
     """The module's docstring: steps `apply` to `errors`, each failing closed."""
     try:
@@ -197,8 +199,8 @@ def _prepare(
     baseline: Counter[str],
     policy: LoadPolicy,
     load: Load,
-    baseline_sums: effect.Sums | None,
-    booked: effect.Baseline | None,
+    baseline_sums: bk.Sums | None,
+    booked: bk.Baseline | None,
 ) -> Prepared:
     plan, intent = produced.plan, produced.intent
     applied = _step("apply", lambda: _apply(current, plan))
@@ -282,7 +284,7 @@ def _assertions(entries: Sequence[port.Directive]) -> dict[tuple[str, int], list
     out: dict[tuple[str, int], list[port.Balance]] = {}
     for entry in entries:
         if isinstance(entry, port.Balance):
-            at = rows.location(entry.meta)
+            at = values.location(entry.meta)
             if at is not None:
                 out.setdefault(at, []).append(entry)
     return out
@@ -302,7 +304,7 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     entry = getattr(error, "entry", None)
     if not isinstance(entry, port.Balance):
         return None
-    at = rows.location(entry.meta)
+    at = values.location(entry.meta)
     if at is None:
         return None
     copies = [
@@ -318,8 +320,8 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     expected = entry.amount.number
     if currency != entry.amount.currency or not isinstance(diff, Decimal) or not isinstance(expected, Decimal):
         return None
-    shown = cast("str", rows.number(expected))
+    shown = cast("str", values.number(expected))
     if precision.may_be_rounded(expected) or precision.may_be_rounded(diff):
         return BalanceOff(shown, None, entry.amount.currency)
     actual = decimal.Context(prec=decimal.MAX_PREC).add(expected, diff)  # exact: two finite decimals' sum
-    return BalanceOff(shown, None if precision.may_be_rounded(actual) else rows.number(actual), entry.amount.currency)
+    return BalanceOff(shown, None if precision.may_be_rounded(actual) else values.number(actual), entry.amount.currency)

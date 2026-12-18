@@ -19,8 +19,8 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final
 
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar
 from ledger_engine.ledger.core import entry_keys, txn_add
 from ledger_engine.ledger.core import source_edit as se
 

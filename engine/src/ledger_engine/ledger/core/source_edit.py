@@ -81,8 +81,8 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Final, Literal
 
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar
 
 
 class Reason(StrEnum):

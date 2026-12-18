@@ -18,8 +18,9 @@ import pytest
 from beancount.core import data
 from beancount.parser import parser
 
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar, overlay
+from ledger_engine.ledger import overlay
 from ledger_engine.ledger.core import source_edit as se
 
 pytestmark = [pytest.mark.inv("INV-01"), pytest.mark.inv("INV-03")]

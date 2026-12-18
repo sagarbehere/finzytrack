@@ -45,6 +45,7 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Final, NamedTuple
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.fingerprint import read_regular, regular
 
@@ -191,7 +192,7 @@ def _part(w: port.WrittenNumber) -> str:
     if w.used is None:
         return f"{w.text}, in an expression Beancount computes with 28 digits"
     if w.used != w.value:
-        return f"{w.text} as written, used as {format(w.used, 'f')}"
+        return f"{w.text} as written, used as {values.number(w.used)}"
     return f"{w.text}, kept as written, but every sum with it is cut to 28 digits"
 
 
@@ -305,12 +306,13 @@ def filled_in(
             if exact is not None and exact == got:
                 continue
             told = (
-                f"The exact amount is {format(exact, 'f')} {cur}."
+                f"The exact amount is {values.number(exact)} {cur}."
                 if exact is not None
                 else f"The exact amount has more than {CHECK_DIGITS} significant digits."
             )
             message = (
-                f"{FILLED_KEY}: {format(got, 'f')} {cur}. {told} Beancount, bean-check and Fava use the rounded amount."
+                f"{FILLED_KEY}: {values.number(got)} {cur}. {told} "
+                "Beancount, bean-check and Fava use the rounded amount."
             )
             meta = leg.meta or {}
             source = {"filename": meta.get("filename", entry.meta.get("filename")), "lineno": meta.get("lineno")}

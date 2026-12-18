@@ -3,8 +3,8 @@ BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
 
 **A family** is one kind of staged state (`import`, `reconcile`, `transactions-draft`) kept by the one session store
 (`app.platform.sessions`): its folder under `local/<key>/`, the count bound declared here, and its own statechart
-table (`Chart`), given by the slice that owns the family (Import's: `app.importing.core.session`). Every bound is
-declared once, in `BOUNDS`: a slice never states its own.
+table (`Chart`), given by the slice that owns the family (Import's: `app.importing.session_family`, its chart in
+`app.importing.core.session`). Every bound is declared once, in `BOUNDS`: a slice never states its own.
 
 **The owner** is the caller that made the session, the same `PlanCaller` (kind, claimed client, conversation) as a
 plan's proposer (S0286). **The count** is per family and per count key: the window counts as one, an AI caller per

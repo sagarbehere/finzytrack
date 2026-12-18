@@ -26,9 +26,9 @@ from typing import Final, Protocol
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import FileSystem, Kind
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger import recover_all as ra
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import Record, State
 from ledger_engine.ledger.core.recovery import Cause
 from ledger_engine.ledger.handles import Handles, PathMovedError, join

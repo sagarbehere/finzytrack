@@ -21,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import FAMILY as IMPORT
+from app.importing.session_family import FAMILY as IMPORT
 from app.platform.adapters import session_files as files
 from app.platform.plans import PlanCaller
 from app.platform.sessions import (

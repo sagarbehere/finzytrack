@@ -95,6 +95,7 @@ from hypothesis import HealthCheck, settings, stateful
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
+from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, decode
 from ledger_engine.ledger import opening as op
 from ledger_engine.ledger import preview as pv
 from ledger_engine.ledger import publishing
@@ -105,7 +106,6 @@ from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.beancount_port import Directive, Posting, Transaction, parse_string
 from ledger_engine.ledger.core import entry_keys, journal
 from ledger_engine.ledger.core.journal import Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, Fingerprint, decode
 from ledger_engine.ledger.writer import Change, NotSaved, Unfinished
 from ledger_engine.mirror import publish as pb
 from tests.fakes.memfs import Crash, MemFS, tears

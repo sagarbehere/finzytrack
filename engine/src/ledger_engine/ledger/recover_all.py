@@ -57,8 +57,8 @@ from typing import Final
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, EntryStat, FileSystem, Kind
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import FileEntry, Record, State
 from ledger_engine.ledger.handles import (
     Handles,

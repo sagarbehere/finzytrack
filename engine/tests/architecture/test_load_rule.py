@@ -419,7 +419,7 @@ def test_a_relative_import_inside_the_ledger_package_is_resolved() -> None:
         "book = 1\nvalidate = book\n",
         "from ledger_engine.ledger.overlay import port\nport.parse_string(b'')\n",
         "from ledger_engine.ledger.overlay import load, Loaded\n",
-        "from ledger_engine.ledger import grammar\ngrammar.parse_account\n",
+        "from ledger_engine.kernel import grammar\ngrammar.parse_account\n",
         "import ledger_engine.ledger.beancount_port\nx = ledger_engine.ledger.beancount_port.parse_string(b'')\n",
         '"""The beancount_port module is the gateway."""\n',
     ],

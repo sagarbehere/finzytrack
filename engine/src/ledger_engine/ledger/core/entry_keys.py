@@ -35,6 +35,7 @@ from collections.abc import Iterable, Mapping
 from decimal import Decimal
 from typing import Any, Final, cast
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.core import rows
 from ledger_engine.mirror.core.rows import Row
@@ -76,7 +77,7 @@ def parse_keys(
         kind = type(entry)
         if kind not in rows.KEYED:
             continue
-        at = rows.place(entry.meta)
+        at = values.place(entry.meta)
         if at is None:
             continue
         spot = (kind, at)

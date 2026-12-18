@@ -64,8 +64,8 @@ from typing import Any, Final, cast
 
 import pytest
 
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint
 from ledger_engine.ledger import save as sv
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint
 from ledger_engine.ledger.writer import Change, NotSaved, Reason, Step, Unfinished, sha256
 from tests.fakes.memfs import Crash, MemFS
 from tests.mirror.fake_store import FakeStore, outside_publish

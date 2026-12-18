@@ -21,7 +21,8 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import CHART, FAMILY, set_fields
+from app.importing.core.session import CHART, set_fields
+from app.importing.session_family import FAMILY
 from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     EDITS,

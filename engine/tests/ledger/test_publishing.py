@@ -9,7 +9,7 @@ from dataclasses import replace
 
 import pytest
 
-from ledger_engine.ledger.core.ledger_set import LedgerSet
+from ledger_engine.kernel.ledger_set import LedgerSet
 from ledger_engine.ledger.publishing import within
 
 STAMP = LedgerSet(

@@ -711,7 +711,7 @@ as_of = "entry"
 origin = "v0.4"
 status = "decided"
 cites = ["ADR-0024"]
-note = "Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`ledger.grammar.account_parents`, EP-23)."
+note = "Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`kernel.grammar.account_parents`, EP-23)."
 
 [[table.column]]
 name = "name"

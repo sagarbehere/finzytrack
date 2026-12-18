@@ -51,11 +51,11 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, FileSystem, Kind, NotOffered, check_name, split_absolute
+from ledger_engine.kernel import found as fd
+from ledger_engine.kernel import paths as core_paths
+from ledger_engine.kernel.booked import Booked
+from ledger_engine.kernel.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.ledger.beancount_port import ParseResult
-from ledger_engine.ledger.core import paths as core_paths
-from ledger_engine.ledger.core import targets
-from ledger_engine.ledger.core.effect import Booked
-from ledger_engine.ledger.core.ledger_set import Fingerprint, UndecodableError, decode, digest, encode
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
 from ledger_engine.mirror.core.rows import ParseKeys, Row
@@ -585,8 +585,8 @@ class BaselineStore(Protocol):
         ...
 
     def referenced(
-        self, d: DirHandle, name: str, refs: Collection[targets.Ref]
-    ) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+        self, d: DirHandle, name: str, refs: Collection[fd.Ref]
+    ) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
         """The generation's transactions each reference names (S0330: `ledger.core.targets`, the preview's resolver);
         None when it cannot be read."""
         ...
@@ -634,8 +634,8 @@ def read_booked(
 
 
 def read_targets(
-    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, refs: Collection[targets.Ref]
-) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+    fs: FileSystem, app_cache: str, key: str, name: str, store: BaselineStore, refs: Collection[fd.Ref]
+) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
     """The preview's read of the transactions its producer names by reference (S0330, BL-0059), from the generation
     named `name` (the one the preview pinned), as `read_booked` reads: one handle on `mirror/`, nothing made, cleaned
     or written. None when the folder or the generation cannot be read."""

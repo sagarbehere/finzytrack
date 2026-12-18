@@ -66,12 +66,12 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import FileSystem, FolderId, Kind, folder_id, same_folder, split_absolute
+from ledger_engine.kernel import paths as core_paths
+from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger import fingerprint as _fingerprint
 from ledger_engine.ledger import history, overlay
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import FolderEntry, Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger.fingerprint import CLOUD_UNAVAILABLE
 from ledger_engine.ledger.handles import join, sha256
 from ledger_engine.ledger.writer import (

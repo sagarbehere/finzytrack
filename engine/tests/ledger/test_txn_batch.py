@@ -25,12 +25,13 @@ from beancount.core import data
 from beancount.core.amount import Amount
 from beancount.parser import parser
 
+from ledger_engine.kernel import found as fd
+from ledger_engine.kernel.grammar import AccountName
 from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import entry_keys, targets, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.grammar import AccountName
 from ledger_engine.ledger.policy import DESKTOP
 from tests.ledger.lookup import Mirror, mirror_of
 from tests.ledger.test_contract import (
@@ -100,7 +101,7 @@ class Ledger:
     def target(self, narration: str, nth: int = 0) -> dict[str, str]:
         return self.mirror().target(narration, nth)
 
-    def produce(self, *edits: dict[str, Any], lookup: targets.Lookup | None = None) -> sd.Produced | se.Refusal:
+    def produce(self, *edits: dict[str, Any], lookup: fd.Lookup | None = None) -> sd.Produced | se.Refusal:
         found = lookup or self.mirror().lookup
         return txn_batch.produce(se.Snapshot(self.files), {"edits": list(edits)}, self.root, found)
 
@@ -769,8 +770,8 @@ def test_rows_that_cannot_be_read_refuse_and_plan_nothing(tmp_path: Path) -> Non
 def test_a_place_in_a_file_the_snapshot_does_not_hold_is_not_editable(tmp_path: Path) -> None:
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
-    found = targets.Found(1, t["base"], (str(tmp_path / "elsewhere.beancount"), 7), SHOWN)
-    ref = targets.Ref(t["id"], t["content_hash"])
+    found = fd.Found(1, t["base"], (str(tmp_path / "elsewhere.beancount"), 7), SHOWN)
+    ref = fd.Ref(t["id"], t["content_hash"])
     made = lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {ref: (found,)})
     refusal(made, se.Reason.NOT_EDITABLE)
 
@@ -780,17 +781,17 @@ def test_an_entry_in_an_encrypted_file_is_not_editable(tmp_path: Path) -> None:
     t = lg.target("lunch")
     gpg = str(tmp_path / "L" / "secret.beancount.gpg")
     lg.files[gpg] = b"not read"
-    found = targets.Found(1, t["base"], (gpg, 7), SHOWN)
-    ref = targets.Ref(t["id"], t["content_hash"])
+    found = fd.Found(1, t["base"], (gpg, 7), SHOWN)
+    ref = fd.Ref(t["id"], t["content_hash"])
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {ref: (found,)}), se.Reason.NOT_EDITABLE)
 
 
-SHOWN = targets.Shown("2024-01-05", "*", "Shop", "lunch", frozenset({"food"}), frozenset({"r1"}), {"memo": "x"})
+SHOWN = fd.Shown("2024-01-05", "*", "Shop", "lunch", frozenset({"food"}), frozenset({"r1"}), {"memo": "x"})
 """The lunch as the rows show it (the fakes' rows below are refused before it is compared)."""
 
 
-def _fake(ref: dict[str, str], found: targets.Found) -> targets.Lookup:
-    key = targets.Ref(ref["id"], ref["content_hash"])
+def _fake(ref: dict[str, str], found: fd.Found) -> fd.Lookup:
+    key = fd.Ref(ref["id"], ref["content_hash"])
     return lambda _: {key: (found,)}
 
 
@@ -799,7 +800,7 @@ def test_rows_whose_digest_is_not_the_base_refuse_even_when_the_text_is_the_base
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
-    found = targets.Found(1, "f" * 64, (lg.root, line), SHOWN)
+    found = fd.Found(1, "f" * 64, (lg.root, line), SHOWN)
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGET_CHANGED)
 
 
@@ -808,7 +809,7 @@ def test_rows_that_name_the_base_refuse_when_the_text_at_their_place_is_another_
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     dinner = MAIN.split("\n").index('2024-01-06 * "dinner"') + 1
-    found = targets.Found(1, t["base"], (lg.root, dinner), SHOWN)
+    found = fd.Found(1, t["base"], (lg.root, dinner), SHOWN)
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGET_CHANGED)
 
 
@@ -820,7 +821,7 @@ def test_a_line_only_a_lineno_key_claims_is_not_editable(tmp_path: Path) -> None
     lunch = next(e for e in entries if isinstance(e, data.Transaction) and e.narration == "lunch")
     digest = entry_keys.digest(entry_keys.entry_key(lunch))
     ref = {"id": "x", "content_hash": "a" * 64, "base": digest}
-    found = targets.Found(1, digest, (lg.root, 999), SHOWN)
+    found = fd.Found(1, digest, (lg.root, 999), SHOWN)
     refusal(lg.produce({"target": ref, "narration": "y"}, lookup=_fake(ref, found)), se.Reason.NOT_EDITABLE)
 
 
@@ -831,7 +832,7 @@ def test_a_key_written_twice_on_one_entry_is_beancounts_error_and_refused(tmp_pa
 
 
 def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
-    ref = targets.Ref("i", "h" * 64)
+    ref = fd.Ref("i", "h" * 64)
     f = ("2024-01-05", "*", None, "n", '["t"]', "[]", "Assets:A", "1.50", "USD", 0)
     meta = '{"filename": "/f", "lineno": 3, "k": 1}'
     rows = [
@@ -851,8 +852,8 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
         ("i", "h" * 64, 12, "d", meta, *f[:6], 5, "1", "USD", 0),  # an account that is not text
         ("i", "h" * 64, 13, "d", meta, *f[:9], "0"),  # an index that is not an integer
     ]
-    leg = targets.ShownPosting(0, "Assets:A", Decimal("1.50"), "USD")
-    shown = targets.Shown(
+    leg = fd.ShownPosting(0, "Assets:A", Decimal("1.50"), "USD")
+    shown = fd.Shown(
         "2024-01-05",
         "*",
         None,
@@ -862,25 +863,25 @@ def test_found_of_rows_groups_by_ordinal_and_skips_other_shapes() -> None:
         {"filename": "/f", "lineno": 3, "k": 1},
         (leg,),
     )
-    assert targets.found_of_rows(rows, [ref]) == {
+    assert fd.found_of_rows(rows, [ref]) == {
         ref: (
-            targets.Found(1, None, None, dataclasses.replace(shown, meta={})),
-            targets.Found(
+            fd.Found(1, None, None, dataclasses.replace(shown, meta={})),
+            fd.Found(
                 2,
                 "d",
                 ("/f", 3),
-                dataclasses.replace(shown, postings=(leg, targets.ShownPosting(None, "Assets:B", None, None))),
+                dataclasses.replace(shown, postings=(leg, fd.ShownPosting(None, "Assets:B", None, None))),
             ),
-            targets.Found(4, "d", None, dataclasses.replace(shown, meta={"filename": "/f", "lineno": "3"})),
-            targets.Found(5, "d", ("/f", 3), shown),  # another reference at the place the reference names (V2-1)
-            targets.Found(6, "d", ("/f", 3), None),
-            targets.Found(7, "d", ("/f", 3), None),
-            targets.Found(8, "d", None, None),
-            targets.Found(9, "d", ("/f", 3), None),
-            targets.Found(10, "d", ("/f", 3), None),
-            targets.Found(11, "d", ("/f", 3), None),
-            targets.Found(12, "d", ("/f", 3), None),
-            targets.Found(13, "d", ("/f", 3), None),
+            fd.Found(4, "d", None, dataclasses.replace(shown, meta={"filename": "/f", "lineno": "3"})),
+            fd.Found(5, "d", ("/f", 3), shown),  # another reference at the place the reference names (V2-1)
+            fd.Found(6, "d", ("/f", 3), None),
+            fd.Found(7, "d", ("/f", 3), None),
+            fd.Found(8, "d", None, None),
+            fd.Found(9, "d", ("/f", 3), None),
+            fd.Found(10, "d", ("/f", 3), None),
+            fd.Found(11, "d", ("/f", 3), None),
+            fd.Found(12, "d", ("/f", 3), None),
+            fd.Found(13, "d", ("/f", 3), None),
         )
     }
 
@@ -889,7 +890,7 @@ def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
     """V2-1: a reference's rows, then every other loaded transaction standing at the written place they name (the same
     key digest and place), in the load's order; never one at another place with the same digest (twins), nor one whose
     digest is none (no written entry, or a place two parsed entries claim)."""
-    ref = targets.Ref("i", "h" * 64)
+    ref = fd.Ref("i", "h" * 64)
     leg = ("Assets:A", "1", "USD", 0)
     f = ("2024-01-05", "*", None, "n", "[]", "[]", *leg)
     g = ("2024-02-05", "*", None, "n", "[]", "[]", *leg)
@@ -903,7 +904,7 @@ def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
         ("w", "w" * 64, 6, "d", '{"filename": "/g", "lineno": 3}', *g),  # another file
         ("x", "x" * 64, 7, "d", at3, "2024-03-05", "*", None, None, "[]", "[]", *leg),  # unreadable shown: as None
     ]
-    shown = targets.Shown(
+    shown = fd.Shown(
         "2024-01-05",
         "*",
         None,
@@ -911,18 +912,18 @@ def test_found_of_rows_adds_every_other_transaction_at_a_named_place() -> None:
         frozenset(),
         frozenset(),
         {"filename": "/f", "lineno": 3},
-        (targets.ShownPosting(0, "Assets:A", Decimal("1"), "USD"),),
+        (fd.ShownPosting(0, "Assets:A", Decimal("1"), "USD"),),
     )
-    assert targets.found_of_rows(rows, [ref]) == {
+    assert fd.found_of_rows(rows, [ref]) == {
         ref: (
-            targets.Found(1, "d", ("/f", 3), dataclasses.replace(shown, date="2024-02-05")),
-            targets.Found(2, "d", ("/f", 3), shown),
-            targets.Found(7, "d", ("/f", 3), None),
+            fd.Found(1, "d", ("/f", 3), dataclasses.replace(shown, date="2024-02-05")),
+            fd.Found(2, "d", ("/f", 3), shown),
+            fd.Found(7, "d", ("/f", 3), None),
         )
     }
-    assert targets.found_of_rows(rows[2:3], [targets.Ref("t", "h" * 64)]) == {
-        targets.Ref("t", "h" * 64): (
-            targets.Found(3, "d", ("/f", 9), dataclasses.replace(shown, meta={"filename": "/f", "lineno": 9})),
+    assert fd.found_of_rows(rows[2:3], [fd.Ref("t", "h" * 64)]) == {
+        fd.Ref("t", "h" * 64): (
+            fd.Found(3, "d", ("/f", 9), dataclasses.replace(shown, meta={"filename": "/f", "lineno": 9})),
         )
     }
 
@@ -943,9 +944,9 @@ def test_the_sql_read_finds_what_the_mirrors_rows_give(tmp_path: Path) -> None:
     m = lg.mirror()
     db = tmp_path / "gen-1.db"
     assert isinstance(build(loaded, str(db), TODAY, STAMP), Built)
-    refs = {targets.Ref(r["transaction_id"], r["transaction_content_hash"]) for r in m.rows}
+    refs = {fd.Ref(r["transaction_id"], r["transaction_content_hash"]) for r in m.rows}
     first = m.target("lunch", 0)
-    asked = [targets.Ref(first["id"], first["content_hash"])]
+    asked = [fd.Ref(first["id"], first["content_hash"])]
     with for_this_os().open_dir(str(tmp_path)) as d:
         assert SqliteStore().referenced(d, db.name, asked) == m.lookup(asked)
         assert SqliteStore().referenced(d, db.name, refs) == m.lookup(refs)
@@ -959,9 +960,9 @@ def test_a_row_at_the_place_whose_shown_fields_cannot_be_read_refuses(tmp_path: 
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
-    key = targets.Ref(t["id"], t["content_hash"])
-    own = targets.Found(1, t["base"], (lg.root, line), SHOWN)
-    other = targets.Found(2, t["base"], (lg.root, line), None)
+    key = fd.Ref(t["id"], t["content_hash"])
+    own = fd.Found(1, t["base"], (lg.root, line), SHOWN)
+    other = fd.Found(2, t["base"], (lg.root, line), None)
     made = lg.produce({"target": t, "narration": "x"}, lookup=lambda _: {key: (own, other)})
     refusal(made, se.Reason.TARGETS_UNREAD)
 
@@ -981,7 +982,7 @@ def test_a_row_whose_shown_fields_cannot_be_read_refuses_and_plans_nothing(tmp_p
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     line = MAIN.split("\n").index('2024-01-05 * "Shop"   "lunch" #food ^r1 ; paid cash') + 1
-    found = targets.Found(1, t["base"], (lg.root, line), None)
+    found = fd.Found(1, t["base"], (lg.root, line), None)
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=_fake(t, found)), se.Reason.TARGETS_UNREAD)
 
 

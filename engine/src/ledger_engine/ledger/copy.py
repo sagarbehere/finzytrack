@@ -51,12 +51,12 @@ from dataclasses import dataclass, field
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, FileSystem, LegacyAbsent, LegacyHeld, LegacyLocks, Lock
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import copy_check, create, fingerprint, fresh_load, loads_same, overlay
 from ledger_engine.ledger.core import copy_layout as cl
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger.create import CreateOutcome, CreatePlan, Facts, NewFile, Run, Stop, Streamed
 from ledger_engine.ledger.handles import join
 from ledger_engine.ledger.paths import path_key

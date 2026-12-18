@@ -32,11 +32,11 @@ from typing import Any
 import pytest
 
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, as_before
 from ledger_engine.ledger import overlay, writer
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import FileEntry, FolderEntry, Record, State
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, as_before
 from ledger_engine.ledger.fingerprint import observe as observe_set
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.ledger.writer import BadPlanError, Change, NotSaved, Reason, sha256

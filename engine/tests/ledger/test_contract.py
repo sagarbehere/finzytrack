@@ -30,9 +30,10 @@ from beancount.core import data
 from beancount.core.amount import Amount
 from beancount.parser import parser
 
+from ledger_engine.kernel import ledger_set
 from ledger_engine.ledger import contract, overlay
 from ledger_engine.ledger import fingerprint as fp
-from ledger_engine.ledger.core import entry_keys, ledger_set
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP

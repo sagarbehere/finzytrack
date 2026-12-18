@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from beancount.loader import LoadError
 
+from ledger_engine.kernel.values import meta_json
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import error_rows, meta_json
+from ledger_engine.mirror.core.rows import error_rows
 
 from .support import STAMP, TODAY, build_text, one, rows
 

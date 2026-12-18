@@ -7,6 +7,7 @@ the port from the handshake line only. `--frozen-clock` is the test-only way to 
 
 from __future__ import annotations
 
+import ast
 import asyncio
 import contextlib
 import errno
@@ -1127,6 +1128,70 @@ def test_the_bytecode_directory_is_per_build_in_app_local_data(dirs: tuple[Path,
     other = _engine_command(args, VERSION + ".1")
     assert other.bytecode is not None
     assert other.bytecode.directory != command.bytecode.directory
+
+
+TEST_OPS = "--test-ops"
+"""The engine's flag that registers the test-only ops (`test.gate` writes to any path; `protocol/server.py`)."""
+TEST_OPS_HOME = "app/platform/adapters/engine_client.py"
+"""The one product module that may name the flag: `EngineCommand._bootstrapped` adds it only when asked."""
+
+
+def test_ops_uses(source: str) -> list[str]:
+    """Each place a module's source could ask for the test ops: a call that passes `test_ops` by keyword, or a string
+    that names the flag (BL-1051). Stated limit: a flag assembled at run time from pieces is not seen."""
+    out: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            out += [f"line {node.lineno}: test_ops=" for k in node.keywords if k.arg == "test_ops"]
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and "test-ops" in node.value:
+            out.append(f"line {node.lineno}: {node.value!r}")
+    return out
+
+
+def test_BL1051_the_product_engine_commands_never_carry_test_ops(dirs: tuple[Path, Path]) -> None:
+    """@regression-guard (BL-1051; broad review R-38, A-23; security): the product's engine command, venv or packaged,
+    never registers the test-only ops: not in its argv, the argv it spawns, nor the bytecode fill's."""
+    for extra in ((), ("--engine-venv", str(ENGINE_VENV))):
+        command = _engine_command(main.parse_args(argv(*dirs, *extra)), VERSION)
+        assert TEST_OPS not in command.argv
+        assert TEST_OPS not in command.spawn_argv(os.getpid())
+        assert command.bytecode is not None
+        assert TEST_OPS not in command.bytecode.fill_argv
+    # The self-check's engine is the packaged command with no options.
+    assert TEST_OPS not in EngineCommand.for_packaged(Path(sys.executable), Path(sys.prefix)).argv
+
+
+def test_BL1051_no_product_module_asks_for_the_test_ops() -> None:
+    """@regression-guard (BL-1051): nothing in the shipped sidecar passes `test_ops` or names the flag, except the one
+    place `EngineCommand` adds it when asked; so every product command is built with the default, False."""
+    src = Path(main.__file__).resolve().parents[1]
+    scanned = {p.relative_to(src).as_posix(): p for p in src.rglob("*.py")}
+    assert TEST_OPS_HOME in scanned
+    assert "app/main.py" in scanned  # the inventory reads the real tree
+    found = {
+        name: uses
+        for name, path in scanned.items()
+        if name != TEST_OPS_HOME and (uses := test_ops_uses(path.read_text(encoding="utf-8")))
+    }
+    assert found == {}
+    assert len(test_ops_uses(scanned[TEST_OPS_HOME].read_text(encoding="utf-8"))) == 1  # the flag, in one place
+
+
+@pytest.mark.parametrize(
+    "planted",
+    [
+        "EngineCommand.for_venv(venv, test_ops=True)\n",
+        "EngineCommand.for_packaged(p, s, engine_lock=lock, test_ops=flag)\n",
+        "replace(command, argv=(*command.argv, '--test-ops'))\n",
+        "ARGS = ['--app-cache', '--test-ops']\n",
+    ],
+)
+def test_BL1051_a_request_for_the_test_ops_is_seen(planted: str) -> None:
+    assert test_ops_uses(planted) != []
+
+
+def test_BL1051_the_default_command_is_not_flagged() -> None:
+    assert test_ops_uses("EngineCommand.for_venv(venv, engine_lock=lock)\nx = '--app-cache'\n") == []
 
 
 def test_engine_venv_must_be_a_folder(tmp_path: Path, dirs: tuple[Path, Path]) -> None:

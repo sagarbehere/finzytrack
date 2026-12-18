@@ -33,9 +33,10 @@ from beancount.parser import parser
 
 from ledger_engine.fs.port import DirHandle, FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel.ledger_set import decode, digest, encode
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import effect, entry_keys
-from ledger_engine.ledger.core.ledger_set import decode, digest, encode
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.mirror import build as build_mod
 from ledger_engine.mirror import publish as pb
@@ -1113,7 +1114,7 @@ def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation
     assert list(got) == [lunch]
     [b] = got[lunch]
     assert (b.filename, b.lineno, b.date.isoformat(), b.payee, b.narration) == (inc, 2, "2026-01-02", None, "Lunch")
-    assert b.postings == (effect.Leg("Expenses:Food", "5", "USD"), effect.Leg("Assets:Cash", "-5", "USD"))
+    assert b.postings == (bk.Leg("Expenses:Food", "5", "USD"), bk.Leg("Assets:Cash", "-5", "USD"))
     assert len(b.content_hash) == 64
     assert pb.read_booked(fs, str(cache), KEY, out.gen.name, SqliteStore(), ["0" * 64]) == {}
 
@@ -1152,15 +1153,15 @@ def test_booked_rows_of_another_shape_read_as_none() -> None:
         "[]",
         "[]",
     )
-    assert effect.booked_of_rows([(*good, "Assets:Cash", "-5", "USD")])["a" * 64][0].lineno == 3
+    assert bk.booked_of_rows([(*good, "Assets:Cash", "-5", "USD")])["a" * 64][0].lineno == 3
     for bad in [
         (*good[:4], 20260102, *good[5:], "Assets:Cash", "-5", "USD"),
         (*good[:8], "x", *good[9:], "Assets:Cash", "-5", "USD"),
         (*good, None, "-5", "USD"),
     ]:
         with pytest.raises((TypeError, ValueError)):
-            effect.booked_of_rows([bad])
+            bk.booked_of_rows([bad])
     with pytest.raises(ValueError, match="disagree"):
-        effect.booked_of_rows(
+        bk.booked_of_rows(
             [(*good, "Assets:Cash", "-5", "USD"), (1, *good[1:5], "!", *good[6:], "Assets:Bank", "5", "USD")]
         )

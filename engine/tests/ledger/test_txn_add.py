@@ -24,12 +24,13 @@ from beancount import loader
 from beancount.core import data
 from beancount.parser import parser
 
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import values
 from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import effect, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
-from ledger_engine.mirror.core import rows
 from tests.ledger import producer as pr
 from tests.ledger.test_contract import (
     CORPUS,
@@ -89,11 +90,11 @@ def write(tmp_path: Path, files: Mapping[str, str] | None = None) -> tuple[str, 
     return root, {str(folder / n): (folder / n).read_bytes() for n in texts}
 
 
-def beancount_sums(root: str) -> effect.Sums:
+def beancount_sums(root: str) -> bk.Sums:
     """Independent of `core.effect`: Beancount's own loader and its realization, each account's balance per
     commodity (the units of every position)."""
     entries, _, _ = loader.load_file(root)
-    out: effect.Sums = {}
+    out: bk.Sums = {}
 
     def walk(real: realization.RealAccount) -> None:
         for pos in real.balance:
@@ -107,7 +108,7 @@ def beancount_sums(root: str) -> effect.Sums:
     return out
 
 
-def oracle_deltas(before: effect.Sums, after: effect.Sums) -> dict[tuple[str, str], Decimal]:
+def oracle_deltas(before: bk.Sums, after: bk.Sums) -> dict[tuple[str, str], Decimal]:
     keys = set(before) | set(after)
     deltas = {k: after.get(k, Decimal(0)) - before.get(k, Decimal(0)) for k in keys}
     return {k: v for k, v in deltas.items() if v != 0}
@@ -434,7 +435,7 @@ def test_a_plugin_that_drops_the_new_transaction_leaves_no_hash_and_no_effect(tm
     assert out.entries is not None
     (e,) = out.entries
     assert e.content_hash is None
-    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
+    assert e.postings == (bk.Leg("Expenses:Food", "45.00", "USD"), bk.Leg("Liabilities:Card", None, None))
     assert out.net_effect == ()
 
 
@@ -449,7 +450,7 @@ def test_a_plugin_that_copies_the_new_transaction_counts_both_and_names_no_hash(
     assert out.entries is not None
     (e,) = out.entries
     assert e.content_hash is None
-    assert e.postings == (effect.Leg("Expenses:Food", "45.00", "USD"), effect.Leg("Liabilities:Card", None, None))
+    assert e.postings == (bk.Leg("Expenses:Food", "45.00", "USD"), bk.Leg("Liabilities:Card", None, None))
     assert ours(out.net_effect) == {
         ("Expenses:Food", "USD"): Decimal("90.00"),
         ("Liabilities:Card", "USD"): Decimal("-90.00"),
@@ -581,7 +582,7 @@ def test_the_added_entry_is_as_the_mirror_will_show_it(tmp_path: Path) -> None:
     (e,) = out.entries
     loaded = [x for x in loader.load_file(written(tmp_path, out))[0] if isinstance(x, data.Transaction)]
     booked = next(t for t in loaded if t.narration == "Dinner")
-    assert e.content_hash == rows.content_hash(booked)
+    assert e.content_hash == values.content_hash(booked)
     assert e.key_digest == entry_keys.digest(entry_keys.key_of_text(text(tags=["t"], links=["l"]), root) or "")
     assert (str(e.date), e.flag, e.payee, e.narration, e.tags, e.links) == (
         "2024-02-03",
@@ -592,8 +593,8 @@ def test_the_added_entry_is_as_the_mirror_will_show_it(tmp_path: Path) -> None:
         ("l",),
     )
     assert e.postings == (
-        effect.Leg("Expenses:Food", "45.00", "USD"),
-        effect.Leg("Liabilities:Card", "-45.00", "USD"),  # Beancount filled the amount left out
+        bk.Leg("Expenses:Food", "45.00", "USD"),
+        bk.Leg("Liabilities:Card", "-45.00", "USD"),  # Beancount filled the amount left out
     )
 
 
@@ -645,16 +646,16 @@ def test_a_sum_that_would_round_refuses_the_step(tmp_path: Path) -> None:
 
 def test_the_baseline_sums_of_the_mirrors_rows() -> None:
     rows_ = [("A:B", "USD", "1.50"), ("A:B", "USD", "-0.50"), ("A:C", "EUR", None), ("A:C", "EUR", "2")]
-    assert effect.sums_of_rows(rows_) == {("A:B", "USD"): Decimal("1.00"), ("A:C", "EUR"): Decimal(2)}
+    assert bk.sums_of_rows(rows_) == {("A:B", "USD"): Decimal("1.00"), ("A:C", "EUR"): Decimal(2)}
     big = "9" * 64
     with pytest.raises(decimal.Inexact):  # 65 digits would round in the exact context: never a rounded balance
-        effect.sums_of_rows([("A:B", "USD", big), ("A:B", "USD", "0.1")])
+        bk.sums_of_rows([("A:B", "USD", big), ("A:B", "USD", "0.1")])
     with pytest.raises(decimal.Inexact):
         effect.sums_of_entries(parser.parse_string(f'2024-01-01 * "x"\n  A:B  {big} USD\n  A:B  0.1 USD\n')[0])
     with pytest.raises(TypeError):
-        effect.sums_of_rows([("A:B", "USD", 1)])
+        bk.sums_of_rows([("A:B", "USD", 1)])
     with pytest.raises(ArithmeticError):
-        effect.sums_of_rows([("A:B", "USD", "1,0")])
+        bk.sums_of_rows([("A:B", "USD", "1,0")])
 
 
 def test_the_shipped_producers_are_exactly_the_built_mutators() -> None:
@@ -710,10 +711,10 @@ def oracle_entry(written_root: str, narration: str) -> tuple[data.Transaction, l
     raise AssertionError(narration)
 
 
-def booked_leg(p: data.Posting) -> effect.Leg:
+def booked_leg(p: data.Posting) -> bk.Leg:
     units = p.units
     assert units is not None
-    return effect.Leg(p.account, rows.number(units.number), units.currency)
+    return bk.Leg(p.account, values.number(units.number), units.currency)
 
 
 def corpus_case(case: str, tmp_path: Path) -> int:
@@ -749,7 +750,7 @@ def corpus_case(case: str, tmp_path: Path) -> int:
         (e,) = out.entries
         assert e.key_digest == entry_keys.digest(entry_keys.entry_key(parsed)), (case, name)
         if len(at) == 1:
-            assert e.content_hash == rows.content_hash(at[0]), (case, name)
+            assert e.content_hash == values.content_hash(at[0]), (case, name)
             booked = tuple(booked_leg(p) for p in at[0].postings)
             assert e.postings == booked, (case, name)
         else:

@@ -28,8 +28,7 @@ import pytest
 from hypothesis import example, given
 from hypothesis import strategies as st
 
-from ledger_engine.ledger.copy import CopyPorts
-from ledger_engine.ledger.core.ledger_set import (
+from ledger_engine.kernel.ledger_set import (
     Absent,
     Content,
     FileState,
@@ -40,6 +39,7 @@ from ledger_engine.ledger.core.ledger_set import (
     digest,
     encode,
 )
+from ledger_engine.ledger.copy import CopyPorts
 from ledger_engine.ledger.fingerprint import chunks, file_state, observe, regular
 from ledger_engine.ledger.overlay import Loaded, load
 from ledger_engine.ledger.policy import DESKTOP

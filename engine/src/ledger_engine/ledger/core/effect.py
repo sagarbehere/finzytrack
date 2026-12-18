@@ -52,20 +52,19 @@ scales (`45.00` and `-45` when the other leg was written `-45`).
 from __future__ import annotations
 
 import datetime
-import json
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal, cast
+from typing import Final, Literal
 
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.mirror.core import rows
 
-type Sums = dict[tuple[str, str], Decimal]
 type Change = Literal["added", "changed", "removed"]
 
 FIELDS: Final[tuple[str, ...]] = ("date", "flag", "payee", "narration", "tags", "links", "postings")
@@ -83,16 +82,6 @@ class Delta:
 
 
 @dataclass(frozen=True, slots=True)
-class Leg:
-    """One posting of an added transaction: its account, and its units' number (`rows.number`) and commodity, None
-    when it has none."""
-
-    account: str
-    amount: str | None
-    commodity: str | None
-
-
-@dataclass(frozen=True, slots=True)
 class Old:
     """A changed entry's values before: `changed` names the fields of `FIELDS` that differ (never none), in that
     order; only those hold a value (a payee that was none is `changed` with "payee" and `payee` None)."""
@@ -104,7 +93,7 @@ class Old:
     narration: str | None = None
     tags: tuple[str, ...] | None = None
     links: tuple[str, ...] | None = None
-    postings: tuple[Leg, ...] | None = None
+    postings: tuple[bk.Leg, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,29 +111,8 @@ class Entry:
     narration: str
     tags: tuple[str, ...]
     links: tuple[str, ...]
-    postings: tuple[Leg, ...]
+    postings: tuple[bk.Leg, ...]
     old: Old | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class Booked:
-    """A loaded transaction as the baseline generation holds it (its `postings` rows): the `filename` and `lineno` its
-    metadata names, its content hash and its fields as the mirror shows them."""
-
-    filename: object
-    lineno: object
-    content_hash: str
-    date: datetime.date
-    flag: str
-    payee: str | None
-    narration: str
-    tags: tuple[str, ...]
-    links: tuple[str, ...]
-    postings: tuple[Leg, ...]
-
-
-type Baseline = Mapping[str, Sequence[Booked]]
-"""The baseline's booked transactions by the digest of their parsed key (the mirror's `transaction_key_digest`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,7 +125,7 @@ class Shown:
     narration: str
     tags: tuple[str, ...]
     links: tuple[str, ...]
-    postings: tuple[Leg, ...]
+    postings: tuple[bk.Leg, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,37 +179,16 @@ def _units(p: port.Posting) -> tuple[str, Decimal] | None:
     return currency, number
 
 
-def add_to(into: Sums, account: str, currency: str, number: Decimal) -> None:
-    """`into[(account, currency)] += number` in the exact context (raises one of `rows.ROUNDING` rather than round,
-    a cut of trailing zeros included: S1016)."""
-    key = (account, currency)
-    into[key] = rows.EXACT.add(into.get(key, Decimal(0)), number)
-
-
-def sums_of_rows(found: Iterable[tuple[object, object, object]]) -> Sums:
-    """The baseline's sums from the mirror's `(account, currency, amount)` rows; a row without an amount counts
-    nothing. A value that is not text raises `TypeError`, an amount that is not a number `decimal.InvalidOperation`."""
-    out: Sums = {}
-    for account, currency, amount in found:
-        if amount is None:
-            continue
-        if not isinstance(account, str) or not isinstance(currency, str) or not isinstance(amount, str):
-            msg = "a postings row that is not text"
-            raise TypeError(msg)
-        add_to(out, account, currency, rows.EXACT.create_decimal(amount))  # exact: `amount` is text (checked above)
-    return out
-
-
-def sums_of_entries(entries: Iterable[port.Directive]) -> Sums:
+def sums_of_entries(entries: Iterable[port.Directive]) -> bk.Sums:
     """The candidate's sums: every posting of every loaded transaction, as `sums_of_rows` counts the mirror's."""
-    out: Sums = {}
+    out: bk.Sums = {}
     for entry in entries:
         if not isinstance(entry, port.Transaction):
             continue
         for p in entry.postings:
             units = _units(p)
             if units is not None:
-                add_to(out, p.account, units[0], units[1])
+                bk.add_to(out, p.account, units[0], units[1])
     return out
 
 
@@ -251,24 +198,26 @@ def net_effect(
     """Candidate minus baseline per account and commodity, the changed ones only, by account then commodity."""
     out: list[Delta] = []
     for account, currency in sorted(set(baseline) | set(candidate)):
-        change = rows.EXACT.subtract(
+        change = values.EXACT.subtract(
             candidate.get((account, currency), Decimal(0)), baseline.get((account, currency), Decimal(0))
         )
         if not change.is_zero():
-            out.append(Delta(account, currency, str(rows.number(change))))
+            out.append(Delta(account, currency, str(values.number(change))))
     return tuple(out)
 
 
-def _legs(t: port.Transaction) -> tuple[Leg, ...]:
-    out: list[Leg] = []
+def _legs(t: port.Transaction) -> tuple[bk.Leg, ...]:
+    out: list[bk.Leg] = []
     for p in t.postings:
         units = _units(p)
-        out.append(Leg(p.account, None, None) if units is None else Leg(p.account, rows.number(units[1]), units[0]))
+        out.append(
+            bk.Leg(p.account, None, None) if units is None else bk.Leg(p.account, values.number(units[1]), units[0])
+        )
     return tuple(out)
 
 
-def _shown(t: port.Transaction | Booked) -> Shown:
-    if isinstance(t, Booked):
+def _shown(t: port.Transaction | bk.Booked) -> Shown:
+    if isinstance(t, bk.Booked):
         return Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, t.postings)
     return Shown(
         t.date,
@@ -306,67 +255,6 @@ def _old(before: Shown, after: Shown) -> Old | None:
     """The fields that differ with their values before; None when none does (policy 4)."""
     changed = tuple(f for f in FIELDS if getattr(before, f) != getattr(after, f))
     return Old(changed, **{f: getattr(before, f) for f in changed}) if changed else None
-
-
-def _text_list(value: object) -> tuple[str, ...]:
-    items: object = json.loads(value, parse_float=Decimal) if isinstance(value, str) else None
-    if not isinstance(items, list):
-        msg = "a tags or links value that is not a list"
-        raise TypeError(msg)
-    texts = tuple(cast("list[object]", items))
-    if not all(isinstance(x, str) for x in texts):
-        msg = "a tags or links value that is not a list of text"
-        raise TypeError(msg)
-    return cast("tuple[str, ...]", texts)
-
-
-def _place(meta: object) -> dict[str, object]:
-    found: object = json.loads(meta, parse_float=Decimal) if isinstance(meta, str) else None
-    return cast("dict[str, object]", found) if isinstance(found, dict) else {}
-
-
-def booked_of_rows(found: Iterable[Sequence[object]]) -> dict[str, tuple[Booked, ...]]:
-    """The baseline's booked transactions from the mirror's `postings` rows, in posting order: `(transaction_ordinal,
-    transaction_key_digest, transaction_metadata_json, transaction_content_hash, transaction_date, transaction_flag,
-    transaction_payee, transaction_narration, transaction_tags, transaction_links, account, amount, currency)`. A
-    value of another shape raises `TypeError` or `ValueError` (the read then gives none)."""
-    by_ordinal: dict[object, list[Sequence[object]]] = {}
-    for row in found:
-        by_ordinal.setdefault(row[0], []).append(row)
-    out: dict[str, list[Booked]] = {}
-    for group in by_ordinal.values():
-        _, key, meta, content_hash, day, flag, payee, narration, tags, links = group[0][:10]
-        if not all(isinstance(v, str) for v in (key, content_hash, day, flag, narration)) or not (
-            payee is None or isinstance(payee, str)
-        ):
-            msg = "a postings row that is not text"
-            raise TypeError(msg)
-        place = _place(meta)
-        legs: list[Leg] = []
-        for row in group:
-            if tuple(row[1:10]) != (key, meta, content_hash, day, flag, payee, narration, tags, links):
-                msg = "the postings rows of one transaction disagree"
-                raise ValueError(msg)
-            account, amount, currency = row[10:13]
-            if not isinstance(account, str) or not all(v is None or isinstance(v, str) for v in (amount, currency)):
-                msg = "a posting that is not text"
-                raise TypeError(msg)
-            legs.append(Leg(account, cast("str | None", amount), cast("str | None", currency)))
-        out.setdefault(str(key), []).append(
-            Booked(
-                place.get("filename"),
-                place.get("lineno"),
-                str(content_hash),
-                datetime.date.fromisoformat(str(day)),
-                str(flag),
-                payee,
-                str(narration),
-                _text_list(tags),
-                _text_list(links),
-                tuple(legs),
-            )
-        )
-    return {k: tuple(v) for k, v in out.items()}
 
 
 def wanted(intent: sd.IntendedChange) -> frozenset[str]:
@@ -431,7 +319,7 @@ def entries(
     parses: sd.Parses,
     applied: se.Applied,
     loaded: Sequence[port.Directive],
-    booked: Baseline | None,
+    booked: bk.Baseline | None,
 ) -> tuple[Entry, ...] | None:
     """The transactions the plan adds, removes or changes (the module's docstring), or None. `parses` are step 1's
     parses of each edited file before and after, `applied` the candidate's bytes and splices, `loaded` the candidate's
@@ -454,9 +342,9 @@ def entries(
         before[(path, line)] = Seen(
             digest, _shown(entry), None if one is None else _shown(one), None if one is None else one.content_hash
         )
-    at_place: dict[rows.Place, list[port.Transaction]] = {}
+    at_place: dict[values.Place, list[port.Transaction]] = {}
     for e in loaded:
-        place = rows.place(e.meta) if isinstance(e, port.Transaction) else None
+        place = values.place(e.meta) if isinstance(e, port.Transaction) else None
         if place is not None:
             at_place.setdefault(place, []).append(e)  # pyright: ignore[reportArgumentType] (a Transaction)
     out: list[tuple[tuple[str, int, int], Entry]] = []
@@ -471,7 +359,7 @@ def entries(
             entry_keys.digest(entry_keys.entry_key(parsed)),
             _shown(parsed),
             None if one is None else _shown(one),
-            None if one is None else rows.content_hash(one),
+            None if one is None else values.content_hash(one),
         )
 
     for path in sorted({i.path for i in intent.inserts} | {r.target.path for r in intent.replaces}):

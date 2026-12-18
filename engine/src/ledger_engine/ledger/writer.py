@@ -90,9 +90,9 @@ from ledger_engine.fs.port import (
     same_folder,
     split_absolute,
 )
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger import restore as _restore
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import BadRecordError, DirEntry, FileEntry, FolderEntry, Record, State
 from ledger_engine.ledger.handles import (
     Displaced,

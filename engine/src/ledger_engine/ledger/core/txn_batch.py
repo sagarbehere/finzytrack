@@ -116,8 +116,9 @@ from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Final, cast
 
+from ledger_engine.kernel import found as fd
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar
 from ledger_engine.ledger.core import entry_keys, targets, txn_add, txn_build
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import meta_values as mv
@@ -184,7 +185,7 @@ class Names:
 
 @dataclass(frozen=True, slots=True)
 class Edit:
-    ref: targets.Ref
+    ref: fd.Ref
     base: str | None  # None: the row the caller read had no key digest (a pad's, a plugin's): refused not editable
     date: datetime.date | None
     flag: str | None
@@ -258,7 +259,7 @@ def _meta_ops(value: object) -> tuple[MetaOp, ...] | se.Refusal:
     return tuple(ops)
 
 
-def _target(value: object) -> tuple[targets.Ref, str | None] | se.Refusal:
+def _target(value: object) -> tuple[fd.Ref, str | None] | se.Refusal:
     if not isinstance(value, dict) or frozenset(cast("dict[str, object]", value)) != TARGET_KEYS:
         return _bad("a target is {id, content_hash, base}")
     o = cast("dict[str, object]", value)
@@ -269,7 +270,7 @@ def _target(value: object) -> tuple[targets.Ref, str | None] | se.Refusal:
         return _bad("a target's content_hash is 64 lower-case hex digits")
     if base is not None and not (isinstance(base, str) and _DIGEST.fullmatch(base)):
         return _bad("a target's base is 64 lower-case hex digits, or null (the row had no key digest)")
-    return targets.Ref(tid, chash), base
+    return fd.Ref(tid, chash), base
 
 
 def _edit(i: int, value: object) -> Edit | se.Refusal:
@@ -329,7 +330,7 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
 
 @dataclass(frozen=True, slots=True)
 class Delete:
-    ref: targets.Ref
+    ref: fd.Ref
     base: str | None
 
 
@@ -441,8 +442,8 @@ class Given:
     postings_written: bool  # every loaded transaction's postings are the written ones as booked (S1010)
 
     @classmethod
-    def of(cls, entry: port.Transaction, views: Sequence[targets.Shown]) -> Given:
-        written = targets.Shown.of(entry)
+    def of(cls, entry: port.Transaction, views: Sequence[fd.Shown]) -> Given:
+        written = fd.Shown.of(entry)
         names = set(written.meta).union(*(v.meta for v in views)) - entry_keys.LOCATION
         missing = object()
         keys = frozenset(k for k in names if any(v.meta.get(k, missing) != written.meta.get(k, missing) for v in views))
@@ -849,7 +850,7 @@ TWICE: Final = "a transaction is deleted twice in one request"
 
 
 def produce(
-    snapshot: se.Snapshot, request: Mapping[str, object], root: str, lookup: targets.Lookup
+    snapshot: se.Snapshot, request: Mapping[str, object], root: str, lookup: fd.Lookup
 ) -> sd.Produced | se.Refusal:
     """The plan and the intended change of the edits, deletes and adds (the module's docstring)."""
     r = request_of(request, root)
@@ -858,7 +859,7 @@ def produce(
     if (refused := _accounts(snapshot, r, root)) is not None:
         return refused
     refs = {e.ref for e in r.edits} | {d.ref for d in r.deletes}
-    rows: Mapping[targets.Ref, tuple[targets.Found, ...]] | None = lookup(refs) if refs else {}
+    rows: Mapping[fd.Ref, tuple[fd.Found, ...]] | None = lookup(refs) if refs else {}
     if rows is None:
         return se.Refusal(se.Reason.TARGETS_UNREAD, None, "the published mirror's transactions could not be read")
     located: dict[se.Target, tuple[targets.Located, str | None, Wanted]] = {}

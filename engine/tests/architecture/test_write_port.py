@@ -30,7 +30,7 @@ WRITE_PATH = (
     "ledger/history.py",  # S0074: the history trim deletes only through the port
     "ledger/paths.py",
     "ledger/core/journal.py",
-    "ledger/core/paths.py",
+    "kernel/paths.py",  # S1018: moved from ledger/core/ (the kernel is pure: `engine/.importlinter`)
     "ledger/core/recovery.py",
     "ledger/core/history.py",
     "mirror/publish.py",  # S0087: the publish and its cleanup act only through one folder handle of the port

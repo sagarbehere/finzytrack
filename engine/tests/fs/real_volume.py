@@ -74,7 +74,7 @@ def settled_mkdir(path: Path) -> None:
 
 
 def real_volume_run(fs: FileSystem, tmp_path: Path, ledger: Path) -> None:
-    from ledger_engine.ledger.core import paths as core_paths
+    from ledger_engine.kernel import paths as core_paths
     from ledger_engine.ledger.core.recovery import Cause
     from ledger_engine.ledger.handles import SERIAL_IDENTIFIED
     from ledger_engine.ledger.restore import Resolved, Stopped, recover_journal

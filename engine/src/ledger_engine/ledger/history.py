@@ -42,8 +42,8 @@ from typing import Final
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import DirHandle, FileSystem, Kind
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger.core import history as core
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.handles import Handles, PathMovedError, join
 
 LOCAL: Final = "local"

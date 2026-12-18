@@ -28,13 +28,14 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import values
 from ledger_engine.ledger import contract, overlay
 from ledger_engine.ledger.core import effect, entry_keys, txn_add, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.build import Built, build
-from ledger_engine.mirror.core import rows
 from ledger_engine.mirror.store import SqliteStore
 from tests.ledger import producer as pr
 from tests.ledger.test_contract import CORPUS, DINNER, LOAD_CASES, LUNCH, MAIN, SUFFIXES, at, baseline, forget_plugins
@@ -48,7 +49,7 @@ pytestmark = [
 ]
 
 D = datetime.date
-Leg = effect.Leg
+Leg = bk.Leg
 _dbs = itertools.count(1)
 
 
@@ -72,7 +73,7 @@ def published(root: str, where: Path) -> Path:
     return out
 
 
-def read_booked(db: Path, digests: frozenset[str]) -> effect.Baseline | None:
+def read_booked(db: Path, digests: frozenset[str]) -> bk.Baseline | None:
     with for_this_os().open_dir(str(db.parent)) as d:
         return SqliteStore().booked(d, db.name, digests)
 
@@ -124,7 +125,7 @@ def loaded_hash(root: str, path: str, line: int) -> str:
     (found,) = [
         e for e in entries if isinstance(e, data.Transaction) and (e.meta["filename"], e.meta["lineno"]) == (path, line)
     ]
-    return rows.content_hash(found)
+    return values.content_hash(found)
 
 
 LUNCH_LEGS = (Leg("Expenses:Food", "10.50", "USD"), Leg("Assets:Cash", "-10.50", "USD"))
@@ -219,7 +220,7 @@ def test_of_two_identical_transactions_the_removed_one_is_read_at_its_own_place(
     ]
     assert sorted(lines) == [6, 10, 17]
 
-    def mark_the_copy(found: effect.Baseline | None) -> effect.Baseline | None:
+    def mark_the_copy(found: bk.Baseline | None) -> bk.Baseline | None:
         assert found is not None
         return {
             k: tuple(dataclasses.replace(b, content_hash="f" * 64) if b.lineno == 6 else b for b in v)
@@ -402,7 +403,7 @@ def _insert_note(root: str) -> pr.Request:
     return pr.InsertReq('2024-02-01 note Assets:Cash "s0268"\n', root)
 
 
-def unread(_: effect.Baseline | None) -> effect.Baseline | None:
+def unread(_: bk.Baseline | None) -> bk.Baseline | None:
     """The baseline's rows could not be read."""
     return None
 
@@ -773,7 +774,7 @@ def oracle_side(root: str, current: Mapping[str, bytes]) -> Side:
                 booked = at_place.get((path, int(e.meta["lineno"])), [])
                 one = booked[0] if len(booked) == 1 else None
                 digest = entry_keys.digest(entry_keys.entry_key(e))
-                out[(digest, _view(e, one), None if one is None else rows.content_hash(one))] += 1
+                out[(digest, _view(e, one), None if one is None else values.content_hash(one))] += 1
     return out
 
 

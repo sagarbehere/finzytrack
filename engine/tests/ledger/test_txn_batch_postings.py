@@ -23,6 +23,7 @@ from beancount.core import data
 from beancount.core.number import MISSING
 from beancount.parser import parser
 
+from ledger_engine.kernel import found as fd
 from ledger_engine.ledger import contract
 from ledger_engine.ledger.core import entry_keys, postings, targets, txn_batch
 from ledger_engine.ledger.core import entry_text as et
@@ -961,7 +962,7 @@ def test_the_read_back_refuses_a_head_read_otherwise_than_asked(tmp_path: Path) 
     """With a posting edit the transaction's own fields are compared apart from the postings: a narration the edit
     did not ask is refused."""
     lg = make(tmp_path)
-    found = lg.mirror().lookup([targets.Ref(**{k: v for k, v in lg.target("dinner").items() if k != "base"})])
+    found = lg.mirror().lookup([fd.Ref(**{k: v for k, v in lg.target("dinner").items() if k != "base"})])
     assert found is not None
     (located,) = [targets.resolve(se.Snapshot(lg.files), lg.target("dinner")["base"], f) for f in found.values()]
     assert isinstance(located, targets.Located)

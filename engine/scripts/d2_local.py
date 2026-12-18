@@ -83,8 +83,8 @@ sys.path[:0] = [str(ENGINE / "src"), str(ENGINE), str(ENGINE.parent / "scripts" 
 import copies  # noqa: E402
 
 from ledger_engine.fs import this_os  # noqa: E402
+from ledger_engine.kernel.ledger_set import Content  # noqa: E402
 from ledger_engine.ledger import fresh_load, overlay  # noqa: E402
-from ledger_engine.ledger.core.ledger_set import Content  # noqa: E402
 from ledger_engine.ledger.overlay import Loaded, LoadRefused, LoadResult  # noqa: E402
 
 # isort: split

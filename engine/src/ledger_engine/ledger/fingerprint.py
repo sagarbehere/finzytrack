@@ -1,4 +1,4 @@
-"""Observing a ledger set on disk (S0051; the value and its digest: `core.ledger_set`).
+"""Observing a ledger set on disk (S0051; the value and its digest: `kernel.ledger_set`).
 
 The observation asks the disk the loader's own questions, with the loader's own calls, so equal fingerprints mean
 the next load reads the same inputs: `os.path.exists` then the bytes for a file (`loader._parse_recursive`);
@@ -40,8 +40,7 @@ from typing import Final
 
 from ledger_engine.fs import this_os
 from ledger_engine.fs.port import CloudUnavailable
-from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core.ledger_set import (
+from ledger_engine.kernel.ledger_set import (
     Absent,
     Content,
     FileState,
@@ -51,6 +50,7 @@ from ledger_engine.ledger.core.ledger_set import (
     PackageListing,
     Unreadable,
 )
+from ledger_engine.ledger import beancount_port as port
 
 CLOUD_UNAVAILABLE: Final = Unreadable("cloud_unavailable")
 """The observed state of a file whose data is only in the cloud and that Windows could not download (S0149, BL-0283;

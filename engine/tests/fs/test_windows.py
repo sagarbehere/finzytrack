@@ -47,7 +47,7 @@ from ledger_engine.fs.port import (
     folder_id,
     same_folder,
 )
-from ledger_engine.ledger.core import paths as core_paths
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger.writer import Change, Landed, NotSaved, Reason, Step, Unfinished, durable_commit, sha256
 from tests.fs.real_volume import commit, real_volume_run
 

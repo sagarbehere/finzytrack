@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.build import BuildFailed, Built, build
 from ledger_engine.mirror.core import rows as row_builders
@@ -365,10 +366,11 @@ def test_S1016_a_lot_merge_that_would_lose_its_trailing_zeros_refuses(tmp_path: 
 
 
 def test_S1016_the_exact_context_traps_every_rounding_signal() -> None:
-    """The context itself (the preview's `core.effect` sums use it too): `Inexact`, `Rounded` and `Clamped`."""
-    assert all(row_builders.EXACT.traps[s] for s in (decimal.Inexact, decimal.Rounded, decimal.Clamped))
+    """The context itself (`kernel.values`; the preview's `kernel.booked` sums use it too): `Inexact`, `Rounded` and
+    `Clamped`."""
+    assert all(values.EXACT.traps[s] for s in (decimal.Inexact, decimal.Rounded, decimal.Clamped))
     with pytest.raises(decimal.Rounded):
-        row_builders.EXACT.add(Decimal(BIG60), Decimal(ZERO5))
+        values.EXACT.add(Decimal(BIG60), Decimal(ZERO5))
 
 
 def test_S1016_a_sum_of_exactly_64_digits_keeps_its_scale_and_65_refuses(tmp_path: Path) -> None:

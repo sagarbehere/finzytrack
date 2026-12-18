@@ -55,12 +55,14 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.port import FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import found as fd
+from ledger_engine.kernel.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
 from ledger_engine.ledger import contract, overlay, publishing
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger.core import effect, entry_keys, targets, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import effect, entry_keys, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, LedgerSet, UndecodableError, decode
 from ledger_engine.ledger.policy import DESKTOP, LoadPolicy
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core import schema
@@ -81,7 +83,7 @@ class Resolving:
     """An edit producer whose request names its targets by reference (`{id, content_hash}`, BL-0059): `(snapshot,
     request, root, lookup)`, where `lookup` reads the published generation's rows of those references (S0330)."""
 
-    produce: Callable[[se.Snapshot, Mapping[str, object], str, targets.Lookup], sd.Produced | se.Refusal]
+    produce: Callable[[se.Snapshot, Mapping[str, object], str, fd.Lookup], sd.Produced | se.Refusal]
 
 
 PRODUCERS: Final[dict[str, Producer | Resolving]] = {
@@ -183,7 +185,7 @@ def _plan(
     snapshot: se.Snapshot,
     request: Mapping[str, object],
     root: str,
-    lookup: targets.Lookup,
+    lookup: fd.Lookup,
 ) -> sd.Produced | contract.Refused:
     try:
         made = (
@@ -230,7 +232,7 @@ def run(
         return Answer("refused", refused=contract.Refused("plan", "unknown_mutator", None, "no producer by that name"))
     gen = base.current.gen.name
 
-    def lookup(refs: Collection[targets.Ref]) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+    def lookup(refs: Collection[fd.Ref]) -> Mapping[fd.Ref, tuple[fd.Found, ...]] | None:
         return pb.read_targets(ports.fs, where.app_cache, where.workspace_key, gen, ports.store, refs)
 
     produced = _plan(producer, snapshot, request, stamp.root, lookup)
@@ -239,7 +241,7 @@ def run(
     job.progress(PHASE)
     baseline = entry_keys.error_keys(base.errors)
     wanted = effect.wanted(produced.intent)  # S0268: the removed and changed entries' values before, by digest
-    booked: effect.Baseline | None = (
+    booked: bk.Baseline | None = (
         pb.read_booked(ports.fs, where.app_cache, where.workspace_key, base.current.gen.name, ports.store, wanted)
         if wanted
         else {}

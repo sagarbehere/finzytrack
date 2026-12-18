@@ -1,8 +1,9 @@
 # Dependency contracts of the main sidecar (ARCHITECTURE.md §2.4; ADR-0054; INV-12). T1 and pre-push run
 # `lint-imports` from backend/. A package in parentheses is optional until its slice creates it; that slice
-# removes the parentheses. There are no transitional exemptions (PROCESS.md §6).
-# domain may not import app.platform at all (the layers contract), so rule 3's `app.platform.adapters` ban is
-# added for `*.core` modules when the first slice core exists.
+# removes the parentheses. No silent exemption: an exception is a contract of its own with its backlog row
+# (`boot-core-direct`, BL-1064), listed in ARCHITECTURE.md §2.4 (PROCESS.md §6).
+# Rule 3's `*.core` purity is `cores-pure` (S1018, BL-1033; `tests/architecture/test_contracts.py` holds every `*.core`
+# of `app` to it or to a named exception).
 # BL-0041 revises the kernel layers for the engine split (ledger and the mirror build live in engine/).
 
 [importlinter]
@@ -26,6 +27,74 @@ layers =
     app.mirror
     app.platform
     app.domain
+
+[importlinter:contract:slice-layers]
+# Rule 2 (S1018, BL-1033): in every slice, `operations` > `usecases` > `core`; a layer a slice does not have yet is
+# optional (in parentheses). The containers are the slices' line of `kernel-layers` (held equal by a test).
+name = Per-slice layers (ARCHITECTURE.md §2.4 rule 2)
+type = layers
+containers =
+    app.status
+    app.query
+    app.accounts
+    app.transactions
+    app.changes
+    app.importing
+layers =
+    operations
+    (usecases)
+    (core)
+
+[importlinter:contract:cores-pure]
+# Rule 3 for a slice's functional core (S1018, BL-1033): one source line per `app/<slice>/core`; the architecture test
+# fails on a core that is neither here nor a named exception. Indirect imports count: a core that imports a platform
+# module which does I/O breaks it.
+name = Every slice core is pure (ARCHITECTURE.md §2.4 rule 3, EP-01)
+type = forbidden
+source_modules =
+    app.importing.core
+forbidden_modules =
+    fastapi
+    pydantic
+    sqlite3
+    httpx
+    portalocker
+    os
+    pathlib
+    subprocess
+    socket
+    time
+    random
+    secrets
+    uuid
+    app.platform.adapters
+
+[importlinter:contract:boot-core-direct]
+# The named exception to `cores-pure` (S1018; BL-1064): `app.boot.core`, the boot's judgement, is pure in what it does
+# but reads the platform's outcome types from modules that do I/O (the engine jobs, the registry), so only its own
+# imports are held here, and its `PurePath` (a folder's last name for the user's text; never a file read).
+name = The boot core imports no I/O itself (§2.4 rule 3; exception BL-1064)
+type = forbidden
+allow_indirect_imports = True
+source_modules =
+    app.boot.core
+forbidden_modules =
+    fastapi
+    pydantic
+    sqlite3
+    httpx
+    portalocker
+    os
+    pathlib
+    subprocess
+    socket
+    time
+    random
+    secrets
+    uuid
+    app.platform.adapters
+ignore_imports =
+    app.boot.core -> pathlib
 
 [importlinter:contract:edge-reads-the-registry]
 # S0228 (shared-layer §2.2: "`api` and `mcp` read only the registry"): the edge generates every operation's route

@@ -13,17 +13,17 @@ that home per side. The check fails when:
   module, read flow-insensitively, or a constant imported from a module of ours: `from m import X`, `m.X`,
   relative imports), and an f-string's literal parts, a `+` of texts, the left of `%` and the receiver of
   `.format(...)` are read through. The shapes:
-  - `account-grammar` (`ledger.grammar.parse_account`, Beancount's parser): a regex (the pattern given to `re` or
+  - `account-grammar` (`kernel.grammar.parse_account`, Beancount's parser): a regex (the pattern given to `re` or
     `regex`, or any call's `pattern=`/`regex=` argument; `(?i)`, `re.I` and `re.IGNORECASE` make `a-z` count as
     upper case) that holds a `:` beside an upper-case class (`[A-Z`, `\\p{Lu}`, `\\p{L`, `[:upper:]`) or a root
     name; an account name taken apart or put together by hand (`split`, `rsplit`, `partition`, `rpartition`,
     `count`, `index`, `find`, `rfind` given `":"` as any argument or as `sep=`, `":".join`, `re.split(":", …)`);
     a parent tested by hand (`startswith`/`endswith` of a text ending in `:`); `.isupper()` or `.istitle()`.
-  - `currency-grammar` (`ledger.grammar.parse_currency`): a regex made only of upper-case classes (no `a-z`),
+  - `currency-grammar` (`kernel.grammar.parse_currency`): a regex made only of upper-case classes (no `a-z`),
     quantifiers, groups, alternation, anchors and the marks Beancount allows (`'._-`); `c == c.upper()`.
-  - `account-roots` (`ledger.grammar.account_roots`, from the `name_*` options): the text of a root option
+  - `account-roots` (`kernel.grammar.account_roots`, from the `name_*` options): the text of a root option
     (`"name_assets"` and the others), or one built from its kind (`f"name_{k}"`, `"name_" + k`).
-  - `account-kinds` (`mirror.core.rows.kinds`, the mirror's canonical kind; ADR-0024): a default root name
+  - `account-kinds` (`kernel.values.kinds`, the mirror's canonical kind; ADR-0024): a default root name
     (`"Assets"`, …, or `"Assets:"`, written or through a name) compared, matched in a `case`, given to
     `startswith`/`endswith`/`removeprefix`; a root name listed in a tuple, list or set, a key or a value of a dict
     literal, a member of an `Enum`, or in a regex.
@@ -34,7 +34,7 @@ that home per side. The check fails when:
     (or `.as_tuple()[2]`) or `.adjusted()` used directly in arithmetic or given to `scaleb`/`pow`; the text of a
     tolerance option (`"inferred_tolerance_default"`, `"inferred_tolerance_multiplier"`,
     `"infer_tolerance_from_cost"`).
-  - `balance-check` (`ledger.grammar.transaction_balance`, `balance_assertion`): an ordering comparison (`<`, `<=`,
+  - `balance-check` (`kernel.grammar.transaction_balance`, `balance_assertion`): an ordering comparison (`<`, `<=`,
     `>`, `>=`) of a value holding `abs(x)` or `x.copy_abs()` (`max(abs(r) …) <= t`, or a local name bound to such a
     value), of a name or field called `tol`, `eps`, `epsilon` or `*toleran*`, or of a fraction (a float or
     `Decimal("0.005")` strictly between -1 and 1 and not 0, written there or bound to a module constant);
@@ -49,7 +49,7 @@ that home per side. The check fails when:
     (`\\d+\\.\\d`, `[0-9]+[.][0-9]`, `[0-9]*\\.?[0-9]+`), or a class holding digits and `.` with `,` or no letter
     (`[0-9.]`); grouping removed by hand (`.replace(",", …)`, `re.sub(",", …)`, `.translate` or `maketrans` with
     `","`); `locale.atof`, `atoi`, `delocalize`, `localeconv`.
-  - `number-format` (`mirror.core.rows.number`, the mirror's plain notation): `format(x, spec)`; an f-string
+  - `number-format` (`kernel.values.number`, the mirror's plain notation): `format(x, spec)`; an f-string
     holding an amount (`x.amount`, `x.units`, `x.weight`, or the `.number` of one of them, of `x.price` or
     `x.cost`).
 - a shape outside its home is not a reviewed site (`REVIEWED`: module, function, concept and the shape's text,
@@ -110,21 +110,21 @@ class Concept:
 CONCEPTS: dict[str, Concept] = {
     "account-grammar": Concept(
         "whether a text is an account name, and its parts (Beancount's parser)",
-        {"engine": "ledger_engine.ledger.grammar"},
+        {"engine": "ledger_engine.kernel.grammar"},
     ),
     "currency-grammar": Concept(
-        "whether a text is a commodity code (Beancount's parser)", {"engine": "ledger_engine.ledger.grammar"}
+        "whether a text is a commodity code (Beancount's parser)", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "account-roots": Concept(
-        "the five root names, from the ledger's `name_*` options", {"engine": "ledger_engine.ledger.grammar"}
+        "the five root names, from the ledger's `name_*` options", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "account-kinds": Concept(
         "an account's canonical kind from its root (the mirror computes it; ADR-0024)",
-        {"engine": "ledger_engine.mirror.core.rows"},
+        {"engine": "ledger_engine.kernel.values"},
     ),
     "tolerance": Concept("the tolerance Beancount infers or allows", {"engine": "ledger_engine.ledger.beancount_port"}),
     "balance-check": Concept(
-        "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.ledger.grammar"}
+        "whether a transaction balances or a balance assertion holds", {"engine": "ledger_engine.kernel.grammar"}
     ),
     "number-parsing": Concept(
         "reading a number from ledger text (Beancount's lexer); in the frontend, the wire's Money grammar",
@@ -133,7 +133,7 @@ CONCEPTS: dict[str, Concept] = {
     "number-format": Concept(
         "writing a number as text (the mirror's plain notation); in the frontend, every number shown (ADR-0023)",
         {
-            "engine": "ledger_engine.mirror.core.rows",
+            "engine": "ledger_engine.kernel.values",
             "backend": "app.domain.money",
             "frontend": "src/domain/format.ts",
         },
@@ -207,7 +207,7 @@ REVIEWED: dict[Site, str] = {
     ): "writes the amount text the request gives, exactly as given (INV-06: never formatted from a number); "
     "Beancount's lexer reads it back in `matches` (S0235)",
     Site("ledger_engine.protocol.messages", "<module>", "number-parsing", "a regex on written numbers"): (
-        "`Number` is the protocol schema's pattern of the mirror's plain notation (`rows.number`), which the engine "
+        "`Number` is the protocol schema's pattern of the mirror's plain notation (`values.number`), which the engine "
         "writes and the sidecar's decoder checks; no number is read from ledger text (S0235)"
     ),
     Site("ledger_engine.ledger.precision", "<module>", "number-parsing", "a regex on written numbers"): (
@@ -226,13 +226,6 @@ REVIEWED: dict[Site, str] = {
     Site("app.platform.errors.registry", "<module>", "currency-grammar", "a regex on commodity codes"): (
         "`CODE` is the shape of our error codes (`UPPER_SNAKE`), not of a commodity"
     ),
-    Site("ledger_engine.ledger.precision", "_part", "number-format", "a number written into text by hand (format)"): (
-        "the warning shows a number in the mirror's plain notation (`format(x, 'f')`, as `rows.number`); the "
-        "ledger package does not import the mirror's builders"
-    ),
-    Site(
-        "ledger_engine.ledger.precision", "filled_in", "number-format", "a number written into text by hand (format)"
-    ): "the warning's numbers, as in `_part`",
     Site(
         "app.content.demo.ledger_text",
         "transaction",

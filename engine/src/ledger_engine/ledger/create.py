@@ -66,9 +66,9 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, DirHandle, FileSystem, Kind, MalformedPathError, check_name
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import fingerprint, overlay
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.handles import Handles, Mode, PathMovedError, folder_blocked, join, ledger_sync, move
 from ledger_engine.ledger.writer import BadPlanError
 from ledger_engine.tla import tla_action

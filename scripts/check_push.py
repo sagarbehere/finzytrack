@@ -349,9 +349,9 @@ _DOC_CHECKS = ("staged-file guard (all tracked files)", "privacy scan (all track
                "capability map", "generated artifacts", "write corpus", "oracle tests")
 _PACKAGE_CHECKS = ("ruff format (backend)", "ruff lint (backend)", "pyright", "import contracts",
                    "declared dependencies", "backend tests", "ruff format (engine)", "ruff lint (engine)",
-                   "pyright (engine)", "engine tests", "rustfmt", "clippy", "shell unit tests", "prettier (frontend)",
-                   "eslint (frontend)", "vue-tsc", "frontend unit tests", "unused code and dependencies (knip)",
-                   "enforcement tests ran")
+                   "pyright (engine)", "import contracts (engine)", "engine tests", "rustfmt", "clippy",
+                   "shell unit tests", "prettier (frontend)", "eslint (frontend)", "vue-tsc", "frontend unit tests",
+                   "unused code and dependencies (knip)", "enforcement tests ran")
 RECORD_NEEDS = {DOCS: _DOC_CHECKS, FULL: _DOC_CHECKS + _PACKAGE_CHECKS}
 MARK = "Gate: mid-slice"
 TRAILER_LINE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]*: ")

@@ -24,9 +24,9 @@ import concept_counters as cc  # noqa: E402
 ENGINE = "engine/src/ledger_engine/protocol/planted.py"
 SPLIT = "an account name taken apart by hand (.split)"
 BACKEND = "backend/src/app/platform/planted.py"
-GRAMMAR = "engine/src/ledger_engine/ledger/grammar.py"
+GRAMMAR = "engine/src/ledger_engine/kernel/grammar.py"
 PORT = "engine/src/ledger_engine/ledger/beancount_port.py"
-ROWS = "engine/src/ledger_engine/mirror/core/rows.py"
+ROWS = "engine/src/ledger_engine/kernel/values.py"
 
 PLANTED: dict[str, tuple[str, ...]] = {
     "account-grammar": (
@@ -274,7 +274,7 @@ class Planted(unittest.TestCase):
         got = found("x = 1\ndef depth(n):\n    return n.count(':')\n")
         self.assertEqual(len(got), 1, got)
         self.assertTrue(got[0].startswith(f"{ENGINE}:3: EP-23: account-grammar: "), got)
-        self.assertIn("ledger_engine.ledger.grammar", got[0])
+        self.assertIn("ledger_engine.kernel.grammar", got[0])
 
 
 def _tree(root: Path, files: dict[str, str]) -> None:
@@ -286,11 +286,11 @@ def _tree(root: Path, files: dict[str, str]) -> None:
 
 class Markers(unittest.TestCase):
     CONCEPTS = {
-        "account-grammar": cc.Concept("planted", {"engine": "ledger_engine.ledger.grammar"}),
+        "account-grammar": cc.Concept("planted", {"engine": "ledger_engine.kernel.grammar"}),
         "tolerance": cc.Concept("planted", {"engine": "ledger_engine.ledger.beancount_port"}),
     }
     HOMES = {
-        "engine/src/ledger_engine/ledger/grammar.py": "# @concept account-grammar\ndef parse_account(t):\n    pass\n",
+        "engine/src/ledger_engine/kernel/grammar.py": "# @concept account-grammar\ndef parse_account(t):\n    pass\n",
         "engine/src/ledger_engine/ledger/beancount_port.py": "# @concept tolerance\ndef tolerance():\n    pass\n",
         "backend/src/app/__init__.py": "",
         "frontend/src/main.ts": "export {}\n",
@@ -306,7 +306,7 @@ class Markers(unittest.TestCase):
         self.assertEqual(self.run_check({}), [])
 
     def test_a_home_without_its_marker_fails(self) -> None:
-        got = self.run_check({"engine/src/ledger_engine/ledger/grammar.py": "def parse_account(t):\n    pass\n"})
+        got = self.run_check({"engine/src/ledger_engine/kernel/grammar.py": "def parse_account(t):\n    pass\n"})
         self.assertTrue(any("no `@concept account-grammar` marker" in p for p in got), got)
 
     def test_a_home_that_is_gone_fails(self) -> None:
@@ -314,7 +314,7 @@ class Markers(unittest.TestCase):
             root = Path(tmp)
             _tree(root, {k: v for k, v in self.HOMES.items() if "grammar" not in k})
             got = cc.check(root, self.CONCEPTS, {})
-        self.assertTrue(any("ledger_engine.ledger.grammar" in p and "gone" in p for p in got), got)
+        self.assertTrue(any("ledger_engine.kernel.grammar" in p and "gone" in p for p in got), got)
 
     def test_a_second_marker_fails(self) -> None:
         # Must not pass: a second marked home, on the same side or the other.
@@ -325,7 +325,7 @@ class Markers(unittest.TestCase):
 
     def test_two_markers_in_the_home_fail(self) -> None:
         home = "# @concept account-grammar\n# @concept account-grammar\nX = 1\n"
-        got = self.run_check({"engine/src/ledger_engine/ledger/grammar.py": home})
+        got = self.run_check({"engine/src/ledger_engine/kernel/grammar.py": home})
         self.assertTrue(any("more than one" in p for p in got), got)
 
     def test_an_unknown_concept_fails(self) -> None:
@@ -334,7 +334,7 @@ class Markers(unittest.TestCase):
 
     def test_a_marker_in_a_docstring_is_no_marker(self) -> None:
         home = '"""The home (`# @concept account-grammar`)."""\nX = 1\n'
-        got = self.run_check({"engine/src/ledger_engine/ledger/grammar.py": home})
+        got = self.run_check({"engine/src/ledger_engine/kernel/grammar.py": home})
         self.assertTrue(any("no `@concept account-grammar` marker" in p for p in got), got)
 
     def test_a_frontend_marker_fails_while_the_frontend_has_no_home(self) -> None:
@@ -395,15 +395,15 @@ class Markers(unittest.TestCase):
             "from ledger_engine.mirror import names\nimport re\nA = re.compile(names.ACCOUNT_PATTERN)\n": 3,
             "import ledger_engine.mirror.names as n\ndef leaf(x):\n    return x.split(n.SEP)\n": 3,
             "from .names import SEP\ndef leaf(x):\n    return x.split(SEP)\n": 3,
-            "from ledger_engine.ledger import grammar\ndef leaf(x):\n    return x.split(grammar.SEP)\n": 3,
+            "from ledger_engine.kernel import grammar\ndef leaf(x):\n    return x.split(grammar.SEP)\n": 3,
         }
         for user, line in users.items():
             with self.subTest(user=user):
                 got = self.run_check(
                     {
                         "engine/src/ledger_engine/mirror/names.py": names,
-                        "engine/src/ledger_engine/ledger/grammar.py": self.HOMES[
-                            "engine/src/ledger_engine/ledger/grammar.py"
+                        "engine/src/ledger_engine/kernel/grammar.py": self.HOMES[
+                            "engine/src/ledger_engine/kernel/grammar.py"
                         ]
                         + 'SEP = ":"\n',
                         "engine/src/ledger_engine/mirror/user.py": user,
@@ -430,24 +430,25 @@ class RealTrees(unittest.TestCase):
         self.assertGreater(sum(1 for _ in cc.python_files(cc.ROOT)), 100)  # the trees were walked
 
     def test_every_engine_home_is_the_one_the_spec_names(self) -> None:
-        # BL-0116, ARCHITECTURE §2.4: the engine's homes are `ledger.grammar` and `beancount_port`; the mirror's
-        # account kind is computed by its row builders (ADR-0024: "the mirror computes a canonical account kind").
+        # BL-0116, ARCHITECTURE §2.4: the engine's homes are `kernel.grammar` and `beancount_port`; the mirror's
+        # account kind is computed in the kernel (`kernel.values`; ADR-0024: "the mirror computes a canonical account
+        # kind"; S1018 moved it out of the row builders).
         homes = {name: c.homes for name, c in cc.CONCEPTS.items()}
         self.assertEqual(
             homes,
             {
-                "account-grammar": {"engine": "ledger_engine.ledger.grammar"},
-                "currency-grammar": {"engine": "ledger_engine.ledger.grammar"},
-                "account-roots": {"engine": "ledger_engine.ledger.grammar"},
-                "account-kinds": {"engine": "ledger_engine.mirror.core.rows"},
+                "account-grammar": {"engine": "ledger_engine.kernel.grammar"},
+                "currency-grammar": {"engine": "ledger_engine.kernel.grammar"},
+                "account-roots": {"engine": "ledger_engine.kernel.grammar"},
+                "account-kinds": {"engine": "ledger_engine.kernel.values"},
                 "tolerance": {"engine": "ledger_engine.ledger.beancount_port"},
-                "balance-check": {"engine": "ledger_engine.ledger.grammar"},
+                "balance-check": {"engine": "ledger_engine.kernel.grammar"},
                 # S0222 (BL-0250; A-transactions.md B.1.8): the frontend reads the wire's Money in `domain/money.ts`
                 # and writes every number for display in `domain/format.ts`; S0231: the sidecar writes the wire's
                 # amounts in the mirror's plain notation (O1; ADR-0038 S7)
                 "number-parsing": {"engine": "ledger_engine.ledger.beancount_port", "frontend": "src/domain/money.ts"},
                 "number-format": {
-                    "engine": "ledger_engine.mirror.core.rows",
+                    "engine": "ledger_engine.kernel.values",
                     "backend": "app.domain.money",
                     "frontend": "src/domain/format.ts",
                 },

@@ -22,6 +22,7 @@ from beancount import loader
 from beancount.core import data
 from beancount.parser import parser
 
+from ledger_engine.kernel import found as fd
 from ledger_engine.ledger import contract
 from ledger_engine.ledger.core import entry_keys, postings, targets, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
@@ -79,7 +80,7 @@ def make(tmp_path: Path, texts: dict[str, str | bytes] | None = None) -> Ledger:
     return Ledger.make(tmp_path, texts or {"main.beancount": MAIN})
 
 
-def run(lg: Ledger, lookup: targets.Lookup | None = None, **request: Any) -> sd.Produced | se.Refusal:
+def run(lg: Ledger, lookup: fd.Lookup | None = None, **request: Any) -> sd.Produced | se.Refusal:
     found = lookup or lg.mirror().lookup
     return txn_batch.produce(se.Snapshot(lg.files), request, lg.root, found)
 

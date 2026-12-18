@@ -30,7 +30,8 @@ from typing import Any, Final
 
 from pydantic import BaseModel
 
-from app.importing.core.session import FAMILY, SOURCE_NAME
+from app.importing.core.session import SOURCE_NAME
+from app.importing.session_family import FAMILY
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import Caller, NoInput, Op
