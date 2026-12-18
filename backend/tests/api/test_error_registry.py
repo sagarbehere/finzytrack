@@ -203,6 +203,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S1013 (A-transactions TS6): a draft whose save may land; the targets, the identity keys, nothing to change
         "DRAFT_HELD": ErrorClass.CONFLICT,
         "DRAFT_SAVED": ErrorClass.CONFLICT,  # round 1 (V3): the draft's last save landed
+        "DRAFT_UNSETTLED": ErrorClass.CONFLICT,  # round 2 (owner's policy A): this run cannot tell
+        "DRAFT_PROPOSED": ErrorClass.CONFLICT,  # round 2: a proposed draft takes no stage
         "TARGET_CHANGED": ErrorClass.CONFLICT,
         "TARGET_AMBIGUOUS": ErrorClass.CONFLICT,
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
@@ -265,7 +267,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
         "SESSION_HELD",  # S0307: once the save's outcome is known
         "DRAFT_STALE",  # S1012: after reading the draft again
-        "DRAFT_HELD",  # S1013: once the last save's outcome is known
+        "DRAFT_HELD",  # S1013: once the save running now has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable

@@ -58,7 +58,7 @@ PlanId = NewType("PlanId", str)
 PreviewHash = NewType("PreviewHash", str)
 """The SHA-256 (hex) of what the preview showed (the module's docstring; ARCHITECTURE §2.6)."""
 
-type Released = Literal["released", "claimed", "taken", "unknown"]
+type Released = Literal["released", "gone", "claimed", "taken", "unknown"]
 """What `PlanStore.release` found (S1013)."""
 type Fate = Literal["used", "gone", "unknown"]
 """What became of a plan the store no longer gives (`PlanStore.fate`; S0117 round 3)."""
@@ -483,10 +483,12 @@ class PlanStore:
             return plan
 
     def release(self, workspace: str, plan_id: str) -> Released:
-        """A plan a draft holds is given up (S1013, A-transactions B.2.3 "The lifetime rule"), in one step under the
-        store's lock, so no apply claims it between the look and the release: `released` (it was held unclaimed here
-        and is let go, never to be applied), `claimed` (an apply holds it: its save may land), `taken` (an apply took
-        it), `unknown` (this workspace's store holds no such plan: expired, let go, or an earlier run's)."""
+        """A plan a draft holds is given up (S1013, A-transactions B.2.3 "The lifetime rule"; owner's policy A of
+        2026-12-18, "a proposed draft is final"), in one step under the store's lock, so no apply claims it between
+        the look and the release: `released` (it was held unclaimed here and is let go now, never to be applied),
+        `gone` (let go unconfirmed in this run: its TTL, a switch, room for newer plans: never applied), `claimed` (an
+        apply holds it: its save may land), `taken` (an apply took it in this run), `unknown` (the store does not know
+        it: another workspace's, an earlier run's, or one its bounded memory of used and let-go ids has forgotten)."""
         with self._lock:
             self._drop_expired()
             pid = PlanId(plan_id)
@@ -497,7 +499,9 @@ class PlanStore:
                 self._let_go(pid)
                 return "released"
             u = self._used.get(pid)
-            return "taken" if u is not None and u.workspace == workspace else "unknown"
+            if u is not None and u.workspace == workspace:
+                return "taken"
+            return "gone" if self._gone.get(pid) == workspace else "unknown"
 
     def used(self, workspace: str, plan_id: str) -> bool:
         """This workspace's plan of that id was taken (confirmed) in this session, as far as the store remembers

@@ -210,12 +210,13 @@ def again(user: main.UserContainer, key: str, draft_id: str) -> DomainError:
     return refused.value
 
 
-@pytest.mark.error_code("DRAFT_SAVED")
+@pytest.mark.error_code("DRAFT_UNSETTLED")
 def test_r1_a_saved_drafts_adds_are_never_proposed_again_after_a_restart(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """S1013 round 1, RT-2 (High): a restart empties the plan store, which answered the draft's saved plan as never
-    used; the trail's record of the plan tells it. Must not pass: a second plan of the same add."""
+    """S1013 round 1, RT-2 (High); round 2, the owner's policy A ("a proposed draft is final"): after a restart the
+    plan is not this run's to tell, so the draft is `DRAFT_UNSETTLED` and only its discard ends it. Must not pass: a
+    second plan of the same add."""
     user = marked(tmp_path, monkeypatch)
     try:
         key = user.current_workspace().key
@@ -229,9 +230,10 @@ def test_r1_a_saved_drafts_adds_are_never_proposed_again_after_a_restart(
     try:
         key = user.current_workspace().key
         assert key is not None
-        assert again(user, key, draft_id).code == ErrorCode.DRAFT_SAVED
+        assert again(user, key, draft_id).code == ErrorCode.DRAFT_UNSETTLED
         assert copies(tmp_path) == 1
-        call(user, "transactions.drafts.discard", key, {"request_id": str(uuid.uuid4()), "draft_id": draft_id})
+        args = {"request_id": str(uuid.uuid4()), "draft_id": draft_id}
+        assert call(user, "transactions.drafts.discard", key, args).envelope.data.last_save == "unknown"
     finally:
         stopped(user)
 
@@ -249,7 +251,7 @@ def test_r1_a_saved_drafts_adds_are_never_proposed_again_once_the_store_forgot_t
         saved(user, key, plan)
         other = call(user, "transactions.propose_changes", key, {"steps": [add_step(user, key, "Other round 1")]})
         saved(user, key, other.envelope.data)
-        assert again(user, key, draft_id).code == ErrorCode.DRAFT_SAVED
+        assert again(user, key, draft_id).code == ErrorCode.DRAFT_UNSETTLED  # the store forgot it: never free
         assert copies(tmp_path) == 1
     finally:
         stopped(user)

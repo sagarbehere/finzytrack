@@ -11,11 +11,10 @@ call's request id (`app.transactions.steps.step_id`), and the ids it removed.
 
 **The states:** `new` (before the first call), `open`, `proposed` (S1013, TS6: the window proposed the draft, and the
 store holds that plan's id, B.2.3 "The lifetime rule"), and the end `discarded` (the folder is then removed). Events:
-`staged`, `proposed` and `discarded`. A stage keeps a proposed draft proposed (edits on other rows go on while a save
-runs, B.2.3 "Saving"); a new propose names its new plan. Whether a proposed draft is **held** is not a state: it is
-asked of the plan's save when a propose or a discard comes (`app.transactions.propose`: `DRAFT_HELD` while an apply
-holds the plan or its save's outcome is not known, and, until TS18 adds the event that takes a saved plan's steps
-out, also when it was saved). An AI app's draft is never proposed: its propose drops it (B.2.2 "Release").
+`staged`, `proposed` and `discarded`. **A proposed draft is final** (owner's policy A, 2026-12-18): it takes no stage
+(the store answers `NotNow`: `DRAFT_PROPOSED`); a new propose of it, or its discard, is decided by what this run knows
+of its plan's save (`app.transactions.draft_operations.proposed_save`). An AI app's draft is never proposed: its
+propose drops it (B.2.2 "Release").
 
 **The fold** (`steps_of`, the whole draft; `page_of`, one page): the lines in revision order; an added step goes to the
 end, a removed id leaves (one already gone changes nothing). O(lines) per read (B.2.8: O(s) to read a draft back); a
@@ -86,7 +85,6 @@ CHART: Final = Chart(
         Row("open", "staged", "open"),
         Row("open", "proposed", "proposed"),
         Row("open", "discarded", "discarded"),
-        Row("proposed", "staged", "proposed"),
         Row("proposed", "proposed", "proposed"),
         Row("proposed", "discarded", "discarded"),
     ),

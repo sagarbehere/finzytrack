@@ -144,7 +144,7 @@ def test_a_discard_whose_caller_leaves_is_applied_and_its_repeat_answers_it(
             mode="json"
         )
 
-    assert asyncio.run(scenario()) == {}
+    assert asyncio.run(scenario()) == {"last_save": "none"}  # S1013 round 2: what its last save did
     assert rig.draft()["draft"] is None
 
 

@@ -291,9 +291,9 @@ def test_one_draft_per_caller_and_a_second_is_refused_without_evicting(rig: Draf
 def test_discard_ends_the_draft_and_its_repeat_answers_alike(rig: DraftRig) -> None:
     draft_id = rig.staged(append=[step()])["draft_id"]
     rid = uid()
-    assert rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id}) == {}
+    assert rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id}) == {"last_save": "none"}
     assert not (rig.sessions_dir / draft_id).exists()
-    assert rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id}) == {}
+    assert rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id}) == {"last_save": "none"}
     r = rig.post("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
     assert code(r) == (404, "DRAFT_UNKNOWN")
     assert rig.draft()["draft"] is None
@@ -318,7 +318,9 @@ def test_a_damaged_draft_is_unreadable_to_the_window_unknown_to_an_agent_and_the
     assert rig.agent_ok(agent, GET) == {"draft": None, "damaged": []}
     assert code(rig.stage(draft_id=mine, append=[step()])) == (503, "DRAFT_UNREADABLE")
     for draft_id in (mine, theirs):  # INV-22's way out: the window removes a draft it cannot read
-        assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id}) == {}
+        assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id}) == {
+            "last_save": "unknown"
+        }
         assert not (rig.sessions_dir / draft_id).exists()
 
 
@@ -332,7 +334,7 @@ def test_a_draft_whose_steps_do_not_read_is_unreadable_and_the_window_discards_i
     r = rig.request("transactions.drafts.get")
     assert code(r) == (503, "DRAFT_UNREADABLE")
     assert body(r)["error"]["details"] == {"draft_id": mine}
-    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {"last_save": "none"}
 
 
 @pytest.mark.error_code("DRAFT_NEWER")
@@ -432,7 +434,7 @@ def test_an_agents_own_draft_whose_steps_do_not_read_is_unreadable_to_it_and_it_
     edits.write_bytes(json.dumps(line, separators=(",", ":")).encode() + b"\n")
     err = rig.agent_error(agent, GET)
     assert (err["code"], err["details"]) == ("DRAFT_UNREADABLE", {"draft_id": theirs})
-    assert rig.agent_ok(agent, DISCARD, request_id=uid(), draft_id=theirs) == {}
+    assert rig.agent_ok(agent, DISCARD, request_id=uid(), draft_id=theirs) == {"last_save": "none"}
 
 
 # -- fix round 1 (verifier r1 and the data-safety red team) -------------------------------------------------------
@@ -473,7 +475,7 @@ def test_rt1_a_stored_text_utf8_cannot_write_is_the_drafts_damage_and_the_window
     for r in (rig.request("transactions.drafts.get"), rig.request("transactions.drafts.get", draft_id=mine)):
         assert code(r) == (503, "DRAFT_UNREADABLE")
         assert body(r)["error"]["details"] == {"draft_id": mine}
-    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {"last_save": "none"}
 
 
 def test_f3_the_windows_kept_draft_is_found_while_an_ais_draft_is_listed_to_it(rig: DraftRig) -> None:
@@ -528,7 +530,7 @@ def test_f8_stated_a_stage_after_an_earlier_line_that_does_not_read_is_applied_a
     edits.write_bytes(json.dumps(line, separators=(",", ":")).encode() + b"\n" + second)
     assert rig.staged(draft_id=mine, append=[step("c")])["revision"] == 3
     assert code(rig.request("transactions.drafts.get")) == (503, "DRAFT_UNREADABLE")
-    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {"last_save": "none"}
 
 
 @pytest.mark.error_code("REQUEST_ID_REUSED")
@@ -710,7 +712,9 @@ def test_f_r2_2_removes_pass_the_bound_by_one_requests_headroom_only(
             refused += 1
     assert refused > 0
     assert edits.stat().st_size <= limit + 1000
-    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}  # never refused
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {
+        "last_save": "none"
+    }  # never refused
 
 
 def test_f_r2_5_pages_walked_forward_then_back_are_disjoint_and_in_order(rig: DraftRig) -> None:

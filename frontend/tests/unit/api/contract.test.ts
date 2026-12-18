@@ -124,6 +124,8 @@ describe('[S0046] the generated API types', () => {
       | 'DRAFT_TOO_LARGE'
       | 'DRAFT_HELD' // S1013 (A-transactions TS6): a save of the draft's plan may still land
       | 'DRAFT_SAVED' // S1013 round 1: the draft's last save landed
+      | 'DRAFT_UNSETTLED' // S1013 round 2: this run cannot tell whether the draft's save landed
+      | 'DRAFT_PROPOSED' // S1013 round 2: a proposed draft takes no stage
       | 'TARGET_CHANGED'
       | 'TARGET_AMBIGUOUS'
       | 'TARGET_NOT_EDITABLE'

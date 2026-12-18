@@ -2758,9 +2758,15 @@ export interface components {
         };
         /**
          * DraftDiscarded
-         * @description Nothing: the draft is gone.
+         * @description The draft is gone; `last_save` says what its last save did, as this run knows it (`LastSave`).
          */
-        DraftDiscarded: Record<string, never>;
+        DraftDiscarded: {
+            /**
+             * Last Save
+             * @enum {string}
+             */
+            last_save: "none" | "saved" | "not_saved" | "unknown";
+        };
         /** DraftHeldError */
         DraftHeldError: {
             /**
@@ -2801,6 +2807,34 @@ export interface components {
              * @enum {string}
              */
             code: "DRAFT_NEWER";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftProposedError */
+        DraftProposedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_PROPOSED";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */
@@ -2959,6 +2993,34 @@ export interface components {
              * @enum {string}
              */
             code: "DRAFT_UNREADABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** DraftUnsettledError */
+        DraftUnsettledError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_UNSETTLED";
             /** Correlation Id */
             correlation_id: string;
             /** Data Safe */
@@ -3512,7 +3574,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**

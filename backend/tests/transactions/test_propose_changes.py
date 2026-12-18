@@ -482,12 +482,17 @@ def test_an_ai_apps_draft_is_dropped_after_its_plan_and_kept_after_a_refusal(rig
     assert rig.previews.ai == [True, True]
 
 
-@pytest.mark.error_code("DRAFT_HELD")
-def test_a_proposed_draft_whose_save_cannot_be_told_is_held_for_a_propose_and_a_discard(rig: ProposeRig) -> None:
-    """B.2.2's discard row and B.2.3 "The lifetime rule": refused only while the save's outcome is unknown."""
+def proposed(rig: ProposeRig) -> str:
     draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
     rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
-    rig.applies.held = "held"
+    return draft_id
+
+
+@pytest.mark.error_code("DRAFT_HELD")
+def test_a_proposed_draft_whose_save_runs_now_is_held_for_a_propose_and_a_discard(rig: ProposeRig) -> None:
+    """Owner's policy A (2026-12-18): a discard is refused only while a save of the plan runs."""
+    draft_id = proposed(rig)
+    rig.applies.held = "in_flight"
     before = list(rig.previews.orders)
     assert rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2}) == (
         "DRAFT_HELD",
@@ -502,10 +507,9 @@ def test_a_proposed_draft_whose_save_cannot_be_told_is_held_for_a_propose_and_a_
 
 @pytest.mark.error_code("DRAFT_SAVED")
 def test_a_proposed_draft_whose_save_landed_is_never_proposed_again_and_is_discarded(rig: ProposeRig) -> None:
-    """S1013 round 1, V3: once the save is known to have landed, a new propose is refused truthfully (its steps would
-    be saved twice; must not pass: a plan, or DRAFT_HELD's "cannot tell"), and a discard goes ahead."""
-    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
-    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    """Round 1 V3: once this run knows the save landed, a new propose is refused truthfully (its steps would be saved
+    twice) and a discard goes ahead, saying so."""
+    draft_id = proposed(rig)
     rig.applies.held = "applied"
     before = list(rig.previews.orders)
     assert rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2}) == (
@@ -513,19 +517,54 @@ def test_a_proposed_draft_whose_save_landed_is_never_proposed_again_and_is_disca
         {"draft_id": draft_id},
     )
     assert rig.previews.orders == before
-    rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id}) == {"last_save": "saved"}
     assert rig.get("transactions.drafts.get")["data"]["draft"] is None
 
 
-def test_a_proposed_draft_whose_plan_no_apply_holds_proposes_again_and_discards(rig: ProposeRig) -> None:
-    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
-    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+@pytest.mark.error_code("DRAFT_UNSETTLED")
+def test_a_proposed_draft_this_run_cannot_tell_about_is_never_proposed_again_and_is_discarded(rig: ProposeRig) -> None:
+    """Round 2 (High V2-1, owner's policy A): a plan this run does not know (a restart, the store's memory, an outcome
+    not known) is never taken as free. Must not pass: a plan made again."""
+    draft_id = proposed(rig)
+    rig.applies.held = "unknown"
+    before = list(rig.previews.orders)
+    code, details = rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2})
+    assert (code, details) == ("DRAFT_UNSETTLED", {"draft_id": draft_id})
+    assert rig.previews.orders == before
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id}) == {
+        "last_save": "unknown"
+    }
+
+
+def test_a_proposed_draft_whose_plan_this_run_proves_unsaved_proposes_again_and_discards(rig: ProposeRig) -> None:
+    draft_id = proposed(rig)
     rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 2})  # the old plan given up first
     assert rig.applies.released == ["plan-b"]
-    rig.ok("transactions.drafts.stage", {"request_id": uid(), "draft_id": draft_id, "append": [step({"kind": "keep"})]})
-    rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    discarded = rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    assert discarded == {"last_save": "not_saved"}
     assert rig.applies.released == ["plan-b", "plan-b"]
     assert rig.get("transactions.drafts.get")["data"]["draft"] is None
+
+
+@pytest.mark.error_code("DRAFT_PROPOSED")
+@pytest.mark.parametrize("change", ["append", "remove"])
+def test_a_proposed_draft_takes_no_stage(rig: ProposeRig, change: str) -> None:
+    """Round 2 (V2-3, owner's policy A): a proposed draft is final, so no step staged after its propose can be lost
+    with a later discard. Must not pass: a stage accepted into it."""
+    staged = stage(rig, step({"kind": "delete"}, 1))
+    draft_id = staged["draft_id"]
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    files = {p: p.read_bytes() for p in rig.drafts_dir.rglob("*") if p.is_file()}
+    more: dict[str, Any] = (
+        {"append": [step({"kind": "set", "field": "narration", "value": "dinner"}, 3)]}
+        if change == "append"
+        else {"remove": staged["added"]}
+    )
+    code, details = rig.refused(
+        "transactions.drafts.stage", {"request_id": uid(), "draft_id": draft_id, "expected_revision": 2, **more}
+    )
+    assert (code, details) == ("DRAFT_PROPOSED", {"draft_id": draft_id})
+    assert {p: p.read_bytes() for p in rig.drafts_dir.rglob("*") if p.is_file()} == files
 
 
 @pytest.mark.error_code("NOTHING_TO_CHANGE")

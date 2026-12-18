@@ -4839,8 +4839,22 @@
         "type": "object"
       },
       "output": {
-        "description": "Nothing: the draft is gone.",
-        "properties": {},
+        "description": "The draft is gone; `last_save` says what its last save did, as this run knows it (`LastSave`).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved",
+              "unknown"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_save"
+        ],
         "title": "DraftDiscarded",
         "type": "object"
       },
@@ -7602,6 +7616,7 @@
       "errors": [
         "DRAFTS_FULL",
         "DRAFT_NEWER",
+        "DRAFT_PROPOSED",
         "DRAFT_STALE",
         "DRAFT_TOO_LARGE",
         "DRAFT_UNKNOWN",
@@ -11129,6 +11144,7 @@
         "DRAFT_STALE",
         "DRAFT_UNKNOWN",
         "DRAFT_UNREADABLE",
+        "DRAFT_UNSETTLED",
         "ENCRYPTED_FILE_NOT_EDITABLE",
         "ENGINE_QUEUE_FULL",
         "ENGINE_STOPPED",

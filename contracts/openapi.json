@@ -5161,8 +5161,22 @@
         "type": "object"
       },
       "DraftDiscarded": {
-        "description": "Nothing: the draft is gone.",
-        "properties": {},
+        "description": "The draft is gone; `last_save` says what its last save did, as this run knows it (`LastSave`).",
+        "properties": {
+          "last_save": {
+            "enum": [
+              "none",
+              "saved",
+              "not_saved",
+              "unknown"
+            ],
+            "title": "Last Save",
+            "type": "string"
+          }
+        },
+        "required": [
+          "last_save"
+        ],
         "title": "DraftDiscarded",
         "type": "object"
       },
@@ -5302,6 +5316,75 @@
           "correlation_id"
         ],
         "title": "DraftNewerError",
+        "type": "object"
+      },
+      "DraftProposedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DRAFT_PROPOSED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/DraftDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DraftProposedError",
         "type": "object"
       },
       "DraftSavedError": {
@@ -5676,6 +5759,75 @@
           "correlation_id"
         ],
         "title": "DraftUnreadableError",
+        "type": "object"
+      },
+      "DraftUnsettledError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DRAFT_UNSETTLED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/DraftDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DraftUnsettledError",
         "type": "object"
       },
       "DraftView": {
@@ -7157,11 +7309,13 @@
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
                 "DRAFT_HELD": "#/components/schemas/DraftHeldError",
                 "DRAFT_NEWER": "#/components/schemas/DraftNewerError",
+                "DRAFT_PROPOSED": "#/components/schemas/DraftProposedError",
                 "DRAFT_SAVED": "#/components/schemas/DraftSavedError",
                 "DRAFT_STALE": "#/components/schemas/DraftStaleError",
                 "DRAFT_TOO_LARGE": "#/components/schemas/DraftTooLargeError",
                 "DRAFT_UNKNOWN": "#/components/schemas/DraftUnknownError",
                 "DRAFT_UNREADABLE": "#/components/schemas/DraftUnreadableError",
+                "DRAFT_UNSETTLED": "#/components/schemas/DraftUnsettledError",
                 "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
                 "ENCRYPTED_FILE_NOT_EDITABLE": "#/components/schemas/EncryptedFileNotEditableError",
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
@@ -7421,6 +7575,12 @@
               },
               {
                 "$ref": "#/components/schemas/DraftSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/DraftUnsettledError"
+              },
+              {
+                "$ref": "#/components/schemas/DraftProposedError"
               },
               {
                 "$ref": "#/components/schemas/TargetChangedError"

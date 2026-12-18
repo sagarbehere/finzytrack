@@ -129,6 +129,8 @@ class ErrorCode(StrEnum):
     DRAFT_TOO_LARGE = "DRAFT_TOO_LARGE"
     DRAFT_HELD = "DRAFT_HELD"
     DRAFT_SAVED = "DRAFT_SAVED"
+    DRAFT_UNSETTLED = "DRAFT_UNSETTLED"
+    DRAFT_PROPOSED = "DRAFT_PROPOSED"
     TARGET_CHANGED = "TARGET_CHANGED"
     TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
@@ -1308,28 +1310,50 @@ def specs() -> tuple[ErrorSpec, ...]:
             ),
             details=DraftTooLargeDetails,
         ),
-        # S1013 (A-transactions B.2.2, B.2.3 "The lifetime rule"): a save of the draft's steps may have landed
+        # S1013 round 2 (owner's policy A, 2026-12-18: a proposed draft is final): a save of the draft's plan runs now
         ErrorSpec(
             ErrorCode.DRAFT_HELD,
             ErrorClass.CONFLICT,
-            retryable=True,  # once the save's outcome is known
-            message="Finzytrack cannot tell yet whether the last save of this draft's changes landed, so it did "
-            "nothing now.",
+            retryable=True,  # once the save has ended
+            message="A save of the changes in this draft is running now, so Finzytrack did nothing now.",
             data_safe=True,  # nothing was changed or prepared
-            next_step="Wait until the last save shows in Activity as saved or not saved, then try again.",
+            next_step="Wait for the save to end, then try again.",
             details=DraftDetails,
             see="changes_get",
         ),
-        # S1013 round 1 (V3): the draft's last save landed; its steps are still in it until TS18's settle
+        # S1013 round 1 (V3): the draft's save landed in this run
         ErrorSpec(
             ErrorCode.DRAFT_SAVED,
             ErrorClass.CONFLICT,
             retryable=False,
             message="The changes in this draft were already saved, so Finzytrack did not prepare them again.",
             data_safe=True,  # nothing was prepared or written
-            next_step="Discard this draft: its saved changes are in your ledger.",
+            next_step="Discard this draft: its changes are in your ledger.",
             details=DraftDetails,
             see="transactions_drafts_discard",
+        ),
+        # S1013 round 2 (owner's policy A): this run cannot tell whether the draft's save landed (an earlier run's)
+        ErrorSpec(
+            ErrorCode.DRAFT_UNSETTLED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # what this run cannot tell, a retry cannot either
+            message="Finzytrack cannot tell whether the changes in this draft were saved, so it did not prepare them "
+            "again.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Look for them in Activity. If they are not there, discard this draft and make the changes "
+            "again.",
+            details=DraftDetails,
+            see="changes_list",
+        ),
+        # S1013 round 2 (owner's policy A): a proposed draft takes no stage
+        ErrorSpec(
+            ErrorCode.DRAFT_PROPOSED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This draft was already proposed for saving, so no change can be added to it or taken from it.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard this draft first, then make further changes in a new one.",
+            details=DraftDetails,
         ),
         # S1013 (R2-T1): a transaction the change names is not the one the caller read
         ErrorSpec(

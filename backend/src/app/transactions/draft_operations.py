@@ -21,8 +21,10 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   gets `damaged`: the ids of the drafts in this workspace whose files do not read, so it can discard them (INV-22's
   way out); an agent never sees another caller's draft, damaged or not.
 - **`transactions.drafts.discard`** (stage): the caller's draft ended and its files removed; a repeat answers `{}`
-  again (the store keeps the ending call's answer). A draft the window proposed (S1013, TS6) is discarded unless its
-  plan's save cannot be told yet (`DRAFT_HELD`, `held_back`), and its plan, held unclaimed, is let go. The
+  again (the store keeps the ending call's answer). A draft the window proposed (S1013, TS6) is discarded unless a
+  save of its plan runs now (`DRAFT_HELD`); its plan, held unclaimed, is let go; the answer's `last_save` says what
+  that save did as this run knows it (`saved`, `not_saved`, `unknown`: its changes may already be in the ledger).
+  A stage into a proposed draft is `DRAFT_PROPOSED`: a proposed draft is final (owner's policy A, 2026-12-18). The
   window's discard of a draft it cannot read removes it (a damaged draft's owner cannot be told).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
@@ -45,7 +47,7 @@ import secrets
 import uuid
 from collections.abc import Callable, Iterator
 from functools import partial
-from typing import Any, Final, Self
+from typing import Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, model_validator
 from pydantic_core import PydanticSerializationError, to_json
@@ -83,9 +85,10 @@ from app.platform.sessions import Step as Call
 from app.platform.staged import count_key
 from app.transactions.drafts import FAMILY, NAME, TARGET, DraftDamaged, DraftNewer, check_line, line_ops, page_of
 from app.transactions.steps import MAX_INT, StepAnswer, StepId, StepInput, answered
+from app.workspaces.applies import PlanHeld
 from app.workspaces.queues import creation_key, session_key
 
-__all__ = ["OPERATIONS", "held_back", "new_draft_id"]
+__all__ = ["OPERATIONS", "new_draft_id", "proposed_save"]
 
 STAGE_NAME: Final = "transactions.drafts.stage"
 GET_NAME: Final = "transactions.drafts.get"
@@ -148,7 +151,9 @@ class DiscardDraft(BaseModel, frozen=True, extra="forbid"):
 
 
 class DraftDiscarded(BaseModel, frozen=True):
-    """Nothing: the draft is gone."""
+    """The draft is gone; `last_save` says what its last save did, as this run knows it (`LastSave`)."""
+
+    last_save: Literal["none", "saved", "not_saved", "unknown"]
 
 
 def new_draft_id() -> str:
@@ -244,7 +249,9 @@ def _stage(ctx: OpContext, inp: StageDraft) -> Staged:
             raise error(ErrorCode.DRAFTS_FULL, DraftsFullDetails(bound))
         case TooLarge(bound=bound):
             raise error(ErrorCode.DRAFT_TOO_LARGE, DraftTooLargeDetails(bound))
-        case NotNow() | StoppedWrite():  # pragma: no cover (an open draft takes every stage; nothing is streamed)
+        case NotNow():  # S1013 round 2 (owner's policy A): a proposed draft takes no stage
+            raise error(ErrorCode.DRAFT_PROPOSED, DraftDetails(inp.draft_id or ""))
+        case StoppedWrite():  # pragma: no cover (nothing is streamed)
             raise error(ErrorCode.INTERNAL)
 
 
@@ -323,46 +330,55 @@ def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
     return answer
 
 
-def held_back(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str, *, propose: bool = False) -> None:
-    """The rule for a draft the window proposed (S1013, A-transactions B.2.2's discard row, B.2.3 "The lifetime
-    rule"), asked of its plan's save (`WorkspaceApplies.release_plan`, which also lets the plan go when no apply holds
-    it, so a draft given up is never saved by its old plan after): while that save's outcome cannot be told, a discard
-    and a new propose are `DRAFT_HELD {draft_id}`; once the save is known to have landed, a discard goes ahead (the
-    saved changes are in the ledger) and a new propose is `DRAFT_SAVED {draft_id}` (its steps would be saved twice;
-    TS18 adds the settle that takes them out); a save known not to have landed, or none, holds nothing. Taken in the
-    draft's turn; a draft that is not the caller's, or not there, is left to the call's own answer."""
+LastSave = Literal["none", "saved", "not_saved", "unknown"]
+"""What a discarded draft's last save did, as this run of the app knows it (S1013 round 2): `none` (the draft was
+never proposed), `saved`, `not_saved`, `unknown` (an earlier run's save, or one whose outcome is not known: the draft's
+changes may already be in the ledger; Activity tells)."""
+
+
+def proposed_save(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str) -> PlanHeld | None:
+    """What became of the plan of a draft the window proposed (S1013; owner's policy A of 2026-12-18, "a proposed
+    draft is final"), asked of this run's plan store (`WorkspaceApplies.release_plan`, which also lets the plan go
+    when no apply holds it, so a draft given up is never saved by its old plan after); None when the draft is not
+    proposed (or not the caller's, or not there: the call's own answer tells it). Taken in the draft's turn."""
     v = store.view(owner, draft_id)
     if not isinstance(v, View) or v.state != "proposed" or v.plan_id is None or not v.owner.same(owner):
-        return
-    match ctx.ws.release_plan(v.plan_id):
-        case "held":
-            raise error(ErrorCode.DRAFT_HELD, DraftDetails(draft_id))
-        case "applied" if propose:
-            raise error(ErrorCode.DRAFT_SAVED, DraftDetails(draft_id))
-        case _:
-            return
+        return None
+    return ctx.ws.release_plan(v.plan_id)
 
 
-def _discarded(_v: View) -> dict[str, Any]:
-    return {}
+def _discarded(last_save: LastSave, _v: View) -> dict[str, Any]:
+    return {"last_save": last_save}
+
+
+LAST_SAVE: Final[tuple[tuple[str, LastSave], ...]] = (
+    ("free", "not_saved"),
+    ("applied", "saved"),
+    ("unknown", "unknown"),
+)
 
 
 def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
+    """A draft's discard (the module's docstring): refused only while a save of its proposed plan runs
+    (`DRAFT_HELD`); otherwise it goes ahead, its answer saying what the last save did (`last_save`)."""
     ctx.read()
     store = _store(ctx)
     owner = ctx.caller.as_plan()
-    call = Call("discarded", _discarded, body=request_digest(inp))
     try:
-        held_back(ctx, store, owner, inp.draft_id)  # S1013: never while a save of its steps may still land
+        save = proposed_save(ctx, store, owner, inp.draft_id)
+        if save == "in_flight":
+            raise error(ErrorCode.DRAFT_HELD, DraftDetails(inp.draft_id))
+        last: LastSave = "none" if save is None else dict(LAST_SAVE)[save]
+        call = Call("discarded", partial(_discarded, last), body=request_digest(inp))
         out = store.stage(owner, inp.draft_id, inp.request_id, call)  # the owner's only: never another's draft
     except Unreadable:
         # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
         if store.remove_damaged(owner, inp.draft_id):
-            return DraftDiscarded()
+            return DraftDiscarded(last_save="unknown")  # a draft that does not read: whether it was saved is unknown
         raise error(ErrorCode.DRAFT_UNREADABLE, DraftDetails(inp.draft_id)) from None
     match out:
-        case Answered():
-            return DraftDiscarded()
+        case Answered(answer=answer):
+            return DraftDiscarded.model_validate(answer)
         case Reused():
             raise error(ErrorCode.REQUEST_ID_REUSED)
         case Unknown():
@@ -397,6 +413,7 @@ STAGE: Final[Op[Any, Any]] = Op(
     errors=(
         ErrorCode.DRAFT_UNKNOWN,
         ErrorCode.DRAFT_STALE,
+        ErrorCode.DRAFT_PROPOSED,
         ErrorCode.DRAFTS_FULL,
         ErrorCode.DRAFT_TOO_LARGE,
         ErrorCode.DRAFT_UNREADABLE,

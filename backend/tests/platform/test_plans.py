@@ -838,7 +838,7 @@ def test_a_held_unclaimed_plan_is_released_and_never_taken_after() -> None:
     assert plans.release("ws-1", "p1") == "released"
     assert plans.take("ws-1", "p1") is None
     assert plans.fate("ws-1", "p1") == "gone"
-    assert plans.release("ws-1", "p1") == "unknown"
+    assert plans.release("ws-1", "p1") == "gone"  # round 2: let go unconfirmed in this run, never saved
 
 
 def test_a_claimed_plan_is_not_released_and_its_apply_still_takes_it() -> None:
@@ -856,3 +856,15 @@ def test_another_workspaces_plan_and_an_id_never_known_are_unknown_and_kept() ->
     assert plans.release("ws-1", "p1") == "unknown"
     assert plans.find("ws-2", "p1") is not None
     assert plans.release("ws-1", "p9") == "unknown"
+
+
+def test_a_plan_let_go_unconfirmed_is_gone_until_the_store_forgets_it() -> None:
+    """S1013 round 2 (owner's policy A): `gone` only while the store remembers it let go; then `unknown`."""
+    plans = store(max_used=1)
+    plans.add(plan(1))
+    plans.workspace_closed()
+    assert plans.release("ws-1", "p1") == "gone"
+    plans.add(plan(2))
+    plans.workspace_closed()
+    assert plans.release("ws-1", "p1") == "unknown"
+    assert plans.release("ws-2", "p2") == "unknown"  # another workspace's

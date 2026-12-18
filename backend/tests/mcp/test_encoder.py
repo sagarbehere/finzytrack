@@ -285,7 +285,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
     draft = DraftAnswer(draft=DraftView(draft_id="d", revision=1, steps=page), damaged=[])
     jsonschema.validate(Wrapping.of(DraftAnswer).wrap(plain(draft)), listed["transactions_drafts_get"]["outputSchema"])
     jsonschema.validate(
-        Wrapping.of(DraftDiscarded).wrap(plain(DraftDiscarded())), listed["transactions_drafts_discard"]["outputSchema"]
+        Wrapping.of(DraftDiscarded).wrap(plain(DraftDiscarded(last_save="unknown"))),
+        listed["transactions_drafts_discard"]["outputSchema"],
     )
     # S1013: a batch plan's answer: the moved targets' ids are ledger text, wrapped; review reasons ours, bare
     from app.ops.proposal import DropsImportKey
@@ -580,7 +581,7 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # the key's name in AGENT_READ_ONLY and AGENT_CHANGE_LIMIT (the user's text, wrapped as every free text is); S1012:
     # the draft id of DRAFT_UNREADABLE and DRAFT_NEWER (ours, passed back); S1013: DRAFT_HELD's draft id (ours), and
     # the targets of TARGET_CHANGED, TARGET_AMBIGUOUS and TARGET_NOT_EDITABLE (ledger text, wrapped)
-    assert seen == 38  # S1013 round 1: DRAFT_SAVED's draft id (ours)
+    assert seen == 40  # S1013 round 1: DRAFT_SAVED's draft id (ours); round 2: DRAFT_UNSETTLED's, DRAFT_PROPOSED's
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
@@ -697,6 +698,8 @@ def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
                 ("DRAFT_NEWER", "draft_id"),
                 ("DRAFT_HELD", "draft_id"),  # S1013
                 ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
+                ("DRAFT_UNSETTLED", "draft_id"),  # S1013 round 2
+                ("DRAFT_PROPOSED", "draft_id"),
             }
         )
         == TRUSTED_DETAILS

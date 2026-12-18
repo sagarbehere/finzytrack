@@ -9,9 +9,12 @@ from the same declaration, an MCP tool).
   1. **The draft** (when named), in the draft's turn of the app's queue map (so a stage of it waits; R2-T23: a caller
      that leaves does not stop it): read whole with the draft family's fold (`drafts.steps_of`: a damaged or newer
      draft is refused whole, `DRAFT_UNREADABLE`, `DRAFT_NEWER`), at `expected_revision` (else `DRAFT_STALE
-     {revision}`); another caller's draft is `DRAFT_UNKNOWN`. A draft the window proposed before is proposed again
-     only when no save of its earlier plan may still land, and that plan, held unclaimed, is let go (`DRAFT_HELD`,
-     `draft_operations.held_back`).
+     {revision}`); another caller's draft is `DRAFT_UNKNOWN`. **A proposed draft is final** (owner's policy A,
+     2026-12-18): it is proposed again only when this run of the app proves its earlier plan was never saved (let
+     go unconfirmed, or its save known not applied; the plan, held unclaimed, is let go now); a save running now is
+     `DRAFT_HELD`, one known to have landed `DRAFT_SAVED`, anything else (an earlier run's plan, one the store's
+     memory forgot, an outcome not known) `DRAFT_UNSETTLED` (`draft_operations.proposed_save`): never an inference
+     from the store's bounded memory or the trail's retention.
   2. **The targets**, each `{id, content_hash}` with the `key_digest` the step was made on (R2-T1), found in the
      pinned generation (`listing.referenced`): none is `TARGET_CHANGED {targets}`; two written entries (two key
      digests or places) `TARGET_AMBIGUOUS {targets}`; a transaction no written entry stands for (a pad's) is
@@ -44,8 +47,9 @@ from the same declaration, an MCP tool).
   `TARGET_AMBIGUOUS {targets}` when two written entries do.
 
 **Stated limits.** A step on "all matching" transactions is refused until TS7 (`app.transactions.fold`). The
-engine's target refusals name no target. A plan a draft held in an earlier run of the app is not asked about (the
-plan store forgets at a restart: TS18 reads such a save by its change id). The `review_reasons` are bound into the
+engine's target refusals name no target. A draft proposed before a restart (or whose plan the store's memory forgot)
+is `DRAFT_UNSETTLED`: the user checks Activity and discards it and makes the changes again (the owner's accepted
+cost of policy A; TS18's settle may refine it). The `review_reasons` are bound into the
 plan's hash but not yet written in the change's trail record (BL-1016); the summary that says the same is.
 """
 
@@ -74,7 +78,7 @@ from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
 from app.platform.sessions import Step as Call
 from app.transactions.add import MAX_TEXT
-from app.transactions.draft_operations import held_back
+from app.transactions.draft_operations import proposed_save
 from app.transactions.drafts import FAMILY, NAME, DraftDamaged, DraftNewer, steps_of
 from app.transactions.fold import Folded, TargetKey, fold
 from app.transactions.moves import TargetMove, moves
@@ -349,7 +353,15 @@ def _from_draft(ctx: OpContext, inp: ProposeChanges, draft_id: str) -> BatchProp
     view, steps = got[1]
     if view.revision != inp.expected_revision:
         raise error(ErrorCode.DRAFT_STALE, DraftStaleDetails(view.revision))
-    held_back(ctx, store, owner, draft_id, propose=True)
+    match proposed_save(ctx, store, owner, draft_id):  # a proposed draft is final (owner's policy A, 2026-12-18)
+        case "in_flight":
+            raise error(ErrorCode.DRAFT_HELD, DraftDetails(draft_id))
+        case "applied":
+            raise error(ErrorCode.DRAFT_SAVED, DraftDetails(draft_id))
+        case "unknown":
+            raise error(ErrorCode.DRAFT_UNSETTLED, DraftDetails(draft_id))
+        case "free" | None:
+            pass
     if not steps:
         raise error(ErrorCode.NOTHING_TO_CHANGE)
     answer = _plan(ctx, CHANGES, steps, inp.reason)
@@ -472,6 +484,7 @@ DRAFT_ERRORS: Final = (
     ErrorCode.DRAFT_NEWER,
     ErrorCode.DRAFT_HELD,
     ErrorCode.DRAFT_SAVED,
+    ErrorCode.DRAFT_UNSETTLED,
 )
 """`PROPOSE_ERRORS` and the draft's (written out: a module's constant is a literal, INV-11's scan)."""
 

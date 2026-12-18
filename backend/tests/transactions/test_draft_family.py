@@ -48,9 +48,10 @@ def test_the_chart_rows() -> None:
     assert CHART.to("new", "staged") == "open"
     assert CHART.to("open", "staged") == "open"
     assert CHART.to("open", "discarded") == "discarded"
-    # S1013 (TS6): the window's propose records its plan; a stage keeps the draft proposed, a propose renews it
+    # S1013 (TS6): the window's propose records its plan; a propose renews it; round 2 (owner's policy A, "a proposed
+    # draft is final"): a proposed draft takes no stage
     assert CHART.to("open", "proposed") == "proposed"
-    assert CHART.to("proposed", "staged") == "proposed"
+    assert CHART.to("proposed", "staged") is None
     assert CHART.to("proposed", "proposed") == "proposed"
     assert CHART.to("proposed", "discarded") == "discarded"
     assert CHART.ends == frozenset({"discarded"})
@@ -62,7 +63,6 @@ def test_the_chart_rows() -> None:
                 ("open", "staged"),
                 ("open", "discarded"),
                 ("open", "proposed"),
-                ("proposed", "staged"),
                 ("proposed", "proposed"),
                 ("proposed", "discarded"),
             }
