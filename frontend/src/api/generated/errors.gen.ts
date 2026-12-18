@@ -41,6 +41,7 @@ export const serverErrorClasses = {
   DRAFTS_FULL: 'conflict',
   DRAFT_HELD: 'conflict',
   DRAFT_NEWER: 'unavailable',
+  DRAFT_SAVED: 'conflict',
   DRAFT_STALE: 'conflict',
   DRAFT_TOO_LARGE: 'conflict',
   DRAFT_UNKNOWN: 'not_found',

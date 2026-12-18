@@ -46,7 +46,7 @@ from app.platform.errors import (
     WritesPausedDetails,
     error,
 )
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PlanPolicy, PlanStore, PreviewHash
 from app.platform.trail import (
     MAX_SEQ,
     AckedError,
@@ -3150,3 +3150,87 @@ def test_a_drafts_plan_whose_save_cannot_tell_or_still_runs_is_held(rig: ApplyRi
     rig.trail.hold.set()
     worker.join(DEADLINE)
     assert rig.applies.release_plan(W1, q.plan_id) == "applied"
+
+
+def restarted_applies(rig: ApplyRig, tmp_path: Path, **policy: Any) -> WorkspaceApplies:
+    """The same trail with a new plan store (a restart, or a store that forgot), as a new run of the app reads it."""
+    plans = PlanStore(rig.clock, PlanPolicy(**policy))
+    return WorkspaceApplies(
+        dataclasses.replace(rig.services, plans=plans),
+        rig.trail,
+        ChangeMemory(),
+        tmp_path / "app",
+        tmp_path / "cache",
+        limit=rig.limit,
+    )
+
+
+def test_r1_a_saved_plan_the_store_no_longer_knows_is_found_applied_in_the_trail(rig: ApplyRig, tmp_path: Path) -> None:
+    """S1013 round 1, RT-1 and RT-2 (High): a restart empties the store, and a store forgets a taken plan past
+    `max_used`; "unknown" was read as free, so a saved draft's adds were saved again. Must not pass: `free` here."""
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert restarted_applies(rig, tmp_path).release_plan(W1, p.plan_id) == "applied"
+
+
+def test_r1_a_plan_the_store_forgot_after_later_applies_is_found_applied(rig: ApplyRig, tmp_path: Path) -> None:
+    """RT-1: the store remembers at most `max_used` taken plans (here 1, standing for 256 later applies)."""
+    rig.plans = PlanStore(rig.clock, PlanPolicy(max_used=1))
+    rig.services = dataclasses.replace(rig.services, plans=rig.plans)
+    rig.applies = dataclasses.replace(rig.applies, services=rig.services)
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    q = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(q), Applied)
+    assert rig.plans.fate(W1, p.plan_id) == "unknown"  # forgotten
+    assert rig.applies.release_plan(W1, p.plan_id) == "applied"
+
+
+def test_r1_a_plan_the_trail_never_names_is_free_and_one_not_saved_is_free(rig: ApplyRig, tmp_path: Path) -> None:
+    assert restarted_applies(rig, tmp_path).release_plan(W1, "p-never") == "free"
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    rig.apply(p)
+    assert restarted_applies(rig, tmp_path).release_plan(W1, p.plan_id) == "free"
+
+
+def test_r1_a_plan_whose_record_cannot_tell_is_held(rig: ApplyRig, tmp_path: Path) -> None:
+    """After a restart a pending record with no outcome is `unknown` until the open settles it; a record that does not
+    read, or a record set aside, cannot tell either: held, never free."""
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
+    rig.apply(p)
+    assert restarted_applies(rig, tmp_path).release_plan(W1, p.plan_id) == "held"
+    ((cid, _),) = rig.trail.pending.items()
+    rig.trail.unreadable.add(cid)
+    assert restarted_applies(rig, tmp_path).release_plan(W1, "p-other") == "held"
+    rig.trail.unreadable.clear()
+    rig.trail.set_aside_count = lambda _w: 1  # type: ignore[method-assign]
+    assert restarted_applies(rig, tmp_path).release_plan(W1, "p-other") == "held"
+
+
+def test_r1_the_kept_plan_binds_the_proposes_review_reasons_and_its_summary_from_the_entries(rig: ApplyRig) -> None:
+    """Round 1 (found while fixing V1): the kept plan's binding dropped `review_reasons`, so the hash did not bind
+    them; and the summary is made from the entries the kept plan lists (V1)."""
+    binding = dataclasses.replace(BINDING, review_reasons=(("drops_import_key", 1),))
+    rig.engine.scripted["preview"].append(rig.answer_v3())
+    ticket = submit_preview(
+        rig.services,
+        rig.target,
+        rig.generation,
+        MUTATOR,
+        {"edits": []},
+        binding,
+        summary=lambda entries: f"listed {None if entries is None else len(entries)}",
+    )
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    value = getattr(out, "value", None)
+    assert isinstance(value, Previewed), out
+    kept = rig.plans.find(W1, value.plan_id)
+    assert kept is not None
+    assert kept.binding.review_reasons == (("drops_import_key", 1),)
+    assert kept.binding.summary == "listed 1"

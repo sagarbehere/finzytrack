@@ -724,5 +724,6 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
         "EDIT_SENT_TO_ADD": "transactions_propose_edit",  # S1013 (BL-0627)
         "DRAFT_HELD": "changes_get",  # S1013: the last save's outcome
+        "DRAFT_SAVED": "transactions_drafts_discard",  # S1013 round 1: its saved changes are in the ledger
         "TARGET_CHANGED": "transactions_get",  # S1013: read the transaction again
     }

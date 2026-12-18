@@ -9,6 +9,9 @@ date"), INV-13 (only `changes.apply` writes). The ledger's bytes are read back a
 
 from __future__ import annotations
 
+import functools
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -17,8 +20,12 @@ from typing import Any
 import pytest
 
 from app import main
+from app.domain.errors import DomainError
+from app.platform.adapters.app_folder import AppFolder
+from app.platform.errors import ErrorCode
+from app.platform.plans import PlanPolicy, PlanStore
 from tests.changes.test_apply_real_engine import marked
-from tests.ops.test_operations_real_engine import call, ledger_bytes, stopped
+from tests.ops.test_operations_real_engine import DEADLINE, ENGINE_VENV, call, ledger_bytes, no_log, stopped
 
 pytestmark = [
     pytest.mark.needs_process_control,
@@ -148,3 +155,144 @@ def test_a_cost_correction_keeps_the_lots_date_in_the_saved_text(copy: main.User
     text = b"".join(ledger_bytes(tmp_path / "Demo").values()).decode()
     assert "3 LOTX {12.00 USD, 2026-11-01}" in text
     assert "{10.00 USD" not in text
+
+
+# -- S1013 round 1: a saved draft is never saved twice (RT-1, RT-2), the summary (V1), the targets' ids (V2) ---------
+
+MARK = "Dup by round 1"
+
+
+def restarted(tmp_path: Path) -> main.UserContainer:
+    """The same app folders and workspace, a new run's container (its plan store is new)."""
+    data, cache, books = tmp_path / "local", tmp_path / "cache", tmp_path / "Demo"
+    folders = ["--app-local-data", str(data), "--app-cache", str(cache)]
+    args = main.parse_args([*folders, "--workspace", str(books), "--engine-venv", str(ENGINE_VENV)])
+    container = main.build_user_container(args, AppFolder.of(args.app_local_data), no_log, "9.9.9-test")
+    container.boot.start(container.jobs.start(hold_window=True))
+    end = time.monotonic() + DEADLINE
+    tick = threading.Event()
+    while container.current_workspace().key is None and time.monotonic() < end:
+        tick.wait(0.05)
+    assert container.current_workspace().key is not None
+    return container
+
+
+def add_step(user: main.UserContainer, key: str, narration: str = MARK) -> dict[str, Any]:
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    new = {
+        "date": "2026-11-21",
+        "payee": "Round Shop",
+        "narration": narration,
+        "postings": [{"account": spend, "units": "7.25", "commodity": "USD"}, {"account": pay}],
+    }
+    return {"action": {"kind": "add", "transaction": new}}
+
+
+def copies(tmp_path: Path) -> int:
+    return b"".join(ledger_bytes(tmp_path / "Demo").values()).decode().count(f'"{MARK}"')
+
+
+def proposed_draft(user: main.UserContainer, key: str) -> tuple[str, Any]:
+    staged = call(
+        user, "transactions.drafts.stage", key, {"request_id": str(uuid.uuid4()), "append": [add_step(user, key)]}
+    )
+    d = staged.envelope.data
+    plan = call(user, "transactions.propose_changes", key, {"draft_id": d.draft_id, "expected_revision": d.revision})
+    return d.draft_id, plan.envelope.data
+
+
+def again(user: main.UserContainer, key: str, draft_id: str) -> DomainError:
+    revision = call(user, "transactions.drafts.get", key, {"draft_id": draft_id}).envelope.data.draft.revision
+    with pytest.raises(DomainError) as refused:
+        call(user, "transactions.propose_changes", key, {"draft_id": draft_id, "expected_revision": revision})
+    return refused.value
+
+
+@pytest.mark.error_code("DRAFT_SAVED")
+def test_r1_a_saved_drafts_adds_are_never_proposed_again_after_a_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1013 round 1, RT-2 (High): a restart empties the plan store, which answered the draft's saved plan as never
+    used; the trail's record of the plan tells it. Must not pass: a second plan of the same add."""
+    user = marked(tmp_path, monkeypatch)
+    try:
+        key = user.current_workspace().key
+        assert key is not None
+        draft_id, plan = proposed_draft(user, key)
+        saved(user, key, plan)
+        assert again(user, key, draft_id).code == ErrorCode.DRAFT_SAVED  # the same run
+    finally:
+        stopped(user)
+    user = restarted(tmp_path)
+    try:
+        key = user.current_workspace().key
+        assert key is not None
+        assert again(user, key, draft_id).code == ErrorCode.DRAFT_SAVED
+        assert copies(tmp_path) == 1
+        call(user, "transactions.drafts.discard", key, {"request_id": str(uuid.uuid4()), "draft_id": draft_id})
+    finally:
+        stopped(user)
+
+
+def test_r1_a_saved_drafts_adds_are_never_proposed_again_once_the_store_forgot_the_plan(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-1 (High): the plan store remembers `max_used` taken plans (here 1, standing for 256 later applies)."""
+    monkeypatch.setattr(main, "PlanStore", functools.partial(PlanStore, policy=PlanPolicy(max_used=1)))
+    user = marked(tmp_path, monkeypatch)
+    try:
+        key = user.current_workspace().key
+        assert key is not None
+        draft_id, plan = proposed_draft(user, key)
+        saved(user, key, plan)
+        other = call(user, "transactions.propose_changes", key, {"steps": [add_step(user, key, "Other round 1")]})
+        saved(user, key, other.envelope.data)
+        assert again(user, key, draft_id).code == ErrorCode.DRAFT_SAVED
+        assert copies(tmp_path) == 1
+    finally:
+        stopped(user)
+
+
+def test_r1_the_summary_counts_only_what_the_plan_changes(copy: main.UserContainer) -> None:
+    """V1: a step that sets a narration to its own value changes nothing; the summary counts the engine's entries."""
+    key = copy.current_workspace().key
+    assert key is not None
+    first, second = plain_blocks(copy, key)[:2]
+    steps = [
+        {
+            "scope": {"kind": "targets", "targets": [ref(first)]},
+            "action": {"kind": "set", "field": "narration", "value": first.narration},
+        },
+        {
+            "scope": {"kind": "targets", "targets": [ref(second)]},
+            "action": {"kind": "set", "field": "narration", "value": "Edited by V1"},
+        },
+    ]
+    plan = call(copy, "transactions.propose_changes", key, {"steps": steps}).envelope.data
+    assert plan.summary == "Change 1 transaction."
+
+
+def test_r1_a_twins_id_is_never_told_wrong(copy: main.UserContainer) -> None:
+    """V2: twins `h` and `h-1`; deleting `h` and tagging `h-1` leaves the survivor with id `h`. `targets` tells it
+    absent or exactly as the list then answers it."""
+    key = copy.current_workspace().key
+    assert key is not None
+    twin = add_step(copy, key, "Twin by round 1")
+    saved(copy, key, call(copy, "transactions.propose_changes", key, {"steps": [twin, twin]}).envelope.data)
+    twins = call(copy, "transactions.list", key, {"limit": 200, "text": "Twin by round 1"}).envelope.data.items
+    a, b = sorted(twins, key=lambda t: len(t.id))
+    assert b.id == f"{a.id}-1"
+    steps = [
+        {"scope": {"kind": "targets", "targets": [ref(a)]}, "action": {"kind": "delete"}},
+        {"scope": {"kind": "targets", "targets": [ref(b)]}, "action": {"kind": "tags", "add": ["r1"]}},
+    ]
+    plan = call(copy, "transactions.propose_changes", key, {"steps": steps}).envelope.data
+    assert plan.targets is not None
+    told = {m.old.id: m.new for m in plan.targets}[b.id]
+    assert told is not None
+    saved(copy, key, plan)
+    [left] = call(copy, "transactions.list", key, {"limit": 200, "text": "Twin by round 1"}).envelope.data.items
+    assert told.id is None or told.id == left.id
+    assert told.key_digest == left.key_digest

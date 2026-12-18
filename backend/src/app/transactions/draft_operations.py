@@ -21,8 +21,8 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   gets `damaged`: the ids of the drafts in this workspace whose files do not read, so it can discard them (INV-22's
   way out); an agent never sees another caller's draft, damaged or not.
 - **`transactions.drafts.discard`** (stage): the caller's draft ended and its files removed; a repeat answers `{}`
-  again (the store keeps the ending call's answer). A draft the window proposed (S1013, TS6) is discarded only when no
-  save of its plan may still land: `DRAFT_HELD` otherwise (`held_back`), and its plan, held unclaimed, is let go. The
+  again (the store keeps the ending call's answer). A draft the window proposed (S1013, TS6) is discarded unless its
+  plan's save cannot be told yet (`DRAFT_HELD`, `held_back`), and its plan, held unclaimed, is let go. The
   window's discard of a draft it cannot read removes it (a damaged draft's owner cannot be told).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
@@ -323,16 +323,24 @@ def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
     return answer
 
 
-def held_back(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str) -> None:
-    """`DRAFT_HELD {draft_id}` when the draft is proposed and a save of its plan may still land, or landed and its
-    steps are still in the draft (S1013, A-transactions B.2.3 "The lifetime rule"; `WorkspaceApplies.release_plan`,
-    which lets the plan go when no apply holds it, so a draft given up is never saved by its old plan after). Taken in
-    the draft's turn; a draft that is not the caller's, or not there, is left to the call's own answer."""
+def held_back(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str, *, propose: bool = False) -> None:
+    """The rule for a draft the window proposed (S1013, A-transactions B.2.2's discard row, B.2.3 "The lifetime
+    rule"), asked of its plan's save (`WorkspaceApplies.release_plan`, which also lets the plan go when no apply holds
+    it, so a draft given up is never saved by its old plan after): while that save's outcome cannot be told, a discard
+    and a new propose are `DRAFT_HELD {draft_id}`; once the save is known to have landed, a discard goes ahead (the
+    saved changes are in the ledger) and a new propose is `DRAFT_SAVED {draft_id}` (its steps would be saved twice;
+    TS18 adds the settle that takes them out); a save known not to have landed, or none, holds nothing. Taken in the
+    draft's turn; a draft that is not the caller's, or not there, is left to the call's own answer."""
     v = store.view(owner, draft_id)
     if not isinstance(v, View) or v.state != "proposed" or v.plan_id is None or not v.owner.same(owner):
         return
-    if ctx.ws.release_plan(v.plan_id) != "free":
-        raise error(ErrorCode.DRAFT_HELD, DraftDetails(draft_id))
+    match ctx.ws.release_plan(v.plan_id):
+        case "held":
+            raise error(ErrorCode.DRAFT_HELD, DraftDetails(draft_id))
+        case "applied" if propose:
+            raise error(ErrorCode.DRAFT_SAVED, DraftDetails(draft_id))
+        case _:
+            return
 
 
 def _discarded(_v: View) -> dict[str, Any]:

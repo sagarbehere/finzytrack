@@ -128,6 +128,7 @@ class ErrorCode(StrEnum):
     DRAFT_NEWER = "DRAFT_NEWER"
     DRAFT_TOO_LARGE = "DRAFT_TOO_LARGE"
     DRAFT_HELD = "DRAFT_HELD"
+    DRAFT_SAVED = "DRAFT_SAVED"
     TARGET_CHANGED = "TARGET_CHANGED"
     TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
@@ -1312,11 +1313,23 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.DRAFT_HELD,
             ErrorClass.CONFLICT,
             retryable=True,  # once the save's outcome is known
-            message="A save of this draft's changes is still being checked, so the draft was not changed now.",
-            data_safe=True,  # nothing was changed
-            next_step="Wait until the last save is known (it shows in Activity), then try again.",
+            message="Finzytrack cannot tell yet whether the last save of this draft's changes landed, so it did "
+            "nothing now.",
+            data_safe=True,  # nothing was changed or prepared
+            next_step="Wait until the last save shows in Activity as saved or not saved, then try again.",
             details=DraftDetails,
             see="changes_get",
+        ),
+        # S1013 round 1 (V3): the draft's last save landed; its steps are still in it until TS18's settle
+        ErrorSpec(
+            ErrorCode.DRAFT_SAVED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The changes in this draft were already saved, so Finzytrack did not prepare them again.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Discard this draft: its saved changes are in your ledger.",
+            details=DraftDetails,
+            see="transactions_drafts_discard",
         ),
         # S1013 (R2-T1): a transaction the change names is not the one the caller read
         ErrorSpec(

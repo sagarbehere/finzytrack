@@ -87,7 +87,7 @@ def test_edited_targets_pair_with_changed_entries_by_file_and_line() -> None:
     entries = [
         changed("n-twin", "d" * 64, "x2", "lunch"),
         changed("n-meta", "e" * 64, "x1", "lunch"),
-        changed("n-fallback", H1, "x0", "lunch"),
+        changed("n-fallback", "f" * 64, "x0", "lunch"),  # its narration is in the content hash: a new hash
     ]
     got = moves(folded([FALLBACK, META, TWIN]), rows, entries)
     assert got is not None
@@ -97,7 +97,7 @@ def test_edited_targets_pair_with_changed_entries_by_file_and_line() -> None:
     assert (meta.id, meta.key_digest) == ("k:import-1", "n-meta")
     fb = by_old[FALLBACK]
     assert fb is not None
-    assert (fb.id, fb.content_hash) == (H1, H1)
+    assert (fb.id, fb.content_hash) == (None, "f" * 64)  # a content-fallback id: only the next build tells it
     tw = by_old[TWIN]
     assert tw is not None
     assert (tw.id, tw.content_hash, tw.key_digest) == (None, "d" * 64, "n-twin")
@@ -116,7 +116,26 @@ def test_a_deleted_target_goes_nowhere_and_an_untouched_one_stays() -> None:
     assert got is not None
     assert got[0].new is None
     assert got[1].new is not None
-    assert (got[1].new.id, got[1].new.key_digest) == ("t-b", "k-t-b")
+    assert (got[1].new.id, got[1].new.key_digest) == ("t-b", "k-t-b")  # an id from metadata: kept
+
+
+def test_a_content_fallback_id_is_never_told_moved_or_not() -> None:
+    """S1013 round 1, RT-3 and V2: twins `h` and `h-1` (the README's rule 4); the plan deletes `h` and edits `h-1`
+    without moving its hash, so after the save the survivor's id is `h`. Its ordinal counts every transaction of its
+    hash in the ledger's load order, which only the next build counts: the id is absent, never `h-1` (exact or absent,
+    INV-22); so is an untouched twin's beside a deleted one. Must not pass: `h-1` told."""
+    elder: TargetKey = (H2, H2)
+    younger: TargetKey = (f"{H2}-1", H2)
+    rows: dict[TargetKey, TransactionRow] = {elder: row(elder, 10), younger: row(younger, 20)}
+    edited = moves(
+        folded([younger], deleted=(elder,)), rows, [removed("k-" + H2), changed("n-y", H2, "lunch", "lunch")]
+    )
+    assert edited is not None
+    assert [m.new.id if m.new is not None else "gone" for m in edited] == [None, "gone"]
+    untouched = moves(folded([], deleted=(elder,), same=(younger,)), rows, [removed("k-" + H2)])
+    assert untouched is not None
+    assert untouched[1].new is not None
+    assert (untouched[1].new.id, untouched[1].new.content_hash) == (None, H2)
 
 
 def test_the_map_is_absent_when_the_plan_lists_no_entries_or_the_pairing_does_not_hold() -> None:

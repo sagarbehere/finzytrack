@@ -304,9 +304,24 @@ def test_an_add_is_proposed_with_no_target(rig: ProposeRig) -> None:
         "narration": "rent",
         "postings": [{"account": "Expenses:Food", "units": "5", "commodity": "USD"}, {"account": "Assets:Cash"}],
     }
+    added = dataclasses.replace(changed_entry(1, "rent", "rent"), change="added", old=None)
+    rig.previews.answer = kept(added)
     answer = rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": new}}]})
     assert rig.sent()[0]["adds"][0]["narration"] == "rent"
     assert answer["summary"] == "Add 1 transaction."
+
+
+def test_the_summary_counts_the_transactions_the_plan_changes_not_those_asked(rig: ProposeRig) -> None:
+    """S1013 round 1, V1: a step that leaves a target as it is does not count; when the plan lists no entries (an
+    edit the list cannot show), the summary says "up to"."""
+    steps = [step({"kind": "set", "field": "narration", "value": "dinner"}, 1, 3)]
+    answer = rig.ok(CHANGES, {"steps": steps})  # the engine lists one changed entry
+    assert answer["summary"] == "Change 1 transaction."
+    assert rig.previews.bindings[-1].summary == "Change 1 transaction."  # the hash binds what is shown
+    rig.previews.answer = dataclasses.replace(kept(), entries=None)
+    answer = rig.ok(CHANGES, {"steps": steps})
+    assert answer["summary"] == "Change up to 2 transactions."
+    assert rig.previews.bindings[-1].summary == "Change up to 2 transactions."
 
 
 # -- the targets -------------------------------------------------------------------------------------------------------
@@ -468,11 +483,11 @@ def test_an_ai_apps_draft_is_dropped_after_its_plan_and_kept_after_a_refusal(rig
 
 
 @pytest.mark.error_code("DRAFT_HELD")
-@pytest.mark.parametrize("held", ["held", "applied"])
-def test_a_proposed_draft_whose_save_may_land_or_landed_is_held(rig: ProposeRig, held: PlanHeld) -> None:
+def test_a_proposed_draft_whose_save_cannot_be_told_is_held_for_a_propose_and_a_discard(rig: ProposeRig) -> None:
+    """B.2.2's discard row and B.2.3 "The lifetime rule": refused only while the save's outcome is unknown."""
     draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
     rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
-    rig.applies.held = held
+    rig.applies.held = "held"
     before = list(rig.previews.orders)
     assert rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2}) == (
         "DRAFT_HELD",
@@ -483,6 +498,23 @@ def test_a_proposed_draft_whose_save_may_land_or_landed_is_held(rig: ProposeRig,
     assert code == "DRAFT_HELD"
     assert rig.applies.released == ["plan-b", "plan-b"]
     assert rig.get("transactions.drafts.get")["data"]["draft"] is not None
+
+
+@pytest.mark.error_code("DRAFT_SAVED")
+def test_a_proposed_draft_whose_save_landed_is_never_proposed_again_and_is_discarded(rig: ProposeRig) -> None:
+    """S1013 round 1, V3: once the save is known to have landed, a new propose is refused truthfully (its steps would
+    be saved twice; must not pass: a plan, or DRAFT_HELD's "cannot tell"), and a discard goes ahead."""
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    rig.applies.held = "applied"
+    before = list(rig.previews.orders)
+    assert rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2}) == (
+        "DRAFT_SAVED",
+        {"draft_id": draft_id},
+    )
+    assert rig.previews.orders == before
+    rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    assert rig.get("transactions.drafts.get")["data"]["draft"] is None
 
 
 def test_a_proposed_draft_whose_plan_no_apply_holds_proposes_again_and_discards(rig: ProposeRig) -> None:

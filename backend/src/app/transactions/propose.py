@@ -68,6 +68,7 @@ from app.ops.fields import SessionId, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Caller, Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
+from app.platform.engine import PreviewEntry
 from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, TargetRef, TargetsDetails, error
 from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
@@ -255,15 +256,24 @@ def _count(n: int, noun: str = "transaction") -> str:
     return f"{n} {noun}" if n == 1 else f"{n} {noun}s"
 
 
-def describe(folded: Folded) -> str:
-    """The summary (shared-layer §2.1: Finzytrack's own words, never ledger text)."""
+def describe(folded: Folded, entries: Sequence[PreviewEntry] | None) -> str:
+    """The summary (shared-layer §2.1: Finzytrack's own words, never ledger text), made from the entries the kept plan
+    lists (S1013 round 1, V1): the transactions it changes are its `changed` entries, never the targets asked (a step
+    may leave one as it is); when the plan lists none (an edit of only a cost, a price or metadata, S0268 policy 4), the
+    targets the request edits, said as "up to". A delete always removes its target and an add always adds one."""
     parts: list[str] = []
-    if folded.edited:
-        parts.append(f"change {_count(len(folded.edited))}")
+    if entries is not None:
+        changed = sum(1 for e in entries if e.change == "changed")
+        if changed:
+            parts.append(f"change {_count(changed)}")
+    elif folded.edited:
+        parts.append(f"change up to {_count(len(folded.edited))}")
     if folded.deleted:
         parts.append(f"delete {_count(len(folded.deleted))}")
     if folded.added:
         parts.append(f"add {_count(folded.added)}")
+    if not parts:
+        parts.append("change no transaction")  # the engine refuses a plan that changes nothing: never shown
     head = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     text = head[0].upper() + head[1:] + "."
     n = folded.import_keys_deleted
@@ -283,7 +293,6 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
     rows = _found(ctx, _named(steps))
     folded = fold(steps, rows)
     require_declared(pinned.reader, folded.accounts)
-    summary = describe(folded)
     reasons: list[ReviewReason] = []
     if folded.import_keys_deleted:
         reasons.append(DropsImportKey(kind="drops_import_key", count=folded.import_keys_deleted))
@@ -291,7 +300,6 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         op=f"{op}@1",
         proposer=ctx.caller.as_plan(),
         reason=reason,
-        summary=summary,
         review_reasons=tuple((r.kind, r.count) for r in reasons),
     )
     reader = pinned.reader
@@ -303,10 +311,11 @@ def _plan(ctx: OpContext, op: str, steps: Sequence[tuple[str, StepInput]], reaso
         binding=binding,
         guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
+        summary=lambda entries: describe(folded, entries),  # from the kept plan's entries (round 1, V1)
     )
     if isinstance(kept, DomainError):
         raise kept
-    answer = proposal_from(kept, summary, reasons)
+    answer = proposal_from(kept, describe(folded, kept.entries), reasons)
     return BatchProposal(**dict(answer), targets=moves(folded, rows, kept.entries))
 
 
@@ -340,7 +349,7 @@ def _from_draft(ctx: OpContext, inp: ProposeChanges, draft_id: str) -> BatchProp
     view, steps = got[1]
     if view.revision != inp.expected_revision:
         raise error(ErrorCode.DRAFT_STALE, DraftStaleDetails(view.revision))
-    held_back(ctx, store, owner, draft_id)
+    held_back(ctx, store, owner, draft_id, propose=True)
     if not steps:
         raise error(ErrorCode.NOTHING_TO_CHANGE)
     answer = _plan(ctx, CHANGES, steps, inp.reason)
@@ -462,6 +471,7 @@ DRAFT_ERRORS: Final = (
     ErrorCode.DRAFT_UNREADABLE,
     ErrorCode.DRAFT_NEWER,
     ErrorCode.DRAFT_HELD,
+    ErrorCode.DRAFT_SAVED,
 )
 """`PROPOSE_ERRORS` and the draft's (written out: a module's constant is a literal, INV-11's scan)."""
 

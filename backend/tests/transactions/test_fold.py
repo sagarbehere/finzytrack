@@ -431,3 +431,32 @@ def test_steps_that_change_nothing_are_nothing_to_change() -> None:
     assert e.code == ErrorCode.NOTHING_TO_CHANGE
     e = refused(step({"kind": "delete"}), step({"kind": "keep"}))
     assert e.code == ErrorCode.NOTHING_TO_CHANGE
+
+
+COMPOUND = WrittenCost(per="10.00", total="5.00", currency="USD", date="2024-01-05", label=None)
+
+
+def compound_row() -> TransactionRow:
+    lot = posting("Assets:Broker", "3", 0, cost=COMPOUND, form="{}")
+    return row(postings=(lot, posting("Assets:Cash", "-35.00", 1)))
+
+
+@pytest.mark.parametrize("given", [{"per": "12.00"}, {"total": "6.00"}])
+def test_one_number_of_a_compound_cost_alone_is_refused(given: dict[str, str]) -> None:
+    """S1013 round 1, RT-4: `3 X {10.00 # 5.00 USD}` (a basis of 35.00 USD) with only a per-unit number would drop the
+    `# 5.00` total, a basis the step did not ask. Must not pass: a cost sent without it."""
+    s = step({"kind": "posting", "source_index": 0, "set": {"cost": {"form": "{}", **given}}})
+    path, why = issue(refused(s, rows={A: compound_row()}))
+    assert path == "/steps/0/action/set/cost"
+    assert "per-unit number and a total" in why
+
+
+def test_both_numbers_of_a_compound_cost_or_another_form_are_sent() -> None:
+    both = step(
+        {"kind": "posting", "source_index": 0, "set": {"cost": {"form": "{}", "per": "12.00", "total": "6.00"}}}
+    )
+    got = run(both, rows={A: compound_row()}).request["edits"][0]["postings"][0]["cost"]
+    assert got == {"form": "{}", "per": "12.00", "total": "6.00", "currency": "USD", "date": "2024-01-05"}
+    whole = step({"kind": "posting", "source_index": 0, "set": {"cost": {"form": "{{}}", "total": "41.00"}}})
+    got = run(whole, rows={A: compound_row()}).request["edits"][0]["postings"][0]["cost"]
+    assert got == {"form": "{{}}", "total": "41.00", "currency": "USD", "date": "2024-01-05"}

@@ -202,6 +202,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "DRAFT_TOO_LARGE": ErrorClass.CONFLICT,  # S1012 (owner, 2026-12-18): a draft's 64 MiB bound
         # S1013 (A-transactions TS6): a draft whose save may land; the targets, the identity keys, nothing to change
         "DRAFT_HELD": ErrorClass.CONFLICT,
+        "DRAFT_SAVED": ErrorClass.CONFLICT,  # round 1 (V3): the draft's last save landed
         "TARGET_CHANGED": ErrorClass.CONFLICT,
         "TARGET_AMBIGUOUS": ErrorClass.CONFLICT,
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,

@@ -6,7 +6,7 @@ pinned generation and the plan's `entries` (protocol v6, `ledger_engine.ledger.c
 pairing below does not hold, never a guessed map.
 - A **deleted** target goes nowhere (`new` null).
 - A target the plan **leaves as it is** (its steps changed nothing of it, such as a bulk step that does not apply to
-  it) stays where it is (`new` is the old reference).
+  it) keeps its content hash and key digest (`new` is the old reference, its id as below).
 - An **edited** target is paired with the plan's `changed` entries: the engine lists them by file, then line, and a
   whole-entry edit never reorders entries, so within each file (by path, as the engine sorts it) the edited targets
   in the order of their lines (the transaction's `filename` and `lineno` in the mirror's metadata) are the `changed`
@@ -16,8 +16,9 @@ pairing below does not hold, never a guessed map.
   - `key_digest` and `content_hash` are the entry's (the content hash null when the engine could not tell it).
   - `id` (ADR-0026, the mirror README "Ids"): an id from metadata (a legacy `id` or `transaction_id`, or `k:` and an
     `import-key`) is kept, since no step may change those keys (INV-21 (c)); a content-fallback id (the content hash,
-    or the hash with `-n` for its n-th twin) is kept when the content hash is, and is null otherwise: it follows the
-    new hash with an ordinal only the next build can count, so the window reads it from the list again.
+    or the hash with `-n` for its n-th twin) is null, on every target, moved or not (S1013 round 1, RT-3/V2): its
+    ordinal counts every transaction of its hash in the ledger's load order, which a delete, an add or a moved line
+    anywhere can shift, and only the next build counts it; the window reads it from the list again by key digest.
 """
 
 from __future__ import annotations
@@ -96,10 +97,8 @@ def _fallback(row: TransactionRow) -> bool:
     return tid == row.content_hash or re.fullmatch(rf"{re.escape(row.content_hash)}-[1-9][0-9]*", tid) is not None
 
 
-def _new_id(row: TransactionRow, content_hash: str | None) -> str | None:
-    if not _fallback(row):
-        return row.id.text
-    return row.id.text if content_hash == row.content_hash else None
+def _new_id(row: TransactionRow) -> str | None:
+    return None if _fallback(row) else row.id.text
 
 
 def moves(
@@ -135,9 +134,9 @@ def moves(
             out.append(
                 TargetMove(
                     old=old,
-                    new=Moved(id=_new_id(row, e.content_hash), content_hash=e.content_hash, key_digest=e.key_digest),
+                    new=Moved(id=_new_id(row), content_hash=e.content_hash, key_digest=e.key_digest),
                 )
             )
         else:
-            out.append(TargetMove(old=old, new=Moved(id=key[0], content_hash=key[1], key_digest=base)))
+            out.append(TargetMove(old=old, new=Moved(id=_new_id(row), content_hash=key[1], key_digest=base)))
     return out

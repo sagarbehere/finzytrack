@@ -11125,6 +11125,7 @@
         "BUSY",
         "DRAFT_HELD",
         "DRAFT_NEWER",
+        "DRAFT_SAVED",
         "DRAFT_STALE",
         "DRAFT_UNKNOWN",
         "DRAFT_UNREADABLE",

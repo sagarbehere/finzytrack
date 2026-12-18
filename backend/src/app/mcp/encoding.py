@@ -310,6 +310,7 @@ TRUSTED_DETAILS: Final = frozenset(
         ("DRAFT_UNREADABLE", "draft_id"),
         ("DRAFT_NEWER", "draft_id"),
         ("DRAFT_HELD", "draft_id"),  # S1013
+        ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
     }
 )
 """The free-text details an agent gets as they are: values of ours, most of which it passes back."""

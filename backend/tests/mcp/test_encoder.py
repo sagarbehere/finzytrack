@@ -580,7 +580,7 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # the key's name in AGENT_READ_ONLY and AGENT_CHANGE_LIMIT (the user's text, wrapped as every free text is); S1012:
     # the draft id of DRAFT_UNREADABLE and DRAFT_NEWER (ours, passed back); S1013: DRAFT_HELD's draft id (ours), and
     # the targets of TARGET_CHANGED, TARGET_AMBIGUOUS and TARGET_NOT_EDITABLE (ledger text, wrapped)
-    assert seen == 37
+    assert seen == 38  # S1013 round 1: DRAFT_SAVED's draft id (ours)
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
@@ -696,6 +696,7 @@ def test_the_trusted_details_are_exactly_ids_and_digests_of_ours() -> None:
                 ("DRAFT_UNREADABLE", "draft_id"),  # S1012: a draft id the store made (a lower-case UUID's form)
                 ("DRAFT_NEWER", "draft_id"),
                 ("DRAFT_HELD", "draft_id"),  # S1013
+                ("DRAFT_SAVED", "draft_id"),  # S1013 round 1
             }
         )
         == TRUSTED_DETAILS

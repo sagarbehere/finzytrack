@@ -226,6 +226,8 @@ def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
 
 type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
 type PlanHeld = Literal["free", "held", "applied"]
+UNTOLD: Final = "\x00untold"
+"""`WorkspaceApplies.trail_change_of`'s answer when the trail cannot tell (S1013 round 1)."""
 """Whether a save of a draft's plan may still land (`WorkspaceApplies.release_plan`, S1013)."""
 type Phase = Literal["queued", "started", "pending", "ended"]
 
@@ -670,24 +672,51 @@ class WorkspaceApplies:
 
     def release_plan(self, key: str, plan_id: str) -> PlanHeld:
         """A draft's plan given up before the draft is proposed again or discarded (S1013, A-transactions B.2.3 "The
-        lifetime rule"; `PlanStore.release`): `free` when no save of it can land (let go now unclaimed, never held
-        here, or its save known not applied), `applied` when its save landed, `held` while an apply holds it or its
-        save's outcome is not known (no record yet, pending, unknown). Stated limit: a plan an earlier run of the app
-        held is `free` (the store forgets plans at a restart; TS18 reads such a save by its change id)."""
+        lifetime rule"; `PlanStore.release`): `free` when no save of it can land (let go now unclaimed, or no change
+        was ever saved from it, or its save is known not applied), `applied` when its save landed, `held` while an
+        apply holds it or its save's outcome cannot be told (no record yet, pending, unknown, a record that does not
+        read). A plan the store no longer knows (expired, let go, its use forgotten past `max_used`, or an earlier run
+        of the app's: S1013 round 1, RT-1 and RT-2) is looked up in the trail by its plan id (`trail_change_of`)."""
         match self.services.plans.release(key, plan_id):
-            case "released" | "unknown":
+            case "released":
                 return "free"
             case "claimed":
                 return "held"
             case "taken":
-                pass
-        known = self.services.plans.change_of(key, plan_id)
-        if known is None:  # pragma: no cover (a taken plan's change is kept with it)
+                known = self.services.plans.change_of(key, plan_id)
+                change = known[0] if known is not None else self.trail_change_of(key, plan_id)
+            case "unknown":
+                change = self.trail_change_of(key, plan_id)
+        if change is None:
+            return "free"
+        if change == UNTOLD:
             return "held"
-        status = self.status(key, known[0])
+        status = self.status(key, change)
         if isinstance(status, DomainError):
             return "held"
         return {"applied": "applied", "not_applied": "free"}.get(status.status, "held")  # pyright: ignore[reportReturnType]
+
+    def trail_change_of(self, key: str, plan_id: str) -> str | None:
+        """The change the trail records as saved from `plan_id` (its pending record's `plan_id`, written before the
+        save, S0238), None when no record names it, `UNTOLD` when that cannot be told: the trail cannot be read, a
+        record does not read or was written by a newer Finzytrack, or a record was set aside (S1013 round 1). One scan
+        of the trail (bounded by its policy, S0244); a propose or discard of a proposed draft only."""
+
+        def named(c: ScannedChange) -> str | None:
+            p = c.pending
+            if isinstance(p, PendingRecord):
+                return c.change_id if p.plan_id == plan_id else None
+            return None if p is None else UNTOLD
+
+        scanned = self.trail.scan(key, named)
+        if not isinstance(scanned, tuple):
+            return UNTOLD
+        found = [c for c in scanned if c is not None and c != UNTOLD]
+        if found:
+            return found[0]
+        if UNTOLD in scanned or self.trail.set_aside_count(key) != 0:
+            return UNTOLD
+        return None
 
     def status(self, key: str, change_id: str, *, name: bool = False) -> ChangeStatus | DomainError:
         """`changes.get`: the change's status by the module's rule (memory first, then the trail), or

@@ -14,7 +14,8 @@ engine's producer takes (`ledger_engine.ledger.core.txn_batch`'s docstring: `{ed
   are kept** (S1010's note on TS6): its date, its label and its currency as the posting has them then (written, or an
   earlier step's), and its numbers when the step gives neither a per-unit number nor a total and keeps the form.
   Example: `{10.00 USD, 2024-01-05}` with `{form: "{}", per: "12.00"}` is sent as `{12.00 USD, 2024-01-05}`. A cost
-  cleared by an earlier step keeps nothing (clear it, then set it, to write a cost with no date).
+  cleared by an earlier step keeps nothing (clear it, then set it, to write a cost with no date). A step that gives
+  only one number of a compound cost `{per # total}` is refused (S1013 round 1, RT-4): the other would be dropped.
 - `posting_add`: a new posting after the others; `posting_remove`: the written posting at that place (an edit or a
   second remove of a removed place is refused).
 - `replace_account {from_account, to_account}`: every written posting whose account is then `from_account` moves to
@@ -34,9 +35,9 @@ then, S0330).
 a step on "all matching" transactions (`all` scope: TS7); a posting's metadata (`meta` with `source_index`: the
 engine does not edit it yet, BL-1017); a metadata `rename` (BL-1017: the old value's type is not read yet); a
 `replace_account` with no `from_account` (the step names no posting); an added posting with metadata in an edit
-(BL-1017); a `posting` or `posting_remove` on a place the transaction has no written posting at, or one an earlier
-step removed. Two steps that read one target at two key digests are `TARGET_CHANGED {targets}` (one was made on an
-older reading, R2-T1).
+(BL-1017); one number of a compound cost (`{per # total}`) alone; a `posting` or `posting_remove` on a place the
+transaction has no written posting at, or one an earlier step removed. Two steps that read one target at two key
+digests are `TARGET_CHANGED {targets}` (one was made on an older reading, R2-T1).
 
 **Import keys** (S1011 RT-2): `import_keys_deleted` counts the deleted targets that carry `import-key`,
 `external_id` or `ofx_id` on the transaction or a posting: deleting them takes the key, so importing that statement
@@ -99,6 +100,7 @@ NO_FROM: Final = "name the account to replace (from_account)"
 ADD_META: Final = "a posting added to a transaction cannot carry metadata yet"
 NO_PLACE: Final = "the transaction has no written posting at this place"
 REMOVED: Final = "an earlier step removed the posting at this place"
+COMPOUND: Final = "this cost is written with a per-unit number and a total; give both, or the whole cost"
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,6 +181,14 @@ def merged_cost(asked: CostSpec, base: Mapping[str, Any] | None) -> dict[str, An
         if value is not None:
             out[part] = value
     return out
+
+
+def _half_of_compound(asked: CostSpec, base: Mapping[str, Any] | None) -> bool:
+    """Whether `asked` gives one of the two numbers of a compound cost `{per # total}` and keeps its form (S1013
+    round 1, RT-4): the other number would be dropped, a change of the basis the step did not ask; refused first."""
+    if base is None or base.get("form") != asked.form or base.get("per") is None or base.get("total") is None:
+        return False
+    return (asked.per is None) != (asked.total is None)
 
 
 def _price(p: PriceSpec) -> dict[str, Any]:
@@ -266,6 +276,8 @@ def _apply(t: _Target, action: Any, at: str) -> None:
                 item["commodity"] = given.commodity
             if given.cost is not None:
                 base = t.costs[index] if index in t.costs else written[index][1]
+                if _half_of_compound(given.cost, base):
+                    raise _Refused(f"{at}/set/cost", COMPOUND)
                 item["cost"] = merged_cost(given.cost, base)
                 t.costs[index] = item["cost"]
             if given.price is not None:

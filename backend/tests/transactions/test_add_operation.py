@@ -38,7 +38,7 @@ from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotRead
 from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Guard, Kinds, Previewed
+from app.workspaces.writes import Guard, Kinds, Previewed, Summary
 from tests.api.support import body, client, create_app
 from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
@@ -135,12 +135,15 @@ class FakePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
         and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`); `kinds` is recorded
-        (S0256)."""
+        (S0256); `summary` (S1013 round 1) makes the recorded binding's summary from the answer's entries."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
+        if summary is not None and isinstance(self.answer, Previewed):
+            binding = dataclasses.replace(binding, summary=summary(self.answer.entries))
         self.bindings.append(binding)
         self.guards.append(guard)
         self.kinds.append(kinds)

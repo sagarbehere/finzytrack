@@ -5304,6 +5304,75 @@
         "title": "DraftNewerError",
         "type": "object"
       },
+      "DraftSavedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DRAFT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/DraftDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DraftSavedError",
+        "type": "object"
+      },
       "DraftStaleDetails": {
         "description": "The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,\nso another call changed the draft since the caller read it.",
         "properties": {
@@ -7088,6 +7157,7 @@
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
                 "DRAFT_HELD": "#/components/schemas/DraftHeldError",
                 "DRAFT_NEWER": "#/components/schemas/DraftNewerError",
+                "DRAFT_SAVED": "#/components/schemas/DraftSavedError",
                 "DRAFT_STALE": "#/components/schemas/DraftStaleError",
                 "DRAFT_TOO_LARGE": "#/components/schemas/DraftTooLargeError",
                 "DRAFT_UNKNOWN": "#/components/schemas/DraftUnknownError",
@@ -7348,6 +7418,9 @@
               },
               {
                 "$ref": "#/components/schemas/DraftHeldError"
+              },
+              {
+                "$ref": "#/components/schemas/DraftSavedError"
               },
               {
                 "$ref": "#/components/schemas/TargetChangedError"
