@@ -42,6 +42,7 @@ QUERIES: frozenset[str] = frozenset(
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "transactions.drafts.get",  # S1012
         "transactions.list",
         "transactions.totals",
         "workspace.version",
@@ -55,6 +56,8 @@ CHANGES: frozenset[str] = frozenset(
         "changes.set_aside_damaged",
         "import.sessions.discard",
         "transactions.add",
+        "transactions.drafts.discard",  # S1012: a stage is not a query (S1008)
+        "transactions.drafts.stage",
     }
 )
 """The level table on `next` at S1008 (design §5's table, as built: 14 operations "Read only" allows, 5 more "Read and
@@ -179,6 +182,8 @@ def test_the_change_instructions_say_to_relay_the_limit_and_not_retry_before_the
         "changes_propose_undo",
         "changes_set_aside_damaged",
         "import_sessions_discard",
+        "transactions_drafts_stage",
+        "transactions_drafts_discard",
     ],
 )
 def test_a_read_only_key_calling_a_hidden_tool_is_refused_and_nothing_runs(tmp_path: Path, tool: str) -> None:

@@ -116,6 +116,11 @@ describe('[S0046] the generated API types', () => {
       | 'SESSION_HELD'
       | 'SESSION_UNREADABLE'
       | 'REQUEST_ID_REUSED' // S0307 fix round 3 (RT2-3): a stage's request id sent again with another request
+      | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
+      | 'DRAFT_STALE'
+      | 'DRAFTS_FULL'
+      | 'DRAFT_UNREADABLE'
+      | 'DRAFT_NEWER'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

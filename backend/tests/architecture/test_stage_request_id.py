@@ -19,6 +19,7 @@ from app.main import REGISTRY
 from tests.api.support import body, client, create_app
 from tests.changes.test_list_operation import CLAUDE, ListRig, cid, listed
 from tests.importing.session_support import WINDOW, SessionRig, uid
+from tests.transactions.draft_support import DraftRig, step
 from tests.transactions.support import K
 
 
@@ -75,15 +76,36 @@ def _mark_reviewed(tmp: Path) -> Case:
     )
 
 
+def _draft_stage(tmp: Path) -> Case:
+    rig = DraftRig(tmp)
+    # a fresh create would answer DRAFTS_FULL (the window holds one draft); the repeat answers the first draft (S1012)
+    return Case(_post(rig.container, "transactions.drafts.stage"), {"append": [step()]}, lambda: None, rig.files)
+
+
+def _draft_discard(tmp: Path) -> Case:
+    rig = DraftRig(tmp)
+    # a fresh discard of the discarded draft answers DRAFT_UNKNOWN; the repeat answers the first `{}` (S1012)
+    draft_id = rig.staged(append=[step()])["draft_id"]
+    return Case(_post(rig.container, "transactions.drafts.discard"), {"draft_id": draft_id}, lambda: None, rig.files)
+
+
 CASES: dict[str, Callable[[Path], Case]] = {
     "import.sessions.discard": _discard,
     "changes.set_aside_damaged": _set_aside,
     "changes.mark_reviewed": _mark_reviewed,
+    "transactions.drafts.stage": _draft_stage,
+    "transactions.drafts.discard": _draft_discard,
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
 STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
-LISTED = ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"]
+LISTED = [
+    "changes.mark_reviewed",
+    "changes.set_aside_damaged",
+    "import.sessions.discard",
+    "transactions.drafts.discard",
+    "transactions.drafts.stage",
+]
 
 
 def test_every_stage_has_a_case() -> None:
@@ -93,7 +115,13 @@ def test_every_stage_has_a_case() -> None:
 
 @pytest.mark.parametrize(
     "name",
-    ["changes.mark_reviewed", "changes.set_aside_damaged", "import.sessions.discard"],
+    [
+        "changes.mark_reviewed",
+        "changes.set_aside_damaged",
+        "import.sessions.discard",
+        "transactions.drafts.discard",
+        "transactions.drafts.stage",
+    ],
 )
 def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name: str, tmp_path: Path) -> None:
     case = CASES[name](tmp_path)

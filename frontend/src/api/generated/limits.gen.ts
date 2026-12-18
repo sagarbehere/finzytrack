@@ -38,6 +38,11 @@ export const queryLimits = {
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
   },
+  '/api/w/{ws}/ops/transactions.drafts.get': {
+    cursor: {"maxLength":4096},
+    draft_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    limit: {"minimum":1,"maximum":1000},
+  },
   '/api/w/{ws}/ops/transactions.list': {
     account: {"maxLength":1000,"minLength":1},
     account_contains: {"maxLength":500,"minLength":1},

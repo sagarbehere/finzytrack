@@ -13,7 +13,7 @@ from app.platform.staged import BOUNDS, bound_for, count_key
 
 
 def test_the_bounds_are_declared_once_per_family() -> None:
-    assert [b.family for b in BOUNDS] == ["import", "reconcile"]
+    assert [b.family for b in BOUNDS] == ["import", "reconcile", "transactions-draft"]
 
 
 @pytest.mark.parametrize(
@@ -24,6 +24,8 @@ def test_the_bounds_are_declared_once_per_family() -> None:
         ("import", PlanCaller("assistant", None, "c1"), 4),
         ("reconcile", PlanCaller("agent", "Claude Desktop"), 4),
         ("reconcile", PlanCaller("window"), None),
+        ("transactions-draft", PlanCaller("window"), 1),  # S1012: one kept draft per workspace
+        ("transactions-draft", PlanCaller("agent", "Claude Desktop", "c1", "AbCdEfGh-_1"), 1),  # one staged draft
     ],
 )
 def test_each_callers_bound(family: str, owner: PlanCaller, bound: int | None) -> None:

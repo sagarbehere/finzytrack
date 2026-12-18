@@ -1,7 +1,7 @@
 """Staged state's kernel rules: one owner, one bound per caller and family (`design/specs/shared-layer.md` §2.8;
 BL-0498 parts 1 and 2; A-import B.2 "One store, two families", JB-3; S0307).
 
-**A family** is one kind of staged state (`import`, `reconcile`) kept by the one session store
+**A family** is one kind of staged state (`import`, `reconcile`, `transactions-draft`) kept by the one session store
 (`app.platform.sessions`): its folder under `local/<key>/`, the count bound declared here, and its own statechart
 table (`Chart`), given by the slice that owns the family (Import's: `app.importing.core.session`). Every bound is
 declared once, in `BOUNDS`: a slice never states its own.
@@ -38,6 +38,7 @@ class FamilyBound:
 BOUNDS: Final = (
     FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
     FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
+    FamilyBound("transactions-draft", window=1, per_ai_client=1),  # §2.8: one kept draft, one staged draft (S1012)
 )
 """Every stage family's bound, declared once (shared-layer §2.8; B-J12)."""
 

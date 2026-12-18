@@ -61,6 +61,12 @@ JOBS: Final = (
     ),
     GuideJob("txn.add", "record a new transaction"),
     GuideJob("txn.change", "change an existing transaction's date, payee, narration, tags, links or postings"),
+    GuideJob(
+        "txn.draft_stage",
+        "collect many transaction changes in a draft, in parts, such as edits to thousands of transactions",
+    ),
+    GuideJob("txn.draft_read", "read back the changes collected in a draft"),
+    GuideJob("txn.draft_discard", "throw away a draft of transaction changes"),
     GuideJob("change.save", "save a change that a propose tool planned"),
     GuideJob("change.status", "find out whether one change was saved, and what it changed"),
     GuideJob("change.history", "see what was changed in the ledger, when, by whom and why"),

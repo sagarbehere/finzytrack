@@ -1,0 +1,383 @@
+"""The Transactions drafts operations (A-transactions B.2.2 the `transactions.drafts.*` rows, "Staged and kept drafts",
+J-D2, R2-T13, R2-T22; shared-layer §2.8; TS8, S1012): `transactions.drafts.stage`, `.get` and `.discard`, over the one
+session store (`app.platform.sessions`) with the draft family (`app.transactions.drafts`). Every draft is its
+caller's: the window's is its kept draft (J-D2), an agent's the one it stages in parts (R2-T13).
+
+- **`transactions.drafts.stage`** (stage): without `draft_id`, a new draft of the caller with the steps in `append`
+  (its id 128 random bits from `secrets`, never guessable); with it, the steps in `remove` taken out of the caller's
+  draft and those in `append` added, applied whole or not at all as one revision. It answers `{draft_id, revision,
+  added}`: the ids of the steps it added, `<request_id>.<n>`. A `remove` names only steps this draft added (by the
+  stage call that added them, found in O(1)); one already removed changes nothing. `expected_revision` older than the
+  draft is `DRAFT_STALE {revision}`, nothing changed. A second draft of the caller is `DRAFTS_FULL {bound}` (the
+  window one per workspace, each AI app one; nothing is evicted; an AI app's draft with no call for the plan store's
+  TTL is released by its next create, `app.transactions.drafts`).
+- **`transactions.drafts.get`** (query, paged): the caller's draft by id, or without one the caller's own draft in
+  this workspace (`draft: null` when it has none), its steps in order, a page at a time (the draft's revision plays
+  the generation: a stage between two pages makes the next cursor `CURSOR_STALE` with its restart). The window also
+  gets `damaged`: the ids of the drafts in this workspace whose files do not read, so it can discard them (INV-22's
+  way out); an agent never sees another caller's draft, damaged or not.
+- **`transactions.drafts.discard`** (stage): the caller's draft ended and its files removed; a repeat answers `{}`
+  again (the store keeps the ending call's answer). The window's discard of a draft it cannot read removes it (a
+  damaged draft's owner cannot be told).
+
+**One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
+(`PlanCaller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
+never made, so its existence is not told. Unlike an import session, the window neither reads nor discards an AI's
+draft (the design gives that exception to imports and reconciliations only). A draft whose files do not read is
+`DRAFT_UNREADABLE {draft_id}` to the window and `DRAFT_UNKNOWN` to an AI caller (whose it is cannot be told); one whose
+files read but whose steps do not is `DRAFT_UNREADABLE` to its owner; a draft written by a newer
+Finzytrack is `DRAFT_NEWER {draft_id}`, never damaged.
+
+**Each call is applied whole or not at all and runs to its end once received** (R2-T23): a stage takes its draft's
+turn in the app's queue map (a create its owner's creation turn, so two creates of one caller cannot both pass its
+bound), and a caller that leaves does not stop it (`app.workspaces.queues`); its repeat answers it.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import secrets
+import uuid
+from functools import partial
+from typing import Any, Final, Self
+
+from pydantic import BaseModel, Field, model_validator
+
+from app.domain.errors import Issue
+from app.ops.context import OpContext
+from app.ops.fields import RequestId, SessionId, request_digest
+from app.ops.op import Caller, Op
+from app.ops.paging import Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
+from app.platform.errors import (
+    DraftDetails,
+    DraftsFullDetails,
+    DraftStaleDetails,
+    ErrorCode,
+    error,
+)
+from app.platform.sessions import (
+    Answered,
+    Damaged,
+    Full,
+    NotNow,
+    Reused,
+    SessionStore,
+    Stale,
+    StoppedWrite,
+    Unknown,
+    Unreadable,
+    View,
+)
+from app.platform.sessions import Step as Call
+from app.platform.staged import count_key
+from app.transactions.drafts import FAMILY, NAME, TARGET, DraftDamaged, DraftNewer, line_ops, steps_of
+from app.transactions.steps import Step, StepAnswer, StepId, StepInput, answered
+from app.workspaces.queues import creation_key, session_key
+
+__all__ = ["OPERATIONS"]
+
+STAGE_NAME: Final = "transactions.drafts.stage"
+GET_NAME: Final = "transactions.drafts.get"
+DISCARD_NAME: Final = "transactions.drafts.discard"
+
+
+class StageDraft(BaseModel, frozen=True, extra="forbid"):
+    """A stage call: a new draft (no `draft_id`) or a change of the caller's draft."""
+
+    request_id: RequestId
+    draft_id: SessionId | None = None
+    expected_revision: int | None = Field(default=None, ge=1)
+    append: list[StepInput] = Field(default_factory=list[StepInput])
+    remove: list[StepId] = Field(default_factory=list[StepId])
+
+    @model_validator(mode="after")
+    def _a_change(self) -> Self:
+        if not (self.append or self.remove):
+            msg = "append or remove at least one step"
+            raise ValueError(msg)
+        if self.draft_id is None and (self.remove or self.expected_revision is not None):
+            msg = "remove and expected_revision name a draft: give its draft_id"
+            raise ValueError(msg)
+        if len(set(self.remove)) != len(self.remove):
+            msg = "each step is removed once"
+            raise ValueError(msg)
+        return self
+
+
+class Staged(BaseModel, frozen=True):
+    """The draft after the call: its id, its revision, and the ids of the steps this call added, in order."""
+
+    draft_id: str
+    revision: int
+    added: list[str]
+
+
+class GetDraft(PageInput, frozen=True, extra="forbid"):
+    """A draft by id, or the caller's own (none given)."""
+
+    draft_id: SessionId | None = None
+
+
+class DraftView(BaseModel, frozen=True):
+    draft_id: str
+    revision: int
+    steps: Page[StepAnswer]
+
+
+class DraftAnswer(BaseModel, frozen=True):
+    """The draft (null: the caller has none here) and, to the window only, the ids of drafts that do not read."""
+
+    draft: DraftView | None
+    damaged: list[str]
+
+
+class DiscardDraft(BaseModel, frozen=True, extra="forbid"):
+    request_id: RequestId
+    draft_id: SessionId
+
+
+class DraftDiscarded(BaseModel, frozen=True):
+    """Nothing: the draft is gone."""
+
+
+def new_draft_id() -> str:
+    """128 random bits from `secrets`, written as a lower-case UUID (the store's id form); not a version-4 UUID, whose
+    six fixed bits would leave 122 (B.2.2: "128 random bits")."""
+    return str(uuid.UUID(bytes=secrets.token_bytes(16)))
+
+
+def _store(ctx: OpContext) -> SessionStore:
+    store = ctx.ws.session_store(FAMILY)
+    if store is None:  # pragma: no cover (a container made without the app's folder: a wiring bug)
+        raise error(ErrorCode.INTERNAL)
+    return store
+
+
+def _answer(added: list[str], v: View) -> dict[str, Any]:
+    return {"draft_id": v.session_id, "revision": v.revision, "added": added}
+
+
+def _check_removes(store: SessionStore, ctx: OpContext, draft_id: str, remove: list[str]) -> None:
+    """Each id in `remove` must name a step this draft added: its request id one this draft applied, whose answer lists
+    the id (O(1) per id: the answer file). Else `VALIDATION_FAILED` at the id, nothing changed."""
+    owner = ctx.caller.as_plan()
+    answers: dict[str, Any] = {}
+    issues: list[Issue] = []
+    for i, sid in enumerate(remove):
+        request = sid.rsplit(".", 1)[0]
+        if request not in answers:
+            answers[request] = store.answer_of(owner, draft_id, request)
+        added = answers[request].get("added") if isinstance(answers[request], dict) else None
+        if not (isinstance(added, list) and sid in added):
+            issues.append(Issue(path=f"/remove/{i}", message="no step of this draft has this id"))
+    if issues:
+        raise error(ErrorCode.VALIDATION_FAILED, issues=tuple(issues))
+
+
+def _unreadable(draft_id: str) -> Exception:
+    """A draft that does not read, told with its id. The store never raises its damage to an AI caller (it answers
+    `Unknown`: whose a damaged folder is cannot be told), so an AI caller meets this only for its own draft whose steps
+    do not read."""
+    return error(ErrorCode.DRAFT_UNREADABLE, DraftDetails(draft_id))
+
+
+def _stage(ctx: OpContext, inp: StageDraft) -> Staged:
+    ctx.read()  # the answer's ledger_version
+    store = _store(ctx)
+    owner = ctx.caller.as_plan()
+    body = request_digest(inp)
+    if inp.draft_id is None:
+        ops, added = line_ops(inp.request_id, inp.append, [])
+        call = Call("staged", partial(_answer, [s.id for s in added]), edits=((TARGET, ops),), body=body)
+        out = store.create(owner, new_draft_id(), inp.request_id, call)
+    else:
+        draft_id = inp.draft_id
+        try:
+            seen = store.view(owner, draft_id)
+            if isinstance(seen, Unknown) or not seen.owner.same(owner):
+                raise error(ErrorCode.DRAFT_UNKNOWN)
+            _check_removes(store, ctx, draft_id, inp.remove)
+        except Unreadable:
+            raise _unreadable(draft_id) from None
+        ops, added = line_ops(inp.request_id, inp.append, inp.remove)
+        call = Call("staged", partial(_answer, [s.id for s in added]), edits=((TARGET, ops),), body=body)
+        try:
+            out = store.stage(owner, draft_id, inp.request_id, call, inp.expected_revision)
+        except Unreadable:
+            raise _unreadable(draft_id) from None
+    match out:
+        case Answered(answer=answer):
+            return Staged.model_validate(answer)
+        case Reused():
+            raise error(ErrorCode.REQUEST_ID_REUSED)
+        case Unknown():
+            raise error(ErrorCode.DRAFT_UNKNOWN)
+        case Stale(revision=revision):
+            raise error(ErrorCode.DRAFT_STALE, DraftStaleDetails(revision))
+        case Full(bound=bound):
+            raise error(ErrorCode.DRAFTS_FULL, DraftsFullDetails(bound))
+        case NotNow() | StoppedWrite():  # pragma: no cover (an open draft takes every stage; nothing is streamed)
+            raise error(ErrorCode.INTERNAL)
+
+
+def _generation(draft_id: str, revision: int) -> str:
+    """The draft's revision as a cursor's generation (`gen-<revision>-<16 hex of the id>`, `app.ops.paging`'s form)."""
+    return f"gen-{revision}-{hashlib.sha256(draft_id.encode()).hexdigest()[:16]}"
+
+
+def _page(draft_id: str, revision: int, steps: list[Step], inp: GetDraft) -> Page[StepAnswer]:
+    filters = filters_digest({"draft_id": draft_id})
+    generation = _generation(draft_id, revision)
+    start, end = 0, min(len(steps), inp.limit)
+    if inp.cursor is not None:
+        cursor = decode_cursor(inp.cursor, op=GET_NAME, filters=filters, generation=generation)
+        at = cursor.keys[0] if cursor.keys else None
+        if not isinstance(at, int) or not 0 <= at <= len(steps):
+            raise error(ErrorCode.CURSOR_MISMATCH)
+        start, end = (at, min(len(steps), at + inp.limit))
+        if cursor.direction == "prev":
+            start, end = max(0, at - inp.limit), at
+
+    def cursor_at(at: int, direction: Any) -> str:
+        return encode_cursor(Cursor(GET_NAME, filters, generation, direction, (at,), draft_id))
+
+    return Page[StepAnswer](
+        items=[answered(s) for s in steps[start:end]],
+        next_cursor=cursor_at(end, "next") if end < len(steps) else None,
+        prev_cursor=cursor_at(start, "prev") if start > 0 else None,
+        total=len(steps),
+    )
+
+
+def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
+    ctx.read()
+    store = _store(ctx)
+    owner = ctx.caller.as_plan()
+    damaged: list[str] = []
+    draft_id = inp.draft_id
+    if draft_id is None:
+        seen = store.views(owner)  # the caller's own, an AI caller's to the window, the damaged ones to the window
+        damaged = [d.session_id for d in seen if isinstance(d, Damaged)]
+        mine = [v for v in seen if isinstance(v, View) and v.owner.same(owner)]
+        if not mine:
+            return DraftAnswer(draft=None, damaged=damaged)
+        draft_id = mine[0].session_id
+    try:
+        got = store.edits(owner, draft_id)
+    except Unreadable:
+        raise _unreadable(draft_id) from None
+    if isinstance(got, Unknown):
+        if inp.draft_id is None:  # discarded since the listing
+            return DraftAnswer(draft=None, damaged=damaged)
+        raise error(ErrorCode.DRAFT_UNKNOWN)
+    view, edits = got
+    try:
+        steps = steps_of(edits)
+    except DraftNewer:
+        raise error(ErrorCode.DRAFT_NEWER, DraftDetails(draft_id)) from None
+    except DraftDamaged:
+        raise _unreadable(draft_id) from None
+    page = _page(draft_id, view.revision, steps, inp)
+    return DraftAnswer(draft=DraftView(draft_id=draft_id, revision=view.revision, steps=page), damaged=damaged)
+
+
+def _discarded(_v: View) -> dict[str, Any]:
+    return {}
+
+
+def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
+    ctx.read()
+    store = _store(ctx)
+    owner = ctx.caller.as_plan()
+    call = Call("discarded", _discarded, body=request_digest(inp))
+    try:
+        out = store.stage(owner, inp.draft_id, inp.request_id, call)  # the owner's only: never another's draft
+    except Unreadable:
+        # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
+        if store.remove_damaged(owner, inp.draft_id):
+            return DraftDiscarded()
+        raise error(ErrorCode.DRAFT_UNREADABLE, DraftDetails(inp.draft_id)) from None
+    match out:
+        case Answered():
+            return DraftDiscarded()
+        case Reused():
+            raise error(ErrorCode.REQUEST_ID_REUSED)
+        case Unknown():
+            raise error(ErrorCode.DRAFT_UNKNOWN)
+        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
+            raise error(ErrorCode.INTERNAL)
+
+
+def _stage_queue(caller: Caller, inp: StageDraft) -> tuple[str, ...]:
+    if inp.draft_id is None:  # a create adds to its owner's count
+        kind, who = count_key(caller.as_plan())
+        return (creation_key(NAME, kind, who),)
+    return (session_key(NAME, inp.draft_id),)
+
+
+def _discard_queue(_caller: Caller, inp: DiscardDraft) -> tuple[str, ...]:
+    return (session_key(NAME, inp.draft_id),)
+
+
+STAGE: Final[Op[Any, Any]] = Op(
+    kind="stage",
+    name=STAGE_NAME,
+    version=1,
+    scope="ledger",
+    summary=(
+        "Add transaction changes to your draft in Finzytrack, or start one, in parts as large as you need. Each change "
+        "is a step on chosen transactions (or all matching a filter); steps can be removed by id. The ledger is not "
+        "changed: a draft is only kept on this computer until it is proposed or discarded."
+    ),
+    input=StageDraft,
+    output=Staged,
+    errors=(
+        ErrorCode.DRAFT_UNKNOWN,
+        ErrorCode.DRAFT_STALE,
+        ErrorCode.DRAFTS_FULL,
+        ErrorCode.DRAFT_UNREADABLE,
+        ErrorCode.REQUEST_ID_REUSED,
+    ),
+    run=_stage,
+    queues=_stage_queue,
+    own_answers=True,
+    use_for=("txn.draft_stage",),
+)
+
+GET: Final[Op[Any, Any]] = Op(
+    kind="query",
+    name=GET_NAME,
+    version=1,
+    scope="ledger",
+    summary="Read your draft of transaction changes: its steps in order, a page at a time, and its revision.",
+    input=GetDraft,
+    output=DraftAnswer,
+    errors=(
+        ErrorCode.DRAFT_UNKNOWN,
+        ErrorCode.DRAFT_UNREADABLE,
+        ErrorCode.DRAFT_NEWER,
+        ErrorCode.CURSOR_STALE,
+        ErrorCode.CURSOR_MISMATCH,
+    ),
+    run=_get,
+    use_for=("txn.draft_read",),
+)
+
+DISCARD: Final[Op[Any, Any]] = Op(
+    kind="stage",
+    name=DISCARD_NAME,
+    version=1,
+    scope="ledger",
+    summary="Discard your draft of transaction changes and every step in it. The ledger is not changed.",
+    input=DiscardDraft,
+    output=DraftDiscarded,
+    errors=(ErrorCode.DRAFT_UNKNOWN, ErrorCode.DRAFT_UNREADABLE, ErrorCode.REQUEST_ID_REUSED),
+    run=_discard,
+    queues=_discard_queue,
+    own_answers=True,
+    use_for=("txn.draft_discard",),
+    not_for=("change.undo",),
+)
+
+OPERATIONS: Final[tuple[Op[Any, Any], ...]] = (STAGE, GET, DISCARD)
+"""The Transactions drafts operations (S1012)."""

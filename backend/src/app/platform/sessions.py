@@ -70,7 +70,13 @@ turn. Reads (`view`, `views`, `page`) take no turn: a read compares the snapshot
 when a write changed it meanwhile, so it never sees a session half written nor calls it damaged for that (RT-5, F6,
 RT-6). The store itself takes no lock. A create's sweep removes the folders of ended sessions without their turn: no
 call writes an ended session.
-**No deletion by age** (D9): a session ends only by its statechart (committed, discarded).
+**No deletion by age** (D9): a session ends only by its statechart (committed, discarded), unless its family names an
+`idle` time: then a create of an AI caller releases that caller's count's sessions untouched for that long before it
+counts (S1012: the Transactions draft family, the plan store's TTL; never the window's, never another count's).
+
+**A family with no sources** (S1012, the Transactions draft) keeps its whole state in its edit lines: `edits` reads the
+owner's whole log in revision order (O(lines); nothing is folded away, so a line missing from the log is damage), and
+`answer_of` reads one applied request's first answer in O(1).
 """
 
 from __future__ import annotations
@@ -81,7 +87,7 @@ import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
@@ -169,6 +175,9 @@ class Family:
     folder: str
     chart: Chart
     fold: Callable[[dict[str, Any], Any], dict[str, Any]]
+    idle: timedelta | None = None
+    """How long an AI caller's session may go untouched before a create of the same count releases it (S1012: the
+    Transactions draft's "Release", the plan store's TTL); None: never by age (Import's D9). The window's never are."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -448,6 +457,43 @@ class SessionStore:
             return True
         return False
 
+    def edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[tuple[int, str, Any]]] | Unknown:
+        """The whole edit log of `owner`'s session, in revision order: `(revision, target, ops)` per edit (S1012: a
+        family with no sources, the Transactions draft, reads its state this way, O(lines)). Only the owner reads it
+        (`PlanCaller.same`); another caller, an ended session and a missing one are `Unknown`. A damaged session raises
+        `Unreadable` to the window and is `Unknown` to an AI caller, as `view`. Settled against a write meanwhile."""
+        if not valid_id(session_id):
+            return Unknown()
+        try:
+            return self._settled(session_id, partial(self._edits, owner, session_id))
+        except Unreadable:
+            if owner.kind == "window":
+                raise
+            return Unknown()
+
+    def _edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[tuple[int, str, Any]]] | Unknown:
+        loaded = self._load(session_id)
+        if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
+            return Unknown()
+        v = loaded.view
+        lines = list(self._lines(self._root / session_id, after=0))
+        if not v.sources and v.folded_through == 0 and [line.r for line in lines] != list(range(1, v.revision + 1)):
+            raise Unreadable  # nothing was folded away, so every applied call's line is here, once, in order
+        return v, [(line.r, t, ops) for line in lines for t, ops in _edits_of(line)]
+
+    def answer_of(self, owner: PlanCaller, session_id: str, request_id: str) -> Any | None:
+        """The first answer of `request_id` in `owner`'s open session (its answer file, or the last line when a crash
+        lost that file); None when the session applied no such request, is not `owner`'s or is not open (S1012: a
+        draft's remove names steps by the stage call that added them). `Unreadable` when the session does not read.
+        Taken inside the session's turn, so it agrees with the call that follows."""
+        if not (valid_id(session_id) and valid_id(request_id)):
+            return None
+        loaded = self._read(session_id)
+        if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
+            return None
+        earlier = self._repeat(session_id, request_id, loaded)
+        return None if earlier is None else earlier.answer
+
     def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
         if not valid_id(session_id):
@@ -560,6 +606,7 @@ class SessionStore:
                 earlier = self._answer(v.session_id, request_id)
                 if earlier is not None:
                     return earlier.outcome(step, v)
+        open_ = self._release_idle(owner, open_)
         bound = bound_for(self._family.name, owner)
         if bound is not None and len([v for v in open_ if count_key(v.owner) == count_key(owner)]) >= bound:
             return Full(bound)
@@ -662,6 +709,28 @@ class SessionStore:
         elif clean and done.view is not None:
             self._maybe_fold(folder, done.view)
         return done
+
+    def _release_idle(self, owner: PlanCaller, open_: list[View]) -> list[View]:
+        """The family's idle release before a create counts (`Family.idle`): an AI caller's sessions of `owner`'s count
+        untouched for `idle` or longer (by this store's clock; a clock set back releases nothing) are removed, so a
+        conversation that left its draft never blocks its app's others. Never the window's. Best effort: a session that
+        cannot be removed stays and counts. **Stated limit:** the release takes the creation turn, not the released
+        session's turn, so a call of that session arriving after `idle` of silence may be applied a moment before its
+        folder goes; its owner's next call is then `Unknown`, as after any release."""
+        idle = self._family.idle
+        if idle is None:
+            return open_
+        now = self._now()
+        kept: list[View] = []
+        for v in open_:
+            if count_key(v.owner) == count_key(owner) and v.owner.kind != "window" and _idle_for(v, now, idle):
+                try:
+                    files.retire_folder(self._root, v.session_id)
+                    continue
+                except OSError:
+                    pass  # it stays, and counts
+            kept.append(v)
+        return kept
 
     # -- inside -----------------------------------------------------------------------------------------------------
 
@@ -994,6 +1063,16 @@ def _prefix(owner: PlanCaller) -> str:
     """A file-name-safe name of the owner's count (its creates are serialized by its creation turn)."""
     kind, who = count_key(owner)
     return f"{kind}-{hashlib.sha256((who or '').encode()).hexdigest()[:16]}"
+
+
+def _idle_for(v: View, now: datetime, idle: timedelta) -> bool:
+    """Whether the session was last touched `idle` or longer before `now` (its time as written; one that does not read
+    as a time, or lies ahead of `now`, is not idle)."""
+    try:
+        touched = datetime.fromisoformat(v.touched)
+        return now - touched >= idle
+    except (ValueError, TypeError):
+        return False
 
 
 def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:

@@ -331,9 +331,12 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
 def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
     S0240 round 3 one stage, `changes.set_aside_damaged`; since S0254 a second, `changes.mark_reviewed`, which no agent
-    is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages."""
+    is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages; since S1012
+    the Transactions drafts' stages."""
     assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
+        "transactions.drafts.stage",  # S1012
+        "transactions.drafts.discard",
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
         "import.sessions.discard",

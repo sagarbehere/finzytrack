@@ -1,0 +1,270 @@
+"""The session store's parts for a family with no sources (`app.platform.sessions`: `edits`, `answer_of` and a family's
+`idle`; A-transactions B.2.2 "Staged and kept drafts", TS8; S1012), over the Transactions draft family.
+
+Spec: the owner reads its session's whole edit log in revision order, the lines past the snapshot included and a torn
+last line never; another caller (another app, the same app's other conversation, the window) is told nothing, as for
+an ended or a missing session; a damaged session is `Unreadable` to the window and unknown to an AI caller; a read
+during a write is never a mix. `answer_of` answers the first answer of a request id the owner's session applied, from
+its answer file or from its last line when a crash lost the file. A family with an `idle` time lets a create of an
+AI caller release that caller's count's sessions untouched for that long (never the window's, never another count's,
+never by a clock set back); a family without one never deletes by age (Import's D9).
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from app.importing.core.session import FAMILY as IMPORT
+from app.platform.plans import PlanCaller
+from app.platform.sessions import (
+    ANSWERS,
+    EDITS,
+    SESSION,
+    Answered,
+    Full,
+    NewSource,
+    SessionStore,
+    Step,
+    Unknown,
+    Unreadable,
+    View,
+)
+from app.transactions.drafts import FAMILY, TARGET
+
+pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
+
+WINDOW = PlanCaller("window")
+KEY_A = "AbCdEfGh-_1"
+KEY_B = "ZyXwVuTs012"
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_A)
+AGENT_OTHER_THREAD = PlanCaller("agent", "Claude Desktop", "conv-2", KEY_A)
+RENAMED = PlanCaller("agent", "Ledger helper", "conv-1", KEY_A)
+OTHER = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_B)
+T0 = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
+
+
+def uid() -> str:
+    return str(uuid.uuid4())
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.at = T0
+
+    def now(self) -> datetime:
+        return self.at
+
+
+@pytest.fixture
+def clock() -> Clock:
+    return Clock()
+
+
+@pytest.fixture
+def store(tmp_path: Path, clock: Clock) -> SessionStore:
+    return SessionStore(tmp_path / "local" / "k", FAMILY, clock.now)
+
+
+def answer(v: View) -> dict[str, Any]:
+    return {"revision": v.revision}
+
+
+def staged(n: int) -> Step:
+    return Step("staged", answer, edits=((TARGET, {"n": n}),), body=f"b{n}")
+
+
+def make(store: SessionStore, owner: PlanCaller, n: int = 1) -> str:
+    sid = uid()
+    assert isinstance(store.create(owner, sid, uid(), staged(n)), Answered)
+    return sid
+
+
+def test_the_owner_reads_every_edit_in_order(store: SessionStore) -> None:
+    sid = make(store, AGENT)
+    for n in (2, 3):
+        assert isinstance(store.stage(AGENT, sid, uid(), staged(n)), Answered)
+    got = store.edits(AGENT, sid)
+    assert not isinstance(got, Unknown)
+    view, edits = got
+    assert view.revision == 3
+    assert edits == [(1, TARGET, {"n": 1}), (2, TARGET, {"n": 2}), (3, TARGET, {"n": 3})]
+    assert store.edits(RENAMED, sid) == got  # S1006: the key, never the name
+
+
+@pytest.mark.parametrize("viewer", [AGENT_OTHER_THREAD, OTHER, WINDOW])
+def test_another_caller_is_told_nothing(store: SessionStore, viewer: PlanCaller) -> None:
+    """Must not pass: the window reading an AI's draft log (a draft is read by its owner only), another conversation of
+    the same app, another app under the same name."""
+    sid = make(store, AGENT)
+    assert isinstance(store.edits(viewer, sid), Unknown)
+    assert isinstance(store.edits(AGENT, uid()), Unknown)
+    assert isinstance(store.edits(AGENT, "not-an-id"), Unknown)
+
+
+def test_the_window_reads_its_own(store: SessionStore) -> None:
+    sid = make(store, WINDOW)
+    assert not isinstance(store.edits(WINDOW, sid), Unknown)
+    assert isinstance(store.edits(AGENT, sid), Unknown)
+
+
+def test_lines_past_the_snapshot_are_read_and_a_torn_last_line_never(store: SessionStore, tmp_path: Path) -> None:
+    sid = make(store, AGENT)
+    folder = tmp_path / "local" / "k" / FAMILY.folder / sid
+    snapshot = (folder / SESSION).read_bytes()
+    assert isinstance(store.stage(AGENT, sid, uid(), staged(2)), Answered)
+    (folder / SESSION).write_bytes(snapshot)  # a crash after the line, before the snapshot
+    with (folder / EDITS).open("ab") as f:
+        f.write(b'{"r":3,"q":"')  # a torn line: never applied
+    got = store.edits(AGENT, sid)
+    assert not isinstance(got, Unknown)
+    assert (got[0].revision, [e[0] for e in got[1]]) == (2, [1, 2])
+
+
+def test_an_ended_session_is_unknown(store: SessionStore) -> None:
+    sid = make(store, AGENT)
+    assert isinstance(store.stage(AGENT, sid, uid(), Step("discarded", answer, body="d")), Answered)
+    assert isinstance(store.edits(AGENT, sid), Unknown)
+
+
+def test_a_damaged_session_is_unreadable_to_the_window_and_unknown_to_an_agent(
+    store: SessionStore, tmp_path: Path
+) -> None:
+    mine, theirs = make(store, WINDOW), make(store, AGENT)
+    root = tmp_path / "local" / "k" / FAMILY.folder
+    for sid in (mine, theirs):
+        with (root / sid / EDITS).open("r+b") as f:
+            f.write(b"X")  # the first line no longer reads
+    with pytest.raises(Unreadable):
+        store.edits(WINDOW, mine)
+    assert isinstance(store.edits(AGENT, theirs), Unknown)
+
+
+def test_a_read_during_a_write_is_read_again_not_mixed(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The settled read (S0307 RT-5): a write landing between the read's snapshot and its lines makes it read again."""
+    sid = make(store, AGENT)
+    calls: list[int] = []
+    original = SessionStore._lines  # pyright: ignore[reportPrivateUsage]
+
+    def lines_with_a_write(self: SessionStore, folder: Path, *, after: int) -> Any:
+        calls.append(1)
+        if len(calls) == 1:
+            assert isinstance(store.stage(AGENT, sid, uid(), staged(2)), Answered)
+        return original(self, folder, after=after)
+
+    monkeypatch.setattr(SessionStore, "_lines", lines_with_a_write)
+    got = store.edits(AGENT, sid)
+    assert not isinstance(got, Unknown)
+    assert (got[0].revision, [e[0] for e in got[1]], len(calls)) == (2, [1, 2], 2)
+
+
+def test_a_line_missing_from_the_log_is_damage_not_a_shorter_draft(store: SessionStore, tmp_path: Path) -> None:
+    """Nothing is folded away in a family with no sources: a lost line would be a lost call (INV-22). Must not pass: a
+    log missing its middle line read as the two calls left."""
+    mine = make(store, WINDOW)
+    for n in (2, 3):
+        assert isinstance(store.stage(WINDOW, mine, uid(), staged(n)), Answered)
+    path = tmp_path / "local" / "k" / FAMILY.folder / mine / EDITS
+    first, _second, third = path.read_bytes().splitlines(keepends=True)
+    path.write_bytes(first + third)
+    with pytest.raises(Unreadable):
+        store.edits(WINDOW, mine)
+
+
+def test_answer_of_answers_the_first_answer_from_its_file_or_the_last_line(store: SessionStore, tmp_path: Path) -> None:
+    sid, rid = uid(), uid()
+    assert isinstance(store.create(AGENT, sid, rid, staged(1)), Answered)
+    rid2 = uid()
+    assert isinstance(store.stage(AGENT, sid, rid2, staged(2)), Answered)
+    assert store.answer_of(AGENT, sid, rid) == {"revision": 1}
+    (tmp_path / "local" / "k" / FAMILY.folder / sid / ANSWERS / f"{rid2}.json").unlink()  # a crash lost the file
+    assert store.answer_of(AGENT, sid, rid2) == {"revision": 2}
+    assert store.answer_of(AGENT, sid, uid()) is None
+    assert store.answer_of(AGENT_OTHER_THREAD, sid, rid) is None
+    assert store.answer_of(AGENT, uid(), rid) is None
+
+
+# -- the idle release ----------------------------------------------------------------------------------------------
+
+
+def _gone(tmp_path: Path, sid: str) -> bool:
+    return not (tmp_path / "local" / "k" / FAMILY.folder / sid).exists()
+
+
+def test_an_ai_apps_idle_session_is_released_by_its_next_create(
+    store: SessionStore, clock: Clock, tmp_path: Path
+) -> None:
+    """B.2.2 "Release": an agent's draft goes after the plan store's TTL when no propose comes, so a conversation that
+    left one never blocks the app's other conversations. Must not pass: released before its idle time."""
+    old = make(store, AGENT)
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + idle - timedelta(seconds=1)
+    assert isinstance(store.create(AGENT_OTHER_THREAD, uid(), uid(), staged(1)), Full)
+    assert not _gone(tmp_path, old)
+    clock.at = T0 + idle
+    new = uid()
+    assert isinstance(store.create(AGENT_OTHER_THREAD, new, uid(), staged(1)), Answered)
+    assert _gone(tmp_path, old)
+    assert isinstance(store.stage(AGENT, old, uid(), staged(2)), Unknown)  # the released owner is told unknown
+
+
+def test_a_stage_keeps_a_session_from_being_idle(store: SessionStore, clock: Clock) -> None:
+    sid = make(store, AGENT)
+    clock.at = T0 + timedelta(minutes=10)
+    assert isinstance(store.stage(AGENT, sid, uid(), staged(2)), Answered)
+    clock.at = T0 + timedelta(minutes=20)  # 20 minutes after the create, 10 after the last stage
+    assert isinstance(store.create(AGENT_OTHER_THREAD, uid(), uid(), staged(1)), Full)
+
+
+def test_the_windows_draft_is_never_released_by_age(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
+    """J-D2: the window's kept draft ends only when it is saved or discarded."""
+    sid = make(store, WINDOW)
+    clock.at = T0 + timedelta(days=400)
+    assert isinstance(store.create(WINDOW, uid(), uid(), staged(1)), Full)
+    assert not _gone(tmp_path, sid)
+
+
+def test_a_create_releases_only_its_own_counts_sessions(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
+    theirs, windows = make(store, OTHER), make(store, WINDOW)
+    clock.at = T0 + timedelta(days=1)
+    assert isinstance(store.create(AGENT, uid(), uid(), staged(1)), Answered)
+    assert not _gone(tmp_path, theirs)
+    assert not _gone(tmp_path, windows)
+
+
+def test_a_clock_set_back_releases_nothing(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
+    sid = make(store, AGENT)
+    clock.at = T0 - timedelta(days=1)
+    assert isinstance(store.create(AGENT_OTHER_THREAD, uid(), uid(), staged(1)), Full)
+    assert not _gone(tmp_path, sid)
+
+
+def test_a_repeated_create_is_answered_before_any_release(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
+    sid, rid = uid(), uid()
+    assert isinstance(store.create(AGENT, sid, rid, staged(1)), Answered)
+    clock.at = T0 + timedelta(days=1)
+    again = store.create(AGENT, uid(), rid, staged(1))
+    assert isinstance(again, Answered)
+    assert again.repeated
+    assert not _gone(tmp_path, sid)
+
+
+def test_a_family_without_an_idle_time_never_deletes_by_age(tmp_path: Path, clock: Clock) -> None:
+    """Import's D9: a session ends only by its statechart."""
+    imports = SessionStore(tmp_path / "local" / "k", IMPORT, clock.now)
+    assert IMPORT.idle is None
+    made: list[str] = []
+    for _ in range(4):
+        sid = uid()
+        step = Step("source_added", answer, source=NewSource(uid(), {}, iter(())), body="s")
+        assert isinstance(imports.create(AGENT, sid, uid(), step), Answered)
+        made.append(sid)
+    clock.at = T0 + timedelta(days=400)
+    step = Step("source_added", answer, source=NewSource(uid(), {}, iter(())), body="s")
+    assert isinstance(imports.create(AGENT_OTHER_THREAD, uid(), uid(), step), Full)
+    assert all((tmp_path / "local" / "k" / IMPORT.folder / sid).exists() for sid in made)

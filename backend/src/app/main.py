@@ -161,6 +161,7 @@ from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_RE
 from app.platform.plans import PlanStore
 from app.query import operations as query
 from app.status import operations as status
+from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
 from app.workspaces.access import Current
 from app.workspaces.answers import StageAnswers
@@ -246,6 +247,7 @@ REGISTRY = Registry(
     + query.OPERATIONS
     + accounts.OPERATIONS
     + transactions.OPERATIONS
+    + drafts.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
     + guide.OPERATIONS

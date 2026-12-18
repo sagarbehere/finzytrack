@@ -121,6 +121,11 @@ class ErrorCode(StrEnum):
     SESSION_HELD = "SESSION_HELD"
     SESSION_UNREADABLE = "SESSION_UNREADABLE"
     REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
+    DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
+    DRAFT_STALE = "DRAFT_STALE"
+    DRAFTS_FULL = "DRAFTS_FULL"
+    DRAFT_UNREADABLE = "DRAFT_UNREADABLE"
+    DRAFT_NEWER = "DRAFT_NEWER"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -214,6 +219,29 @@ class CursorStaleDetails:
     generation now: rows added or removed since may be passed over or seen again."""
 
     restart_cursor: str
+
+
+@dataclass(frozen=True, slots=True)
+class DraftStaleDetails:
+    """The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,
+    so another call changed the draft since the caller read it."""
+
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftsFullDetails:
+    """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
+    one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftDetails:
+    """The draft a refusal is about (S1012): its id, so the window can discard it."""
+
+    draft_id: str
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -1201,6 +1229,57 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # nothing was changed
             next_step="Send this request again with a new request id.",
             details=None,
+        ),
+        # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
+        # released, or another caller's: its existence is not told)
+        ErrorSpec(
+            ErrorCode.DRAFT_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="There is no draft of changes with that id. It may have been saved or discarded.",
+            data_safe=True,  # nothing was changed
+            next_step="Start a new draft, or read your draft without an id to find it.",
+            details=None,
+        ),
+        # S1012: the call named an older revision of the draft than the one on disk
+        ErrorSpec(
+            ErrorCode.DRAFT_STALE,
+            ErrorClass.CONFLICT,
+            retryable=True,  # after reading the draft again
+            message="This draft changed since you read it, so it was not changed now.",
+            data_safe=True,  # nothing was changed
+            next_step="Read the draft again, then send your change with its new revision.",
+            details=DraftStaleDetails,
+        ),
+        # S1012 (shared-layer §2.8): one draft per caller; another is never evicted
+        ErrorSpec(
+            ErrorCode.DRAFTS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until a draft is saved or discarded
+            message="You already have a draft of changes in this workspace.",
+            data_safe=True,  # nothing was changed
+            next_step="Finish or discard your draft first. Read it without an id to find it.",
+            details=DraftsFullDetails,
+        ),
+        # S1012 (INV-22): a draft's files do not read as they were written; refused whole, never half read
+        ErrorSpec(
+            ErrorCode.DRAFT_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # it stays damaged until it is discarded
+            message="This draft of changes could not be read.",
+            data_safe=True,  # your ledger is not touched by a draft until it is saved
+            next_step="Discard this draft. If it keeps happening, copy the diagnostics and report a problem.",
+            details=DraftDetails,
+        ),
+        # S1012 (shared-layer §2.8, the format rule): written by a newer version; never called damaged
+        ErrorSpec(
+            ErrorCode.DRAFT_NEWER,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,
+            message="This draft of changes was saved by a newer version of the app.",
+            data_safe=True,  # nothing was changed
+            next_step="Open it with the newer version, or discard it here.",
+            details=DraftDetails,
         ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
         ErrorSpec(
