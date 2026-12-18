@@ -302,14 +302,17 @@ def pad_advice(
 
 
 def own_check_fails(errors: Sequence[PreviewError], account: str, date: str) -> bool:
-    """Whether Beancount fails a check the plan adds (step 5's agreement rule): a new `BalanceError` (the amount
-    differs beyond the tolerance, a currency the account's `open` does not allow, or an account with no `open`) that
-    names the check's account and written date. One that names no account or no date is read as the new check's (INV-22:
-    fail closed). Finzytrack's advice is never Beancount's failure; Beancount's other errors (an unused pad, a check
-    before the account opens: `ValidationError`) and a `BalanceError` of another account or day (an older check the plan
-    breaks: the reconciled-balance guard's flag, ADR-0076 decision 3) are not this check failing."""
+    """Whether Beancount fails a check the plan adds (step 5's agreement rule): a new `BalanceError` (the amount differs
+    beyond the tolerance, a currency the account's `open` does not allow, or an account with no `open`) that names the
+    check's account and written date. One that names no account, or no date, is read as the new check's whatever its
+    other field says (INV-22: fail closed). Finzytrack's advice is never Beancount's failure; Beancount's other errors
+    (an unused pad, a check before the account opens: `ValidationError`) and a `BalanceError` of another account or day
+    (an older check the plan breaks: the reconciled-balance guard's flag, ADR-0076 decision 3) are not this check
+    failing."""
     return any(
-        e.type == BALANCE_ERROR and not e.advice and e.account in (account, None) and e.date in (date, None)
+        e.type == BALANCE_ERROR
+        and not e.advice
+        and (e.account is None or e.date is None or (e.account == account and e.date == date))
         for e in errors
     )
 

@@ -18,6 +18,7 @@ import pytest
 from anyio import to_thread
 
 from app.accounts import checks
+from app.changes import undo
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Dispatcher
@@ -25,6 +26,7 @@ from app.ops.op import Caller
 from app.platform.engine import PreviewError, PreviewPad, PreviewSplice
 from app.platform.errors import ErrorCode
 from app.platform.plans import CallerKind, PlanId, PlannedFile, PreviewHash
+from app.transactions import add
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
@@ -749,6 +751,8 @@ def test_s2003_the_windows_failing_check_is_never_refused() -> None:
         beancount_error(account=None),  # fail closed: Beancount's error names no account
         beancount_error(date=None),  # nor a date
         beancount_error(account=None, date=None),
+        beancount_error(account=None, date="2024-03-01"),  # verifier V1: no account, another day
+        beancount_error(account="Assets:Broker:Cash", date=None),  # verifier V1: another account, no date
     ],
 )
 def test_s2003_a_balance_error_that_does_not_say_which_check_it_is_counts_as_the_new_checks(
@@ -814,3 +818,12 @@ def test_s2003_the_only_propose_that_adds_a_balance_check_is_propose_check() -> 
     A new propose that adds a check must apply `when_agrees` and be named here. @regression-guard: a population pin."""
     proposes = sorted(op.name for op in REGISTRY.ops if op.kind == "propose")
     assert proposes == ["changes.propose_undo", "reconcile.propose_check", "transactions.add"]
+    # verifier V2: each one's mutator (the constant each passes the preview; that each sends it is held by its own
+    # operation test: `test_add_operation.py`, `test_propose_undo.py`, `test_the_check_is_dated_the_day_after…`)
+    planned = {"transactions.add": add.MUTATOR, "changes.propose_undo": undo.MUTATOR, checks.NAME: checks.MUTATOR}
+    assert planned == {
+        "transactions.add": "txn.add",
+        "changes.propose_undo": "data.undo",
+        "reconcile.propose_check": "balance.add",
+    }
+    assert [name for name, mutator in planned.items() if mutator == "balance.add"] == ["reconcile.propose_check"]
