@@ -25,6 +25,8 @@
 // `CHANGE_TOUCHED_LATER`) and `changes.apply` of such a plan (default `applied`: the change then reads undone and the
 // ledger moves on; a test queues refusals and statuses with `applyUndo`; an undo whose outcome is unknown leaves the
 // change "cannot tell whether undone", `undone: null` naming the undo, as the sidecar's rule does: S0302, BL-0515).
+// S1015: `undoneByAgent` makes a change read undone by an AI's undo, which keeps its flag (S0310, BL-0525: only a
+// person's undo clears it); every other undo here is the window's.
 import { HARNESS_WORKSPACE } from './tableSpecimen'
 
 interface ActivityRead {
@@ -308,11 +310,16 @@ function undoFields(
 }
 
 /** The server's "breaks a reconciled balance" (`activity.flagged_of`, S0288): the plan breaks one and the change
- * was saved or cannot be told; a change not saved broke nothing; an undone one breaks none now (S0301, BL-0505: its
- * undo put the balance back), while one that cannot tell whether it is undone keeps its flag. The server unflags only
- * for a person's undo (S0310, BL-0525); every undo here is the window's (a person's), so `undone` alone tells it. */
-function flaggedOf(c: { status: string; breaks_reconciled: number | null; undone: boolean | null }): boolean {
-  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && c.undone !== true
+ * was saved or cannot be told; a change not saved broke nothing; one a person undid is not flagged (S0301, BL-0505:
+ * its undo put the balance back), while one that cannot tell whether it is undone keeps its flag, and so does one an
+ * AI undid (S0310, BL-0525, owner: "Only a person's undo"; S1015: `undoneByAgent`, the undos in `byAgent`). Every
+ * other undo here is the window's (a person's). */
+function flaggedOf(
+  c: { status: string; breaks_reconciled: number | null; undone: boolean | null; undone_by: string | null },
+  byAgent: ReadonlySet<string>,
+): boolean {
+  const byPerson = c.undone === true && !(c.undone_by !== null && byAgent.has(c.undone_by))
+  return (c.breaks_reconciled ?? 0) > 0 && c.status !== 'not_applied' && !byPerson
 }
 
 /** Change `i` (0 the newest) as `changes.list` answers it; agents' changes cycle through `agents`; only every
@@ -434,6 +441,8 @@ export function createActivityServer(options: ActivityServerOptions) {
   const undone = new Map<string, string>()
   /** S0302 (BL-0515): the undos whose outcome is unknown (change id → undo id): the change cannot tell. */
   const maybeUndone = new Map<string, string>()
+  /** S1015: the undos an AI applied (undo ids): the change they undid keeps its flag. */
+  const agentUndos = new Set<string>()
   const undoPlans = new Map<string, { target: string; hash: string; status: string | null; undoId: string }>()
   const undoProposes: UndoProposeAnswer[] = []
   const undoApplies: UndoApplyAnswer[] = []
@@ -477,7 +486,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       if (query['client'] !== undefined && !names.includes(query['client'])) continue
       if (query['key'] !== undefined && ![c.proposer.key, c.applier.key].includes(query['key'])) continue
       if (query['reviewed'] !== undefined && (c.reviewed === true) !== (query['reviewed'] === 'true')) continue
-      if (query['flagged'] !== undefined && flaggedOf(c) !== (query['flagged'] === 'true')) continue
+      if (query['flagged'] !== undefined && flaggedOf(c, agentUndos) !== (query['flagged'] === 'true')) continue
       // S0263: the entry filter matches the changes whose entries hold that key digest
       const entry = query['entry']
       if (entry !== undefined && !recordEntries(i, options.format1 === true).some((e) => e.key_digest === entry))
@@ -556,7 +565,7 @@ export function createActivityServer(options: ActivityServerOptions) {
       chosen = all.filter((r, i) => i >= through && selected.has(r.change.change_id))
       chosen = chosen.filter((r) => {
         const c = r.change
-        const left1 = skip && flaggedOf(c) && c.reviewed !== true && c.applier.kind !== 'window'
+        const left1 = skip && flaggedOf(c, agentUndos) && c.reviewed !== true && c.applier.kind !== 'window'
         if (left1) left += 1
         return !left1
       })
@@ -894,6 +903,13 @@ export function createActivityServer(options: ActivityServerOptions) {
     /** S0280 fix round 1: change `id`'s own outcome reads unknown from now on (Undo `not_settled`). */
     unsettle(id: string): void {
       unsettled.add(id)
+    },
+    /** S1015: change `id` reads undone by an AI's undo from now on (its flag stays: only a person's undo clears it). */
+    undoneByAgent(id: string): void {
+      undoSerial += 1
+      const undoId = `u${String(undoSerial)}`
+      undone.set(id, undoId)
+      agentUndos.add(undoId)
     },
     /** S0280: the changes undone so far (change id → undo id). */
     undone: (): ReadonlyMap<string, string> => new Map(undone),

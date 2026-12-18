@@ -1,7 +1,10 @@
 // The band's and the bell's reads (S0257; S-U2 B.4 `useActivityAlerts.ts`, Part A "The band and the bell"; B.5 row
-// "Band and bell"): the open workspace's agent changes that broke a reconciled balance and are not reviewed, from one
-// bounded `changes.list` read (`kind: agent`, `flagged`, `reviewed: false`, one page of at most 1,000 changes: the
-// trail keeps at most 1,000, INV-10), and, when exactly one is told, its record's broken balances (`changes.get`).
+// "Band and bell"): the open workspace's changes the server flags and no person reviewed, from one bounded
+// `changes.list` read (`BAND_FILTER`: `flagged`, `reviewed: false`, the very filter the bell's Review opens Activity
+// with; no `kind`, S1015 (C-16): a change not reviewed was not saved by the window, so this is every AI's, an agent's
+// or the AI Assistant's; one page of at most 1,000 changes, counted by the server's `total_changes`, S1015 (C-15): the
+// trail keeps flagged changes past its bound, S0317), and, when exactly one is told, its record's broken balances
+// (`changes.get`). The window judges none of them (S1015, the broad review's R-1/C-1: `alerts.ts`).
 // - **Never from a failed read:** while the list read has failed (even with an older answer held), the view is empty:
 //   the band withdraws its line and the bell gets nothing (S-U2: "if the read that would show it fails, the band and
 //   bell show nothing from an older read"). A failed record read only leaves the balances out of the one line.
@@ -15,16 +18,23 @@ import { computed, type ComputedRef } from 'vue'
 
 import { readQuery, useApi } from '../../api/client'
 import { systemTimeZone } from '../../platform/timeZone'
-import { alertView, flaggedAgentChanges, type AlertView } from './alerts'
+import { alertView, flaggedChanges, type AlertView, type Flagged } from './alerts'
 
 const LIST = '/api/w/{ws}/ops/changes.list' as const
 const GET = '/api/w/{ws}/ops/changes.get' as const
-/** The most changes one read lists (the trail keeps at most 1,000; the operation's own limit). */
+/** The most changes one read lists (the operation's own limit): the bell gets an entry for each; the band counts the
+ * server's total (S1015, C-15: flagged changes are kept past the trail's bound). */
 const READ_LIMIT = 1000
 
-/** Where the band's Review goes for several changes: Activity filtered to the changes that broke a reconciled balance
- * and are not reviewed (for one change, its own page: S0263, BL-0448). */
-export const REVIEW_QUERY = { flagged: 'true', reviewed: 'false' } as const
+/** The band's filter (S1015): the changes the server flags and no person reviewed. */
+const BAND_FILTER = { flagged: true, reviewed: false } as const
+
+/** Where the band's Review goes for several changes: Activity filtered by the band's own filter, so it lists exactly
+ * the changes the band counts (for one change, its own page: S0263, BL-0448). */
+export const REVIEW_QUERY = {
+  flagged: String(BAND_FILTER.flagged),
+  reviewed: String(BAND_FILTER.reviewed),
+} as const
 
 export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
   const api = useApi()
@@ -32,15 +42,18 @@ export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
   const list = useQuery({
     ...readQuery(api, LIST, {
       path: { ws },
-      query: { kind: 'agent', flagged: true, reviewed: false, limit: READ_LIMIT },
+      query: { ...BAND_FILTER, limit: READ_LIMIT },
     }),
     meta: { errors: 'state' as const, refresh: 'first-page' as const },
   })
-  const changes = computed(() => {
-    if (list.error.value !== null || list.data.value === undefined) return []
-    return flaggedAgentChanges(list.data.value.items)
+  const flagged = computed((): Flagged => {
+    if (list.error.value !== null || list.data.value === undefined) return { changes: [], total: 0 }
+    return flaggedChanges(list.data.value)
   })
-  const only = computed(() => (changes.value.length === 1 ? (changes.value[0]?.change_id ?? null) : null))
+  const only = computed(() => {
+    const { changes, total } = flagged.value
+    return total === 1 ? (changes[0]?.change_id ?? null) : null
+  })
   const record = useQuery(
     computed(() => ({
       ...readQuery(api, GET, { path: { ws }, query: { change_id: only.value ?? '' } }),
@@ -55,6 +68,6 @@ export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
       id !== null && record.error.value === null && answer?.change_id === id
         ? (answer.change?.breaks_reconciled ?? null)
         : null
-    return alertView(changes.value, zone, breaks)
+    return alertView(flagged.value, zone, breaks)
   })
 }
