@@ -681,3 +681,15 @@ def test_a_posting_already_written_with_units_left_out_under_a_cost_is_left_to_b
     assert isinstance(run(lg, edits=[{"target": t, "narration": "bought"}]), sd.Produced)
     made = run(lg, edits=[{"target": t, "postings": [{"index": 1, "account": "Liabilities:Card"}]}])
     assert isinstance(made, sd.Produced), made
+
+
+def test_an_edit_leaving_units_out_under_a_dateless_per_unit_cost_is_refused(tmp_path: Path) -> None:
+    """Round 2, V2-2: the hazard RT-1 names on the edit path (a per-unit cost with no date written: Beancount would
+    book a lot with no date), beside the dated case above."""
+    text = fragment("FIFO", 0) + '2024-01-10 * "buy"\n  Assets:Broker  3 VTI {100.00 USD}\n  Assets:Cash  -300.00 USD\n'
+    lg = make(tmp_path, {"main.beancount": text})
+    t = target(lg, "buy")
+    made = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": None}]}])
+    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    near = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": "4"}, {"index": 1, "units": "-400.00"}]}])
+    assert isinstance(near, sd.Produced), near
