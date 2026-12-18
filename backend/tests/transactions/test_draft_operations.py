@@ -685,3 +685,51 @@ def test_rt3_a_page_of_a_large_draft_holds_the_page_not_the_draft(rig: DraftRig)
         tracemalloc.stop()
     assert not isinstance(got, type(None))
     assert peak < size / 8, (peak, size)
+
+
+@pytest.mark.error_code("DRAFT_TOO_LARGE")
+def test_f_r2_2_removes_pass_the_bound_by_one_requests_headroom_only(
+    rig: DraftRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier r2 F-R2-2 (adopted repro): an undo at the bound works, a loop of removes stops at the headroom. Must not
+    pass: the log growing without end."""
+    from app.platform import sessions
+
+    rid = uid()
+    mine = rig.staged(request_id=rid, append=[step("a"), step("b")])["draft_id"]
+    edits = rig.sessions_dir / mine / EDITS
+    limit = edits.stat().st_size
+    monkeypatch.setattr(sessions, "bytes_bound", _bounded(limit))
+    monkeypatch.setattr(sessions, "SHRINK_HEADROOM", 1000)
+    assert code(rig.stage(draft_id=mine, append=[step("c")])) == (409, "DRAFT_TOO_LARGE")
+    assert rig.staged(draft_id=mine, remove=[f"{rid}.0"])["revision"] == 2  # a real undo at the bound
+    refused = 0
+    for _ in range(40):
+        r = rig.stage(draft_id=mine, remove=[f"{rid}.0"])
+        if r.status_code == 409:
+            refused += 1
+    assert refused > 0
+    assert edits.stat().st_size <= limit + 1000
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}  # never refused
+
+
+def test_f_r2_5_pages_walked_forward_then_back_are_disjoint_and_in_order(rig: DraftRig) -> None:
+    """Verifier r2 F-R2-5: the `prev_cursor`. Must not pass: a backward page one longer than the forward one."""
+    rig.staged(append=[step(str(i)) for i in range(7)])
+    forward: list[list[str]] = []
+    cursors: list[str | None] = []
+    page = rig.draft(limit=2)["draft"]["steps"]
+    while True:
+        forward.append([s["label"] for s in page["items"]])
+        cursors.append(page["prev_cursor"])
+        if page["next_cursor"] is None:
+            break
+        page = rig.draft(limit=2, cursor=page["next_cursor"])["draft"]["steps"]
+    assert forward == [["0", "1"], ["2", "3"], ["4", "5"], ["6"]]
+    back: list[list[str]] = []
+    prev = page["prev_cursor"]
+    while prev is not None:
+        page = rig.draft(limit=2, cursor=prev)["draft"]["steps"]
+        back.append([s["label"] for s in page["items"]])
+        prev = page["prev_cursor"]
+    assert back == [["4", "5"], ["2", "3"], ["0", "1"]]

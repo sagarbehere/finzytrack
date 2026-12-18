@@ -389,34 +389,57 @@ def retire_folder(parent: Path, name: str) -> None:
     shutil.rmtree(gone, ignore_errors=True)
 
 
+HOLD: Final = ".hold"
+
+
+def _held(parent: Path, name: str) -> Path:
+    return parent / ("." + name + HOLD)
+
+
 def hide_folder(parent: Path, name: str) -> Path:
-    """The session folder `name` renamed out of the listing (`.<name>.gone`, which a create's sweep removes), synced;
-    its new path. `unhide_folder` puts it back, `remove_hidden` removes it (S1012: the idle release looks again
-    before it removes)."""
-    gone = parent / ("." + name + ".gone")
-    if os.path.lexists(gone):
-        shutil.rmtree(gone)
-    os.rename(parent / name, gone)
+    """The session folder `name` renamed out of the listing as `.<name>.hold`, synced; its new path (S1012: the idle
+    release looks again before it removes). A create's sweep never removes a held folder: it puts it back under its
+    name when that is free (a crash's leftover, or a release still looking, which then finds it back and keeps it;
+    verifier r2, F-R2-3). `FileExistsError` when one is held already."""
+    held = _held(parent, name)
+    if os.path.lexists(held):
+        raise FileExistsError(held.name)
+    os.rename(parent / name, held)
     sync_folder(parent)
-    return gone
+    return held
 
 
 def unhide_folder(parent: Path, name: str) -> None:
-    """A folder `hide_folder` renamed put back under its name (never over another), synced."""
+    """A held folder put back under its name (never over another), synced."""
     target = parent / name
     if os.path.lexists(target):
         raise FileExistsError(name)
-    os.rename(parent / ("." + name + ".gone"), target)
+    os.rename(_held(parent, name), target)
     sync_folder(parent)
 
 
-def remove_hidden(gone: Path) -> None:
-    """A hidden folder removed (best effort: a create's sweep finishes it)."""
+def remove_hidden(parent: Path, name: str) -> bool:
+    """A held folder removed: renamed to `.<name>.gone` (which a sweep finishes), then removed; whether it went (False
+    when a sweep put it back meanwhile: it stays)."""
+    gone = parent / ("." + name + ".gone")
+    try:
+        if os.path.lexists(gone):
+            shutil.rmtree(gone)
+        os.rename(_held(parent, name), gone)
+    except OSError:
+        return False
     shutil.rmtree(gone, ignore_errors=True)
+    return True
+
+
+def modified_at(path: Path) -> float:
+    """When the file was last written, in seconds since the epoch (not money: a file's time)."""
+    return os.stat(path, follow_symlinks=False).st_mtime
 
 
 def sweep(parent: Path, prefix: str) -> None:
-    """Hidden leftovers of a crash removed: folders being removed, and folders being made under `prefix`. A create
+    """Hidden leftovers of a crash removed: folders being removed, and folders being made under `prefix`; a held
+    folder (`hide_folder`) is put back under its name, never removed. A create
     sweeps only its own owner's prefix, since only that owner's creates (one at a time, its creation turn) make them:
     another owner's create may be filling its folder now."""
     try:
@@ -426,6 +449,9 @@ def sweep(parent: Path, prefix: str) -> None:
     for name in names:
         if name.endswith(".gone") or (name.startswith(f".{prefix}-") and name.endswith(PART)):
             shutil.rmtree(parent / name, ignore_errors=True)
+        elif name.startswith(".") and name.endswith(HOLD):
+            with contextlib.suppress(OSError):  # its name taken, or put back meanwhile: it stays held for now
+                unhide_folder(parent, name[1 : -len(HOLD)])
 
 
 def listed(parent: Path) -> list[str]:

@@ -48,7 +48,8 @@ them in one line with Discard) and never edits them. After the window's discard 
 is `Unknown`, its repeats of earlier calls too: only the ending call (the window's) keeps its answer.
 **The count bound** (`app.platform.staged`): a create past the caller's bound is `Full`; nothing is evicted. **The
 byte bound** (a family's `max_bytes`, S1012): a call whose line would take the log past it is `TooLarge`, nothing
-written, unless the call only takes away (`Step.grows`).
+written; a call that only takes away (`Step.grows` false) may pass it by `SHRINK_HEADROOM` only (one request: an undo
+at the bound works, a loop of such calls stops; verifier r2, F-R2-2); an end or a plain event is never refused by size.
 **The statechart** is the family's table: an event with no row from the session's state is `NotNow`; a state the
 table calls an end removes the session's folder (a create's sweep finishes a removal that failed, RT-10); a `held`
 state refuses a discard, the window's included (its save's outcome would lose its session).
@@ -98,7 +99,7 @@ from typing import Any, BinaryIO, Final
 from app.platform.adapters import session_files as files
 from app.platform.agent_keys import ID_PATTERN
 from app.platform.plans import PlanCaller
-from app.platform.staged import Chart, bound_for, bytes_bound, count_key
+from app.platform.staged import SHRINK_HEADROOM, Chart, bound_for, bytes_bound, count_key
 
 __all__ = [
     "Answered",
@@ -238,8 +239,8 @@ class Step:
     plan_id: str | None = _KEEP
     body: str = ""
     grows: bool = True
-    """Whether the call adds to what the session holds; one that only takes away (a draft's remove) is never refused by
-    the family's byte bound (S1012)."""
+    """Whether the call adds to what the session holds; one that only takes away (a draft's remove) may pass the
+    family's byte bound by `SHRINK_HEADROOM` only (S1012)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -776,8 +777,10 @@ class SessionStore:
 
         **A call that lands meanwhile** (S1012 RT-2/F1): the release takes the creation turn, not the released
         session's, so a late call of that session may be applied between this create's scan and the release. The folder
-        is first renamed out of the listing; its last line is then read again there, and when the session moved since
-        the scan (another revision, or a line being written), it is renamed back and counts. **Stated limit:** an append
+        is first renamed out of the listing under a name a create's sweep puts back rather than removes (`files.
+        hide_folder`, F-R2-3); its last line is then read again there, and when the session moved since the scan
+        (another revision, or a torn line written within the idle time: one being written, F-R2-4), it is renamed back
+        and counts. **Stated limit:** an append
         already under way on an open file at the rename, whose bytes land after that read, is lost with the folder after
         its call was answered "staged"; its owner's next call is `Unknown`, as after any release."""
         idle = self._family.idle
@@ -794,22 +797,33 @@ class SessionStore:
     def _released(self, v: View) -> bool:
         """`v`'s session removed unless it moved since `v` was read (`_release_idle`); whether it went."""
         try:
-            gone = files.hide_folder(self._root, v.session_id)
+            held = files.hide_folder(self._root, v.session_id)
         except OSError:
             return False  # it stays, and counts
         try:
-            _ahead, last, torn = _tail(gone / EDITS, v.revision)
-            moved = torn is not None or (last.r if last is not None else 0) != v.revision
+            _ahead, last, torn = _tail(held / EDITS, v.revision)
+            moved = (last.r if last is not None else 0) != v.revision or (
+                torn is not None and self._written_lately(held / EDITS)
+            )
         except (OSError, Unreadable):
             moved = True  # what cannot be read again is kept as it was
         if moved:
             try:
                 files.unhide_folder(self._root, v.session_id)
             except OSError:
-                return True  # its name is taken or it is gone: a later create's sweep finishes it
+                return False  # a create's sweep put it back meanwhile (`files.sweep`): it stays
             return False
-        files.remove_hidden(gone)
-        return True
+        return files.remove_hidden(self._root, v.session_id)
+
+    def _written_lately(self, path: Path) -> bool:
+        """Whether the file was written within the family's idle time (a torn last line then is a line being written;
+        an older one is a crash's leftover, which keeps no session from its release: verifier r2, F-R2-4)."""
+        idle = self._family.idle
+        try:
+            written = files.modified_at(path)
+        except OSError:
+            return True
+        return idle is None or self._now().timestamp() - written < idle.total_seconds()
 
     # -- inside -----------------------------------------------------------------------------------------------------
 
@@ -865,9 +879,10 @@ class SessionStore:
         data = _dumps(line) + b"\n"
         try:
             limit = bytes_bound(self._family.name)
-            grows = step.grows and (bool(step.edits) or step.source is not None)  # an end or a plain event never grows
-            if limit is not None and grows and files.size(folder / EDITS) + len(data) > limit:
-                raise _OverBound(limit)  # before the commit point: nothing of the call is written
+            writes = bool(step.edits) or step.source is not None  # an end or a plain event is never refused by size
+            ceiling = None if limit is None else limit if step.grows else limit + SHRINK_HEADROOM
+            if ceiling is not None and writes and files.size(folder / EDITS) + len(data) > ceiling:
+                raise _OverBound(limit or 0)  # before the commit point: nothing of the call is written
             files.append(folder / EDITS, data)  # the commit point
             committed = True
         except files.NotDurable:
@@ -1152,11 +1167,14 @@ def _prefix(owner: PlanCaller) -> str:
 def _streamed(path: Path, revision: int | None) -> Iterator[Edit]:
     """The edits of the log at `path`, streamed through one open file, a torn last line left out. Revisions rise
     strictly (RT-12); with `revision` (nothing folded away) they are 1 to `revision` exactly, checked as the stream
-    reaches its end (`Unreadable` otherwise)."""
+    reaches its end (`Unreadable` otherwise), and the stream stops there: a line past it is a later call's, written
+    after the snapshot the read began with, never damage (S1012 verifier r2, F-R2-1: a read that overlaps a stage)."""
     try:
         with files.opened(path) as f:
             previous = 0
             for text in f if f is not None else ():
+                if revision is not None and previous == revision:
+                    break  # a later call's line: not this read's
                 if not text.endswith(b"\n"):
                     break  # a torn last line was never applied
                 line = _line(text)

@@ -12,6 +12,8 @@ never by a clock set back); a family without one never deletes by age (Import's 
 
 from __future__ import annotations
 
+import os
+import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -288,6 +290,8 @@ def test_a_session_whose_line_is_being_written_is_put_back(
         gone = real(parent, name)
         with (gone / EDITS).open("ab") as f:
             f.write(b'{"r":2,')  # an append under way: a torn line, not yet whole
+        stamp = clock.at.timestamp()
+        os.utime(gone / EDITS, (stamp, stamp))  # written just now, by the store's clock
         return gone
 
     monkeypatch.setattr(files, "hide_folder", hide_while_an_append_is_under_way)
@@ -339,3 +343,158 @@ def test_a_log_missing_its_last_lines_is_damage_not_a_shorter_draft(store: Sessi
     path.write_bytes(first + second)
     with pytest.raises(Unreadable):
         store.edits(WINDOW, mine)
+
+
+# -- fix round 2 (verifier r2) ---------------------------------------------------------------------------------------
+
+
+def _draft_call(rid: str, labels: list[str], remove: list[str] | None = None) -> Step:
+    from app.transactions.drafts import line_ops
+    from app.transactions.steps import StepInput
+
+    target = {"id": "t", "content_hash": "h", "key_digest": "k"}
+    inputs = [
+        StepInput.model_validate(
+            {"label": x, "scope": {"kind": "targets", "targets": [target]}, "action": {"kind": "delete"}}
+        )
+        for x in labels
+    ]
+    ops, added = line_ops(rid, inputs, remove or [])
+    return Step("staged", answer, edits=((TARGET, ops),), body=rid, grows=bool(added))
+
+
+def test_f_r2_1_a_read_overlapping_a_stage_reads_the_healthy_draft(
+    store: SessionStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier r2 F-R2-1 (adopted repro): a stage reaches its commit point (its line) while a read streams, before its
+    answer file and snapshot; the line past the read's revision is a later call's. Must not pass: Unreadable for a
+    draft that reads whole (the window would be told to discard it)."""
+    from app.transactions.drafts import page_of
+
+    sid = uid()
+    r = uid()
+    assert isinstance(store.create(WINDOW, sid, r, _draft_call(r, ["a", "b"])), Answered)
+    hooked: list[object] = []
+
+    def page_with_a_stage_landing(log: Any) -> Any:
+        if not hooked:
+            with monkeypatch.context() as m:  # the stager between its line and its answer file and snapshot
+                m.setattr(SessionStore, "_write_answer", lambda *_a: None)
+                m.setattr(SessionStore, "_snapshot", lambda *_a: None)
+                r2 = uid()
+                hooked.append(store.stage(WINDOW, sid, r2, _draft_call(r2, ["c"])))
+        return page_of(log, 0, 10)
+
+    got = store.read_edits(WINDOW, sid, lambda _v, log: page_with_a_stage_landing(log))
+    assert isinstance(hooked[0], Answered)
+    assert not isinstance(got, Unknown)
+    assert [s.label for s in got[1][0]] == ["a", "b"]  # the draft as of the read's revision
+    again = store.read_edits(WINDOW, sid, lambda _v, log: page_of(log, 0, 10))
+    assert not isinstance(again, Unknown)
+    assert [s.label for s in again[1][0]] == ["a", "b", "c"]
+
+
+def test_f_r2_1_reads_racing_real_stages_are_never_told_unreadable(store: SessionStore) -> None:
+    """The same race with real threads (the verifier's: 98 of 3,376 reads were told Unreadable before the fix)."""
+    from app.transactions.drafts import page_of
+
+    sid = uid()
+    r = uid()
+    assert isinstance(store.create(WINDOW, sid, r, _draft_call(r, ["a"])), Answered)
+    done = threading.Event()
+    errors: list[str] = []
+
+    def stager() -> None:
+        try:
+            for n in range(120):
+                r2 = uid()
+                out = store.stage(WINDOW, sid, r2, _draft_call(r2, [f"s{n}"]))
+                if not isinstance(out, Answered):
+                    errors.append(repr(out))
+        finally:
+            done.set()
+
+    t = threading.Thread(target=stager)
+    t.start()
+    unreadable = reads = 0
+    try:
+        while not done.is_set():
+            reads += 1
+            try:
+                store.read_edits(WINDOW, sid, lambda _v, log: page_of(log, 0, 5))
+            except Unreadable:
+                unreadable += 1
+    finally:
+        t.join(timeout=120)
+    assert not t.is_alive()
+    assert not errors
+    assert (unreadable, reads > 0) == (0, True)
+
+
+def test_f_r2_3_a_concurrent_creates_sweep_puts_a_held_draft_back_and_never_removes_it(
+    store: SessionStore, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier r2 F-R2-3 (adopted repro): while a release holds X, a late stage of X has landed and another caller's
+    create sweeps. Must not pass: X, its late step answered "staged", removed."""
+    from app.platform import sessions
+
+    x = uid()
+    r = uid()
+    assert isinstance(store.create(AGENT, x, r, _draft_call(r, ["a"])), Answered)
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + idle
+    real_hide, real_tail = files.hide_folder, sessions._tail  # pyright: ignore[reportPrivateUsage]
+    late: list[object] = []
+    swept: list[object] = []
+
+    def hide_after_a_late_call(parent: Path, name: str) -> Path:
+        if name == x and not late:
+            r2 = uid()
+            late.append(store.stage(AGENT, x, r2, _draft_call(r2, ["late"])))
+        return real_hide(parent, name)
+
+    def tail_after_another_create(path: Path, revision: int) -> Any:
+        if ".hold" in str(path) and not swept:
+            r3 = uid()
+            swept.append(store.create(WINDOW, uid(), r3, _draft_call(r3, ["w"])))
+        return real_tail(path, revision)
+
+    monkeypatch.setattr(files, "hide_folder", hide_after_a_late_call)
+    monkeypatch.setattr(sessions, "_tail", tail_after_another_create)
+    r4 = uid()
+    store.create(AGENT_OTHER_THREAD, uid(), r4, _draft_call(r4, ["b"]))
+    monkeypatch.undo()
+    assert isinstance(late[0], Answered)
+    assert isinstance(swept[0], Answered)
+    got = store.edits(AGENT, x)
+    assert not isinstance(got, Unknown)
+    assert got[0].revision == 2  # X with its late step
+
+
+def test_f_r2_3_a_held_folder_a_crash_left_is_put_back_by_the_next_create(
+    store: SessionStore, clock: Clock, tmp_path: Path
+) -> None:
+    x = make(store, WINDOW)
+    files.hide_folder(tmp_path / "local" / "k" / FAMILY.folder, x)  # a release that crashed while holding it
+    assert isinstance(store.edits(WINDOW, x), Unknown)
+    assert isinstance(store.create(AGENT, uid(), uid(), staged(1)), Answered)  # its sweep puts it back
+    assert not isinstance(store.edits(WINDOW, x), Unknown)
+
+
+def test_f_r2_4_an_idle_ai_draft_with_an_old_torn_line_is_released(
+    store: SessionStore, clock: Clock, tmp_path: Path
+) -> None:
+    """Verifier r2 F-R2-4: a torn last line a crash left long ago is no line being written. Must not pass: the draft
+    put back at every create, never released."""
+    x = make(store, OTHER)
+    edits = tmp_path / "local" / "k" / FAMILY.folder / x / EDITS
+    with edits.open("ab") as f:
+        f.write(b'{"r":2,')
+    old = T0.timestamp()
+    os.utime(edits, (old, old))
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + 30 * idle
+    assert isinstance(store.create(AGENT, uid(), uid(), staged(1)), Answered)
+    assert _gone(tmp_path, x)

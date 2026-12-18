@@ -42,6 +42,7 @@ create, so a draft of a key the user deleted goes too, RT-5/F6).
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Final
 
@@ -117,20 +118,10 @@ def line_ops(request_id: str, append: Sequence[StepInput], remove: Sequence[str]
 
 
 def steps_of(edits: Iterable[tuple[int, str, Any]]) -> list[Step]:
-    """The draft's steps after its lines (the module's docstring, "The fold"); `DraftNewer` or `DraftDamaged`."""
-    held: dict[str, Step] = {}
-    gone: set[str] = set()
-    for _r, target, ops in edits:
-        adds, removes = _read(target, ops)
-        for raw in adds:
-            step = _step(raw)
-            if step.id in held or step.id in gone:
-                raise DraftDamaged  # an id is given once (derived from a request id the store applies once)
-            held[step.id] = step
-        for sid in removes:
-            if held.pop(sid, None) is not None:
-                gone.add(sid)
-    return list(held.values())
+    """The draft's steps after its lines (the module's docstring, "The fold"); `DraftNewer` or `DraftDamaged`, as
+    `page_of` answers them (a newer line is told before damage in any line: verifier r2, I-1)."""
+    lines = list(edits)
+    return page_of(lambda: iter(lines), 0, sys.maxsize)[0]
 
 
 def page_of(log: Callable[[], Iterator[tuple[int, str, Any]]], start: int, count: int) -> tuple[list[Step], int]:

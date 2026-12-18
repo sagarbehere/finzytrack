@@ -22,7 +22,17 @@ from typing import Final
 
 from app.platform.plans import PlanCaller
 
-__all__ = ["BOUNDS", "MAX_DRAFT_BYTES", "Chart", "FamilyBound", "Row", "bound_for", "bytes_bound", "count_key"]
+__all__ = [
+    "BOUNDS",
+    "MAX_DRAFT_BYTES",
+    "SHRINK_HEADROOM",
+    "Chart",
+    "FamilyBound",
+    "Row",
+    "bound_for",
+    "bytes_bound",
+    "count_key",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +52,10 @@ class FamilyBound:
 MAX_DRAFT_BYTES: Final = 64 * 1024 * 1024
 """A Transactions draft's byte bound: fixed, not a setting (the owner's words above). Far above a window's draft (a
 5,000-step draft is a few MB); larger changes are one "all matching" step, not each transaction listed."""
+
+SHRINK_HEADROOM: Final = 1024 * 1024
+"""How far past its byte bound a call that only takes away may take a session's log: one request (the local API's
+1 MiB guard), so an undo at the bound works and a loop of such calls stops (S1012 verifier r2, F-R2-2)."""
 
 BOUNDS: Final = (
     FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
