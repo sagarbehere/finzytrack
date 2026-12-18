@@ -1136,7 +1136,7 @@ TEST_OPS_HOME = "app/platform/adapters/engine_client.py"
 """The one product module that may name the flag: `EngineCommand._bootstrapped` adds it only when asked."""
 
 
-def test_ops_uses(source: str) -> list[str]:
+def flag_requests(source: str) -> list[str]:
     """Each place a module's source could ask for the test ops: a call that passes `test_ops` by keyword, or a string
     that names the flag (BL-1051). Stated limit: a flag assembled at run time from pieces is not seen."""
     out: list[str] = []
@@ -1171,10 +1171,10 @@ def test_BL1051_no_product_module_asks_for_the_test_ops() -> None:
     found = {
         name: uses
         for name, path in scanned.items()
-        if name != TEST_OPS_HOME and (uses := test_ops_uses(path.read_text(encoding="utf-8")))
+        if name != TEST_OPS_HOME and (uses := flag_requests(path.read_text(encoding="utf-8")))
     }
     assert found == {}
-    assert len(test_ops_uses(scanned[TEST_OPS_HOME].read_text(encoding="utf-8"))) == 1  # the flag, in one place
+    assert len(flag_requests(scanned[TEST_OPS_HOME].read_text(encoding="utf-8"))) == 1  # the flag, in one place
 
 
 @pytest.mark.parametrize(
@@ -1187,11 +1187,11 @@ def test_BL1051_no_product_module_asks_for_the_test_ops() -> None:
     ],
 )
 def test_BL1051_a_request_for_the_test_ops_is_seen(planted: str) -> None:
-    assert test_ops_uses(planted) != []
+    assert flag_requests(planted) != []
 
 
 def test_BL1051_the_default_command_is_not_flagged() -> None:
-    assert test_ops_uses("EngineCommand.for_venv(venv, engine_lock=lock)\nx = '--app-cache'\n") == []
+    assert flag_requests("EngineCommand.for_venv(venv, engine_lock=lock)\nx = '--app-cache'\n") == []
 
 
 def test_engine_venv_must_be_a_folder(tmp_path: Path, dirs: tuple[Path, Path]) -> None:
