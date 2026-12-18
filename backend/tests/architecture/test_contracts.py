@@ -47,7 +47,8 @@ def plant(src: Path, module: str, text: str) -> None:
         init = src.joinpath(*parts[:i], "__init__.py")
         init.parent.mkdir(parents=True, exist_ok=True)
         init.touch()
-    (pkg / f"{parts[-1]}.py").write_text(text, encoding="utf-8")  # S1020: never the locale's (cp1252 on Windows)
+    # S1020: the same bytes on every OS: never the locale's code page (cp1252 on Windows) or its "\r\n".
+    (pkg / f"{parts[-1]}.py").write_text(text, encoding="utf-8", newline="\n")
 
 
 KEEP_TEXT = frozenset({"app.boot.core"})
@@ -62,12 +63,15 @@ def kept(src: Path, module: str) -> str:
 
 
 def test_a_plant_keeps_the_text_in_utf8(tmp_path: Path) -> None:
-    """S1020: a plant writes UTF-8 whatever the locale. The boot core's text carries a `§`; written in Windows' code
-    page it is not UTF-8, and lint-imports fails before any contract (every boot-core plant failed there). The child
-    turns a default-encoding read or write into an error, so this fails on every platform, not only on Windows."""
+    """S1020: a plant writes the same bytes on every platform: UTF-8 whatever the locale, `\\n` whatever the OS. The
+    boot core's text carries a `§`; written in Windows' code page it is not UTF-8, and lint-imports fails before any
+    contract (every boot-core plant failed there). The child turns a default-encoding read or write into an error and
+    translates newlines as Windows does (the pure-Python `io` with `os.linesep` "\\r\\n"; verifier F-1), so this fails
+    on every platform, not only on Windows."""
     text = "# § 2.4\n"
     script = (
-        "import sys\nfrom pathlib import Path\n"
+        "import _pyio, io, os, sys\nfrom pathlib import Path\n"
+        "os.linesep = '\\r\\n'\nio.open = _pyio.open\n"
         "from tests.architecture.test_contracts import kept, plant\n"
         "src = Path(sys.argv[1])\n"
         f"plant(src, 'app.boot.core', {text!r})\n"

@@ -11,7 +11,7 @@
 - Invariants touched: INV-12 (layering; its enforcement's tests run on Windows again).
 - Kind: tooling (a guard test of the backend's import contracts, run by the pre-push hook and CI); Light, one verifier round.
 - Risk class / lane: Low / light.
-- Acceptance tests: `test_a_plant_keeps_the_text_in_utf8` (new, `backend/tests/architecture/test_contracts.py`): `plant()` and `kept()` run in a child with `-X warn_default_encoding -W error::EncodingWarning`, so a default (locale) encoding fails on every platform, not only where the locale is not UTF-8; the planted file's bytes must be the text's UTF-8. Fails on the base (EncodingWarning from `plant`'s `write_text`). The Windows run of the existing boot-core plants is the end check (the orchestrator starts CI).
+- Acceptance tests: `test_a_plant_keeps_the_text_in_utf8` (new, `backend/tests/architecture/test_contracts.py`): `plant()` and `kept()` run in a child with `-X warn_default_encoding -W error::EncodingWarning`, so a default (locale) encoding fails on every platform, not only where the locale is not UTF-8, and (verifier F-1) the child translates newlines as Windows does (the pure-Python `io` with `os.linesep` "\r\n"); the planted file's bytes must be the text's UTF-8 with `\n`. Fails on the base (EncodingWarning from `plant`'s `write_text`). The Windows run of the existing boot-core plants is the end check (the orchestrator starts CI).
 - Expected doc impact: none (no doc names the helper).
 - Neighbours: every helper in this file that writes or reads text (`plant`, `kept`); other architecture tests' `write_text` calls plant ASCII literals only (`test_async_edge.py`, `test_fixme_marker.py`), so they cannot hit this; noted, not changed.
 - Open questions: none.
@@ -21,6 +21,16 @@
 - No lint guard for the class: ruff's `unspecified-encoding` (PLW1514) is preview-only in the pinned ruff 0.17.0, and with preview on it does not flag `(pkg / name).write_text(text)` (the receiver's type is not inferred; checked on this file: "All checks passed"). The new test pins the helper instead. (agent, 2026-12-19)
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
-- Checks that accept, tag or refuse, each with its must-not-pass test: no product check changes; `plant()` now writes UTF-8 → `test_a_plant_keeps_the_text_in_utf8` (a default-encoding write fails it).
+- Checks that accept, tag or refuse, each with its must-not-pass test: no product check changes; `plant()` now writes UTF-8 with `\n` → `test_a_plant_keeps_the_text_in_utf8` (a default-encoding write fails it; a write without `newline="\n"` fails it, F-1).
 - Self-mutation: tooling, optional; not run.
 - Population: `KEEP_TEXT` is the one place a plant copies a real file's text (one module, `app.boot.core`).
+
+## Verifier
+- Round 1, head bd77d05e: PASS WITH FINDINGS.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Medium | c | The new test failed on Windows: `write_text` without `newline=` writes `\r\n` there, so its byte comparison was false. Fixed: `plant()` writes with `newline="\n"`, and the test's child translates newlines as Windows does (red before the fix, `...import os\r\n`); the verifier's emulation now prints True. |
+
+## Retro
+- Build 40 min, fix 10 min, 1 verifier round, findings 0H/1M/0L. Cheaper gate: run a portability-sensitive test under the emulated Windows locale and line endings (Latin-1 locale, `_pyio` with `os.linesep` "\r\n") before hand-off. Process checks: none fired.
