@@ -7,7 +7,42 @@
 - **Keeping it current:** a slice that finishes an item in §1 updates §1 in the same commit; a slice that changes the order or a milestone's exit cites an ADR and edits §3–§5. Milestone sizes are relative (S < M < L < XL, an XL about two to three times an L), not dates.
 - **Invariants that shape the order:** INV-01 and INV-22 (no write capability before the write-safety contract, so nothing writes before G1), INV-24 (real ledgers only as copies until promotion), INV-17 (never write a newer format, so no format bump before M3).
 
-## 1. Where we are (updated 2026-11-29, M1b closed; G1 passed; M2 under way)
+## 1. Where we are (updated 2026-12-18, S1017: Phase S closed; G2's broad review triaged; the themes land first)
+
+The current state, per phase and lane. Its history, as §1 was written up to 2026-12-17, is §1.1 below. Only the integrator (`next`) edits this section (shared-layer §7.2).
+
+**The plan** (ADR-0072, ADR-0073; `design/specs/shared-layer.md`): parity with v0.3 without its review findings, on macOS, Windows, Linux and headless; v0.3 is evidence, not a template. Each feature is built as operations with tests, then MCP exposure, then the human UI; it is done when the AI path and the manual path both work. Review weight by what the code does (ADR-0072 decision 5): Full for ledger bytes, money and security, Light otherwise. The process freeze ended on 2026-12-18 (ADR-0072 amendment; IMP-0134): a new rule names the rule it replaces or the escape it fixes. Git is never required. v0.4 runs on copies of the owner's ledger until the switch (dogfood rules, §3.1).
+
+**Phase S, the shared layer: closed 2026-12-18** (owner, OQ-3 A; `design/journal/PhaseS-exit.md`). S1-S9 landed (the operations kernel, list reads and exact totals, UI foundations, the MCP adapter, protocol v3 and `txn.add`, the plan store and the trail, Undo and the promotion of `txn.add` and `data.undo`, ChangeView, review, Undo and Activity). Its open rows moved to their lane or Platform. Still open at the exit: the full manual CI run (the orchestrator), the UX red team on S-U2's screens and the macOS acceptance run (the owner's), the explainer refresh, and the pace gate's choice (the re-projection needs the retro tally, BL-1025).
+
+**G2's broad review (2026-12-18; `design/journal/G2-broad-review.md`):** 80 merged findings (1 High, 31 Medium, 48 Low), every one with its row or fix. The owner's pause option B ("Yes to all"): **each theme lands before the first slice that builds on it.** Broad reviews now recur at every fourth weekly lane merge and each milestone exit (IMP-0136).
+
+**Lanes and queues:**
+
+| Branch | Carries | State (2026-12-18) | Next |
+|---|---|---|---|
+| `next` (integrator; S1000-S1499) | Phase S's tail, Transactions' foundations and screen (A-transactions), S-K's keys, shared and process slices | Landed: TS1 (S0318), TS32 (S0319), TS2 (S0330), TS3 (S1010), TS4 (S1011), TS8 (S1012), TS6 (S1013); S-K's K1a, K1b, K1c, K2; the broad review's slices at once S1015, S1016; this records slice | 1. The process rewrite's P2 (BL-1022) and the Hypothesis fix (BL-1028). 2. Θ1 (BL-1033 to BL-1035) and Θ5 (BL-1049, BL-1050), about 12 agent days. 3. Transactions resumes: TS5, TS9, TS10, then the screen's slices, each theme row landing before the slice it names (Θ3 W1/W3 before TS18, Θ4 F1 before TS15, F3 before TS11); TS23 as designed (owner, 2026-12-17: "Keep TS23 as designed"). P3-P9 of the rewrite fit between |
+| `lane/import` (lane A, Import; S1500-S1999) | Import I4 to I11, the email import design | 51 commits not on `next`, 60 behind it; S1503 (R-33, R-34: exact OFX and CSV amounts) in its hand-off | Finish S1503; merge `next` once Θ1 lands (BL-1007, BL-1011 at that merge); Θ2 P1 (BL-1036) before its rules (I12) |
+| `lane/accounts` (lane A, Accounts and Reconciliation; S2000-S2499) | Accounts' slices that need nothing (UI0a-c, notes, documents), then those whose base has landed | 65 commits not on `next`, 60 behind it; S2003 (R-2: an AI's balance check only when the ledger agrees) landed | Merge `next` once Θ1 lands, then into `next`; Θ3 W2 (BL-1042) before its reconcile UI |
+| Lane B (dashboards; S2500-S2999) | B-core and B-boards (designed; S0335, S1007): Year and Month summaries first, Budgets last | Not started | Its first slice after Θ1, from `next` |
+| Investments (S3000-S3499) | I-investments (designed, mock-up v11 accepted; S0339, S1003) | Not started | LP1 and the parts that need nothing, when the load allows |
+| Later lanes | the Assistant, Settings (S-K's K3a and K3b, BL-0518, BL-0526; Θ2 before it), Workspaces at parity | Not designed, except S-K | Each after its design pass |
+| Platform | the shell supervisor, headless mode (BL-0519), safe markdown, logging, security hardening, tooling, flakes (BL-0517, BL-1005, BL-1014, BL-1020, BL-1021) | Scheduled when a lane or a user needs it | Next's flakes in one batch (IMP-0120) |
+
+**Process now (2026-12-18):** the process rewrite is approved (IMP-0134 to IMP-0138); P1 landed in S1017, P2-P9 are BL-1022 to BL-1027. Until the nightly CI runs (BL-1024 and the owner's schedule on `main`), the orchestrator runs CI after each landing (IMP-0111). Lanes merge `next` weekly (IMP-0135, in force with P2).
+
+**Next actions:**
+1. The full manual CI run at Phase S's exit (the orchestrator); its result into `PhaseS-exit.md`.
+2. On `next`: BL-1022 (P2, the rulebook), BL-1028, then Θ1 and Θ5.
+3. The owner: the macOS acceptance run, the UX red team decision for S-U2's screens, the A-8 inbox note (`design/inbox/20261218-mirror-json-decimal-spelling.md`), and the pace gate's choice after BL-1025.
+4. The lanes: finish their slices in flight; merge `next` once Θ1 lands.
+
+**User docs per vertical** (owner, 2026-12-12; IMP-0122): the docs-structure pass, then the first docs slice (Activity, review, Undo and AI apps): BL-1061.
+
+**Pace gate:** re-project at the first weekly lane merge after the retro tally (BL-1025) lands (Phase S's data is in its exit record), and again at lane A's A3.
+
+### 1.1 History of this section (as written up to 2026-12-17)
+(The heading then read: "1. Where we are (updated 2026-11-29, M1b closed; G1 passed; M2 under way)".)
 
 **Re-plan under way (owner, 2026-12-03; ADR-0072):** v0.4.0 is re-scoped to parity with v0.3. Review weight is set by kind of change, and verticals run in parallel lanes after a thin shared layer. The plan below stays as written until the new plan replaces it. No slice starts meanwhile; S0214 is parked.
 

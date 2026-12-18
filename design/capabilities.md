@@ -390,8 +390,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-ANALYST | Financial questions answered with SQL and compute tools over the ledger | change | planned | L-Assistant | yes | none |
 | CAP-MCP-SERVER | Outside AI agents (Claude Desktop, any MCP client on this machine) read the ledger through… | new | built | M2 | yes | none |
 | CAP-MCP-AGENT-SWITCH | Settings: "Allow AI agents", off by default | new | built | M2 | yes | config |
-| CAP-MCP-KEYS | Each AI app connects with its own named key (Settings → AI apps): "Read only" or "Read and change"… | new | partial | S | yes | config |
-| CAP-MCP-UNDO-RECENT | Settings → AI apps: "Undo recent changes…" undoes an AI app's last N changes in the open workspace… | new | planned | S | yes | ledger |
+| CAP-MCP-KEYS | Each AI app connects with its own named key (Settings → AI apps): "Read only" or "Read and change"… | new | partial | L-Settings | yes | config |
+| CAP-MCP-UNDO-RECENT | Settings → AI apps: "Undo recent changes…" undoes an AI app's last N changes in the open workspace… | new | planned | L-Settings | yes | ledger |
 | CAP-AI-VALIDATION | Response validation warnings after an answer: unknown account, date out of range, amount mismatch… | change | planned | L-Assistant | yes | none |
 | CAP-AI-DASHBOARDS | Build dashboards and widgets: read the schema and examples, preview in the sidebar, save the recipe | change | planned | L-Assistant | yes | config |
 | CAP-AI-FILE-PREVIEW | Sidebar preview of an attached CSV/XLS with row and column numbers and sheet tabs | change | planned | L-Assistant | yes | none |
@@ -401,8 +401,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-AI-DATA-SHARING | "What is shared with the AI" links on every AI surface, and the reference page | keep | planned | L-A | yes | none |
 | CAP-AI-PROPOSALS | One write model for everything the AI changes: propose → preview (diff) → apply naming the plan →… | new | partial | L-Assistant | yes | ledger |
 | CAP-ACT-REVIEWED | Mark changes in the activity list as reviewed: one change with one key ("Looks right"), or the… | new | built | M2 | yes | config |
-| CAP-ACT-PAGE | Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who… | new | partial | S | yes | none |
-| CAP-ACT-SHOW-IN | Show Activity (the label since the Accounts design v2, MR8): from a transaction, open the change… | new | partial | S | yes | none |
+| CAP-ACT-PAGE | Activity: every change Finzytrack saved, newest first, found by period, account (or a branch), who… | new | partial | Platform | yes | none |
+| CAP-ACT-SHOW-IN | Show Activity (the label since the Accounts design v2, MR8): from a transaction, open the change… | new | partial | L-A | yes | none |
 | CAP-AI-LEDGER-WRITES | AI ledger proposals: create/update an account, recategorize, reconcile | new | planned | L-Assistant | yes | ledger |
 | CAP-AI-ATTACH-INTENT | Attach a statement and ask to reconcile it, import it once, or analyse it (one clarifying question… | new | planned | L-Assistant | yes | ledger |
 

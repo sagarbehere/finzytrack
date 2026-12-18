@@ -941,6 +941,7 @@ Format:
 - Expected effect: fewer early findings and fix rounds in vertical slices. Metric, at each reflection from M3 on: round-1 Medium or class (a) findings per product slice (baseline S0197-S0205: 1.3) and slices with two or more fix rounds on one mechanism (baseline 3/7); the reviews' own cost (agent passes, owner minutes) and how many of their proposals or findings the owner took. If neither metric drops over the first two verticals, the reflection offers to trim the step (IMP-0103).
 - Status: new.
 - Owner approval: the owner's proposal, 2026-12-02, in session: "as we build out the feature verticals in upcoming work, I'm thinking of following a process where the agent first described what they'll build in terms of what the user will be able to do and how (via the UI), and how it'll all be implemented in code. We'll then have an agent who's competent in UI/UX and finance review it and make sure it makes sense and offer feedback and proposals for improvements (which I'll review). We'll also have this (or another agent) review the implementation approach/details and offer up findings. All of this happens before any code is written. Only then does it get implemented."; and, to the orchestrator's shaping (one design per vertical, two separate blind reviewers, at most about 10 ranked proposals, measured on M3/M4): "Yes, let'd do it. We'll also find ways to do retrospectives and cut out or improve process steps that don't yield much reward for the effort (if we are not doing so already as part of our process)" Covers S0209.
+- Amended (owner, 2026-12-09, in session; copied here from PROCESS.md §3 by S1017, IMP-0134, so the quote outlives the rewrite): the design and technical reviewers report every proposal or finding, ranked by priority, with no cap. Owner approval: "Let's remove the "at most 10 ranked points" for such reviews. I want to hear it all, presented by priority." (2026-12-09).
 
 ## IMP-0103: every reflection weighs each process step's cost against its reward (S0209, 2026-12-02)
 - Trigger: the owner, 2026-12-02 (below). Until now only the automated checks were tallied (IMP-0073), and retiring one was offered once, at G1.
@@ -984,7 +985,7 @@ Format:
 - PROCESS.md section: §9.
 - Why: let the lighter process run long enough to be measured.
 - Expected effect: process overhead per slice falls. Metric: IMP entries and new checks in the period (expected: only escape fixes), and journal size per slice.
-- Status: new.
+- Status: superseded by IMP-0134 (2026-12-18: the freeze ends; PROCESS.md stays under 20 KB and a new rule names the rule it replaces or the escape it fixes; ADR-0072 decision 5 amended).
 - Owner approval: "No new process rules for 6 weeks (except fixing a real escape)" (owner, 2026-12-03, in session, "Yes, as written (Recommended)"; ADR-0072 decision 5). Covers S0215.
 
 ## IMP-0108: writes cleared by the owner's own use, not by counts and a window (S0215, 2026-12-03)
@@ -1113,6 +1114,7 @@ Format:
 - Why: docs written once, from the accepted design and the built screens, while both are fresh; builders build what the owner reviewed.
 - Expected effect: every vertical's docs land with its closing slice; every screen slice cites its boards. Metric: verticals closed without docs (target 0); screen slices whose brief cites no board (target 0).
 - Status: new (the owner's own decisions, so allowed under the freeze to 2027-01-14, IMP-0107). Follow-ups: the Accounts mock-up waits for its staged-file guard exemption (inbox 20261212-accounts-mockup-guard-exemption, answered) and the merge of `lane/import` into `next`; Transactions' and the visual language's artifacts are snapshotted into `assets/` by a later records commit.
+- Owner approval (copied here from PROCESS.md §8 item 6 by S1017, IMP-0134): "Yes, let's write the docs per vertical. Change PROCESS.md's docs rule this way and add the docs-structure pass and the Activity/Und/AI docs slice to the plan" (2026-12-12, in session).
 
 ## IMP-0123: a flaky test's quarantine lasts at most 7 days (owner, 2026-12-13)
 - What changed: process (owner's decision). PROCESS.md §9 "Guardrails": the undefined "N days" of a flaky test's quarantine is 7 days, and the lane's batch slice of IMP-0120 runs before the oldest quarantine's 7 days run out.
@@ -1120,6 +1122,7 @@ Format:
 - Why: lanes land several slices a day, so a week keeps each batch slice small and a skipped check blind for at most a week (BL-0521's quarantine, S0320/S0321, used 7 days pending the owner's number).
 - Expected effect: every quarantine is fixed within 7 days. Metric: quarantines past 7 days (target 0). Stated limit: nothing enforces the date in code; the orchestrator checks open quarantines at each lane's landing.
 - Status: new (the owner's own decision, so allowed under the freeze to 2027-01-14, IMP-0107).
+- Owner approval (copied here from PROCESS.md §9 by S1017, IMP-0134): "7 days for the flaky test quarantine" (2026-12-13, in session).
 
 ## IMP-0124: every control's values reviewed; a technical re-read of what changed before a design is committed (owner, 2026-12-14)
 - What changed: process. (1) `.claude/agents/design-reviewer.md` (also used for mock-up UX reviews): every control's values and effects are listed; unspecified values, and a default that imposes an account layout, are findings (tightening, agent-approved). (2) `.claude/agents/tech-reviewer.md`: every Part A choice has its Part B behaviour; a re-read mode. (3) PROCESS.md §3 "Vertical design review": before a design is committed, a technical reviewer re-reads only what changed since the reviews (owner, 2026-12-14, in session, answering "Shall I add the diff re-read before each design commit (B2), or keep A only?": "Do B2 also").
@@ -1196,3 +1199,48 @@ Format:
 - Why: the bare token now mostly caught other numberings, and the phrases that would bring the re-check back are refused one by one.
 - Expected effect: no new `ALLOW` entry for a numbering R4. Metric: `ALLOW` entries with term `R4` (target 0 after lane/import's merge).
 - Status: new.
+
+## IMP-0134: PROCESS.md rewritten as a short rulebook; the freeze ends, replaced by a size budget (owner, 2026-12-18)
+- Trigger: the broad review of 2026-12-18 (`design/journal/G2-broad-review.md`, R-28, R-29): PROCESS.md had grown to 71 KB (with the root and package `CLAUDE.md` files and the agent file, about 120 KB read per slice), carrying history beside the rules; the reflection had lapsed for about 150 slices; the freeze of IMP-0107 kept the size guard (D-6) and the reflection's revival (D-4) waiting though the evidence asked for both. The owner, offered A (keep the freeze), B (nightly CI, a docs diet, batching, a weekly lane merge) and C (B plus the rulebook rewrite): "I want C. I don't see a need to honor the freeze just for the sake of honoring it. We see a clear room for improvement, we have evidence-based improvement suggestions, we should make the improvements."
+- What changed: process (approved here; built in steps P2-P9, each a backlog row). (1) PROCESS.md is replaced by a rulebook of imperative, current rules (drafted at 18.7 KB), section numbers §1-§11 kept so the many `PROCESS.md §n` citations stay true; what each gate runs moves to `design/process/GATES.md`; history stays in the IMP entries, ADRs and journals that already hold it (no HISTORY.md). (2) Every current rule of PROCESS.md, the root `CLAUDE.md`, the implementer and verifier files and the slice skill is mapped to its new home in `design/process/rewrite-2026-12.md` (253 rules: 220 kept, 18 merged, 8 dropped, 5 history, 2 stale skill steps fixed, 14 new; no protected rule dropped); the P2 verifier checks every protected row against the new text. (3) The freeze ends now (ADR-0072 decision 5, amended): PROCESS.md stays under 20 KB, and a new rule names the rule it replaces or the escape it fixes. (4) The eight drops listed in `rewrite-2026-12.md` §2 are approved, and the two tightenings of option B (an immediate lane merge for a shared test fix or a kernel change; an immediate CI run after a risky landing).
+- PROCESS.md section: all (P2); §9's freeze bullet now (S1017).
+- Why: what an agent reads every slice should be the rules, short enough to be read whole; the freeze was a proxy for "the process keeps growing", and the budget measures that directly and keeps working after January.
+- Expected effect: about 35 KB read per slice instead of about 120 KB; no rule lost. Metric: PROCESS.md size (target ≤ 20 KB, P9's guard); escapes traced to a dropped rule (target 0).
+- Status: new. P1 (these records) landed in S1017; P2-P9 are backlog rows BL-1022 to BL-1027.
+- Owner approval: "I want C. I don't see a need to honor the freeze just for the sake of honoring it. We see a clear room for improvement, we have evidence-based improvement suggestions, we should make the improvements." (2026-12-18, in session); on the questions Q1-Q5, the drop list and the tightenings: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session). Covers S1017.
+
+## IMP-0135: small low-risk items batched into one slice; a weekly lane merge (owner, 2026-12-18)
+- Trigger: the broad review (R-26): `lane/import` and `lane/accounts` were about 50 commits apart from `next` each way, both last met `next` at S1000, and a test-rig fix was redone on a lane after failing on both (D-13); each small item paid a full slice's fixed cost (journal, verifier, landing, CI).
+- What changed: process (option B of the rewrite; built in P2). (1) Small low-risk items of one lane (docs, records, test-only changes, Light tooling, Low findings) are batched into one slice of up to a day; never a loosening, a Full item, or a mechanism with two fix rounds behind it (IMP-0072 kept). (2) Once a week each lane merges `next` in, verifies its pending batch, gets a green CI run and lands into `next`. In between, a lane merges `next` at once when `next` lands a shared test fix or a kernel change the lane builds on (a tightening, approved with the rewrite).
+- PROCESS.md section: §3.7, §10.4 (the rulebook's numbering).
+- Why: lanes that meet weekly stay at most a week apart, and a shared fix reaches them the day it lands.
+- Expected effect: no lane more than a week behind `next`; no fix made twice. Metric: commits behind `next` at each merge; fixes redone on a lane (target 0). A behind-count warning on a lane push is BL-1030.
+- Status: new (built in P2).
+- Owner approval: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session; option C includes B). Covers S1017.
+
+## IMP-0136: a broad review regularly, not only at the gates (owner, 2026-12-18)
+- Trigger: the broad review of 2026-12-18, the first cross-cutting review since G1 (about 180 slices later): 80 merged findings, 1 High, about 50 agent days of follow-up, several themes whose fix grew with time. The owner: "We should have these kind of reviews regularly in our process."
+- What changed: process (a tightening; cadence chosen by the owner, Q2 B). A broad review (one reviewer per area: engine, backend, frontend, tests and tooling, plus an agreement reviewer reading the code against the ADRs and specs; merged by the orchestrator) runs at every fourth weekly lane merge and at each milestone exit, whichever comes first. Integrity, security and wrong-number findings become slices at once; the rest become rows. At a gate (G2, the release) it adds seeded-defect plants. Every reviewer reports every finding, ranked. ADR-0044's cadence amended (lens reviews "at G1, G2, after M8 and at M11 only").
+- PROCESS.md section: §4 (P2: §4.4).
+- Why: at 24-78 landings a week, four weeks is about the gap that produced this review's list; a review that rides the weekly merge costs about one orchestrator session against the rework it saves.
+- Expected effect: themes caught while they are small. Metric: findings per review and the agent days their fixes cost, review on review (falling), and Highs found by a broad review that a slice's verifier should have caught.
+- Status: new. In force from S1017 (the cadence needs no tool); the prompts live with the orchestrator.
+- Owner approval: "We should have these kind of reviews regularly in our process." (2026-12-18, in session); the cadence: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session, Q2 B). Covers S1017.
+
+## IMP-0137: CI runs nightly, with the deep write-path profiles and a mutation run (owner, 2026-12-18)
+- Trigger: the broad review: CI ran on every landing at 29-45 minutes a run, 11 of the last 29 runs red, each a harness or portability problem, none a product defect (D-17, R-72); the deep write-path profiles (`FT_WRITE_MODEL=long`, `FT_PRODUCERS_PROPERTY=deep`) "for T2" are set by no workflow and have not run since 2026-11-28 (D-2, R-11); "weekly mutation testing" has no tool and no row (D-3, R-12).
+- What changed: process and CI (option B of the rewrite with OQ-5 C; built in P4, BL-1024). (1) `ci.yml` and `nightly.yml` run nightly on `next` and each lane with new commits; `nightly.yml` gains a `write-path-deep` job and a `mutation` job (mutmut over the engine's write path and the backend's finance domain); Stryker for the frontend and the mutation-score floor of ADR-0043 come at M11's release hardening. (2) The orchestrator also starts a full run before each lane merge, at each milestone exit, before a release, and at once after a landing that changes a workflow, packaging, the shell or sidecar build, a lockfile or OS-specific code, or fixes a CI red (a tightening, approved). (3) A red run is the next session's first item on its branch, fixed before any other landing there; ADR-0061's `fixme` exception and the never-deferred safety, INV-tagged and write-path tests unchanged. (4) The schedule lives in `main`'s dispatcher, which the owner pushes (Q4 A). ADR-0060's first decision amended. Until the nightly runs, the per-landing run (IMP-0111) stays.
+- PROCESS.md section: §3 step 7, §6 (P2: §6.4-§6.6).
+- Why: a nightly run catches a Windows or Linux break within a day at no per-landing cost, and is where the slow deep profiles and mutation fit.
+- Expected effect: CI minutes per landing fall to about zero; deep profiles and mutants run every night. Metric: days from a break's landing to its red (target ≤ 1); nights red; mutants surviving on the write path.
+- Status: new (built in P4; the owner's push of the schedule to `main` follows).
+- Owner approval: "Yes to all" (2026-12-18, in session; OQ-5 C, OQ-3 A); "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session; option B's nightly, Q4 A). Covers S1017.
+
+## IMP-0138: the docs diet: current-state documents state the current state (owner, 2026-12-18)
+- Trigger: the broad review (R-29, R-30): `engine/CLAUDE.md` 38 KB with 79 slice IDs under "Pointers only", `frontend/CLAUDE.md` 17 KB, ARCHITECTURE.md 280 KB with write routes that no longer exist, source headers that are changelogs with stale claims; history in a current-state document is INV-19 drift and costs context.
+- What changed: docs (option B of the rewrite; built in P6-P8, BL-1026). Each `CLAUDE.md` back to pointers and working rules (≤ 6 KB each, the guard in P9, BL-1027); INVARIANTS.md's history moved out with its Rule lines byte-identical; ARCHITECTURE.md and ENGINEERING.md rewritten section by section to what is built (R-30's stale routes and fields fixed on the way); source headers rewritten as they are touched. Slice IDs, rounds and dated quotes live in journals, ADRs and this log.
+- PROCESS.md section: §7 (P2: §7.3).
+- Why: an agent should read what is true now, in a size that fits beside the work.
+- Expected effect: what an agent reads per slice falls to about 35 KB; stale-claim findings in reviews fall. Metric: the sizes (targets in `rewrite-2026-12.md`); class (e) stale-doc findings per broad review.
+- Status: new (built in P6-P9).
+- Owner approval: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session; option C includes B's docs diet). Covers S1017.
