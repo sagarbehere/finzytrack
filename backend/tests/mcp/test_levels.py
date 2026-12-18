@@ -43,6 +43,7 @@ QUERIES: frozenset[str] = frozenset(
         "query.schema",
         "query.sql",
         "transactions.drafts.get",  # S1012
+        "transactions.get",  # S1013
         "transactions.list",
         "transactions.totals",
         "workspace.version",
@@ -58,10 +59,14 @@ CHANGES: frozenset[str] = frozenset(
         "transactions.add",
         "transactions.drafts.discard",  # S1012: a stage is not a query (S1008)
         "transactions.drafts.stage",
+        "transactions.propose_changes",  # S1013
+        "transactions.propose_delete",
+        "transactions.propose_edit",
     }
 )
 """The level table on `next` at S1008 (design §5's table, as built: 14 operations "Read only" allows, 5 more "Read and
-change" allows). An operation added to the agents' catalogue fails this test until it is placed here."""
+change" allows; each added since is marked). An operation added to the agents' catalogue fails this test until
+it is placed here."""
 
 
 def product(r: Rig, key: str | None) -> Agent:

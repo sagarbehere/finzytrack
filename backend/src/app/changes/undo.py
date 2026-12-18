@@ -221,6 +221,9 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
     )
     if isinstance(kept, DomainError):
         raise _dead_end(kept, undone, frozenset(r.change_id for r in request.later))
+    if any(e.change == "changed" for e in kept.entries or ()):  # an undo lists removed and added rows only (S0268)
+        msg = "an undo's plan lists a changed entry"
+        raise ValueError(msg)  # a bug of ours: INTERNAL (S1013: the check moved here from proposal_from)
     proposal = proposal_from(kept, SUMMARY)
     undoing = Undoing(
         change_id=facts.change_id,

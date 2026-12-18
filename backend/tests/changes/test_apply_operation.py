@@ -31,7 +31,7 @@ from app.platform.errors import ErrorCode, error, spec_for
 from app.platform.plans import BrokenBalance, PlanCaller
 from app.platform.trail import AckedError, Newer, OldValues, PendingRecord, RecordedDiff, ReviewMarks, TrailEntry
 from app.platform.trail import decode_pending as decode
-from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, summary_of
+from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, summary_of
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import AGENT_KEY_ID, body, client, create_app
@@ -67,6 +67,9 @@ class FakeApplies:
     ) -> Applied | DomainError:
         self.applied.append((key, ledger, plan_id, preview_hash, acknowledged, applier))
         return self.answer
+
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:  # pragma: no cover (S1013's files)
+        raise AssertionError
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:
         self.asked.append((key, change_id))

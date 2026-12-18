@@ -61,6 +61,12 @@ JOBS: Final = (
     ),
     GuideJob("txn.add", "record a new transaction"),
     GuideJob("txn.change", "change an existing transaction's date, payee, narration, tags, links or postings"),
+    GuideJob("txn.read", "read one transaction whole: its postings as written, its metadata and its documents"),
+    GuideJob("txn.delete", "delete existing transactions"),
+    GuideJob(
+        "txn.change_many",
+        "change, delete and add many transactions as one change, such as a draft collected in parts",
+    ),
     GuideJob(
         "txn.draft_stage",
         "collect many transaction changes in a draft, in parts, such as edits to thousands of transactions",
@@ -79,9 +85,9 @@ JOBS: Final = (
 )
 """Every job (§4.6 item 1). A slice that adds a tool adds its jobs here in the same slice."""
 
-PLANNED: Final = (("txn.change", "BL-0627"),)
-"""Jobs whose tool is not built yet, each with the backlog row that builds it (S0333 D2): `txn.change` is A-transactions
-TS6's `transactions.propose_edit`."""
+PLANNED: Final[tuple[tuple[str, str], ...]] = ()
+"""Jobs whose tool is not built yet, each with the backlog row that builds it (S0333 D2; `txn.change` was BL-0627's,
+built by S1013's `transactions.propose_edit`)."""
 
 
 def owner(key: str, ops: Sequence[Op[Any, Any]]) -> Op[Any, Any] | None:

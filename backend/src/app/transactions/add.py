@@ -13,7 +13,8 @@ kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it 
    `VALIDATION_FAILED` too (`app.platform.engine_jobs.preview.refusal_of`).
 2. **The accounts (INV-15)**: every posting's account must be one the ledger declares (an `open`, the mirror's
    `m_accounts`, which holds what a plugin such as `auto_accounts` opens) in the generation the call pinned
-   (`OpContext.read()`), compared exactly (`listing.known_accounts`: no case folding, no normalizing); else
+   (`OpContext.read()`), compared exactly (`app.ops.declared.require_declared`, the one check every propose calls
+   since S1013); else
    `ACCOUNT_UNKNOWN {accounts}` and nothing is planned. Finzytrack never creates an account here. Whether an account is
    open on the date, and whether the transaction balances, is accounting: Beancount's error, listed in the answer's
    `new_errors` to acknowledge, never a refusal (ADR-0067).
@@ -43,13 +44,13 @@ from typing import Final, Literal, Self
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.domain.errors import DomainError
-from app.mirror.files import MirrorUnavailable
-from app.ops.context import OpContext, unavailable
+from app.ops.context import OpContext
+from app.ops.declared import require_declared
 from app.ops.fields import AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op, WrongTool
 from app.ops.proposal import Proposal, proposal_from
-from app.platform.errors import AccountUnknownDetails, ErrorCode, error
+from app.platform.errors import ErrorCode, error
 from app.platform.plans import Binding
 from app.workspaces.writes import Previewed
 
@@ -133,10 +134,6 @@ def describe(inp: AddTransaction) -> str:
     return f"Add 1 transaction dated {inp.date} with {len(inp.postings)} postings."
 
 
-def _unknown(names: list[str], known: frozenset[str]) -> tuple[str, ...]:
-    return tuple(dict.fromkeys(n for n in names if n not in known))
-
-
 def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
     """The answer for a kept plan (the module's docstring, step 4; `app.ops.proposal.proposal_from`). `ValueError`
     when it lists an entry it does not add (protocol v6, S0268; `txn.add` only adds, so such an entry is a bug of ours,
@@ -149,13 +146,7 @@ def proposal_of(kept: Previewed, inp: AddTransaction) -> Proposal:
 
 def add(ctx: OpContext, inp: AddTransaction) -> Proposal:
     pinned = ctx.read()
-    names = [p.account for p in inp.postings]
-    known = pinned.reader.known_accounts(names)
-    if isinstance(known, MirrorUnavailable):
-        raise unavailable(known)
-    unknown = _unknown(names, known)
-    if unknown:
-        raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails(unknown))
+    require_declared(pinned.reader, (p.account for p in inp.postings))  # INV-15's one check (S1013)
     generation = pinned.number
     if generation is None:  # `pinned` names only a generation (`WorkspaceContainer.pinned`)
         raise error(ErrorCode.INTERNAL)

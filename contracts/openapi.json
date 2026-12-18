@@ -2593,6 +2593,121 @@
         "title": "BalanceAfter",
         "type": "object"
       },
+      "BatchProposal": {
+        "additionalProperties": false,
+        "description": "A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the\nplan does not tell it exactly: `app.transactions.moves`).",
+        "properties": {
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/components/schemas/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/components/schemas/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/components/schemas/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TargetMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "breaks_reconciled",
+          "warnings",
+          "review_reasons",
+          "expires_at",
+          "targets"
+        ],
+        "title": "BatchProposal",
+        "type": "object"
+      },
       "BlockedFile": {
         "description": "A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,\n`reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.",
         "properties": {
@@ -5051,6 +5166,75 @@
         "title": "DraftDiscarded",
         "type": "object"
       },
+      "DraftHeldError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DRAFT_HELD",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/DraftDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DraftHeldError",
+        "type": "object"
+      },
       "DraftNewerError": {
         "properties": {
           "class": {
@@ -5555,6 +5739,27 @@
           "save.best_effort_share"
         ],
         "type": "string"
+      },
+      "DropsImportKey": {
+        "additionalProperties": false,
+        "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "drops_import_key",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "count"
+        ],
+        "title": "DropsImportKey",
+        "type": "object"
       },
       "EditSentToAddError": {
         "properties": {
@@ -6131,8 +6336,24 @@
       },
       "EntryOld": {
         "additionalProperties": false,
-        "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+        "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
         "properties": {
+          "changed": {
+            "items": {
+              "enum": [
+                "date",
+                "flag",
+                "payee",
+                "narration",
+                "tags",
+                "links",
+                "postings"
+              ],
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
           "date": {
             "anyOf": [
               {
@@ -6155,6 +6376,21 @@
               }
             ],
             "title": "Flag"
+          },
+          "links": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Links"
           },
           "narration": {
             "anyOf": [
@@ -6193,13 +6429,31 @@
               }
             ],
             "title": "Postings"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
           }
         },
         "required": [
+          "changed",
           "date",
           "flag",
           "payee",
           "narration",
+          "tags",
+          "links",
           "postings"
         ],
         "title": "EntryOld",
@@ -6324,6 +6578,22 @@
           "meta"
         ],
         "title": "Envelope[Applied]",
+        "type": "object"
+      },
+      "Envelope_BatchProposal_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/BatchProposal"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[BatchProposal]",
         "type": "object"
       },
       "Envelope_BootData_": {
@@ -6694,6 +6964,22 @@
         "title": "Envelope[SwitchData]",
         "type": "object"
       },
+      "Envelope_TransactionDetail_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TransactionDetail"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[TransactionDetail]",
+        "type": "object"
+      },
       "Envelope_TransactionTotals_": {
         "properties": {
           "data": {
@@ -6800,6 +7086,7 @@
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
+                "DRAFT_HELD": "#/components/schemas/DraftHeldError",
                 "DRAFT_NEWER": "#/components/schemas/DraftNewerError",
                 "DRAFT_STALE": "#/components/schemas/DraftStaleError",
                 "DRAFT_TOO_LARGE": "#/components/schemas/DraftTooLargeError",
@@ -6810,6 +7097,7 @@
                 "ENGINE_QUEUE_FULL": "#/components/schemas/EngineQueueFullError",
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
                 "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableError",
+                "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
                 "INTERNAL": "#/components/schemas/InternalError",
                 "JOB_CANCELLED": "#/components/schemas/JobCancelledError",
                 "LEDGER_CHANGING": "#/components/schemas/LedgerChangingError",
@@ -6820,6 +7108,7 @@
                 "MIRROR_UNAVAILABLE": "#/components/schemas/MirrorUnavailableError",
                 "NEWER_APP_STATE": "#/components/schemas/NewerAppStateError",
                 "NEWER_WORKSPACE": "#/components/schemas/NewerWorkspaceError",
+                "NOTHING_TO_CHANGE": "#/components/schemas/NothingToChangeError",
                 "OPEN_UNDER_WAY": "#/components/schemas/OpenUnderWayError",
                 "OPERATION_UNKNOWN": "#/components/schemas/OperationUnknownError",
                 "PLAN_ALREADY_CONFIRMED": "#/components/schemas/PlanAlreadyConfirmedError",
@@ -6836,6 +7125,9 @@
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
+                "TARGET_AMBIGUOUS": "#/components/schemas/TargetAmbiguousError",
+                "TARGET_CHANGED": "#/components/schemas/TargetChangedError",
+                "TARGET_NOT_EDITABLE": "#/components/schemas/TargetNotEditableError",
                 "TRAIL_RECORDS_DAMAGED": "#/components/schemas/TrailRecordsDamagedError",
                 "TRAIL_RECORD_UNREADABLE": "#/components/schemas/TrailRecordUnreadableError",
                 "TRAIL_SET_ASIDE_FAILED": "#/components/schemas/TrailSetAsideFailedError",
@@ -7053,6 +7345,24 @@
               },
               {
                 "$ref": "#/components/schemas/DraftTooLargeError"
+              },
+              {
+                "$ref": "#/components/schemas/DraftHeldError"
+              },
+              {
+                "$ref": "#/components/schemas/TargetChangedError"
+              },
+              {
+                "$ref": "#/components/schemas/TargetAmbiguousError"
+              },
+              {
+                "$ref": "#/components/schemas/TargetNotEditableError"
+              },
+              {
+                "$ref": "#/components/schemas/IdentityKeyError"
+              },
+              {
+                "$ref": "#/components/schemas/NothingToChangeError"
               },
               {
                 "$ref": "#/components/schemas/DraftUnreadableError"
@@ -7590,6 +7900,76 @@
           "key_digest"
         ],
         "title": "HeldTargetAnswer",
+        "type": "object"
+      },
+      "IdentityKeyError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "IDENTITY_KEY",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "IdentityKeyError",
         "type": "object"
       },
       "InClosedAccounts": {
@@ -9139,6 +9519,28 @@
         "title": "MetaEditAnswer",
         "type": "object"
       },
+      "MetaItem": {
+        "additionalProperties": false,
+        "description": "A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "MetaItem",
+        "type": "object"
+      },
       "MetaValue": {
         "additionalProperties": false,
         "description": "One metadata value of a new transaction or posting, typed (ADR-0026).",
@@ -9410,6 +9812,46 @@
           "gone"
         ],
         "type": "string"
+      },
+      "Moved": {
+        "additionalProperties": false,
+        "description": "Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash\n(null when the engine could not tell it) and key digest.",
+        "properties": {
+          "content_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Hash"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "key_digest": {
+            "title": "Key Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash",
+          "key_digest"
+        ],
+        "title": "Moved",
+        "type": "object"
       },
       "NetEffect": {
         "additionalProperties": false,
@@ -9960,6 +10402,76 @@
           "unsafe_app_folder"
         ],
         "type": "string"
+      },
+      "NothingToChangeError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "NOTHING_TO_CHANGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "NothingToChangeError",
+        "type": "object"
       },
       "OpenRequest": {
         "description": "`retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry\nwith that action first (the module's docstring). No path and no hash: the action is the server's own report's.",
@@ -11562,6 +12074,13 @@
             "title": "Preview Hash",
             "type": "string"
           },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
@@ -11586,6 +12105,7 @@
           "ack_required",
           "breaks_reconciled",
           "warnings",
+          "review_reasons",
           "expires_at"
         ],
         "title": "Proposal",
@@ -11693,6 +12213,174 @@
           "old"
         ],
         "title": "ProposalEntry",
+        "type": "object"
+      },
+      "ProposeChanges": {
+        "additionalProperties": false,
+        "description": "Steps sent inline, or the caller's staged draft at the revision it read (B.2.2).",
+        "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepInput"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps"
+          }
+        },
+        "title": "ProposeChanges",
+        "type": "object"
+      },
+      "ProposeDelete": {
+        "additionalProperties": false,
+        "description": "The transactions to delete, each as the caller read it.",
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/HeldTarget"
+            },
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "ProposeDelete",
+        "type": "object"
+      },
+      "ProposeEdit": {
+        "additionalProperties": false,
+        "description": "One transaction, as the caller read it, and its changes in order.",
+        "properties": {
+          "actions": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "append": "#/components/schemas/AppendText",
+                  "links": "#/components/schemas/LinksEdit",
+                  "meta": "#/components/schemas/MetaEdit",
+                  "posting": "#/components/schemas/PostingEdit",
+                  "posting_add": "#/components/schemas/PostingAdd",
+                  "posting_remove": "#/components/schemas/PostingRemove",
+                  "replace_account": "#/components/schemas/ReplaceAccount",
+                  "set": "#/components/schemas/SetField",
+                  "tags": "#/components/schemas/TagsEdit"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SetField"
+                },
+                {
+                  "$ref": "#/components/schemas/AppendText"
+                },
+                {
+                  "$ref": "#/components/schemas/TagsEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/LinksEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/PostingEdit"
+                },
+                {
+                  "$ref": "#/components/schemas/PostingAdd"
+                },
+                {
+                  "$ref": "#/components/schemas/PostingRemove"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceAccount"
+                },
+                {
+                  "$ref": "#/components/schemas/MetaEdit"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "target": {
+            "$ref": "#/components/schemas/HeldTarget"
+          }
+        },
+        "required": [
+          "target",
+          "actions"
+        ],
+        "title": "ProposeEdit",
         "type": "object"
       },
       "ProposeUndo": {
@@ -14261,6 +14949,300 @@
         "title": "TagsEditAnswer",
         "type": "object"
       },
+      "TargetAmbiguousError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TARGET_AMBIGUOUS",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TargetsDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TargetAmbiguousError",
+        "type": "object"
+      },
+      "TargetChangedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TARGET_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TargetsDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TargetChangedError",
+        "type": "object"
+      },
+      "TargetMove": {
+        "additionalProperties": false,
+        "description": "One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).",
+        "properties": {
+          "new": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Moved"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "old": {
+            "$ref": "#/components/schemas/TargetNow"
+          }
+        },
+        "required": [
+          "old",
+          "new"
+        ],
+        "title": "TargetMove",
+        "type": "object"
+      },
+      "TargetNotEditableError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "TARGET_NOT_EDITABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/TargetsDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "TargetNotEditableError",
+        "type": "object"
+      },
+      "TargetNow": {
+        "additionalProperties": false,
+        "description": "A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "key_digest": {
+            "title": "Key Digest",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash",
+          "key_digest"
+        ],
+        "title": "TargetNow",
+        "type": "object"
+      },
+      "TargetRef": {
+        "description": "A transaction as a change named it (A-transactions B.2.2, R2-T1): its id and content hash, ledger text.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash"
+        ],
+        "title": "TargetRef",
+        "type": "object"
+      },
+      "TargetsDetails": {
+        "description": "The transactions a refusal is about (S1013, A-transactions TS6), each once, in the order the change named them:\nfound by Finzytrack's own check before planning; empty when the engine found it while planning, which does not say\nwhich one (a stated limit, `app.transactions.propose`).",
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/TargetRef"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "TargetsDetails",
+        "type": "object"
+      },
       "TargetsScope": {
         "additionalProperties": false,
         "properties": {
@@ -14770,6 +15752,137 @@
           "postings"
         ],
         "title": "TransactionBlock",
+        "type": "object"
+      },
+      "TransactionDetail": {
+        "description": "One transaction as `transactions.list` answers it, with its metadata and its `document*` keys.",
+        "properties": {
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "document_count": {
+            "title": "Document Count",
+            "type": "integer"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "title": "Documents",
+            "type": "array"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "links": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "metadata": {
+            "items": {
+              "$ref": "#/components/schemas/MetaItem"
+            },
+            "title": "Metadata",
+            "type": "array"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "postings": {
+            "items": {
+              "$ref": "#/components/schemas/PostingItem"
+            },
+            "title": "Postings",
+            "type": "array"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "unbalanced": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/Unbalanced"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unbalanced"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash",
+          "date",
+          "flag",
+          "payee",
+          "narration",
+          "tags",
+          "links",
+          "document_count",
+          "key_digest",
+          "unbalanced",
+          "postings",
+          "metadata",
+          "documents"
+        ],
+        "title": "TransactionDetail",
         "type": "object"
       },
       "TransactionFilters": {
@@ -15283,6 +16396,13 @@
             "title": "Preview Hash",
             "type": "string"
           },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/components/schemas/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
           "summary": {
             "title": "Summary",
             "type": "string"
@@ -15310,6 +16430,7 @@
           "ack_required",
           "breaks_reconciled",
           "warnings",
+          "review_reasons",
           "expires_at",
           "undoing"
         ],
@@ -18314,6 +19435,67 @@
         "x-ft-writes": "none"
       }
     },
+    "/api/w/{ws}/ops/transactions.get": {
+      "get": {
+        "operationId": "transactions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "content_hash",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Content Hash",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TransactionDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Read one transaction by its id and content_hash (from transactions_list): its postings as written, its metadata and its documents, and its key_digest, which a change of it names.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
     "/api/w/{ws}/ops/transactions.list": {
       "get": {
         "operationId": "transactions_list",
@@ -18802,6 +19984,159 @@
           }
         },
         "summary": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.propose_changes": {
+      "post": {
+        "operationId": "transactions_propose_changes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeChanges"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BatchProposal_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Propose changes to many transactions as one change: edits, deletes and new transactions, sent as steps or named by your staged draft. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.propose_delete": {
+      "post": {
+        "operationId": "transactions_propose_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BatchProposal_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Propose deleting existing transactions, each as you read it. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash, and the change can be undone.",
+        "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/transactions.propose_edit": {
+      "post": {
+        "operationId": "transactions_propose_edit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_BatchProposal_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Propose changing one existing transaction: its date, flag, payee, narration, tags, links, metadata or postings, as you read it with transactions_list or transactions_get. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

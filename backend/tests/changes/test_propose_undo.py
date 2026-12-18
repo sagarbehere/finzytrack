@@ -762,9 +762,10 @@ def test_the_undo_lists_each_entry_with_the_engines_change(rig: UndoRig) -> None
     ]
 
 
-def test_a_changed_entry_is_never_answered_until_entry_old_can_show_it(rig: UndoRig) -> None:
-    """BL-0473: `EntryOld` holds no `changed` list, tags or links, so a `changed` row would be shown with guessed old
-    values. An undo never lists one (S0268); a plan that does is a bug here: `INTERNAL`, never a Proposal."""
+def test_a_changed_entry_is_never_answered_in_an_undo(rig: UndoRig) -> None:
+    """An undo never lists a `changed` row (S0268: removed and added rows); a plan that does is a bug here: `INTERNAL`,
+    never a Proposal (S1013: `EntryOld` can show a changed row since BL-0473's sidecar half, so the check is the
+    undo's own)."""
     rig.record(1, f(ROOT, 0, 1))
     [entry] = listed("changed")
     entry = dataclasses.replace(entry, old=PreviewOld(changed=("narration",), narration="Lunch"))

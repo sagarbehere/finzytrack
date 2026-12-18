@@ -38,7 +38,7 @@ from app.mcp.guide import RECIPES, Recipe, RecipeStep
 from app.mcp.jobs import JOBS, MAX_DESCRIPTION, PLANNED, GuideJob, describe
 from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
 from app.ops.op import NoInput, Op, WrongTool, query
-from app.platform.errors import ErrorCode, ErrorSpec, spec_for, specs
+from app.platform.errors import ErrorCode, ErrorSpec, specs
 
 pytestmark = pytest.mark.cap("CAP-MCP-SERVER")
 
@@ -217,7 +217,7 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     """The inventory (§4.6 item 1: "every existing agent-visible operation given its jobs"): the registry's operations
     offered to agents, by behaviour (`Op.agents`), each with a job; counted so a change in the set is seen here."""
     offered = [op for op in REGISTRY.ops if op.agents]
-    assert len(offered) == 22  # S0333: 18 tools before, and guide_get; S1012: the three drafts tools
+    assert len(offered) == 26  # S0333: 18 tools before, and guide_get; S1012: the three drafts tools; S1013: four
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
     assert hidden == ["changes_mark_reviewed"]
@@ -237,9 +237,16 @@ def test_a_tools_description_is_its_summary_then_its_jobs_then_what_it_is_not_fo
 
 
 def test_a_not_for_on_a_planned_job_says_there_is_no_tool_yet() -> None:
+    one = op("test.one", use_for=("test.a",), not_for=("test.b",))
+    text = describe(one, (one,), jobs=TWO_JOBS, planned=(("test.b", "BL-0001"),))
+    assert "(no tool for this yet: ask the user to do it in Finzytrack)" in text
+
+
+def test_the_add_tool_names_the_edit_tool_for_changing_a_transaction() -> None:
+    """S1013 (BL-0627): `transactions_add`'s Not for names the tool that now does it."""
     text = describe(REGISTRY.get("transactions.add"), REGISTRY.ops)
     assert "Not for: change an existing transaction" in text
-    assert "(no tool for this yet: ask the user to do it in Finzytrack)" in text
+    assert "(use transactions_propose_edit)" in text
 
 
 def test_a_not_for_on_a_job_only_a_hidden_tool_claims_names_no_tool() -> None:
@@ -258,7 +265,6 @@ def test_only_open_and_in_progress_backlog_rows_can_hold_a_plan() -> None:
         for n, status in enumerate(("open", "in-progress", "done", "removed", "post-v0.4", "parked"), start=1)
     )
     assert OPEN_ROW.findall(rows) == ["BL-0001", "BL-0002"]
-    assert "BL-0627" in open_rows()
 
 
 def test_a_tool_with_no_jobs_is_described_by_its_summary_alone() -> None:
@@ -266,9 +272,10 @@ def test_a_tool_with_no_jobs_is_described_by_its_summary_alone() -> None:
     assert describe(bare, (bare,)) == "s"
 
 
-def test_the_one_planned_job_is_changing_a_transaction_until_its_tool_lands() -> None:
-    """S0333 D2: `transactions.propose_edit` (A-transactions TS6) takes `txn.change`; BL-0627 removes the plan then."""
-    assert PLANNED == (("txn.change", "BL-0627"),)
+def test_no_job_is_planned_once_the_edit_tool_owns_changing_a_transaction() -> None:
+    """S0333 D2, S1013 (BL-0627): `transactions.propose_edit` owns `txn.change`, so no job waits for a tool."""
+    assert PLANNED == ()
+    assert REGISTRY.get("transactions.propose_edit").use_for == ("txn.change",)
 
 
 # -- each rule beside the planted catalogue that must not pass ---------------------------------------------------------
@@ -715,7 +722,7 @@ def test_the_registrys_sees_are_set_only_where_one_tool_is_the_plain_remedy() ->
         "ACCOUNT_UNKNOWN": "accounts_list",
         "CHANGE_NOT_SETTLED": "changes_get",
         "CHANGE_TOUCHED_LATER": "changes_propose_undo",
+        "EDIT_SENT_TO_ADD": "transactions_propose_edit",  # S1013 (BL-0627)
+        "DRAFT_HELD": "changes_get",  # S1013: the last save's outcome
+        "TARGET_CHANGED": "transactions_get",  # S1013: read the transaction again
     }
-    edit = spec_for(ErrorCode.EDIT_SENT_TO_ADD)
-    assert edit is not None
-    assert edit.see is None  # BL-0627: transactions_propose_edit once A-transactions TS6 lands

@@ -225,6 +225,8 @@ def change_link(ui_origin: str | None, key: str, change_id: str) -> str | None:
 
 
 type Status = Literal["queued", "pending", "applied", "not_applied", "unknown"]
+type PlanHeld = Literal["free", "held", "applied"]
+"""Whether a save of a draft's plan may still land (`WorkspaceApplies.release_plan`, S1013)."""
 type Phase = Literal["queued", "started", "pending", "ended"]
 
 
@@ -665,6 +667,27 @@ class WorkspaceApplies:
                 return refused
             case _:  # no outcome, or a value of another kind: a bug of ours (INV-22); the trail tells what happened
                 return error(ErrorCode.INTERNAL)
+
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:
+        """A draft's plan given up before the draft is proposed again or discarded (S1013, A-transactions B.2.3 "The
+        lifetime rule"; `PlanStore.release`): `free` when no save of it can land (let go now unclaimed, never held
+        here, or its save known not applied), `applied` when its save landed, `held` while an apply holds it or its
+        save's outcome is not known (no record yet, pending, unknown). Stated limit: a plan an earlier run of the app
+        held is `free` (the store forgets plans at a restart; TS18 reads such a save by its change id)."""
+        match self.services.plans.release(key, plan_id):
+            case "released" | "unknown":
+                return "free"
+            case "claimed":
+                return "held"
+            case "taken":
+                pass
+        known = self.services.plans.change_of(key, plan_id)
+        if known is None:  # pragma: no cover (a taken plan's change is kept with it)
+            return "held"
+        status = self.status(key, known[0])
+        if isinstance(status, DomainError):
+            return "held"
+        return {"applied": "applied", "not_applied": "free"}.get(status.status, "held")  # pyright: ignore[reportReturnType]
 
     def status(self, key: str, change_id: str, *, name: bool = False) -> ChangeStatus | DomainError:
         """`changes.get`: the change's status by the module's rule (memory first, then the trail), or

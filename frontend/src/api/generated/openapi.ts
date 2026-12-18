@@ -530,6 +530,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/transactions.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read one transaction by its id and content_hash (from transactions_list): its postings as written, its metadata and its documents, and its key_digest, which a change of it names. */
+        get: operations["transactions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/transactions.list": {
         parameters: {
             query?: never;
@@ -541,6 +558,57 @@ export interface paths {
         get: operations["transactions_list"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose changes to many transactions as one change: edits, deletes and new transactions, sent as steps or named by your staged draft. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash. */
+        post: operations["transactions_propose_changes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose deleting existing transactions, each as you read it. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash, and the change can be undone. */
+        post: operations["transactions_propose_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/transactions.propose_edit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose changing one existing transaction: its date, flag, payee, narration, tags, links, metadata or postings, as you read it with transactions_list or transactions_get. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash. */
+        post: operations["transactions_propose_edit"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1674,6 +1742,44 @@ export interface components {
             };
         };
         /**
+         * BatchProposal
+         * @description A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the
+         *     plan does not tell it exactly: `app.transactions.moves`).
+         */
+        BatchProposal: {
+            /** Ack Required */
+            ack_required: boolean;
+            /** Breaks Reconciled */
+            breaks_reconciled: components["schemas"]["BrokenBalanceItem"][];
+            /** Diff */
+            diff: components["schemas"]["FileDiff"][];
+            /** Entries */
+            entries: components["schemas"]["ProposalEntry"][] | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Net Effect */
+            net_effect: components["schemas"]["NetEffect"][];
+            /** New Errors */
+            new_errors: components["schemas"]["NewLedgerError"][];
+            /** Plan Id */
+            plan_id: string;
+            /** Preview Hash */
+            preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
+            /** Summary */
+            summary: string;
+            /** Targets */
+            targets: components["schemas"]["TargetMove"][] | null;
+            /** Warnings */
+            warnings: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+        };
+        /**
          * BlockedFile
          * @description A file the blocking journal names, as its try saw it (Show both, Show it): `created` the save was creating it,
          *     `reachable` its folder was looked into, `now` what stands there, `kept` the kept copies beside it.
@@ -2655,6 +2761,34 @@ export interface components {
          * @description Nothing: the draft is gone.
          */
         DraftDiscarded: Record<string, never>;
+        /** DraftHeldError */
+        DraftHeldError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "DRAFT_HELD";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["DraftDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** DraftNewerError */
         DraftNewerError: {
             /**
@@ -2870,6 +3004,21 @@ export interface components {
         };
         /** @enum {string} */
         DriveNoticeKey: "save.best_effort_drive" | "save.best_effort_windows" | "save.best_effort_share";
+        /**
+         * DropsImportKey
+         * @description A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their
+         *     import keys go with them, so importing that statement again may bring them in again. Example: deleting a
+         *     transaction a bank statement brought in, to re-enter it by hand on another date.
+         */
+        DropsImportKey: {
+            /** Count */
+            count: number;
+            /**
+             * Kind
+             * @constant
+             */
+            kind: "drops_import_key";
+        };
         /** EditSentToAddError */
         EditSentToAddError: {
             /**
@@ -3112,16 +3261,24 @@ export interface components {
         EngineUnavailableReason: "stopped_often" | "incompatible" | "cannot_start" | "closing" | "app_folder_missing";
         /**
          * EntryOld
-         * @description A changed entry's earlier values: only the fields that changed are set; the others are null (every field is
-         *     named: an answer's model carries no defaults, ADR-0038 amendment).
+         * @description A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`
+         *     names the fields that changed (never none), and only those hold their earlier value; the others are null (every
+         *     field is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`
+         *     with "payee" and `payee` null.
          */
         EntryOld: {
+            /** Changed */
+            changed: ("date" | "flag" | "payee" | "narration" | "tags" | "links" | "postings")[];
             /** Date */
             date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
             /** Flag */
             flag: string | null;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
             /** Narration */
             narration: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3132,6 +3289,10 @@ export interface components {
             }) | null;
             /** Postings */
             postings: components["schemas"]["EntryPosting"][] | null;
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[] | null;
         };
         /**
          * EntryPosting
@@ -3173,6 +3334,11 @@ export interface components {
         /** Envelope[Applied] */
         Envelope_Applied_: {
             data: components["schemas"]["Applied"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[BatchProposal] */
+        Envelope_BatchProposal_: {
+            data: components["schemas"]["BatchProposal"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[BootData] */
@@ -3290,6 +3456,11 @@ export interface components {
             data: components["schemas"]["SwitchData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[TransactionDetail] */
+        Envelope_TransactionDetail_: {
+            data: components["schemas"]["TransactionDetail"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[TransactionTotals] */
         Envelope_TransactionTotals_: {
             data: components["schemas"]["TransactionTotals"];
@@ -3313,7 +3484,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -3443,6 +3614,35 @@ export interface components {
             id: string;
             /** Key Digest */
             key_digest: string;
+        };
+        /** IdentityKeyError */
+        IdentityKeyError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "IDENTITY_KEY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * InClosedAccounts
@@ -4030,6 +4230,20 @@ export interface components {
             value: string | null;
         };
         /**
+         * MetaItem
+         * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
+         */
+        MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
          * MetaValue
          * @description One metadata value of a new transaction or posting, typed (ADR-0026).
          */
@@ -4141,6 +4355,21 @@ export interface components {
         };
         /** @enum {string} */
         MirrorUnavailableReason: "busy" | "gone";
+        /**
+         * Moved
+         * @description Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash
+         *     (null when the engine could not tell it) and key digest.
+         */
+        Moved: {
+            /** Content Hash */
+            content_hash: string | null;
+            /** Id */
+            id: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Key Digest */
+            key_digest: string;
+        };
         /**
          * NetEffect
          * @description How much one account's balance in one commodity changes if the plan is applied (computed in the engine with
@@ -4359,6 +4588,35 @@ export interface components {
         NotReadyPhase: "WARMING";
         /** @enum {string} */
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
+        /** NothingToChangeError */
+        NothingToChangeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "NOTHING_TO_CHANGE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * OpenRequest
          * @description `retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry
@@ -4917,6 +5175,8 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
             /** Summary */
             summary: string;
             /** Warnings */
@@ -4965,6 +5225,41 @@ export interface components {
             tags: (string & {
                 readonly __ftBrand: 'UntrustedText';
             })[];
+        };
+        /**
+         * ProposeChanges
+         * @description Steps sent inline, or the caller's staged draft at the revision it read (B.2.2).
+         */
+        ProposeChanges: {
+            /** Draft Id */
+            draft_id?: string | null;
+            /** Expected Revision */
+            expected_revision?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["StepInput"][] | null;
+        };
+        /**
+         * ProposeDelete
+         * @description The transactions to delete, each as the caller read it.
+         */
+        ProposeDelete: {
+            /** Reason */
+            reason?: string | null;
+            /** Targets */
+            targets: components["schemas"]["HeldTarget"][];
+        };
+        /**
+         * ProposeEdit
+         * @description One transaction, as the caller read it, and its changes in order.
+         */
+        ProposeEdit: {
+            /** Actions */
+            actions: (components["schemas"]["SetField"] | components["schemas"]["AppendText"] | components["schemas"]["TagsEdit"] | components["schemas"]["LinksEdit"] | components["schemas"]["PostingEdit"] | components["schemas"]["PostingAdd"] | components["schemas"]["PostingRemove"] | components["schemas"]["ReplaceAccount"] | components["schemas"]["MetaEdit"])[];
+            /** Reason */
+            reason?: string | null;
+            target: components["schemas"]["HeldTarget"];
         };
         /**
          * ProposeUndo
@@ -5918,6 +6213,132 @@ export interface components {
             /** Remove */
             remove: string[];
         };
+        /** TargetAmbiguousError */
+        TargetAmbiguousError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_AMBIGUOUS";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** TargetChangedError */
+        TargetChangedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_CHANGED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * TargetMove
+         * @description One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).
+         */
+        TargetMove: {
+            new: components["schemas"]["Moved"] | null;
+            old: components["schemas"]["TargetNow"];
+        };
+        /** TargetNotEditableError */
+        TargetNotEditableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "TARGET_NOT_EDITABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["TargetsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * TargetNow
+         * @description A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.
+         */
+        TargetNow: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Key Digest */
+            key_digest: string;
+        };
+        /**
+         * TargetRef
+         * @description A transaction as a change named it (A-transactions B.2.2, R2-T1): its id and content hash, ledger text.
+         */
+        TargetRef: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string;
+        };
+        /**
+         * TargetsDetails
+         * @description The transactions a refusal is about (S1013, A-transactions TS6), each once, in the order the change named them:
+         *     found by Finzytrack's own check before planning; empty when the engine found it while planning, which does not say
+         *     which one (a stated limit, `app.transactions.propose`).
+         */
+        TargetsDetails: {
+            /** Targets */
+            targets: components["schemas"]["TargetRef"][];
+        };
         /** TargetsScope */
         TargetsScope: {
             /**
@@ -6129,6 +6550,52 @@ export interface components {
             unbalanced: components["schemas"]["Unbalanced"][] | null;
         };
         /**
+         * TransactionDetail
+         * @description One transaction as `transactions.list` answers it, with its metadata and its `document*` keys.
+         */
+        TransactionDetail: {
+            /** Content Hash */
+            content_hash: string;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Document Count */
+            document_count: number;
+            /** Documents */
+            documents: components["schemas"]["MetaItem"][];
+            /** Flag */
+            flag: string | null;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Key Digest */
+            key_digest: string | null;
+            /** Links */
+            links: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Metadata */
+            metadata: components["schemas"]["MetaItem"][];
+            /** Narration */
+            narration: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee */
+            payee: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /** Postings */
+            postings: components["schemas"]["PostingItem"][];
+            /** Tags */
+            tags: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
+            /** Unbalanced */
+            unbalanced: components["schemas"]["Unbalanced"][] | null;
+        };
+        /**
          * TransactionFilters
          * @description The filters of shared-layer §5; each selects whole transactions, and they combine with AND.
          */
@@ -6281,6 +6748,8 @@ export interface components {
             plan_id: string;
             /** Preview Hash */
             preview_hash: string;
+            /** Review Reasons */
+            review_reasons: components["schemas"]["DropsImportKey"][];
             /** Summary */
             summary: string;
             undoing: components["schemas"]["Undoing"];
@@ -7889,6 +8358,40 @@ export interface operations {
             };
         };
     };
+    transactions_get: {
+        parameters: {
+            query: {
+                id: string;
+                content_hash: string;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TransactionDetail_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     transactions_list: {
         parameters: {
             query?: {
@@ -7935,6 +8438,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_Page_TransactionBlock__"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_changes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeChanges"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeDelete"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    transactions_propose_edit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_BatchProposal_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

@@ -21,8 +21,9 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   gets `damaged`: the ids of the drafts in this workspace whose files do not read, so it can discard them (INV-22's
   way out); an agent never sees another caller's draft, damaged or not.
 - **`transactions.drafts.discard`** (stage): the caller's draft ended and its files removed; a repeat answers `{}`
-  again (the store keeps the ending call's answer). The window's discard of a draft it cannot read removes it (a
-  damaged draft's owner cannot be told).
+  again (the store keeps the ending call's answer). A draft the window proposed (S1013, TS6) is discarded only when no
+  save of its plan may still land: `DRAFT_HELD` otherwise (`held_back`), and its plan, held unclaimed, is let go. The
+  window's discard of a draft it cannot read removes it (a damaged draft's owner cannot be told).
 
 **One owner** (shared-layer §2.8): a draft is read, staged into and discarded only by the caller that made it
 (`PlanCaller.same`: kind, key, conversation; never the name, S1006); any other caller's id is `DRAFT_UNKNOWN`, as one
@@ -62,6 +63,7 @@ from app.platform.errors import (
     ErrorCode,
     error,
 )
+from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     Answered,
     Damaged,
@@ -83,7 +85,7 @@ from app.transactions.drafts import FAMILY, NAME, TARGET, DraftDamaged, DraftNew
 from app.transactions.steps import MAX_INT, StepAnswer, StepId, StepInput, answered
 from app.workspaces.queues import creation_key, session_key
 
-__all__ = ["OPERATIONS"]
+__all__ = ["OPERATIONS", "held_back", "new_draft_id"]
 
 STAGE_NAME: Final = "transactions.drafts.stage"
 GET_NAME: Final = "transactions.drafts.get"
@@ -321,6 +323,18 @@ def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
     return answer
 
 
+def held_back(ctx: OpContext, store: SessionStore, owner: PlanCaller, draft_id: str) -> None:
+    """`DRAFT_HELD {draft_id}` when the draft is proposed and a save of its plan may still land, or landed and its
+    steps are still in the draft (S1013, A-transactions B.2.3 "The lifetime rule"; `WorkspaceApplies.release_plan`,
+    which lets the plan go when no apply holds it, so a draft given up is never saved by its old plan after). Taken in
+    the draft's turn; a draft that is not the caller's, or not there, is left to the call's own answer."""
+    v = store.view(owner, draft_id)
+    if not isinstance(v, View) or v.state != "proposed" or v.plan_id is None or not v.owner.same(owner):
+        return
+    if ctx.ws.release_plan(v.plan_id) != "free":
+        raise error(ErrorCode.DRAFT_HELD, DraftDetails(draft_id))
+
+
 def _discarded(_v: View) -> dict[str, Any]:
     return {}
 
@@ -331,6 +345,7 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
     owner = ctx.caller.as_plan()
     call = Call("discarded", _discarded, body=request_digest(inp))
     try:
+        held_back(ctx, store, owner, inp.draft_id)  # S1013: never while a save of its steps may still land
         out = store.stage(owner, inp.draft_id, inp.request_id, call)  # the owner's only: never another's draft
     except Unreadable:
         # the window's way out (an AI caller gets Unknown, never this); refused, never "discarded", when it stays
@@ -413,7 +428,7 @@ DISCARD: Final[Op[Any, Any]] = Op(
     summary="Discard your draft of transaction changes and every step in it. The ledger is not changed.",
     input=DiscardDraft,
     output=DraftDiscarded,
-    errors=(ErrorCode.DRAFT_UNKNOWN, ErrorCode.DRAFT_UNREADABLE, ErrorCode.REQUEST_ID_REUSED),
+    errors=(ErrorCode.DRAFT_UNKNOWN, ErrorCode.DRAFT_UNREADABLE, ErrorCode.DRAFT_HELD, ErrorCode.REQUEST_ID_REUSED),
     run=_discard,
     queues=_discard_queue,
     own_answers=True,

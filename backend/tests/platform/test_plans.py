@@ -250,7 +250,7 @@ def test_a_plans_binding_holds_only_texts_numbers_and_their_records() -> None:
     from app.platform.engine import PreviewDelta, PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
     from app.platform.plans import Binding, BrokenBalance, PlanCaller, SourceFile, UndoneFacts
 
-    plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None"}
+    plain = {"str", "int", "str | None", "tuple[str, ...]", "tuple[str, ...] | None", "tuple[tuple[str, int], ...]"}
     records = (
         Binding,
         PlanCaller,
@@ -556,6 +556,9 @@ def bound(n: int = 1, workspace: str = "ws-1", **over: Any) -> WritePlan:
                 ("off_by", "-59.99"),
             )
         ),
+        # S1013: the review reasons the server set, each kind and count
+        pytest.param({"review_reasons": (("drops_import_key", 1),)}, id="a review reason"),
+        pytest.param({"review_reasons": (("drops_import_key", 2),)}, id="a review reason's count"),
     ],
 )
 def test_the_preview_hash_binds_everything_the_propose_showed(over: dict[str, Any]) -> None:
@@ -824,3 +827,32 @@ def test_s0317_turning_agents_off_lets_go_every_agents_plan_no_apply_has_claimed
     assert s.find("ws-1", "p2") is not None
     assert s.find("ws-1", "p3") is not None
     assert s.find("ws-1", "p4") is not None
+
+
+# -- a draft's plan given up (S1013) -----------------------------------------------------------------------------------
+
+
+def test_a_held_unclaimed_plan_is_released_and_never_taken_after() -> None:
+    plans = store()
+    plans.add(plan(1))
+    assert plans.release("ws-1", "p1") == "released"
+    assert plans.take("ws-1", "p1") is None
+    assert plans.fate("ws-1", "p1") == "gone"
+    assert plans.release("ws-1", "p1") == "unknown"
+
+
+def test_a_claimed_plan_is_not_released_and_its_apply_still_takes_it() -> None:
+    plans = store()
+    plans.add(plan(1))
+    assert plans.claim("ws-1", "p1", "c-1") == "c-1"
+    assert plans.release("ws-1", "p1") == "claimed"
+    assert plans.take("ws-1", "p1", "c-1") is not None
+    assert plans.release("ws-1", "p1") == "taken"
+
+
+def test_another_workspaces_plan_and_an_id_never_known_are_unknown_and_kept() -> None:
+    plans = store()
+    plans.add(plan(1, workspace="ws-2"))
+    assert plans.release("ws-1", "p1") == "unknown"
+    assert plans.find("ws-2", "p1") is not None
+    assert plans.release("ws-1", "p9") == "unknown"

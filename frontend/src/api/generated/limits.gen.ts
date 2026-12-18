@@ -43,6 +43,10 @@ export const queryLimits = {
     draft_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
     limit: {"minimum":1,"maximum":1000},
   },
+  '/api/w/{ws}/ops/transactions.get': {
+    content_hash: {"minLength":1},
+    id: {"minLength":1},
+  },
   '/api/w/{ws}/ops/transactions.list': {
     account: {"maxLength":1000,"minLength":1},
     account_contains: {"maxLength":500,"minLength":1},

@@ -66,7 +66,7 @@ from app.platform.sessions import Family, SessionStore
 from app.platform.trail import ReviewMarks
 from app.workspaces.access import WorkspaceKey
 from app.workspaces.answers import StageAnswers
-from app.workspaces.applies import Applied, ChangeStatus, Listed, UndoScan, change_link
+from app.workspaces.applies import Applied, ChangeStatus, Listed, PlanHeld, UndoScan, change_link
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.queues import SessionQueues
 from app.workspaces.writes import Guard, Kinds, Previewed
@@ -110,6 +110,8 @@ class Applies(Protocol):
     ) -> Applied | DomainError: ...
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError: ...
+
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld: ...
 
     def listed(self, key: str, entry: str | None = None) -> tuple[Listed, ...] | DomainError: ...
 
@@ -344,6 +346,12 @@ class WorkspaceContainer:
         if self.applies is None:
             raise NoOpenedLedger(self.key)
         return self.applies.status(self.key, change_id)
+
+    def release_plan(self, plan_id: str) -> PlanHeld:
+        """A draft's plan given up, and whether a save of it may still land (S1013; `WorkspaceApplies.release_plan`)."""
+        if self.applies is None:
+            raise NoOpenedLedger(self.key)
+        return self.applies.release_plan(self.key, plan_id)
 
     def changes(self, entry: str | None = None) -> tuple[Listed, ...] | DomainError:
         """Every change of this workspace's trail with its status (and whether it names `entry`, when asked), or

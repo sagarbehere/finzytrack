@@ -85,13 +85,27 @@ RECIPES: Final = (
             RecipeStep("workspaces_current", "Get the open workspace's key; pass it as workspace to every later step."),
             RecipeStep(
                 "transactions_list",
-                "Find the transaction by its date, account, payee, text or amount. Note its date, payee and amounts.",
+                "Find the transaction by its date, account, payee, text or amount. Pass on its id, content_hash and "
+                "key_digest, and each posting's source_index.",
+            ),
+            RecipeStep(
+                "transactions_propose_edit",
+                "Propose the change with that target and a reason (the user's request); to delete it, "
+                "transactions_propose_delete. Pass on plan_id and preview_hash; if the answer has ack_required, tell "
+                "the user first.",
+            ),
+            RecipeStep(
+                "changes_apply",
+                "Save the plan by naming plan_id and preview_hash (and the acknowledged error keys, only if the user "
+                "agreed). Pass on change_id.",
             ),
         ),
         (
-            "No AI tool changes an existing transaction yet: tell the user which transaction it is (date, payee, "
-            "amounts) and ask them to change it in Finzytrack.",
             "Never add a corrected copy with transactions_add: the ledger would then hold both.",
+            "On TARGET_CHANGED the transaction changed since you read it: read it again and propose on what it holds "
+            "now.",
+            "A posting is named by its source_index; a cost you send keeps the lot's date and label unless you give "
+            "them.",
             "If the change to correct was just saved by Finzytrack, the user may prefer to undo it (see undo_change).",
         ),
     ),

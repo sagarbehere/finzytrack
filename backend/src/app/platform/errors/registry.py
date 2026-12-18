@@ -127,6 +127,12 @@ class ErrorCode(StrEnum):
     DRAFT_UNREADABLE = "DRAFT_UNREADABLE"
     DRAFT_NEWER = "DRAFT_NEWER"
     DRAFT_TOO_LARGE = "DRAFT_TOO_LARGE"
+    DRAFT_HELD = "DRAFT_HELD"
+    TARGET_CHANGED = "TARGET_CHANGED"
+    TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
+    TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
+    IDENTITY_KEY = "IDENTITY_KEY"
+    NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -250,6 +256,23 @@ class DraftDetails:
     """The draft a refusal is about (S1012): its id, so the window can discard it."""
 
     draft_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class TargetRef:
+    """A transaction as a change named it (A-transactions B.2.2, R2-T1): its id and content hash, ledger text."""
+
+    id: str
+    content_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class TargetsDetails:
+    """The transactions a refusal is about (S1013, A-transactions TS6), each once, in the order the change named them:
+    found by Finzytrack's own check before planning; empty when the engine found it while planning, which does not say
+    which one (a stated limit, `app.transactions.propose`)."""
+
+    targets: tuple[TargetRef, ...]
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -786,10 +809,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             # S0333 round 1 (verifier V1): the input cannot tell a new transaction copied from a listed one from an
             # edit, so the next step leaves both open and names every key the refusal reads (the guidance check)
             next_step="If this is a new transaction, send it again without id, transaction_id, content_hash, "
-            "key_digest or target. To change an existing transaction, ask the user to change it in Finzytrack.",
+            "key_digest or target. To change an existing transaction, use transactions_propose_edit.",
             details=None,
-            # S0333: no AI tool changes a transaction yet; A-transactions TS6's transactions_propose_edit (BL-0627)
-            see=None,
+            see="transactions_propose_edit",  # S1013 (BL-0627): the edit tool
         ),
         ErrorSpec(
             ErrorCode.ACK_UNEXPECTED,
@@ -1284,6 +1306,71 @@ def specs() -> tuple[ErrorSpec, ...]:
                 "transactions instead of listing each one."
             ),
             details=DraftTooLargeDetails,
+        ),
+        # S1013 (A-transactions B.2.2, B.2.3 "The lifetime rule"): a save of the draft's steps may have landed
+        ErrorSpec(
+            ErrorCode.DRAFT_HELD,
+            ErrorClass.CONFLICT,
+            retryable=True,  # once the save's outcome is known
+            message="A save of this draft's changes is still being checked, so the draft was not changed now.",
+            data_safe=True,  # nothing was changed
+            next_step="Wait until the last save is known (it shows in Activity), then try again.",
+            details=DraftDetails,
+            see="changes_get",
+        ),
+        # S1013 (R2-T1): a transaction the change names is not the one the caller read
+        ErrorSpec(
+            ErrorCode.TARGET_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same change names the same old transaction again
+            message="A transaction this change names has changed or is gone since it was read, so Finzytrack did "
+            "not prepare the change.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Read the transaction again and make the change on what it holds now.",
+            details=TargetsDetails,
+            see="transactions_get",
+        ),
+        # S1013 (BL-0059): two written transactions answer one reference
+        ErrorSpec(
+            ErrorCode.TARGET_AMBIGUOUS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="A transaction this change names matches more than one transaction in your ledger, so Finzytrack "
+            "did not prepare the change.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Make this change in your ledger file with another program.",
+            details=TargetsDetails,
+        ),
+        # S1013 (S0330): a plugin's transaction, a file Finzytrack does not edit, a shape refused first
+        ErrorSpec(
+            ErrorCode.TARGET_NOT_EDITABLE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,
+            message="Finzytrack cannot make this change to a transaction this change names, so it did not prepare it.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Make this change in your ledger file with another program.",
+            details=TargetsDetails,
+        ),
+        # S1013 (INV-21 (c), B-J19): an identity key is set, removed, or removed with its posting
+        ErrorSpec(
+            ErrorCode.IDENTITY_KEY,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,
+            message="This change would change a key that ties a transaction to an import, so Finzytrack did not "
+            "prepare it.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Leave import-key and the other import keys as they are.",
+            details=None,
+        ),
+        # S1013: every transaction the change names already is as asked
+        ErrorSpec(
+            ErrorCode.NOTHING_TO_CHANGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Your ledger already is as this change asks, so there is nothing to save.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Nothing to do.",
+            details=None,
         ),
         # S1012 (INV-22): a draft's files do not read as they were written; refused whole, never half read
         ErrorSpec(

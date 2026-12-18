@@ -2587,10 +2587,47 @@
             "title": "BrokenBalanceItem",
             "type": "object"
           },
+          "DropsImportKey": {
+            "additionalProperties": false,
+            "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+            "properties": {
+              "kind": {
+                "const": "drops_import_key",
+                "title": "Kind",
+                "type": "string"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "count"
+            ],
+            "title": "DropsImportKey",
+            "type": "object"
+          },
           "EntryOld": {
             "additionalProperties": false,
-            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+            "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
             "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "date",
+                    "flag",
+                    "payee",
+                    "narration",
+                    "tags",
+                    "links",
+                    "postings"
+                  ],
+                  "type": "string"
+                },
+                "title": "Changed",
+                "type": "array"
+              },
               "date": {
                 "anyOf": [
                   {
@@ -2638,6 +2675,36 @@
                 ],
                 "title": "Narration"
               },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Links"
+              },
               "postings": {
                 "anyOf": [
                   {
@@ -2654,10 +2721,13 @@
               }
             },
             "required": [
+              "changed",
               "date",
               "flag",
               "payee",
               "narration",
+              "tags",
+              "links",
               "postings"
             ],
             "title": "EntryOld",
@@ -3076,6 +3146,13 @@
             "title": "Warnings",
             "type": "array"
           },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/$defs/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -3096,6 +3173,7 @@
           "ack_required",
           "breaks_reconciled",
           "warnings",
+          "review_reasons",
           "expires_at",
           "undoing"
         ],
@@ -4206,10 +4284,47 @@
             "title": "BrokenBalanceItem",
             "type": "object"
           },
+          "DropsImportKey": {
+            "additionalProperties": false,
+            "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+            "properties": {
+              "kind": {
+                "const": "drops_import_key",
+                "title": "Kind",
+                "type": "string"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "count"
+            ],
+            "title": "DropsImportKey",
+            "type": "object"
+          },
           "EntryOld": {
             "additionalProperties": false,
-            "description": "A changed entry's earlier values: only the fields that changed are set; the others are null (every field is\nnamed: an answer's model carries no defaults, ADR-0038 amendment).",
+            "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
             "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "date",
+                    "flag",
+                    "payee",
+                    "narration",
+                    "tags",
+                    "links",
+                    "postings"
+                  ],
+                  "type": "string"
+                },
+                "title": "Changed",
+                "type": "array"
+              },
               "date": {
                 "anyOf": [
                   {
@@ -4257,6 +4372,36 @@
                 ],
                 "title": "Narration"
               },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Links"
+              },
               "postings": {
                 "anyOf": [
                   {
@@ -4273,10 +4418,13 @@
               }
             },
             "required": [
+              "changed",
               "date",
               "flag",
               "payee",
               "narration",
+              "tags",
+              "links",
               "postings"
             ],
             "title": "EntryOld",
@@ -4601,6 +4749,13 @@
             "title": "Warnings",
             "type": "array"
           },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/$defs/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -4618,6 +4773,7 @@
           "ack_required",
           "breaks_reconciled",
           "warnings",
+          "review_reasons",
           "expires_at"
         ],
         "title": "Proposal",
@@ -4644,7 +4800,7 @@
         "WRITE_REFUSED_CHECK_FAILED",
         "WRITE_REFUSED_UNINTENDED_CHANGE"
       ],
-      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.\nUse for: record a new transaction.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (no tool for this yet: ask the user to do it in Finzytrack)."
+      "description": "Propose adding one transaction. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.\nUse for: record a new transaction.\nNot for: change an existing transaction's date, payee, narration, tags, links or postings (use transactions_propose_edit)."
     },
     {
       "name": "transactions.drafts.discard",
@@ -4689,6 +4845,7 @@
         "type": "object"
       },
       "errors": [
+        "DRAFT_HELD",
         "DRAFT_UNKNOWN",
         "DRAFT_UNREADABLE",
         "INTERNAL",
@@ -7459,6 +7616,568 @@
       "description": "Add transaction changes to your draft in Finzytrack, or start one, in parts as large as you need. Each change is a step on chosen transactions (or all matching a filter); steps can be removed by id. The ledger is not changed: a draft is only kept on this computer until it is proposed or discarded.\nUse for: collect many transaction changes in a draft, in parts, such as edits to thousands of transactions."
     },
     {
+      "name": "transactions.get",
+      "mcp_name": "transactions_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "ledger",
+      "method": "GET",
+      "path": "/api/w/{ws}/ops/transactions.get",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "minLength": 1,
+            "title": "Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "minLength": 1,
+            "title": "Content Hash",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash"
+        ],
+        "title": "GetTransaction",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BalanceAfter": {
+            "description": "One commodity of an account's balance after a posting, in units (S0319).",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "units": {
+                "title": "Units",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "units"
+            ],
+            "title": "BalanceAfter",
+            "type": "object"
+          },
+          "CostWritten": {
+            "description": "A cost as written: `form` `{}` or `{{}}` (the lot's total cost), and its parts, each null when left out.\nExample: `{{1000 USD}}` is `{form: {{}}, per: null, total: 1000, commodity: USD}`.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "{}",
+                  "{{}}"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "per": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Per"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Total"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Label"
+              }
+            },
+            "required": [
+              "form",
+              "per",
+              "total",
+              "commodity",
+              "date",
+              "label"
+            ],
+            "title": "CostWritten",
+            "type": "object"
+          },
+          "MetaItem": {
+            "additionalProperties": false,
+            "description": "A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "value": {
+                "title": "Value",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              }
+            },
+            "required": [
+              "key",
+              "value"
+            ],
+            "title": "MetaItem",
+            "type": "object"
+          },
+          "PostingItem": {
+            "description": "One posting, as the ledger holds it after booking. `memo` is its `memo` metadata, else its `ofx_memo`. How it\nwas written (S0318): `source_index`, its place among the transaction's written postings from 0 (the address an\nedit uses; several booked postings can share one, when booking split it); `price_written` and `cost_written`;\n`auto`, true when its amount was left out for Beancount to fill in. All four are null for a posting no written\nposting stands at (a padding transaction's, one a plugin added with no metadata or with the transaction's own); a\nposting a plugin made by copying a written posting's metadata answers that posting's facts.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account_kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account Kind"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              },
+              "cost_amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Amount"
+              },
+              "cost_commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Commodity"
+              },
+              "cost_date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Date"
+              },
+              "cost_label": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Cost Label"
+              },
+              "price_amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Price Amount"
+              },
+              "price_commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Price Commodity"
+              },
+              "memo": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Memo"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Index"
+              },
+              "price_written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceWritten"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "cost_written": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostWritten"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "auto": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Auto"
+              },
+              "balance_after": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/BalanceAfter"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Balance After"
+              }
+            },
+            "required": [
+              "account",
+              "account_kind",
+              "amount",
+              "commodity",
+              "cost_amount",
+              "cost_commodity",
+              "cost_date",
+              "cost_label",
+              "price_amount",
+              "price_commodity",
+              "memo",
+              "source_index",
+              "price_written",
+              "cost_written",
+              "auto",
+              "balance_after"
+            ],
+            "title": "PostingItem",
+            "type": "object"
+          },
+          "PriceWritten": {
+            "description": "A price as written: `form` `@` (per unit) or `@@` (for the whole amount), and `amount`, the number as written\n(the total for `@@`; null when left out). Example: `10 HOOL @@ 100.50 USD` is `{@@, 100.50}`, while the booked\n`price_amount` is `10.05`.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "@",
+                  "@@"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              }
+            },
+            "required": [
+              "form",
+              "amount"
+            ],
+            "title": "PriceWritten",
+            "type": "object"
+          },
+          "Unbalanced": {
+            "description": "One commodity a transaction is off in: Beancount's residual (the postings' sum: positive when the debits are\nlarger) and the tolerance it allows. Example: `10.10 INR` against `-10.00 INR` is `{INR, 0.10, 0.005}`, \"off by\n0.10 INR (tolerance 0.005)\".",
+            "properties": {
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "residual": {
+                "title": "Residual",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "tolerance": {
+                "title": "Tolerance",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "commodity",
+              "residual",
+              "tolerance"
+            ],
+            "title": "Unbalanced",
+            "type": "object"
+          }
+        },
+        "description": "One transaction as `transactions.list` answers it, with its metadata and its `document*` keys.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string",
+            "x-ft-type": "CivilDate"
+          },
+          "flag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag"
+          },
+          "payee": {
+            "anyOf": [
+              {
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payee"
+          },
+          "narration": {
+            "title": "Narration",
+            "type": "string",
+            "x-ft-type": "UntrustedText"
+          },
+          "tags": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "document_count": {
+            "title": "Document Count",
+            "type": "integer"
+          },
+          "key_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Digest"
+          },
+          "unbalanced": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/Unbalanced"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unbalanced"
+          },
+          "postings": {
+            "items": {
+              "$ref": "#/$defs/PostingItem"
+            },
+            "title": "Postings",
+            "type": "array"
+          },
+          "metadata": {
+            "items": {
+              "$ref": "#/$defs/MetaItem"
+            },
+            "title": "Metadata",
+            "type": "array"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/$defs/MetaItem"
+            },
+            "title": "Documents",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "content_hash",
+          "date",
+          "flag",
+          "payee",
+          "narration",
+          "tags",
+          "links",
+          "document_count",
+          "key_digest",
+          "unbalanced",
+          "postings",
+          "metadata",
+          "documents"
+        ],
+        "title": "TransactionDetail",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "TARGET_AMBIGUOUS",
+        "TARGET_CHANGED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Read one transaction by its id and content_hash (from transactions_list): its postings as written, its metadata and its documents, and its key_digest, which a change of it names.\nUse for: read one transaction whole: its postings as written, its metadata and its documents."
+    },
+    {
       "name": "transactions.list",
       "mcp_name": "transactions_list",
       "version": 1,
@@ -8362,6 +9081,4317 @@
         "WORKSPACE_UNKNOWN"
       ],
       "description": "List the transactions that match the filters, a page at a time, each with all its postings, sorted by date (newest first), amount or payee; total says how many match.\nUse for: find transactions by date, account, payee, text, tag, link or amount, with all their postings.\nNot for: total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
+    },
+    {
+      "name": "transactions.propose_changes",
+      "mcp_name": "transactions_propose_changes",
+      "version": 1,
+      "kind": "propose",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.propose_changes",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": false
+      },
+      "input": {
+        "$defs": {
+          "AddAction": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "add",
+                "title": "Kind",
+                "type": "string"
+              },
+              "transaction": {
+                "$ref": "#/$defs/NewTransaction"
+              }
+            },
+            "required": [
+              "kind",
+              "transaction"
+            ],
+            "title": "AddAction",
+            "type": "object"
+          },
+          "AllScope": {
+            "additionalProperties": false,
+            "description": "Every transaction matching `filters` but the `excluded` ones (S.7, \"Select all N matching\").",
+            "properties": {
+              "kind": {
+                "const": "all",
+                "title": "Kind",
+                "type": "string"
+              },
+              "filters": {
+                "$ref": "#/$defs/TransactionFilters"
+              },
+              "excluded": {
+                "items": {
+                  "$ref": "#/$defs/HeldTarget"
+                },
+                "title": "Excluded",
+                "type": "array"
+              },
+              "at_step": {
+                "$ref": "#/$defs/AtStep"
+              }
+            },
+            "required": [
+              "kind",
+              "filters",
+              "at_step"
+            ],
+            "title": "AllScope",
+            "type": "object"
+          },
+          "AppendText": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "append",
+                "title": "Kind",
+                "type": "string"
+              },
+              "field": {
+                "enum": [
+                  "payee",
+                  "narration"
+                ],
+                "title": "Field",
+                "type": "string"
+              },
+              "text": {
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "text"
+            ],
+            "title": "AppendText",
+            "type": "object"
+          },
+          "AtStep": {
+            "additionalProperties": false,
+            "description": "The ledger version and the count of the selection when the step was made (R2-T5).",
+            "properties": {
+              "ledger_version": {
+                "minLength": 1,
+                "title": "Ledger Version",
+                "type": "string"
+              },
+              "count": {
+                "maximum": 1000000000000000,
+                "minimum": 0,
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "ledger_version",
+              "count"
+            ],
+            "title": "AtStep",
+            "type": "object"
+          },
+          "CostSpec": {
+            "additionalProperties": false,
+            "description": "The whole cost as it is to be written (`postings`' docstring): `{}` with a per-unit number, a total or both,\n`{{}}` with a total; a date, a label; an empty `{}` or a lot spec alone for a reduction.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "{}",
+                  "{{}}"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "per": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Per"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Total"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Currency"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
+              }
+            },
+            "required": [
+              "form"
+            ],
+            "title": "CostSpec",
+            "type": "object"
+          },
+          "DeleteAction": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "delete",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "DeleteAction",
+            "type": "object"
+          },
+          "HeldTarget": {
+            "additionalProperties": false,
+            "description": "A transaction as the caller read it: `id` and `content_hash` locate it (BL-0059), `key_digest` is the entry it\nread (R2-T1: the save refuses `TARGET_CHANGED` when the entry is no longer that one).",
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "content_hash": {
+                "minLength": 1,
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "minLength": 1,
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "HeldTarget",
+            "type": "object"
+          },
+          "KeepAction": {
+            "additionalProperties": false,
+            "description": "Reverses a delete of the same rows (Keep, R2-D15).",
+            "properties": {
+              "kind": {
+                "const": "keep",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "KeepAction",
+            "type": "object"
+          },
+          "LinksEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              },
+              "kind": {
+                "const": "links",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "LinksEdit",
+            "type": "object"
+          },
+          "MetaEdit": {
+            "additionalProperties": false,
+            "description": "The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to\na typed value, `remove` it, `rename` it `to` another key.",
+            "properties": {
+              "kind": {
+                "const": "meta",
+                "title": "Kind",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "set",
+                  "remove",
+                  "rename"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000000000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Index"
+              },
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "text",
+                      "date",
+                      "number",
+                      "bool",
+                      "account",
+                      "commodity",
+                      "amount"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Type"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Value"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "To"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "key"
+            ],
+            "title": "MetaEdit",
+            "type": "object"
+          },
+          "MetaValue": {
+            "additionalProperties": false,
+            "description": "One metadata value of a new transaction or posting, typed (ADR-0026).",
+            "properties": {
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text",
+                  "date",
+                  "number",
+                  "bool",
+                  "account",
+                  "commodity",
+                  "amount"
+                ],
+                "title": "Type",
+                "type": "string"
+              },
+              "value": {
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "value"
+            ],
+            "title": "MetaValue",
+            "type": "object"
+          },
+          "NewTransaction": {
+            "additionalProperties": false,
+            "description": "A new transaction as the engine's one builder takes it (`txn_build`): metadata, costs and prices included.",
+            "properties": {
+              "date": {
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                "title": "Date",
+                "type": "string"
+              },
+              "flag": {
+                "default": "*",
+                "maxLength": 1,
+                "minLength": 1,
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string"
+              },
+              "tags": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "meta": {
+                "items": {
+                  "$ref": "#/$defs/MetaValue"
+                },
+                "title": "Meta",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/PostingSpec"
+                },
+                "minItems": 1,
+                "title": "Postings",
+                "type": "array"
+              }
+            },
+            "required": [
+              "date",
+              "narration",
+              "postings"
+            ],
+            "title": "NewTransaction",
+            "type": "object"
+          },
+          "PostingAdd": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "posting_add",
+                "title": "Kind",
+                "type": "string"
+              },
+              "posting": {
+                "$ref": "#/$defs/PostingSpec"
+              }
+            },
+            "required": [
+              "kind",
+              "posting"
+            ],
+            "title": "PostingAdd",
+            "type": "object"
+          },
+          "PostingEdit": {
+            "additionalProperties": false,
+            "description": "A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts\nin `set`, and the parts in `clear` left out.",
+            "properties": {
+              "kind": {
+                "const": "posting",
+                "title": "Kind",
+                "type": "string"
+              },
+              "source_index": {
+                "maximum": 1000000000000000,
+                "minimum": 0,
+                "title": "Source Index",
+                "type": "integer"
+              },
+              "set": {
+                "$ref": "#/$defs/PostingSet"
+              },
+              "clear": {
+                "items": {
+                  "enum": [
+                    "units",
+                    "commodity",
+                    "cost",
+                    "price"
+                  ],
+                  "type": "string"
+                },
+                "title": "Clear",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_index"
+            ],
+            "title": "PostingEdit",
+            "type": "object"
+          },
+          "PostingRemove": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "posting_remove",
+                "title": "Kind",
+                "type": "string"
+              },
+              "source_index": {
+                "maximum": 1000000000000000,
+                "minimum": 0,
+                "title": "Source Index",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "source_index"
+            ],
+            "title": "PostingRemove",
+            "type": "object"
+          },
+          "PostingSet": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account"
+              },
+              "units": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Units"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Commodity"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "price": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "PostingSet",
+            "type": "object"
+          },
+          "PostingSpec": {
+            "additionalProperties": false,
+            "description": "A new posting: its account, and its units, commodity, cost and price as written (each left out when not\ngiven; Beancount fills in the units of at most one posting).",
+            "properties": {
+              "account": {
+                "minLength": 1,
+                "title": "Account",
+                "type": "string"
+              },
+              "units": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Units"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Commodity"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "price": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "meta": {
+                "items": {
+                  "$ref": "#/$defs/MetaValue"
+                },
+                "title": "Meta",
+                "type": "array"
+              }
+            },
+            "required": [
+              "account"
+            ],
+            "title": "PostingSpec",
+            "type": "object"
+          },
+          "PriceSpec": {
+            "additionalProperties": false,
+            "properties": {
+              "form": {
+                "enum": [
+                  "@",
+                  "@@"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "number": {
+                "maxLength": 128,
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "title": "Number",
+                "type": "string"
+              },
+              "currency": {
+                "minLength": 1,
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "form",
+              "number",
+              "currency"
+            ],
+            "title": "PriceSpec",
+            "type": "object"
+          },
+          "ReplaceAccount": {
+            "additionalProperties": false,
+            "description": "The postings on `from_account` (or, without it, the one posting the window's action names) moved to\n`to_account`.",
+            "properties": {
+              "kind": {
+                "const": "replace_account",
+                "title": "Kind",
+                "type": "string"
+              },
+              "from_account": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "From Account"
+              },
+              "to_account": {
+                "minLength": 1,
+                "title": "To Account",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "to_account"
+            ],
+            "title": "ReplaceAccount",
+            "type": "object"
+          },
+          "SetField": {
+            "additionalProperties": false,
+            "description": "A field of the transaction set to `value`: `date` a civil date, `flag` one character, `payee` text or null (no\npayee; `\"\"` is an empty payee, kept apart, as the engine's), `narration` text, `tags` and `links` lists of names\n(the whole set). One model, its value checked by the field (a nested discriminated union does not export to the\nOpenAPI contract).",
+            "properties": {
+              "kind": {
+                "const": "set",
+                "title": "Kind",
+                "type": "string"
+              },
+              "field": {
+                "enum": [
+                  "date",
+                  "flag",
+                  "payee",
+                  "narration",
+                  "tags",
+                  "links"
+                ],
+                "title": "Field",
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "value"
+            ],
+            "title": "SetField",
+            "type": "object"
+          },
+          "StepInput": {
+            "additionalProperties": false,
+            "description": "A step as a stage call adds it (the module's docstring).",
+            "properties": {
+              "label": {
+                "default": "",
+                "title": "Label",
+                "type": "string"
+              },
+              "scope": {
+                "anyOf": [
+                  {
+                    "discriminator": {
+                      "mapping": {
+                        "all": "#/$defs/AllScope",
+                        "targets": "#/$defs/TargetsScope"
+                      },
+                      "propertyName": "kind"
+                    },
+                    "oneOf": [
+                      {
+                        "$ref": "#/$defs/TargetsScope"
+                      },
+                      {
+                        "$ref": "#/$defs/AllScope"
+                      }
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Scope"
+              },
+              "action": {
+                "discriminator": {
+                  "mapping": {
+                    "add": "#/$defs/AddAction",
+                    "append": "#/$defs/AppendText",
+                    "delete": "#/$defs/DeleteAction",
+                    "keep": "#/$defs/KeepAction",
+                    "links": "#/$defs/LinksEdit",
+                    "meta": "#/$defs/MetaEdit",
+                    "posting": "#/$defs/PostingEdit",
+                    "posting_add": "#/$defs/PostingAdd",
+                    "posting_remove": "#/$defs/PostingRemove",
+                    "replace_account": "#/$defs/ReplaceAccount",
+                    "set": "#/$defs/SetField",
+                    "tags": "#/$defs/TagsEdit"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/SetField"
+                  },
+                  {
+                    "$ref": "#/$defs/AppendText"
+                  },
+                  {
+                    "$ref": "#/$defs/TagsEdit"
+                  },
+                  {
+                    "$ref": "#/$defs/LinksEdit"
+                  },
+                  {
+                    "$ref": "#/$defs/PostingEdit"
+                  },
+                  {
+                    "$ref": "#/$defs/PostingAdd"
+                  },
+                  {
+                    "$ref": "#/$defs/PostingRemove"
+                  },
+                  {
+                    "$ref": "#/$defs/ReplaceAccount"
+                  },
+                  {
+                    "$ref": "#/$defs/MetaEdit"
+                  },
+                  {
+                    "$ref": "#/$defs/DeleteAction"
+                  },
+                  {
+                    "$ref": "#/$defs/KeepAction"
+                  },
+                  {
+                    "$ref": "#/$defs/AddAction"
+                  }
+                ],
+                "title": "Action"
+              },
+              "reached_off_screen": {
+                "default": false,
+                "title": "Reached Off Screen",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "title": "StepInput",
+            "type": "object"
+          },
+          "TagsEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              },
+              "kind": {
+                "const": "tags",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "TagsEdit",
+            "type": "object"
+          },
+          "TargetsScope": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "targets",
+                "title": "Kind",
+                "type": "string"
+              },
+              "targets": {
+                "items": {
+                  "$ref": "#/$defs/HeldTarget"
+                },
+                "minItems": 1,
+                "title": "Targets",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "targets"
+            ],
+            "title": "TargetsScope",
+            "type": "object"
+          },
+          "TransactionFilters": {
+            "additionalProperties": false,
+            "description": "The filters of shared-layer §5; each selects whole transactions, and they combine with AND.",
+            "properties": {
+              "date_from": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date From"
+              },
+              "date_to": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date To"
+              },
+              "text": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Text"
+              },
+              "payee_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Payee Contains"
+              },
+              "narration_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Narration Contains"
+              },
+              "tags_contain": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tags Contain"
+              },
+              "links_contain": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Links Contain"
+              },
+              "tag": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Tag"
+              },
+              "link": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Link"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "maxLength": 1,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Flag"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "maxLength": 1000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account"
+              },
+              "account_match": {
+                "default": "exact",
+                "enum": [
+                  "exact",
+                  "subtree"
+                ],
+                "title": "Account Match",
+                "type": "string"
+              },
+              "account_contains": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account Contains"
+              },
+              "account_kind": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account Kind"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Currency"
+              },
+              "amount_min": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{1,30}(\\.[0-9]{1,30})?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Amount Min"
+              },
+              "amount_max": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{1,30}(\\.[0-9]{1,30})?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Amount Max"
+              },
+              "docs": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "with",
+                      "without",
+                      "at_least",
+                      "at_most"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Docs"
+              },
+              "docs_count": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Docs Count"
+              },
+              "meta_key": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meta Key"
+              },
+              "meta_value": {
+                "anyOf": [
+                  {
+                    "maxLength": 500,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Meta Value"
+              },
+              "unbalanced": {
+                "anyOf": [
+                  {
+                    "const": true,
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "true: only the transactions Beancount reports as not balancing (true only).",
+                "title": "Unbalanced"
+              }
+            },
+            "title": "TransactionFilters",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "Steps sent inline, or the caller's staged draft at the revision it read (B.2.2).",
+        "properties": {
+          "steps": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/StepInput"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Steps"
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Draft Id"
+          },
+          "expected_revision": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Expected Revision"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "title": "ProposeChanges",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BrokenBalanceItem": {
+            "additionalProperties": false,
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "actual": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Actual"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "BrokenBalanceItem",
+            "type": "object"
+          },
+          "DropsImportKey": {
+            "additionalProperties": false,
+            "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+            "properties": {
+              "kind": {
+                "const": "drops_import_key",
+                "title": "Kind",
+                "type": "string"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "count"
+            ],
+            "title": "DropsImportKey",
+            "type": "object"
+          },
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
+            "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "date",
+                    "flag",
+                    "payee",
+                    "narration",
+                    "tags",
+                    "links",
+                    "postings"
+                  ],
+                  "type": "string"
+                },
+                "title": "Changed",
+                "type": "array"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Links"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "changed",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "FileDiff": {
+            "additionalProperties": false,
+            "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "hunks": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Hunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "hunks"
+            ],
+            "title": "FileDiff",
+            "type": "object"
+          },
+          "Moved": {
+            "additionalProperties": false,
+            "description": "Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash\n(null when the engine could not tell it) and key digest.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "Moved",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "NewLedgerError": {
+            "additionalProperties": false,
+            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "message",
+              "account",
+              "date"
+            ],
+            "title": "NewLedgerError",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings: [Expenses:Food 45.00 USD,\nLiabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          },
+          "TargetMove": {
+            "additionalProperties": false,
+            "description": "One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).",
+            "properties": {
+              "old": {
+                "$ref": "#/$defs/TargetNow"
+              },
+              "new": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Moved"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "old",
+              "new"
+            ],
+            "title": "TargetMove",
+            "type": "object"
+          },
+          "TargetNow": {
+            "additionalProperties": false,
+            "description": "A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "TargetNow",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the\nplan does not tell it exactly: `app.transactions.moves`).",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/$defs/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/$defs/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/$defs/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/$defs/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/$defs/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/TargetMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "breaks_reconciled",
+          "warnings",
+          "review_reasons",
+          "expires_at",
+          "targets"
+        ],
+        "title": "BatchProposal",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "BUSY",
+        "DRAFT_HELD",
+        "DRAFT_NEWER",
+        "DRAFT_STALE",
+        "DRAFT_UNKNOWN",
+        "DRAFT_UNREADABLE",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "IDENTITY_KEY",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_CHANGING",
+        "LEDGER_FILE_TOO_LARGE",
+        "MIRROR_UNAVAILABLE",
+        "NOTHING_TO_CHANGE",
+        "TARGET_AMBIGUOUS",
+        "TARGET_CHANGED",
+        "TARGET_NOT_EDITABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED",
+        "WRITE_REFUSED_UNINTENDED_CHANGE"
+      ],
+      "description": "Propose changes to many transactions as one change: edits, deletes and new transactions, sent as steps or named by your staged draft. Nothing is written: the answer is a plan with its diff, net effect and any new ledger errors. changes_apply applies it by naming plan_id and preview_hash.\nUse for: change, delete and add many transactions as one change, such as a draft collected in parts."
+    },
+    {
+      "name": "transactions.propose_delete",
+      "mcp_name": "transactions_propose_delete",
+      "version": 1,
+      "kind": "propose",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.propose_delete",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": false
+      },
+      "input": {
+        "$defs": {
+          "HeldTarget": {
+            "additionalProperties": false,
+            "description": "A transaction as the caller read it: `id` and `content_hash` locate it (BL-0059), `key_digest` is the entry it\nread (R2-T1: the save refuses `TARGET_CHANGED` when the entry is no longer that one).",
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "content_hash": {
+                "minLength": 1,
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "minLength": 1,
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "HeldTarget",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The transactions to delete, each as the caller read it.",
+        "properties": {
+          "targets": {
+            "items": {
+              "$ref": "#/$defs/HeldTarget"
+            },
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "ProposeDelete",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BrokenBalanceItem": {
+            "additionalProperties": false,
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "actual": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Actual"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "BrokenBalanceItem",
+            "type": "object"
+          },
+          "DropsImportKey": {
+            "additionalProperties": false,
+            "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+            "properties": {
+              "kind": {
+                "const": "drops_import_key",
+                "title": "Kind",
+                "type": "string"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "count"
+            ],
+            "title": "DropsImportKey",
+            "type": "object"
+          },
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
+            "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "date",
+                    "flag",
+                    "payee",
+                    "narration",
+                    "tags",
+                    "links",
+                    "postings"
+                  ],
+                  "type": "string"
+                },
+                "title": "Changed",
+                "type": "array"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Links"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "changed",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "FileDiff": {
+            "additionalProperties": false,
+            "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "hunks": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Hunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "hunks"
+            ],
+            "title": "FileDiff",
+            "type": "object"
+          },
+          "Moved": {
+            "additionalProperties": false,
+            "description": "Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash\n(null when the engine could not tell it) and key digest.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "Moved",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "NewLedgerError": {
+            "additionalProperties": false,
+            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "message",
+              "account",
+              "date"
+            ],
+            "title": "NewLedgerError",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings: [Expenses:Food 45.00 USD,\nLiabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          },
+          "TargetMove": {
+            "additionalProperties": false,
+            "description": "One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).",
+            "properties": {
+              "old": {
+                "$ref": "#/$defs/TargetNow"
+              },
+              "new": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Moved"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "old",
+              "new"
+            ],
+            "title": "TargetMove",
+            "type": "object"
+          },
+          "TargetNow": {
+            "additionalProperties": false,
+            "description": "A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "TargetNow",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the\nplan does not tell it exactly: `app.transactions.moves`).",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/$defs/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/$defs/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/$defs/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/$defs/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/$defs/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/TargetMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "breaks_reconciled",
+          "warnings",
+          "review_reasons",
+          "expires_at",
+          "targets"
+        ],
+        "title": "BatchProposal",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "BUSY",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "IDENTITY_KEY",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_CHANGING",
+        "LEDGER_FILE_TOO_LARGE",
+        "MIRROR_UNAVAILABLE",
+        "NOTHING_TO_CHANGE",
+        "TARGET_AMBIGUOUS",
+        "TARGET_CHANGED",
+        "TARGET_NOT_EDITABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED",
+        "WRITE_REFUSED_UNINTENDED_CHANGE"
+      ],
+      "description": "Propose deleting existing transactions, each as you read it. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash, and the change can be undone.\nUse for: delete existing transactions.\nNot for: undo a change Finzytrack saved (use changes_propose_undo)."
+    },
+    {
+      "name": "transactions.propose_edit",
+      "mcp_name": "transactions_propose_edit",
+      "version": 1,
+      "kind": "propose",
+      "scope": "ledger",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/transactions.propose_edit",
+      "agents": true,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": false
+      },
+      "input": {
+        "$defs": {
+          "AppendText": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "append",
+                "title": "Kind",
+                "type": "string"
+              },
+              "field": {
+                "enum": [
+                  "payee",
+                  "narration"
+                ],
+                "title": "Field",
+                "type": "string"
+              },
+              "text": {
+                "minLength": 1,
+                "title": "Text",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "text"
+            ],
+            "title": "AppendText",
+            "type": "object"
+          },
+          "CostSpec": {
+            "additionalProperties": false,
+            "description": "The whole cost as it is to be written (`postings`' docstring): `{}` with a per-unit number, a total or both,\n`{{}}` with a total; a date, a label; an empty `{}` or a lot spec alone for a reduction.",
+            "properties": {
+              "form": {
+                "enum": [
+                  "{}",
+                  "{{}}"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "per": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Per"
+              },
+              "total": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Total"
+              },
+              "currency": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Currency"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Date"
+              },
+              "label": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Label"
+              }
+            },
+            "required": [
+              "form"
+            ],
+            "title": "CostSpec",
+            "type": "object"
+          },
+          "HeldTarget": {
+            "additionalProperties": false,
+            "description": "A transaction as the caller read it: `id` and `content_hash` locate it (BL-0059), `key_digest` is the entry it\nread (R2-T1: the save refuses `TARGET_CHANGED` when the entry is no longer that one).",
+            "properties": {
+              "id": {
+                "minLength": 1,
+                "title": "Id",
+                "type": "string"
+              },
+              "content_hash": {
+                "minLength": 1,
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "minLength": 1,
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "HeldTarget",
+            "type": "object"
+          },
+          "LinksEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              },
+              "kind": {
+                "const": "links",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "LinksEdit",
+            "type": "object"
+          },
+          "MetaEdit": {
+            "additionalProperties": false,
+            "description": "The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to\na typed value, `remove` it, `rename` it `to` another key.",
+            "properties": {
+              "kind": {
+                "const": "meta",
+                "title": "Kind",
+                "type": "string"
+              },
+              "op": {
+                "enum": [
+                  "set",
+                  "remove",
+                  "rename"
+                ],
+                "title": "Op",
+                "type": "string"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000000000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Index"
+              },
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "anyOf": [
+                  {
+                    "enum": [
+                      "text",
+                      "date",
+                      "number",
+                      "bool",
+                      "account",
+                      "commodity",
+                      "amount"
+                    ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Type"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Value"
+              },
+              "to": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "To"
+              }
+            },
+            "required": [
+              "kind",
+              "op",
+              "key"
+            ],
+            "title": "MetaEdit",
+            "type": "object"
+          },
+          "MetaValue": {
+            "additionalProperties": false,
+            "description": "One metadata value of a new transaction or posting, typed (ADR-0026).",
+            "properties": {
+              "key": {
+                "minLength": 1,
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "enum": [
+                  "text",
+                  "date",
+                  "number",
+                  "bool",
+                  "account",
+                  "commodity",
+                  "amount"
+                ],
+                "title": "Type",
+                "type": "string"
+              },
+              "value": {
+                "title": "Value",
+                "type": "string"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "value"
+            ],
+            "title": "MetaValue",
+            "type": "object"
+          },
+          "PostingAdd": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "posting_add",
+                "title": "Kind",
+                "type": "string"
+              },
+              "posting": {
+                "$ref": "#/$defs/PostingSpec"
+              }
+            },
+            "required": [
+              "kind",
+              "posting"
+            ],
+            "title": "PostingAdd",
+            "type": "object"
+          },
+          "PostingEdit": {
+            "additionalProperties": false,
+            "description": "A written posting, by its place among the transaction's written postings (`source_index`), changed: the parts\nin `set`, and the parts in `clear` left out.",
+            "properties": {
+              "kind": {
+                "const": "posting",
+                "title": "Kind",
+                "type": "string"
+              },
+              "source_index": {
+                "maximum": 1000000000000000,
+                "minimum": 0,
+                "title": "Source Index",
+                "type": "integer"
+              },
+              "set": {
+                "$ref": "#/$defs/PostingSet"
+              },
+              "clear": {
+                "items": {
+                  "enum": [
+                    "units",
+                    "commodity",
+                    "cost",
+                    "price"
+                  ],
+                  "type": "string"
+                },
+                "title": "Clear",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "source_index"
+            ],
+            "title": "PostingEdit",
+            "type": "object"
+          },
+          "PostingRemove": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "const": "posting_remove",
+                "title": "Kind",
+                "type": "string"
+              },
+              "source_index": {
+                "maximum": 1000000000000000,
+                "minimum": 0,
+                "title": "Source Index",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "source_index"
+            ],
+            "title": "PostingRemove",
+            "type": "object"
+          },
+          "PostingSet": {
+            "additionalProperties": false,
+            "properties": {
+              "account": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Account"
+              },
+              "units": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Units"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Commodity"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "price": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "title": "PostingSet",
+            "type": "object"
+          },
+          "PostingSpec": {
+            "additionalProperties": false,
+            "description": "A new posting: its account, and its units, commodity, cost and price as written (each left out when not\ngiven; Beancount fills in the units of at most one posting).",
+            "properties": {
+              "account": {
+                "minLength": 1,
+                "title": "Account",
+                "type": "string"
+              },
+              "units": {
+                "anyOf": [
+                  {
+                    "maxLength": 128,
+                    "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Units"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Commodity"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/CostSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "price": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/PriceSpec"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "meta": {
+                "items": {
+                  "$ref": "#/$defs/MetaValue"
+                },
+                "title": "Meta",
+                "type": "array"
+              }
+            },
+            "required": [
+              "account"
+            ],
+            "title": "PostingSpec",
+            "type": "object"
+          },
+          "PriceSpec": {
+            "additionalProperties": false,
+            "properties": {
+              "form": {
+                "enum": [
+                  "@",
+                  "@@"
+                ],
+                "title": "Form",
+                "type": "string"
+              },
+              "number": {
+                "maxLength": 128,
+                "pattern": "^-?[0-9]+(\\.[0-9]+)?$",
+                "title": "Number",
+                "type": "string"
+              },
+              "currency": {
+                "minLength": 1,
+                "title": "Currency",
+                "type": "string"
+              }
+            },
+            "required": [
+              "form",
+              "number",
+              "currency"
+            ],
+            "title": "PriceSpec",
+            "type": "object"
+          },
+          "ReplaceAccount": {
+            "additionalProperties": false,
+            "description": "The postings on `from_account` (or, without it, the one posting the window's action names) moved to\n`to_account`.",
+            "properties": {
+              "kind": {
+                "const": "replace_account",
+                "title": "Kind",
+                "type": "string"
+              },
+              "from_account": {
+                "anyOf": [
+                  {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "From Account"
+              },
+              "to_account": {
+                "minLength": 1,
+                "title": "To Account",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "to_account"
+            ],
+            "title": "ReplaceAccount",
+            "type": "object"
+          },
+          "SetField": {
+            "additionalProperties": false,
+            "description": "A field of the transaction set to `value`: `date` a civil date, `flag` one character, `payee` text or null (no\npayee; `\"\"` is an empty payee, kept apart, as the engine's), `narration` text, `tags` and `links` lists of names\n(the whole set). One model, its value checked by the field (a nested discriminated union does not export to the\nOpenAPI contract).",
+            "properties": {
+              "kind": {
+                "const": "set",
+                "title": "Kind",
+                "type": "string"
+              },
+              "field": {
+                "enum": [
+                  "date",
+                  "flag",
+                  "payee",
+                  "narration",
+                  "tags",
+                  "links"
+                ],
+                "title": "Field",
+                "type": "string"
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Value"
+              }
+            },
+            "required": [
+              "kind",
+              "field",
+              "value"
+            ],
+            "title": "SetField",
+            "type": "object"
+          },
+          "TagsEdit": {
+            "additionalProperties": false,
+            "properties": {
+              "add": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Add",
+                "type": "array"
+              },
+              "remove": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "title": "Remove",
+                "type": "array"
+              },
+              "kind": {
+                "const": "tags",
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "TagsEdit",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "One transaction, as the caller read it, and its changes in order.",
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/HeldTarget"
+          },
+          "actions": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "append": "#/$defs/AppendText",
+                  "links": "#/$defs/LinksEdit",
+                  "meta": "#/$defs/MetaEdit",
+                  "posting": "#/$defs/PostingEdit",
+                  "posting_add": "#/$defs/PostingAdd",
+                  "posting_remove": "#/$defs/PostingRemove",
+                  "replace_account": "#/$defs/ReplaceAccount",
+                  "set": "#/$defs/SetField",
+                  "tags": "#/$defs/TagsEdit"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/SetField"
+                },
+                {
+                  "$ref": "#/$defs/AppendText"
+                },
+                {
+                  "$ref": "#/$defs/TagsEdit"
+                },
+                {
+                  "$ref": "#/$defs/LinksEdit"
+                },
+                {
+                  "$ref": "#/$defs/PostingEdit"
+                },
+                {
+                  "$ref": "#/$defs/PostingAdd"
+                },
+                {
+                  "$ref": "#/$defs/PostingRemove"
+                },
+                {
+                  "$ref": "#/$defs/ReplaceAccount"
+                },
+                {
+                  "$ref": "#/$defs/MetaEdit"
+                }
+              ]
+            },
+            "minItems": 1,
+            "title": "Actions",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "target",
+          "actions"
+        ],
+        "title": "ProposeEdit",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "BrokenBalanceItem": {
+            "additionalProperties": false,
+            "description": "A balance assertion that passed before the change and fails after it (§3.4): the key of its new error (to\nacknowledge), the assertion's account, date and commodity, `expected` (the assertion's amount: what the statement\nsaid, which the books matched), `actual` (the balance after the change, as Beancount computes it: the account and\nits sub-accounts at the start of that day) and `off_by` (`actual - expected`). Example: `{account:\nAssets:Checking, commodity: EUR, expected: 4210.00, actual: 4150.00, off_by: -60.00, date: 2026-11-30}`. The three\namounts are null together when Beancount's 28 digits may have rounded them (S0239 round 1): the assertion is listed\nwith no numbers, never rounded ones. The account and commodity are the ledger's text (untrusted, INV-09).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "expected": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Expected"
+              },
+              "actual": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Actual"
+              },
+              "off_by": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Off By"
+              }
+            },
+            "required": [
+              "key",
+              "account",
+              "date",
+              "commodity",
+              "expected",
+              "actual",
+              "off_by"
+            ],
+            "title": "BrokenBalanceItem",
+            "type": "object"
+          },
+          "DropsImportKey": {
+            "additionalProperties": false,
+            "description": "A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their\nimport keys go with them, so importing that statement again may bring them in again. Example: deleting a\ntransaction a bank statement brought in, to re-enter it by hand on another date.",
+            "properties": {
+              "kind": {
+                "const": "drops_import_key",
+                "title": "Kind",
+                "type": "string"
+              },
+              "count": {
+                "title": "Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "count"
+            ],
+            "title": "DropsImportKey",
+            "type": "object"
+          },
+          "EntryOld": {
+            "additionalProperties": false,
+            "description": "A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`\nnames the fields that changed (never none), and only those hold their earlier value; the others are null (every\nfield is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`\nwith \"payee\" and `payee` null.",
+            "properties": {
+              "changed": {
+                "items": {
+                  "enum": [
+                    "date",
+                    "flag",
+                    "payee",
+                    "narration",
+                    "tags",
+                    "links",
+                    "postings"
+                  ],
+                  "type": "string"
+                },
+                "title": "Changed",
+                "type": "array"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              },
+              "flag": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Flag"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Narration"
+              },
+              "tags": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Tags"
+              },
+              "links": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "type": "string",
+                      "x-ft-type": "UntrustedText"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Links"
+              },
+              "postings": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/EntryPosting"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Postings"
+              }
+            },
+            "required": [
+              "changed",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings"
+            ],
+            "title": "EntryOld",
+            "type": "object"
+          },
+          "EntryPosting": {
+            "additionalProperties": false,
+            "description": "One posting of an entry, as the review's table shows it: the units amount as the ledger's text (INV-06), as\nBeancount booked it (an amount left out shows the amount it filled in); both null when the posting has none.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Amount"
+              },
+              "commodity": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Commodity"
+              }
+            },
+            "required": [
+              "account",
+              "amount",
+              "commodity"
+            ],
+            "title": "EntryPosting",
+            "type": "object"
+          },
+          "FileDiff": {
+            "additionalProperties": false,
+            "description": "One ledger file's change: its path, and unified-diff hunks derived from the plan's splices (each hunk one\nstring, its `@@ -a,b +c,d @@` header line then its lines, as `diff -u` writes them).",
+            "properties": {
+              "path": {
+                "title": "Path",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "hunks": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Hunks",
+                "type": "array"
+              }
+            },
+            "required": [
+              "path",
+              "hunks"
+            ],
+            "title": "FileDiff",
+            "type": "object"
+          },
+          "Moved": {
+            "additionalProperties": false,
+            "description": "Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash\n(null when the engine could not tell it) and key digest.",
+            "properties": {
+              "id": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Id"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "Moved",
+            "type": "object"
+          },
+          "NetEffect": {
+            "additionalProperties": false,
+            "description": "How much one account's balance in one commodity changes if the plan is applied (computed in the engine with\n`Decimal`, §2.4 item 1). Example: a 45.00 USD dinner paid by card is `Expenses:Food +45.00 USD` and\n`Liabilities:Card -45.00 USD`.",
+            "properties": {
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "commodity": {
+                "title": "Commodity",
+                "type": "string"
+              },
+              "delta": {
+                "title": "Delta",
+                "type": "string",
+                "x-ft-type": "Money"
+              }
+            },
+            "required": [
+              "account",
+              "commodity",
+              "delta"
+            ],
+            "title": "NetEffect",
+            "type": "object"
+          },
+          "NewLedgerError": {
+            "additionalProperties": false,
+            "description": "A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's\ntype and message, and the account and date of the entry it names when that entry has them (a balance assertion\ndoes; a transaction names no one account: null).",
+            "properties": {
+              "key": {
+                "title": "Key",
+                "type": "string"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "message": {
+                "title": "Message",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "account": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Account"
+              },
+              "date": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "CivilDate"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Date"
+              }
+            },
+            "required": [
+              "key",
+              "type",
+              "message",
+              "account",
+              "date"
+            ],
+            "title": "NewLedgerError",
+            "type": "object"
+          },
+          "ProposalEntry": {
+            "additionalProperties": false,
+            "description": "One entry the plan adds, changes or removes (the module's docstring). Example: adding a 45.00 USD dinner paid by\ncard is `{change: added, flag: *, payee: \"Corner Bistro\", narration: \"Dinner\", postings: [Expenses:Food 45.00 USD,\nLiabilities:Card -45.00 USD], old: null, date: 2026-12-03}`.",
+            "properties": {
+              "change": {
+                "enum": [
+                  "added",
+                  "changed",
+                  "removed"
+                ],
+                "title": "Change",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              },
+              "content_hash": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Content Hash"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "flag": {
+                "title": "Flag",
+                "type": "string"
+              },
+              "payee": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "x-ft-type": "UntrustedText"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payee"
+              },
+              "narration": {
+                "title": "Narration",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "tags": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Tags",
+                "type": "array"
+              },
+              "links": {
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Links",
+                "type": "array"
+              },
+              "postings": {
+                "items": {
+                  "$ref": "#/$defs/EntryPosting"
+                },
+                "title": "Postings",
+                "type": "array"
+              },
+              "old": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/EntryOld"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "change",
+              "key_digest",
+              "content_hash",
+              "date",
+              "flag",
+              "payee",
+              "narration",
+              "tags",
+              "links",
+              "postings",
+              "old"
+            ],
+            "title": "ProposalEntry",
+            "type": "object"
+          },
+          "TargetMove": {
+            "additionalProperties": false,
+            "description": "One transaction the plan names, before (`old`) and after (`new`; null: the plan deletes it).",
+            "properties": {
+              "old": {
+                "$ref": "#/$defs/TargetNow"
+              },
+              "new": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Moved"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "old",
+              "new"
+            ],
+            "title": "TargetMove",
+            "type": "object"
+          },
+          "TargetNow": {
+            "additionalProperties": false,
+            "description": "A transaction as a change names it: `id` and `content_hash` locate it, `key_digest` is its entry.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              },
+              "key_digest": {
+                "title": "Key Digest",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash",
+              "key_digest"
+            ],
+            "title": "TargetNow",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "description": "A `txn.batch` plan's answer: the `Proposal` and `targets`, where each transaction it names goes (null when the\nplan does not tell it exactly: `app.transactions.moves`).",
+        "properties": {
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "preview_hash": {
+            "title": "Preview Hash",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "net_effect": {
+            "items": {
+              "$ref": "#/$defs/NetEffect"
+            },
+            "title": "Net Effect",
+            "type": "array"
+          },
+          "entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/ProposalEntry"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entries"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/$defs/FileDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "new_errors": {
+            "items": {
+              "$ref": "#/$defs/NewLedgerError"
+            },
+            "title": "New Errors",
+            "type": "array"
+          },
+          "ack_required": {
+            "title": "Ack Required",
+            "type": "boolean"
+          },
+          "breaks_reconciled": {
+            "items": {
+              "$ref": "#/$defs/BrokenBalanceItem"
+            },
+            "title": "Breaks Reconciled",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string",
+              "x-ft-type": "UntrustedText"
+            },
+            "title": "Warnings",
+            "type": "array"
+          },
+          "review_reasons": {
+            "items": {
+              "$ref": "#/$defs/DropsImportKey"
+            },
+            "title": "Review Reasons",
+            "type": "array"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "targets": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/$defs/TargetMove"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets"
+          }
+        },
+        "required": [
+          "plan_id",
+          "preview_hash",
+          "summary",
+          "net_effect",
+          "entries",
+          "diff",
+          "new_errors",
+          "ack_required",
+          "breaks_reconciled",
+          "warnings",
+          "review_reasons",
+          "expires_at",
+          "targets"
+        ],
+        "title": "BatchProposal",
+        "type": "object"
+      },
+      "errors": [
+        "ACCOUNT_UNKNOWN",
+        "BUSY",
+        "ENCRYPTED_FILE_NOT_EDITABLE",
+        "ENGINE_QUEUE_FULL",
+        "ENGINE_STOPPED",
+        "ENGINE_UNAVAILABLE",
+        "IDENTITY_KEY",
+        "INTERNAL",
+        "JOB_CANCELLED",
+        "LEDGER_CHANGING",
+        "LEDGER_FILE_TOO_LARGE",
+        "MIRROR_UNAVAILABLE",
+        "NOTHING_TO_CHANGE",
+        "TARGET_AMBIGUOUS",
+        "TARGET_CHANGED",
+        "TARGET_NOT_EDITABLE",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_NOT_READY",
+        "WORKSPACE_UNKNOWN",
+        "WRITES_PAUSED",
+        "WRITE_REFUSED_CHECK_FAILED",
+        "WRITE_REFUSED_UNINTENDED_CHANGE"
+      ],
+      "description": "Propose changing one existing transaction: its date, flag, payee, narration, tags, links, metadata or postings, as you read it with transactions_list or transactions_get. Nothing is written: the answer is a plan with its diff; changes_apply applies it by naming plan_id and preview_hash.\nUse for: change an existing transaction's date, payee, narration, tags, links or postings.\nNot for: record a new transaction (use transactions_add)."
     },
     {
       "name": "transactions.totals",

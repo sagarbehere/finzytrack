@@ -149,6 +149,13 @@ class Reader:
         `end` and before `start` (`listing.balance_page`; S0324), read on one connection to this one file."""
         return self._read(lambda m: listing.balance_page(m.con, step, limit, end, start))
 
+    def referenced(
+        self, refs: Sequence[tuple[str, str]]
+    ) -> dict[tuple[str, str], tuple[listing.TransactionRow, ...]] | MirrorUnavailable:
+        """The transactions each `(id, content_hash)` reference names, with their metadata (`listing.referenced`;
+        S1013)."""
+        return self._read(lambda m: listing.referenced(m.con, refs))
+
     def known_accounts(self, names: Sequence[str]) -> frozenset[str] | MirrorUnavailable:
         """Which of `names` the ledger declares, compared exactly (`listing.known_accounts`; INV-15)."""
         return self._read(lambda m: listing.known_accounts(m.con, names))

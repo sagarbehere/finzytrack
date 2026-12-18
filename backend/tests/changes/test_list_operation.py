@@ -33,7 +33,7 @@ from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import MAX_SEQ, Newer, ReviewMarks
-from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary, UndoScan
+from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, PlanHeld, Summary, UndoScan
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, create_app
@@ -107,6 +107,9 @@ class FakeApplies:
         acknowledged: frozenset[str],
         applier: PlanCaller,
     ) -> Applied | DomainError:
+        raise AssertionError
+
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:  # pragma: no cover (S1013's files)
         raise AssertionError
 
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:  # pragma: no cover

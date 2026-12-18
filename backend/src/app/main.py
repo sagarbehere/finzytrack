@@ -163,6 +163,7 @@ from app.query import operations as query
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
+from app.transactions import propose
 from app.workspaces.access import Current
 from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import ChangeMemory, WorkspaceApplies
@@ -248,6 +249,7 @@ REGISTRY = Registry(
     + accounts.OPERATIONS
     + transactions.OPERATIONS
     + drafts.OPERATIONS
+    + propose.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
     + guide.OPERATIONS

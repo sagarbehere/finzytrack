@@ -122,6 +122,12 @@ describe('[S0046] the generated API types', () => {
       | 'DRAFT_UNREADABLE'
       | 'DRAFT_NEWER'
       | 'DRAFT_TOO_LARGE'
+      | 'DRAFT_HELD' // S1013 (A-transactions TS6): a save of the draft's plan may still land
+      | 'TARGET_CHANGED'
+      | 'TARGET_AMBIGUOUS'
+      | 'TARGET_NOT_EDITABLE'
+      | 'IDENTITY_KEY'
+      | 'NOTHING_TO_CHANGE'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

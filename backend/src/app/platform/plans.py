@@ -58,6 +58,8 @@ PlanId = NewType("PlanId", str)
 PreviewHash = NewType("PreviewHash", str)
 """The SHA-256 (hex) of what the preview showed (the module's docstring; ARCHITECTURE §2.6)."""
 
+type Released = Literal["released", "claimed", "taken", "unknown"]
+"""What `PlanStore.release` found (S1013)."""
 type Fate = Literal["used", "gone", "unknown"]
 """What became of a plan the store no longer gives (`PlanStore.fate`; S0117 round 3)."""
 
@@ -167,6 +169,10 @@ class Binding:
     undoing: UndoneFacts | None = None
     """What the undo's propose showed of the change it undoes (S0267), so a plan shown for one change is never applied
     under another's facts."""
+    review_reasons: tuple[tuple[str, int], ...] = ()
+    """The reasons the server knows a save of this plan must open the review (S1013; shared-layer §2.4 item 3,
+    `app.ops.proposal.ReviewReason`), each its kind and count; bound into the hash only when there is one, so every
+    plan made before keeps its hash. Not yet in the change's trail record (BL-1016)."""
 
 
 NO_BINDING: Final = Binding()
@@ -214,7 +220,7 @@ def _old_value(o: PreviewOld) -> list[object]:
 
 
 def _binding_value(b: Binding) -> dict[str, object]:
-    return {
+    value: dict[str, object] = {
         "op": b.op,
         "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation, b.proposer.key],
         "reason": b.reason,
@@ -258,6 +264,9 @@ def _binding_value(b: Binding) -> dict[str, object]:
             b.undoing.summary,
         ],
     }
+    if b.review_reasons:  # S1013: only when there is one, so the plans made before keep their hashes
+        value["review_reasons"] = [[k, n] for k, n in b.review_reasons]
+    return value
 
 
 def preview_hash(
@@ -472,6 +481,23 @@ class PlanStore:
             self._claims.pop(plan.plan_id, None)
             self._remember_used(plan.plan_id, Used(workspace, change_id, plan.preview_hash, plan.binding.proposer))
             return plan
+
+    def release(self, workspace: str, plan_id: str) -> Released:
+        """A plan a draft holds is given up (S1013, A-transactions B.2.3 "The lifetime rule"), in one step under the
+        store's lock, so no apply claims it between the look and the release: `released` (it was held unclaimed here
+        and is let go, never to be applied), `claimed` (an apply holds it: its save may land), `taken` (an apply took
+        it), `unknown` (this workspace's store holds no such plan: expired, let go, or an earlier run's)."""
+        with self._lock:
+            self._drop_expired()
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            if plan is not None and plan.workspace == workspace:
+                if pid in self._claims:
+                    return "claimed"
+                self._let_go(pid)
+                return "released"
+            u = self._used.get(pid)
+            return "taken" if u is not None and u.workspace == workspace else "unknown"
 
     def used(self, workspace: str, plan_id: str) -> bool:
         """This workspace's plan of that id was taken (confirmed) in this session, as far as the store remembers

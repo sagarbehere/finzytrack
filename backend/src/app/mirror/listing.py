@@ -221,6 +221,8 @@ class TransactionRow:
     key_digest: str | None
     unbalanced: tuple[Off, ...] | None
     postings: tuple[PostingRow, ...]
+    metadata_json: UntrustedText | None = None
+    """The transaction's own metadata as the mirror holds it (`json-meta`); read only by `referenced` (S1013)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -559,6 +561,34 @@ def _block(row_id: int, key: Key, rows: list[tuple[object, ...]]) -> Transaction
             for r in rows
         ),
     )
+
+
+def referenced(
+    con: sqlite3.Connection, refs: Sequence[tuple[str, str]]
+) -> dict[tuple[str, str], tuple[TransactionRow, ...]]:
+    """The loaded transactions each reference `(id, content_hash)` names (S1013, A-transactions TS6: the targets of a
+    change, BL-0059's reference), each with all its postings in written order and its own metadata, by transaction
+    ordinal; a reference no transaction answers is absent. One answer may hold several transactions (a plugin's copies,
+    or two written entries: the caller tells them apart by key digest and place). One scan of the postings (the
+    index on `transaction_id` is BL-0122's)."""
+    wanted = sorted(set(refs))
+    if not wanted:
+        return {}
+    sql = (
+        f"SELECT {POSTING_COLUMNS}, transaction_metadata_json FROM m_postings"  # noqa: S608 (fixed fragments, every value bound)
+        " WHERE (transaction_id, transaction_content_hash) IN"
+        " (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?))"
+        " ORDER BY transaction_ordinal, posting_id"
+    )
+    by_ordinal: dict[int, list[tuple[object, ...]]] = {}
+    for row in _run(con, sql, [json.dumps(wanted)]):
+        by_ordinal.setdefault(_int(row[21]), []).append(row)
+    out: dict[tuple[str, str], list[TransactionRow]] = {}
+    for ordinal, rows in by_ordinal.items():
+        block = _block(ordinal, None, [r[:-1] for r in rows])
+        block = replace(block, metadata_json=_opt_untrusted(rows[0][-1]))
+        out.setdefault((block.id.text, block.content_hash), []).append(block)
+    return {k: tuple(v) for k, v in out.items()}
 
 
 def posting_amounts(

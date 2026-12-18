@@ -1,0 +1,614 @@
+"""`transactions.propose_changes`, `.propose_edit`, `.propose_delete` and `transactions.get` (S1013, A-transactions
+TS6; `app.transactions.propose`).
+
+Spec: B.2.2's rows for the four operations (the input `{base_version?, steps | draft_id, reason?}`; the answer a
+`Proposal` with `targets` and `review_reasons`; the codes `TARGET_CHANGED {targets}`, `TARGET_AMBIGUOUS {targets}`,
+`TARGET_NOT_EDITABLE {targets}`, `IDENTITY_KEY`, `ACCOUNT_UNKNOWN` (INV-15), `DRAFT_UNKNOWN`, `DRAFT_STALE`,
+`DRAFT_HELD`), "Identity, location and change" (R2-T1: the `key_digest` a step was made on must be the entry now),
+"Staged and kept drafts" ("an agent's draft is dropped at its propose's end"), B.2.3 "The lifetime rule" (a sent
+step's lifetime is its plan's; `DRAFT_HELD` while its outcome is unknown), B.2.4's `txn.batch` row (one plan per
+draft), TS6's notes (a cost correction keeps the lot's date; a deleted imported transaction is told), shared-layer
+§2.4 item 3 (`review_reasons` bound by the preview hash). The engine's job is a fake here (as
+`test_add_operation.py`'s): what the operation sends and how it answers; the real engine is
+`test_propose_changes_real_engine.py`. The mirror is synthetic (`tests/transactions/support.py`). Each refusal sits
+beside the call that must pass (EP-29).
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import hashlib
+import json
+import logging
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, cast, override
+
+import pytest
+
+from app.domain.errors import DomainError
+from app.platform.clock import FrozenClock
+from app.platform.engine import PreviewEntry, PreviewOld, PreviewPosting, PreviewSplice
+from app.platform.errors import ErrorCode, TargetsDetails, error
+from app.platform.plans import PlanCaller, PlanId, PlannedFile, PreviewHash
+from app.platform.sessions import SessionStore
+from app.transactions.drafts import FAMILY, FOLDER
+from app.workspaces.applies import PlanHeld
+from app.workspaces.containers import Checks, WorkspaceContainer
+from app.workspaces.open_record import OpenedLedger
+from app.workspaces.writes import Previewed
+from tests.api.support import body, client, create_app
+from tests.changes.test_apply_operation import FakeApplies
+from tests.mcp.support import Agent, data_of, error_of
+from tests.transactions.draft_support import uid
+from tests.transactions.support import K, P, Rig, T, key_digest
+from tests.transactions.test_add_operation import MADE, FakePreviews
+
+pytestmark = [
+    pytest.mark.op("transactions.propose_changes"),
+    pytest.mark.inv("INV-13"),
+    pytest.mark.inv("INV-15"),
+    pytest.mark.inv("INV-21"),
+]
+
+ROOT = "/books/main.beancount"
+WS = "000000000000000a"
+T0 = MADE
+ACCOUNTS = [
+    (name, name.split(":")[0], "2024-01-01", None)
+    for name in ("Assets:Cash", "Assets:Broker", "Expenses:Food", "Expenses:Uncategorized", "Liabilities:Card")
+]
+
+
+def written(index: int, cost: dict[str, Any] | None = None) -> tuple[Any, ...]:
+    if cost is None:
+        return (index, None, None, None, None, 0)
+    return (index, None, None, "{}", json.dumps(cost), 0)
+
+
+LOT = {"per": "10.00", "total": None, "currency": "USD", "date": "2024-01-05", "label": None}
+LEDGER = [
+    T(  # line 1: an uncategorised lunch
+        "2024-01-05",
+        "Shop",
+        "lunch",
+        (
+            P("Expenses:Uncategorized", "10.50", "USD", written=written(0)),
+            P("Assets:Cash", "-10.50", "USD", written=written(1)),
+        ),
+    ),
+    T(  # line 2: a line an import brought in
+        "2024-01-06",
+        "Bank",
+        "fee",
+        (
+            P("Expenses:Food", "2.00", "USD", written=written(0)),
+            P("Assets:Cash", "-2.00", "USD", meta={"import-key": "stmt-1 7"}, written=written(1)),
+        ),
+    ),
+    T(  # line 3: a lot at cost
+        "2024-01-05",
+        "Broker",
+        "buy",
+        (
+            P("Assets:Broker", "5", "VTI", cost=("10.00", "USD"), written=written(0, LOT)),
+            P("Assets:Cash", "-50.00", "USD", written=written(1)),
+        ),
+    ),
+    T(
+        "2024-01-07",
+        "Twin",
+        "x",
+        (P("Expenses:Food", "1", "USD"), P("Assets:Cash", "-1", "USD")),
+        id="dup",
+        content="same",
+    ),
+    T(
+        "2024-01-07",
+        "Twin",
+        "x",
+        (P("Expenses:Food", "1", "USD"), P("Assets:Cash", "-1", "USD")),
+        id="dup",
+        content="same",
+    ),
+    T("2024-01-08", None, "pad", (P("Assets:Cash", "5", "USD"), P("Expenses:Food", "-5", "USD")), key=None),
+]
+
+
+def ref(line: int) -> dict[str, str]:
+    """The reference and key digest of the `line`-th transaction as `transactions.list` answers them."""
+    t = LEDGER[line - 1]
+    digest = hashlib.sha256((t.content or f"{t.date}|{t.payee}|{t.narration}|{line}").encode()).hexdigest()
+    return {"id": t.id or digest, "content_hash": digest, "key_digest": key_digest(t, line) or ""}
+
+
+def base(line: int) -> dict[str, str]:
+    r = ref(line)
+    return {"id": r["id"], "content_hash": r["content_hash"], "base": r["key_digest"]}
+
+
+def step(action: dict[str, Any], *lines: int, label: str = "") -> dict[str, Any]:
+    return {"label": label, "scope": {"kind": "targets", "targets": [ref(n) for n in lines or (1,)]}, "action": action}
+
+
+def changed_entry(line: int, narration: str, was: str) -> PreviewEntry:
+    t = LEDGER[line - 1]
+    return PreviewEntry(
+        key_digest="n" * 64,
+        content_hash="m" * 64,
+        date=t.date,
+        flag="*",
+        payee=t.payee,
+        narration=narration,
+        tags=(),
+        links=(),
+        postings=(PreviewPosting("Expenses:Food", "10.50", "USD"),),
+        change="changed",
+        old=PreviewOld(changed=("narration",), narration=was),
+    )
+
+
+def kept(*entries: PreviewEntry) -> Previewed:
+    old = '2024-01-05 * "Shop" "lunch"\n'
+    return Previewed(
+        plan_id=PlanId("plan-b"),
+        preview_hash=PreviewHash("h" * 64),
+        files=(PlannedFile(ROOT, "a" * 64, "b" * 64, '2024-01-05 * "Shop" "dinner"\n'),),
+        new_errors=(),
+        errors=0,
+        large_files=(),
+        splices=((PreviewSplice(0, len(old), old, '2024-01-05 * "Shop" "dinner"\n', 0),),),
+        net_effect=(),
+        entries=entries or (changed_entry(1, "dinner", "lunch"),),
+        expires_at=T0,
+    )
+
+
+@dataclass
+class DraftApplies(FakeApplies):
+    held: PlanHeld = "free"
+    released: list[str] = field(default_factory=lambda: [])
+
+    @override
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:
+        self.released.append(plan_id)
+        return self.held
+
+
+class ProposeRig(Rig):
+    def __init__(self, tmp: Path) -> None:
+        super().__init__(tmp, LEDGER, accounts=ACCOUNTS)
+        self.app_local = tmp / "app"
+        self.previews = FakePreviews(answer=kept())
+        self.applies = DraftApplies()
+        checks = Checks(jobs=cast("Any", None), clock=FrozenClock(T0), app_local_data=self.app_local)
+        self.container.containers[K] = WorkspaceContainer(
+            K,
+            str(self.folder),
+            self.floors,
+            OpenedLedger(ROOT, "lineage-1"),
+            checks,
+            previews=self.previews,
+            applies=self.applies,
+        )
+        self.container.agents = True
+
+    @property
+    def store(self) -> SessionStore:
+        return SessionStore(self.app_local / "local" / K, FAMILY, FrozenClock(T0).now)
+
+    @property
+    def drafts_dir(self) -> Path:
+        return self.app_local / "local" / K / FOLDER
+
+    def post(self, op: str, payload: Any) -> Any:
+        app = create_app(lambda: self.container)
+        return client(app, raise_app_exceptions=False).request("POST", f"/api/w/{K}/ops/{op}", json=payload)
+
+    def ok(self, op: str, payload: Any) -> Any:
+        r = self.post(op, payload)
+        assert r.status_code == 200, r.text
+        return body(r)["data"]
+
+    def refused(self, op: str, payload: Any) -> tuple[str, Any]:
+        r = self.post(op, payload)
+        assert r.status_code >= 400, r.text
+        e = body(r)["error"]
+        return e["code"], e["details"]
+
+    def agent(self) -> Agent:
+        return Agent(create_app(lambda: self.container, routers=()))
+
+    def sent(self) -> list[dict[str, Any]]:
+        return [request for _k, _l, _g, _m, request in self.previews.orders]
+
+
+@pytest.fixture
+def rig(tmp_path: Path) -> ProposeRig:
+    return ProposeRig(tmp_path)
+
+
+CHANGES = "transactions.propose_changes"
+
+
+# -- the request sent and the answer -----------------------------------------------------------------------------------
+
+
+def test_inline_steps_are_one_txn_batch_request_on_the_generation_read(rig: ProposeRig) -> None:
+    answer = rig.ok(
+        CHANGES,
+        {
+            "steps": [
+                step({"kind": "set", "field": "narration", "value": "dinner"}),
+                step(
+                    {
+                        "kind": "replace_account",
+                        "from_account": "Expenses:Uncategorized",
+                        "to_account": "Expenses:Food",
+                    }
+                ),
+            ],
+            "reason": "the user asked",
+        },
+    )
+    [(key, ledger, generation, mutator, request)] = rig.previews.orders
+    assert (key, ledger, generation, mutator) == (K, OpenedLedger(ROOT, "lineage-1"), 1, "txn.batch")
+    assert request == {
+        "edits": [{"target": base(1), "narration": "dinner", "postings": [{"index": 0, "account": "Expenses:Food"}]}]
+    }
+    assert rig.previews.ai == [False]
+    [binding] = rig.previews.bindings
+    assert (binding.op, binding.reason, binding.summary) == (f"{CHANGES}@1", "the user asked", "Change 1 transaction.")
+    assert binding.review_reasons == ()
+    assert answer["summary"] == "Change 1 transaction."
+    assert answer["review_reasons"] == []
+    assert answer["entries"][0]["old"]["changed"] == ["narration"]
+    [move] = answer["targets"]
+    assert move["old"] == ref(1)
+    assert move["new"] == {"id": None, "content_hash": "m" * 64, "key_digest": "n" * 64}  # a fallback id moved
+
+
+def test_a_delete_of_an_imported_transaction_is_told_and_bound(rig: ProposeRig) -> None:
+    removed = dataclasses.replace(changed_entry(2, "fee", "fee"), change="removed", old=None)
+    rig.previews.answer = kept(changed_entry(1, "dinner", "lunch"), removed)
+    answer = rig.ok(
+        CHANGES,
+        {"steps": [step({"kind": "set", "field": "narration", "value": "dinner"}), step({"kind": "delete"}, 2)]},
+    )
+    assert rig.sent() == [{"edits": [{"target": base(1), "narration": "dinner"}], "deletes": [base(2)]}]
+    text = (
+        "Change 1 transaction and delete 1 transaction. 1 deleted transaction came from an import: importing that "
+        "statement again may bring it back."
+    )
+    assert answer["summary"] == text
+    assert answer["review_reasons"] == [{"kind": "drops_import_key", "count": 1}]
+    [binding] = rig.previews.bindings
+    assert (binding.summary, binding.review_reasons) == (text, (("drops_import_key", 1),))
+    assert [m["new"] for m in answer["targets"]][1] is None
+
+
+def test_a_cost_correction_keeps_the_lots_date(rig: ProposeRig) -> None:
+    """S1010's note on TS6: the engine writes a cost whole; the step gives only the new per-unit cost."""
+    rig.ok(
+        CHANGES,
+        {"steps": [step({"kind": "posting", "source_index": 0, "set": {"cost": {"form": "{}", "per": "12.00"}}}, 3)]},
+    )
+    [request] = rig.sent()
+    cost = request["edits"][0]["postings"][0]["cost"]
+    assert cost == {"form": "{}", "per": "12.00", "currency": "USD", "date": "2024-01-05"}
+
+
+def test_an_add_is_proposed_with_no_target(rig: ProposeRig) -> None:
+    new = {
+        "date": "2024-02-01",
+        "narration": "rent",
+        "postings": [{"account": "Expenses:Food", "units": "5", "commodity": "USD"}, {"account": "Assets:Cash"}],
+    }
+    answer = rig.ok(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": new}}]})
+    assert rig.sent()[0]["adds"][0]["narration"] == "rent"
+    assert answer["summary"] == "Add 1 transaction."
+
+
+# -- the targets -------------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.error_code("TARGET_CHANGED")
+def test_a_target_read_at_another_key_digest_is_target_changed_naming_it(rig: ProposeRig) -> None:
+    stale = {**ref(1), "key_digest": "f" * 64}
+    payload = {"steps": [{"scope": {"kind": "targets", "targets": [ref(3), stale]}, "action": {"kind": "delete"}}]}
+    code, details = rig.refused(CHANGES, payload)
+    assert (code, details) == (
+        "TARGET_CHANGED",
+        {"targets": [{"id": ref(1)["id"], "content_hash": ref(1)["content_hash"]}]},
+    )
+    assert rig.previews.orders == []
+    rig.ok(CHANGES, {"steps": [step({"kind": "delete"}, 3, 1)]})  # must pass: read as they are
+
+
+def test_a_target_no_transaction_answers_is_target_changed(rig: ProposeRig) -> None:
+    gone = {"id": "nope", "content_hash": "c" * 64, "key_digest": "k" * 64}
+    code, details = rig.refused(
+        CHANGES, {"steps": [{"scope": {"kind": "targets", "targets": [gone]}, "action": {"kind": "delete"}}]}
+    )
+    assert (code, details) == ("TARGET_CHANGED", {"targets": [{"id": "nope", "content_hash": "c" * 64}]})
+    assert rig.previews.orders == []
+
+
+@pytest.mark.error_code("TARGET_AMBIGUOUS")
+def test_two_written_entries_answering_one_reference_are_ambiguous(rig: ProposeRig) -> None:
+    code, details = rig.refused(CHANGES, {"steps": [step({"kind": "delete"}, 4)]})
+    assert code == "TARGET_AMBIGUOUS"
+    assert details == {"targets": [{"id": "dup", "content_hash": ref(4)["content_hash"]}]}
+    assert rig.previews.orders == []
+
+
+@pytest.mark.error_code("TARGET_NOT_EDITABLE")
+def test_a_transaction_no_written_entry_stands_for_is_not_editable(rig: ProposeRig) -> None:
+    pad = {**ref(6), "key_digest": "any"}
+    code, _ = rig.refused(
+        CHANGES, {"steps": [{"scope": {"kind": "targets", "targets": [pad]}, "action": {"kind": "delete"}}]}
+    )
+    assert code == "TARGET_NOT_EDITABLE"
+    assert rig.previews.orders == []
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        {"kind": "replace_account", "from_account": "Expenses:Uncategorized", "to_account": "Expenses:Nope"},
+        {"kind": "posting", "source_index": 0, "set": {"account": "Expenses:Nope"}},
+        {"kind": "posting_add", "posting": {"account": "Expenses:Nope", "units": "1", "commodity": "USD"}},
+    ],
+)
+def test_an_undeclared_account_is_refused_and_nothing_planned(rig: ProposeRig, action: dict[str, Any]) -> None:
+    """INV-15 (broad review E-1): every account the plan posts to is declared, or nothing is planned."""
+    code, details = rig.refused(CHANGES, {"steps": [step(action)]})
+    assert (code, details) == ("ACCOUNT_UNKNOWN", {"accounts": ["Expenses:Nope"]})
+    assert rig.previews.orders == []
+
+
+def test_an_add_naming_an_undeclared_account_is_refused(rig: ProposeRig) -> None:
+    new = {
+        "date": "2024-02-01",
+        "narration": "x",
+        "postings": [{"account": "Expenses:Nope"}, {"account": "Assets:Cash", "units": "1", "commodity": "USD"}],
+    }
+    code, details = rig.refused(CHANGES, {"steps": [{"action": {"kind": "add", "transaction": new}}]})
+    assert (code, details) == ("ACCOUNT_UNKNOWN", {"accounts": ["Expenses:Nope"]})
+    assert rig.previews.orders == []
+
+
+@pytest.mark.error_code("IDENTITY_KEY")
+def test_the_engines_refusal_reaches_the_caller(rig: ProposeRig) -> None:
+    rig.previews.answer = error(ErrorCode.IDENTITY_KEY)
+    code, _ = rig.refused(CHANGES, {"steps": [step({"kind": "meta", "op": "remove", "key": "import-key"})]})
+    assert code == "IDENTITY_KEY"
+    rig.previews.answer = error(ErrorCode.TARGET_CHANGED, TargetsDetails(()))
+    assert rig.refused(CHANGES, {"steps": [step({"kind": "delete"})]}) == ("TARGET_CHANGED", {"targets": []})
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"steps": []},
+        {
+            "steps": [step({"kind": "delete"})],
+            "draft_id": "0193a8f0-0000-7abc-8def-000000000001",
+            "expected_revision": 1,
+        },
+        {"draft_id": "0193a8f0-0000-7abc-8def-000000000001"},
+        {"steps": [step({"kind": "delete"})], "expected_revision": 1},
+    ],
+)
+def test_steps_or_a_draft_at_its_revision_and_nothing_else(rig: ProposeRig, payload: dict[str, Any]) -> None:
+    assert rig.refused(CHANGES, payload)[0] == "VALIDATION_FAILED"
+
+
+# -- from a draft ------------------------------------------------------------------------------------------------------
+
+
+def stage(rig: ProposeRig, *steps: dict[str, Any]) -> dict[str, Any]:
+    return rig.ok("transactions.drafts.stage", {"request_id": uid(), "append": list(steps)})
+
+
+def test_the_windows_draft_is_proposed_whole_and_records_its_plan(rig: ProposeRig) -> None:
+    staged = stage(rig, step({"kind": "set", "field": "narration", "value": "dinner"}))
+    draft_id = staged["draft_id"]
+    answer = rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    assert answer["plan_id"] == "plan-b"
+    assert rig.sent() == [{"edits": [{"target": base(1), "narration": "dinner"}]}]
+    view = rig.store.view(PlanCaller("window"), draft_id)
+    assert not isinstance(view, type(None))
+    assert (getattr(view, "state", None), getattr(view, "plan_id", None)) == ("proposed", "plan-b")
+    assert (
+        rig.get("transactions.drafts.get")["data"]["draft"]["revision"] == 2
+    )  # still there; its steps stay until TS18
+    assert rig.applies.released == []  # nothing to give up the first time
+
+
+def test_a_draft_proposed_at_an_older_revision_is_stale_and_nothing_planned(rig: ProposeRig) -> None:
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    rig.ok("transactions.drafts.stage", {"request_id": uid(), "draft_id": draft_id, "append": [step({"kind": "keep"})]})
+    code, details = rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    assert (code, details) == ("DRAFT_STALE", {"revision": 2})
+    assert rig.previews.orders == []
+
+
+def test_another_callers_draft_is_unknown(rig: ProposeRig) -> None:
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    agent = rig.agent()
+    err = error_of(
+        agent.call("transactions_propose_changes", {"workspace": WS, "draft_id": draft_id, "expected_revision": 1})
+    )
+    assert err["code"] == "DRAFT_UNKNOWN"
+    assert rig.previews.orders == []
+
+
+def test_an_ai_apps_draft_is_dropped_after_its_plan_and_kept_after_a_refusal(rig: ProposeRig) -> None:
+    agent = rig.agent()
+    staged = data_of(
+        agent.call(
+            "transactions_drafts_stage",
+            {
+                "workspace": WS,
+                "request_id": uid(),
+                "append": [step({"kind": "set", "field": "narration", "value": "x"})],
+            },
+        )
+    )
+    args = {"workspace": WS, "draft_id": staged["draft_id"], "expected_revision": 1}
+    rig.previews.answer = error(ErrorCode.NOTHING_TO_CHANGE)
+    assert error_of(agent.call("transactions_propose_changes", args))["code"] == "NOTHING_TO_CHANGE"
+    assert data_of(agent.call("transactions_drafts_get", {"workspace": WS}))["draft"] is not None  # kept to fix
+    rig.previews.answer = kept()
+    assert data_of(agent.call("transactions_propose_changes", args))["plan_id"] == "plan-b"
+    assert data_of(agent.call("transactions_drafts_get", {"workspace": WS}))["draft"] is None  # dropped
+    assert rig.previews.ai == [True, True]
+
+
+@pytest.mark.error_code("DRAFT_HELD")
+@pytest.mark.parametrize("held", ["held", "applied"])
+def test_a_proposed_draft_whose_save_may_land_or_landed_is_held(rig: ProposeRig, held: PlanHeld) -> None:
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    rig.applies.held = held
+    before = list(rig.previews.orders)
+    assert rig.refused(CHANGES, {"draft_id": draft_id, "expected_revision": 2}) == (
+        "DRAFT_HELD",
+        {"draft_id": draft_id},
+    )
+    assert rig.previews.orders == before
+    code, _ = rig.refused("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    assert code == "DRAFT_HELD"
+    assert rig.applies.released == ["plan-b", "plan-b"]
+    assert rig.get("transactions.drafts.get")["data"]["draft"] is not None
+
+
+def test_a_proposed_draft_whose_plan_no_apply_holds_proposes_again_and_discards(rig: ProposeRig) -> None:
+    draft_id = stage(rig, step({"kind": "delete"}))["draft_id"]
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 1})
+    rig.ok(CHANGES, {"draft_id": draft_id, "expected_revision": 2})  # the old plan given up first
+    assert rig.applies.released == ["plan-b"]
+    rig.ok("transactions.drafts.stage", {"request_id": uid(), "draft_id": draft_id, "append": [step({"kind": "keep"})]})
+    rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": draft_id})
+    assert rig.applies.released == ["plan-b", "plan-b"]
+    assert rig.get("transactions.drafts.get")["data"]["draft"] is None
+
+
+@pytest.mark.error_code("NOTHING_TO_CHANGE")
+def test_an_empty_draft_is_nothing_to_change(rig: ProposeRig) -> None:
+    staged = stage(rig, step({"kind": "delete"}))
+    [sid] = staged["added"]
+    rig.ok("transactions.drafts.stage", {"request_id": uid(), "draft_id": staged["draft_id"], "remove": [sid]})
+    code, _ = rig.refused(CHANGES, {"draft_id": staged["draft_id"], "expected_revision": 2})
+    assert code == "NOTHING_TO_CHANGE"
+
+
+# -- the fine-grained proposes -----------------------------------------------------------------------------------------
+
+
+@pytest.mark.op("transactions.propose_edit")
+def test_propose_edit_is_one_transactions_actions_in_order(rig: ProposeRig) -> None:
+    answer = rig.ok(
+        "transactions.propose_edit",
+        {
+            "target": ref(1),
+            "actions": [
+                {"kind": "set", "field": "narration", "value": "din"},
+                {"kind": "append", "field": "narration", "text": "ner"},
+                {"kind": "tags", "add": ["work"]},
+            ],
+            "reason": "r",
+        },
+    )
+    assert rig.sent() == [
+        {"edits": [{"target": base(1), "narration": "dinner", "tags": {"add": ["work"], "remove": []}}]}
+    ]
+    assert rig.previews.bindings[0].op == "transactions.propose_edit@1"
+    assert answer["summary"] == "Change 1 transaction."
+    assert rig.refused("transactions.propose_edit", {"target": ref(1), "actions": [{"kind": "delete"}]})[0] == (
+        "VALIDATION_FAILED"
+    )  # a delete is propose_delete's
+
+
+@pytest.mark.op("transactions.propose_delete")
+def test_propose_delete_deletes_each_target(rig: ProposeRig) -> None:
+    removed = dataclasses.replace(changed_entry(1, "lunch", "lunch"), change="removed", old=None)
+    rig.previews.answer = kept(removed, removed)
+    answer = rig.ok("transactions.propose_delete", {"targets": [ref(1), ref(3)]})
+    assert rig.sent() == [{"deletes": [base(1), base(3)]}]
+    assert answer["summary"] == "Delete 2 transactions."
+    assert [m["new"] for m in answer["targets"]] == [None, None]
+    assert rig.refused("transactions.propose_delete", {"targets": []})[0] == "VALIDATION_FAILED"
+
+
+# -- transactions.get --------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.op("transactions.get")
+def test_get_answers_the_block_with_its_metadata_and_documents(tmp_path: Path) -> None:
+    txns = [
+        T(
+            "2024-01-05",
+            "Shop",
+            "lunch",
+            (P("Expenses:Food", "1", "USD", written=written(0)), P("Assets:Cash", "-1", "USD", written=written(1))),
+            meta={"memo": "hi", "paid": True, "fx": ["1.25", "USD"], "document": "r.pdf", "__tolerances__": {}},
+        )
+    ]
+    r = Rig(tmp_path, txns)
+    digest = hashlib.sha256(b"2024-01-05|Shop|lunch|1").hexdigest()
+    got = r.get("transactions.get", id=digest, content_hash=digest)["data"]
+    assert (got["id"], got["narration"], got["key_digest"]) == (digest, "lunch", key_digest(txns[0], 1))
+    assert [p["source_index"] for p in got["postings"]] == [0, 1]
+    assert got["metadata"] == [
+        {"key": "memo", "value": "hi"},
+        {"key": "paid", "value": "TRUE"},
+        {"key": "fx", "value": "1.25 USD"},
+    ]
+    assert got["documents"] == [{"key": "document", "value": "r.pdf"}]
+    gone = r.request("transactions.get", id="nope", content_hash=digest)
+    assert body(gone)["error"]["code"] == "TARGET_CHANGED"
+
+
+@pytest.mark.op("transactions.get")
+def test_get_of_two_written_entries_is_ambiguous(rig: ProposeRig) -> None:
+    r = rig.request("transactions.get", id="dup", content_hash=ref(4)["content_hash"])
+    assert body(r)["error"]["code"] == "TARGET_AMBIGUOUS"
+
+
+# -- agents and logs ---------------------------------------------------------------------------------------------------
+
+
+def test_the_four_tools_are_offered_to_agents_and_an_edit_runs_through_mcp(rig: ProposeRig) -> None:
+    from tests.mcp.test_tools import tools
+
+    agent = rig.agent()
+    names = set(tools(agent))
+    assert {
+        "transactions_get",
+        "transactions_propose_changes",
+        "transactions_propose_edit",
+        "transactions_propose_delete",
+    } <= names
+    answer = data_of(
+        agent.call(
+            "transactions_propose_edit",
+            {"workspace": WS, "target": ref(1), "actions": [{"kind": "set", "field": "narration", "value": "dinner"}]},
+        )
+    )
+    assert answer["summary"] == "Change 1 transaction."
+    assert answer["targets"][0]["old"]["id"] == {"untrusted": ref(1)["id"]}
+    assert rig.previews.ai == [True]
+
+
+def test_no_log_line_carries_a_steps_text_or_a_target(rig: ProposeRig, caplog: pytest.LogCaptureFixture) -> None:
+    """INV-23: a step's text is the user's; a target's id is ledger text."""
+    caplog.set_level(logging.DEBUG)
+    marker = "Narration-5b1c-not-for-logs"
+    rig.ok(CHANGES, {"steps": [step({"kind": "set", "field": "narration", "value": marker})]})
+    rig.previews.answer = cast("Any", DomainError)  # a wiring bug: the answer is INTERNAL
+    rig.post(CHANGES, {"steps": [step({"kind": "set", "field": "narration", "value": marker})]})
+    assert marker not in caplog.text
+    assert ref(1)["id"] not in caplog.text

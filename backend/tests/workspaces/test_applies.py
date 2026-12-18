@@ -3111,3 +3111,42 @@ def test_s1008_a_repeat_racing_the_first_apply_at_the_limit_answers_its_change(
     assert repeat.change_id == one.change_id
     assert rig.saves() == 1
     assert rig.limit.held() == {APP_KEY: 1}
+
+
+# -- a draft's plan given up (S1013, A-transactions TS6) ---------------------------------------------------------------
+
+
+def test_a_drafts_plan_no_apply_holds_is_let_go_and_free(rig: ApplyRig) -> None:
+    p = rig.propose()
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"
+    assert isinstance(rig.apply(p), DomainError)  # let go: never saved after
+    assert rig.saves() == 0
+    assert rig.applies.release_plan(W1, "p-never") == "free"
+
+
+def test_a_drafts_plan_whose_save_landed_is_applied_and_one_refused_is_free(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert rig.applies.release_plan(W1, p.plan_id) == "applied"
+    q = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    rig.apply(q)
+    assert rig.applies.release_plan(W1, q.plan_id) == "free"
+
+
+def test_a_drafts_plan_whose_save_cannot_tell_or_still_runs_is_held(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
+    rig.apply(p)
+    assert rig.applies.release_plan(W1, p.plan_id) == "held"  # unknown: its save may have landed
+    q = rig.propose()
+    rig.trail.hold.clear()
+    rig.script_saved()
+    worker = threading.Thread(target=lambda: rig.apply(q))
+    worker.start()
+    threading_wait(lambda: rig.plans.change_of(W1, q.plan_id) is not None)
+    assert rig.applies.release_plan(W1, q.plan_id) == "held"  # claimed or queued: its save may land
+    rig.trail.hold.set()
+    worker.join(DEADLINE)
+    assert rig.applies.release_plan(W1, q.plan_id) == "applied"
