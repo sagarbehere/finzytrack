@@ -121,6 +121,7 @@ describe('[S0046] the generated API types', () => {
       | 'DRAFTS_FULL'
       | 'DRAFT_UNREADABLE'
       | 'DRAFT_NEWER'
+      | 'DRAFT_TOO_LARGE'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'

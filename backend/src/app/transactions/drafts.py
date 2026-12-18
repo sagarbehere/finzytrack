@@ -13,23 +13,36 @@ call's request id (`app.transactions.steps.step_id`), and the ids it removed.
 `staged` and `discarded`. A draft whose steps were sent with a plan is held by TS6 and TS18 (`DRAFT_HELD`), which add
 their rows here.
 
-**The fold** (`steps_of`): the lines in revision order; an added step goes to the end, a removed id leaves (one already
-gone changes nothing). O(lines) per read (B.2.8: O(s) to read a draft back); a stage call stays O(1).
+**The fold** (`steps_of`, the whole draft; `page_of`, one page): the lines in revision order; an added step goes to the
+end, a removed id leaves (one already gone changes nothing). O(lines) per read (B.2.8: O(s) to read a draft back); a
+page holds in memory its steps and the draft's ids, never the whole draft (S1012 RT-3/F2); a stage call stays O(1).
 
-**A newer format** (shared-layer §2.8, the rule S1006's RT-3 set): a line whose `f` is above `FORMAT` was written by a
-newer Finzytrack (a step kind or shape this build does not know); the draft is refused as newer (`DraftNewer`), never as
-damaged, so the window never offers to remove it as damaged. A line of this format that does not read as this build
-writes it is damage (`DraftDamaged`, INV-22).
+**The byte bound** (`app.platform.staged.MAX_DRAFT_BYTES`, 64 MiB; owner, 2026-12-18: "Fixed 64 MB cap is fine, go
+ahead."): a stage whose line would take the draft's log past it is refused before anything is written
+(`DRAFT_TOO_LARGE`), unless it only removes steps. A larger change is one "all matching" step, not each transaction
+listed.
+
+**A newer line format** (shared-layer §2.8, the rule S1006's RT-3 set): a line whose `f` is above `FORMAT` was written
+by a newer Finzytrack (a step kind or shape this build does not know); the draft is refused as newer (`DraftNewer`),
+never as damaged, so the window never offers to remove it as damaged; and a stage is refused when the draft's last
+line is newer (checked in O(1); a newer line followed by a line of this format is not seen by a stage, only by a
+read). A line of this format that does not read as this build writes it is damage (`DraftDamaged`, INV-22); a stage
+after such a last line is refused too, while damage in an earlier line is found by a read only (a stage stays O(1)),
+so such a stage is applied into a draft that `get` and a propose then refuse whole and the window's discard removes.
+This covers the line format only: the store's own snapshot format (`session.json`'s `format`) above this build's
+reads as damaged, the store's stated limit (shared-layer §2.8, S1006 RT-3), until the store's next shape change gives
+it a newer refusal.
 
 **The bound** (`app.platform.staged.BOUNDS`): the window one draft per workspace, each AI app one. **Release:** the
 window's draft only by its discard (J-D2: never by age); an AI app's also when it has had no call for the plan store's
-TTL, at that app's next create (`FAMILY.idle`; B.2.2 "Release": an agent's draft goes "after the plan store's TTL when
-no propose comes"; the release at the workspace's close is this one, since a closed workspace's draft has no call).
+TTL, at any next create (`FAMILY.idle`; B.2.2 "Release": an agent's draft goes "after the plan store's TTL when no
+propose comes"; the release at the workspace's close is this one, since a closed workspace's draft has no call; any
+create, so a draft of a key the user deleted goes too, RT-5/F6).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, Final
 
 from pydantic import ValidationError
@@ -48,7 +61,9 @@ __all__ = [
     "TARGET",
     "DraftDamaged",
     "DraftNewer",
+    "check_line",
     "line_ops",
+    "page_of",
     "steps_of",
 ]
 
@@ -108,10 +123,7 @@ def steps_of(edits: Iterable[tuple[int, str, Any]]) -> list[Step]:
     for _r, target, ops in edits:
         adds, removes = _read(target, ops)
         for raw in adds:
-            try:
-                step = Step.model_validate(raw)
-            except ValidationError as e:
-                raise DraftDamaged from e
+            step = _step(raw)
             if step.id in held or step.id in gone:
                 raise DraftDamaged  # an id is given once (derived from a request id the store applies once)
             held[step.id] = step
@@ -119,6 +131,50 @@ def steps_of(edits: Iterable[tuple[int, str, Any]]) -> list[Step]:
             if held.pop(sid, None) is not None:
                 gone.add(sid)
     return list(held.values())
+
+
+def page_of(log: Callable[[], Iterator[tuple[int, str, Any]]], start: int, count: int) -> tuple[list[Step], int]:
+    """Steps `start` to `start + count` of the draft whose log `log` streams, and how many it holds, in two passes
+    (S1012 RT-3/F2): the first reads every line's ids (the added and the removed), the second checks every step and
+    keeps the page's. Memory: the ids and the page, never the whole draft; time: O(log). Every line is read and every
+    step checked, so a draft is refused whole when any of it does not read (`DraftNewer`, `DraftDamaged`; INV-22), as
+    `steps_of`."""
+    added: set[str] = set()
+    removed: set[str] = set()
+    for _r, target, ops in log():
+        adds, removes = _read(target, ops)
+        for raw in adds:
+            sid = raw.get("id") if isinstance(raw, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            if not (isinstance(sid, str) and STEP_ID.fullmatch(sid)) or sid in added:
+                raise DraftDamaged  # an id is given once (derived from a request id the store applies once)
+            added.add(sid)
+        removed.update(x for x in removes if x in added)
+    page: list[Step] = []
+    held = 0
+    for _r, target, ops in log():
+        for raw in _read(target, ops)[0]:
+            step = _step(raw)
+            if step.id in removed:
+                continue
+            if start <= held < start + count:
+                page.append(step)
+            held += 1
+    return page, held
+
+
+def check_line(edits: Iterable[tuple[str, Any]]) -> None:
+    """One line's edits read and its steps checked (`DraftNewer`, `DraftDamaged`): a stage first reads the draft's last
+    line this way, in O(1) (S1012 RT-4/F7, F8)."""
+    for target, ops in edits:
+        for raw in _read(target, ops)[0]:
+            _step(raw)
+
+
+def _step(raw: Any) -> Step:
+    try:
+        return Step.model_validate(raw)
+    except ValidationError as e:
+        raise DraftDamaged from e
 
 
 def _read(target: str, ops: Any) -> tuple[list[Any], list[str]]:

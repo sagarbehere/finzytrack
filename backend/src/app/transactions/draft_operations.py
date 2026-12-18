@@ -11,6 +11,10 @@ caller's: the window's is its kept draft (J-D2), an agent's the one it stages in
   draft is `DRAFT_STALE {revision}`, nothing changed. A second draft of the caller is `DRAFTS_FULL {bound}` (the
   window one per workspace, each AI app one; nothing is evicted; an AI app's draft with no call for the plan store's
   TTL is released by its next create, `app.transactions.drafts`).
+  A stage that would take the draft's log past its byte bound (64 MiB, fixed; owner, 2026-12-18: "Fixed 64 MB cap is
+  fine, go ahead.") is `DRAFT_TOO_LARGE {bound}`, nothing written, unless it only removes steps. A stage after a last
+  line of a newer build is `DRAFT_NEWER`, after one that does not read `DRAFT_UNREADABLE` (O(1)); damage in an earlier
+  line is found by a read only, so such a stage is applied into a draft every read then refuses whole (a stated limit).
 - **`transactions.drafts.get`** (query, paged): the caller's draft by id, or without one the caller's own draft in
   this workspace (`draft: null` when it has none), its steps in order, a page at a time (the draft's revision plays
   the generation: a stage between two pages makes the next cursor `CURSOR_STALE` with its restart). The window also
@@ -38,40 +42,45 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
+from collections.abc import Callable, Iterator
 from functools import partial
 from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, model_validator
+from pydantic_core import PydanticSerializationError, to_json
 
 from app.domain.errors import Issue
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, request_digest
 from app.ops.op import Caller, Op
-from app.ops.paging import Cursor, Page, PageInput, decode_cursor, encode_cursor, filters_digest
+from app.ops.paging import Cursor, Direction, Page, PageInput, decode_cursor, encode_cursor, filters_digest
 from app.platform.errors import (
     DraftDetails,
     DraftsFullDetails,
     DraftStaleDetails,
+    DraftTooLargeDetails,
     ErrorCode,
     error,
 )
 from app.platform.sessions import (
     Answered,
     Damaged,
+    Edit,
     Full,
     NotNow,
     Reused,
     SessionStore,
     Stale,
     StoppedWrite,
+    TooLarge,
     Unknown,
     Unreadable,
     View,
 )
 from app.platform.sessions import Step as Call
 from app.platform.staged import count_key
-from app.transactions.drafts import FAMILY, NAME, TARGET, DraftDamaged, DraftNewer, line_ops, steps_of
-from app.transactions.steps import Step, StepAnswer, StepId, StepInput, answered
+from app.transactions.drafts import FAMILY, NAME, TARGET, DraftDamaged, DraftNewer, check_line, line_ops, page_of
+from app.transactions.steps import MAX_INT, StepAnswer, StepId, StepInput, answered
 from app.workspaces.queues import creation_key, session_key
 
 __all__ = ["OPERATIONS"]
@@ -86,7 +95,7 @@ class StageDraft(BaseModel, frozen=True, extra="forbid"):
 
     request_id: RequestId
     draft_id: SessionId | None = None
-    expected_revision: int | None = Field(default=None, ge=1)
+    expected_revision: int | None = Field(default=None, ge=1, le=MAX_INT)
     append: list[StepInput] = Field(default_factory=list[StepInput])
     remove: list[StepId] = Field(default_factory=list[StepId])
 
@@ -174,6 +183,17 @@ def _check_removes(store: SessionStore, ctx: OpContext, draft_id: str, remove: l
         raise error(ErrorCode.VALIDATION_FAILED, issues=tuple(issues))
 
 
+def _check_last(draft_id: str, last: list[tuple[str, Any]]) -> None:
+    """The draft's last line read before a stage appends after it (O(1)): a newer build's line is `DRAFT_NEWER`, one
+    that does not read `DRAFT_UNREADABLE` (S1012 RT-4/F7, F8; damage in an earlier line is found by a read only)."""
+    try:
+        check_line(last)
+    except DraftNewer:
+        raise error(ErrorCode.DRAFT_NEWER, DraftDetails(draft_id)) from None
+    except DraftDamaged:
+        raise _unreadable(draft_id) from None
+
+
 def _unreadable(draft_id: str) -> Exception:
     """A draft that does not read, told with its id. The store never raises its damage to an AI caller (it answers
     `Unknown`: whose a damaged folder is cannot be told), so an AI caller meets this only for its own draft whose steps
@@ -193,14 +213,18 @@ def _stage(ctx: OpContext, inp: StageDraft) -> Staged:
     else:
         draft_id = inp.draft_id
         try:
-            seen = store.view(owner, draft_id)
-            if isinstance(seen, Unknown) or not seen.owner.same(owner):
+            seen = store.last_edits(owner, draft_id)  # O(1): the tail the store reads anyway
+            if isinstance(seen, Unknown):
                 raise error(ErrorCode.DRAFT_UNKNOWN)
-            _check_removes(store, ctx, draft_id, inp.remove)
+            if store.answer_of(owner, draft_id, inp.request_id) is None:  # a repeat is the store's to answer (RT-6)
+                _check_last(draft_id, seen[1])
+                _check_removes(store, ctx, draft_id, inp.remove)
         except Unreadable:
             raise _unreadable(draft_id) from None
         ops, added = line_ops(inp.request_id, inp.append, inp.remove)
-        call = Call("staged", partial(_answer, [s.id for s in added]), edits=((TARGET, ops),), body=body)
+        call = Call(
+            "staged", partial(_answer, [s.id for s in added]), edits=((TARGET, ops),), body=body, grows=bool(added)
+        )
         try:
             out = store.stage(owner, draft_id, inp.request_id, call, inp.expected_revision)
         except Unreadable:
@@ -216,6 +240,8 @@ def _stage(ctx: OpContext, inp: StageDraft) -> Staged:
             raise error(ErrorCode.DRAFT_STALE, DraftStaleDetails(revision))
         case Full(bound=bound):
             raise error(ErrorCode.DRAFTS_FULL, DraftsFullDetails(bound))
+        case TooLarge(bound=bound):
+            raise error(ErrorCode.DRAFT_TOO_LARGE, DraftTooLargeDetails(bound))
         case NotNow() | StoppedWrite():  # pragma: no cover (an open draft takes every stage; nothing is streamed)
             raise error(ErrorCode.INTERNAL)
 
@@ -225,28 +251,45 @@ def _generation(draft_id: str, revision: int) -> str:
     return f"gen-{revision}-{hashlib.sha256(draft_id.encode()).hexdigest()[:16]}"
 
 
-def _page(draft_id: str, revision: int, steps: list[Step], inp: GetDraft) -> Page[StepAnswer]:
-    filters = filters_digest({"draft_id": draft_id})
+def _cursor_at(draft_id: str, revision: int, at: int, direction: Direction) -> str:
     generation = _generation(draft_id, revision)
-    start, end = 0, min(len(steps), inp.limit)
-    if inp.cursor is not None:
-        cursor = decode_cursor(inp.cursor, op=GET_NAME, filters=filters, generation=generation)
-        at = cursor.keys[0] if cursor.keys else None
-        if not isinstance(at, int) or not 0 <= at <= len(steps):
-            raise error(ErrorCode.CURSOR_MISMATCH)
-        start, end = (at, min(len(steps), at + inp.limit))
-        if cursor.direction == "prev":
-            start, end = max(0, at - inp.limit), at
+    filters = filters_digest({"draft_id": draft_id})
+    return encode_cursor(Cursor(GET_NAME, filters, generation, direction, (at,), draft_id))
 
-    def cursor_at(at: int, direction: Any) -> str:
-        return encode_cursor(Cursor(GET_NAME, filters, generation, direction, (at,), draft_id))
 
-    return Page[StepAnswer](
-        items=[answered(s) for s in steps[start:end]],
-        next_cursor=cursor_at(end, "next") if end < len(steps) else None,
-        prev_cursor=cursor_at(start, "prev") if start > 0 else None,
-        total=len(steps),
+def _window(draft_id: str, revision: int, inp: GetDraft) -> tuple[int, int, Direction]:
+    """Where the page starts and how many steps it holds before reading (`next` from `at`, `prev` up to `at`)."""
+    if inp.cursor is None:
+        return 0, inp.limit, "next"
+    generation = _generation(draft_id, revision)
+    filters = filters_digest({"draft_id": draft_id})
+    cursor = decode_cursor(inp.cursor, op=GET_NAME, filters=filters, generation=generation)
+    at = cursor.keys[0] if len(cursor.keys) == 1 else None
+    if not isinstance(at, int) or at < 0:
+        raise error(ErrorCode.CURSOR_MISMATCH)
+    if cursor.direction == "prev":
+        return max(0, at - inp.limit), at - max(0, at - inp.limit), "prev"
+    return at, inp.limit, "next"
+
+
+def _read_page(draft_id: str, inp: GetDraft, view: View, log: Callable[[], Iterator[Edit]]) -> DraftView:
+    start, count, _ = _window(draft_id, view.revision, inp)
+    try:
+        steps, total = page_of(log, start, count)
+    except DraftNewer:
+        raise error(ErrorCode.DRAFT_NEWER, DraftDetails(draft_id)) from None
+    except DraftDamaged:
+        raise _unreadable(draft_id) from None
+    if start > total:
+        raise error(ErrorCode.CURSOR_MISMATCH)
+    end = start + len(steps)
+    page = Page[StepAnswer](
+        items=[answered(s) for s in steps],
+        next_cursor=_cursor_at(draft_id, view.revision, end, "next") if end < total else None,
+        prev_cursor=_cursor_at(draft_id, view.revision, start, "prev") if start > 0 else None,
+        total=total,
     )
+    return DraftView(draft_id=draft_id, revision=view.revision, steps=page)
 
 
 def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
@@ -263,22 +306,19 @@ def _get(ctx: OpContext, inp: GetDraft) -> DraftAnswer:
             return DraftAnswer(draft=None, damaged=damaged)
         draft_id = mine[0].session_id
     try:
-        got = store.edits(owner, draft_id)
+        got = store.read_edits(owner, draft_id, partial(_read_page, draft_id, inp))
     except Unreadable:
         raise _unreadable(draft_id) from None
     if isinstance(got, Unknown):
         if inp.draft_id is None:  # discarded since the listing
             return DraftAnswer(draft=None, damaged=damaged)
         raise error(ErrorCode.DRAFT_UNKNOWN)
-    view, edits = got
+    answer = DraftAnswer(draft=got[1], damaged=damaged)
     try:
-        steps = steps_of(edits)
-    except DraftNewer:
-        raise error(ErrorCode.DRAFT_NEWER, DraftDetails(draft_id)) from None
-    except DraftDamaged:
+        to_json(answer)  # defence in depth (RT-1): an answer that cannot be written is the draft's damage, not INTERNAL
+    except PydanticSerializationError:
         raise _unreadable(draft_id) from None
-    page = _page(draft_id, view.revision, steps, inp)
-    return DraftAnswer(draft=DraftView(draft_id=draft_id, revision=view.revision, steps=page), damaged=damaged)
+    return answer
 
 
 def _discarded(_v: View) -> dict[str, Any]:
@@ -304,7 +344,7 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
             raise error(ErrorCode.REQUEST_ID_REUSED)
         case Unknown():
             raise error(ErrorCode.DRAFT_UNKNOWN)
-        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
+        case NotNow() | Stale() | Full() | StoppedWrite() | TooLarge():  # pragma: no cover (not a discard's outcome)
             raise error(ErrorCode.INTERNAL)
 
 
@@ -335,7 +375,9 @@ STAGE: Final[Op[Any, Any]] = Op(
         ErrorCode.DRAFT_UNKNOWN,
         ErrorCode.DRAFT_STALE,
         ErrorCode.DRAFTS_FULL,
+        ErrorCode.DRAFT_TOO_LARGE,
         ErrorCode.DRAFT_UNREADABLE,
+        ErrorCode.DRAFT_NEWER,
         ErrorCode.REQUEST_ID_REUSED,
     ),
     run=_stage,

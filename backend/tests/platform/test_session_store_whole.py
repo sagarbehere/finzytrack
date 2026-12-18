@@ -20,6 +20,7 @@ from typing import Any
 import pytest
 
 from app.importing.core.session import FAMILY as IMPORT
+from app.platform.adapters import session_files as files
 from app.platform.plans import PlanCaller
 from app.platform.sessions import (
     ANSWERS,
@@ -146,17 +147,19 @@ def test_a_damaged_session_is_unreadable_to_the_window_and_unknown_to_an_agent(
 
 def test_a_read_during_a_write_is_read_again_not_mixed(store: SessionStore, monkeypatch: pytest.MonkeyPatch) -> None:
     """The settled read (S0307 RT-5): a write landing between the read's snapshot and its lines makes it read again."""
+    from app.platform import sessions
+
     sid = make(store, AGENT)
     calls: list[int] = []
-    original = SessionStore._lines  # pyright: ignore[reportPrivateUsage]
+    original = sessions._streamed  # pyright: ignore[reportPrivateUsage]
 
-    def lines_with_a_write(self: SessionStore, folder: Path, *, after: int) -> Any:
+    def streamed_with_a_write(path: Path, revision: int | None) -> Any:
         calls.append(1)
         if len(calls) == 1:
             assert isinstance(store.stage(AGENT, sid, uid(), staged(2)), Answered)
-        return original(self, folder, after=after)
+        return original(path, revision)
 
-    monkeypatch.setattr(SessionStore, "_lines", lines_with_a_write)
+    monkeypatch.setattr(sessions, "_streamed", streamed_with_a_write)
     got = store.edits(AGENT, sid)
     assert not isinstance(got, Unknown)
     assert (got[0].revision, [e[0] for e in got[1]], len(calls)) == (2, [1, 2], 2)
@@ -229,12 +232,67 @@ def test_the_windows_draft_is_never_released_by_age(store: SessionStore, clock: 
     assert not _gone(tmp_path, sid)
 
 
-def test_a_create_releases_only_its_own_counts_sessions(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
+def test_any_create_releases_every_ai_callers_idle_session_and_never_the_windows(
+    store: SessionStore, clock: Clock, tmp_path: Path
+) -> None:
+    """S1012 RT-5/F6: a draft of a key the user deleted (no create of that key comes again) goes at any create, the
+    window's included; the window's own draft never goes by age. Must not pass: only the creating count's released."""
     theirs, windows = make(store, OTHER), make(store, WINDOW)
     clock.at = T0 + timedelta(days=1)
     assert isinstance(store.create(AGENT, uid(), uid(), staged(1)), Answered)
-    assert not _gone(tmp_path, theirs)
+    assert _gone(tmp_path, theirs)
     assert not _gone(tmp_path, windows)
+    other = make(store, OTHER)
+    clock.at = T0 + timedelta(days=2)
+    assert isinstance(store.create(WINDOW, uid(), uid(), staged(1)), Full)  # the window's create releases it too
+    assert _gone(tmp_path, other)
+    assert not _gone(tmp_path, windows)
+
+
+def test_a_session_that_moved_since_the_scan_is_put_back_and_counts(
+    store: SessionStore, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """S1012 RT-2/F1: a late call of the idle session lands between the create's scan and its release. Must not pass:
+    the call answered "staged" and then its draft removed."""
+    old = make(store, AGENT)
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + idle
+    real = files.hide_folder
+    late: list[object] = []
+
+    def hide_after_a_late_call(parent: Path, name: str) -> Path:
+        if name == old and not late:
+            late.append(store.stage(AGENT, old, uid(), staged(2)))  # the late call, in its own turn
+        return real(parent, name)
+
+    monkeypatch.setattr(files, "hide_folder", hide_after_a_late_call)
+    assert isinstance(store.create(AGENT_OTHER_THREAD, uid(), uid(), staged(1)), Full)  # it still counts
+    assert isinstance(late[0], Answered)
+    assert not _gone(tmp_path, old)
+    got = store.edits(AGENT, old)
+    assert not isinstance(got, Unknown)
+    assert got[0].revision == 2
+
+
+def test_a_session_whose_line_is_being_written_is_put_back(
+    store: SessionStore, clock: Clock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = make(store, AGENT)
+    idle = FAMILY.idle
+    assert idle is not None
+    clock.at = T0 + idle
+    real = files.hide_folder
+
+    def hide_while_an_append_is_under_way(parent: Path, name: str) -> Path:
+        gone = real(parent, name)
+        with (gone / EDITS).open("ab") as f:
+            f.write(b'{"r":2,')  # an append under way: a torn line, not yet whole
+        return gone
+
+    monkeypatch.setattr(files, "hide_folder", hide_while_an_append_is_under_way)
+    assert isinstance(store.create(AGENT_OTHER_THREAD, uid(), uid(), staged(1)), Full)
+    assert not _gone(tmp_path, old)
 
 
 def test_a_clock_set_back_releases_nothing(store: SessionStore, clock: Clock, tmp_path: Path) -> None:
@@ -268,3 +326,16 @@ def test_a_family_without_an_idle_time_never_deletes_by_age(tmp_path: Path, cloc
     step = Step("source_added", answer, source=NewSource(uid(), {}, iter(())), body="s")
     assert isinstance(imports.create(AGENT_OTHER_THREAD, uid(), uid(), step), Full)
     assert all((tmp_path / "local" / "k" / IMPORT.folder / sid).exists() for sid in made)
+
+
+def test_a_log_missing_its_last_lines_is_damage_not_a_shorter_draft(store: SessionStore, tmp_path: Path) -> None:
+    """S1012 fix round 1 (the stream's end check): the snapshot names revision 3 but the log ends at 2. Must not pass:
+    the two lines read as the whole draft."""
+    mine = make(store, WINDOW)
+    for n in (2, 3):
+        assert isinstance(store.stage(WINDOW, mine, uid(), staged(n)), Answered)
+    path = tmp_path / "local" / "k" / FAMILY.folder / mine / EDITS
+    first, second, _third = path.read_bytes().splitlines(keepends=True)
+    path.write_bytes(first + second)
+    with pytest.raises(Unreadable):
+        store.edits(WINDOW, mine)

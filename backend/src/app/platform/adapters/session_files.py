@@ -389,6 +389,32 @@ def retire_folder(parent: Path, name: str) -> None:
     shutil.rmtree(gone, ignore_errors=True)
 
 
+def hide_folder(parent: Path, name: str) -> Path:
+    """The session folder `name` renamed out of the listing (`.<name>.gone`, which a create's sweep removes), synced;
+    its new path. `unhide_folder` puts it back, `remove_hidden` removes it (S1012: the idle release looks again
+    before it removes)."""
+    gone = parent / ("." + name + ".gone")
+    if os.path.lexists(gone):
+        shutil.rmtree(gone)
+    os.rename(parent / name, gone)
+    sync_folder(parent)
+    return gone
+
+
+def unhide_folder(parent: Path, name: str) -> None:
+    """A folder `hide_folder` renamed put back under its name (never over another), synced."""
+    target = parent / name
+    if os.path.lexists(target):
+        raise FileExistsError(name)
+    os.rename(parent / ("." + name + ".gone"), target)
+    sync_folder(parent)
+
+
+def remove_hidden(gone: Path) -> None:
+    """A hidden folder removed (best effort: a create's sweep finishes it)."""
+    shutil.rmtree(gone, ignore_errors=True)
+
+
 def sweep(parent: Path, prefix: str) -> None:
     """Hidden leftovers of a crash removed: folders being removed, and folders being made under `prefix`. A create
     sweeps only its own owner's prefix, since only that owner's creates (one at a time, its creation turn) make them:

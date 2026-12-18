@@ -22,7 +22,7 @@ from typing import Final
 
 from app.platform.plans import PlanCaller
 
-__all__ = ["BOUNDS", "Chart", "FamilyBound", "Row", "bound_for", "count_key"]
+__all__ = ["BOUNDS", "MAX_DRAFT_BYTES", "Chart", "FamilyBound", "Row", "bound_for", "bytes_bound", "count_key"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,12 +33,20 @@ class FamilyBound:
     family: str
     window: int | None
     per_ai_client: int
+    max_bytes: int | None = None
+    """The most bytes one session's edit log may hold (None: no byte bound): a call whose line would pass it is refused
+    before anything is written, unless it only takes away (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go
+    ahead.")."""
 
+
+MAX_DRAFT_BYTES: Final = 64 * 1024 * 1024
+"""A Transactions draft's byte bound: fixed, not a setting (the owner's words above). Far above a window's draft (a
+5,000-step draft is a few MB); larger changes are one "all matching" step, not each transaction listed."""
 
 BOUNDS: Final = (
     FamilyBound("import", window=1, per_ai_client=4),  # shared-layer §2.8: the window one, an AI client four
     FamilyBound("reconcile", window=None, per_ai_client=4),  # §2.8 "The reconcile family": counted apart
-    FamilyBound("transactions-draft", window=1, per_ai_client=1),  # §2.8: one kept draft, one staged draft (S1012)
+    FamilyBound("transactions-draft", window=1, per_ai_client=1, max_bytes=MAX_DRAFT_BYTES),  # §2.8 (S1012)
 )
 """Every stage family's bound, declared once (shared-layer §2.8; B-J12)."""
 
@@ -48,6 +56,15 @@ def bound_for(family: str, owner: PlanCaller) -> int | None:
     for b in BOUNDS:
         if b.family == family:
             return b.window if owner.kind == "window" else b.per_ai_client
+    msg = f"no bound is declared for the stage family {family!r}"
+    raise LookupError(msg)
+
+
+def bytes_bound(family: str) -> int | None:
+    """The most bytes one session of `family` may hold (`FamilyBound.max_bytes`)."""
+    for b in BOUNDS:
+        if b.family == family:
+            return b.max_bytes
     msg = f"no bound is declared for the stage family {family!r}"
     raise LookupError(msg)
 

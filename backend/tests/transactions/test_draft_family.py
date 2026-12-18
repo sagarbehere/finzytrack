@@ -23,7 +23,9 @@ from app.transactions.drafts import (
     TARGET,
     DraftDamaged,
     DraftNewer,
+    check_line,
     line_ops,
+    page_of,
     steps_of,
 )
 from app.transactions.steps import Step, StepInput, step_id
@@ -136,3 +138,54 @@ def test_a_step_added_twice_is_damaged() -> None:
     ops, _ = line_ops(R1, [_input("a")], [])
     with pytest.raises(DraftDamaged):
         steps_of([(1, TARGET, ops), (2, TARGET, ops)])
+
+
+def _log(edits: list[tuple[int, str, Any]]) -> Any:
+    return lambda: iter(edits)
+
+
+@pytest.mark.parametrize(("start", "count"), [(0, 1), (0, 100), (1, 2), (3, 5), (5, 1), (9, 3)])
+def test_a_page_is_the_slice_of_the_whole_fold(start: int, count: int) -> None:
+    """S1012 RT-3/F2: the two-pass page holds what the whole fold holds at those places, and the same total."""
+    r3 = "33333333-3333-4333-8333-333333333333"
+    edits = _edits(
+        (R1, [_input(f"a{i}") for i in range(4)], []),
+        (R2, [_input(f"b{i}") for i in range(4)], [step_id(R1, 1)]),
+        (r3, [_input("c")], [step_id(R2, 0), step_id(R1, 3)]),
+    )
+    whole = steps_of(edits)
+    page, total = page_of(_log(edits), start, count)
+    assert (page, total) == (whole[start : start + count], len(whole))
+
+
+@pytest.mark.parametrize("where", [0, 1])
+def test_a_page_refuses_the_draft_whole_when_any_line_does_not_read(where: int) -> None:
+    """INV-22: a page that does not hold the damaged step still refuses the draft. Must not pass: only the page read."""
+    edits = _edits((R1, [_input("a")], []), (R2, [_input("b")], []))
+    bad = dict(edits[where][2])
+    bad["add"] = [{**bad["add"][0], "scope": "not a scope"}]
+    edits[where] = (edits[where][0], TARGET, bad)
+    with pytest.raises(DraftDamaged):
+        page_of(_log(edits), 1 - where, 1)
+
+
+def test_a_page_of_a_draft_with_a_newer_line_is_newer() -> None:
+    edits = _edits((R1, [_input("a")], []))
+    edits.append((2, TARGET, {"f": FORMAT + 1, "add": []}))
+    with pytest.raises(DraftNewer):
+        page_of(_log(edits), 0, 1)
+
+
+def test_a_page_refuses_a_step_added_twice() -> None:
+    ops, _ = line_ops(R1, [_input("a")], [])
+    with pytest.raises(DraftDamaged):
+        page_of(_log([(1, TARGET, ops), (2, TARGET, ops)]), 0, 1)
+
+
+def test_check_line_reads_one_line_whole() -> None:
+    ops, _ = line_ops(R1, [_input("a")], [])
+    check_line([(TARGET, ops)])
+    with pytest.raises(DraftNewer):
+        check_line([(TARGET, {**ops, "f": FORMAT + 1})])
+    with pytest.raises(DraftDamaged):
+        check_line([(TARGET, {**ops, "add": [{"id": step_id(R1, 0), "label": "\ud800", "action": {"kind": "keep"}}]})])

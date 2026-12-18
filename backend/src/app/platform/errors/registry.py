@@ -126,6 +126,7 @@ class ErrorCode(StrEnum):
     DRAFTS_FULL = "DRAFTS_FULL"
     DRAFT_UNREADABLE = "DRAFT_UNREADABLE"
     DRAFT_NEWER = "DRAFT_NEWER"
+    DRAFT_TOO_LARGE = "DRAFT_TOO_LARGE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -233,6 +234,13 @@ class DraftStaleDetails:
 class DraftsFullDetails:
     """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
     one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftTooLargeDetails:
+    """A draft's byte bound (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."), in bytes."""
 
     bound: int
 
@@ -1258,8 +1266,24 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # until a draft is saved or discarded
             message="You already have a draft of changes in this workspace.",
             data_safe=True,  # nothing was changed
-            next_step="Finish or discard your draft first. Read it without an id to find it.",
+            next_step=(
+                "Finish or discard your draft first: read it without an id to find it. A draft made in another "
+                "conversation of the same AI app goes after 15 minutes with no call; try again then."
+            ),
             details=DraftsFullDetails,
+        ),
+        # S1012 (owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."): a fixed byte bound per draft
+        ErrorSpec(
+            ErrorCode.DRAFT_TOO_LARGE,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until steps are saved or the draft is discarded
+            message="This draft of changes has reached its size limit of 64 MB, so this change was not added.",
+            data_safe=True,  # nothing was changed
+            next_step=(
+                "Save or discard the draft first. To change many transactions at once, use one step on all matching "
+                "transactions instead of listing each one."
+            ),
+            details=DraftTooLargeDetails,
         ),
         # S1012 (INV-22): a draft's files do not read as they were written; refused whole, never half read
         ErrorSpec(

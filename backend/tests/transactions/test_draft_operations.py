@@ -432,3 +432,248 @@ def test_an_agents_own_draft_whose_steps_do_not_read_is_unreadable_to_it_and_it_
     err = rig.agent_error(agent, GET)
     assert (err["code"], err["details"]) == ("DRAFT_UNREADABLE", {"draft_id": theirs})
     assert rig.agent_ok(agent, DISCARD, request_id=uid(), draft_id=theirs) == {}
+
+
+# -- fix round 1 (verifier r1 and the data-safety red team) -------------------------------------------------------
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+@pytest.mark.parametrize(
+    ("body_text", "where"),
+    [
+        ('"label":"\\ud800","scope":{"kind":"targets","targets":[T]},"action":{"kind":"delete"}', "/append/0/label"),
+        (
+            '"scope":{"kind":"targets","targets":[T]},"action":{"kind":"set","field":"payee","value":"a\\udc00"}',
+            "/append/0/action/set/value",
+        ),
+    ],
+)
+def test_rt1_a_lone_surrogate_is_refused_at_its_field_and_nothing_is_written(
+    rig: DraftRig, body_text: str, where: str
+) -> None:
+    """RT-1 (High): staged, it made every read of the draft INTERNAL and the window's kept draft unreachable. Must not
+    pass: "staged"."""
+    target = json.dumps({"id": "t1", "content_hash": "h1", "key_digest": "k1"})
+    rid = uid()
+    raw = '{"request_id":"' + rid + '","append":[{' + body_text.replace("[T]", f"[{target}]") + "}]}"
+    r = rig.client_post_raw("transactions.drafts.stage", raw)
+    assert code(r) == (422, "VALIDATION_FAILED")
+    assert where in [i["path"] for i in body(r)["error"]["issues"]]
+    assert rig.files() == {}
+
+
+@pytest.mark.error_code("DRAFT_UNREADABLE")
+def test_rt1_a_stored_text_utf8_cannot_write_is_the_drafts_damage_and_the_window_discards_it(rig: DraftRig) -> None:
+    """Defence in depth: a draft holding such a text (written by an older build, or by hand) is DRAFT_UNREADABLE with
+    its id, never INTERNAL, so the discard stays reachable."""
+    mine = rig.staged(append=[step("a")])["draft_id"]
+    edits = rig.sessions_dir / mine / EDITS
+    edits.write_bytes(edits.read_bytes().replace(b'"label":"a"', b'"label":"\\ud800"'))
+    for r in (rig.request("transactions.drafts.get"), rig.request("transactions.drafts.get", draft_id=mine)):
+        assert code(r) == (503, "DRAFT_UNREADABLE")
+        assert body(r)["error"]["details"] == {"draft_id": mine}
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}
+
+
+def test_f3_the_windows_kept_draft_is_found_while_an_ais_draft_is_listed_to_it(rig: DraftRig) -> None:
+    """F3: the window lists an AI's sessions too; its read without an id answers its own. Must not pass: the AI's (or
+    none) picked as the oldest listed."""
+    agent = rig.agent()
+    rig.agent_ok(agent, STAGE, request_id=uid(), append=[step("theirs")])  # made first: the oldest listed
+    mine = rig.staged(append=[step("mine")])["draft_id"]
+    got = rig.draft()["draft"]
+    assert (got["draft_id"], [s["label"] for s in got["steps"]["items"]]) == (mine, ["mine"])
+
+
+@pytest.mark.error_code("DRAFT_NEWER")
+def test_rt4_a_stage_after_a_newer_last_line_is_refused_as_newer(rig: DraftRig) -> None:
+    rid = uid()
+    mine = rig.staged(request_id=rid, append=[step("a")])["draft_id"]
+    edits = rig.sessions_dir / mine / EDITS
+    line = json.loads(edits.read_bytes())
+    line["t"][0][1]["f"] = 2
+    edits.write_bytes(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+    before = rig.files()
+    for payload in ({"append": [step("b")]}, {"remove": [f"{rid}.0"]}):
+        r = rig.stage(draft_id=mine, **payload)
+        assert code(r) == (503, "DRAFT_NEWER")
+        assert body(r)["error"]["details"] == {"draft_id": mine}
+    assert rig.files() == before
+
+
+@pytest.mark.error_code("DRAFT_UNREADABLE")
+def test_f8_a_stage_after_a_last_line_that_does_not_read_is_refused(rig: DraftRig) -> None:
+    mine = rig.staged(append=[step("a")])["draft_id"]
+    edits = rig.sessions_dir / mine / EDITS
+    line = json.loads(edits.read_bytes())
+    line["t"][0][1]["add"][0]["scope"] = "not a scope"
+    edits.write_bytes(json.dumps(line, separators=(",", ":")).encode() + b"\n")
+    before = rig.files()
+    assert code(rig.stage(draft_id=mine, append=[step("b")])) == (503, "DRAFT_UNREADABLE")
+    assert rig.files() == before
+
+
+def test_f8_stated_a_stage_after_an_earlier_line_that_does_not_read_is_applied_and_reads_refuse_the_draft(
+    rig: DraftRig,
+) -> None:
+    """The stated limit (a stage stays O(1)): damage before the last line is found by a read, which refuses the
+    draft whole; the window's discard removes it."""
+    mine = rig.staged(append=[step("a")])["draft_id"]
+    rig.staged(draft_id=mine, append=[step("b")])
+    edits = rig.sessions_dir / mine / EDITS
+    first, second = edits.read_bytes().splitlines(keepends=True)
+    line = json.loads(first)
+    line["t"][0][1]["add"][0]["scope"] = "not a scope"
+    edits.write_bytes(json.dumps(line, separators=(",", ":")).encode() + b"\n" + second)
+    assert rig.staged(draft_id=mine, append=[step("c")])["revision"] == 3
+    assert code(rig.request("transactions.drafts.get")) == (503, "DRAFT_UNREADABLE")
+    assert rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine}) == {}
+
+
+@pytest.mark.error_code("REQUEST_ID_REUSED")
+def test_rt6_a_reused_request_id_with_a_bad_remove_is_told_reused(rig: DraftRig) -> None:
+    rid = uid()
+    mine = rig.staged(append=[step("a")])["draft_id"]
+    rig.staged(request_id=rid, draft_id=mine, append=[step("b")])
+    r = rig.stage(request_id=rid, draft_id=mine, remove=[f"{uid()}.0"])
+    assert code(r) == (422, "REQUEST_ID_REUSED")
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_rt7_a_number_of_thousands_of_digits_is_refused_at_its_field(rig: DraftRig) -> None:
+    """RT-7: a step's counts and places are bounded (`MAX_INT`). A number past Python's 4,300-digit conversion limit
+    fails the edge's JSON decode before any operation reads it, for every operation: BL-1015."""
+    raw = (
+        '{"request_id":"' + uid() + '","append":[{"scope":{"kind":"targets","targets":[{"id":"t","content_hash":"h",'
+        '"key_digest":"k"}]},"action":{"kind":"posting_remove","source_index":' + "9" * 4000 + "}}]}"
+    )
+    r = rig.client_post_raw("transactions.drafts.stage", raw)
+    assert code(r) == (422, "VALIDATION_FAILED")
+    assert rig.files() == {}
+
+
+def test_f11_a_failed_append_leaves_nothing_and_its_retry_applies_once(
+    rig: DraftRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The brief's "after an internal error": the line is the commit point, so a failed append leaves no trace of the
+    call and the retry with the same request id is applied, once."""
+    from app.platform.adapters import session_files
+
+    mine = rig.staged(append=[step("a")])["draft_id"]
+    before = rig.files()
+    real = session_files.append
+    failing = [True]
+
+    def append_once_failing(path: Path, data: bytes) -> None:
+        if failing:
+            failing.clear()
+            raise OSError(5, "I/O error")
+        real(path, data)
+
+    monkeypatch.setattr(session_files, "append", append_once_failing)
+    rid = uid()
+    payload = {"request_id": rid, "draft_id": mine, "append": [step("b")]}
+    r = rig.stage(**payload)
+    assert code(r) == (500, "INTERNAL")
+    assert rig.files() == before
+    first = rig.staged(**payload)
+    assert first["revision"] == 2
+    assert rig.staged(**payload) == first
+    assert [s["label"] for s in rig.draft()["draft"]["steps"]["items"]] == ["a", "b"]
+
+
+# -- the byte bound (owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead.") ---------------------------------------
+
+
+def test_the_draft_familys_byte_bound_is_64_mib_fixed() -> None:
+    from app.platform.staged import MAX_DRAFT_BYTES, bytes_bound
+    from app.transactions.drafts import NAME
+
+    assert MAX_DRAFT_BYTES == 64 * 1024 * 1024
+    assert bytes_bound(NAME) == MAX_DRAFT_BYTES
+    assert bytes_bound("import") is None  # Import's sessions keep their rule
+
+
+@pytest.mark.error_code("DRAFT_TOO_LARGE")
+def test_a_stage_past_the_byte_bound_is_refused_whole_at_the_boundary(
+    rig: DraftRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stage whose line would take the log past the bound is refused before anything is written; one that lands
+    exactly on it is applied; one that only removes is never refused by size. Must not pass: a line written past the
+    bound, or the bound off by one."""
+    from app.platform import sessions
+
+    rid = uid()
+    mine = rig.staged(request_id=rid, append=[step("a")])["draft_id"]
+    edits = rig.sessions_dir / mine / EDITS
+    size = edits.stat().st_size
+    rid2 = uid()
+    payload = {"request_id": rid2, "draft_id": mine, "append": [step("b")]}
+    bound = [0]
+    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: bound[0])
+    bound[0] = size  # nothing more fits
+    before = rig.files()
+    r = rig.stage(**payload)
+    assert code(r) == (409, "DRAFT_TOO_LARGE")
+    assert body(r)["error"]["details"] == {"bound": size}
+    assert rig.files() == before
+    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: None)
+    out = rig.staged(**payload)  # the same call, unbounded: its line's size
+    line = edits.stat().st_size - size
+    assert out["revision"] == 2
+    # a fresh draft to try the boundary again: exactly at the bound is applied, a byte under is refused
+    rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": mine})
+    for room, expected in ((line - 1, 409), (line, 200)):
+        monkeypatch.setattr(sessions, "bytes_bound", lambda _family: None)
+        rid3 = uid()
+        again = rig.staged(request_id=rid3, append=[step("a")])["draft_id"]
+        first = (rig.sessions_dir / again / EDITS).stat().st_size
+        monkeypatch.setattr(sessions, "bytes_bound", lambda _family, b=first + room: b)
+        same = {"request_id": uid(), "draft_id": again, "append": [step("b")]}
+        assert rig.stage(**same).status_code == expected
+        # a remove past the bound is still applied: it only takes away
+        assert rig.staged(draft_id=again, remove=[f"{rid3}.0"])["revision"] in (2, 3)
+        rig.ok("transactions.drafts.discard", {"request_id": uid(), "draft_id": again})
+
+
+@pytest.mark.error_code("DRAFT_TOO_LARGE")
+def test_a_create_past_the_byte_bound_makes_no_draft(rig: DraftRig, monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.platform import sessions
+
+    monkeypatch.setattr(sessions, "bytes_bound", lambda _family: 10)
+    r = rig.stage(append=[step("a")])
+    assert code(r) == (409, "DRAFT_TOO_LARGE")
+    assert [p for p in rig.sessions_dir.iterdir() if not p.name.startswith(".")] == []
+    assert rig.draft() == {"draft": None, "damaged": []}
+
+
+def test_rt3_a_page_of_a_large_draft_holds_the_page_not_the_draft(rig: DraftRig) -> None:
+    """RT-3/F2 (B.2.8: memory O(1) in the sidecar): a one-step page of a draft of several MB costs memory for the page,
+    the ids and one line at a time, never the whole draft. Must not pass: the log read or folded whole (several times
+    its size)."""
+    import tracemalloc
+
+    from app.platform.plans import WINDOW
+    from app.platform.sessions import Answered
+    from app.platform.sessions import Step as Call
+    from app.transactions.drafts import TARGET, line_ops, page_of
+    from app.transactions.steps import StepInput
+
+    filler = "x" * 1500
+    store = rig.store
+    mine = rig.staged(append=[step("first")])["draft_id"]
+    for n in range(300):  # many small lines, as the window stages them
+        rid = uid()
+        ops, _ = line_ops(rid, [StepInput.model_validate(step(f"{filler}{n}.{i}")) for i in range(10)], [])
+        call = Call("staged", lambda _v: {}, edits=((TARGET, ops),), body=rid)
+        assert isinstance(store.stage(WINDOW, mine, rid, call), Answered)
+    size = (rig.sessions_dir / mine / EDITS).stat().st_size
+    assert size > 4_000_000
+    tracemalloc.start()
+    try:
+        got = store.read_edits(WINDOW, mine, lambda _v, log: page_of(log, 0, 1))
+        _now, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert not isinstance(got, type(None))
+    assert peak < size / 8, (peak, size)

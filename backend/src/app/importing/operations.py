@@ -45,6 +45,7 @@ from app.platform.sessions import (
     Stale,
     Step,
     StoppedWrite,
+    TooLarge,
     Unknown,
     Unreadable,
     View,
@@ -166,7 +167,7 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
             raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
             raise error(ErrorCode.SESSION_HELD)
-        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
+        case NotNow() | Stale() | Full() | StoppedWrite() | TooLarge():  # pragma: no cover (not a discard's outcome)
             raise error(ErrorCode.INTERNAL)
 
 

@@ -49,6 +49,17 @@ class DraftRig(SessionRig):
         assert r.status_code == 200, r.text
         return r.json()["data"]
 
+    def client_post_raw(self, op: str, text: str) -> Any:
+        """A POST whose body is sent as written (a JSON escape no client library would make, such as a lone
+        surrogate)."""
+        from tests.api.support import client, create_app
+
+        app = create_app(lambda: self.container)
+        headers = {"content-type": "application/json"}
+        return client(app, raise_app_exceptions=False).request(
+            "POST", f"/api/w/{K}/ops/{op}", content=text, headers=headers
+        )
+
     def draft(self, **params: Any) -> Any:
         return self.get("transactions.drafts.get", **params)["data"]
 

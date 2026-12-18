@@ -49,6 +49,8 @@ ACTIONS: list[dict[str, Any]] = [
     {"kind": "meta", "op": "set", "key": "memo", "type": "text", "value": "x"},
     {"kind": "meta", "op": "remove", "key": "memo"},
     {"kind": "meta", "op": "rename", "key": "memo", "to": "note"},
+    {"kind": "meta", "op": "set", "source_index": 1, "key": "memo", "type": "text", "value": "x"},  # a posting's (F4)
+    {"kind": "meta", "op": "remove", "source_index": 0, "key": "memo"},
     {"kind": "delete"},
     {"kind": "keep"},
 ]
@@ -119,6 +121,9 @@ def test_an_add_has_no_scope_and_keeps_its_transaction_as_given() -> None:
         {"scope": TARGETS, "action": {"kind": "meta", "op": "rename", "key": "memo"}},  # renamed to what
         {"scope": TARGETS, "action": {"kind": "replace_account", "from_account": "A:B"}},
         {"action": {"kind": "add", "transaction": {**NEW, "postings": []}}},
+        {"scope": TARGETS, "action": {"kind": "meta", "op": "remove", "source_index": -1, "key": "memo"}},
+        {"scope": TARGETS, "action": {"kind": "posting_remove", "source_index": 10**16}},  # RT-7: digits bounded
+        {"scope": {**ALL, "at_step": {"ledger_version": "v", "count": 10**4400}}, "action": {"kind": "delete"}},
     ],
 )
 def test_a_step_of_another_shape_is_refused(raw: dict[str, Any]) -> None:
@@ -158,3 +163,33 @@ def test_null_is_not_given_so_an_answered_step_sent_back_is_the_same_step() -> N
         "reached_off_screen": False,
         "action": {**raw["action"], "clear": []},
     }
+
+
+LONE = "\ud800"  # a lone surrogate, as JSON's escape carries it
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"label": LONE, "scope": TARGETS, "action": {"kind": "delete"}},
+        {"scope": TARGETS, "action": {"kind": "set", "field": "payee", "value": f"Shop{LONE}"}},
+        {"scope": TARGETS, "action": {"kind": "set", "field": "tags", "value": ["ok", LONE]}},
+        {"scope": TARGETS, "action": {"kind": "append", "field": "narration", "text": LONE}},
+        {"scope": TARGETS, "action": {"kind": "meta", "op": "set", "key": "memo", "type": "text", "value": LONE}},
+        {"scope": {"kind": "targets", "targets": [{**T, "id": LONE}]}, "action": {"kind": "delete"}},
+        {"scope": {**ALL, "filters": {"payee_contains": LONE}}, "action": {"kind": "delete"}},
+        {"action": {"kind": "add", "transaction": {**NEW, "narration": LONE}}},
+        {"action": {"kind": "add", "transaction": {**NEW, "postings": [{"account": f"A:{LONE}"}]}}},
+    ],
+)
+def test_a_text_utf8_cannot_write_is_refused(raw: dict[str, Any]) -> None:
+    """S1012 RT-1 (High): a lone surrogate staged would make every answer of the draft fail. Must not pass: any text
+    of a step, a name in a list, a filter or a new transaction's posting taking one (pydantic itself refuses one in a
+    text with a length rule; the step's own rule covers the rest)."""
+    with pytest.raises(ValidationError):
+        StepInput.model_validate(raw)
+
+
+def test_every_text_a_whole_emoji_is_kept() -> None:
+    step = StepInput.model_validate({"label": "Lunch \U0001f35c", "scope": TARGETS, "action": {"kind": "delete"}})
+    assert step.label == "Lunch \U0001f35c"

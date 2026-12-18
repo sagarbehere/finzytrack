@@ -199,6 +199,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
         "DRAFT_UNREADABLE": ErrorClass.UNAVAILABLE,  # S1012 (INV-22): refused whole until discarded
         "DRAFT_NEWER": ErrorClass.UNAVAILABLE,  # S1012: a newer build's draft, never called damaged
+        "DRAFT_TOO_LARGE": ErrorClass.CONFLICT,  # S1012 (owner, 2026-12-18): a draft's 64 MiB bound
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

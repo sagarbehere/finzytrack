@@ -12,10 +12,10 @@ rows off screen when it was made (B.1.10 fact 2):
   narration, tags, links), `append` text to the payee or narration, `tags` and `links` (add and remove names),
   `posting` (a written posting by its `source_index`: `set` its account, units, commodity, cost or price, `clear` the
   units, commodity, cost or price), `posting_add`, `posting_remove`, `replace_account` (from one account, or from any,
-  to another), `meta` (set with its type, remove, rename the transaction's own metadata), `delete`, `keep` (reverses a
-  delete) and `add` (a new transaction as the engine's one builder takes it, `txn_build`). The shapes of costs, prices
-  and metadata types follow the engine's grammar (`postings`, `txn_build`, `meta_values` docstrings), which is the
-  authority: this model checks shape only.
+  to another), `meta` (set with its type, remove, rename the transaction's own metadata, or a posting's by its
+  `source_index`), `delete`, `keep` (reverses a delete) and `add` (a new transaction as the engine's one builder takes
+  it, `txn_build`). The shapes of costs, prices and metadata types follow the engine's grammar (`postings`,
+  `txn_build`, `meta_values` docstrings), which is the authority: this model checks shape only.
 - **Kinds added later** (`suggested`, TS35/TS36; `drop_mine` and `rebase`, TS20; `attach` and `detach`, TS29) and any
   change to a kind's shape are written in the draft family's next line format (`app.transactions.drafts.FORMAT`), so
   this build refuses such a line as newer, never as damaged (shared-layer §2.8).
@@ -30,9 +30,11 @@ null: no payee).
 `<request_id>.<n>` (`step_id`). Ids are never chosen by the caller, so two steps never share one and a stage call stays
 O(1) (B.2.8): nothing is looked up to keep ids apart.
 
-**No caps** (B.2.2, owner's rule Δ7): no count of targets, postings or names and no text length; the one bound is the
-1 MiB request guard on the local API, so one step holds at most about 6,000 hand-picked targets; larger selections are
-`all` scopes (a stated limit).
+**No caps within a step** (B.2.2, owner's rule Δ7): no count of targets, postings or names and no text length; the one
+bound on a step is the 1 MiB request guard on the local API, so one step holds at most about 6,000 hand-picked targets;
+larger selections are `all` scopes (a stated limit). **A draft as a whole** is bounded by bytes: 64 MiB of log, fixed
+(`app.platform.staged.MAX_DRAFT_BYTES`; owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."). Counts and places
+are bounded by `MAX_INT` (a number's digits, S1012 RT-7).
 """
 
 from __future__ import annotations
@@ -40,7 +42,7 @@ from __future__ import annotations
 import re
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError, model_validator
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_validator, model_validator
 
 from app.ops.fields import AmountInput, CivilDateInput
 from app.transactions.operations import TransactionFilters
@@ -67,6 +69,8 @@ STEP_ID: Final = re.compile(rf"{UUID}\.(?:0|[1-9][0-9]*)")
 """A step's id: its stage call's `request_id` and its place in that call's `append`."""
 StepId = Annotated[str, Field(pattern=f"^{STEP_ID.pattern}$")]
 
+MAX_INT: Final = 10**15
+"""The largest count or place a step holds (a bound on the number's digits, not on any real ledger: S1012 RT-7)."""
 Text = Annotated[str, Field(min_length=1)]
 Name = Annotated[str, Field(min_length=1)]
 MetaType = Literal["text", "date", "number", "bool", "account", "commodity", "amount"]
@@ -78,9 +82,33 @@ def step_id(request_id: str, place: int) -> str:
     return f"{request_id}.{place}"
 
 
+def writable(value: object) -> bool:
+    """Whether every text in `value` (a text, or a list of texts) is one UTF-8 can write. JSON's escape can carry a lone
+    surrogate (`"\\ud800"`), which no answer can be written with (S1012 red team RT-1; as the trail's, S0297)."""
+    texts: list[object] = list(value) if isinstance(value, list) else [value]  # pyright: ignore[reportUnknownArgumentType]
+    for text in texts:
+        if isinstance(text, str):
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError:
+                return False
+    return True
+
+
+UNWRITABLE: Final = "a text UTF-8 cannot write (a lone surrogate)"
+
+
 class _Part(BaseModel, frozen=True, extra="forbid"):
-    """A part of a step: no field outside the model, and an optional field given as null taken as not given (the
-    module's docstring), so what `transactions.drafts.get` answers (every field, nulls included) is the same step."""
+    """A part of a step: no field outside the model, every text one UTF-8 can write (refused at its field otherwise),
+    and an optional field given as null taken as not given (the module's docstring), so what
+    `transactions.drafts.get` answers (every field, nulls included) is the same step."""
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _writable(cls, value: Any) -> Any:
+        if not writable(value):
+            raise ValueError(UNWRITABLE)
+        return value
 
     @model_validator(mode="before")
     @classmethod
@@ -109,7 +137,7 @@ class AtStep(_Part, frozen=True):
     """The ledger version and the count of the selection when the step was made (R2-T5)."""
 
     ledger_version: Text
-    count: int = Field(ge=0)
+    count: int = Field(ge=0, le=MAX_INT)
 
 
 class AllScope(_Part, frozen=True):
@@ -245,7 +273,7 @@ class PostingEdit(_Part, frozen=True):
     in `set`, and the parts in `clear` left out."""
 
     kind: Literal["posting"]
-    source_index: int = Field(ge=0)
+    source_index: int = Field(ge=0, le=MAX_INT)
     set: PostingSet = Field(default_factory=PostingSet)
     clear: list[Clearable] = Field(default_factory=list[Clearable])
 
@@ -268,7 +296,7 @@ class PostingAdd(_Part, frozen=True):
 
 class PostingRemove(_Part, frozen=True):
     kind: Literal["posting_remove"]
-    source_index: int = Field(ge=0)
+    source_index: int = Field(ge=0, le=MAX_INT)
 
 
 class ReplaceAccount(_Part, frozen=True):
@@ -281,10 +309,12 @@ class ReplaceAccount(_Part, frozen=True):
 
 
 class MetaEdit(_Part, frozen=True):
-    """The transaction's own metadata: `set` a key to a typed value, `remove` it, `rename` it `to` another key."""
+    """The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to
+    a typed value, `remove` it, `rename` it `to` another key."""
 
     kind: Literal["meta"]
     op: Literal["set", "remove", "rename"]
+    source_index: int | None = Field(default=None, ge=0, le=MAX_INT)
     key: Name
     type: MetaType | None = None
     value: str | None = None
@@ -519,6 +549,7 @@ class ReplaceAccountAnswer(_Answer, frozen=True):
 class MetaEditAnswer(_Answer, frozen=True):
     kind: Literal["meta"]
     op: Literal["set", "remove", "rename"]
+    source_index: int | None
     key: str
     type: MetaType | None
     value: str | None

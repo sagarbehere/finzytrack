@@ -5323,6 +5323,17 @@
                 "title": "Op",
                 "type": "string"
               },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Source Index"
+              },
               "key": {
                 "title": "Key",
                 "type": "string"
@@ -5373,6 +5384,7 @@
             "required": [
               "kind",
               "op",
+              "source_index",
               "key",
               "type",
               "value",
@@ -6151,6 +6163,7 @@
                 "type": "string"
               },
               "count": {
+                "maximum": 1000000000000000,
                 "minimum": 0,
                 "title": "Count",
                 "type": "integer"
@@ -6340,7 +6353,7 @@
           },
           "MetaEdit": {
             "additionalProperties": false,
-            "description": "The transaction's own metadata: `set` a key to a typed value, `remove` it, `rename` it `to` another key.",
+            "description": "The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to\na typed value, `remove` it, `rename` it `to` another key.",
             "properties": {
               "kind": {
                 "const": "meta",
@@ -6355,6 +6368,20 @@
                 ],
                 "title": "Op",
                 "type": "string"
+              },
+              "source_index": {
+                "anyOf": [
+                  {
+                    "maximum": 1000000000000000,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Source Index"
               },
               "key": {
                 "minLength": 1,
@@ -6552,6 +6579,7 @@
                 "type": "string"
               },
               "source_index": {
+                "maximum": 1000000000000000,
                 "minimum": 0,
                 "title": "Source Index",
                 "type": "integer"
@@ -6589,6 +6617,7 @@
                 "type": "string"
               },
               "source_index": {
+                "maximum": 1000000000000000,
                 "minimum": 0,
                 "title": "Source Index",
                 "type": "integer"
@@ -7353,6 +7382,7 @@
           "expected_revision": {
             "anyOf": [
               {
+                "maximum": 1000000000000000,
                 "minimum": 1,
                 "type": "integer"
               },
@@ -7414,7 +7444,9 @@
       },
       "errors": [
         "DRAFTS_FULL",
+        "DRAFT_NEWER",
         "DRAFT_STALE",
+        "DRAFT_TOO_LARGE",
         "DRAFT_UNKNOWN",
         "DRAFT_UNREADABLE",
         "INTERNAL",

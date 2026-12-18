@@ -2537,6 +2537,7 @@
         "description": "The ledger version and the count of the selection when the step was made (R2-T5).",
         "properties": {
           "count": {
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Count",
             "type": "integer"
@@ -5202,6 +5203,89 @@
         "title": "DraftStaleError",
         "type": "object"
       },
+      "DraftTooLargeDetails": {
+        "description": "A draft's byte bound (S1012; owner, 2026-12-18: \"Fixed 64 MB cap is fine, go ahead.\"), in bytes.",
+        "properties": {
+          "bound": {
+            "title": "Bound",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bound"
+        ],
+        "title": "DraftTooLargeDetails",
+        "type": "object"
+      },
+      "DraftTooLargeError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "DRAFT_TOO_LARGE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/DraftTooLargeDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "DraftTooLargeError",
+        "type": "object"
+      },
       "DraftUnknownError": {
         "properties": {
           "class": {
@@ -6718,6 +6802,7 @@
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
                 "DRAFT_NEWER": "#/components/schemas/DraftNewerError",
                 "DRAFT_STALE": "#/components/schemas/DraftStaleError",
+                "DRAFT_TOO_LARGE": "#/components/schemas/DraftTooLargeError",
                 "DRAFT_UNKNOWN": "#/components/schemas/DraftUnknownError",
                 "DRAFT_UNREADABLE": "#/components/schemas/DraftUnreadableError",
                 "EDIT_SENT_TO_ADD": "#/components/schemas/EditSentToAddError",
@@ -6965,6 +7050,9 @@
               },
               {
                 "$ref": "#/components/schemas/DraftsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/DraftTooLargeError"
               },
               {
                 "$ref": "#/components/schemas/DraftUnreadableError"
@@ -8879,7 +8967,7 @@
       },
       "MetaEdit": {
         "additionalProperties": false,
-        "description": "The transaction's own metadata: `set` a key to a typed value, `remove` it, `rename` it `to` another key.",
+        "description": "The transaction's own metadata, or with `source_index` that of its written posting at that place: `set` a key to\na typed value, `remove` it, `rename` it `to` another key.",
         "properties": {
           "key": {
             "minLength": 1,
@@ -8899,6 +8987,19 @@
             ],
             "title": "Op",
             "type": "string"
+          },
+          "source_index": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
           },
           "to": {
             "anyOf": [
@@ -8972,6 +9073,17 @@
             "title": "Op",
             "type": "string"
           },
+          "source_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Index"
+          },
           "to": {
             "anyOf": [
               {
@@ -9018,6 +9130,7 @@
         "required": [
           "kind",
           "op",
+          "source_index",
           "key",
           "type",
           "value",
@@ -10626,6 +10739,7 @@
             "$ref": "#/components/schemas/PostingSet"
           },
           "source_index": {
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Source Index",
             "type": "integer"
@@ -10929,6 +11043,7 @@
             "type": "string"
           },
           "source_index": {
+            "maximum": 1000000000000000.0,
             "minimum": 0.0,
             "title": "Source Index",
             "type": "integer"
@@ -13525,6 +13640,7 @@
           "expected_revision": {
             "anyOf": [
               {
+                "maximum": 1000000000000000.0,
                 "minimum": 1.0,
                 "type": "integer"
               },
