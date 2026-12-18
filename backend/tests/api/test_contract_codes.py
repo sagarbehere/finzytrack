@@ -276,6 +276,7 @@ def test_contract_refused_has_two_statuses_by_code_and_every_other_class_one() -
         "ACCOUNT_UNKNOWN": 422,  # S0236 (INV-15): refused before any plan
         "PAD_NOT_OFFERED": 422,  # S2000 (BL-0645): refused before any plan
         "EARLIER_PAD_FILLS_SECURITY": 422,  # S2000 round 3: refused before any plan is kept
+        "CHECK_DOES_NOT_AGREE": 422,  # S2003: an AI's failing check, refused before any plan is kept
     }
     for cls in ErrorClass:
         if cls is not ErrorClass.CONTRACT_REFUSED:

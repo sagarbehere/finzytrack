@@ -423,9 +423,8 @@ PROPOSE_CHECK = Op(
     summary=(
         "Propose recording a balance check: what a statement says an account held at the end of a day, one check per"
         " commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with"
-        " its diff and any new ledger errors. An AI records a check only when the ledger already agrees with it: an"
-        " AI's check that does not agree is refused (CHECK_DOES_NOT_AGREE); the window's is listed to acknowledge."
-        " changes_apply applies it."
+        " its diff and any new ledger errors. An AI's check that the ledger does not agree with is refused"
+        " (CHECK_DOES_NOT_AGREE). changes_apply applies it."
     ),
     input=ProposeCheck,
     output=Proposal,
