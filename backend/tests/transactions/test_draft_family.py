@@ -196,7 +196,7 @@ def test_i1_the_whole_fold_and_a_page_agree_a_newer_line_is_told_before_damage()
     edits = _edits((R1, [_input("a")], []))
     bad = dict(edits[0][2])
     bad["add"] = [{**bad["add"][0], "scope": "not a scope"}]
-    edits = [(1, TARGET, bad), (2, TARGET, {"f": FORMAT + 1, "add": []})]
+    edits: list[tuple[int, str, Any]] = [(1, TARGET, bad), (2, TARGET, {"f": FORMAT + 1, "add": []})]
     with pytest.raises(DraftNewer):
         page_of(_log(edits), 0, 1)
     with pytest.raises(DraftNewer):

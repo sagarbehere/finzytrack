@@ -363,6 +363,10 @@ def _draft_call(rid: str, labels: list[str], remove: list[str] | None = None) ->
     return Step("staged", answer, edits=((TARGET, ops),), body=rid, grows=bool(added))
 
 
+def _nothing(*_a: object) -> None:
+    return None
+
+
 def test_f_r2_1_a_read_overlapping_a_stage_reads_the_healthy_draft(
     store: SessionStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -379,8 +383,8 @@ def test_f_r2_1_a_read_overlapping_a_stage_reads_the_healthy_draft(
     def page_with_a_stage_landing(log: Any) -> Any:
         if not hooked:
             with monkeypatch.context() as m:  # the stager between its line and its answer file and snapshot
-                m.setattr(SessionStore, "_write_answer", lambda *_a: None)
-                m.setattr(SessionStore, "_snapshot", lambda *_a: None)
+                m.setattr(SessionStore, "_write_answer", _nothing)
+                m.setattr(SessionStore, "_snapshot", _nothing)
                 r2 = uid()
                 hooked.append(store.stage(WINDOW, sid, r2, _draft_call(r2, ["c"])))
         return page_of(log, 0, 10)
