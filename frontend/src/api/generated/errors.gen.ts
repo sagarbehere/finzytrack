@@ -33,6 +33,7 @@ export const serverErrorClasses = {
   CHANGE_RECORDED_BY_NEWER: 'conflict',
   CHANGE_TOUCHED_LATER: 'conflict',
   CHANGE_TOUCHED_LATER_UNDONE: 'conflict',
+  CHECK_DOES_NOT_AGREE: 'contract_refused',
   CONFIRMATION_CHANGED: 'conflict',
   CURSOR_MISMATCH: 'invalid',
   CURSOR_STALE: 'conflict',

@@ -505,7 +505,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors (a check that does not agree is listed). changes_apply applies it. */
+        /** Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors. An AI records a check only when the ledger already agrees with it: an AI's check that does not agree is refused (CHECK_DOES_NOT_AGREE); the window's is listed to acknowledge. changes_apply applies it. */
         post: operations["reconcile_propose_check"];
         delete?: never;
         options?: never;
@@ -2406,6 +2406,35 @@ export interface components {
             /** Number */
             number: string;
         };
+        /** CheckDoesNotAgreeError */
+        CheckDoesNotAgreeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHECK_DOES_NOT_AGREE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /**
          * CloseLine
          * @description The account's latest `close`, with its `reason` as written (null: none).
@@ -3230,7 +3259,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**

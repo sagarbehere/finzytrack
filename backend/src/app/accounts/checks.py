@@ -35,25 +35,28 @@ It plans and answers a `Proposal` (`app.ops.proposal`); it writes nothing (INV-1
    (`ledger_engine.ledger.core.balance_add`) writes the pad the day before and reads every text back with Beancount;
    its refusal of a request is answered `VALIDATION_FAILED` (`app.platform.engine_jobs.preview.refusal_of`).
 5. **The plan**: an agent's or the assistant's propose takes the one AI preview slot, else `BUSY` (as
-   `transactions.add`); the engine's preview of `balance.add` on the pinned generation, with the reconciled-balance
-   guard (`app.ops.guard`: a pad, or a check placed between an older pad and the check it served, can make another
-   check fail; S0239), the account kinds (S0256) and Finzytrack's advice (`advise`). **What the pads fill** (owner,
-   2026-12-16: "Ask Beancount, then refuse/advise (Recommended)", round 3 "Warn from Beancount's own pad entries
+   `transactions.add`); the engine's preview of `balance.add` on the pinned generation, with **the agreement rule**
+   (`when_agrees`, S2003; ADR-0076 decision 5; A-accounts AI path item 6): an AI caller's plan (an AI app's or the
+   assistant's) whose new errors include Beancount's `BalanceError` on the check it adds is refused
+   `CHECK_DOES_NOT_AGREE` and no plan is kept (a failing check, "Save anyway", is the window's), then the
+   reconciled-balance guard (`app.ops.guard`: a pad, or a check placed between an older pad and the check it served, can
+   make another check fail; S0239), the account kinds (S0256) and Finzytrack's advice (`advise`). **What the pads fill**
+   (owner, 2026-12-16: "Ask Beancount, then refuse/advise (Recommended)", round 3 "Warn from Beancount's own pad entries
    (Recommended)" and "Refuse, same as a new pad (Recommended)"; red team RF-1, RF2-1, RF2-2, verifier X1): Beancount's
    pad fills the next failing check of every commodity on the account and the accounts under it, until the account's
-   next pad, so the engine answers Beancount's own padding entries that the plan's pad makes, or that an older pad
-   makes for a check the plan adds (protocol v7, `PreviewPad`), with or without `pad_from`. Every fill but the new
-   pad's fill of a new check is beyond what was asked (`app.domain.securities.pad_fills_beyond`): a security refuses
+   next pad, so the engine answers Beancount's own padding entries that the plan's pad makes, or that an older pad makes
+   for a check the plan adds (protocol v7, `PreviewPad`), with or without `pad_from`. Every fill but the new pad's fill
+   of a new check is beyond what was asked (`app.domain.securities.pad_fills_beyond`): a security refuses
    (`PAD_NOT_OFFERED {why: pads_security}` for the new pad, `EARLIER_PAD_FILLS_SECURITY` naming the older pad) and no
    plan is kept; any other is advice naming the fill (`PadFillsMore`, `EarlierPadFills`).
-6. **The answer**: the kept plan's Proposal with the summary in Finzytrack's own words (`describe`: no account or
-   ledger text). Accounting is advice (ADR-0067): a check that does not agree, a pad that fills nothing, a check
-   before the account opens are Beancount's errors in `new_errors`, to acknowledge, never refusals ("Save anyway"
-   keeps a failing check as a reminder). **A second check of one account, commodity and day** (the account itself
-   already has a `balance` of that commodity on the check's date, `CheckFacts.existing`), which Beancount accepts
-   silently when it agrees, is Finzytrack's own advice (type `BalanceCheckExists`), as is a fill beyond what was asked
-   (`PadFillsMore`, `EarlierPadFills`, step 5): each listed with the new errors, marked `advice` (the ledger gets no
-   error), bound into the plan by the preview's `advise`, so `ack_required` is true and the apply asks for its key
+6. **The answer**: the kept plan's Proposal with the summary in Finzytrack's own words (`describe`: no account or ledger
+   text). Accounting is advice (ADR-0067): a check that does not agree (from the window only, step 5), a pad that fills
+   nothing, a check before the account opens are Beancount's errors in `new_errors`, to acknowledge, never refusals
+   ("Save anyway" keeps a failing check as a reminder). **A second check of one account, commodity and day** (the
+   account itself already has a `balance` of that commodity on the check's date, `CheckFacts.existing`), which Beancount
+   accepts silently when it agrees, is Finzytrack's own advice (type `BalanceCheckExists`), as is a fill beyond what was
+   asked (`PadFillsMore`, `EarlierPadFills`, step 5): each listed with the new errors, marked `advice` (the ledger gets
+   no error), bound into the plan by the preview's `advise`, so `ack_required` is true and the apply asks for its key
    (owner, 2026-12-16: "Advice, 'Save anyway?' (Recommended)"; integrity blocks, accounting advises). Advice names a
    check by the end of the day it confirms (conventions §1), its `date` field the written date.
 
@@ -66,6 +69,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+from collections.abc import Sequence
 from typing import Any, Final, Self
 
 from pydantic import BaseModel, Field, field_validator
@@ -77,7 +81,7 @@ from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import CheckFacts
 from app.ops.context import OpContext, unavailable
 from app.ops.fields import MAX_AMOUNT_DIGITS, AmountInput, CivilDateInput
-from app.ops.guard import account_kinds, breaks_reconciled
+from app.ops.guard import BALANCE_ERROR, account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
 from app.platform.engine import PreviewError, PreviewPad
@@ -89,7 +93,7 @@ from app.platform.errors import (
     PadNotOfferedDetails,
     error,
 )
-from app.platform.plans import Binding
+from app.platform.plans import Binding, BrokenBalance, CallerKind
 from app.workspaces.writes import Previewed
 
 __all__ = [
@@ -101,7 +105,9 @@ __all__ = [
     "advice",
     "describe",
     "engine_request",
+    "own_check_fails",
     "pad_advice",
+    "when_agrees",
 ]
 
 NAME: Final = "reconcile.propose_check"
@@ -295,6 +301,32 @@ def pad_advice(
     return tuple(out)
 
 
+def own_check_fails(errors: Sequence[PreviewError], account: str, date: str) -> bool:
+    """Whether Beancount fails a check the plan adds (step 5's agreement rule): a new `BalanceError` (the amount
+    differs beyond the tolerance, a currency the account's `open` does not allow, or an account with no `open`) that
+    names the check's account and written date. One that names no account or no date is read as the new check's (INV-22:
+    fail closed). Finzytrack's advice is never Beancount's failure; Beancount's other errors (an unused pad, a check
+    before the account opens: `ValidationError`) and a `BalanceError` of another account or day (an older check the plan
+    breaks: the reconciled-balance guard's flag, ADR-0076 decision 3) are not this check failing."""
+    return any(
+        e.type == BALANCE_ERROR and not e.advice and e.account in (account, None) and e.date in (date, None)
+        for e in errors
+    )
+
+
+def when_agrees(kind: CallerKind, account: str, date: str, errors: Sequence[PreviewError]) -> DomainError | None:
+    """The reconcile family's agreement rule (S2003; ADR-0076 decision 5: "`check: anyway` (a failing check, ADR-0067's
+    "Save anyway") is window only"; A-accounts AI path item 6: an AI records a check "when the ledger already agrees"):
+    an AI caller's plan (an AI app's or the built-in assistant's) that adds a check Beancount fails is refused
+    `CHECK_DOES_NOT_AGREE`; the window's is never refused here (its "Save anyway?"). Run in the preview's guard on
+    Beancount's new errors, so no plan is kept and no AI can apply one; the save's gate (the ledger set's full
+    fingerprint, ADR-0008 step 4) keeps a check that agreed at the propose agreeing at the save.
+    `reconcile.propose_fix` (`check: when_agrees`, not built) uses this rule too."""
+    if kind == "window" or not own_check_fails(errors, account, date):
+        return None
+    return error(ErrorCode.CHECK_DOES_NOT_AGREE)
+
+
 def describe(inp: ProposeCheck) -> str:
     """The plain-language summary, in Finzytrack's own words only (shared-layer §2.1): no account or commodity, which
     are the caller's or the ledger's text."""
@@ -362,13 +394,19 @@ def propose_check(ctx: OpContext, inp: ProposeCheck) -> Proposal:
         padded = pad_advice(fills, marks, facts.operating)
         return padded if isinstance(padded, DomainError) else (*same_day, *padded)
 
+    def guard(errors: tuple[PreviewError, ...]) -> tuple[BrokenBalance, ...] | DomainError:
+        """Step 5 on Beancount's new errors: an AI caller's failing check is refused (`when_agrees`, S2003), then the
+        reconciled-balance guard on the pinned generation (S0239)."""
+        refused = when_agrees(ctx.caller.kind, scaled.account, scaled.check_date(), errors)
+        return refused if refused is not None else breaks_reconciled(errors, reader.passed_assertions)
+
     kept = ctx.ws.preview(
         generation,
         MUTATOR,
         engine_request(scaled),
         ai=ctx.caller.kind != "window",
         binding=binding,
-        guard=lambda errors: breaks_reconciled(errors, reader.passed_assertions),  # the pinned generation's (S0239)
+        guard=guard,
         kinds=lambda names: account_kinds(names, reader.account_kinds),  # the same generation's (S0256)
         advise=advise,
     )
@@ -385,7 +423,9 @@ PROPOSE_CHECK = Op(
     summary=(
         "Propose recording a balance check: what a statement says an account held at the end of a day, one check per"
         " commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with"
-        " its diff and any new ledger errors (a check that does not agree is listed). changes_apply applies it."
+        " its diff and any new ledger errors. An AI records a check only when the ledger already agrees with it: an"
+        " AI's check that does not agree is refused (CHECK_DOES_NOT_AGREE); the window's is listed to acknowledge."
+        " changes_apply applies it."
     ),
     input=ProposeCheck,
     output=Proposal,
@@ -393,6 +433,7 @@ PROPOSE_CHECK = Op(
         ErrorCode.ACCOUNT_UNKNOWN,
         ErrorCode.PAD_NOT_OFFERED,
         ErrorCode.EARLIER_PAD_FILLS_SECURITY,
+        ErrorCode.CHECK_DOES_NOT_AGREE,
         ErrorCode.WORKSPACE_NOT_READY,
         ErrorCode.WRITES_PAUSED,
         ErrorCode.LEDGER_CHANGING,

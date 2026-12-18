@@ -4423,6 +4423,76 @@
         "title": "CheckAmount",
         "type": "object"
       },
+      "CheckDoesNotAgreeError": {
+        "properties": {
+          "class": {
+            "const": "contract_refused",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CHECK_DOES_NOT_AGREE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CheckDoesNotAgreeError",
+        "type": "object"
+      },
       "CloseLine": {
         "description": "The account's latest `close`, with its `reason` as written (null: none).",
         "properties": {
@@ -6511,6 +6581,7 @@
                 "CHANGE_RECORDED_BY_NEWER": "#/components/schemas/ChangeRecordedByNewerError",
                 "CHANGE_TOUCHED_LATER": "#/components/schemas/ChangeTouchedLaterError",
                 "CHANGE_TOUCHED_LATER_UNDONE": "#/components/schemas/ChangeTouchedLaterUndoneError",
+                "CHECK_DOES_NOT_AGREE": "#/components/schemas/CheckDoesNotAgreeError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
@@ -6626,6 +6697,9 @@
               },
               {
                 "$ref": "#/components/schemas/EarlierPadFillsSecurityError"
+              },
+              {
+                "$ref": "#/components/schemas/CheckDoesNotAgreeError"
               },
               {
                 "$ref": "#/components/schemas/EditSentToAddError"
@@ -16549,7 +16623,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors (a check that does not agree is listed). changes_apply applies it.",
+        "summary": "Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors. An AI records a check only when the ledger already agrees with it: an AI's check that does not agree is refused (CHECK_DOES_NOT_AGREE); the window's is listed to acknowledge. changes_apply applies it.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

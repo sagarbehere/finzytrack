@@ -8,15 +8,23 @@ the real engine is `test_propose_check_real_engine.py`. Each refusal sits beside
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
+from anyio import to_thread
 
-from app.platform.engine import PreviewPad, PreviewSplice
-from app.platform.plans import PlanId, PlannedFile, PreviewHash
+from app.accounts import checks
+from app.domain.errors import DomainError
+from app.main import REGISTRY
+from app.ops.dispatcher import Dispatcher
+from app.ops.op import Caller
+from app.platform.engine import PreviewError, PreviewPad, PreviewSplice
+from app.platform.errors import ErrorCode
+from app.platform.plans import CallerKind, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from app.workspaces.writes import Previewed
@@ -693,3 +701,116 @@ def test_a_plan_listing_a_changed_transaction_is_never_shown_as_an_addition(rig:
     rig.previews.answer = dataclasses.replace(kept(), entries=(entry,))
     status, code, _ = refusal(rig.post(check()))
     assert (status, code) == (500, "INTERNAL")
+
+
+# ---- an AI records a check only when the ledger already agrees (S2003; ADR-0076 decision 5) ------------------------
+
+CHECK_DATE = "2024-02-01"  # `check()`'s written date: the end of 2024-01-31
+
+
+def beancount_error(
+    kind: str = "BalanceError",
+    account: str | None = "Assets:Bank",
+    date: str | None = CHECK_DATE,
+    *,
+    advice: bool = False,
+) -> PreviewError:
+    """One new error of the plan's load, as the engine answers it (or Finzytrack's advice)."""
+    return PreviewError("e" * 64, kind, "Balance failed", ROOT, 2, account, date, None, advice=advice)
+
+
+def with_errors(*errors: PreviewError) -> Previewed:
+    return dataclasses.replace(kept(), new_errors=errors)
+
+
+def as_caller(rig: CheckRig, kind: CallerKind, payload: dict[str, Any]) -> Any:
+    """The operation called by `kind` through the dispatcher (the HTTP route is the window's)."""
+    dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
+    return asyncio.run(dispatcher.call("reconcile.propose_check", K, payload, Caller(kind, client="tests"))).envelope
+
+
+@pytest.mark.parametrize("kind", ["agent", "assistant"])
+def test_s2003_an_ai_callers_failing_check_is_refused(kind: CallerKind) -> None:
+    """ADR-0076 decision 5: "`check: anyway` (a failing check …) is window only"; A-accounts AI path item 6. Must not
+    pass: Beancount's `BalanceError` on the check the plan adds, for an AI app (`agent`) or the built-in assistant."""
+    refused = checks.when_agrees(kind, "Assets:Bank", CHECK_DATE, (beancount_error(),))
+    assert refused is not None
+    assert refused.code == ErrorCode.CHECK_DOES_NOT_AGREE
+
+
+def test_s2003_the_windows_failing_check_is_never_refused() -> None:
+    """ADR-0067: the window's person may save a failing check anyway (a reminder)."""
+    assert checks.when_agrees("window", "Assets:Bank", CHECK_DATE, (beancount_error(),)) is None
+
+
+@pytest.mark.parametrize(
+    "found",
+    [
+        beancount_error(account=None),  # fail closed: Beancount's error names no account
+        beancount_error(date=None),  # nor a date
+        beancount_error(account=None, date=None),
+    ],
+)
+def test_s2003_a_balance_error_that_does_not_say_which_check_it_is_counts_as_the_new_checks(
+    found: PreviewError,
+) -> None:
+    """INV-22, fail closed: a `BalanceError` that cannot be placed is read as the new check's, never as another's."""
+    assert checks.own_check_fails((found,), "Assets:Bank", CHECK_DATE)
+    assert checks.when_agrees("agent", "Assets:Bank", CHECK_DATE, (found,)) is not None
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        beancount_error(account="Assets:Broker:Cash"),  # another account's check the plan breaks: a flag (decision 3)
+        beancount_error(date="2024-03-01"),  # the account's later check: the reconciled-balance guard's flag
+        beancount_error("ValidationError", date="2024-01-31"),  # an unused pad (Beancount's own type for it)
+        beancount_error("ValidationError"),  # a check before the account opens: advice, not a failing check
+        beancount_error("BalanceCheckExists", advice=True),  # Finzytrack's own advice
+    ],
+)
+def test_s2003_an_ai_callers_plan_with_only_other_errors_is_not_refused(other: PreviewError) -> None:
+    """What stays silent: only a failing check the plan itself adds is refused; every other new error stays advice the
+    AI relays (ADR-0076 decision 3)."""
+    assert not checks.own_check_fails((other,), "Assets:Bank", CHECK_DATE)
+    assert checks.when_agrees("agent", "Assets:Bank", CHECK_DATE, (other,)) is None
+
+
+def test_s2003_any_failing_commodity_of_the_check_refuses() -> None:
+    """A check of two commodities is two `balance` entries; one failing is enough."""
+    errors = (beancount_error("ValidationError"), beancount_error())
+    assert checks.when_agrees("assistant", "Assets:Bank", CHECK_DATE, errors) is not None
+
+
+@pytest.mark.error_code("CHECK_DOES_NOT_AGREE")
+def test_s2003_the_assistants_propose_of_a_failing_check_keeps_no_plan(rig: CheckRig) -> None:
+    """Through the operation: the assistant's propose is refused `CHECK_DOES_NOT_AGREE` by the preview's guard, so no
+    plan is kept (`submit_preview`: a guard's refusal keeps none) and no AI can apply one."""
+    rig.previews.answer = with_errors(beancount_error())
+    with pytest.raises(DomainError) as refused:
+        as_caller(rig, "assistant", check())
+    assert refused.value.code == ErrorCode.CHECK_DOES_NOT_AGREE
+    assert rig.previews.ai == [True]
+
+
+def test_s2003_the_windows_propose_of_a_failing_check_lists_it_to_acknowledge(rig: CheckRig) -> None:
+    """The window keeps "Save anyway?" (ADR-0067): the same plan is kept with Beancount's error to acknowledge.
+    @regression-guard: it holds on the base too (the rule must not reach the window)."""
+    rig.previews.answer = with_errors(beancount_error())
+    answer = ok(rig, check())
+    assert [e["type"] for e in answer["data"]["new_errors"]] == ["BalanceError"]
+    assert answer["data"]["ack_required"] is True
+    assert as_caller(rig, "window", check()).data.ack_required is True
+
+
+def test_s2003_the_assistants_agreeing_check_is_planned(rig: CheckRig) -> None:
+    assert list(as_caller(rig, "assistant", check()).data.new_errors) == []
+
+
+def test_s2003_the_only_propose_that_adds_a_balance_check_is_propose_check() -> None:
+    """The population (S2003: every write operation on the lane checked for the rule): the registry's proposes, each by
+    the engine mutator it plans. Only `balance.add` writes a `balance` or `pad`: `txn.add` writes one transaction,
+    `data.undo` takes a change's lines back out (no producer here removes a check, so an undo never writes one back).
+    A new propose that adds a check must apply `when_agrees` and be named here. @regression-guard: a population pin."""
+    proposes = sorted(op.name for op in REGISTRY.ops if op.kind == "propose")
+    assert proposes == ["changes.propose_undo", "reconcile.propose_check", "transactions.add"]

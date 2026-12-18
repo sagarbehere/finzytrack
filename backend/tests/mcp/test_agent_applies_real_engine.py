@@ -230,6 +230,74 @@ def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig_newline: 
     assert got["change"]["applier"]["kind"] == "agent"
 
 
+POCKET_90 = {"account": "Assets:Pocket", "day_end": "2026-12-01", "amounts": [{"number": "90.00", "commodity": "USD"}]}
+"""A check the ledger does not agree with: the statement says 90.00 USD; Assets:Pocket holds 100.00 USD then."""
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.error_code("CHECK_DOES_NOT_AGREE")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_an_agents_check_the_ledger_does_not_agree_with_is_refused_and_nothing_is_written(rig: Rig) -> None:
+    """S2003 (the broad review's E-2 and E-18; ADR-0076 decision 5: "`check: anyway` (a failing check …) is window
+    only"; A-accounts AI path item 6: "when the ledger already agrees"). Must not pass: an AI app's propose of a check
+    Beancount fails is answered with a plan whose `BalanceError` it may acknowledge and save (before S2003, on base
+    d22df986, its acknowledged apply wrote `2026-12-02 balance Assets:Pocket  90.00 USD` to the real ledger). Refused
+    `CHECK_DOES_NOT_AGREE`, nothing planned, written or recorded; its agreeing check right after is planned (the AI
+    slot is free again)."""
+    before = ledger_bytes(rig.folder)
+    err = error_of(rig.tool("reconcile_propose_check", **POCKET_90))
+    assert (err["code"], err["data_safe"]) == ("CHECK_DOES_NOT_AGREE", True)
+    assert ledger_bytes(rig.folder) == before
+    assert rig.records() == []
+    agrees = {**POCKET_90, "amounts": [{"number": "100.00", "commodity": "USD"}]}
+    plan = data_of(rig.tool("reconcile_propose_check", **agrees))
+    assert plan["new_errors"] == []
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.error_code("PLAN_NOT_PROPOSED_BY_CALLER")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_the_window_saves_a_check_that_does_not_agree_anyway_and_an_agent_cannot_apply_that_plan(
+    rig: Rig,
+) -> None:
+    """S2003: "Save anyway" stays the window's (ADR-0067, ADR-0076 decision 5). The window's propose of the same
+    check lists Beancount's `BalanceError` to acknowledge; an AI app's apply of that plan with the key acknowledged is
+    refused with nothing written (S0286: an AI applies only its own plans); the window's acknowledged apply saves it.
+    @regression-guard: it holds on the base too (the rule must not reach the window, nor open the window's plan to an
+    AI)."""
+    before = ledger_bytes(rig.folder)
+    plan = call(rig.user, "reconcile.propose_check", rig.key, POCKET_90).envelope.data
+    assert [e.type for e in plan.new_errors] == ["BalanceError"]
+    keys = [e.key for e in plan.new_errors]
+    args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash, "acknowledged_error_keys": keys}
+    err = error_of(rig.tool("changes_apply", **args))
+    assert (err["code"], err["data_safe"]) == ("PLAN_NOT_PROPOSED_BY_CALLER", True)
+    assert ledger_bytes(rig.folder) == before
+    assert rig.records() == []
+    saved = call(rig.user, "changes.apply", rig.key, args).envelope.data
+    assert saved.status == "applied"
+    after = ledger_bytes(rig.folder)
+    assert any(b"2026-12-02 balance Assets:Pocket  90.00 USD" in data for data in after.values())
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_an_agents_check_that_its_pad_makes_agree_is_saved(rig: Rig) -> None:
+    """S2003, what stays allowed: with a pad, Beancount fills the difference and the check passes, so the AI's plan has
+    no failing check and is saved (the pad is the user's asked-for write-off, shown in Activity with Undo; ADR-0076's
+    "the agent may save fixes and a write-off line"). @regression-guard: it holds on the base too (the rule must not
+    refuse a check Beancount passes)."""
+    plan = data_of(rig.tool("reconcile_propose_check", **POCKET_90, pad_from="Equity:Topups"))
+    assert plan["new_errors"] == []
+    applied = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert applied["status"] == "applied"
+    after = ledger_bytes(rig.folder)
+    assert any(b"2026-12-01 pad Assets:Pocket Equity:Topups" in data for data in after.values())
+    assert any(b"2026-12-02 balance Assets:Pocket  90.00 USD" in data for data in after.values())
+
+
 @pytest.mark.op("changes.apply")
 @pytest.mark.error_code("PLAN_NOT_PROPOSED_BY_CALLER")
 def test_an_agents_apply_of_the_windows_plan_is_refused_with_nothing_written_and_the_window_then_saves_it(

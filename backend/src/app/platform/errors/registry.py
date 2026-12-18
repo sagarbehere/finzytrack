@@ -62,6 +62,7 @@ class ErrorCode(StrEnum):
     EDIT_SENT_TO_ADD = "EDIT_SENT_TO_ADD"
     PAD_NOT_OFFERED = "PAD_NOT_OFFERED"
     EARLIER_PAD_FILLS_SECURITY = "EARLIER_PAD_FILLS_SECURITY"
+    CHECK_DOES_NOT_AGREE = "CHECK_DOES_NOT_AGREE"
     ACK_UNEXPECTED = "ACK_UNEXPECTED"
     WRITE_REFUSED_UNINTENDED_CHANGE = "WRITE_REFUSED_UNINTENDED_CHANGE"
     WRITE_REFUSED_CHECK_FAILED = "WRITE_REFUSED_CHECK_FAILED"
@@ -777,6 +778,24 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Change or remove that pad first (the details name its date and source), then record the check.",
             details=EarlierPadFillsSecurityDetails,
+            see=None,
+        ),
+        ErrorSpec(
+            ErrorCode.CHECK_DOES_NOT_AGREE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,  # the ledger and the check are the same the next time
+            # S2003 (ADR-0076 decision 5): an AI records a balance check only when the ledger already agrees; a failing
+            # check ("Save anyway") is the window's. One text for every kind of failure (the generic-cause rule)
+            message=(
+                "Your ledger does not agree with this balance check, and an AI may record a check only when it does."
+                " Nothing was changed."
+            ),
+            data_safe=True,  # refused before any plan was kept: nothing was written
+            next_step=(
+                "Find and fix the difference first, or record the check yourself in Finzytrack, where you can save it"
+                " anyway."
+            ),
+            details=None,
             see=None,
         ),
         ErrorSpec(

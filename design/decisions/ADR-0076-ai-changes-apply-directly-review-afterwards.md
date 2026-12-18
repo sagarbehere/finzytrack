@@ -52,6 +52,10 @@ Owner, 2026-12-12, on the Accounts design's mock-up v2 and its redraw (`design/s
 ## Note (2026-12-13): an AI may undo any change
 The owner, 2026-12-13, in session, asked by S0317 (U2-11) whether an agent may undo a change it did not save, since such an undo has no Undo of its own ("Undo once, no redo", ADR-0073 amendment of 2026-12-07), verbatim: "Any change". So an AI may undo any change, the user's or another app's. Stated limit beside decision 4: that one kind of AI change, an undo, is listed "Not reviewed" with no Undo; a change it took out comes back only by entering it again. Recorded in shared-layer §3.3 and `design/inbox/answered/20261213-agent-undo-of-others-changes.md`.
 
+## Note (2026-12-18): decision 5 as built for a plain balance check (S2003)
+
+The broad review found (E-2, E-18) that on `lane/accounts` an AI app could acknowledge Beancount's `BalanceError` and save a failing check on the real ledger once S2001 promoted `balance.add`; S2003 confirmed it with a test on a copy. Since S2003, `reconcile.propose_check` refuses an AI caller's (`agent` or `assistant`) plan whose new errors include a `BalanceError` on the check it adds: `CHECK_DOES_NOT_AGREE`, no plan kept (`app.accounts.checks.when_agrees`, in the preview's guard). The window's propose is unchanged: the error is listed and "Save anyway" saves it. A check that a pad makes agree is not refused (the pad is the write-off the user asked for). `reconcile.propose_fix` (`check: when_agrees`, not built) is to use the same rule. No change to the decision.
+
 ## References
 
 ADR-0033 (superseded in part), ADR-0067, ADR-0073 and its note and amendment; INV-13; shared-layer §2.4, §4.4, §6; S-U2 D2, D10, U2-11; BL-0476, BL-0495, BL-0498, BL-0499; CAP-AI-PROPOSALS, CAP-AI-LEDGER-WRITES, CAP-RECON-MCP, CAP-DOC-TXN, CAP-DOC-ACCOUNT.
