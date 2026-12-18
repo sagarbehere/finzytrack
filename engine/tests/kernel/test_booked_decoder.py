@@ -93,6 +93,7 @@ def test_a_plugins_null_flag_and_date_time_decode() -> None:
     """S1019 V-2: the mirror writes a plugin's transaction with no flag (`flag=None`) as NULL and a `datetime` date as
     its ISO text: values it writes, so they decode; each consumer decides (the preview lists no entries, the resolver
     refuses the transaction as a plugin's). Must not pass: `Unreadable`."""
+    assert one(row(transaction_date="2024-01-05T09:30:00.250000+05:30")).date == "2024-01-05T09:30:00.250000+05:30"
     txn = one(row(transaction_flag=None, transaction_date="2024-01-05T00:00:00"))
     assert (txn.flag, txn.date) == (None, "2024-01-05T00:00:00")
     assert txn.head() == ("2024-01-05T00:00:00", None, None, "lunch")
@@ -129,6 +130,8 @@ DAMAGED: list[tuple[str, dict[str, object], str]] = [
     ("metadata that is a JSON list", {"transaction_metadata_json": "[1]"}, "booked (as none)"),
     ("a date that is not text", {"transaction_date": 20240105}, "found (as unreadable, one reference)"),
     ("a date that is not a date", {"transaction_date": "2024-13-05"}, "found"),
+    ("a date in another ISO spelling", {"transaction_date": "20240105"}, "booked and found"),
+    ("a date-time in another ISO spelling", {"transaction_date": "2024-01-05 00:00"}, "found"),
     ("a flag that is a number", {"transaction_flag": 7}, "neither (found: unreadable, one reference)"),
     ("a payee that is not text", {"transaction_payee": 7}, "found (as unreadable, one reference)"),
     ("a narration that is NULL", {"transaction_narration": None}, "found (as unreadable, one reference)"),

@@ -206,22 +206,31 @@
   an `int` or NULL. So the only values the builder writes that the decoder refused were the NULL flag and the
   date-time; both now decode.
 
+- Round 2, head a7b9b992: PASS (V-1..V-5 closed). Two Low notes, fixed in the landing commit:
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| N-1 | Low | d | The decoder's stated limit overstated: SQLite's TEXT affinity stores a plugin's numeric flag or payee as text, which decodes; only a `NaN` amount fails the whole read. Docstring narrowed. |
+| N-2 | Low | c | `_date` took any `datetime.fromisoformat` text; it now takes exactly `date.isoformat()` or `datetime.isoformat()` spellings; `test_booked_decoder.py` cases "a date in another ISO spelling" and "a date-time in another ISO spelling" restored, a full date-time with fraction and offset decodes; mutant `date-any-spelling` killed (1/1). |
+
 ## Golden changes
 - `tests/ledger/test_txn_batch.py`: `test_found_of_rows_groups_by_ordinal_and_skips_other_shapes` and
   `test_found_of_rows_adds_every_other_transaction_at_a_named_place` removed: they pinned the former decoder's
   per-transaction `None` and skipped rows, which the stricter rule replaces (each case moved to
   `tests/kernel/test_booked_decoder.py` with its new expectation: the whole read fails; the selection's cases to
   `test_referenced_...`). The two `targets_unread` tests now damage a real row of the in-memory mirror instead of
-  handing `resolve` a `Found` with no fields (that state no longer exists). Verifier verdict: pending.
+  handing `resolve` a `Found` with no fields (that state no longer exists). Verifier verdict: accepted (round 2 PASS).
 - `tests/mirror/test_publish.py`: `test_booked_rows_of_another_shape_read_as_none` removed (its three shapes and the
   disagreeing rows are cases of the new decoder test); `test_read_booked_reads_only_...` reads `BookedTxn`'s place
-  and `BookedPosting`s (the same values). Verifier verdict: pending.
+  and `BookedPosting`s (the same values). Verifier verdict: accepted (round 2 PASS).
 - Fix round 1 (V-2): `tests/kernel/test_booked_decoder.py`'s cases "a flag that is NULL" and "a date in another ISO
   spelling" removed (both are values the decoder now accepts; the first is the mirror's own), "a flag that is a
   number" added; the store's damaged-row case `transaction_flag = NULL` replaced by a date that is no date;
   `test_txn_batch.py::test_a_row_at_the_place_that_cannot_be_read_refuses[transaction_flag]` replaced by
-  `[transaction_tags]` (the NULL flag is now the plugin rule's, tested apart). Verifier verdict: pending.
+  `[transaction_tags]` (the NULL flag is now the plugin rule's, tested apart). Verifier verdict: accepted (round 2 PASS).
 - `tests/ledger/test_save.py`, `test_source_edit.py`: the two pins of three equal suffix constants removed (one
-  constant now; the guard refuses a second). Verifier verdict: pending.
+  constant now; the guard refuses a second). Verifier verdict: accepted (round 2 PASS).
 
 ## Retro
+- Build ~3 h, fix ~1 h, 2 verifier rounds, findings 0H/2M/3L (+1 optional Low, 2 Low notes at landing). Cheaper gate: the brief's "the mirror never writes it" claims should have been checked against the row builder (`rows.posting_rows`) and the column types, not the spec, before choosing the stricter rule (V-2). Process checks: privacy scan 1 catch (64-hex digests; the hash-pin form) / 0 false positive; pre-commit ruff 1 catch.
+- Owner batch: the `key_digest` golden is in place; before any Beancount or Python bump, the versioned key serialization (BL-1035's later part, your migration call) must land or the golden must still pass.

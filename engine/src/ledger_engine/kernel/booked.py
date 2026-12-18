@@ -18,9 +18,9 @@ date-time; the resolver refuses such a transaction as a plugin's):
   transaction, one no written entry stands at);
 - the metadata NULL (an entry without any) or the text of a JSON object; its place is Beancount's own
   (`place.Place.of`: a text `filename` and an integer `lineno`), else none (a user's `lineno:` line, a plugin's);
-- the date ISO text of a date or a date-time (a plugin may give a `datetime`, written `2024-01-05T00:00:00`), kept
-  as text; the flag text or NULL (a plugin's transaction may have none); the payee text or NULL; the narration text;
-  the tags and the links the text of a JSON list of text;
+- the date exactly as `date.isoformat()` or `datetime.isoformat()` writes it (a plugin may give a `datetime`,
+  written `2024-01-05T00:00:00`), kept as text; the flag text or NULL (a plugin's transaction may have none); the
+  payee text or NULL; the narration text; the tags and the links the text of a JSON list of text;
 - each posting's account text, its amount NULL (booking left none) or the text of a finite decimal, its currency
   text or NULL, its `source_posting_index` NULL (no written posting stands at it) or an `int`;
 - every row of one ordinal the same in every transaction column.
@@ -31,8 +31,8 @@ took others as they came (any ordinal, metadata that was not a JSON object, an a
 marked a transaction "unreadable" for that reference only (rows of one transaction that disagreed: the first row's
 taken). Where they disagreed on a value the mirror cannot write, the stricter rule holds; a value it can write (a NULL
 flag, a date-time) decodes and each consumer keeps its former answer (`tests/kernel/test_booked_decoder.py` names each
-case and the decoder that accepted it). Stated limit: a value only a plugin gives in a shape no Beancount field has (a
-flag or payee that is a number, a `NaN` amount) fails the whole read.
+case and the decoder that accepted it). Stated limit: a plugin's `NaN` amount (written `NaN`) fails the whole read
+(a flag or payee a plugin makes a number is stored as text by the column's TEXT affinity, and decodes as that text).
 """
 
 from __future__ import annotations
@@ -222,12 +222,14 @@ def _meta(value: object) -> dict[str, object]:
 
 def _date(value: object) -> str:
     text = _text(value, "a date that is not text")
-    try:
-        datetime.datetime.fromisoformat(text)  # a date's or a date-time's ISO text
-    except ValueError as e:
-        what = "a date that is not one"
-        raise _bad(what) from e
-    return text
+    for kind in (datetime.date, datetime.datetime):  # the row builder's `txn.date.isoformat()`, either type
+        try:
+            if kind.fromisoformat(text).isoformat() == text:
+                return text
+        except ValueError:
+            continue
+    what = "a date that is not one the mirror writes"
+    raise _bad(what)
 
 
 def _names(value: object, what: str) -> tuple[str, ...]:
