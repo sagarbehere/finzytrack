@@ -128,7 +128,8 @@
     `rows.ts` `markers` (the Status column's "Breaks balance": a different meaning, kept; D6).
 
 ## Verifier
-- Round 1, head 7d91b9a1: PASS WITH FINDINGS. A short round 2 follows (V-1 is class (a) in product copy).
+- Round 1, head 7d91b9a1: PASS WITH FINDINGS (V-1 Medium (a), V-2 Low (d), one question on bell history).
+- Round 2, head 94060c79 (fix round 1): PASS; V-1 and V-2 closed, nothing new. The landing commit also brings S-U2's band example sentences in line ("after this change"; docs only).
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
@@ -141,3 +142,11 @@
   certainty ignoring the save, and ignoring the total).
 - Decision (agent): the conditional title is in the past ("If an AI’s change was saved, it broke …") where the page
   says "it breaks": the past stays true after a later undo, which a bell entry (history) needs.
+
+## Retro
+- Build about 2 h of agent time, most of it waiting on the load rule (other lanes held the load at 20-120 for long
+  stretches); fix 40 min; 2 verifier rounds; findings 0H/1M/1L. Cheaper gate: none needed; the verifier's V-1 was a
+  copy consequence of admitting more states that the brief's D4 named but did not follow through to the gap sentence.
+  Process checks: mutants 14 tried, 14 killed; heavy gate fired as designed (no false positive).
+- For the owner: the band now also tells AI changes whose save cannot be told and ones an AI undid itself; their
+  lines say "If an AI’s change was saved, …" or name the state, and never claim a gap the undo may have closed.

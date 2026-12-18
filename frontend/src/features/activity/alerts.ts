@@ -35,7 +35,7 @@ export const ALERT_TITLE = 'An AI’s change broke a reconciled balance.'
 export const IF_SAVED_TITLE = 'If an AI’s change was saved, it broke a reconciled balance.'
 
 /** A change the band and the bell tell, with its time. */
-export interface FlaggedChange extends ListedChange {
+interface FlaggedChange extends ListedChange {
   readonly at: string
 }
 
