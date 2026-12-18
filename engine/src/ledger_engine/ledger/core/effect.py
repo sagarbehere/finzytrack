@@ -225,10 +225,23 @@ def _legs(t: port.Transaction) -> tuple[Leg, ...]:
     return tuple(out)
 
 
+def _listable(t: bk.BookedTxn) -> bool:
+    """Whether a booked transaction can be listed: a flag and a date (a plugin's transaction with no flag, or with a
+    date-time, has none; the list is then absent, as when its read failed before S1019)."""
+    if t.flag is None:
+        return False
+    try:
+        datetime.date.fromisoformat(t.date)
+    except ValueError:
+        return False
+    return True
+
+
 def _shown(t: port.Transaction | bk.BookedTxn) -> Shown:
     if isinstance(t, bk.BookedTxn):
         legs = tuple(Leg(p.account, values.number(p.amount), p.currency) for p in t.postings)
-        return Shown(t.date, t.flag, t.payee, t.narration, t.tags, t.links, legs)
+        flag = t.flag or ""  # never empty: `entries` lists none unless every booked transaction is `_listable`
+        return Shown(datetime.date.fromisoformat(t.date), flag, t.payee, t.narration, t.tags, t.links, legs)
     return Shown(
         t.date,
         str(t.flag),
@@ -336,6 +349,8 @@ def entries(
     load, `booked` the baseline's booked transactions of `wanted`'s digests (None: not read). Raises `ValueError`
     when the entries found are not the intended ones (the contract's step then refuses)."""
     if (intent.replaces or intent.removes) and booked is None:
+        return None
+    if booked is not None and not all(_listable(b) for found in booked.values() for b in found):
         return None
     before: dict[tuple[str, int], Seen] = {}
     old_at: dict[str, dict[int, port.Directive]] = {}

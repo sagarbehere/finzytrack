@@ -1116,3 +1116,22 @@ def test_a_crlf_cost_label_over_two_lines_is_kept_when_the_units_change(tmp_path
     lg = Ledger.make(tmp_path, {"main.beancount": text.encode()})
     new = lg.after(edit(lg, "buyv", postings=[{"index": 0, "units": "10.0"}, {"index": 1, "units": "-2000.0"}]))
     assert new == text.replace("10 VTI {200.00", "10.0 VTI {200.00").replace("-2000.00 USD", "-2000.0 USD")
+
+
+def test_a_posting_booked_in_parts_is_summed_exactly_past_28_digits() -> None:
+    """S1019 V-4 (must not pass: the parts summed in Python's 28-digit context): a written number with a cost that
+    booking splits over lots is the parts' exact sum (`values.EXACT`), here 32 digits; a part off in its last
+    digit is not. (A buy: Beancount's parser negates a written `-` number in its 28-digit context.)"""
+    text = '2024-03-01 * "buy"\n  Assets:Broker  1.0000000000000000000000000000001 STK {}\n  Assets:Cash\n'
+    (entry,) = parser.parse_string(text, "/L/main.bean")[0]
+    assert isinstance(entry, data.Transaction)
+
+    def legs(second: str) -> list[bk.BookedPosting]:
+        return [
+            bk.BookedPosting(0, "Assets:Broker", Decimal("0.5"), "STK"),
+            bk.BookedPosting(0, "Assets:Broker", Decimal(second), "STK"),
+            bk.BookedPosting(1, "Assets:Cash", Decimal(7), "USD"),
+        ]
+
+    assert targets.postings_as_written(entry, legs("0.5000000000000000000000000000001"))
+    assert not targets.postings_as_written(entry, legs("0.5000000000000000000000000000002"))

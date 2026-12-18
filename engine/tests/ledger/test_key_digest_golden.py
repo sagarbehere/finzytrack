@@ -7,11 +7,13 @@ records, the staged drafts and Activity's "every change that names it" (backend)
 changes any of those texts changes every digest, and the stored records then silently stop matching their entries.
 
 So this test pins the digests of fixed entries: every kind the mirror keys (`rows.KEYED`) and the parts of a
-transaction whose text a dependency could change (each metadata value type, tags and links, a posting's flag and
-metadata, a cost with a date and a label, an empty and a total cost, a per-unit and a total price, a left-out number,
-a payee written `""`, a zero with a sign). It must never be "updated" to make an upgrade pass: the rule in
-`engine/CLAUDE.md` is that before any Beancount or Python bump it still passes, or a versioned canonical
-serialization (BL-1035's later part) lands first, with the owner's answer on how older trail records are read.
+transaction whose text a dependency could change (each metadata value type, a key with no value, a tag as a value,
+tags and links, a posting's flag and metadata, a cost with a date and a label, an empty and a total cost, a per-unit
+and a total price, a price without a cost, a left-out number, a payee written `""`, a zero with a sign). It must
+never be "updated" to make an upgrade pass: the rule in `engine/CLAUDE.md` is that before any Beancount or Python
+bump it still passes, or a versioned canonical serialization (BL-1035's later part) lands first, with the owner's
+answer on how older trail records are read. A metadata value written as a tag (`label: #food`) and as text
+(`label: "food"`) have one key, like an account written bare or quoted (`entry_keys`' docstring).
 
 Two things the key cannot tell apart, recorded here as found (S1019): `Amount`'s text drops the sign of a zero, so
 `-0.00 USD` and `0.00 USD` have one key (`ZERO_SIGN`); and a `document`'s key holds its file's resolved path, so its
@@ -62,6 +64,11 @@ LEDGER = """\
 2024-01-08 balance Assets:Broker:Cash  100.00 ~ 0.01 USD
 2024-01-09 note Assets:Broker:Cash "called the broker"
   ref: "n-1"
+2024-01-11 * "Shop" "price only"
+  empty:
+  label: #food
+  Assets:Broker:Cash  -10.00 EUR @ 1.10 USD
+  Expenses:Food
 2024-12-31 close Expenses:Food
 """
 
@@ -78,6 +85,7 @@ GOLDEN: tuple[dict[str, str], ...] = (
     {"kind": "Pad", "sha256": "8f0cd926de20ca6f87941d216bcbd8320fd610b5e03f1d972e8e098582f50462"},
     {"kind": "Balance", "sha256": "61862f4bf5cd790c1c840f4e6e3b414be38c2327b2f1864819b0f410d511e484"},
     {"kind": "Note", "sha256": "dcda4da6bf0814a0e63a45a156809afcf0e454b13b23236129016253f629c77f"},
+    {"kind": "Transaction", "sha256": "6235c4574ca70ae1ebcbd51760d8ab0ae09c609bb167b9dde5f58d12432cc6c8"},
     {"kind": "Close", "sha256": "5e2192ef28553aa6d0c21b7740338ea0930196cb0f0a3a03600140ccbf555052"},
 )
 

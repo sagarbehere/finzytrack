@@ -10,7 +10,6 @@ decoder that accepted it before.
 
 from __future__ import annotations
 
-import datetime
 import sqlite3
 from collections.abc import Sequence
 from decimal import Decimal
@@ -67,7 +66,7 @@ def test_a_transaction_decodes_into_one_booked_txn() -> None:
         key_digest=D,
         place=Place("/L/main.bean", 3),
         meta={"filename": "/L/main.bean", "lineno": 3, "memo": "x"},
-        date=datetime.date(2024, 1, 5),
+        date="2024-01-05",
         flag="*",
         payee=None,
         narration="lunch",
@@ -88,6 +87,15 @@ def test_the_mirrors_legitimate_nulls_decode() -> None:
     assert (txn.key_digest, txn.place, txn.meta) == (None, None, {})
     assert txn.postings == (bk.BookedPosting(None, "Equity:Pad", None, None),)
     assert one(row(transaction_payee="Shop")).payee == "Shop"
+
+
+def test_a_plugins_null_flag_and_date_time_decode() -> None:
+    """S1019 V-2: the mirror writes a plugin's transaction with no flag (`flag=None`) as NULL and a `datetime` date as
+    its ISO text: values it writes, so they decode; each consumer decides (the preview lists no entries, the resolver
+    refuses the transaction as a plugin's). Must not pass: `Unreadable`."""
+    txn = one(row(transaction_flag=None, transaction_date="2024-01-05T00:00:00"))
+    assert (txn.flag, txn.date) == (None, "2024-01-05T00:00:00")
+    assert txn.head() == ("2024-01-05T00:00:00", None, None, "lunch")
 
 
 @pytest.mark.parametrize(
@@ -121,8 +129,7 @@ DAMAGED: list[tuple[str, dict[str, object], str]] = [
     ("metadata that is a JSON list", {"transaction_metadata_json": "[1]"}, "booked (as none)"),
     ("a date that is not text", {"transaction_date": 20240105}, "found (as unreadable, one reference)"),
     ("a date that is not a date", {"transaction_date": "2024-13-05"}, "found"),
-    ("a date in another ISO spelling", {"transaction_date": "20240105"}, "booked and found"),
-    ("a flag that is NULL", {"transaction_flag": None}, "found"),
+    ("a flag that is a number", {"transaction_flag": 7}, "neither (found: unreadable, one reference)"),
     ("a payee that is not text", {"transaction_payee": 7}, "found (as unreadable, one reference)"),
     ("a narration that is NULL", {"transaction_narration": None}, "found (as unreadable, one reference)"),
     ("tags that are not JSON", {"transaction_tags": "["}, "found (as unreadable, one reference)"),
@@ -248,7 +255,7 @@ def _generation(tmp_path: Path) -> tuple[Path, str]:
     ("column", "value"),
     [
         ("amount", "x"),
-        ("transaction_flag", None),
+        ("transaction_date", "not a date"),
         ("transaction_metadata_json", "[1]"),
         ("source_posting_index", "zero"),
     ],

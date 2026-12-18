@@ -58,7 +58,6 @@ changes only in type (a number to the same text) reads as the same value, so it 
 
 from __future__ import annotations
 
-import datetime
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -84,10 +83,11 @@ class Located:
     shown: tuple[bk.BookedTxn, ...]
 
 
-def head(entry: port.Transaction) -> tuple[datetime.date, str, str | None, str]:
+def head(entry: port.Transaction) -> tuple[str, str | None, str | None, str]:
     """The written entry's fields a plugin's occurrence or rewrite differs in, as `BookedTxn.head` shows a loaded
-    one (a narration written as none is `\"\"`, as the mirror stores it)."""
-    return entry.date, str(entry.flag), entry.payee, entry.narration or ""
+    one (the date's ISO text; a narration written as none is `""`, as the mirror stores it). A plugin's date-time, or
+    its transaction with no flag, differs."""
+    return entry.date.isoformat(), entry.flag, entry.payee, entry.narration or ""
 
 
 def meta_shown(entry: port.Transaction) -> Mapping[str, object]:

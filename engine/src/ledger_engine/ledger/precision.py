@@ -64,6 +64,12 @@ digits is in one (its digits from the first to the last are), so a file without 
 _RUN: Final = re.compile(rb"[0-9.,]+")
 """A run of digits, separators and points: a number Beancount's lexer reads is inside one (`Lexed.as_written`)."""
 
+_FILL: Final = decimal.Context(
+    prec=CHECK_DIGITS, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
+)
+"""Beancount's fill computed with 64 digits, refusing a nonzero digit it would cut. Not `values.EXACT`, which also
+traps `Rounded`: a weight whose product has more than 64 digits only because of trailing zeros is still the exact
+amount, and refusing it would warn falsely (S1019 V-1)."""
 _QUANTIZE: Final = decimal.Context(prec=CHECK_DIGITS, traps=[decimal.InvalidOperation, decimal.Overflow])
 _NORMAL: Final = decimal.Context(prec=10_000)
 """Wide enough to normalize a written number without cutting it below 28 digits (normalizing rounds to the context)."""
@@ -247,7 +253,7 @@ def _exact(written: Sequence[port.Posting], currency: str, options: port.Options
     """Beancount's fill of `currency` with 64 digits, from the postings as written (the weight and the tolerance it
     infers both: a number Beancount cut also coarsens the tolerance it infers); None when 64 digits are too few."""
     try:
-        with decimal.localcontext(values.EXACT):  # the engine's one exact context (64 digits)
+        with decimal.localcontext(_FILL):
             weight = port.fill_weight(written, currency)
         with decimal.localcontext(_QUANTIZE):
             return port.quantize_fill(written, currency, weight, options)

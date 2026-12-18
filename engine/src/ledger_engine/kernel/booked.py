@@ -9,15 +9,18 @@ resolver, S0330). The last two decode the same columns (`COLUMNS`) into one clas
 (`decode`); the preview (`ledger.core.effect`) and the resolver (`ledger.core.targets`) project from it.
 `tests/architecture/test_kernel_homes.py` holds that only this module names a column only `postings` has.
 
-**One validation, failing closed** (INV-22). Every value must have the mirror's shape (the mirror spec's `postings`
-columns), else the whole read fails (`Unreadable`, a `ValueError`; the store answers None), never one transaction of
-it and never a row skipped:
+**One validation, failing closed** (INV-22). Every value must be one the mirror's row builder can write
+(`mirror.core.rows.posting_rows` over any load, a plugin's output included, into the table's nullable columns), else
+the whole read fails (`Unreadable`, a `ValueError`; the store answers None), never one transaction of it and never a
+row skipped. What a consumer needs beyond that is its own rule (the preview lists no entries for a NULL flag or a
+date-time; the resolver refuses such a transaction as a plugin's):
 - the ordinal an `int`; the TransactionId and the content hash text; the key digest text or NULL (a padding
   transaction, one no written entry stands at);
 - the metadata NULL (an entry without any) or the text of a JSON object; its place is Beancount's own
   (`place.Place.of`: a text `filename` and an integer `lineno`), else none (a user's `lineno:` line, a plugin's);
-- the date canonical ISO text (`date.fromisoformat(t).isoformat() == t`); the flag text; the payee text or NULL; the
-  narration text; the tags and the links the text of a JSON list of text;
+- the date ISO text of a date or a date-time (a plugin may give a `datetime`, written `2024-01-05T00:00:00`), kept
+  as text; the flag text or NULL (a plugin's transaction may have none); the payee text or NULL; the narration text;
+  the tags and the links the text of a JSON list of text;
 - each posting's account text, its amount NULL (booking left none) or the text of a finite decimal, its currency
   text or NULL, its `source_posting_index` NULL (no written posting stands at it) or an `int`;
 - every row of one ordinal the same in every transaction column.
@@ -25,9 +28,11 @@ it and never a row skipped:
 Before S1019 two decoders read these rows (S1018 moved them here unchanged): the preview's raised on some shapes and
 took others as they came (any ordinal, metadata that was not a JSON object, an amount that was not a number, any
 `filename` and `lineno` as the place); the resolver's skipped a row whose id, hash or ordinal it could not read and
-marked a transaction "unreadable" for that reference only (a NULL flag, a date in another ISO spelling, rows of one
-transaction that disagreed: the first row's taken). Where they disagreed, the stricter rule holds
-(`tests/kernel/test_booked_decoder.py` names each case and the decoder that accepted it).
+marked a transaction "unreadable" for that reference only (rows of one transaction that disagreed: the first row's
+taken). Where they disagreed on a value the mirror cannot write, the stricter rule holds; a value it can write (a NULL
+flag, a date-time) decodes and each consumer keeps its former answer (`tests/kernel/test_booked_decoder.py` names each
+case and the decoder that accepted it). Stated limit: a value only a plugin gives in a shape no Beancount field has (a
+flag or payee that is a number, a `NaN` amount) fails the whole read.
 """
 
 from __future__ import annotations
@@ -145,7 +150,7 @@ class BookedTxn:
     """One loaded transaction as a generation's `postings` rows show it: its place in the load (`ordinal`), its
     TransactionId and content hash, the key digest of the written transaction at its place (None: none, or two),
     Beancount's own place from its metadata (None: none), its metadata (read back from JSON, location keys included;
-    `{}` for none), its own fields and its booked postings in the load's order."""
+    `{}` for none), its own fields (the date as the row's ISO text) and its booked postings in the load's order."""
 
     ordinal: int
     id: str
@@ -153,8 +158,8 @@ class BookedTxn:
     key_digest: str | None
     place: Place | None
     meta: Mapping[str, object]
-    date: datetime.date
-    flag: str
+    date: str
+    flag: str | None
     payee: str | None
     narration: str
     tags: tuple[str, ...]
@@ -165,7 +170,7 @@ class BookedTxn:
     def ref(self) -> Ref:
         return Ref(self.id, self.content_hash)
 
-    def head(self) -> tuple[datetime.date, str, str | None, str]:
+    def head(self) -> tuple[str, str | None, str | None, str]:
         """The fields a plugin's occurrence or rewrite differs in (`ledger.core.targets`' rules)."""
         return self.date, self.flag, self.payee, self.narration
 
@@ -215,17 +220,14 @@ def _meta(value: object) -> dict[str, object]:
     return cast("dict[str, object]", found)
 
 
-def _date(value: object) -> datetime.date:
+def _date(value: object) -> str:
     text = _text(value, "a date that is not text")
     try:
-        day = datetime.date.fromisoformat(text)
+        datetime.datetime.fromisoformat(text)  # a date's or a date-time's ISO text
     except ValueError as e:
         what = "a date that is not one"
         raise _bad(what) from e
-    if day.isoformat() != text:  # another spelling Python reads (`20240105`): not the mirror's
-        what = "a date in another spelling"
-        raise _bad(what)
-    return day
+    return text
 
 
 def _names(value: object, what: str) -> tuple[str, ...]:
@@ -270,7 +272,7 @@ def _transaction(columns: Sequence[object], postings: tuple[BookedPosting, ...])
         Place.of(meta),
         meta,
         _date(day),
-        _text(flag, "a flag that is not text"),
+        _optional_text(flag, "a flag that is not text"),
         _optional_text(payee, "a payee that is not text"),
         _text(narration, "a narration that is not text"),
         _names(tags, "tags that are not a list of text"),

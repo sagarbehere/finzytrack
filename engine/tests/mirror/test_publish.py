@@ -1114,7 +1114,7 @@ def test_read_booked_reads_only_the_named_digests_rows_from_the_named_generation
     assert got is not None
     assert list(got) == [lunch]
     [b] = got[lunch]
-    assert (b.place, b.date.isoformat(), b.payee, b.narration) == ((inc, 2), "2026-01-02", None, "Lunch")
+    assert (b.place, b.date, b.payee, b.narration) == ((inc, 2), "2026-01-02", None, "Lunch")
     assert b.postings == (
         bk.BookedPosting(0, "Expenses:Food", Decimal(5), "USD"),
         bk.BookedPosting(1, "Assets:Cash", Decimal(-5), "USD"),

@@ -8,17 +8,19 @@ the code does (its syntax tree), never by a name:
 - `postings`: a text naming a column only the `postings` table has, outside `kernel/booked.py` (the decoder and its
   statements) and `mirror/core/schema.py` (the table's definition). The mirror's row builder writes the rows by
   position (`mirror/core/rows.posting_rows`), so it names none.
-- the exact context: a `decimal.Context(...)` made, or a `decimal.localcontext(...)` given settings of its own,
+- the exact context: a `decimal.Context(...)` made, a `decimal.localcontext(...)` given settings of its own, the
+  thread's context (`getcontext()`) or a predefined one (`ExtendedContext`, `BasicContext`, `DefaultContext`) used,
   outside `kernel/values.py` (`EXACT`), except the reviewed sites in `CONTEXTS`.
 - the place: a `X["lineno"]` or `X.get("lineno")` outside `kernel/place.py`, except the reviewed sites in `PLACES`.
-- the suffixes: a text that is `.gpg` or `.asc`, or holds one, outside `kernel/paths.py`, except the reviewed sites in
-  `SUFFIXES`.
+- the suffixes: a text that holds `.gpg` or `.asc`, or is `gpg` or `asc`, in any letter case (ADR-0059), outside
+  `kernel/paths.py`, except the reviewed sites in `SUFFIXES`.
 
 Docstrings and comments are prose, never counted. A reviewed site is a function (or `<module>`) of a file, with its
 reason; a site no longer there fails too (stale). Each check is run on planted files, one per kind of site it claims
 to refuse (EP-29), beside the real tree, which must pass.
 
-Stated limits: a reader that names only the columns in `GENERIC` (or `SELECT *`) is not seen; nor is a value
+Stated limits: a reader that names only the columns in `GENERIC` (or `SELECT *`) is not seen; nor is a context
+reached through `sys.modules` or another module's name for it; nor is a value
 reached through a name built at run time (`meta[key]` with `key = "line" + "no"`), a column named only in text read
 from a file, a context made by `copy()` of another (`EXACT.copy()` is the home's own value)
 or by `Context.__new__`, a suffix spelled in parts. The backend is not checked: it never imports the kernel, its
@@ -47,8 +49,9 @@ SUFFIX_HOME: Final = "kernel/paths.py"
 
 CONTEXTS: Final[dict[tuple[str, str], str]] = {
     ("ledger/beancount_port.py", "<module>"): "Beancount's own context (Python's default), every load runs in it",
-    ("ledger/precision.py", "<module>"): "the quantize step of Beancount's fill, and a context wide enough to "
-    "normalize a written number: Beancount's rounding reproduced, not an exact sum",
+    ("ledger/precision.py", "<module>"): "Beancount's fill reproduced with 64 digits: its sum refuses a nonzero "
+    "digit cut but not trailing zeros (`values.EXACT` traps `Rounded`, which would warn falsely: S1019 V-1), its "
+    "quantize step, and a context wide enough to normalize a written number",
 }
 
 PLACES: Final[dict[tuple[str, str], str]] = {
@@ -123,42 +126,49 @@ def postings_columns(rel: str, tree: ast.Module) -> list[str]:
     ]
 
 
-def _decimal_names(tree: ast.Module) -> tuple[set[str], set[str], set[str]]:
-    """The names a module binds to `decimal`, to `decimal.Context` and to `decimal.localcontext`."""
-    modules, contexts, locals_ = set[str](), set[str](), set[str]()
+_PREDEFINED: Final = frozenset({"BasicContext", "ExtendedContext", "DefaultContext"})
+
+
+def _decimal_names(tree: ast.Module) -> tuple[set[str], dict[str, str]]:
+    """The names a module binds to `decimal`, and each name it imports from it (alias -> the name in `decimal`)."""
+    modules: set[str] = set()
+    imported: dict[str, str] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             modules |= {a.asname or a.name for a in node.names if a.name == "decimal"}
         elif isinstance(node, ast.ImportFrom) and node.module == "decimal":
-            contexts |= {a.asname or a.name for a in node.names if a.name == "Context"}
-            locals_ |= {a.asname or a.name for a in node.names if a.name == "localcontext"}
-    return modules, contexts, locals_
+            imported |= {a.asname or a.name: a.name for a in node.names}
+    return modules, imported
 
 
-def _is(func: ast.expr, attr: str, modules: set[str], names: set[str]) -> bool:
-    if isinstance(func, ast.Name):
-        return func.id in names
-    return (
-        isinstance(func, ast.Attribute)
-        and func.attr == attr
-        and isinstance(func.value, ast.Name)
-        and func.value.id in modules
-    )
+def _decimal_attr(node: ast.AST, modules: set[str], imported: dict[str, str]) -> str | None:
+    """The name in `decimal` an expression reads (`decimal.Context`, `Context` imported from it), or None."""
+    if isinstance(node, ast.Name):
+        return imported.get(node.id)
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
+        return node.attr
+    return None
 
 
 def contexts(rel: str, tree: ast.Module) -> list[tuple[str, str]]:
-    """`(where, what)` of each context made outside the home."""
+    """`(where, what)` of each context made, changed or borrowed outside the home: `Context(...)`, a
+    `localcontext(...)` with settings of its own, `getcontext()` (the thread's context, read to change it), and
+    Python's predefined contexts."""
     if rel == CONTEXT_HOME:
         return []
-    modules, made, local = _decimal_names(tree)
+    modules, imported = _decimal_names(tree)
     out: list[tuple[str, str]] = []
     for where, node in _functions(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        if _is(node.func, "Context", modules, made):
-            out.append((where, "a decimal context made"))
-        elif _is(node.func, "localcontext", modules, local) and (node.keywords or len(node.args) == 0):
-            out.append((where, "a local context with settings of its own"))
+        if isinstance(node, ast.Call):
+            name = _decimal_attr(node.func, modules, imported)
+            if name == "Context":
+                out.append((where, "a decimal context made"))
+            elif name == "localcontext" and (node.keywords or len(node.args) == 0):
+                out.append((where, "a local context with settings of its own"))
+            elif name == "getcontext":
+                out.append((where, "the thread's context"))
+        elif isinstance(node, ast.Name | ast.Attribute) and _decimal_attr(node, modules, imported) in _PREDEFINED:
+            out.append((where, "a predefined context"))
     return out
 
 
@@ -184,7 +194,11 @@ def places(rel: str, tree: ast.Module) -> list[tuple[str, str]]:
 def suffixes(rel: str, tree: ast.Module) -> list[tuple[str, str]]:
     if rel == SUFFIX_HOME:
         return []
-    return [(where, f"the text {text!r}") for where, text in _texts(tree) if ".gpg" in text or ".asc" in text]
+    return [
+        (where, f"the text {text!r}")
+        for where, text in _texts(tree)
+        if ".gpg" in text.lower() or ".asc" in text.lower() or text.lower() in {"gpg", "asc"}
+    ]
 
 
 def _tree() -> Iterator[tuple[str, ast.Module]]:
@@ -269,6 +283,10 @@ def test_a_docstring_naming_a_column_is_prose() -> None:
         "from decimal import Context as Ctx\nC = Ctx()\n",
         "import decimal\ndef f():\n    with decimal.localcontext(prec=200):\n        pass\n",
         "from decimal import localcontext\ndef f():\n    with localcontext():\n        pass\n",
+        "import decimal\ndef f():\n    decimal.getcontext().prec = 200\n",  # S1019 V-3
+        "from decimal import getcontext\ndef f():\n    getcontext().traps[0] = 1\n",
+        "import decimal\ndef f():\n    with decimal.localcontext(decimal.ExtendedContext):\n        pass\n",
+        "from decimal import BasicContext\nC = BasicContext.copy()\n",
     ],
 )
 def test_a_second_exact_context_is_refused(source: str) -> None:
@@ -313,6 +331,8 @@ def test_a_place_written_is_not_a_reader() -> None:
         'def f(p):\n    return p.lower().endswith(".asc")\n',
         'def f(p):\n    return p.endswith((".GPG".lower(), ".gpg"))\n',
         'def f(p):\n    return f"{p}.gpg"\n',
+        'def f(p):\n    return p.upper().endswith((".GPG", ".ASC"))\n',  # S1019 V-3: any letter case
+        'def f(p):\n    return p.lower().rsplit(".", 1)[-1] in ("gpg", "asc")\n',  # without the dot
     ],
 )
 def test_a_second_definition_of_the_suffixes_is_refused(source: str) -> None:

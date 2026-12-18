@@ -798,7 +798,7 @@ def booked(ordinal: int, digest: str | None, at: tuple[str, int] | None) -> bk.B
         digest,
         None if at is None else Place(*at),
         meta,
-        datetime.date(2024, 1, 5),
+        "2024-01-05",
         "*",
         "Shop",
         "lunch",
@@ -877,20 +877,55 @@ def test_the_sql_read_finds_what_the_mirrors_rows_give(tmp_path: Path) -> None:
     assert len(got[asked[0]]) == 3  # the January row and the two later occurrences
 
 
-@pytest.mark.parametrize("column", ["transaction_narration", "transaction_flag", "amount", "source_posting_index"])
+@pytest.mark.parametrize("column", ["transaction_narration", "transaction_tags", "amount", "source_posting_index"])
 def test_a_row_at_the_place_that_cannot_be_read_refuses(tmp_path: Path, column: str) -> None:
     """INV-22: another loaded transaction at the entry's place that cannot be read refuses, never passes unseen (the
-    one decoder fails the whole read: `kernel.booked.decode`; S1019 made a NULL flag one, which the resolver's former
-    decoder read)."""
+    one decoder fails the whole read: `kernel.booked.decode`)."""
     lg = Ledger.make(tmp_path)
     t = lg.target("lunch")
     m = lg.mirror()
     copy = [dict(r) for r in m.rows if r["transaction_key_digest"] == t["base"]]
     for r in copy:
         r.update(transaction_ordinal=99, transaction_id="other", posting_id=None)
-    copy[-1][column] = {"amount": "x", "source_posting_index": "0"}.get(column)
+    copy[-1][column] = {"amount": "x", "source_posting_index": "0", "transaction_tags": "["}.get(column)
     damaged = Mirror([*m.rows, *copy])
     refusal(lg.produce({"target": t, "narration": "x"}, lookup=damaged.lookup), se.Reason.TARGETS_UNREAD)
+
+
+PLUGIN_NO_FLAG = """from beancount.core import data
+__plugins__ = ["noflag"]
+def noflag(entries, options):
+    out = []
+    for e in entries:
+        out.append(e)
+        if isinstance(e, data.Transaction) and e.narration == "lunch":
+            out.append(e._replace(flag=None))
+    return out, []
+"""
+
+
+def test_a_plugins_copy_with_no_flag_at_the_place_is_the_plugins_not_unreadable(tmp_path: Path) -> None:
+    """S1019 V-2: the mirror writes a plugin's transaction with no flag as a NULL `transaction_flag`; the decoder
+    reads it and the plugin rule refuses that one reference (`target_not_editable`, `PLUGIN`), never the whole batch
+    as unreadable (the resolver's answer before S1019). Must not pass: `targets_unread`."""
+    lg = with_plugin(tmp_path, "s1019noflag", PLUGIN_NO_FLAG)
+    m = lg.mirror()
+    assert any(r["transaction_flag"] is None for r in m.rows)
+    made = lg.produce({"target": m.target("lunch"), "narration": "x"}, lookup=m.lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
+
+
+def test_a_copy_at_the_place_with_a_date_time_is_the_plugins(tmp_path: Path) -> None:
+    """S1019 (V-2's re-check): a plugin's `datetime` date is written as a date-time's ISO text; it decodes, and its
+    head differs from the written entry's (`PLUGIN`), as before S1019."""
+    lg = Ledger.make(tmp_path)
+    t = lg.target("lunch")
+    m = lg.mirror()
+    copy = [dict(r) for r in m.rows if r["transaction_key_digest"] == t["base"]]
+    for r in copy:
+        r.update(transaction_ordinal=99, transaction_id="other", transaction_date="2024-01-05T00:00:00")
+    made = lg.produce({"target": t, "narration": "x"}, lookup=Mirror([*m.rows, *copy]).lookup)
+    assert refusal(made, se.Reason.NOT_EDITABLE).detail == targets.PLUGIN
 
 
 def test_a_set_that_shows_a_tag_the_plugin_hides_is_refused(tmp_path: Path) -> None:

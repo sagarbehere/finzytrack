@@ -19,13 +19,15 @@
       reference, after the earlier checks) and `booked_of_rows` accepted a non-integer ordinal, metadata that was not
       a JSON object, an amount that is not a number, and took any `filename`/`lineno` values as the place. Per
       column: the ordinal an integer; id and content hash text; the key digest text or NULL; metadata NULL or a JSON
-      object; the date canonical ISO text; the flag text (`found` allowed NULL); payee text or NULL; narration text;
+      object; the date ISO text of a date or date-time and the flag text or NULL (fix round 1, V-2: what the row
+      builder writes; first drafted as canonical date text and a flag never NULL); payee text or NULL; narration text;
       tags and links JSON lists of text; account text; amount NULL or the text of a finite decimal (`booked` took any
       text); currency text or NULL; `source_posting_index` NULL or an integer; every row of one transaction agrees on
       the transaction's columns (`found` took the first row's); the place is Beancount's own (text `filename`,
       integer `lineno`; `booked` took any values).
-    - **One exact decimal context:** `values.EXACT` is the engine's only exact context; `precision._SUM`,
-      `targets._SUM` (prec 200, other traps) and `contract`'s ad hoc `Context(prec=MAX_PREC)` use it. Guard: an AST
+    - **One exact decimal context:** `values.EXACT` is the engine's only exact context; `targets._SUM` (prec 200,
+      other traps) and `contract`'s ad hoc `Context(prec=MAX_PREC)` use it (fix round 1, V-1: `precision`'s fill
+      keeps its own context, which must not trap `Rounded`; a reviewed site). Guard: an AST
       check that no other `decimal.Context(...)` is made, nor a `localcontext(...)` with settings of its own, in the
       engine's code, beside reviewed sites (Beancount's own context in the port, precision's quantize and normalize
       contexts).
@@ -114,6 +116,11 @@
 - **Legitimate NULLs are values, not damage** (agent): a NULL key digest (a padding transaction, one no written entry
   stands at), NULL metadata (an entry without any), a NULL payee, amount, currency or posting index are what the
   mirror writes, and decode; the flag is text (the spec gives every transaction a flag; `found` allowed NULL).
+  **Superseded in fix round 1 (V-2):** the spec was not the evidence; the row builder is. `rows.posting_rows` writes a
+  plugin's `flag=None` as NULL and a plugin's `datetime` as a date-time's ISO text, so the decoder accepts every value
+  the builder can write (a NULL flag; a date or date-time's ISO text, kept as text) and refuses only what it cannot.
+  Each consumer keeps its former answer on such a value: the preview lists no entries (`effect._listable`), the
+  resolver refuses that one transaction as a plugin's (its head differs).
 - **The place readers keep their rules** (agent): R-47 asked for one rule; the readers serve different needs (Beancount's
   own place for the resolver; the raw pair as an identity for the mirror's keys; a parsed file's line, a user's
   `lineno:` number included, for the splicer; a lossy pair for the pad pairing), and joining them would change the
@@ -172,6 +179,32 @@
   (the plants run on the check's own code); the golden passes (by design).
 
 ## Verifier
+- Round 1, head bf09a965: PASS WITH FINDINGS (2 Medium, 3 Low, 1 optional Low). Repros: a false precision warning,
+  a plugin's NULL flag in a real generation, guard plants; 15 mutants of the verifier's own (M14 survived).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | b | Running Beancount's fill in `values.EXACT` (traps `Rounded`) warned falsely when only trailing zeros pass 64 digits. The fill keeps its own context (`precision._FILL`, as `_SUM` was), a reviewed site with its reason; must-not-pass `test_precision.py::test_a_fill_whose_product_has_more_than_64_digits_only_in_zeros_is_exact`. |
+| V-2 | Medium | e | The mirror writes a NULL flag (a plugin's `flag=None`), which the decoder refused, so a batch was refused whole as unreadable. The decoder accepts what the row builder can write (NULL flag, a date-time's text); `test_txn_batch.py::test_a_plugins_copy_with_no_flag_at_the_place_is_the_plugins_not_unreadable` (the verifier's real plugin), `test_a_copy_at_the_place_with_a_date_time_is_the_plugins`, `test_effect_entries.py::test_a_booked_transaction_a_plugin_gave_no_flag_or_a_date_time_lists_no_entries`, `test_booked_decoder.py::test_a_plugins_null_flag_and_date_time_decode`. |
+| V-3 | Low | c | The suffix guard now reads any letter case and a bare `gpg`/`asc`; the context guard refuses `getcontext()` and the predefined contexts; plants added in `test_kernel_homes.py`. |
+| V-4 | Low | c | `test_txn_batch_postings.py::test_a_posting_booked_in_parts_is_summed_exactly_past_28_digits` (a 32-digit buy split over two lots) kills M14. |
+| V-5 | Low | d | `kernel/place.py`'s docstring says the guard holds `lineno` readers, and why a `filename` reader alone is not checked. |
+| V-6 | Low (optional) | c | The golden gains a key with no value, a tag as a value and a price without a cost (one more transaction); the tag-as-text equality is stated in its docstring. |
+
+- **Fix round 1 mutants** (on the changed lines, plan in the scratchpad, the copy's `engine/src` on `PYTHONPATH`):
+  8 tried, 8 killed: the decoder's date check dropped, a NULL flag listed, the preview's listable check dropped, the
+  fill without `Inexact`, the fill back in `values.EXACT`, M14 (`total + a`), the suffix guard's case and the
+  `getcontext` branch.
+- **V-2's re-check, every "the mirror never writes it" claim against `rows.posting_rows` and the DDL (all columns
+  nullable):** the TransactionId is always text (`transaction_ids`: `meta_text` or the hash); the content hash is a
+  hex digest; the ordinal an `int`; the key digest text or NULL; the metadata NULL or `json.dumps` of a dict; the date
+  `txn.date.isoformat()`, a date's or (a plugin's `datetime`) a date-time's text (**was refused: fixed**); the flag
+  `txn.flag` as is, text or NULL (**fixed**), or any value SQLite binds if a plugin sets one (a number: still refused,
+  a stated limit in the decoder's docstring); the payee as is (the same limit); the narration `narration or ""`,
+  text; tags and links `json.dumps(sorted(...))`; the account text; the amount `values.number` of the units' number,
+  NULL without units, `NaN` only if a plugin sets a `NaN` number (still refused, stated); the currency text; the index
+  an `int` or NULL. So the only values the builder writes that the decoder refused were the NULL flag and the
+  date-time; both now decode.
 
 ## Golden changes
 - `tests/ledger/test_txn_batch.py`: `test_found_of_rows_groups_by_ordinal_and_skips_other_shapes` and
@@ -183,6 +216,11 @@
 - `tests/mirror/test_publish.py`: `test_booked_rows_of_another_shape_read_as_none` removed (its three shapes and the
   disagreeing rows are cases of the new decoder test); `test_read_booked_reads_only_...` reads `BookedTxn`'s place
   and `BookedPosting`s (the same values). Verifier verdict: pending.
+- Fix round 1 (V-2): `tests/kernel/test_booked_decoder.py`'s cases "a flag that is NULL" and "a date in another ISO
+  spelling" removed (both are values the decoder now accepts; the first is the mirror's own), "a flag that is a
+  number" added; the store's damaged-row case `transaction_flag = NULL` replaced by a date that is no date;
+  `test_txn_batch.py::test_a_row_at_the_place_that_cannot_be_read_refuses[transaction_flag]` replaced by
+  `[transaction_tags]` (the NULL flag is now the plugin rule's, tested apart). Verifier verdict: pending.
 - `tests/ledger/test_save.py`, `test_source_edit.py`: the two pins of three equal suffix constants removed (one
   constant now; the guard refuses a second). Verifier verdict: pending.
 

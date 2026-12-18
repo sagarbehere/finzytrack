@@ -262,6 +262,23 @@ def test_a_booked_transaction_without_beancounts_own_place_is_never_the_entry(tm
     assert [e.content_hash for e in out] == [loaded_hash(root, root, at(LUNCH, root).lineno)]
 
 
+@pytest.mark.parametrize("change", [{"flag": None}, {"date": "2024-01-05T00:00:00"}])
+def test_a_booked_transaction_a_plugin_gave_no_flag_or_a_date_time_lists_no_entries(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    """S1019 V-2: the mirror writes a plugin's NULL flag and a date-time's ISO text, so the one decoder reads them;
+    the list cannot show such a transaction (`Entry` has a flag and a date) and is absent, as when the preview's
+    former decoder failed the whole read on them. Must not pass: a list, or a raise."""
+    root, current = ledger(tmp_path, MAIN)
+
+    def plugin_made(found: bk.Baseline | None) -> bk.Baseline | None:
+        assert found is not None
+        return {k: tuple(dataclasses.replace(b, **change) for b in v) for k, v in found.items()}
+
+    assert listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))], doctor=plugin_made) is None
+    assert listed(tmp_path, root, current, [pr.DeleteReq(at(LUNCH, root))]) is not None
+
+
 DROP_DINNER = """from beancount.core import data
 __plugins__ = ["drop"]
 def drop(entries, options):

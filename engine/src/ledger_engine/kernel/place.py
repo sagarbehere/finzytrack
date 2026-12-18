@@ -3,8 +3,9 @@
 
 Beancount sets `filename` (text) and `lineno` (an `int`) on every entry and posting it parses; a user's own
 `lineno:` or `filename:` metadata line replaces them (a number is a `Decimal`, `TRUE` a `bool`), and a plugin may set
-anything. The readers need different answers from that, so each rule has a name here and nothing else in the engine
-reads the two keys (`tests/architecture/test_kernel_homes.py`; its reviewed sites keep a rule of their own):
+anything. The readers need different answers from that, so each rule has a name here, and nothing else in the
+engine reads `lineno` (`tests/architecture/test_kernel_homes.py`; its reviewed sites keep a rule of their own; a
+reader of `filename` alone is not checked: a document's own `filename` field is another thing of that name):
 
 - `Place.of`: Beancount's own place, a text file and an `int` line (never a bool, never a user's number), or None.
   The resolver and the `postings` rows' decoder use it (a place no written entry can be told by is none).
