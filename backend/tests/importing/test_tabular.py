@@ -21,7 +21,14 @@ import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
-from app.domain.parse import AMOUNT_NOT_A_NUMBER, AMOUNT_SEPARATORS, DATE_NO_SUCH_DAY, DATE_NOT_IN_FORMAT, Unreadable
+from app.domain.parse import (
+    AMOUNT_NOT_A_NUMBER,
+    AMOUNT_SEPARATORS,
+    DATE_NO_SUCH_DAY,
+    DATE_NOT_IN_FORMAT,
+    Unreadable,
+    parse_amount,
+)
 from app.domain.text import UntrustedText
 from app.importing.core.buckets import (
     Line,
@@ -186,10 +193,13 @@ def test_a_dash_placeholder_beside_a_balance_is_a_balance_only_row() -> None:
 @pytest.mark.parametrize("balance", ["see note 1", '"1.000.000,00"', "12-34"])
 def test_a_dated_row_whose_balance_cell_does_not_read_as_a_number_is_listed(balance: str) -> None:
     """S0282 RT8-F3 (B.2: a balance-only row is "a dated row whose amount cells are empty and whose Balance cell holds
-    a number"): a Balance cell with a digit that does not read as an amount is no balance, so the row is a dated row
-    with no amount and is listed (`amount_missing`), never set aside as an opening or closing balance line."""
+    a number"): a Balance cell with a digit that does not read as an amount is no balance, so the row is listed, never
+    set aside as an opening or closing balance line; at the Balance column with that cell's own reason (S1503
+    verifier V-4: before, `amount_missing`, "The row has a date but no amount", which did not say what was wrong)."""
     out = read_csv(f"02/02/2026,SHOP,,{balance}\n", {**BALANCE_RULE, "date_format": "%d/%m/%Y", "skip_lines_start": 0})
-    assert [(r.row, r.why) for r in rejected(out).values()] == [(1, AMOUNT_MISSING.why)]
+    why = parse_amount(balance.strip('"'), ".")
+    assert isinstance(why, Unreadable)
+    assert [(r.row, r.column, r.why) for r in rejected(out).values()] == [(1, 4, why.why)]
 
 
 def test_a_column_title_row_the_rule_does_not_skip_is_not_a_transaction() -> None:

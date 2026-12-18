@@ -113,7 +113,6 @@ from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal
 from typing import Final
 
 from app.domain.dates import wall_day
-from app.domain.minor_units import minor_unit
 from app.domain.money import plain
 from app.domain.parse import AMOUNT_TWO_SIGNS, DecimalMark, Unreadable, is_currency_word, write_date
 from app.importing.core.buckets import UnreadableFile
@@ -366,18 +365,11 @@ def cell_text(value: CellValue, shown: NumberFormat | str, rule: TabularRule, *,
             fmt = shown if isinstance(shown, NumberFormat) else number_format(shown)
             if not money:
                 return _number(value, fmt, rule.decimal_mark)
-            return _number(value, fmt, rule.decimal_mark, floor=_currency_decimals(rule), money=True)
+            return _number(value, fmt, rule.decimal_mark, floor=rule.currency_unit, money=True)
         case date():
             day = wall_day(value)
             clock = (value.hour, value.minute, value.second) if isinstance(value, datetime) else (0, 0, 0)
             return write_date(day, rule.date_format, clock) or day.isoformat()
-
-
-def _currency_decimals(rule: TabularRule) -> int | None:
-    """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, one with no minor unit, or a
-    code ISO 4217 does not list (`inr`: a currency is written in capitals, by Beancount and by OFX; it is never
-    guessed)."""
-    return minor_unit(rule.default_currency) if rule.default_currency is not None else None
 
 
 def _number(

@@ -19,7 +19,10 @@ The keys, as v0.3 read them (defaults in brackets):
   `amount_credit`, and optional `payee`, `narration`, `memo`; no two of the number columns (date, the amounts,
   balance) share a column;
 - `default_account`, `default_currency`: optional text, checked against the ledger later (anchor checks, slice I4b);
-  a rule without a currency has none (v0.3 assumed USD; F7);
+  a rule without a currency has none (v0.3 assumed USD; F7). A statement is read with `for_statement(rule,
+  currency)`: the rule with the statement's currency (the caller's, the anchor account's, when the rule states none;
+  S1503), so the spreadsheet's money floor (`open_spreadsheet`) and the reader's minor-unit check (`read_rows`) take
+  it from one value, `TabularRule.currency_unit`;
 - `negate_amounts` [false]: every amount's sign is flipped (a card file that prints purchases as positive).
 Added (A-import B.2; D2):
 - `sign` [`as_written`]: `as_written` or `flip`, the same switch as `negate_amounts`; a rule giving both must agree;
@@ -59,10 +62,11 @@ from __future__ import annotations
 
 import codecs
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final, cast
 
+from app.domain.minor_units import minor_unit
 from app.domain.parse import DateFormat, DecimalMark, Unreadable, date_format
 
 __all__ = [
@@ -74,6 +78,7 @@ __all__ = [
     "RuleWarning",
     "Sign",
     "TabularRule",
+    "for_statement",
     "read_rule",
 ]
 
@@ -152,6 +157,25 @@ class TabularRule:
     dr_cr_values: DrCrValues | None = None
     sheet: int | str = 0
     """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
+
+    @property
+    def currency_unit(self) -> int | None:
+        """The decimals the rule's currency has (ISO 4217's minor unit), or None: no currency, one with no minor unit,
+        or a code ISO 4217 does not list (`inr`: a currency is written in capitals, by Beancount and by OFX; it is
+        never guessed). The one home of "the currency's decimals" for a rule's readers (S1503 verifier V-1)."""
+        return minor_unit(self.default_currency) if self.default_currency is not None else None
+
+
+def for_statement(rule: TabularRule, currency: str | None) -> TabularRule:
+    """`rule` as one statement is read with (module docstring): its `default_currency` the statement's `currency` when
+    the caller knows it (the anchor account's); None keeps the rule's. A currency other than the rule's own is a
+    `ValueError` (the anchor check refuses that file before it is read)."""
+    if currency is None or rule.default_currency == currency:
+        return rule
+    if rule.default_currency is not None:
+        msg = f"the statement's currency {currency} is not the rule's {rule.default_currency}"
+        raise ValueError(msg)
+    return replace(rule, default_currency=currency)
 
 
 @dataclass(frozen=True, slots=True)

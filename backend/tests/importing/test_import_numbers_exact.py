@@ -34,7 +34,7 @@ from app.importing.core.csv_rows import open_csv
 from app.importing.core.statement import check_balance_column, check_ofx, day_end, no_balance
 from app.importing.core.tabular import AMOUNT_MINOR_UNIT, ColumnsNotConfirmed, read_rows
 from app.importing.reading import draft_of
-from app.importing.rules.model import RuleRead, TabularRule, read_rule
+from app.importing.rules.model import RuleRead, TabularRule, for_statement, read_rule
 from tests.importing.ofx_files import bank, ledgerbal, trn, v1
 from tests.importing.sheets import Fmt, Sheet, xlsx
 
@@ -211,7 +211,8 @@ def _rule(data: dict[str, Any]) -> TabularRule:
 
 
 def _csv(text: str, r: TabularRule, currency: str | None = None) -> list[RowOutcome]:
-    out = read_rows(open_csv(lambda: [text.encode()], r), r, currency=currency)
+    r = for_statement(r, currency)
+    out = read_rows(open_csv(lambda: [text.encode()], r), r)
     assert not isinstance(out, ColumnsNotConfirmed), out
     return [o for o in out if not (isinstance(o, NotTransaction) and o.why is NotTransactionWhy.BLANK)]
 
@@ -302,7 +303,9 @@ def test_the_callers_currency_is_checked_when_the_rule_states_none() -> None:
 def test_a_callers_currency_other_than_the_rules_is_a_programming_error() -> None:
     r = _rule({**SINGLE, "default_currency": "USD"})
     with pytest.raises(ValueError, match="currency"):
-        read_rows(open_csv(lambda: [b"2026-03-02;SHOP;1.00\n"], r), r, currency="EUR")
+        for_statement(r, "EUR")
+    assert for_statement(r, "USD") is r
+    assert for_statement(r, None) is r
     assert len(_csv("2026-03-02;SHOP;1.00\n", r, currency="USD")) == 1
 
 
@@ -335,7 +338,10 @@ def test_a_balance_only_row_beyond_the_currency_is_listed() -> None:
     )
     out = _csv("2026-03-01;OPENING;;1,234\n", r)
     assert not [o for o in out if isinstance(o, NotTransaction) and o.balance is not None]
-    assert [o.why for o in out if isinstance(o, Rejected)] == ["amount_missing"]
+    # listed with the Balance cell's own reason at its column, never "no amount" (S1503 verifier V-4)
+    assert [(o.column, o.why, o.message) for o in out if isinstance(o, Rejected)] == [
+        (4, AMOUNT_MINOR_UNIT.why, AMOUNT_MINOR_UNIT.message)
+    ]
 
 
 def test_a_spreadsheet_number_with_three_decimals_under_a_usd_rule_is_listed() -> None:
@@ -352,3 +358,52 @@ def test_a_spreadsheet_number_with_three_decimals_under_a_usd_rule_is_listed() -
 
 def test_the_too_long_message_names_the_bound() -> None:
     assert f" {MAX_AMOUNT_DIGITS} digits" in AMOUNT_TOO_LONG.message
+
+
+def test_a_balance_only_row_whose_balance_does_not_read_is_listed_with_its_reason() -> None:
+    r = _rule({"columns": {"date": 1, "payee": 2, "amount": 3, "balance": 4}, "column_count": 4})
+    (bad,) = _csv("2026-03-01;OPENING;;12,50\n", r)  # `12,50` under a `.` rule: its separators do not fit
+    assert isinstance(bad, Rejected)
+    assert (bad.column, bad.why) == (4, "amount_separators")
+
+
+def test_a_spreadsheet_reads_the_callers_currency_as_the_rules() -> None:
+    """S1503 verifier V-1 (probe p1): one file, one currency, one outcome whether the rule states it or the caller
+    gives it: the sheet's money floor and the minor-unit check both read `for_statement`'s rule."""
+    data = xlsx(Sheet("S", [["2026-03-02", "SHOP", Fmt(312.416666666667, "#,##0")]]))
+    outcomes = []
+    for r in (_rule({**SINGLE, "default_currency": "USD"}), for_statement(_rule(SINGLE), "USD")):
+        result = read_rows(open_spreadsheet(io.BytesIO(data), r), r)
+        assert not isinstance(result, ColumnsNotConfirmed)
+        outcomes.append([o for o in result if isinstance(o, Line | Rejected)])
+    assert outcomes[0] == outcomes[1]
+    (line,) = outcomes[0]
+    assert isinstance(line, Line)
+    assert str(line.amount) == "312.42"
+
+
+def test_a_general_format_cell_with_more_decimals_than_its_currency_is_listed() -> None:
+    """S1503 verifier V-2 (probe p2; A-import IR13 n): a computed cell in General keeps its stored value, more decimals
+    than USD has, so it is listed (refuse first: the user gives the cell a format, or fixes the rule), never rounded."""
+    data = xlsx(Sheet("S", [["2026-03-02", "SHOP", 312.416666666667]]))
+    r = _rule({**SINGLE, "default_currency": "USD"})
+    result = read_rows(open_spreadsheet(io.BytesIO(data), r), r)
+    assert not isinstance(result, ColumnsNotConfirmed)
+    (bad,) = [o for o in result if isinstance(o, Line | Rejected)]
+    assert isinstance(bad, Rejected)
+    assert (bad.column, bad.why) == (3, "amount_minor_unit")
+    assert "number format" in bad.message
+
+
+def test_a_written_negative_zero_reads_as_zero() -> None:  # S1503 verifier V-3
+    assert str(parse_amount("-0.00", ".")) == "0.00"
+    read = parse_signed_amount("-0.00", ".")
+    assert not isinstance(read, Unreadable)
+    assert str(read[0]) == "0.00"
+
+
+def test_a_flipped_zero_closing_has_no_sign() -> None:  # S1503 verifier V-3
+    rows: list[RowOutcome] = [NotTransaction(1, NotTransactionWhy.NO_AMOUNT, balance=D("0.00"))]
+    rows.append(_line(2, "2026-03-02", "0.00", "0.00"))
+    s = check_balance_column(rows, flip=True)
+    assert str(s.closing_ledger_sign) == "0.00"
