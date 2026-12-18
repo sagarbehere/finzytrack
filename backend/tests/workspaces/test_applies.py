@@ -3226,3 +3226,29 @@ def test_r1_the_kept_plan_binds_the_proposes_review_reasons_and_its_summary_from
     assert kept is not None
     assert kept.binding.review_reasons == (("drops_import_key", 1),)
     assert kept.binding.summary == "listed 1"
+
+
+def test_a_taken_plan_whose_save_is_pending_or_not_yet_recorded_is_in_flight(rig: ApplyRig) -> None:
+    """Round 3 (V3-1): a job that took the plan, before and after its pending record, runs a save that may land:
+    `in_flight`, never `free`. Must not pass: `queued` or `pending` mapped to `free`."""
+    p = rig.propose()
+    rig.memory.queued(W1, "c3")
+    assert rig.plans.claim(W1, p.plan_id, "c3") == "c3"
+    assert rig.memory.start(W1, "c3")
+    assert rig.plans.take(W1, p.plan_id, "c3") is not None
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"  # taken, no record yet
+    rig.memory.recorded(W1, "c3")
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"  # pending: its save runs
+
+
+def test_a_claimed_plan_that_expires_before_its_job_takes_it_is_free_and_never_saved(rig: ApplyRig) -> None:
+    """Round 3 (V3-2): a claim whose job has not started yet, then the plan's TTL: `release` lets it go, and the job's
+    take fails, so nothing is saved from it."""
+    p = rig.propose()
+    rig.memory.queued(W1, "c1")
+    assert rig.plans.claim(W1, p.plan_id, "c1") == "c1"
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"
+    rig.clock.at = T0 + timedelta(minutes=16)
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"
+    assert rig.plans.take(W1, p.plan_id, "c1") is None
+    assert rig.saves() == 0

@@ -737,3 +737,21 @@ def test_f_r2_5_pages_walked_forward_then_back_are_disjoint_and_in_order(rig: Dr
         back.append([s["label"] for s in page["items"]])
         prev = page["prev_cursor"]
     assert back == [["4", "5"], ["2", "3"], ["0", "1"]]
+
+
+def test_a_repeated_discard_whose_answer_an_earlier_build_stored_is_answered_unknown(rig: DraftRig) -> None:
+    """S1013 round 3 (V3-5): a discard answered `{}` by a build before `last_save` existed; its repeat reads that
+    answer, which does not say what the last save did: `unknown`, never a crash."""
+    from app.ops.fields import request_digest
+    from app.platform.plans import PlanCaller
+    from app.platform.sessions import Answered
+    from app.platform.sessions import Step as Call
+    from app.transactions.draft_operations import DiscardDraft
+
+    draft_id = rig.staged(append=[step()])["draft_id"]
+    rid = uid()
+    body_digest = request_digest(DiscardDraft(request_id=rid, draft_id=draft_id))
+    out = rig.store.stage(PlanCaller("window"), draft_id, rid, Call("discarded", lambda _v: {}, body=body_digest))
+    assert isinstance(out, Answered)
+    again = rig.ok("transactions.drafts.discard", {"request_id": rid, "draft_id": draft_id})
+    assert again == {"last_save": "unknown"}

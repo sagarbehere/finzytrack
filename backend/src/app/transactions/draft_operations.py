@@ -377,8 +377,8 @@ def _discard(ctx: OpContext, inp: DiscardDraft) -> DraftDiscarded:
             return DraftDiscarded(last_save="unknown")  # a draft that does not read: whether it was saved is unknown
         raise error(ErrorCode.DRAFT_UNREADABLE, DraftDetails(inp.draft_id)) from None
     match out:
-        case Answered(answer=answer):
-            return DraftDiscarded.model_validate(answer)
+        case Answered(answer=answer):  # an answer an earlier build stored (`{}`) does not say: unknown (V3-5)
+            return DraftDiscarded.model_validate({"last_save": "unknown", **answer})
         case Reused():
             raise error(ErrorCode.REQUEST_ID_REUSED)
         case Unknown():

@@ -1336,12 +1336,15 @@ def specs() -> tuple[ErrorSpec, ...]:
         ErrorSpec(
             ErrorCode.DRAFT_UNSETTLED,
             ErrorClass.CONFLICT,
-            retryable=False,  # what this run cannot tell, a retry cannot either
+            # round 3 (V3-4): a later propose answers the same while this run cannot tell; once the save is settled
+            # (a later open settles a save this run left unknown) it may answer DRAFT_SAVED or go ahead, but no retry
+            # of this call changes what is known now, so it is not offered as "try again"
+            retryable=False,
             message="Finzytrack cannot tell whether the changes in this draft were saved, so it did not prepare them "
             "again.",
             data_safe=True,  # nothing was prepared or written
-            next_step="Look for them in Activity. If they are not there, discard this draft and make the changes "
-            "again.",
+            next_step="Look for them in Activity. If they are there, discard this draft. If not, and Activity shows no "
+            "set-aside records, discard it and make the changes again.",
             details=DraftDetails,
             see="changes_list",
         ),

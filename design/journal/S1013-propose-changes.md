@@ -104,3 +104,19 @@
 - (agent) `PlanStore.release` gains `gone` (an id the store remembers it let go unconfirmed, within `max_used`); `release_plan` answers `free`, `applied`, `in_flight` or `unknown`.
 - (agent) The round's new and changed tests fail on 93a7854c (its archive with these test files, the tree's `src` first on `PYTHONPATH`, `app.__file__` in the tree): 14 failed (the chart row, the plan store's `gone`, `release_plan`'s four answers, the draft rule's five cases, the stage refusal, both real-engine cases).
 - (agent) Self-mutation on the round's lines (`s1013/plan_r2.toml`): 7 tried, 7 killed (an unknown plan read as gone, unknown as free, gone as unknown, an outcome not known as free, a discard while a save runs, an unsettled draft proposed again, a stage into a proposed draft).
+- Round 3, head e0d1b830: PASS WITH FINDINGS (no High; nothing treats an uncertain save as free). Settled in the landing commit, tests, docs and wording only (no round 4, the coordinator).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Medium | (c) | A mutant mapping a taken plan's `pending` status to free survived. `test_a_taken_plan_whose_save_is_pending_or_not_yet_recorded_is_in_flight` (the probe, adopted with its `queued` twin); the mutant now dies. |
+| V3-2 | Low | (c) | `test_a_claimed_plan_that_expires_before_its_job_takes_it_is_free_and_never_saved` (the probe, with `saves() == 0`). |
+| V3-3 | Low | (d) | B.2.2's "a stage keeps it proposed" fixed; `DRAFT_PROPOSED` on the stage row; B.2.3 "Saving" states the policy: no stage while a save runs, and a Not saved whose fix needs a new step means discard and redo. |
+| V3-4 | Low | (d) | `DRAFT_UNSETTLED`: the retryable comment says why it is not offered as "try again"; the next step covers both cases and sends the user to Activity's set-aside notice before any redo. |
+| V3-5 | Low | (e) | A discard answer an earlier build stored (`{}`) is read as `last_save: unknown` in one line; `test_a_repeated_discard_whose_answer_an_earlier_build_stored_is_answered_unknown`. |
+
+- (agent) Self-mutation on the landing's lines (`s1013/plan_r3.toml`): 3 tried, 3 killed (a taken plan's `pending` and `queued` read as free, the old answer read as `none`).
+- Verifier heads: round 1 f8ff15d2 (verifier and data-safety red team), round 2 93a7854c, round 3 e0d1b830, the parent of the landing commit.
+
+## Retro
+- Build about 330 min, fix about 240 min (two fix rounds and the landing's), 3 verifier rounds plus the data-safety red team, findings 3H/7M/10L (r1 2H (RT-1, RT-2)/4M/3L with the own R1-own; r2 1H/2M/2L; r3 0H/1M/4L). Cheaper gate: the held rule was an inference over two bounded memories (the plan store's used ids and the trail's retention); asking "which real setup proves the outcome, and can a policy forbid the rest?" at the brief would have reached the owner's policy A before any round. Process checks: mutants 3 catch (R1's M04/M05 equivalents aside: V3-1's survivor found by the verifier, two mutants killed only after new tests) / 0 false positive; pyright 0 / 0; globals scan 2 catch (dict constants) / 0 false positive; error-registry tagged-test check 1 catch / 0 false positive; heavy gate 0 / 0.
+- For the owner: the Transactions operations are in (edit, delete, add, propose from a draft, read one transaction), and your policy A holds: a proposed draft is final, and after a restart between Preview and Save it is discarded and redone.
