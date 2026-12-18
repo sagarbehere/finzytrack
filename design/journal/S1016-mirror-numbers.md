@@ -129,3 +129,21 @@
   `stale` was due); the backend's A-7 test ran in a `git archive` tree of f7ad4e3c with `PYTHONPATH=<tree>/backend/src`
   (`app.__file__` in the tree) and failed on the old note; the retired-terms check refused the base's README line.
 - Population: none claimed.
+
+## Verifier
+- Round 1, head db980dc7: PASS WITH FINDINGS (no class (a); no red team needed, orchestrator). Landed with the items
+  below settled in the landing commit (tests and docs only, no round 2).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Low | d | The docs repo's `reference/querying-data.md` (v0.4) also teaches REAL sums; added to BL-1019 beside the quick start and the dashboard-recipe reference. |
+| Q (capability rows) | — | d | The rows the brief names now say what S1016 built: CAP-DATA-MIRROR (A-9, A-8 pending), CAP-DATA-WRITE-GATE (A-20's step 6), CAP-QUERY-SURFACE (A-7); `gen_capabilities.py` regenerated (the index carries no notes, so `capabilities.md` is unchanged). |
+| Test gap | — | c | The brief's 64-digit near miss: `test_S1016_a_sum_of_exactly_64_digits_keeps_its_scale_and_65_refuses` (64 digits keep scale 5 in `account_balances` and `running_balances`; 65 refuse). |
+
+A-8 stays parked in `design/inbox/20261218-mirror-json-decimal-spelling.md` until the owner answers.
+
+## Retro
+- Build about 2.5 h (much of it waiting on the load rule), fix 15 min, 1 verifier round, findings 0H/0M/1L plus two
+  orchestrator asks. Cheaper gate: a review finding that cites a format INV-21's goldens hold should be checked
+  against those goldens before the merge calls it an implementation choice (A-8). Process checks: privacy scan 1
+  catch (a long float tail read as a card number) / 0 false positive kept.

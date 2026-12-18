@@ -369,3 +369,25 @@ def test_S1016_the_exact_context_traps_every_rounding_signal() -> None:
     assert all(row_builders.EXACT.traps[s] for s in (decimal.Inexact, decimal.Rounded, decimal.Clamped))
     with pytest.raises(decimal.Rounded):
         row_builders.EXACT.add(Decimal(BIG60), Decimal(ZERO5))
+
+
+def test_S1016_a_sum_of_exactly_64_digits_keeps_its_scale_and_65_refuses(tmp_path: Path) -> None:
+    """The edge the README states: 64 significant digits fit. `1E+58` (59 digits) plus `0.00000` needs exactly 64
+    digits and keeps scale 5 in every aggregate; one digit more (`1E+59`, 60 digits) needs 65 and refuses."""
+    big59 = "1" + "0" * 58
+    loaded = load_root(
+        write_ledger(
+            tmp_path / "edge",
+            "2020-01-01 open Assets:Bank\n2020-01-01 open Equity:Opening\n"
+            f'2020-04-01 * "big"\n  Assets:Bank  {big59} USD\n  Equity:Opening  -{big59} USD\n'
+            f'2020-04-02 * "zero"\n  Assets:Bank  {ZERO5} USD\n  Equity:Opening  -{ZERO5} USD\n',
+        )
+    )
+    txns = [e for e in loaded.entries if isinstance(e, port.Transaction)]
+    kept = f"{big59}.00000"
+    assert len(kept.replace(".", "")) == 64
+    balances = {(r[0], r[1]): r[2] for r in row_builders.account_balance_rows(txns)}
+    assert balances[("Assets:Bank", "USD")] == kept
+    assert [r[4] for r in row_builders.running_balance_rows(txns) if r[0] == "Assets:Bank"][-1] == kept
+    with pytest.raises(row_builders.InexactError):
+        row_builders.account_balance_rows(_zeros_ledger(tmp_path))
