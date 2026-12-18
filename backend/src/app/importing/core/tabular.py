@@ -4,7 +4,7 @@ reader on the kernel parsers"; INV-14; CAP-IMP-CSV, CAP-IMP-BUCKETS; inventory V
 **The rule states its columns** (owner, 2026-12-10: "B: Rule states its columns (Recommended)"): a rule's
 `column_count` is the exact number of cells of every row of the bank's export, a trailing separator's empty cell
 included (owner, 2026-12-10: "Exact count (Recommended)"), confirmed by the user once per bank. The reader takes it
-as given and guesses nothing about a file's layout. `read_rows(open_rows, rule)` answers:
+as given and guesses nothing about a file's layout. `read_rows(open_rows, rule, currency=...)` answers:
 - **`ColumnsNotConfirmed`** when the rule has no `column_count` (a v0.3 rule, a seed, a new rule): no row is read, so
   nothing can be read wrong; the answer carries the proposal to confirm (`proposal`): the title row's number of cells
   with its titles, never widened to the rows' (the title row is the last skipped row with at least two cells holding
@@ -98,6 +98,13 @@ row is decided in this order:
    (Recommended)"; S0290 RT12-F1, V3-F1); when both cells hold an amount, a zero in one gives the other (L4-03), and
    two non-zero amounts are listed (`amount_debit_and_credit`); a row whose only amount is a zero is a
    zero line, at the scale written (owner, 2026-12-11: "Write the 0 line"; S0289);
+8b. the amount against its currency (S1503, the broad review's B-8): the statement's currency is the caller's
+   `currency` (the anchor account's, when the rule states none; BL-1500), else the rule's `default_currency`; an
+   amount with more decimals than its ISO 4217 minor unit (or than two, for a 0-decimal currency), or a non-zero digit
+   past it, is listed at its column (`amount_minor_unit`), never rounded: a US file whose `1,234` reads 1.234 under a
+   rule whose decimal mark is `,` (`app.domain.minor_units.fits_minor_unit`, the rule the OFX reader applies). A
+   Balance cell that does not fit is unreadable with the same reason (the statement check's break). A currency with no
+   minor unit, one ISO 4217 does not list, or none at all, checks nothing (A-import IR12 a);
 9. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
    the rule's `sign` is `flip`; an amount whose side a word names is the ledger's, so in a flipped file's own sign
    it counts the other way: a card's `1,000.00 Cr` payment is +1000.00 and -1000.00 in its statement); the payee,
@@ -113,8 +120,8 @@ read as a line (IR12 r); a title cell holding a quoted line break makes the prop
 split title row's lines, the last that holds two cells with a letter and reaches the rule's rightmost mapped column
 (the cell's last line when it reaches it, else its first; S0290 V3-F2, V4-F2; IR12 r; loud: confirming it lists
 every row for its width; S0290 fix round 2 reverted the join of round 1, which read a stray preamble quote into the
-title row, V2-F1). Signs are flipped with `copy_negate` and sizes taken with `copy_abs`, exact at any number of
-digits.
+title row, V2-F1). Signs are flipped with `app.domain.money.negated` (`copy_negate`) and sizes taken with
+`copy_abs`, exact at any number of digits.
 """
 
 from __future__ import annotations
@@ -123,12 +130,14 @@ import csv
 import io
 from collections import Counter
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from typing import Final, cast
 
+from app.domain.minor_units import fits_minor_unit, minor_unit
+from app.domain.money import negated
 from app.domain.parse import (
     AMOUNT_NOT_A_NUMBER,
     Unreadable,
@@ -152,6 +161,7 @@ from app.importing.core.rows import Faults, OpenRows, Part, SourceRow
 from app.importing.rules.model import DebitCredit, Sign, TabularRule
 
 __all__ = [
+    "AMOUNT_MINOR_UNIT",
     "AMOUNT_MISSING",
     "CELL_HAS_LINE_BREAK",
     "DEBIT_AND_CREDIT",
@@ -177,6 +187,10 @@ DEBIT_SIGN_MIXED: Final = Unreadable(
     "The file's debits are written both with and without a minus; this one may be a reversal (money back in).",
 )
 AMOUNT_MISSING: Final = Unreadable("amount_missing", "The row has a date but no amount.")
+AMOUNT_MINOR_UNIT: Final = Unreadable(
+    "amount_minor_unit",
+    "The amount has more decimals than its currency has. Check the rule's decimal separator.",
+)
 CELL_HAS_LINE_BREAK: Final = Unreadable(
     "cell_has_line_break", "A cell holds a line break: a quote in the file may be closed too late."
 )
@@ -226,8 +240,17 @@ class _Listed(StrEnum):
     BOTH = "both"
 
 
-def read_rows(open_rows: OpenRows, rule: TabularRule) -> Iterator[RowOutcome] | ColumnsNotConfirmed:
-    """The proposal when the rule states no `column_count`, else one outcome per row (module docstring)."""
+def read_rows(
+    open_rows: OpenRows, rule: TabularRule, *, currency: str | None = None
+) -> Iterator[RowOutcome] | ColumnsNotConfirmed:
+    """The proposal when the rule states no `column_count`, else one outcome per row (module docstring). `currency` is
+    the statement's currency when the caller knows it (the anchor account's); one other than the rule's
+    `default_currency` is a `ValueError` (the anchor check refuses that file before it is read)."""
+    if currency is not None and rule.default_currency not in (None, currency):
+        msg = f"the caller's currency {currency} is not the rule's {rule.default_currency}"
+        raise ValueError(msg)
+    if currency is not None:
+        rule = replace(rule, default_currency=currency)
     if rule.column_count is None:
         return _proposal(open_rows(rule.skip_start, rule.skip_end), rule)
     return _read(open_rows, rule, rule.column_count)
@@ -463,10 +486,12 @@ def _read_fields(row: int, cells: Sequence[str], rule: TabularRule, listed: _Lis
     amount, column = _amount(cells, amount_columns, rule, listed)
     if isinstance(amount, Unreadable):
         return _rejected(row, column, amount, cells, rule)
+    if not fits_minor_unit(amount, _unit(rule)):  # step 8b
+        return _rejected(row, column, AMOUNT_MINOR_UNIT, cells, rule)
     return Line(
         row=row,
         date=when,
-        amount=_negated(amount) if rule.sign is Sign.FLIP else amount,
+        amount=negated(amount) if rule.sign is Sign.FLIP else amount,
         statement_amount=amount,
         payee=UntrustedText(_cell(cells, cols.payee)),
         narration=UntrustedText(_cell(cells, cols.narration)),
@@ -529,7 +554,7 @@ def _amount(
     if credit is not None and (credit[0] != 0 or debit is None or debit[0] == 0):
         return credit[0].copy_abs(), credit_column
     if debit is not None:
-        return _negated(debit[0].copy_abs()), debit_column
+        return negated(debit[0].copy_abs()), debit_column
     msg = "no amount cell holds a digit"  # read_fields' no_amount step took that row
     raise AssertionError(msg)
 
@@ -551,7 +576,7 @@ def _side_as_written(amount: Decimal, sign: WrittenSign, rule: TabularRule) -> D
     word is the file's own and is returned as it is. A zero has no side. Only a single column needs this: a rule with
     debit and credit columns or a `dr_cr` column never flips (`read_rule` refuses it; S0321 fix round 2)."""
     named = sign in (WrittenSign.DR, WrittenSign.CR)
-    return _negated(amount) if named and rule.sign is Sign.FLIP else amount
+    return negated(amount) if named and rule.sign is Sign.FLIP else amount
 
 
 def _indicated(
@@ -573,7 +598,7 @@ def _indicated(
         return value.copy_abs(), column
     if _mixed(read, listed):
         return DEBIT_SIGN_MIXED, column
-    return _negated(value.copy_abs()), column
+    return negated(value.copy_abs()), column
 
 
 def _mixed(debit: tuple[Decimal, WrittenSign], listed: _Listed) -> bool:
@@ -583,18 +608,20 @@ def _mixed(debit: tuple[Decimal, WrittenSign], listed: _Listed) -> bool:
     return listed is _Listed.BOTH or debit[1].negative == (listed is _Listed.MINUS)
 
 
-def _negated(value: Decimal) -> Decimal:
-    """`-value` exactly (`copy_negate`), except that a zero stays a zero without a sign."""
-    return value.copy_negate() if value != 0 else value
+def _unit(rule: TabularRule) -> int | None:
+    """The minor unit of the statement's currency (step 8b), None when there is none to check."""
+    return minor_unit(rule.default_currency) if rule.default_currency is not None else None
 
 
 def _balance(text: str, rule: TabularRule) -> Decimal | Unreadable | None:
     if not has_digit(text):
         return None
     balance = parse_amount(text, rule.decimal_mark)
-    if isinstance(balance, Unreadable) or rule.balance_sign is Sign.AS_WRITTEN:
+    if isinstance(balance, Unreadable):
         return balance
-    return _negated(balance)
+    if not fits_minor_unit(balance, _unit(rule)):  # step 8b: a break with its reason, never a rounded balance
+        return AMOUNT_MINOR_UNIT
+    return balance if rule.balance_sign is Sign.AS_WRITTEN else negated(balance)
 
 
 def _rejected(row: int, column: int, why: Unreadable, cells: Sequence[str], rule: TabularRule) -> Rejected:

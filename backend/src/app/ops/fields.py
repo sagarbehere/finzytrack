@@ -26,7 +26,7 @@ from typing import Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, Field
 
-from app.domain.money import PLAIN_NOTATION
+from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION
 from app.ops.envelope import ft_type
 
 __all__ = [
@@ -44,7 +44,6 @@ __all__ = [
 ]
 
 DATE_PATTERN: Final = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
-MAX_AMOUNT_DIGITS: Final = 64
 
 
 def _real_date(text: str) -> str:

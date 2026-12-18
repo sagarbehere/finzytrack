@@ -14,14 +14,19 @@ list of currency codes in the kernel (`ISO_4217_CODES`; the amount parser's curr
 A code not here (a commodity of a ledger, an older withdrawn currency) has no minor unit: nothing is checked.
 
 The import reads an amount against its statement's currency: one written with more decimals than the currency posts
-is not read (a thousands separator read as a decimal mark writes three, `1,500`).
+is not read (a thousands separator read as a decimal mark writes three, `1,500`). `fits_minor_unit` is that rule, for
+every reader (the OFX reader's TRNAMT and BALAMT, S0304; the tabular reader's amounts and Balance cells for CSV, XLS
+and XLSX, S1503, the broad review's B-8): an amount fits when it has at most the unit's decimals, or two when the unit
+is smaller (a 0-decimal currency written `1500.00`), and every decimal past the unit is a zero; with no unit, any
+amount fits.
 """
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Final
 
-__all__ = ["ISO_4217_CODES", "minor_unit"]
+__all__ = ["ISO_4217_CODES", "fits_minor_unit", "minor_unit"]
 
 # fmt: off
 _ZERO: Final = frozenset({
@@ -62,3 +67,15 @@ def minor_unit(code: str) -> int | None:
     if code in _FOUR:
         return 4
     return None
+
+
+def fits_minor_unit(amount: Decimal, unit: int | None) -> bool:
+    """Whether `amount`, with its written scale, fits a currency of `unit` decimals (module docstring)."""
+    if unit is None:
+        return True
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int):  # an infinity or a NaN is no amount
+        return False
+    decimals = max(0, -exponent)
+    past = decimals - unit  # the written decimals past the unit: the last ones of the coefficient
+    return decimals <= max(unit, 2) and (past <= 0 or not any(amount.as_tuple().digits[-past:]))

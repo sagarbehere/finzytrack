@@ -1021,7 +1021,10 @@ def test_a_number_format_longer_than_excel_allows_is_refused() -> None:
         == "The file is not a valid spreadsheet: a number format is longer than 255 characters."
     )
     fits = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, "0." + "0" * 253)], [164])
-    assert len(lines(fits, rule(DATED))) == 1
+    # the format is read; the amount it shows has 254 digits, more than an amount may have (S1503: `amount_too_long`)
+    assert [o.why for o in outcomes(fits, rule(DATED)) if isinstance(o, Rejected)] == ["amount_too_long"]
+    shorter = with_styles(sheets.with_sheet_xml(rows, calc=False), [(164, "0." + "0" * 60)], [164])
+    assert len(lines(shorter, rule(DATED))) == 1
 
 
 def test_each_cell_formats_facts_are_worked_out_once_never_per_cell(monkeypatch: pytest.MonkeyPatch) -> None:

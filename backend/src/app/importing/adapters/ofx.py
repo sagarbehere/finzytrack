@@ -120,7 +120,8 @@ from typing import TYPE_CHECKING, BinaryIO, Final
 from xml.etree.ElementTree import Element, TreeBuilder
 from xml.sax import saxutils
 
-from app.domain.minor_units import minor_unit
+from app.domain.minor_units import fits_minor_unit, minor_unit
+from app.domain.money import exact_sum, negated
 from app.domain.parse import AMOUNT_EMPTY, DATE_EMPTY, DATE_NO_SUCH_DAY, DecimalMark, Unreadable, parse_amount
 from app.domain.text import UntrustedText
 from app.importing.adapters.ofxtools_parts import date_pattern, header_classes
@@ -609,13 +610,9 @@ def _check_marks(parts: list[tuple[bool, Element]]) -> None:
 
 
 def _fits(text: str, unit: int | None) -> bool:
-    """Whether an amount OFX allows fits its currency's minor unit (module docstring): its written decimals are at most
-    the unit, or two (a 0-decimal currency written `1500.00`), and any beyond the unit are zeros. No unit, no check."""
-    if unit is None:
-        return True
-    mark = _mark(text)
-    fraction = text.rpartition(mark)[2] if mark is not None else ""
-    return len(fraction) <= max(unit, 2) and not fraction[unit:].strip("0")
+    """Whether an amount OFX allows (`_AMOUNT`) fits its currency's minor unit (`app.domain.minor_units`, the one rule
+    every reader applies)."""
+    return fits_minor_unit(Decimal(text.replace(",", ".")), unit)  # exact: `_AMOUNT`'s digits and one mark
 
 
 def _mark(text: str) -> DecimalMark | None:
@@ -765,9 +762,9 @@ def _closing(
         stated=stated,
         stated_time=clock,
         day_lines=len(day),
-        day_sum=sum(day, Decimal(0)),
+        day_sum=exact_sum(day),
         after_lines=len(after),
-        after_sum=sum(after, Decimal(0)),
+        after_sum=exact_sum(after),
     )
 
 
@@ -789,8 +786,9 @@ def _amount(text: str, unit: int | None) -> Decimal | Unreadable:
 
 
 def _signed(amount: Decimal, flip: bool) -> Decimal:
-    """`amount` (never a negative zero, `_amount`) in the ledger's sign; Decimal's negation of a zero is a zero."""
-    return -amount if flip else amount
+    """`amount` in the ledger's sign, turned exactly (`negated`: unary minus rounds to 28 digits, and OFX allows 31; the
+    broad review's E-6), a zero never negative."""
+    return negated(amount) if flip else amount
 
 
 def _day(text: str) -> date | Unreadable:

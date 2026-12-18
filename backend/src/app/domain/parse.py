@@ -24,7 +24,9 @@ A currency symbol (`$`, `₹`, `€`, any of Unicode's currency signs), an ISO 4
 currency line where the file says so in a currency column or an OFX field). Refused, each with its reason: no digit
 at all, scientific notation (`1.23E+05`: the file has lost digits), two signs, two different currency codes, more
 than two currency marks, marks that do not fit the decimal mark, any other character (so `500 DBT` and `CHQ 000101`
-are refused: neither word is a currency). A zero is never negative (`-0.00` is `0.00`).
+are refused: neither word is a currency), more than `MAX_AMOUNT_DIGITS` (64) digits as the number is written plainly
+(`amount_too_long`: what the operations accept and the engine's mirror sums exactly; `app.domain.money`; S1503). A
+zero is never negative (`-0.00` is `0.00`).
 
 **Dates** (`date_format`, then `parse_date`): a rule's `date_format` in strftime's tokens, read once into a
 `DateFormat`. Tokens: `%Y` (four digits), `%y` (two digits: 00-69 are 2000-2069, 70-99 are 1970-1999, as v0.3 read
@@ -51,6 +53,7 @@ from enum import StrEnum
 from typing import Final, Literal
 
 from app.domain.minor_units import ISO_4217_CODES
+from app.domain.money import MAX_AMOUNT_DIGITS, negated, plain
 
 __all__ = [
     "AMOUNT_CURRENCIES",
@@ -58,6 +61,7 @@ __all__ = [
     "AMOUNT_NOT_A_NUMBER",
     "AMOUNT_SCIENTIFIC",
     "AMOUNT_SEPARATORS",
+    "AMOUNT_TOO_LONG",
     "AMOUNT_TWO_SIGNS",
     "DATE_EMPTY",
     "DATE_NOT_IN_FORMAT",
@@ -110,6 +114,9 @@ AMOUNT_SEPARATORS: Final = Unreadable(
     "amount_separators", "The amount's separators do not fit the rule's decimal separator."
 )
 AMOUNT_CURRENCIES: Final = Unreadable("amount_currencies", "The amount names two different currency codes.")
+AMOUNT_TOO_LONG: Final = Unreadable(
+    "amount_too_long", "The amount has more than 64 digits, more than Finzytrack can add exactly."
+)  # 64: MAX_AMOUNT_DIGITS (a literal, so the module's state stays plain text; test_globals)
 DATE_EMPTY: Final = Unreadable("date_empty", "There is no date.")
 DATE_NO_SUCH_DAY: Final = Unreadable("date_no_such_day", "There is no such date (such as 31 February).")
 DATE_NOT_IN_FORMAT: Final = Unreadable("date_not_in_format", "The date does not fit the rule's date format.")
@@ -154,8 +161,10 @@ def parse_signed_amount(text: str, decimal_mark: DecimalMark) -> tuple[Decimal, 
     if isinstance(number, Unreadable):
         return number
     value = Decimal(number)  # exact: digits, one '.' and nothing else, built by _number
-    # copy_negate is exact at any length; unary minus rounds to the context's 28 digits (RT-F8)
-    return (value.copy_negate() if sign.negative and value != 0 else value), sign
+    if sum(c.isdigit() for c in plain(value)) > MAX_AMOUNT_DIGITS:  # counted as the operations count (app.ops.fields)
+        return AMOUNT_TOO_LONG
+    # negated (copy_negate) is exact at any length; unary minus rounds to the context's 28 digits (RT-F8)
+    return (negated(value) if sign.negative else value), sign
 
 
 def _peel(text: str) -> tuple[str, WrittenSign] | Unreadable:

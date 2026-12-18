@@ -3,7 +3,10 @@ ADR-0028; CAP-RECON-IMPORT-CHECK, its check half; L4-04; S1500). Pure: a source'
 
 It checks **the reading of the file**, never the ledger (whether the ledger agrees with the statement is
 Reconciliation's): opening balance + the lines = closing balance. Nothing of it is written to the ledger, and **a break
-is a warning, never a block** (D1). All amounts are exact `Decimal`.
+is a warning, never a block** (D1). All amounts are exact `Decimal`, and so is every step: sums are
+`app.domain.money.exact_sum`, and `day_end` and `check_balance_column` run in `exact_context()` (S1503, the broad
+review's E-6: Python's default context keeps 28 digits and rounds silently, and a statement may write 31), so an
+operation that could not be exact raises `decimal.Inexact`, never a rounded figure.
 
 **A Balance column** (`check_balance_column`; a rule's `columns.balance`): many bank files print, on each row, the
 account's balance after that row.
@@ -89,9 +92,11 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, time, timedelta
-from decimal import Decimal
+from decimal import Decimal, localcontext
+from functools import wraps
 from typing import Final, Literal
 
+from app.domain.money import exact_context, exact_sum, negated
 from app.domain.parse import Unreadable
 from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 
@@ -160,6 +165,18 @@ class Statement:
     zones_differ: bool | None = None
 
 
+def _exact[**P, R](function: Callable[P, R]) -> Callable[P, R]:
+    """`function` run in `exact_context()` (a fresh one per call, the caller's context restored after), so every `+`,
+    `-` and negation in it is exact or raises (the module's docstring)."""
+
+    @wraps(function)
+    def run(*args: P.args, **kwargs: P.kwargs) -> R:
+        with localcontext(exact_context()):
+            return function(*args, **kwargs)
+
+    return run
+
+
 def day_groups[T](items: Iterable[T], day: Callable[[T], date]) -> Iterator[list[T]]:
     """`items` cut into runs of consecutive items of one `day` (D5; JA-18)."""
     group: list[T] = []
@@ -176,6 +193,7 @@ type DayRow = tuple[Decimal, Decimal | None]
 """One row of a day: its amount and its stated balance (None: an empty cell)."""
 
 
+@_exact
 def day_end(before: Decimal, rows: Sequence[DayRow]) -> Decimal | None:
     """The day's end balance when the day agrees with its stated balances, else None (D5 as the owner amended it,
     2026-12-15; JA-18): `rows` in check order; each row with an empty cell taken with the next row of the day that
@@ -185,7 +203,7 @@ def day_end(before: Decimal, rows: Sequence[DayRow]) -> Decimal | None:
     edges = _edges(rows)
     if not edges or not _chains(before, edges):
         return None
-    return before + sum((a for a, _ in edges), Decimal(0))
+    return before + exact_sum(a for a, _ in edges)
 
 
 def _edges(rows: Sequence[DayRow]) -> list[tuple[Decimal, Decimal]]:
@@ -242,7 +260,7 @@ def _breaker(start: Decimal, rows: Sequence[tuple[int | None, Decimal, Decimal]]
 def _file_end(start: Decimal, rows: Sequence[tuple[Decimal, Decimal]], *, flipped: Decimal) -> Decimal:
     """The day's end in the file, for a day that does not agree (the module's docstring); `rows` in check order;
     `flipped` the balance before the day when every amount, the carried ones included, is the other way round."""
-    total = sum((a for a, _ in rows), Decimal(0))
+    total = exact_sum(a for a, _ in rows)
     if _chains(flipped, [(-a, s) for a, s in rows]):
         return flipped - total  # every amount the other way round
     taken = Counter(s - a for a, s in rows)
@@ -257,9 +275,7 @@ def _lines(outcomes: Iterable[RowOutcome]) -> list[Line]:
 
 def no_balance(outcomes: Sequence[RowOutcome]) -> Statement:
     """A source with nothing to check against: the lines' sum only."""
-    return Statement(
-        "none", None, None, None, None, sum((x.statement_amount for x in _lines(outcomes)), Decimal(0)), 0, ()
-    )
+    return Statement("none", None, None, None, None, exact_sum(x.statement_amount for x in _lines(outcomes)), 0, ())
 
 
 # --- the Balance column -----------------------------------------------------------------------------------------------
@@ -311,11 +327,12 @@ def _groups(items: list[_Item]) -> Iterator[list[_Item]]:
             yield [item]
 
 
+@_exact
 def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> Statement:
     """A source whose rule maps a Balance column (the module's docstring); `flip`: the rule's `sign` flips amounts."""
     items = _in_order(outcomes)
     lines = [i for i in items if isinstance(i, Line)]
-    lines_sum = sum((x.statement_amount for x in lines), Decimal(0))
+    lines_sum = exact_sum(x.statement_amount for x in lines)
     reasons = [(i, x) for i, x in enumerate(items) if isinstance(x, Line) and isinstance(x.balance, Unreadable)]
     if not any(_stated(i) is not None for i in items) and not reasons:
         return no_balance(outcomes)
@@ -339,10 +356,10 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
         cut = 1 + max(i for i, x in enumerate(group) if _stated(x) is not None)
         day, after = group[:cut], group[cut:]
         # the carried rows (earlier days with empty cells) come before this day: the day starts after them
-        before = running + sum((x.statement_amount for x in pending if isinstance(x, Line)), Decimal(0))
+        before = running + exact_sum(x.statement_amount for x in pending if isinstance(x, Line))
         rows = [(x.statement_amount if isinstance(x, Line) else Decimal(0), _stated(x)) for x in day]
         pending.extend(day)
-        amounts = sum((x.statement_amount for x in pending if isinstance(x, Line)), Decimal(0))
+        amounts = exact_sum(x.statement_amount for x in pending if isinstance(x, Line))
         end = day_end(before, rows)
         if end is None:
             expected = running + amounts
@@ -372,7 +389,7 @@ def check_balance_column(outcomes: Sequence[RowOutcome], *, flip: bool) -> State
         opening=opening,
         closing=closing,
         as_of=as_of,
-        closing_ledger_sign=None if closing is None else (-closing if flip else closing),
+        closing_ledger_sign=None if closing is None else (negated(closing) if flip else closing),
         lines_sum=lines_sum,
         checked_rows=checked,
         breaks=breaks,
@@ -389,7 +406,7 @@ def _numbered(day: Sequence[_Item], rows: Sequence[DayRow]) -> list[tuple[int | 
     for item, (amount, balance) in zip(day, rows, strict=True):
         carried.append(amount)
         if balance is not None:
-            out.append((item.row if len(carried) == 1 else None, sum(carried, Decimal(0)), balance))
+            out.append((item.row if len(carried) == 1 else None, exact_sum(carried), balance))
             carried = []
     return out
 
@@ -407,7 +424,7 @@ def _opening(items: list[_Item], not_checked: list[NotChecked]) -> tuple[Decimal
             continue
         worked: list[Line] = [x for x in items[: i + 1] if isinstance(x, Line)]
         not_checked.extend(NotChecked(x.row, OPENING) for x in worked)
-        return balance - sum((x.statement_amount for x in worked), Decimal(0)), balance, i + 1
+        return balance - exact_sum(x.statement_amount for x in worked), balance, i + 1
     return None, None, len(items)
 
 
@@ -428,7 +445,7 @@ def check_ofx(
     `closing_ledger` after the flip, `stated` DTASOF's date and `stated_time` its time of day, `end` DTEND's;
     `zones_differ`: DTASOF, DTEND and the lines' dates state different offsets from UTC."""
     lines = _lines(outcomes)
-    lines_sum = sum((x.statement_amount for x in lines), Decimal(0))
+    lines_sum = exact_sum(x.statement_amount for x in lines)
     if isinstance(closing, Unreadable):
         return Statement("ofx", None, None, None, None, lines_sum, 0, (Break(None, None, None, None, None, closing),))
     if closing is None or stated is None:

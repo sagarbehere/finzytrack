@@ -26,21 +26,26 @@ Money (INV-06)
    would come back a float (also through `import json as j`, `from json import loads`, `json.decoder`); and a class
    that subclasses `JSONDecoder` (its own `decode` would need the same argument).
 4. `math` beyond `isfinite`, `isinf`, `isnan`, `inf` and `nan`: its functions turn a `Decimal` into a float.
+5. Built-in `sum` with a `Decimal` start (`sum(xs, Decimal(0))`, `start=Decimal(...)`): it adds in the thread's
+   context, Python's default of 28 digits, and rounds silently (S1503, the broad review's E-6); `exact_sum` in
+   `app.domain.money` adds exactly or raises.
 
 Civil dates (INV-07)
-5. `.date()` and `.astimezone()` without an argument, outside the one home of the civil date
+6. `.date()` and `.astimezone()` without an argument, outside the one home of the civil date
    (`app.domain.dates`): the first gives the date in the instant's own zone (UTC for the clock), the second reads the
    machine's zone in passing.
-6. A call of `.today(...)`, `.utcnow(...)` or `.utcfromtimestamp(...)` on anything, so an alias of the class
+7. A call of `.today(...)`, `.utcnow(...)` or `.utcfromtimestamp(...)` on anything, so an alias of the class
    (`d = date; d.today()`) is refused as well as the direct call. A field named `today` is not a call.
-7. The date of an instant taken through its text or its fields, outside the home: `.strftime(...)`, `.timetuple()`,
+8. The date of an instant taken through its text or its fields, outside the home: `.strftime(...)`, `.timetuple()`,
    `.utctimetuple()`, a slice or `split`/`partition` of an `.isoformat()` result, and a call given an instant's
    `.year`, `.month` and `.day` (`date(n.year, n.month, n.day)`): each is a UTC "today" when the instant is the
    clock's.
 
 Stated limits (review covers them): an alias of a bound method (`f = d.today; f()`), `getattr` with a computed name,
 `datetime.now` reached through an alias of the class (`D = datetime; D.now(UTC)`: a clock read the port rule and
-review catch, never a UTC "today" by itself), `Decimal` passed as a function (`map(Decimal, xs)`), a JSON
+review catch, never a UTC "today" by itself), `Decimal` passed as a function (`map(Decimal, xs)`), built-in `sum` of
+`Decimal`s with no start or an int one and unary minus on a `Decimal` (the rule cannot see a type: the import's
+tests run its sums and turns at 30 digits, S1503), a JSON
 `object_hook` or `object_pairs_hook` that makes floats itself, a slice of `str(instant)`, the fields taken one
 by one into separate calls, and what a caller passes `double_value` (float arithmetic before the call, which
 pyright does not see either; its one caller passes xlrd's value as given). A file that does not parse fails closed.
@@ -202,6 +207,23 @@ def problems_in(source: str, rel: str) -> list[str]:
     home = rel == DATES_HOME
     files_double = _files_double_calls(tree, rel)
 
+    def _decimal_call(expr: ast.expr) -> bool:
+        """A call that makes a `Decimal`: `Decimal(...)` by any name it is imported as, `decimal.Decimal(...)`, or
+        `.create_decimal(...)`."""
+        if not isinstance(expr, ast.Call):
+            return False
+        func = expr.func
+        return (
+            (isinstance(func, ast.Name) and func.id in decimal_names)
+            or (
+                isinstance(func, ast.Attribute)
+                and func.attr == "Decimal"
+                and isinstance(func.value, ast.Name)
+                and func.value.id in decimal_mods
+            )
+            or (isinstance(func, ast.Attribute) and func.attr == "create_decimal")
+        )
+
     for node in ast.walk(tree):
         if isinstance(node, ast.ClassDef) and any(
             (isinstance(b, ast.Attribute) and b.attr == "JSONDecoder") or (isinstance(b, ast.Name) and b.id in json_names)
@@ -240,16 +262,11 @@ def problems_in(source: str, rel: str) -> list[str]:
             if json_call and not any(k.arg == "parse_float" for k in node.keywords):
                 say(node, "INV-06: a JSON decode without parse_float= reads a number with a fraction as a float; "
                           "pass parse_float=Decimal")
-            decimal_call = (
-                (isinstance(func, ast.Name) and func.id in decimal_names)
-                or (
-                    isinstance(func, ast.Attribute)
-                    and func.attr == "Decimal"
-                    and isinstance(func.value, ast.Name)
-                    and func.value.id in decimal_mods
-                )
-                or (isinstance(func, ast.Attribute) and func.attr == "create_decimal")
-            )
+            decimal_call = _decimal_call(node)
+            start = [*node.args[1:2], *(k.value for k in node.keywords if k.arg == "start")]
+            if isinstance(func, ast.Name) and func.id == "sum" and any(_decimal_call(a) for a in start):
+                say(node, "INV-06: built-in sum of Decimals rounds at the context's 28 digits; add with "
+                          "app.domain.money.exact_sum")
             given = [*node.args, *(k.value for k in node.keywords if k.arg == "value")]
             if (
                 decimal_call

@@ -71,6 +71,13 @@ MATH_FLOAT = (
     "from math import fsum\n",
     "from math import isfinite, prod\n",
 )
+DECIMAL_SUM = (
+    # S1503 (broad review E-6): built-in sum adds in the default context, 28 digits, and rounds silently
+    "from decimal import Decimal\nx = sum(xs, Decimal(0))\n",
+    "from decimal import Decimal\nx = sum((a for a in xs), Decimal('0.00'))\n",
+    "import decimal\nx = sum(xs, decimal.Decimal(0))\n",
+    "from decimal import Decimal as D\nx = sum(xs, start=D(0))\n",
+)
 ZONELESS = (
     "from datetime import UTC, datetime\nx = datetime.now(UTC).date()\n",
     "def f(clock):\n    return clock.now().date()\n",
@@ -111,6 +118,10 @@ ALLOWED = (
     "import json\nx = json.dumps({'a': '10.50'})\n",
     "import math\nok = math.isfinite(0.5) and not math.isnan(0.5) and math.inf > 0\n",
     "from math import isfinite, inf\n",
+    # a count, a size: built-in sum of ints; exact_sum of Decimals
+    "x = sum(1 for _ in xs)\n",
+    "x = sum(sizes, 0)\n",
+    "from app.domain.money import exact_sum\nx = exact_sum(xs)\n",
     # a civil date with its zone, a date from given parts, a field named today, a match on the date class
     "from datetime import UTC, datetime\nx = datetime.now(UTC).astimezone(UTC)\n",
     "def f(now, zone):\n    return now.astimezone(tz=zone)\n",
@@ -154,6 +165,11 @@ class Money(unittest.TestCase):
         for source in MATH_FLOAT:
             with self.subTest(source=source):
                 self.assertTrue(any("math." in p for p in found(source)), found(source))
+
+    def test_builtin_sum_of_decimals_is_refused(self) -> None:
+        for source in DECIMAL_SUM:
+            with self.subTest(source=source):
+                self.assertTrue(any("exact_sum" in p for p in found(source)), found(source))
 
     def test_the_mark_needs_a_reason(self) -> None:
         # Must not pass: an empty mark says nothing.

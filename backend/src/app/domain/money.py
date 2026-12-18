@@ -5,9 +5,17 @@
   never `1E+2`. It is the sidecar's one home of the `number-format` concept (the engine's is the mirror's
   `rows.number`; `scripts/concept_counters.py`), so the wire and the mirror write numbers alike.
 - `PLAIN_NOTATION` is the shape of that notation on the wire (S0238 round 2).
-- `exact_sum(texts)` adds decimal texts with no rounding: the context's precision is the largest `decimal` allows, and
-  an inexact or rounded step raises (`decimal.Inexact`), so a total is exact or is not given. A sum that is zero is
-  `0` with the scale of its terms, never `-0` (it starts from `Decimal(0)`, and `-0 + 0` is `0`).
+- `exact_sum(values)` adds decimal texts or `Decimal`s with no rounding: the context's precision is the largest
+  `decimal` allows, and an inexact or rounded step raises (`decimal.Inexact`), so a total is exact or is not given. A
+  sum that is zero is `0` with the scale of its terms, never `-0` (it starts from `Decimal(0)`, and `-0 + 0` is `0`).
+  Built-in `sum` of `Decimal`s adds in the thread's context, Python's default of 28 digits, and rounds silently (S1503,
+  the broad review's E-6: `-Decimal('1234567890123456789012345678.91')` is `-1234567890123456789012345679`);
+  `scripts/check_money_dates.py` refuses it with a `Decimal` start.
+- `negated(d)` turns a sign exactly (`copy_negate`, exact at any length; unary minus rounds to the context), a zero
+  staying a zero without a sign.
+- `MAX_AMOUNT_DIGITS` is the most digits an amount may have (64): what the engine's mirror sums exactly (its exact
+  context) and what the operations accept (`app.ops.fields`) and the import's readers read (`app.domain.parse`,
+  `amount_too_long`), so an imported amount is held to the bound a typed one is.
 """
 
 from __future__ import annotations
@@ -17,7 +25,10 @@ from collections.abc import Iterable
 from decimal import Decimal
 from typing import Final
 
-__all__ = ["PLAIN_NOTATION", "exact_context", "exact_sum", "plain"]
+__all__ = ["MAX_AMOUNT_DIGITS", "PLAIN_NOTATION", "exact_context", "exact_sum", "negated", "plain"]
+
+MAX_AMOUNT_DIGITS: Final = 64
+"""The most digits an amount may have (module docstring)."""
 
 PLAIN_NOTATION: Final = r"^-?[0-9]+(\.[0-9]+)?$"
 """The wire's plain notation of a number (`-?digits[.digits]`: no exponent, no grouping, no digit cap), the shape
@@ -36,18 +47,23 @@ def exact_context() -> decimal.Context:
     )
 
 
-def exact_sum(texts: Iterable[str]) -> Decimal:
-    """The exact sum of decimal texts (the mirror's amounts). A text that is not a decimal number raises
+def exact_sum(values: Iterable[str | Decimal]) -> Decimal:
+    """The exact sum of decimal texts (the mirror's amounts) or `Decimal`s. A text that is not a decimal number raises
     `decimal.InvalidOperation`; an infinity or a NaN raises `ValueError`."""
     exact = exact_context()
     total = Decimal(0)
-    for text in texts:
-        value = exact.create_decimal(text)  # exact: the mirror's text, in a context that never rounds
+    for text in values:
+        value = exact.create_decimal(text)  # exact: a text or a Decimal, in a context that never rounds
         if not value.is_finite():
             msg = "an amount is not a finite number"
             raise ValueError(msg)
         total = exact.add(total, value)
     return total
+
+
+def negated(value: Decimal) -> Decimal:
+    """`-value` exactly (`copy_negate`), except that a zero stays a zero without a sign."""
+    return value.copy_negate() if value != 0 else value.copy_abs()
 
 
 # @concept number-format

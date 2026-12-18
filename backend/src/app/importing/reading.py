@@ -26,7 +26,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
 
-from app.domain.money import plain
+from app.domain.money import negated, plain
 from app.importing.core.buckets import Line, RowOutcome, tally
 from app.importing.core.statement import Statement
 
@@ -133,8 +133,9 @@ def draft_of(line: Line, *, source_id: str, anchor: str, currency: str) -> dict[
         "memo": memo or None,
         "reference": None if line.reference is None else _text(line.reference),
         "anchor": {"account": anchor, "amount": plain(line.amount), "currency": currency},
-        # 0 - amount, never -amount: a zero line's other side is 0.00, never a negative zero (INV-06)
-        "other": [{"account": None, "amount": plain(Decimal(0) - line.amount), "currency": currency}],
+        # negated: exact at any length (unary minus and `0 - amount` round to 28 digits, the broad review's E-6), and a
+        # zero line's other side is 0.00, never a negative zero (INV-06)
+        "other": [{"account": None, "amount": plain(negated(line.amount)), "currency": currency}],
         "tags": [],
         "links": [],
         "flag": FLAG,
