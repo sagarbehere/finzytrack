@@ -5,7 +5,7 @@ Beancount's parser only. (`txn.add` keeps its own producer and request, R2-T20.)
 
 **The request** (one item of `txn.batch`'s `adds`): `{"date": "YYYY-MM-DD", "flag", "narration", "postings": [...],
 "payee"?, "tags"?, "links"?, "meta"?}`:
-- `flag`: one character Beancount reads as a transaction's flag (`txn_batch.FLAGS`); `payee` text or null (left
+- `flag`: one character Beancount reads as a transaction's flag (`txn_add.TXN_FLAGS`); `payee` text or null (left
   out: none); `narration` text; `tags`, `links`: lists of Beancount tag names, each once;
 - `meta`: the transaction's metadata, a list of `{"key", "kind", "value"}` (`meta_values`: typed, each key once);
 - `postings`: one or more `{"account", "units"?, "commodity"?, "cost"?, "price"?, "meta"?}`, each part as a posting
@@ -42,8 +42,8 @@ then links, sorted), the transaction's metadata lines indented two spaces, then 
 - **Beancount reads the text back as exactly the request** (INV-02, `reads`): one transaction, no parser error, the
   date, flag, payee (absent and empty told apart), narration, tags, links and metadata (by type and scale, in order),
   and each posting as asked with its written cost and price as Beancount's parser received them
-  (`postings.reads_as`, its record `recording_written`); zero units under a total (`postings.ZERO_UNDER_TOTAL`) is
-  refused as a posting edit's is.
+  (`postings.reads_as`, its record `recording_written`); zero units under a total (`postings.ZERO_UNDER_TOTAL`) and
+  units left out under a cost (`postings.UNITS_UNDER_COST`) are refused as a posting edit's are.
 
 Accounting is not checked (ADR-0067; the owner, 2026-12-17: "Show later only"): a sale Beancount cannot book (no lot
 matches, an ambiguous `{}` under STRICT, `{}` under NONE, any sale under AVERAGE), an unbalanced transaction, an
@@ -56,7 +56,6 @@ the mirror shows it nowhere until BL-1013 (before TS23) keeps such transactions 
 from __future__ import annotations
 
 import datetime
-import re
 from dataclasses import dataclass
 from typing import Final, cast
 
@@ -66,14 +65,11 @@ from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import postings as pe
 from ledger_engine.ledger.core import source_edit as se
 
-FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
-"""What Beancount's lexer reads as a transaction's flag (as `txn_batch.FLAGS`)."""
+FLAGS: Final = txn_add.TXN_FLAGS
 REQUIRED: Final = frozenset({"date", "flag", "narration", "postings"})
 OPTIONAL: Final = frozenset({"payee", "tags", "links", "meta"})
 META_KEYS: Final = frozenset({"key", "kind", "value"})
 POSTING_KEYS: Final = frozenset({*pe.FIELDS, "meta"})
-_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")  # Beancount's tag and link names (as `txn_add`'s)
 TWO_LEFT_OUT: Final = "at most one posting may leave its number out (Beancount fills in one)"
 INDENT: Final = "  "
 
@@ -92,6 +88,7 @@ class Txn:
     links: tuple[str, ...]
     meta: Meta
     postings: tuple[pe.Add, ...]
+    meta_accounts: tuple[str, ...] = ()  # the `account`-kind metadata values, for the caller's root check (F4)
 
 
 def _bad(detail: str) -> se.Refusal:
@@ -106,7 +103,7 @@ def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
     if not isinstance(value, list):
         return _bad(f"{what} must be a list")
     items = cast("list[object]", value)
-    if not all(isinstance(t, str) and _TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
+    if not all(isinstance(t, str) and txn_add.TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
         return _bad(f"each of {what} must be a name of letters, digits and - _ / ., once")
     return tuple(sorted(cast("list[str]", items)))
 
@@ -164,7 +161,7 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
     if not keys >= REQUIRED or not keys <= REQUIRED | OPTIONAL:
         return _bad("a transaction to add has date, flag, narration and postings, and payee, tags, links, meta or none")
     date = o["date"]
-    if not isinstance(date, str) or not _DATE.fullmatch(date):
+    if not isinstance(date, str) or not txn_add.DATE.fullmatch(date):
         return _bad("date must be YYYY-MM-DD")
     try:
         day = datetime.date.fromisoformat(date)
@@ -188,8 +185,9 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
     items = o["postings"]
     if not isinstance(items, list) or not items:
         return _bad("postings is a list of one or more postings")
+    checked = cast("list[object]", items)
     legs: list[pe.Add] = []
-    for i, item in enumerate(cast("list[object]", items)):
+    for i, item in enumerate(checked):
         leg = _posting(i, item, allowed)
         if isinstance(leg, se.Refusal):
             return leg
@@ -206,7 +204,18 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
         links,
         meta,
         tuple(legs),
+        _account_values([o.get("meta", []), *(cast("dict[str, object]", p).get("meta", []) for p in checked)]),
     )
+
+
+def _account_values(lists: list[object]) -> tuple[str, ...]:
+    """The values of `account`-kind metadata items in already checked lists (`meta_of`)."""
+    out: list[str] = []
+    for items in lists:
+        for item in cast("list[dict[str, object]]", items):
+            if item["kind"] == "account":
+                out.append(cast("str", item["value"]))
+    return tuple(out)
 
 
 def text_of(t: Txn) -> str:

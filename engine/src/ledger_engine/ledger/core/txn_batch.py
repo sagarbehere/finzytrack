@@ -128,7 +128,7 @@ from ledger_engine.ledger.core import source_edit as se
 MUTATOR: Final = "txn.batch"
 FIELDS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "meta", "postings"})
 TARGET_KEYS: Final = frozenset({"id", "content_hash", "base"})
-FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+FLAGS: Final = txn_add.TXN_FLAGS
 """What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
 `CAPITAL`); the read-back holds each to Beancount's reading."""
 KINDS: Final = mv.KINDS
@@ -136,8 +136,6 @@ IDENTITY_KEYS: Final = mv.IDENTITY_KEYS
 """INV-21 (a): the keys that carry a transaction's identity or an import's exact match; never set or removed here
 (`meta_values`, their one home)."""
 _DIGEST: Final = re.compile(r"[0-9a-f]{64}")
-_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")  # Beancount's tag and link names (as `txn_add`'s)
 _HEAD: Final = re.compile(r"DATE (?:TXN|FLAG|ASTERISK|HASH|CAPITAL)(?: STRING){0,2}(?: (?:TAG|LINK))*")
 
 FIRST_LINE: Final = "the first line"
@@ -219,7 +217,7 @@ def _names(value: object, what: str) -> Names | se.Refusal:
         if not isinstance(items, list):
             return _bad(f"{what}.{k} must be a list")
         names = cast("list[object]", items)
-        if not all(isinstance(t, str) and _TAG.fullmatch(t) for t in names) or len(set(names)) != len(names):
+        if not all(isinstance(t, str) and txn_add.TAG.fullmatch(t) for t in names) or len(set(names)) != len(names):
             return _bad(f"each of {what}.{k} must be a name of letters, digits and - _ / ., once")
         lists[k] = frozenset(cast("list[str]", names))
     if "set" in lists:
@@ -287,7 +285,7 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
     day: datetime.date | None = None
     if "date" in o:
         date = o["date"]
-        if not isinstance(date, str) or not _DATE.fullmatch(date):
+        if not isinstance(date, str) or not txn_add.DATE.fullmatch(date):
             return _bad("date must be YYYY-MM-DD")
         try:
             day = datetime.date.fromisoformat(date)
@@ -822,6 +820,7 @@ def _accounts(snapshot: se.Snapshot, r: Request, root: str) -> se.Refusal | None
     names = [op.value.text for e in r.edits for op in e.meta if op.kind == "account" and op.value is not None]
     names += [name for e in r.edits for name in pe.accounts_of(e.postings)]
     names += [p.account for add in r.adds for p in add.txn.postings]
+    names += [name for add in r.adds for name in add.txn.meta_accounts]  # S1011 F4: as an edit's
     if not names:
         return None
     parsed = snapshot.parsed(root)

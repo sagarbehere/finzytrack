@@ -36,7 +36,6 @@ DOCUMENT_RULE: Final = "a document key is attached or detached through the attac
 """Q1 (S0330 round 1): a `document*` key links a file (Fava's `link_documents`, the mirror's document count); setting
 or removing one is an attach or a detach, which `doc.txn-attach` (TS29) owns with its own gate (B.2.4 "Promotion")."""
 IDENTITY: Final = "an identity key is never set or removed (INV-21)"
-_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 _PROBE: Final = "2000-01-01 open Assets:Probe\n  kk: {}\n"
 
 
@@ -83,7 +82,7 @@ def value_of(kind: object, value: object) -> Value | se.Refusal:
             return _bad(f"a text value is at most {txn_add.MAX_TEXT} characters, without invisible characters")
         written = txn_add.quoted(value)
     elif kind == "date":
-        if not _DATE.fullmatch(value):
+        if not txn_add.DATE.fullmatch(value):
             return _bad("a date value is YYYY-MM-DD")
         written = value
     elif kind == "number":

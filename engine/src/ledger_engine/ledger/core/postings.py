@@ -28,7 +28,8 @@ Several items on one place compose, a later value winning; an item on a removed 
 place removed twice and every posting removed with none added (a delete: TS4) are refused `bad_request`; so,
 after Beancount's read-back (`booking_refusal`, S1010 round 1), are no posting left with a written number (RF-1:
 Beancount loads that with no posting and no error, so nothing could name it again: a delete) and zero units written
-under a total (`@@`, a cost's `# total` or `{{}}`) on a posting the edit changes or adds (F6). A value
+under a total (`@@`, a cost's `# total` or `{{}}`) on a posting the edit changes or adds (F6), and units left
+out under a cost on such a posting (`UNITS_UNDER_COST`, S1011 RT-1: a lot Beancount books with no date). A value
 asked that is the posting's own (the same number with the same scale, the same written cost or price) changes
 nothing, so an edit of only such values is "nothing to change".
 
@@ -642,6 +643,10 @@ def _forms_equal(a: port.WrittenPosting, b: port.WrittenPosting) -> bool:
 NOTHING_BOOKED: Final = (
     "no posting left has a number written, so Beancount books no posting for it: delete the transaction instead"
 )
+UNITS_UNDER_COST: Final = (
+    "write the units when a cost is given: Beancount fills them in, but books the lot with no date, and a later "
+    "FIFO, LIFO or HIFO sale of that account then stops Beancount from loading the ledger"
+)
 ZERO_UNDER_TOTAL: Final = (
     "zero units under a total price or cost: Beancount cannot spread the total over them; write the units, or the "
     "price or cost per unit"
@@ -654,8 +659,11 @@ def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expec
     CategorizationError when two legs are left out, and nothing could name it again: a delete, TS4's), and zero units
     written under a total (`@@` or a cost's `# total` / `{{}}`) on a posting whose units, cost or price the edit sets,
     or that it adds (F6: Beancount reads a `@@` price as 0 there, and its load raises under a total cost; round 2,
-    V2-3: a zero already written is left to Beancount's error, so an account-only edit of that posting still plans).
-    None when neither.
+    V2-3: a zero already written is left to Beancount's error, so an account-only edit of that posting still plans),
+    and units left out under a cost on such a posting (S1011 RT-1: Beancount fills the units in but books the lot
+    with no date, and a later FIFO, LIFO or HIFO reduction of the account makes its loader raise `TypeError`, so
+    bean-check, Fava and every later save refuse the whole ledger; a posting already written so is left as it is).
+    None when none of these.
 
     **Stated limit (round 2, V2-1):** a number is still written but two or more legs are left out (an elided leg
     added beside one, or one of three left out while another is): Beancount drops the whole transaction from its
@@ -672,6 +680,8 @@ def booking_refusal(new: port.Transaction, forms: Forms, expects: Sequence[Expec
             continue  # the edit sets none of this posting's units, cost or price
         number = _units(p)[0]
         form = forms[i]
+        if number is None and form.cost is not None:
+            return UNITS_UNDER_COST
         if number is not None and number.is_zero() and (form.price == "@@" or form.cost_total is not None):
             return ZERO_UNDER_TOTAL
     return None

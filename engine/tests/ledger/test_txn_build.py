@@ -249,6 +249,7 @@ def test_identity_keys_are_written_only_by_a_producer_that_may() -> None:
         txn(extra=1),
         txn(date="2024-02-30"),
         txn(date="24-03-01"),
+        txn(date="20240301"),
         txn(flag="x"),
         txn(flag="**"),
         txn(narration=3),
@@ -430,3 +431,32 @@ def test_the_read_back_holds_an_added_postings_metadata_by_type_and_scale() -> N
 def test_a_key_given_twice_is_refused_by_beancounts_parse() -> None:
     meta = [{"key": "memo", "kind": "text", "value": "x"}, {"key": "memo", "kind": "text", "value": "y"}]
     refused(txn(meta=meta))
+
+
+def test_the_read_back_holds_the_transactions_metadata_by_type_scale_and_order() -> None:
+    """The verifier's F3: the head's metadata is compared as `repr` (type, scale, order), never by value."""
+    meta = [{"key": "rate", "kind": "number", "value": "1.50"}, {"key": "memo", "kind": "text", "value": "x"}]
+    t = txn_build.spec_of(txn(meta=meta))
+    assert isinstance(t, txn_build.Txn)
+    good = txn_build.text_of(t)
+    assert txn_build.reads(good, PATH, t) is None
+    for bad in (
+        good.replace("  rate: 1.50\n", "  rate: 1.5\n"),
+        good.replace("  rate: 1.50\n", "  rate: 1.500\n"),
+        good.replace('  memo: "x"\n', "  memo: TRUE\n"),
+        good.replace('  rate: 1.50\n  memo: "x"\n', '  memo: "x"\n  rate: 1.50\n'),
+    ):
+        assert bad != good
+        assert txn_build.reads(bad, PATH, t) is not None, bad
+
+
+def test_units_left_out_under_a_cost_are_refused() -> None:
+    """RT-1: Beancount would book a lot with no date."""
+    for cost in (
+        {"form": "{}", "per": "100.00", "currency": "USD"},
+        {"form": "{}"},
+        {"form": "{{}}", "total": "300.00", "currency": "USD"},
+    ):
+        leg = {"account": "Assets:Broker", "commodity": "VTI", "cost": cost}
+        out = refused(txn(postings=[leg, {"account": "Assets:Cash", "units": "-300.00", "commodity": "USD"}]))
+        assert out.detail == postings.UNITS_UNDER_COST, cost

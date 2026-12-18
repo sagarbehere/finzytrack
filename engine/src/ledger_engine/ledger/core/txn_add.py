@@ -81,8 +81,13 @@ MAX_POSTINGS: Final = 100
 KEYS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "postings"})
 POSTING_KEYS: Final = frozenset({"account", "amount", "commodity"})
 FLAGS: Final = frozenset({"*", "!"})
-_DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-_TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")
+DATE: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+"""An ISO date as a request writes it (the one home of this shape for the producers, S1011 F7)."""
+TAG: Final = re.compile(r"[A-Za-z0-9\-_/.]+")
+"""Beancount's tag and link names (the one home for the producers, S1011 F7)."""
+TXN_FLAGS: Final = frozenset("*!&#?%ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+"""What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
+`CAPITAL`); `txn.add` itself writes only `FLAGS`. The one home for `txn_batch` and `txn_build` (S1011 F7)."""
 _NAME: Final = re.compile(r"[^\s\"\\;]{1,200}")  # an account or commodity before Beancount's grammar reads it
 _UNSAFE: Final = frozenset({"Cc", "Cf", "Zl", "Zp", "Cs", "Co", "Cn"})  # controls, format, separators, unassigned
 JOINERS: Final = frozenset({"\u200c", "\u200d"})  # the zero-width non-joiner and joiner: allowed in texts only
@@ -178,7 +183,7 @@ def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
     if not isinstance(value, list):
         return _bad(f"{what} must be a list")
     items = cast("list[object]", value)
-    if not all(isinstance(t, str) and _TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
+    if not all(isinstance(t, str) and TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
         return _bad(f"each of {what} must be a name of letters, digits and - _ / ., once")
     return tuple(sorted(cast("list[str]", items)))
 
@@ -226,7 +231,7 @@ def request_of(value: Mapping[str, object]) -> Request | se.Refusal:
     if frozenset(value) != KEYS:
         return _bad("the request has exactly date, flag, payee, narration, tags, links and postings")
     date, flag, payee, narration = value["date"], value["flag"], value["payee"], value["narration"]
-    if not isinstance(date, str) or not _DATE.fullmatch(date):
+    if not isinstance(date, str) or not DATE.fullmatch(date):
         return _bad("date must be YYYY-MM-DD")
     try:
         day = datetime.date.fromisoformat(date)

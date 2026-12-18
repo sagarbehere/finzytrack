@@ -23,7 +23,7 @@ from beancount.core import data
 from beancount.parser import parser
 
 from ledger_engine.ledger import contract
-from ledger_engine.ledger.core import entry_keys, targets, txn_batch, undo
+from ledger_engine.ledger.core import entry_keys, postings, targets, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -551,15 +551,33 @@ def test_deletes_scale_with_their_count_not_its_square(tmp_path_factory: pytest.
 
 def test_the_brief_numbers_are_beancounts(tmp_path: Path) -> None:
     """The brief's example: Beancount books the sale's lot and fills in the gain."""
-    lg = make(tmp_path, {"main.beancount": fragment("FIFO", 2)})
-    out = prepared(lg, adds=[sale(EMPTY)])
+    lg = make(tmp_path, {"main.beancount": fragment("FIFO", 2).replace('"sell"', '"Broker" "sell"')})
+    brief = {
+        "date": "2024-03-01",
+        "flag": "*",
+        "payee": "Broker",
+        "narration": "sell",
+        "postings": [
+            {
+                "account": "Assets:Broker",
+                "units": "-5",
+                "commodity": "VTI",
+                "cost": {"form": "{}"},
+                "price": {"form": "@", "number": "120.00", "currency": "USD"},
+            },
+            {"account": "Assets:Cash", "units": "600.00", "commodity": "USD"},
+            {"account": "Income:Gains"},
+        ],
+    }
+    out = prepared(lg, adds=[brief])
     assert out.new_errors == ()
+    assert "  Assets:Broker  -5 VTI {} @ 120.00 USD\n  Assets:Cash  600.00 USD\n  Income:Gains\n" in out.files[0].text
     written = tmp_path / "written.beancount"
     written.write_text(out.files[0].text)
     entries, _, _ = loader.load_file(str(written))
     (sold,) = [e for e in entries if isinstance(e, data.Transaction) and e.narration == "sell"]
     gain = next(p for p in sold.postings if p.account == "Income:Gains")
-    assert getattr(gain.units, "number", None) == Decimal("-150.00")
+    assert getattr(gain.units, "number", None) == Decimal("-100.00")  # 5 x (120.00 - 100.00), FIFO's lot
 
 
 def test_a_request_with_a_key_besides_edits_deletes_and_adds_is_refused(tmp_path: Path) -> None:
@@ -567,3 +585,99 @@ def test_a_request_with_a_key_besides_edits_deletes_and_adds_is_refused(tmp_path
     t = target(lg, "dinner")
     refusal(run(lg, deletes=[t], other=[]), se.Reason.BAD_REQUEST)
     assert isinstance(run(lg, deletes=[t]), sd.Produced)
+
+
+@pytest.mark.parametrize("key", sorted(txn_batch.IDENTITY_KEYS))
+def test_removing_a_posting_that_carries_any_identity_key_is_refused(tmp_path: Path, key: str) -> None:
+    """The verifier's F2 (`test_a25_…`): every identity key, not only `import-key`."""
+    lg = make(tmp_path, {"main.beancount": MAIN.replace("import-key", key)})
+    t = target(lg, "imported")
+    made = run(lg, edits=[{"target": t, "postings": [{"remove": 1}, {"add": {"account": "Assets:Cash"}}]}])
+    refusal(made, se.Reason.IDENTITY_KEY)
+
+
+@pytest.mark.parametrize("on", ["transaction", "posting"])
+def test_an_adds_account_value_under_a_root_the_ledger_renamed_is_refused_at_the_plan(tmp_path: Path, on: str) -> None:
+    """The verifier's F4: held to the ledger's roots as an edit's `account` value is, never left to the contract."""
+    text = 'option "name_assets" "Aktiva"\n' + HEAD.replace("Assets:", "Aktiva:")
+    lg = make(tmp_path, {"main.beancount": text})
+    value = {**ADD, "postings": [ADD["postings"][0], {"account": "Liabilities:Card"}]}
+    meta = [{"key": "pair", "kind": "account", "value": "Assets:Cash"}]
+    if on == "transaction":
+        value["meta"] = meta
+    else:
+        value["postings"] = [{**value["postings"][0], "meta": meta}, value["postings"][1]]
+    refusal(run(lg, adds=[value]), se.Reason.BAD_REQUEST)
+    ok = [{"key": "pair", "kind": "account", "value": "Expenses:Food"}]
+    near = {**value, "meta": ok, "postings": [ADD["postings"][0], {"account": "Liabilities:Card"}]}
+    assert isinstance(run(lg, adds=[near]), sd.Produced)  # a root the ledger did not rename
+
+
+# ---- units left out under a cost (S1011 red team RT-1) -------------------------------------------------------------
+
+
+DATELESS_BUY: dict[str, Any] = {
+    "date": "2024-01-10",
+    "flag": "*",
+    "narration": "buy",
+    "postings": [
+        {
+            "account": "Assets:Broker",
+            "units": None,
+            "commodity": "VTI",
+            "cost": {"form": "{}", "per": "100.00", "currency": "USD"},
+        },
+        {"account": "Assets:Cash", "units": "-300.00", "commodity": "USD"},
+    ],
+}
+
+
+def test_beancount_cannot_load_a_dateless_lot_before_a_fifo_sale(tmp_path: Path) -> None:
+    """The hazard RT-1 found, Beancount alone: units it fills in under a cost make a lot with no date, and a later
+    FIFO reduction makes its loader raise."""
+    text = fragment("FIFO", 1) + (
+        '\n2024-01-10 * "buy"\n  Assets:Broker  VTI {100.00 USD}\n  Assets:Cash  -300.00 USD\n\n'
+        '2024-02-01 * "sell"\n  Assets:Broker  -12 VTI {}\n  Assets:Cash  1320.00 USD\n  Income:Gains\n'
+    )
+    path = tmp_path / "hazard.beancount"
+    path.write_text(text)
+    with pytest.raises(TypeError):
+        loader.load_file(str(path))
+
+
+@pytest.mark.parametrize("method", ["FIFO", "LIFO", "HIFO", "STRICT"])
+def test_an_add_leaving_units_out_under_a_cost_is_refused(tmp_path: Path, method: str) -> None:
+    lg = make(tmp_path, {"main.beancount": fragment(method, 1)})
+    made = run(lg, adds=[DATELESS_BUY])
+    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    written = {**DATELESS_BUY, "postings": [{**DATELESS_BUY["postings"][0], "units": "3"}, DATELESS_BUY["postings"][1]]}
+    assert prepared(lg, adds=[written]).new_errors == ()  # the near miss: the units written
+
+
+def test_an_edit_leaving_units_out_under_a_cost_is_refused(tmp_path: Path) -> None:
+    """The shared rule (`postings.booking_refusal`): TS3's posting edit passes through it too."""
+    lg = make(tmp_path, {"main.beancount": fragment("FIFO", 1)})
+    t = target(lg, "buy a")
+    made = run(
+        lg,
+        edits=[
+            {
+                "target": t,
+                "postings": [{"index": 0, "units": None}, {"index": 1, "units": "-1000.00", "commodity": "USD"}],
+            }
+        ],
+    )
+    assert refusal(made, se.Reason.BAD_REQUEST).detail == postings.UNITS_UNDER_COST
+    near = run(lg, edits=[{"target": t, "postings": [{"index": 0, "units": "9"}]}])
+    assert isinstance(near, sd.Produced), near
+
+
+def test_a_posting_already_written_with_units_left_out_under_a_cost_is_left_to_beancount(tmp_path: Path) -> None:
+    """As S1010's V2-3 for zero units: only a posting the edit sets or adds is held, so a narration edit of such a
+    hand-typed transaction still plans."""
+    text = fragment("FIFO", 0) + '2024-01-10 * "buy"\n  Assets:Broker  VTI {100.00 USD}\n  Assets:Cash  -300.00 USD\n'
+    lg = make(tmp_path, {"main.beancount": text})
+    t = target(lg, "buy")
+    assert isinstance(run(lg, edits=[{"target": t, "narration": "bought"}]), sd.Produced)
+    made = run(lg, edits=[{"target": t, "postings": [{"index": 1, "account": "Liabilities:Card"}]}])
+    assert isinstance(made, sd.Produced), made

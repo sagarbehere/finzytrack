@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import dataclasses
 import datetime
+import difflib
 import os
 import tempfile
 from collections import Counter
@@ -260,13 +261,19 @@ def target_of(m: Mirror, narration: str) -> dict[str, str | None]:
 
 
 def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
-    """Edits of one or two generated transactions, deletes of others (S1011, TS4), or adds alone (an insert, so
-    property 2 is the insert's: one inserted run)."""
+    """Edits of one to three generated transactions with deletes of some of the others, deletes alone, adds alone (one
+    is an insert, so property 2 is the insert's: one inserted run; two are checked as a mixed plan), or edits and
+    deletes with adds in one plan (S1011, TS4; round 1, F5)."""
     m = mirror_of(w.root, files)
-    if draw(st.integers(0, 3)) == 0:
-        made = txn_batch.produce(se.Snapshot(files), {"adds": [draw(added())]}, w.root, m.lookup)
-        return made, "insert"
+    mode = draw(st.sampled_from(["edits", "deletes", "adds", "mixed"]))
+    adds = [draw(added()) for _ in range(draw(st.integers(1, 2)))] if mode in ("adds", "mixed") else []
+    if mode == "adds":
+        made = txn_batch.produce(se.Snapshot(files), {"adds": adds}, w.root, m.lookup)
+        return made, "insert" if len(adds) == 1 else "replace"
     chosen = draw(st.lists(st.sampled_from(w.gen.blocks), min_size=1, max_size=3, unique_by=lambda b: b.narration))
+    if mode == "deletes":
+        request = {"deletes": [target_of(m, b.narration) for b in chosen]}
+        return txn_batch.produce(se.Snapshot(files), request, w.root, m.lookup), "replace"
     deletes = [target_of(m, b.narration) for b in chosen[1:] if draw(st.booleans())]
     deleted = {d["id"] for d in deletes}
     chosen = [b for b in chosen if target_of(m, b.narration)["id"] not in deleted]
@@ -309,6 +316,8 @@ def gen_batch(draw: st.DrawFn, w: World, files: dict[str, bytes]) -> Made:
     request: dict[str, Any] = {"edits": edits}
     if deletes:
         request["deletes"] = deletes
+    if adds:
+        request["adds"] = adds
     return txn_batch.produce(se.Snapshot(files), request, w.root, m.lookup), "replace"
 
 
@@ -476,7 +485,11 @@ def check_insert(w: World, old: Mapping[str, bytes], new: Mapping[str, bytes]) -
 
 def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Mapping[str, bytes]) -> None:
     by_name: dict[str, list[tuple[Block, se.Replace | se.Delete]]] = {}
+    inserts: dict[str, list[str]] = {}
     for edit in made.plan.edits:
+        if isinstance(edit, se.Insert):
+            inserts.setdefault(Path(edit.path).name, []).append(edit.text)
+            continue
         assert isinstance(edit, se.Replace | se.Delete), edit
         name = Path(edit.span.target.path).name
         block = next(b for b in w.gen.blocks if b.name == name and b.start == edit.span.start)
@@ -496,7 +509,22 @@ def check_replace(w: World, made: sd.Produced, old: Mapping[str, bytes], new: Ma
             expected.append(replaced)
             pos = block.end
         expected.append(text[pos:])
-        assert data.decode() == "".join(expected), name
+        if name not in inserts:
+            assert data.decode() == "".join(expected), name
+        else:
+            check_inserted("".join(expected), data.decode(), inserts[name], name)
+
+
+def check_inserted(expected: str, got: str, texts: list[str], name: str) -> None:
+    """A mixed plan's file (round 1, F5): `got` is `expected` (the old text with its replaced and deleted entries)
+    with runs inserted only, and the inserted runs hold exactly the plan's inserted texts' lines (and blank lines,
+    the separators). Stated limit: where a run goes is Fava's routing (`route_insert`'s tests), not checked here."""
+    ops = difflib.SequenceMatcher(None, expected, got, autojunk=False).get_opcodes()
+    assert all(op in ("equal", "insert") for op, *_ in ops), name
+    added = "".join(got[j1:j2] for op, _, _, j1, j2 in ops if op == "insert")
+    lines = Counter(line.rstrip("\r") for line in added.split("\n") if line.strip())
+    want = Counter(line for t in texts for line in t.split("\n") if line.strip())
+    assert lines == want, name
 
 
 def undone(w: World, out: contract.Prepared, after: dict[str, bytes]) -> dict[str, bytes]:
