@@ -59,7 +59,7 @@
   HISTORY.md; drops 1-8 approved; both tightenings approved (a lane merges `next` at once for a shared test fix or a
   kernel change it builds on; a full CI run at once after a risky landing).
 - (agent) **Where the review record lives:** reviews are recorded in journals (G1's in S0165 and `G1-evidence.md`), so `design/journal/G2-broad-review.md`, not a new `design/reviews/` folder.
-- (agent) **Row granularity:** one row per theme fix slice (Θ1 K1-K3, Θ2 P1-P5/6, Θ3 W1-W5, Θ4 F1-F3, Θ5 T1-T2), so each carries its own "lands before" and milestone; K4 (R-19), R-31, R-40 and R-68 widen the rows that already hold them (BL-0493, BL-1006, L3-08, BL-0638); the five backend Lows R-52 to R-56 share one row (one lane, one kind). Each theme row sits on the milestone of its first consumer (L-A for the TS and lane A consumers, L-Settings for S-K's, Platform otherwise).
+- (agent) **Row granularity:** one row per theme fix slice (Θ1 K1-K3, Θ2 P1-P5/6, Θ3 W1-W5, Θ4 F1-F3, Θ5 T1-T2), so each carries its own "lands before" and milestone; K4 (R-19), R-31 and R-68 widen the rows that already hold them (BL-0493, BL-1006, BL-0638); R-40 is its own row on L-A (BL-1062, verifier V-2); the five backend Lows R-52 to R-56 share one row (one lane, one kind). Each theme row sits on the milestone of its first consumer (L-A for the TS and lane A consumers, L-Settings for S-K's, Platform otherwise).
 - (agent) **No row for R-72 and R-80:** the triage says "no change" for both (R-72 is ADR-0060's accepted cost, which the nightly moves off each landing; R-80 has nothing quarantined on `next`). The reasons are in `G2-broad-review.md`.
 - (agent) **A missing row found:** the docs-structure pass and the first docs slice of IMP-0122 had no backlog row; CAP-ACT-PAGE's only remaining part is its user doc. Filed BL-1061 (Platform) and named on the capability row.
 - (agent) **The four `S` capability rows moved** with the backlog rows (§3.2 asks the phase's release-blocking rows built); CAP-ACT-PAGE's note "What remains: Undo (U2-10)" was stale since S0280 and now names the doc.
@@ -70,4 +70,18 @@
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test: none added or changed (records only).
 - Self-mutation: not applicable (no check changed).
-- Population: (1) the 18 rows due by `S`: from `FT_MILESTONE_EXIT=S python3 scripts/check_invariants.py` on the base 7423ad35 (18 refusals); 18 moved, 0 left (the run passes). (2) The `S` capability rows: `grep 'milestone = "S"' design/capabilities.toml` on the base: 5; 4 moved, 1 built (CAP-DATA-UNDO) stays. (3) The broad review's merged findings: R-1 to R-80 from the merged report: 80 in, 80 dispositions in `G2-broad-review.md` (fixed or in flight 8: R-1, R-2, R-3, R-27, R-33, R-34, R-36, R-37, plus R-4 and R-5 in part; inbox 1: R-35; no row with a reason 2: R-72, R-80; the rest on new rows BL-1022 to BL-1061 or widened rows BL-0493, BL-0638, BL-1006, L3-08). New rows: 42 (BL-1020 to BL-1061).
+- Population: (1) the 18 rows due by `S`: from `FT_MILESTONE_EXIT=S python3 scripts/check_invariants.py` on the base 7423ad35 (18 refusals); 18 moved, 0 left (the run passes). (2) The `S` capability rows: `grep 'milestone = "S"' design/capabilities.toml` on the base: 5; 4 moved, 1 built (CAP-DATA-UNDO) stays. (3) The broad review's merged findings: R-1 to R-80 from the merged report: 80 in, 80 dispositions in `G2-broad-review.md` (fixed or in flight 8: R-1, R-2, R-3, R-27, R-33, R-34, R-36, R-37, plus R-4 and R-5 in part; inbox 1: R-35; no row with a reason 2: R-72, R-80; the rest on new rows BL-1022 to BL-1062 or widened rows BL-0493, BL-0638, BL-1006). New rows: 43 (BL-1020 to BL-1062).
+
+## Verifier
+- Round 1, head aed38cda: PASS WITH FINDINGS. Settled in the landing commit (records only, no round 2, as the orchestrator directed).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V-1 | Medium | d | ADR-0044's amendment and IMP-0136 stated rules in force while PROCESS.md still binds: both now say "in force with P2 (BL-1022), when PROCESS.md is rewritten". Two merges the owner never saw (no cap for any reviewer; risk classes into the weight) and the seeded plants that ride the same row are removed from both and marked "pending the owner (asked 2026-12-19)" there, in IMP-0134 and in `rewrite-2026-12.md`. |
+| V-2 | Low | d | R-40's text had landed in L3-08's Area cell (that table's columns differ): removed; L3-08 points to the new row BL-1062 on L-A with TS33. |
+| V-3 | Low | d | R-38 and R-39 were triage "slices at once": BL-1051 on L-A, done in the next backend slice on `next` (orchestrator); BL-1052 on L-A with Θ3, with its reason. |
+| V-4 | Low | d | CAP-MCP-KEYS, CAP-MCP-UNDO-RECENT and CAP-ACT-SHOW-IN name the move and the owner's words in their notes. |
+| V-5 | — | — | The pace gate's re-projection deferral stays as stated; the orchestrator has put it to the owner. |
+
+## Retro
+- Build about 90 min, fix about 20 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: an approval checklist naming exactly which tables the owner saw would have kept two unapproved merges out of the records (V-1). Process checks: check_deferrals 0 catch / 0 false positive; guard_bash 1 catch / 0 false positive (a `cp` onto the generated `capabilities.md` refused; the generator rerun instead).

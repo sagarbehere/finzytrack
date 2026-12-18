@@ -31,7 +31,7 @@ Totals of the triage: slices at once about 5.5 agent days (about 1.25 inside S10
 ## The plan (the owner's pause option B)
 
 Owner, 2026-12-18, in session, "Yes to all", answering "Do you pick A for TS6, B for the pause, and my recommendation on each of OQ-1 to OQ-6?". Option B: **each theme lands before the first slice that builds on it.**
-1. **Now:** the slices at once (R-1 S1015, R-2 S2003, R-3/R-36/R-37 S1016, R-33/R-34 S1503; R-38 and R-39 as rows), the docs and records batch (this slice, then BL-1055 and the process rewrite's P2-P9, BL-1022 to BL-1027), and the root-cause fixes: the Hypothesis patch (BL-1028) and T2 through Phase S's close (`PhaseS-exit.md`).
+1. **Now:** the slices at once (R-1 S1015, R-2 S2003, R-3/R-36/R-37 S1016, R-33/R-34 S1503; R-38 in the next backend slice, BL-1051; R-39 with Θ3, BL-1052), the docs and records batch (this slice, then BL-1055 and the process rewrite's P2-P9, BL-1022 to BL-1027), and the root-cause fixes: the Hypothesis patch (BL-1028) and T2 through Phase S's close (`PhaseS-exit.md`).
 2. **On `next` after TS6 (S1013, landed):** Θ1 and Θ5 first (about 12 agent days); then the TS slices resume with Θ3 and Θ4 slotted before their dependants (the "Lands before" column).
 3. **The lanes merge `next` once Θ1 lands.**
 4. **Θ2 before Settings** (P1 earlier, before lane/import's rules).
@@ -89,9 +89,9 @@ Owner, 2026-12-18, in session, "Yes to all", answering "Do you pick A for TS6, B
 | R-35 | Low | a | The mirror's JSON columns write Decimals in exponent form | Owner question: `design/inbox/20261218-mirror-json-decimal-spelling.md` (INV-21's goldens) |
 | R-36 | Low | a | `rows.EXACT` traps `Inexact` but not `Rounded` | Fixed: S1016 (A-9) |
 | R-37 | Low | a | A file outside the generation counted as the plan's | Fixed: S1016 (A-20, confirmed there) |
-| R-38 | Low | b | The product's command line never asserted free of `--test-ops` | BL-1051 |
-| R-39 | Low | c | Two deciders of "undone" | BL-1052 |
-| R-40 | Low | c | `transactions.totals` carries no display precision | L3-08, widened (lands with TS33) |
+| R-38 | Low | b | The product's command line never asserted free of `--test-ops` | BL-1051 (L-A: the next backend slice on `next`) |
+| R-39 | Low | c | Two deciders of "undone" | BL-1052 (L-A, with Θ3) |
+| R-40 | Low | c | `transactions.totals` carries no display precision | BL-1062 (lands with TS33) |
 | R-41 | Low | c | The model's save gate refuses on journals the code ignores | BL-1031 |
 | R-42 | Low | c | `RecoveryWritesOnlyRecordedPaths` narrower than INV-32 | BL-1031 |
 | R-43 | Low | c | The gate code is not linted or type-checked | BL-1032 |

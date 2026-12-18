@@ -1,6 +1,6 @@
 # The process rewrite of 2026-12: the rule map and the approved drops (IMP-0134)
 
-The attachment of IMP-0134 (owner, 2026-12-18: "I want C. ..."; "Yes, I approve the process rewrite answers from your previous message."). It is the plan for commit step P2 (BL-1022): every rule of the process documents as they stood, and where the rewrite puts it. P2's verifier checks every protected [P] row against the new text. The drafts it names (`new-PROCESS.md`, the proposed `design/process/PROCESS.md`; `new-GATES.md`, the proposed `design/process/GATES.md`; `dropped-for-owner.md`, §2 below) are in the owner's private archive (`review:process-rewrite-2026-12`) until P2 commits them. A history record: once P2 lands, this file is not updated.
+The attachment of IMP-0134 (owner, 2026-12-18: "I want C. ..."; "Yes, I approve the process rewrite answers from your previous message."). It is the plan for commit step P2 (BL-1022): every rule of the process documents as they stood, and where the rewrite puts it. P2's verifier checks every protected [P] row against the new text. The drafts it names (`new-PROCESS.md`, the proposed `design/process/PROCESS.md`; `new-GATES.md`, the proposed `design/process/GATES.md`; `dropped-for-owner.md`, §2 below) are in the owner's private archive (`review:process-rewrite-2026-12`) until P2 commits them. Pending the owner (asked 2026-12-19; S1017 verifier V-1): the map's merges of the 15-finding cap into "every reviewer reports every finding" and of the risk classes into the weight, and the seeded plants in the broad review (§2's last table); P2 keeps the rules of today for them until the owner answers. A history record: once P2 lands, this file is not updated.
 
 ## 1. Rule map
 
@@ -405,11 +405,13 @@ No protected [P] rule is dropped. Two [P] rules change in substance, both on the
 
 ### Merged with a change of meaning worth a look
 
+(S1017 verifier V-1: the owner's "Yes, I approve the process rewrite answers" of 2026-12-18 covered Q1-Q5, drops 1-8 and the two tightenings; this table was not shown. Only the rows marked approved are.)
+
 | Rule today | Becomes | Change |
 |---|---|---|
-| Lens reviews at G1, G2, after M8, M11; whole-system review at M11; spot audits at gates (ADR-0044) | The broad review (§4.4), with seeded plants at G2 and the release | Cadence: question Q2. M8/M11 are retired milestone names (S0275). |
-| Cap: at most 15 ranked findings per review run, Overflow for the rest | Every reviewer reports every finding, ranked; a prompt may cap, Overflow for the rest | Your 2026-12-09 "no cap" words, extended from design reviews to all reviews (they are already practised that way: today's broad review reported 80). |
-| Risk classes High/Medium/Low with their own ceremony table | Weight (Full/Light) decides; the verifier keeps High ≥ 5 / Medium ≥ 3 attacks, mapped Full→High, Light product→Medium, rest→Low | One classification instead of three (class, old lane, weight). |
+| Lens reviews at G1, G2, after M8, M11; whole-system review at M11; spot audits at gates (ADR-0044) | The broad review (§4.4), with seeded plants at G2 and the release | Cadence: question Q2, approved (Q2 B). **The seeded plants: pending the owner (asked 2026-12-19).** M8/M11 are retired milestone names (S0275). |
+| Cap: at most 15 ranked findings per review run, Overflow for the rest | Every reviewer reports every finding, ranked; a prompt may cap, Overflow for the rest | Your 2026-12-09 "no cap" words, extended from design reviews to all reviews (they are already practised that way: today's broad review reported 80). **Not approved: this row was not put to the owner on 2026-12-18; pending the owner (asked 2026-12-19). Until then the rule today stands.** |
+| Risk classes High/Medium/Low with their own ceremony table | Weight (Full/Light) decides; the verifier keeps High ≥ 5 / Medium ≥ 3 attacks, mapped Full→High, Light product→Medium, rest→Low | One classification instead of three (class, old lane, weight). **Not approved: this row was not put to the owner on 2026-12-18; pending the owner (asked 2026-12-19). Until then the rule today stands.** |
 | "One implementer on the product critical path" | Lanes in parallel, one writer per checkout (IMP-0120) | Already superseded in practice since 2026-12-12. |
 
 ### Retired as history (5): past events, kept in their ADR or journal
