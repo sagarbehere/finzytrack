@@ -217,9 +217,15 @@ RETIRED_LINES = {
     "the one rule": "a waiting user's Cancel applies the one rule to the job running ahead",
     "endable_by_another": "the queue asks `endable_by_another(running)` first",
     "quit notes": "Quit anyway writes a quit note for the next start to answer",
+    # S1016 (A-7): the mirror spec's and the query notes' old advice, as written on f7ad4e3c
+    "float sum as the way to total": "Until `dsum` arrives (M7), aggregate with `SUM(CAST(amount AS REAL))`; comparisons",
+    "REAL approximate only past 15 digits": "CAST(column AS REAL); SUM(CAST(...)) is approximate beyond about 15 significant digits.",
 }
 # Words the audit says must never be refused, in the senses the current design uses them.
 TRAP_LINES = [
+    # S1016: naming a REAL sum as approximate, or as v0.3 did it, passes
+    "A REAL sum (`SUM(CAST(amount AS REAL))`) is approximate at every size; round it to the currency's decimals.",
+    "3.9 Filtered sums use SQL `SUM(CAST(amount AS REAL))`, a float, then format to 2 decimals.",
     # S0068: the current design's own words about R4 and the preview pass
     "the closed record is the save's last state; a mismatch of the fingerprint refuses `LEDGER_EXTERNALLY_CHANGED`",
     "the preview lists the new errors and the user may save anyway",

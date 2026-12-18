@@ -35,10 +35,23 @@ from ledger_engine.mirror.core import iso4217, schema
 type Value = str | int | None
 type Row = tuple[Value, ...]
 
-# README "Exact numbers": 64 significant digits; a result that would need rounding raises instead of rounding.
+# README "Exact numbers": 64 significant digits; a result that would need rounding raises instead of rounding, also when
+# only trailing zeros would go (`Rounded`: the value stays but the ledger's scale is cut; S1016, broad review A-9) or
+# an exponent would be clamped (`Clamped`).
 EXACT: Final = decimal.Context(
-    prec=64, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
+    prec=64,
+    traps=[
+        decimal.Inexact,
+        decimal.Rounded,
+        decimal.Clamped,
+        decimal.InvalidOperation,
+        decimal.Overflow,
+        decimal.DivisionByZero,
+    ],
 )
+ROUNDING: Final = (decimal.Inexact, decimal.Rounded, decimal.Clamped)
+"""The signals `EXACT` raises for a result it would round (decimal raises `Inexact` when a nonzero digit would go,
+`Rounded` alone when only zeros would, `Clamped` for a clamped exponent); each is the build's `InexactError`."""
 SOURCE_PREFIXES: Final = ("Assets:", "Liabilities:")  # v0.2.2's literal text (README "Ids")
 SOURCE_ROOTS: Final = ("Assets", "Liabilities")  # v0.2.2's `_compute_source_account` (README "`source_account`")
 CATEGORY_KINDS: Final = ("Income", "Expenses")
@@ -771,7 +784,7 @@ def account_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
             total, count, last = totals.get(key, (Decimal(0), 0, txn.date))
             try:
                 total = EXACT.add(total, p.units.number)
-            except decimal.Inexact as e:
+            except ROUNDING as e:
                 raise InexactError("account_balances", "balance") from e
             totals[key] = (total, count + 1, max(last, txn.date))
     return [
@@ -822,7 +835,7 @@ def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
                     total = EXACT.add(total, units.number)
                     if cleared:
                         total_cleared = EXACT.add(total_cleared, units.number)
-                except decimal.Inexact as e:
+                except ROUNDING as e:
                     raise InexactError("running_balances", "units") from e
                 sums[key] = (total, total_cleared)
                 text = number(total)
@@ -844,7 +857,7 @@ def lot_rows(txns: Iterable[port.Transaction]) -> list[Row]:
     try:
         with decimal.localcontext(EXACT):  # Beancount's merge and reduction of lots: exact or refused
             booked = port.booked_positions(txns)
-    except decimal.Inexact as e:
+    except ROUNDING as e:
         raise InexactError("lots", "units_number") from e
     for account, positions in booked.items():
         lots.extend((account, pos, pos.cost) for pos in positions if pos.cost is not None)
@@ -858,7 +871,7 @@ def lot_rows(txns: Iterable[port.Transaction]) -> list[Row]:
         units = pos.units.number
         try:
             book = product(units, cost.number)
-        except decimal.Inexact as e:
+        except ROUNDING as e:
             raise InexactError("lots", "book_value") from e
         out.append(
             (
@@ -888,7 +901,7 @@ def usage_rows(txns: Iterable[port.Transaction]) -> list[Row]:
             if p.units.number is not None:
                 try:
                     volume = EXACT.add(volume, p.units.number.copy_abs())  # copy_abs: abs() rounds to 28 digits
-                except decimal.Inexact as e:
+                except ROUNDING as e:
                     raise InexactError("commodity_usage", "total_volume") from e
             usage[code] = (count + 1, volume, min(first, txn.date), max(last, txn.date))
     return [

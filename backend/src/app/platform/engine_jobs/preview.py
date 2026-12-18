@@ -19,7 +19,8 @@ write-safety contract's steps 1-3 and writes nothing. Its answer becomes the job
     undecidable result in any step: INV-22) is `WRITE_REFUSED_CHECK_FAILED {step}`;
   - `stale` (the published generation is not the plan's baseline: none, another one, or not fresh) is
     `WORKSPACE_NOT_READY {WARMING}`: the caller plans again once a fresh generation is published (BL-0106). A
-    `not_fresh` answer whose generation has a stamp of this ledger carries it as a hint, and the job queues the
+    `not_fresh` answer whose generation has a stamp of this ledger carries it as a hint (or the plan's own
+    fingerprint, when the plan's load read a file that stamp does not name: S1016), and the job queues the
     workspace's background rebuild with it (`rebuild.rebuild_submitter`; S0118, BL-0255), so "wait a moment and try
     again" comes true once that rebuild has published, even after one that ended without publishing; a refused
     submit is logged and changes nothing. Every other `stale` answer queues none (S0118 round 1, red team RT-F1):

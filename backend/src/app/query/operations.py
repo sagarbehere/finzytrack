@@ -60,7 +60,12 @@ __all__ = [
 NOTES: Final = (
     "Read the r_<name> views listed here; the v0.2.2 table names also work, with v0.2.2's columns.",
     "Exact numbers (format decimal) are TEXT, written as the ledger wrote them. Compare or sort them with"
-    " CAST(column AS REAL); SUM(CAST(...)) is approximate beyond about 15 significant digits.",
+    " CAST(column AS REAL).",
+    "REAL is a binary float, approximate at every size: SUM(CAST(amount AS REAL)) over 10.10, 20.20, 0.10 and 0.20"
+    " does not give 30.6 but a number ending in ...998. Exact totals: r_account_balances.balance,"
+    " r_running_balances.units, or the operations accounts.balances and transactions.totals (AI tools"
+    " accounts_balances, transactions_totals). Round any REAL sum to the currency's decimals"
+    " (r_commodities.display_precision) before showing it, and call it approximate.",
     "Amounts: positive is a debit, negative a credit. Buying groceries for 10.50 from a bank account gives"
     " Expenses:Food 10.50 and Assets:Bank -10.50; a salary of 1000 gives Income:Salary -1000.",
     "Dates are TEXT in ISO form (2026-12-03). Metadata columns are JSON: read a key with json_extract.",

@@ -757,8 +757,9 @@ class PreviewResult(Message):
     in a fresh engine). `paused`: an unfinished save's `.open` journal. `stale`: the published generation cannot be
     the plan's baseline (`unpublished`: none, or not complete; `other_generation`: not the plan's; `not_fresh`: not
     this ledger's, another engine build's, or the disk changed since it was built); with `not_fresh` and a stamp of
-    this ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), and it is
-    null otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's
+    this ledger, `fingerprint` is that stamp, the hint for the rebuild the sidecar queues (S0118, BL-0255), or, when
+    the plan's own load read a ledger file that stamp does not name, the plan's fingerprint (S1016), and it is null
+    otherwise. It runs the ledger's plugins, so the engine is retired after it; it writes nothing. A new error's
     `line` is null when Beancount gives none (it puts some at line 0 or -1). Version 3, `prepared` only (empty and
     null otherwise): `net_effect`, the change of every balance the plan moves (`core.effect.net_effect`), and
     `entries`, the transactions it adds, or null when it does anything else (exact or absent). Version 5: `later`, an

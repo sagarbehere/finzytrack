@@ -212,7 +212,8 @@ def _units(p: port.Posting) -> tuple[str, Decimal] | None:
 
 
 def add_to(into: Sums, account: str, currency: str, number: Decimal) -> None:
-    """`into[(account, currency)] += number` in the exact context (raises `decimal.Inexact` rather than round)."""
+    """`into[(account, currency)] += number` in the exact context (raises one of `rows.ROUNDING` rather than round,
+    a cut of trailing zeros included: S1016)."""
     key = (account, currency)
     into[key] = rows.EXACT.add(into.get(key, Decimal(0)), number)
 

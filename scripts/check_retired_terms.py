@@ -319,6 +319,12 @@ ACTIVE: tuple[Term, ...] = (
     Term("the one rule", r"\bone rule\b(?! format)"),
     code("endable_by_another"),
     Term("quit notes", r"\bquit[ -]notes?\b|\bnext-start notes?\b"),
+    # S1016 (broad review A-7, R-3): a REAL sum is approximate at every size (`10.10 + 20.20 + 0.10 + 0.20` does not
+    # give `30.6`), so it is never the documented way to total amounts, and REAL is never called exact up
+    # to 15 digits. Exact totals come from the exact columns or the operations that add exactly (mirror README "Exact
+    # numbers"); naming a REAL sum, as a v0.3 inventory or a stated limit does, passes.
+    Term("float sum as the way to total", r"\baggregate (?:amounts |them )?with `?SUM\(CAST\("),
+    Term("REAL approximate only past 15 digits", r"\bapproximate (?:only )?beyond about 15 significant digits\b"),
 )
 
 # TODO(BL-0109): the engine-jobs slice removes the per-request time limits (spec §5.5); it moves these into ACTIVE

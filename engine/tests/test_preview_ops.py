@@ -340,6 +340,53 @@ def test_a_rebuild_from_the_hint_keeps_the_stamps_include_patterns(ws: tuple[Pat
     assert (again["outcome"], again["stale"]) == ("stale", "not_fresh")
 
 
+def test_S1016_a_file_under_a_pattern_the_stamp_lacks_is_never_counted_as_the_plan_s_effect(
+    ws: tuple[Path, Path, dict[str, Any]],
+) -> None:
+    """S1016 (broad review A-20, R-37): publish.md §11 "the stamp's globs": an `include` glob an outside edit added
+    between a save and its rebuild is missing from that rebuild's stamp (the hint did not name it), so a file that
+    appears under it later leaves the generation fresh by its stamp. The candidate's load reads that file, the
+    generation never did: the preview must not list the file's postings in `net_effect` as what the plan does (a
+    false outcome). Must not pass: an answer `prepared` whose `net_effect` holds `Assets:Pay` and `Assets:Broker`
+    moved by the outside file's 7 USD, for a plan that only adds a metadata line."""
+    main, ald, params = ws
+    opened(ald, params)
+    hint = published_stamp(ald)  # the save's plan: no glob
+    (main.parent / "extra").mkdir()
+    main.write_bytes(MAIN + b'include "extra/*.bean"\n')  # an outside edit before the queued rebuild
+    done = rebuilt(ald, params, hint)
+    assert (done["outcome"], done["publish"]) == ("loaded", "published")
+    assert not decode(published_stamp(ald).encode()).globs  # the window: the stamp lacks the pattern
+    (main.parent / "extra" / "a.bean").write_text(
+        '2024-02-01 * "outside"\n  Assets:Pay  7 USD\n  Assets:Broker  -7 USD\n'
+    )  # a sync tool adds a file under the pattern
+    result = call(ald, params, done["number"], replace_buy(main))["result"]
+    assert (result["outcome"], result["stale"], result["files"], result["net_effect"]) == (
+        "stale",
+        "not_fresh",
+        [],
+        [],
+    ), result
+    hint = result["fingerprint"]
+    assert [g for g, _ in decode(hint.encode()).globs] == [os.path.join(str(main.parent), "extra/*.bean")]
+    again = rebuilt(ald, params, hint)  # the sidecar's rebuild from the answer's hint loads and stamps the pattern
+    assert (again["outcome"], again["publish"]) == ("loaded", "published")
+    planned = call(ald, params, again["number"], replace_buy(main))["result"]
+    assert (planned["outcome"], planned["net_effect"]) == ("prepared", [])  # the file is now the baseline's
+
+
+def test_S1016_a_document_file_only_the_plan_reads_still_prepares(ws: tuple[Path, Path, dict[str, Any]]) -> None:
+    """@regression-guard (S1016's check reads files and include patterns only): a `document` entry the plan adds names
+    a file no generation read; the plan's own load reads it, and that is the plan's, never a stale baseline."""
+    main, ald, params = ws
+    number = opened(ald, params)
+    (main.parent / "receipt.pdf").write_bytes(b"%PDF")
+    text = '2024-01-20 document Assets:Pay "receipt.pdf"\n'
+    req = {"edits": [{"kind": "insert", "text": text, "default_file": str(main)}]}
+    result = call(ald, params, number, req)["result"]
+    assert result["outcome"] == "prepared", result
+
+
 def test_another_ledger_s_generation_is_stale_with_no_hint(ws: tuple[Path, Path, dict[str, Any]]) -> None:
     """Never a hint of another root: the engine's `rebuild` refuses one (`params.root: not the fingerprint's root`)."""
     main, ald, params = ws
