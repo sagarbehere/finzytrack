@@ -15,7 +15,7 @@ import pytest
 
 from app.ops.op import Caller
 from app.platform.agent_keys import KeyEntry
-from tests.api.support import AGENT_KEY_ID, FakeKeys
+from tests.api.support import AGENT_KEY_ID, FakeKeys, body
 from tests.importing.session_support import SessionRig, uid
 from tests.importing.test_parse_file import ACCOUNTS, LEDGER, LINES, META, ofx, write
 from tests.mcp.support import data_of
@@ -104,3 +104,19 @@ def test_the_creation_turn_is_the_keys_whatever_its_name() -> None:
     other = _parse_queue(Caller("agent", "Tests", None, "otherkey002"), inp)
     assert before == after
     assert before != other
+
+
+@pytest.mark.error_code("FILE_UNREADABLE")
+def test_a_request_id_of_another_caller_does_not_answer_its_import(rig: SessionRig, tmp_path: Path) -> None:
+    """`SessionStore.earlier`'s owner check against another caller (S1504 verifier F-1): the window reusing an AI app's
+    create request id, after the file is gone, is told the file cannot be read, never answered the AI app's import.
+    Must not pass: an `earlier` that skips its owner check."""
+    path = write(tmp_path, ofx(*LINES))
+    request_id = uid()
+    theirs = data_of(
+        rig.agent().call("import_parse_file", {"workspace": K, "request_id": request_id, "file": {"path": path}})
+    )
+    Path(path).unlink()  # only `earlier` could answer now
+    got = body(rig.post("import.parse_file", {"request_id": request_id, "file": {"path": path}}))
+    assert got["error"]["code"] == "FILE_UNREADABLE", got
+    assert theirs["session_id"] not in str(got)

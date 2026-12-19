@@ -107,7 +107,8 @@
     failed on the merge until they were placed (`test_the_level_table_pins_every_operation_offered_to_ai_apps`).
   - No check loosened. BL-1011 removes no term: the R4 entries go because `next` dropped the bare term (IMP-0133).
 - **Self-mutation** (`scripts/mutants.py`, plan in the session scratchpad; each run in a copy, the command asserting
-  that `app.__file__` lies in the copy's `backend/src`): 4 tried, 4 killed: `earlier`, `_room` and `_drafts` back to
+  that `app.__file__` lies in the copy's `backend/src`): 4 tried, 4 killed at hand-off; at landing 5 tried, 5 killed
+  (the verifier's m7, `earlier` with no owner check, added): `earlier`, `_room` and `_drafts` back to
   `!=`, and the creation turn by name. A first run had `earlier` surviving: the create's own repeat lookup answers
   the retry anyway while the file is still there; the test now removes the file before the retry (the case `earlier`
   exists for, S1500), and the mutant is killed.
@@ -115,3 +116,16 @@
   `operations.py` `_room`, `_parse_queue`, `_drafts`), all fixed; the scan finds none on the merged tree. Conflicted
   files: 20 (git's unmerged list), each listed under Decisions. Agent-offered operations: 28 (19 at the base, +2
   lane, +7 `next`), each in the level table.
+
+## Verifier
+- Round 1, head 5f21e05a: PASS WITH FINDINGS. Settled in the landing commit (tests and docs only; no round 2).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Medium | c | No test held `SessionStore.earlier`'s owner check against another caller (mutant m7, the check removed, passed every test). `test_a_request_id_of_another_caller_does_not_answer_its_import` (the verifier's repro, in `test_caller_rename.py`): the window reusing an AI app's create request id after the file is gone gets `FILE_UNREADABLE`, never the app's import; m7 killed. |
+| F-2 | Low | d | `staged.py`'s docstring and A-import's I4 stated limit still said an AI caller's count goes by its claimed name; both now say by key id (`count_key`, S1006). |
+
+## Retro
+- Build about 2.5 h, fix 15 min, 1 verifier round, findings 0H/1M/1L. Cheaper gate: a lane merge should run pyright and
+  a mutant per changed owner check (each way: renamed and other caller) before its hand-off commit. Process checks:
+  pyright 1 catch (the unhandled `TooLarge`), the S1008 level table 1 catch, S1006's identity scan 1 catch.
