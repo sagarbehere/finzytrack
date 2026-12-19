@@ -279,7 +279,7 @@ backend/src/app/
 - **Bytes it protects:** the routed insert file only.
 
 **`import.parse_file`** (stage; lane A, shown to fix the shape)
-- **Input:** `{workspace, file: {path} | {upload_id}, anchor_account?, rule?, reason?}`.
+- **Input:** `{workspace, file: {path}, anchor_account?, rule?, reason?}` (no `upload_id`: no upload in v0.4, §4.3).
 - **Behaviour:** ADR-0027's pipeline. The session is spilled to `local/<key>/import-sessions/`. The file's raw text is never sent back.
 - **Output:** `{session_id, anchor_account, buckets (INV-14), statement {opening?, closing?, as_of?, check}, drafts_page: Page[Draft]}`.
 

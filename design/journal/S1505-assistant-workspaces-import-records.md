@@ -35,3 +35,19 @@ Private sources (read only): the AI Assistant design's joint read (Part 2.2, Par
 (The verifier reads only the Brief, so this section does not steer its attacks; it is the implementer's own record.)
 - Base 310e1e88. Checks that accept, tag or refuse: none added or changed. Self-mutation: not applicable (docs).
 - Population: the AI Assistant's Part 2.2 (A-import items 1-11, A-email-import items 1-6, two ADR amendments) and Part 3's lane/import row; the L-Workspaces items for `lane/import` (A8's five edits, A13's eight, A14's items, A19's three) and A11 item 2. Applied: all but A14's "Save password" (no such button); A-email-import item 5 and BL-1513 in the second hand-off commit, by the orchestrator's decision. 72 scripted edits, each counted once at the base (F-E16's reverted, then reapplied with the orchestrator's wording), plus the residual edits named above, the two status lines and the two ADR index rows.
+
+## Verifier
+- Round 1, head b1523398: PASS WITH FINDINGS (5 Low, no High or Medium). Docs only: all fixed in this round, no further round (orchestrator).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | d | A-email-import's F-E22, B.6 "Patterns" and ER7 still named the cut copy operation's report and test; now the rule list's reasons at load, and ER7's test a literal password refused at load. |
+| F-2 | Low | d | The Value cells of the cut IC9 (A-import) and EI17 (A-email-import) still claimed a benefit; both read "cut (doc only, BL-1514)". |
+| F-3 | Low | d | shared-layer §2.7's `import.parse_file` input still offered `{upload_id}` against §4.3's "not in v0.4"; dropped, with the reason. |
+| F-4 | Low | b | A-email-import's sum paragraph kept "+1.75 d at both ends" and M7's +0.25 d in EM6; now the copy's cut and the net +2 d low, +1.5 d high (51.5-67.5 against 49.5-66). |
+| F-5 | Low | b | A-import's stated sum (51-69, then 53-72 d) did not match its rows (pre-existing); now 52.75-71.75 d with I12 counted and 49.75-66.75 d without, saying which way I12 counts. |
+
+- Decision (agent, F-5): I12 is counted in the headline because the sum names "I1-I14", which includes it; the figure without I12 (shared with lane B) is stated beside it. Roadmap §1 quotes neither total, so it needs no change for F-5; its EM6 and EM11 figures stay with the integrator (Decisions above).
+
+## Retro
+- About 2 h build, 20 min fix, 1 verifier round, findings 0H/0M/5L. Cheaper gate: when an amendment cuts an operation, grep the whole design for its outputs (its "report", its test) as well as its name, and re-add the cost totals from the rows rather than trusting the stated total. Process checks: verifier doc check 5 catches / 0 false positives.
