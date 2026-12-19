@@ -1,11 +1,12 @@
 """The engine's one transaction builder (A-transactions B.2.4 B-J16, TS4; I-investments [JR-M12]; S1011): the text of
 one new transaction from its request, held to Beancount's reading of it. `txn.batch`'s adds use it; Import's
-`import.commit` (A-import I7) reuses it with its key policy (`allowed`: the identity keys it writes). Pure:
-Beancount's parser only. (`txn.add` keeps its own producer and request, R2-T20.)
+`import.commit` (A-import I7) reuses it with its key policy (`allowed`: the identity keys it writes); `txn.add` is a
+request adapter over it (S1021, BL-0493, broad review R-19: `txn_add` maps its postings' `amount` to `units`). Pure:
+Beancount's parser only.
 
 **The request** (one item of `txn.batch`'s `adds`): `{"date": "YYYY-MM-DD", "flag", "narration", "postings": [...],
 "payee"?, "tags"?, "links"?, "meta"?}`:
-- `flag`: one character Beancount reads as a transaction's flag (`txn_add.TXN_FLAGS`); `payee` text or null (left
+- `flag`: one character Beancount reads as a transaction's flag (`text_rules.TXN_FLAGS`); `payee` text or null (left
   out: none); `narration` text; `tags`, `links`: lists of Beancount tag names, each once;
 - `meta`: the transaction's metadata, a list of `{"key", "kind", "value"}` (`meta_values`: typed, each key once);
 - `postings`: one or more `{"account", "units"?, "commodity"?, "cost"?, "price"?, "meta"?}`, each part as a posting
@@ -27,13 +28,14 @@ is written
       Assets:Cash  600.00 USD
       Income:Gains
 
-**The text** (`text_of`, `txn_add`'s layout): the first line (date, flag, the payee when given, the narration, tags
-then links, sorted), the transaction's metadata lines indented two spaces, then each posting indented two spaces
-(`postings.Add.lines`: the amount two spaces after the account, its metadata indented four).
+**The text** (`text_of`, the one writer of a new transaction's text: `concept_counters`' `transaction-text`): the
+first line (date, flag, the payee when given, the narration, tags then links, sorted), the transaction's metadata
+lines indented two spaces, then each posting indented two spaces (`postings.Add.lines`: the amount two spaces after
+the account, its metadata indented four).
 
 **The rules**, each refused before anything is planned:
-- the shape (`bad_request`); the texts follow `txn_add`'s invisible-character rule (`safe_text`) and names its names'
-  rule, with none of `txn_add`'s caps (R2-T20: no count of postings, no length of payee or narration);
+- the shape (`bad_request`); the texts follow the invisible-character rule (`text_rules.safe_text`) and names the
+  names' rule, with no count of postings and no length of any text (the owner's Q3, 2026-12-10: "Remove all four");
 - **at most one posting with no number** (Beancount fills one in; two are its `CategorizationError`, which drops the
   transaction) and, after the read-back, **at least one with a number** (none: Beancount books nothing;
   `postings.booking_refusal`);
@@ -42,8 +44,12 @@ then links, sorted), the transaction's metadata lines indented two spaces, then 
 - **Beancount reads the text back as exactly the request** (INV-02, `reads`): one transaction, no parser error, the
   date, flag, payee (absent and empty told apart), narration, tags, links and metadata (by type and scale, in order),
   and each posting as asked with its written cost and price as Beancount's parser received them
-  (`postings.reads_as`, its record `recording_written`); zero units under a total (`postings.ZERO_UNDER_TOTAL`) and
-  units left out under a cost (`postings.UNITS_UNDER_COST`) are refused as a posting edit's are.
+  (`postings.reads_as`, its record `recording_written`), and **each posting's units written exactly as asked**: the
+  first number Beancount's lexer reads on the posting's line, read alone, has the request's characters
+  (`beancount_port.written_numbers`; `txn_add`'s rule since S0235, the one builder's since S1021 D2: `+45.00`,
+  `045.00` or `(45.00)` book as `45.00` and are still not the text asked); zero units under a total
+  (`postings.ZERO_UNDER_TOTAL`) and units left out under a cost (`postings.UNITS_UNDER_COST`) are refused as a
+  posting edit's are.
 
 Accounting is not checked (ADR-0067; the owner, 2026-12-17: "Show later only"): a sale Beancount cannot book (no lot
 matches, an ambiguous `{}` under STRICT, `{}` under NONE, any sale under AVERAGE), an unbalanced transaction, an
@@ -59,13 +65,15 @@ import datetime
 from dataclasses import dataclass
 from typing import Final, cast
 
+from ledger_engine.kernel import place
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import postings as pe
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
-FLAGS: Final = txn_add.TXN_FLAGS
+FLAGS: Final = tr.TXN_FLAGS
 REQUIRED: Final = frozenset({"date", "flag", "narration", "postings"})
 OPTIONAL: Final = frozenset({"payee", "tags", "links", "meta"})
 META_KEYS: Final = frozenset({"key", "kind", "value"})
@@ -96,14 +104,14 @@ def _bad(detail: str) -> se.Refusal:
 
 
 def _text_ok(value: object) -> bool:
-    return isinstance(value, str) and txn_add.safe_text(value)
+    return isinstance(value, str) and tr.safe_text(value)
 
 
 def _names(value: object, what: str) -> tuple[str, ...] | se.Refusal:
     if not isinstance(value, list):
         return _bad(f"{what} must be a list")
     items = cast("list[object]", value)
-    if not all(isinstance(t, str) and txn_add.TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
+    if not all(isinstance(t, str) and tr.TAG.fullmatch(t) for t in items) or len(set(items)) != len(items):
         return _bad(f"each of {what} must be a name of letters, digits and - _ / ., once")
     return tuple(sorted(cast("list[str]", items)))
 
@@ -161,14 +169,14 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
     if not keys >= REQUIRED or not keys <= REQUIRED | OPTIONAL:
         return _bad("a transaction to add has date, flag, narration and postings, and payee, tags, links, meta or none")
     date = o["date"]
-    if not isinstance(date, str) or not txn_add.DATE.fullmatch(date):
+    if not isinstance(date, str) or not tr.DATE.fullmatch(date):
         return _bad("date must be YYYY-MM-DD")
     try:
         day = datetime.date.fromisoformat(date)
     except ValueError:
         return _bad("date must be a real date")
     flag = o["flag"]
-    if flag not in FLAGS:
+    if not isinstance(flag, str) or flag not in FLAGS:
         return _bad("flag must be one character Beancount reads as a transaction's flag")
     payee = o.get("payee")
     if not (payee is None or _text_ok(payee)) or not _text_ok(o["narration"]):
@@ -197,7 +205,7 @@ def spec_of(value: object, allowed: frozenset[str] = frozenset()) -> Txn | se.Re
         return _bad(TWO_LEFT_OUT)
     return Txn(
         day,
-        cast("str", flag),
+        flag,
         cast("str | None", payee),
         cast("str", o["narration"]),
         tags,
@@ -218,12 +226,13 @@ def _account_values(lists: list[object]) -> tuple[str, ...]:
     return tuple(out)
 
 
+# @concept transaction-text
 def text_of(t: Txn) -> str:
     """The transaction's text (the module's "The text")."""
     head = [t.date.isoformat(), t.flag]
     if t.payee is not None:
-        head.append(txn_add.quoted(t.payee))
-    head.append(txn_add.quoted(t.narration))
+        head.append(tr.quoted(t.payee))
+    head.append(tr.quoted(t.narration))
     head += [f"#{x}" for x in t.tags] + [f"^{x}" for x in t.links]
     out = " ".join(head) + "\n"
     out += "".join(f"{INDENT}{k}: {v.text}\n" for k, v in t.meta)
@@ -244,6 +253,21 @@ def _head_reads(got: port.Transaction, t: Txn) -> bool:
     )
 
 
+def _units_as_written(text: str, got: port.Transaction, t: Txn) -> bool:
+    """Each posting with units asked: the first number Beancount's lexer reads on its line is read alone, with
+    exactly the request's characters (the module's rules; S1021 D2)."""
+    first: dict[int, port.WrittenNumber] = {}
+    for n in port.written_numbers(text.encode("utf-8")):
+        first.setdefault(n.lineno, n)
+    for p, asked in zip(got.postings, t.postings, strict=True):
+        if asked.units is None:
+            continue
+        n = first.get(place.lineno(p.meta) or 0)
+        if n is None or n.used is None or n.text != asked.units:
+            return False
+    return True
+
+
 def reads(text: str, path: str, t: Txn) -> se.Refusal | None:
     """Beancount's reading of `text` (as the file `path`) is exactly `t` (the module's rules); None when it is."""
     read = pe.parse_alone(text, path)
@@ -251,7 +275,7 @@ def reads(text: str, path: str, t: Txn) -> se.Refusal | None:
         return _bad("Beancount does not read the text as one transaction")
     got, forms = read
     expects = [pe.Expect(None, None, None, a) for a in t.postings]
-    if not _head_reads(got, t) or not pe.reads_as(got, forms, expects):
+    if not _head_reads(got, t) or not pe.reads_as(got, forms, expects) or not _units_as_written(text, got, t):
         return _bad("Beancount does not read the text as the requested transaction")
     if (why := pe.booking_refusal(got, forms, expects)) is not None:
         return _bad(why)

@@ -27,7 +27,7 @@ from beancount.parser import parser
 from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel import values
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import effect, entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import effect, entry_keys, postings, txn_add, txn_batch, txn_build, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -151,9 +151,10 @@ def parsed_txn(t: str) -> data.Transaction:
 
 
 def text(**over: Any) -> str:
+    """The text `txn.add` writes: the one builder's (`txn_build.text_of`) of the adapted request (S1021)."""
     r = txn_add.request_of(req(**over))
-    assert isinstance(r, txn_add.Request), r
-    return txn_add.text_of(r)
+    assert isinstance(r, txn_build.Txn), r
+    return txn_build.text_of(r)
 
 
 def test_the_text_is_one_transaction_with_each_posting_on_its_own_line() -> None:
@@ -208,13 +209,13 @@ BAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("a carriage return in the payee", req(payee="a\rb")),
     ("a line separator", req(narration="a\u2028b")),
     ("a bell", req(payee="a\x07b")),
-    ("a text too long", req(narration="x" * (txn_add.MAX_TEXT + 1))),
     ("a narration that is not text", req(narration=None)),
     ("a tag with a space", req(tags=["a b"])),
     ("a tag twice", req(tags=["a", "a"])),
     ("a link that is not text", req(links=[1])),
+    ("a flag that is not text", req(flag=["*"])),
+    ("a payee that is not text", req(payee=["x"])),
     ("one posting", req(postings=[leg()])),
-    ("too many postings", req(postings=[leg()] * (txn_add.MAX_POSTINGS + 1))),
     (
         "two amounts left out",
         req(postings=[leg(), leg("Assets:Cash", None, None), leg("Liabilities:Card", None, None)]),
@@ -231,13 +232,14 @@ BAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("an amount that is an expression", req(postings=[leg(amount="(1+2)"), leg("Assets:Cash")])),
     ("an amount that is two numbers", req(postings=[leg(amount="1-2"), leg("Assets:Cash")])),
     ("an amount that is not a number", req(postings=[leg(amount="abc"), leg("Assets:Cash")])),
+    # S1021: the one builder reads a commodity with Beancount's currency grammar at the shape (`postings._commodity`)
+    ("a commodity Beancount's grammar refuses", req(postings=[leg(commodity="usd"), leg("Assets:Cash")])),
 ]
 """Each refused by the request's shape, before any text is made."""
 
 UNREAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("an account Beancount's grammar refuses", req(postings=[leg("Expenses:food"), leg("Assets:Cash")])),
     ("an account outside the default roots", req(postings=[leg("Spending:Food"), leg("Assets:Cash")])),
-    ("a commodity Beancount's grammar refuses", req(postings=[leg(commodity="usd"), leg("Assets:Cash")])),
 ]
 """Each passes the shape and is refused because Beancount does not read the text back as the request (`matches`)."""
 
@@ -257,18 +259,18 @@ def test_a_request_that_is_not_one_valid_transaction_is_refused_and_nothing_is_p
 @pytest.mark.parametrize(("why", "asked"), UNREAD_REQUESTS, ids=[w for w, _ in UNREAD_REQUESTS])
 def test_the_unread_requests_pass_the_shape_check(why: str, asked: dict[str, Any]) -> None:
     """The must-not-pass list above is refused by `matches`, Beancount's reading, not by the shape alone."""
-    assert isinstance(txn_add.request_of(asked), txn_add.Request), why
+    assert isinstance(txn_add.request_of(asked), txn_build.Txn), why
 
 
-def test_matches_refuses_a_text_read_otherwise() -> None:
-    """`matches` itself (its must-not-pass): each field Beancount reads differently from the request is refused."""
+def test_the_one_read_back_refuses_a_text_read_otherwise() -> None:
+    """S1021: `txn.add`'s text is held by the one builder's read-back (`txn_build.reads`), which keeps every refusal
+    `txn_add.matches` had (its must-not-pass list, unchanged): each field Beancount reads differently is refused."""
     r = txn_add.request_of(req())
-    assert isinstance(r, txn_add.Request)
-    good = txn_add.text_of(r)
+    assert isinstance(r, txn_build.Txn)
+    good = txn_build.text_of(r)
 
     def read(t: str) -> bool:
-        entries, errors, _ = parser.parse_string(t)
-        return txn_add.matches(entries, errors, t, r)
+        return txn_build.reads(t, "/x/main.beancount", r) is None
 
     assert read(good)
     for wrong in (
@@ -281,6 +283,9 @@ def test_matches_refuses_a_text_read_otherwise() -> None:
         good.replace('"Dinner"', '"Dinner" ^l'),
         good.replace("45.00", "45.0"),
         good.replace("45.00", "+45.00"),
+        good.replace("45.00", "045.00"),
+        good.replace("45.00", "(45.00)"),
+        good.replace("45.00", "40.00 + 5.00"),
         good.replace("45.00 USD", "45.00 EUR"),
         good.replace("45.00 USD", "45.00 USD {1 EUR}"),
         good.replace("45.00 USD", "45.00 USD @ 1 EUR"),
@@ -320,22 +325,25 @@ def test_an_amount_that_is_not_a_plain_number_booked_exactly_is_refused(amount: 
     assert out.reason == se.Reason.BAD_REQUEST
 
 
-def test_matches_holds_the_booked_number_to_the_written_one() -> None:
-    """`matches` alone (the shape check passed over): a negative number of 29 digits that Beancount rounds is refused,
-    and a positive one Beancount keeps exactly is accepted (INV-06: exact, never rounded)."""
+def test_the_one_read_back_holds_the_booked_number_to_the_written_one() -> None:
+    """The read-back alone (the shape check passed over; S0235 round 1, DS-F1, kept by S1021): a negative number of 29
+    digits that Beancount rounds is refused, and a positive one Beancount keeps exactly is accepted (INV-06)."""
     for amount, read in (("-11111111111111111111111111111", False), ("11111111111111111111111111111", True)):
-        r = txn_add.Request(
+        t = txn_build.Txn(
             datetime.date(2024, 2, 3),
             "*",
             None,
             "x",
             (),
             (),
-            (txn_add.Leg("Expenses:Food", amount, "USD"), txn_add.Leg("Liabilities:Card", None, None)),
+            (),
+            (
+                postings.Add("Expenses:Food", amount, "USD", None, None),
+                postings.Add("Liabilities:Card", None, None, None, None),
+            ),
         )
-        t = txn_add.text_of(r)
-        entries, errors, _ = parser.parse_string(t)
-        assert txn_add.matches(entries, errors, t, r) is read, amount
+        text = txn_build.text_of(t)
+        assert (txn_build.reads(text, "/x/main.beancount", t) is None) is read, amount
 
 
 @pytest.mark.parametrize(
@@ -827,12 +835,12 @@ def test_an_nfc_name_with_letters_beyond_ascii_passes_the_shape() -> None:
         "Expenses:\u0916\u093e\u0928\u093e",
         "Expenses:\u0939\u093f\u0902\u0926\u0940",
     ):
-        assert isinstance(txn_add.request_of(_named(account=account)), txn_add.Request), account
+        assert isinstance(txn_add.request_of(_named(account=account)), txn_build.Txn), account
 
 
 @pytest.mark.parametrize(("why", "char"), INVISIBLE_IN_NAMES[:2], ids=["zwj", "zwnj"])
 def test_the_joiners_stay_allowed_in_payee_and_narration(why: str, char: str) -> None:
-    assert isinstance(txn_add.request_of(req(payee="Shop" + char, narration="a" + char + "b")), txn_add.Request), why
+    assert isinstance(txn_add.request_of(req(payee="Shop" + char, narration="a" + char + "b")), txn_build.Txn), why
 
 
 def test_an_amount_of_more_than_the_exact_contexts_digits_is_refused_by_the_shape() -> None:
@@ -844,7 +852,7 @@ def test_an_amount_of_more_than_the_exact_contexts_digits_is_refused_by_the_shap
         assert "64 digits" in out.detail, out.detail
     for amount in ("9" * 64, "-" + "9" * 32 + "." + "9" * 32):
         asked = req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)])
-        assert isinstance(txn_add.request_of(asked), txn_add.Request), amount
+        assert isinstance(txn_add.request_of(asked), txn_build.Txn), amount
 
 
 @pytest.mark.parametrize("amount", ["-0", "-0.00", "-000", "-0.0"])
@@ -861,3 +869,72 @@ def test_a_negative_zero_is_refused_by_the_shape_with_its_own_text(amount: str) 
 def test_a_zero_or_a_negative_amount_is_planned(amount: str, tmp_path: Path) -> None:
     root, current = write(tmp_path)
     ok(prepare(root, current, req(postings=[leg(amount=amount), leg("Liabilities:Card", None, None)])))
+
+
+# -- S1021 (BL-0493, broad review R-19): `txn.add` over the one transaction builder, without its caps -----------------
+
+
+def test_s1021_a_transaction_past_the_old_caps_is_planned_and_reads_back(tmp_path: Path) -> None:
+    """The owner's Q3 (2026-12-10, "Remove all four"): 150 postings and a payee and narration of 1,500 characters are
+    planned, and Beancount's own parse of the written file holds them as asked (INV-02)."""
+    root, current = write(tmp_path)
+    legs = [leg("Expenses:Food", "0.30", "USD") for _ in range(149)]
+    asked = req(payee="p" * 1500, narration="n" * 1500, postings=[*legs, leg("Liabilities:Card", None, None)])
+    out = ok(prepare(root, current, asked))
+    parsed = [e for e in parser.parse_file(written(tmp_path, out))[0] if isinstance(e, data.Transaction) and e.payee]
+    added = next(t for t in parsed if t.narration == "n" * 1500)
+    assert added.payee == "p" * 1500
+    assert len(added.postings) == 150
+    assert out.entries is not None
+    assert len(out.entries[0].postings) == 150
+
+
+def _builder_request(asked: Mapping[str, Any]) -> dict[str, Any]:
+    """The builder's request a `txn.add` request means: each posting's `amount` is its `units` (A-3's Q1 (b))."""
+    return {
+        **{k: v for k, v in asked.items() if k != "postings"},
+        "postings": [
+            {"account": p["account"], "units": p["amount"], "commodity": p["commodity"]} for p in asked["postings"]
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    "over",
+    [
+        {},
+        {"payee": None},
+        {"payee": ""},
+        {"flag": "!", "tags": ["trip", "food"], "links": ["inv-7"]},
+        {"payee": 'Joe "the" Cook', "narration": "a \\ b"},
+        {
+            "postings": [
+                {"account": "Expenses:Food", "amount": "45.000", "commodity": "USD"},
+                {"account": "Liabilities:Card", "amount": "-45.000", "commodity": "USD"},
+            ]
+        },
+    ],
+)
+def test_s1021_txn_add_writes_through_the_one_builder(over: dict[str, Any], tmp_path: Path) -> None:
+    """R-19: the text `txn.add` inserts is the one builder's (`txn_build.build`) for the same transaction, byte for
+    byte; `txn_add` keeps no text writer, read-back, posting value or cap of its own."""
+    root, current = write(tmp_path)
+    asked = req(**over)
+    made = txn_add.produce(se.Snapshot(current), asked, root)
+    assert isinstance(made, sd.Produced), made
+    built = txn_build.build(_builder_request(asked), root)
+    assert not isinstance(built, se.Refusal), built
+    (edit,) = made.plan.edits
+    assert isinstance(edit, se.Insert)
+    assert edit.text == built[1]
+    for gone in ("text_of", "matches", "Request", "Leg", "MAX_TEXT", "MAX_POSTINGS", "quoted", "safe_text"):
+        assert not hasattr(txn_add, gone), gone
+
+
+@pytest.mark.parametrize("flag", [["*"], {"f": 1}, 42, None])
+def test_s1021_a_flag_of_another_type_is_refused_never_a_fault(flag: object, tmp_path: Path) -> None:
+    """D5: a flag that is not text is the caller's error (`bad_request`), never a `TypeError` in the producer."""
+    root, current = write(tmp_path)
+    out = txn_add.produce(se.Snapshot(current), req(flag=flag), root)
+    assert isinstance(out, se.Refusal), flag
+    assert out.reason == se.Reason.BAD_REQUEST

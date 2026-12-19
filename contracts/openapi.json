@@ -705,19 +705,16 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 100,
             "title": "Links",
             "type": "array"
           },
           "narration": {
-            "maxLength": 1000,
             "title": "Narration",
             "type": "string"
           },
           "payee": {
             "anyOf": [
               {
-                "maxLength": 1000,
                 "type": "string"
               },
               {
@@ -730,7 +727,6 @@
             "items": {
               "$ref": "#/components/schemas/PostingInput"
             },
-            "maxItems": 100,
             "minItems": 2,
             "title": "Postings",
             "type": "array"
@@ -751,7 +747,6 @@
             "items": {
               "type": "string"
             },
-            "maxItems": 100,
             "title": "Tags",
             "type": "array"
           }
@@ -11539,7 +11534,6 @@
         "description": "One posting: the account, and the amount with its commodity, or neither (Beancount fills in the amount).",
         "properties": {
           "account": {
-            "maxLength": 200,
             "minLength": 1,
             "title": "Account",
             "type": "string"
@@ -11560,7 +11554,6 @@
           "commodity": {
             "anyOf": [
               {
-                "maxLength": 200,
                 "minLength": 1,
                 "type": "string"
               },

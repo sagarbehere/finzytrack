@@ -1380,3 +1380,26 @@ def test_the_d1_corpus_first_transactions_are_edited_as_beancount_reads_them(
     assert failures == []
     assert len(LOAD_CASES) == 17
     assert outcomes == {"edited": 14, "none": 2, "not editable": 1}  # asc-plain; documents, duplicate-include
+
+
+# -- S1021 (BL-0493; the owner's Q3, 2026-12-10, "Remove all four"): no length cap on a text an edit writes -----------
+
+
+def test_s1021_no_length_cap_on_an_edits_payee_narration_metadata_or_label(tmp_path: Path) -> None:
+    """D3: a payee, a narration, a metadata text value and a cost's label of 1,500 characters are planned and read
+    back by Beancount as given (only Beancount's own rules refuse)."""
+    lg = Ledger.make(tmp_path)
+    long = "x" * 1500
+    new = lg.after(
+        edit(lg, "dinner", payee="p" * 1500, narration=long, meta=[{"set": "memo", "kind": "text", "value": long}]),
+        edit(
+            lg,
+            "buy",
+            postings=[{"index": 0, "cost": {"form": "{{}}", "total": "100.50", "currency": "USD", "label": long}}],
+        ),
+    )
+    dinner = parsed(new, long)
+    assert (dinner.payee, dinner.meta["memo"]) == ("p" * 1500, long)
+    buy = parsed(new, "buy")
+    assert buy.postings[0].cost is not None
+    assert buy.postings[0].cost.label == long

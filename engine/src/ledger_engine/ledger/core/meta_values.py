@@ -21,8 +21,9 @@ from typing import Final
 
 from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
 KINDS: Final = frozenset({"text", "date", "number", "bool", "account", "commodity", "amount"})
 IDENTITY_KEYS: Final = frozenset(
@@ -62,7 +63,7 @@ def key_refusal(key: str, allowed: frozenset[str] = frozenset()) -> se.Refusal |
 
 
 def _text_ok(value: object) -> bool:
-    return isinstance(value, str) and len(value) <= txn_add.MAX_TEXT and txn_add.safe_text(value)
+    return isinstance(value, str) and tr.safe_text(value)
 
 
 def read(text: str) -> object:
@@ -79,15 +80,15 @@ def value_of(kind: object, value: object) -> Value | se.Refusal:
         return _bad(f"a value's kind is one of {', '.join(sorted(KINDS))}, and its value text")
     if kind == "text":
         if not _text_ok(value):
-            return _bad(f"a text value is at most {txn_add.MAX_TEXT} characters, without invisible characters")
-        written = txn_add.quoted(value)
+            return _bad("a text value is text without invisible characters")
+        written = tr.quoted(value)
     elif kind == "date":
-        if not txn_add.DATE.fullmatch(value):
+        if not tr.DATE.fullmatch(value):
             return _bad("a date value is YYYY-MM-DD")
         written = value
     elif kind == "number":
-        if not txn_add.plain_number(value) or sum(c.isdigit() for c in value) > txn_add.MAX_DIGITS:
-            return _bad(txn_add.PLAIN)
+        if not tr.plain_number(value) or sum(c.isdigit() for c in value) > tr.MAX_DIGITS:
+            return _bad(tr.PLAIN)
         written = value
     elif kind == "bool":
         if value not in ("TRUE", "FALSE"):
@@ -95,14 +96,14 @@ def value_of(kind: object, value: object) -> Value | se.Refusal:
         written = value
     elif kind == "amount":
         number, _, commodity = value.partition(" ")
-        if not txn_add.plain_number(number) or sum(c.isdigit() for c in number) > txn_add.MAX_DIGITS:
+        if not tr.plain_number(number) or sum(c.isdigit() for c in number) > tr.MAX_DIGITS:
             return _bad("an amount value is a plain number, one space and a commodity")
-        if not txn_add.name_safe(commodity) or isinstance(grammar.parse_currency(commodity), grammar.Invalid):
+        if not tr.name_safe(commodity) or isinstance(grammar.parse_currency(commodity), grammar.Invalid):
             return _bad("an amount value is a plain number, one space and a commodity")
         written = value
     else:  # account or commodity: one name
-        if not txn_add.name_safe(value) or not value or any(c.isspace() or c in '";\\' for c in value):
-            return _bad(txn_add.NAME_RULE.format(what=f"an {kind} value must be one name"))
+        if not tr.name_safe(value) or not value or any(c.isspace() or c in '";\\' for c in value):
+            return _bad(tr.NAME_RULE.format(what=f"an {kind} value must be one name"))
         if kind == "commodity" and isinstance(grammar.parse_currency(value), grammar.Invalid):
             return _bad("a commodity value is a currency as Beancount reads one")  # EP-23: the currency grammar
         written = value

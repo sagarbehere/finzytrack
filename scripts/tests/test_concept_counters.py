@@ -176,11 +176,28 @@ ROUND_1: dict[str, tuple[str, ...]] = {
         "def f(x):\n    return format(x, 'f')\n",
         "def f(p):\n    return f'{p.amount:,.2f}'\n",
     ),
+    # S1021 (broad review R-19): a new transaction's text, outside the one builder
+    "transaction-text": (
+        # a function writing a date and a Beancount string (the first line built in a list, then joined)
+        "def text_of(r):\n    head = [r.date.isoformat(), r.flag]\n    head.append(quoted(r.narration))\n"
+        "    return ' '.join(head)\n",
+        "from x import txn_add\ndef head(t):\n    return t.day.isoformat() + ' * ' + txn_add.quoted(t.narration)\n",
+        # an f-string writing a dated line with a quoted string
+        "def head(d, payee):\n    return f'{d.isoformat()} * \"{payee}\"'\n",
+        # a posting line written by hand
+        "def line(p):\n    return f'  {p.account}  {p.units} {p.commodity}'\n",
+        "def lines(ps):\n    return [f'    {leg.account}' for leg in ps]\n",
+    ),
 }
 for _concept, _sources in ROUND_1.items():
     PLANTED[_concept] = PLANTED.get(_concept, ()) + _sources
 
 ALLOWED = (
+    # S1021: a date's text alone, a quoted string alone, an account shown in a message
+    "def day(d):\n    return d.isoformat()\n",
+    "def q(t):\n    return quoted(t)\n",
+    "def say(p):\n    return f'no such account: {p.account}'\n",
+    "def key(e):\n    return (e.date.isoformat(), e.flag, e.payee, e.narration)\n",
     # regexes that are not about names or numbers; colons that are not an account's
     'import re\nSHA = re.compile(r"[0-9a-f]{64}")\n',
     'import re\nTAG = re.compile(r"[A-Za-z0-9_]{1,64}-[A-Za-z0-9_]{1,64}")\n',
@@ -250,6 +267,8 @@ class Planted(unittest.TestCase):
         self.assertTrue(any("EP-23: account-grammar:" in p and "regex" in p for p in got), got)
 
     def test_a_home_may_hold_its_own_concepts_shapes(self) -> None:
+        builder = "engine/src/ledger_engine/ledger/core/txn_build.py"
+        self.assertEqual(found(PLANTED["transaction-text"][0], builder), [])
         self.assertEqual(found('def account_root(n):\n    return n.split(":", 1)[0]\n', GRAMMAR), [])
         self.assertEqual(found('def roots(o):\n    return o["name_assets"]\n', GRAMMAR), [])
         self.assertEqual(found('HOLDING = ("Assets", "Liabilities")\n', ROWS), [])
@@ -452,6 +471,8 @@ class RealTrees(unittest.TestCase):
                     "backend": "app.domain.money",
                     "frontend": "src/domain/format.ts",
                 },
+                # S1021 (broad review R-19): the engine's one transaction builder writes every new transaction's text
+                "transaction-text": {"engine": "ledger_engine.ledger.core.txn_build"},
             },
         )
 

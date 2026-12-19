@@ -70,7 +70,7 @@ from app.changes.undo_request import Record, Unsettled, undo_request
 from app.changes.undone import Refused, Undone, undone_of
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
-from app.ops.fields import Untrusted
+from app.ops.fields import MAX_REASON, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
@@ -91,7 +91,6 @@ VERSION: Final = 1
 MUTATOR: Final = "data.undo"
 SUMMARY: Final = "Undo 1 change."
 """The undo's summary, in Finzytrack's own words: no record text (a record is a file another program could write)."""
-MAX_REASON: Final = 1000
 
 
 class ProposeUndo(BaseModel, frozen=True, extra="forbid"):

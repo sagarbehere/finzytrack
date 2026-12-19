@@ -460,3 +460,58 @@ def test_units_left_out_under_a_cost_are_refused() -> None:
         leg = {"account": "Assets:Broker", "commodity": "VTI", "cost": cost}
         out = refused(txn(postings=[leg, {"account": "Assets:Cash", "units": "-300.00", "commodity": "USD"}]))
         assert out.detail == postings.UNITS_UNDER_COST, cost
+
+
+# -- S1021 (BL-0493, R-19): the one read-back holds each written number's characters; a flag's type -----------------
+
+
+def test_s1021_the_read_back_holds_each_written_number_to_the_request() -> None:
+    """D2 (`txn_add.matches`' rule, now the one builder's): the first number Beancount's lexer reads on a posting's
+    line is its units, alone, with exactly the request's characters. Each text below books the same number as asked
+    (digits and scale), so only this rule refuses it."""
+    t = txn_build.spec_of(
+        txn(postings=[*txn()["postings"][:1], {"account": "Assets:Cash", "units": "-45.00", "commodity": "USD"}])
+    )
+    assert isinstance(t, txn_build.Txn)
+    good = txn_build.text_of(t)
+    assert txn_build.reads(good, PATH, t) is None
+    for bad in (
+        good.replace("  45.00 USD", "  +45.00 USD"),
+        good.replace("  45.00 USD", "  045.00 USD"),
+        good.replace("  45.00 USD", "  (45.00) USD"),
+        good.replace("  45.00 USD", "  40.00 + 5.00 USD"),
+        good.replace("  45.00 USD", "  45.00 + 0.00 USD"),
+        good.replace("  45.00 USD", "  45.00 * 1 USD"),
+        good.replace("  -45.00 USD", "  -(45.00) USD"),
+        good.replace("  -45.00 USD", "  -045.00 USD"),
+    ):
+        assert bad != good, bad
+        assert txn_build.reads(bad, PATH, t) is not None, bad
+
+
+def test_s1021_a_negative_amount_beancount_rounds_is_refused() -> None:
+    """@regression-guard (the builder's `_exact` held it on the base). S0235 round 1, DS-F1, on the one builder:
+    Beancount negates a written number in its 28-digit context, so a negative amount of 29 digits would be booked
+    rounded; refused. The positive one is kept exactly and planned."""
+    refused(
+        txn(
+            postings=[
+                {"account": "Expenses:Food", "units": "-11111111111111111111111111111", "commodity": "USD"},
+                {"account": "Assets:Cash"},
+            ]
+        )
+    )
+    built(
+        txn(
+            postings=[
+                {"account": "Expenses:Food", "units": "11111111111111111111111111111", "commodity": "USD"},
+                {"account": "Assets:Cash"},
+            ]
+        )
+    )
+
+
+@pytest.mark.parametrize("flag", [["*"], {"f": 1}, 42, None])
+def test_s1021_a_flag_of_another_type_is_refused_never_a_fault(flag: object) -> None:
+    """D5: a flag that is not text is the caller's error (`bad_request`), never a `TypeError`."""
+    refused(txn(flag=flag))

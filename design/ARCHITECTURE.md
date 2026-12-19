@@ -374,8 +374,10 @@ engine/src/ledger_engine/
                  canonical key: the parsed value without location; an error's key: type, entry and message
                  without locations, from a `ledger_errors` row; S0116); semantic_diff.py (IntendedChange and the
                  contract's steps 1, 2 and 2b: parse, diff, outside_spans; S0116);
-                 the producers txn_add.py (S0235), undo.py (S0262) and txn_batch.py (S0330: the transaction's own
-                 fields spliced into a whole-entry Replace; S1010: its posting edits, postings.py); targets.py (the
+                 the producers txn_add.py (S0235; since S1021 a request adapter over txn_build.py, the one
+                 transaction builder, S1011), undo.py (S0262) and txn_batch.py (S0330: the transaction's own
+                 fields spliced into a whole-entry Replace; S1010: its posting edits, postings.py); text_rules.py
+                 (the request texts' rules the producers share, S1021); targets.py (the
                  TransactionId resolver over the pinned generation's rows, BL-0059, S0330); entry_text.py (an entry's text token by token and spliced, the
                  splicing producers' shared reading, S0330)
     overlay.py   load(root, overlay, policy) -> Loaded | LoadRefused  (the D2 replica of _parse_recursive, pinned;

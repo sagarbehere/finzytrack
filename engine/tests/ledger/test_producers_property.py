@@ -50,7 +50,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from ledger_engine.ledger import contract, preview
-from ledger_engine.ledger.core import entry_keys, txn_add, txn_batch, undo
+from ledger_engine.ledger.core import entry_keys, text_rules, txn_add, txn_batch, undo
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
 from ledger_engine.ledger.policy import DESKTOP
@@ -93,7 +93,7 @@ class Gen:
 
 
 def q(text: str) -> str:
-    return txn_add.quoted(text)
+    return text_rules.quoted(text)
 
 
 @st.composite

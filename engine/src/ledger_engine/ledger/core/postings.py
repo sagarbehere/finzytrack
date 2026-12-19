@@ -64,10 +64,11 @@ from typing import Final, cast
 
 from ledger_engine.kernel import grammar, place
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import entry_keys, txn_add
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
 
 class Keep(enum.Enum):
@@ -88,7 +89,7 @@ POSTINGS_READ: Final = "the postings do not read as written"
 
 
 def _dec(text: str) -> Decimal:
-    """A number of the request: its plain-number text, checked by `txn_add.amount_refusal`."""
+    """A number of the request: its plain-number text, checked by `text_rules.amount_refusal`."""
     return Decimal(text)  # exact: the written text of a plain number
 
 
@@ -123,7 +124,7 @@ class Cost:
         if self.date is not None:
             parts.append(self.date.isoformat())
         if self.label is not None:
-            parts.append(txn_add.quoted(self.label))
+            parts.append(tr.quoted(self.label))
         inner = ", ".join(parts)
         return "{{" + inner + "}}" if self.total_form else "{" + inner + "}"
 
@@ -220,25 +221,23 @@ type Op = Change | Remove | Add
 def _number(value: object, what: str) -> str | se.Refusal:
     if not isinstance(value, str):
         return _bad(f"{what} is a plain number as text")
-    refused = txn_add.amount_refusal(value)
+    refused = tr.amount_refusal(value)
     return refused if refused is not None else value
 
 
 def _commodity(value: object, what: str) -> str | se.Refusal:
-    if (
-        not isinstance(value, str)
-        or not txn_add.name_safe(value)
-        or isinstance(grammar.parse_currency(value), grammar.Invalid)
-    ):
+    if isinstance(value, str) and not tr.name_safe(value):
+        return _bad(tr.NAME_RULE.format(what=f"{what} is one commodity code"))
+    if not isinstance(value, str) or isinstance(grammar.parse_currency(value), grammar.Invalid):
         return _bad(f"{what} is a commodity as Beancount reads one")  # EP-23: the currency grammar
     return value
 
 
 def _account(value: object) -> str | se.Refusal:
-    if not isinstance(value, str) or not value or not txn_add.name_safe(value):
-        return _bad(txn_add.NAME_RULE.format(what="a posting's account must be one account name"))
+    if not isinstance(value, str) or not value or not tr.name_safe(value):
+        return _bad(tr.NAME_RULE.format(what="a posting's account must be one account name"))
     if any(c.isspace() or c in '";\\' for c in value):
-        return _bad(txn_add.NAME_RULE.format(what="a posting's account must be one account name"))
+        return _bad(tr.NAME_RULE.format(what="a posting's account must be one account name"))
     return value  # its roots: `txn_batch._accounts`, against the ledger's own root names
 
 
@@ -273,8 +272,8 @@ def _cost(value: object) -> Cost | se.Refusal | None:
         except ValueError:
             return _bad("a cost's date is a real date, YYYY-MM-DD")
     label = o.get("label")
-    if "label" in o and not (isinstance(label, str) and len(label) <= txn_add.MAX_TEXT and txn_add.safe_text(label)):
-        return _bad(f"a cost's label is text of at most {txn_add.MAX_TEXT} characters, without invisible characters")
+    if "label" in o and not (isinstance(label, str) and tr.safe_text(label)):
+        return _bad("a cost's label is text without invisible characters")
     return Cost(
         total_form,
         cast("str | None", per),

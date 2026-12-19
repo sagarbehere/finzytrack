@@ -56,7 +56,7 @@ a series included; S0330 round 2, V2-1).
   (an imported line's anchor posting: the transaction would stay without its key; S1011, `_identity_removed`);
   Beancount's location keys (`filename`, `lineno`) are refused `bad_request`, and so is a `document*` key
   (`DOCUMENT_RULE`: an attach or a detach, `doc.txn-attach`'s, TS29);
-- **texts** follow `txn_add`'s invisible-character rule (`safe_text`, at most `txn_add.MAX_TEXT` characters), names
+- **texts** follow the invisible-character rule (`text_rules.safe_text`; no length counted, Q3, S1021), names
   its names' rule (`name_safe`);
 - **Beancount reads the new text back as exactly the asked change** (INV-02): the entry's text parsed alone after
   the splice is the entry parsed alone before it with exactly the asked fields changed (date, flag, payee, narration,
@@ -119,17 +119,18 @@ from typing import Final, cast
 from ledger_engine.kernel import booked as bk
 from ledger_engine.kernel import grammar
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger.core import entry_keys, targets, txn_add, txn_build
+from ledger_engine.ledger.core import entry_keys, targets, txn_build
 from ledger_engine.ledger.core import entry_text as et
 from ledger_engine.ledger.core import meta_values as mv
 from ledger_engine.ledger.core import postings as pe
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
+from ledger_engine.ledger.core import text_rules as tr
 
 MUTATOR: Final = "txn.batch"
 FIELDS: Final = frozenset({"date", "flag", "payee", "narration", "tags", "links", "meta", "postings"})
 TARGET_KEYS: Final = frozenset({"id", "content_hash", "base"})
-FLAGS: Final = txn_add.TXN_FLAGS
+FLAGS: Final = tr.TXN_FLAGS
 """What Beancount's lexer reads as a transaction's flag (`txn` in its grammar: `ASTERISK`, `FLAG` `[!&#?%]`, `HASH`,
 `CAPITAL`); the read-back holds each to Beancount's reading."""
 KINDS: Final = mv.KINDS
@@ -203,7 +204,7 @@ def _bad(detail: str) -> se.Refusal:
 
 
 def _text_ok(value: object) -> bool:
-    return isinstance(value, str) and len(value) <= txn_add.MAX_TEXT and txn_add.safe_text(value)
+    return isinstance(value, str) and tr.safe_text(value)
 
 
 def _names(value: object, what: str) -> Names | se.Refusal:
@@ -218,7 +219,7 @@ def _names(value: object, what: str) -> Names | se.Refusal:
         if not isinstance(items, list):
             return _bad(f"{what}.{k} must be a list")
         names = cast("list[object]", items)
-        if not all(isinstance(t, str) and txn_add.TAG.fullmatch(t) for t in names) or len(set(names)) != len(names):
+        if not all(isinstance(t, str) and tr.TAG.fullmatch(t) for t in names) or len(set(names)) != len(names):
             return _bad(f"each of {what}.{k} must be a name of letters, digits and - _ / ., once")
         lists[k] = frozenset(cast("list[str]", names))
     if "set" in lists:
@@ -286,7 +287,7 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
     day: datetime.date | None = None
     if "date" in o:
         date = o["date"]
-        if not isinstance(date, str) or not txn_add.DATE.fullmatch(date):
+        if not isinstance(date, str) or not tr.DATE.fullmatch(date):
             return _bad("date must be YYYY-MM-DD")
         try:
             day = datetime.date.fromisoformat(date)
@@ -297,10 +298,10 @@ def _edit(i: int, value: object) -> Edit | se.Refusal:
         return _bad("flag must be one character Beancount reads as a transaction's flag")
     payee = o.get("payee")
     if "payee" in o and not (payee is None or _text_ok(payee)):
-        return _bad(f"payee is null or text of at most {txn_add.MAX_TEXT} characters without invisible characters")
+        return _bad("payee is null or text without invisible characters")
     narration = o.get("narration")
     if "narration" in o and not _text_ok(narration):
-        return _bad(f"narration is text of at most {txn_add.MAX_TEXT} characters without invisible characters")
+        return _bad("narration is text without invisible characters")
     tags = _names(o["tags"], "tags") if "tags" in o else None
     if isinstance(tags, se.Refusal):
         return tags
@@ -613,19 +614,19 @@ def _strings(text: Text, old: port.Transaction, w: Wanted, plan: _Plan) -> None:
     if w.payee == old.payee and w.narration == old.narration:
         return
     if narration_tok is None:  # no string written: both go after the flag
-        texts = ([txn_add.quoted(w.payee)] if w.payee is not None else []) + [txn_add.quoted(w.narration)]
+        texts = ([tr.quoted(w.payee)] if w.payee is not None else []) + [tr.quoted(w.narration)]
         plan.pieces.append(et.Piece(head[1].end, head[1].end, " " + " ".join(texts)))
         return
     if w.payee != old.payee:
         if payee_tok is not None and w.payee is None:
             plan.pieces.append(et.Piece(payee_tok.start, narration_tok.start, ""))
         elif payee_tok is not None:
-            plan.pieces.append(et.Piece(payee_tok.start, payee_tok.end, txn_add.quoted(cast("str", w.payee))))
+            plan.pieces.append(et.Piece(payee_tok.start, payee_tok.end, tr.quoted(cast("str", w.payee))))
         else:
-            quoted = txn_add.quoted(cast("str", w.payee))
+            quoted = tr.quoted(cast("str", w.payee))
             plan.pieces.append(et.Piece(narration_tok.start, narration_tok.start, quoted + " "))
     if w.narration != old.narration:
-        plan.pieces.append(et.Piece(narration_tok.start, narration_tok.end, txn_add.quoted(w.narration)))
+        plan.pieces.append(et.Piece(narration_tok.start, narration_tok.end, tr.quoted(w.narration)))
 
 
 def _names_change(

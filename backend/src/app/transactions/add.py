@@ -5,11 +5,14 @@ It plans adding one transaction and answers a `Proposal` (`app.ops.proposal`); i
 kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it (S-W1b). In order, on one generation:
 
 1. **The input's shape** (`AddTransaction`, refused `VALIDATION_FAILED` at the field): a real date; the flag `*`
-   (default) or `!`; payee (optional) and narration of at most `MAX_TEXT` characters; tags and links, each once; 2 to
-   `MAX_POSTINGS` postings, each an account with an amount and its commodity, or neither, at most one without; an amount
-   in plain notation, at most 64 digits, never a negative zero (`app.ops.fields.AmountInput`). The engine's producer
-   (`ledger_engine.ledger.core.txn_add`) holds these rules and more (Beancount reading the text back as the request,
-   the invisible-character and NFC rules for names) and is the authority; its refusal of a request is answered
+   (default) or `!`; payee (optional) and narration; tags and links, each once; 2 or more postings, each a non-empty
+   account with an amount and its commodity, or neither, at most one without; an amount in plain notation, at most 64
+   digits, never a negative zero (`app.ops.fields.AmountInput`). No count of postings, tags or links and no length of
+   a text or a name (the owner's Q3, 2026-12-10, "Remove all four (Recommended)"; BL-0493, S1021): the local API's
+   1 MiB request guard is the only bound before Beancount's own rules. The engine's producer
+   (`ledger_engine.ledger.core.txn_add`, an adapter over the engine's one transaction builder `txn_build` since S1021)
+   holds these rules and more (Beancount reading the text back as the request, each amount as written, the
+   invisible-character and NFC rules for names) and is the authority; its refusal of a request is answered
    `VALIDATION_FAILED` too (`app.platform.engine_jobs.preview.refusal_of`).
 2. **The accounts (INV-15)**: every posting's account must be one the ledger declares (an `open`, the mirror's
    `m_accounts`, which holds what a plugin such as `auto_accounts` opens) in the generation the call pinned
@@ -46,7 +49,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
 from app.ops.declared import require_declared
-from app.ops.fields import AmountInput, CivilDateInput
+from app.ops.fields import MAX_REASON, AmountInput, CivilDateInput
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op, WrongTool
 from app.ops.proposal import Proposal, proposal_from
@@ -54,25 +57,19 @@ from app.platform.errors import ErrorCode, error
 from app.platform.plans import Binding
 from app.workspaces.writes import Previewed
 
-__all__ = ["ADD", "MAX_POSTINGS", "MAX_TEXT", "AddTransaction", "PostingInput", "describe", "proposal_of"]
+__all__ = ["ADD", "AddTransaction", "PostingInput", "describe", "proposal_of"]
 
 NAME: Final = "transactions.add"
 VERSION: Final = 1
 MUTATOR: Final = "txn.add"
-MAX_TEXT: Final = 1000
-"""The longest payee or narration, as the engine's `txn_add.MAX_TEXT`."""
-MAX_POSTINGS: Final = 100
-"""The most postings, as the engine's `txn_add.MAX_POSTINGS`."""
-MAX_NAME: Final = 200
-"""The longest account or commodity, as the engine's `txn_add._NAME`."""
 
 
 class PostingInput(BaseModel, frozen=True, extra="forbid"):
     """One posting: the account, and the amount with its commodity, or neither (Beancount fills in the amount)."""
 
-    account: str = Field(min_length=1, max_length=MAX_NAME)
+    account: str = Field(min_length=1)
     amount: AmountInput | None = None
-    commodity: str | None = Field(default=None, min_length=1, max_length=MAX_NAME)
+    commodity: str | None = Field(default=None, min_length=1)
 
     @model_validator(mode="after")
     def _together(self) -> Self:
@@ -89,12 +86,12 @@ class AddTransaction(BaseModel, frozen=True, extra="forbid"):
 
     date: CivilDateInput
     flag: Literal["*", "!"] = "*"
-    payee: str | None = Field(default=None, max_length=MAX_TEXT)
-    narration: str = Field(max_length=MAX_TEXT)
-    tags: list[str] = Field(default_factory=list[str], max_length=MAX_POSTINGS)
-    links: list[str] = Field(default_factory=list[str], max_length=MAX_POSTINGS)
-    postings: list[PostingInput] = Field(min_length=2, max_length=MAX_POSTINGS)
-    reason: str | None = Field(default=None, max_length=MAX_TEXT)
+    payee: str | None = None
+    narration: str
+    tags: list[str] = Field(default_factory=list[str])
+    links: list[str] = Field(default_factory=list[str])
+    postings: list[PostingInput] = Field(min_length=2)
+    reason: str | None = Field(default=None, max_length=MAX_REASON)
     """Why the change is proposed, in the caller's words (an agent: the user's request; S0238). Untrusted text, never
     sent to the engine: bound into the plan's preview hash and kept in the activity trail (shared-layer §2.4 item 2)."""
 

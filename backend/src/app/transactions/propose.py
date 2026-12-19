@@ -68,7 +68,7 @@ from app.mirror.files import MirrorUnavailable
 from app.mirror.listing import TransactionRow
 from app.ops.context import OpContext, unavailable
 from app.ops.declared import require_declared
-from app.ops.fields import SessionId, Untrusted
+from app.ops.fields import MAX_REASON, SessionId, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Caller, Op
 from app.ops.proposal import DropsImportKey, Proposal, ReviewReason, proposal_from
@@ -77,7 +77,6 @@ from app.platform.errors import DraftDetails, DraftStaleDetails, ErrorCode, Targ
 from app.platform.plans import Binding
 from app.platform.sessions import Answered, SessionStore, Stale, Unknown, Unreadable, View
 from app.platform.sessions import Step as Call
-from app.transactions.add import MAX_TEXT
 from app.transactions.draft_operations import proposed_save
 from app.transactions.drafts import FAMILY, NAME, DraftDamaged, DraftNewer, steps_of
 from app.transactions.fold import Folded, TargetKey, fold
@@ -118,7 +117,7 @@ class ProposeChanges(BaseModel, frozen=True, extra="forbid"):
     steps: list[StepInput] | None = Field(default=None, min_length=1)
     draft_id: SessionId | None = None
     expected_revision: int | None = Field(default=None, ge=1, le=MAX_INT)
-    reason: str | None = Field(default=None, max_length=MAX_TEXT)
+    reason: str | None = Field(default=None, max_length=MAX_REASON)
     """Why, in the caller's words (an agent: the user's request); untrusted, never sent to the engine (S0238)."""
 
     @model_validator(mode="after")
@@ -144,14 +143,14 @@ class ProposeEdit(BaseModel, frozen=True, extra="forbid"):
 
     target: HeldTarget
     actions: list[EditAction] = Field(min_length=1)
-    reason: str | None = Field(default=None, max_length=MAX_TEXT)
+    reason: str | None = Field(default=None, max_length=MAX_REASON)
 
 
 class ProposeDelete(BaseModel, frozen=True, extra="forbid"):
     """The transactions to delete, each as the caller read it."""
 
     targets: list[HeldTarget] = Field(min_length=1)
-    reason: str | None = Field(default=None, max_length=MAX_TEXT)
+    reason: str | None = Field(default=None, max_length=MAX_REASON)
 
 
 class BatchProposal(Proposal, frozen=True, extra="forbid"):

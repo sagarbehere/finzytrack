@@ -293,6 +293,35 @@ def test_transactions_add_proposes_on_the_demo_copy_and_writes_nothing(
     assert ledger_bytes(folder) == before
 
 
+@pytest.mark.op("transactions.add")
+@pytest.mark.cap("CAP-AI-LEDGER-WRITES")
+def test_s1021_a_transaction_past_the_old_caps_is_proposed_on_the_real_engine(
+    user: main.UserContainer, tmp_path: Path
+) -> None:
+    """BL-0493 (the owner's Q3, 2026-12-10, "Remove all four"): 150 postings and a 1,500-character payee and narration
+    are proposed through the real engine's `txn.add` (now over the one builder, R-19), every posting in the entry and
+    in the diff, and nothing is written."""
+    key = user.current_workspace().key
+    assert key is not None
+    names = [a.name for a in call(user, "accounts.list", key, {"limit": 1000}).envelope.data.items if a.declared]
+    spend = next(n for n in names if n.startswith("Expenses:"))
+    pay = next(n for n in names if n.startswith(("Assets:", "Liabilities:")))
+    before = ledger_bytes(tmp_path / "Demo")
+    big: dict[str, Any] = {
+        "date": "2026-11-20",
+        "payee": "p" * 1500,
+        "narration": "n" * 1500,
+        "postings": [{"account": spend, "amount": "0.30", "commodity": "USD"} for _ in range(149)] + [{"account": pay}],
+    }
+    data = call(user, "transactions.add", key, big).envelope.data
+    assert ledger_bytes(tmp_path / "Demo") == before
+    assert data.entries is not None
+    [entry] = data.entries
+    assert (entry.payee, entry.narration, len(entry.postings)) == ("p" * 1500, "n" * 1500, 150)
+    assert {(d.account, d.delta) for d in data.net_effect} == {(spend, "44.70"), (pay, "-44.70")}
+    assert_diff_is_the_plans(user, key, data, before)
+
+
 def assert_diff_is_the_plans(user: main.UserContainer, key: str, data: Any, before: dict[str, bytes]) -> None:
     """S0236 round 1 (F1/DS-1): the whole diff is `diff -u`'s of the kept plan's file before and after, lines ended by
     `\\n` only (`tests.workspaces.test_diff_hunks.unified`), never compared by substrings."""
