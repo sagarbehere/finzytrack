@@ -345,8 +345,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
         )
     )
     page = Page[StepAnswer](items=[step], next_cursor=None, prev_cursor=None, total=1)
-    draft = DraftAnswer(draft=DraftView(draft_id="d", revision=1, steps=page), damaged=[])
-    jsonschema.validate(Wrapping.of(DraftAnswer).wrap(plain(draft)), listed["transactions_drafts_get"]["outputSchema"])
+    held = DraftAnswer(draft=DraftView(draft_id="d", revision=1, steps=page), damaged=[])
+    jsonschema.validate(Wrapping.of(DraftAnswer).wrap(plain(held)), listed["transactions_drafts_get"]["outputSchema"])
     jsonschema.validate(
         Wrapping.of(DraftDiscarded).wrap(plain(DraftDiscarded(last_save="unknown"))),
         listed["transactions_drafts_discard"]["outputSchema"],

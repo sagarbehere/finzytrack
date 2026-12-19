@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -27,6 +28,7 @@ pytestmark = [pytest.mark.op("import.parse_file"), pytest.mark.op("import.drafts
 class RenamedKeys(FakeKeys):
     """The test key under the name the user gave it since (the key's id unchanged)."""
 
+    @override
     def in_force(self, key_id: str) -> KeyEntry | None:
         entry = super().in_force(key_id)
         return None if entry is None else replace(entry, name="Renamed")

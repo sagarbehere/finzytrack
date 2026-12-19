@@ -579,7 +579,8 @@ def _parsed(out: Outcome) -> Parsed:
             raise error(ErrorCode.IMPORT_SESSIONS_FULL)
         case StoppedWrite():  # the workspace's open ended while the drafts were written: nothing applied
             raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
-        case NotNow() | Stale():  # pragma: no cover (no session is held before I8; parse takes no revision)
+        case NotNow() | Stale() | TooLarge():  # pragma: no cover (no session is held before I8; parse takes no
+            # revision; Import's family has no byte bound, S1012)
             raise error(ErrorCode.INTERNAL)
 
 

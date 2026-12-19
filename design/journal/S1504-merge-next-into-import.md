@@ -92,6 +92,11 @@
   `[unclosed-aggregates]` quarantine on the lane (6595e6fa), but the lane's merge of `next` at 71fdba7b took `next`'s
   quarantined form back, with its date 2026-12-20; the lane has carried the skip since, beside S0338's fix. The merge
   restores S0338's landed form (no `_QUARANTINED`; all 14 shapes run under the frozen heap).
+- **What the merge broke beyond the conflicts (found by the full gate's pyright at the first hand-off commit):**
+  `next`'s session store gained the outcome `TooLarge` (S1012, a family's byte bound); the lane's `_parsed` match did
+  not name it. Import's family sets no byte bound, so it joins the unreachable `NotNow | Stale` case
+  (`INTERNAL`, no cover), as `next`'s discard does. Two test-only type errors: the encoder test's two `draft` names
+  (the lane's dict, `next`'s `DraftAnswer`; `next`'s is `held` now) and `@override` on the rename test's fake.
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - **Checks that accept, tag or refuse, each with its must-not-pass test:**
