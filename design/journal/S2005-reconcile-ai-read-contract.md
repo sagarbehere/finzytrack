@@ -26,5 +26,13 @@
 - Population: none claimed.
 
 ## Verifier
+- Round 1, head 8840900a: PASS WITH FINDINGS (3 Low, d). Fixed in this commit, which lands the slice (the orchestrator's call; Light records slice, no round 2).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | d | The row's errors left out the start path's codes. Added `ACCOUNT_UNKNOWN`, `ACCOUNT_NOT_RECONCILABLE {why: kind \| closed \| holds_security}` and `RECONCILE_IN_PROGRESS` with `reconcile.statement.stage`'s payloads, scoped to "when it starts the reconciliation". |
+| F-2 | Low | d | "Progress through `reconcile.sessions.get`" had no field there, and the stop had no row. `get` now answers `ai_read?: {job, state, error?}` (AS6c settles the shape), and B.4 gains a `reconcile.ai_reads.stop {session_id}` row as L-assistant on `next` gives it (`{stopping}`, `SESSION_UNKNOWN`). |
+| Q-1 | Low | d | A failed or stopped read must leave nothing behind. The orchestrator decided on 2026-12-19: the reconciliation the press started is discarded, and one that existed before stays as it was. Recorded in the row and in §3 From AI's failure sentence. |
 
 ## Retro
+- Build 15 min, fix 10 min, 1 verifier round, findings 0H/0M/3L. Cheaper gate: the joint read's item could have named the neighbour rows (`sessions.get`, the stop) that its sentence relies on, so the verifier would not have to find them. Process checks: none fired.
