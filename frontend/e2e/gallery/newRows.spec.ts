@@ -80,16 +80,22 @@ test.describe('[CAP-ACT-PAGE] rows that arrive in front (S1027, BL-1067)', () =>
       e.scrollTop = 900
     })
     await settled(page)
-    // the row at the top of the view, and where it is
+    // the row at the top of the view (the first one below the sticky header as drawn: its cells stick, the `<thead>`
+    // box itself scrolls away, so its rect would name the first drawn row, six blocks of overscan above the view,
+    // whose staying drawn proves nothing; S1029), and where it is
     const anchor = await page.evaluate(() => {
       const el = document.querySelector('[role="region"][aria-label="Changes"]')
-      const head = el?.querySelector('thead')?.getBoundingClientRect()
+      const head = el?.querySelector('thead th')?.getBoundingClientRect()
       if (!el || !head) return null
       const rows = [...el.querySelectorAll('tbody[id]')]
       const top = rows.find((r) => r.getBoundingClientRect().bottom > head.bottom)
-      return top ? { id: top.id, top: top.getBoundingClientRect().top } : null
+      if (!top) return null
+      const r = top.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return { id: top.id, top: r.top, inView: r.bottom > box.top && r.top < box.bottom }
     })
     expect(anchor).not.toBeNull()
+    expect(anchor?.inView).toBe(true)
     await arrive(page, 2)
     const line = page.getByRole('button', { name: /^2 new changes ↑/ })
     await expect(line).toBeVisible()

@@ -81,7 +81,8 @@ const drawnBlocks = (page: Page) =>
 const visibleBlocks = (page: Page) =>
   page.evaluate(() => {
     const region = document.querySelector('[role="region"][aria-label="Transactions"]')
-    const head = region?.querySelector('thead')
+    // the sticky header as drawn: its cells stick, the `<thead>` box scrolls away with the rows (S1029)
+    const head = region?.querySelector('thead th')
     if (!region || !head) return 0
     const top = head.getBoundingClientRect().bottom
     const bottom = region.getBoundingClientRect().bottom

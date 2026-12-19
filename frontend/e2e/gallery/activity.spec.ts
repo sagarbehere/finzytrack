@@ -546,9 +546,12 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
   test('the list emptied by Mark all: focus on the page’s heading', async ({ page }) => {
     await openActivity(page, 'count=12&reviewed=false&flaggedEvery=1000&kind=assistant&delay=200')
     const button = page.getByRole('button', { name: /^Mark all reviewed/ })
-    await expect(button).toBeVisible()
+    // S1029: the button shows before the count of what it marks is read ("Mark all reviewed", no number; UX-11), and
+    // its words change when that read answers; Tab looks for the words it has then (read earlier, the words changed
+    // during the Tab presses on CI's slower WebKit and Tab never found them)
+    await expect(button).toHaveText('Mark all reviewed (2)')
     await page.getByRole('heading', { name: 'Activity' }).focus()
-    await tabTo(page, (await button.textContent())?.trim() ?? '')
+    await tabTo(page, 'Mark all reviewed (2)')
     await page.keyboard.press('Enter')
     await expect(page.getByText('Marked 2 changes as reviewed.')).toBeVisible()
     await expect(button).toHaveCount(0)
