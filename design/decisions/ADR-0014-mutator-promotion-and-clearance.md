@@ -117,3 +117,8 @@ Not a change of the decision; the amendment of 2026-12-03 applied. The owner, as
 - The old-app oracle does not apply to either (both intent rows: `oracle = none`); each passes the D1 corpus and the property tests.
 - BL-0001's S0161 condition, "or that trust is stated on the clearance page", is met by stating it in the S0281 journal (D2), the clearance page being now the owner's one line: no preview plan creates a file (each planned file's `pre` is a required SHA-256 in the engine's plan, the protocol and the sidecar's decoder), so the engine's unconfined create is unreachable from the product. The engine's refusal of an unconfined create outside the root's folder is due with the first mutator whose plan creates a file (BL-0001).
 - Journal: `design/journal/S0281-promote-txn-add-undo.md`.
+
+## Implementation note (2026-12-19): `txn.add` promoted again after its producer changed (agent, S1021)
+- S1021 (BL-0493, broad review R-19) made `txn.add`'s producer a request adapter over the engine's one transaction builder (`txn_build`) and removed its caps (and, by D3, the caps that borrowed the same constants). A promoted mutator whose producer changes is promoted again on the owner's one line when its Full slice lands (S0281's rule).
+- Asked (orchestrator, 2026-12-19, in session): "Do you promote the changed `txn.add` for your real ledger, with D3's wider removal of limits as is?" Owner: "Promote".
+- `writes.PROMOTED` is unchanged (`txn.add`, `data.undo`). Journal: `design/journal/S1021-txn-add-over-builder.md`.

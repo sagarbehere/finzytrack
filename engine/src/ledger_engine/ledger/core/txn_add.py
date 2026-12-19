@@ -38,9 +38,10 @@ ledger that renames its roots a request naming an account under a renamed root i
 naming a default root the ledger renamed is refused by the contract's parse of the file (`parse_error`); accounts
 under roots the ledger did not rename plan normally (refuse first, BL-0402). No metadata, cost or price (`txn.batch`'s
 adds take them). One string's parse by Beancount's lexer takes time that grows with the square of its length; the
-local API's 1 MiB request guard bounds one string (S1021 D4). A transaction whose every posting draws its own Beancount
-error (a commodity or date its accounts' `open` does not allow) costs the preview and the mirror time and bytes in
-proportion to its postings: each entry is serialised and stored once, however many errors name it (S1022).
+local API's 1 MiB request guard bounds one string, which then costs a few seconds per preview (S1021 D4). A
+transaction whose every posting draws its own Beancount error (a commodity or date its accounts' `open` does not
+allow) costs the preview and the mirror time and bytes in proportion to its postings: each entry is serialised and
+stored once, however many errors name it (S1022).
 """
 
 from __future__ import annotations

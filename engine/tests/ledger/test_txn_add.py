@@ -223,6 +223,11 @@ BAD_REQUESTS: list[tuple[str, dict[str, Any]]] = [
     ("an amount without its commodity", req(postings=[leg(commodity=None), leg("Assets:Cash")])),
     ("a commodity without an amount", req(postings=[leg(amount=None), leg("Assets:Cash")])),
     ("a posting key too many", req(postings=[{**leg(), "price": "1"}, leg("Assets:Cash")])),
+    # S1021 verifier F-1: the posting's keys are exactly these three, never a subset
+    (
+        "a posting without its commodity key",
+        req(postings=[{"account": "Expenses:Food", "amount": "1.00"}, leg("Liabilities:Card", None, None)]),
+    ),
     ("an account with a space", req(postings=[leg("Expenses:Food Out"), leg("Assets:Cash")])),
     ("an amount with a space", req(postings=[leg(amount="1 000"), leg("Assets:Cash")])),
     ("an amount given as a number", req(postings=[{**leg(), "amount": 1}, leg("Assets:Cash")])),
