@@ -37,7 +37,7 @@ from typing import Any, cast
 
 import pytest
 
-from .support import build_loaded, load_root, rows
+from .support import build_loaded, load_root, rows, write_ledger
 
 pytestmark = pytest.mark.inv("INV-21")
 
@@ -278,6 +278,68 @@ def test_a_text_the_ledger_holds_is_compared_as_written() -> None:
     # A load with no entry at the golden's place respells nothing.
     assert at_place({}, "Transaction", "main.beancount:7") is None
     assert at_place({("Transaction", "m:7"): [1, 2]}, "Transaction", "m:7") is None
+
+
+def test_the_respelled_golden_keeps_v022_s_value_not_the_load_s() -> None:
+    """Verifier F-1 (S1024 round 1): the respelling takes the number from the golden's own text, so a load whose
+    number drifted from what v0.2.2 wrote still fails INV-21 (respelled from the load, it would pass)."""
+    golden = '{"__tolerances__": {"BTC": "5E-9"}}'
+    drifted = {"__tolerances__": {"BTC": Decimal("5E-10")}}
+    assert plain_numbers(golden, drifted) == '{"__tolerances__": {"BTC": "0.000000005"}}'
+
+
+def v022_json(meta: Mapping[str, Any], root: str) -> str:
+    """v0.2.2's metadata JSON for the plain values this test's ledger holds (a Decimal as `str(Decimal)`), with the
+    goldens' one normalization (`filename` relative to the root)."""
+    out = {k: str(v) if isinstance(v, Decimal) else v for k, v in meta.items()}
+    out["filename"] = os.path.relpath(out["filename"], root).replace(os.sep, "/")
+    return json.dumps(out)
+
+
+def test_a_posting_s_and_a_directive_s_numbers_are_respelled_from_their_own_metadata(tmp_path: Path) -> None:
+    """Verifier F-2 (S1024 round 1): a Decimal on a posting is respelled from that posting's metadata (the
+    transaction holds no such key), and one on a directive from that directive's; goldens made as v0.2.2 writes them
+    must then equal the mirror's rows, and are not equal before the respelling (not vacuous)."""
+    folder = tmp_path / "case"
+    text = (
+        "2024-01-01 open Assets:A\n  limit: 0.00000001\n2024-01-01 open Assets:B\n"
+        '2024-01-02 * "x"\n  Assets:A  1 USD\n    rate: 0.00000001\n  Assets:B  -1 USD\n'
+    )
+    loaded = load_root(write_ledger(folder, text))
+    assert loaded.errors == []
+    root = str(folder)
+    index = places(loaded.entries, root)
+    txn: Any = next(e for e in loaded.entries if type(e).__name__ == "Transaction")
+    assert "rate" not in txn.meta  # only the posting holds it
+    golden: dict[str, Any] = {
+        "transactions": [
+            {
+                "at": f"main.beancount:{txn.meta['lineno']}",
+                "transaction_id": None,
+                "sha256": None,
+                "metadata_json": v022_json(txn.meta, root),
+                "posting_metadata_json": [v022_json(p.meta, root) for p in txn.postings],
+            }
+        ]
+    }
+    con = build_loaded(loaded, tmp_path / "case.db")
+    have = [(m, p) for _, _, m, p in mirror_postings(con, root)]
+    want = [(m, p) for _, _, m, p in golden_postings(golden, index)]
+    assert have == want
+    assert '"rate": "0.00000001"' in want[0][1]
+    assert [(m, p) for _, _, m, p in golden_postings(golden)] != have  # v0.2.2's `1E-8` without the respelling
+    opened: Any = next(e for e in loaded.entries if type(e).__name__ == "Open" and "limit" in e.meta)
+    directive = {
+        "type": "Open",
+        "at": f"main.beancount:{opened.meta['lineno']}",
+        "metadata_json": v022_json(opened.meta, root),
+    }
+    sql = "SELECT metadata_json FROM m_accounts WHERE name = 'Assets:A'"
+    mirror = relative(rows(con, sql)[0][0], root)
+    assert mirror == golden_directive(directive, index)
+    assert '"limit": "0.00000001"' in (mirror or "")
+    assert mirror != directive["metadata_json"]
+    con.close()
 
 
 # ---- the v0.2.2 install fixture (S0095) ----------------------------------------------------------------------------
