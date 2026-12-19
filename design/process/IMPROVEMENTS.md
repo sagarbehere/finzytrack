@@ -1262,3 +1262,12 @@ Format:
 - Expected effect: none on the old install's files. Metric: none.
 - Status: new.
 - Owner approval: "Doc only" and "Doc only, as picked" (2026-12-17, in session); "Restore both (Rec.)" (2026-12-19, question dialog on the L-Workspaces re-read, Q-C; the L-Workspaces commit, S1026).
+
+## IMP-0141: the retro tally; the retro line in countable forms (S1028, 2026-12-19)
+- Trigger: BL-1025 (the process rewrite's P5; owner: "Yes to all", 2026-12-18, OQ-4 B; G2 broad review R-28: the reflection had lapsed for about 150 slices).
+- What changed: tooling and process (a tightening of the record). (1) `scripts/retro_tally.py` counts the journals' Retro lines (build and fix minutes, verifier rounds, findings, each check's catches and false positives), lists what it cannot read by file and states its inventory; meta-tests in `scripts/tests/test_retro_tally.py`. (2) PROCESS.md §9 "Periodic reflection" names the tool and where reflections are recorded (`design/process/reflections/`). (3) PROCESS.md §9's retro bullet and the journal template: each check with both numbers, never one alone; findings as one `<n>H/<n>M/<n>L` total, a split by round in the Verifier section. The reflection's cadence of ADR-0044's amendment comes into force with BL-1022, unchanged here.
+- PROCESS.md section: §9.
+- Why: the first count over S0206-S1027 read 96 of 151 retros fully; 36 check clauses gave one number and 5 slices split their findings by round (`design/process/reflections/2026-12-19-S0206-S1027.md` A1).
+- Expected effect: reflections come from a run of the tool, not a hand count. Metric: retros fully read (64 % in S0206-S1027; target 90 % at the next reflection); half-stated check clauses (36; target 0).
+- Status: new.
+- Owner approval: the tool is BL-1025 ("Yes to all", 2026-12-18, in session, OQ-4 B); the retro-form line is a tightening, agent-approved (PROCESS.md §9 "Guardrails").

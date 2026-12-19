@@ -41,6 +41,6 @@ Template:
 - <file>: <why the old expectation was wrong>; verifier verdict: …; finding ID: …
 
 ## Retro
-(The template's line, plus at most one line for the owner's daily batch; IMP-0098. Counts come from runs on a committed tree, IMP-0093; a flake is named with its load at first sighting, IMP-0095.)
+(The template's line, plus at most one line for the owner's daily batch; IMP-0098. Counts come from runs on a committed tree, IMP-0093; a flake is named with its load at first sighting, IMP-0095. `scripts/retro_tally.py` reads this line: give each check both numbers, and the findings as one total; S1028, IMP-0141.)
 - Build <n> min, fix <n> min, <n> verifier rounds, findings <n>H/<n>M/<n>L. Cheaper gate: <one sentence>. Process checks: <check> <n> catch / <n> false positive, for each one that fired (PROCESS.md §9; IMP-0073)
 ```
