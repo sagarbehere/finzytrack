@@ -33,6 +33,81 @@ const fits = (page: Page) =>
     }
   })
 
+/** The region's `scrollTop` sampled over `frames` animation frames: the most it reached. The virtualizer measures the
+ * drawn blocks in the frames after they are drawn, so one reading could come before a move. */
+const mostScrolled = (page: Page, frames: number) =>
+  page.evaluate(async (n) => {
+    const region = document.querySelector('[role="region"][aria-label="Changes"]')
+    if (region === null) return -1
+    let most = region.scrollTop
+    for (let i = 0; i < n; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      most = Math.max(most, region.scrollTop)
+    }
+    return most
+  }, frames)
+
+// S1023 (the S-U1/S-U2 UX red team's UX-1): a list whose rows measure taller than their estimate opens at its top, the
+// newest change in view; before, the virtualizer read the short estimate as "the view is at the end" and followed
+// every measured row down, so the list opened 500 px or more down. In both layouts (the table, the cards).
+test.describe('[CAP-ACT-PAGE] the newest change is in view when the list opens (S1023)', () => {
+  // the 400 px case is @regression-guard (S1023): the cards' estimate is not shorter than the region there, so it passed
+  // on the base too
+  for (const [width, height] of [
+    [1400, 900],
+    [400, 760],
+  ] as const)
+    test(`at ${String(width)} px: the region at its top, the newest row seen, after every row is measured`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await openActivity(page, 'count=12')
+      const region = page.getByRole('region', { name: 'Changes' })
+      const newest = page.getByRole('grid', { name: 'Changes' }).locator('tbody[id]').first()
+      await expect(newest).toContainText('Add 3 transactions dated 2026-11-28 to 2026-11-30.')
+      await settled(page)
+      // the list is taller than its region (else nothing could scroll and the test would prove nothing)
+      expect(await region.evaluate((e) => e.scrollHeight > e.clientHeight + 100)).toBe(true)
+      expect(await mostScrolled(page, 30)).toBe(0)
+      // the newest row's top is inside the region, below the header row
+      const seen = await newest.evaluate((row) => {
+        const r = row.getBoundingClientRect()
+        const box = row.closest('[role="region"]')?.getBoundingClientRect()
+        return box !== undefined && r.top >= box.top && r.top < box.bottom
+      })
+      expect(seen).toBe(true)
+    })
+
+  // @regression-guard (S1023): the keyboard path the fix must not break (it held on the base too)
+  test('keyboard: ↓ to the last row brings it into view and the view stays there as rows measure', async ({ page }) => {
+    await page.setViewportSize({ width: 1400, height: 900 })
+    await openActivity(page, 'count=12')
+    const grid = page.getByRole('grid', { name: 'Changes' })
+    await expect(grid.locator('tbody[id]').first()).toContainText('Claude Desktop')
+    await settled(page)
+    // Tab from the heading to the table's one stop (its first row), as a keyboard user does
+    await page.getByRole('heading', { name: 'Activity' }).focus()
+    const inGrid = () => page.evaluate(() => document.activeElement?.closest('[role="grid"] tbody') != null)
+    for (let i = 0; i < 20 && !(await inGrid()); i++) await page.keyboard.press('Tab')
+    expect(await inGrid()).toBe(true)
+    for (let i = 0; i < 20; i++) await page.keyboard.press('ArrowDown')
+    const region = page.getByRole('region', { name: 'Changes' })
+    const focusedSeen = () =>
+      page.evaluate(() => {
+        const row = document.activeElement?.closest('tbody')
+        const box = row?.closest('[role="region"]')?.getBoundingClientRect()
+        const r = row?.getBoundingClientRect()
+        return r !== undefined && box !== undefined && r.top >= box.top && r.bottom <= box.bottom + 1 // WebKit lays the row out a fraction past
+      })
+    await expect.poll(focusedSeen).toBe(true)
+    await settled(page)
+    const at = await region.evaluate((e) => e.scrollTop)
+    expect(at).toBeGreaterThan(0)
+    expect(await mostScrolled(page, 20)).toBe(at)
+    expect(await focusedSeen()).toBe(true)
+  })
+})
+
 test.describe('the filled list (board 1)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
 
