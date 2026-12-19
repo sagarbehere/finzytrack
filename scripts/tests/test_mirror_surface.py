@@ -469,10 +469,6 @@ class Status(Base):
         self.refused(s, "lots.label: its table waits for the owner")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class StoredElsewhere(Base):
     """S1022: `ledger_errors.entry_json` is stored once per distinct entry in the internal `ledger_error_entries`
     and read by `r_ledger_errors` through `entry_id`; each rule of `_stored_problems` has its must-not-pass case."""
@@ -532,3 +528,7 @@ class StoredElsewhere(Base):
                 else:
                     self.column(spec, "ledger_errors", "entry_id")[field] = value
                 self.refused(spec, "its key")
+
+
+if __name__ == "__main__":
+    unittest.main()

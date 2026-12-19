@@ -653,10 +653,12 @@ def error_rows(errors: Sequence[port.BeancountError]) -> ErrorRows:
     transaction of k postings in a commodity their accounts do not allow is k errors, each with the k-posting entry),
     so each entry is serialised once, the first time its object is met, and stored once per distinct JSON text (a
     plugin's equal copy shares the row): time and bytes grow with the errors and the distinct entries, never with
-    their product (S1021 red team RT-1; S1022 D1)."""
+    their product (S1021 red team RT-1; S1022 D1). The memo by object holds each object it keys: an error whose
+    `entry` is made anew at each read (a plugin's own error class) would otherwise free it, and a later object at
+    the same address would be taken for it (S1022 round 1, RT-A)."""
     out: list[Row] = []
     entries: list[Row] = []
-    by_object: dict[int, int] = {}  # id() of an entry object -> its row; `errors` holds every object while this runs
+    by_object: dict[int, tuple[object, int]] = {}  # id() of an entry object -> (the object, held; its row)
     by_text: dict[str, int] = {}
     for error in errors:
         source: Mapping[str, Any] | None = error.source
@@ -665,7 +667,8 @@ def error_rows(errors: Sequence[port.BeancountError]) -> ErrorRows:
         entry = error.entry
         ref: int | None = None
         if entry is not None:
-            ref = by_object.get(id(entry))
+            seen = by_object.get(id(entry))
+            ref = None if seen is None else seen[1]
             if ref is None:
                 text = json.dumps(values.json_value(entry))
                 ref = by_text.get(text)
@@ -673,7 +676,7 @@ def error_rows(errors: Sequence[port.BeancountError]) -> ErrorRows:
                     ref = len(entries) + 1
                     entries.append((ref, text))
                     by_text[text] = ref
-                by_object[id(entry)] = ref
+                by_object[id(entry)] = (entry, ref)
         out.append(
             (
                 len(out) + 1,

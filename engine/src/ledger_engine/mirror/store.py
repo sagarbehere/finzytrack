@@ -97,8 +97,8 @@ class SqliteStore:
     def errors(self, d: DirHandle, name: str) -> rows.ErrorRows | None:
         """The generation's `ledger_errors` rows in their order and the entries they name, each once
         (`ledger_error_entries`; `pb.BaselineStore`, the preview's baseline, S0116, S1022), read on one read-only
-        connection as `meta` is; None when it cannot be read, or an error names an entry the file does not hold (a
-        damaged file is no baseline, never a fault in the keys)."""
+        connection as `meta` is; None when it cannot be read, an error names an entry the file does not hold, or an
+        entry is not text (a damaged file is no baseline, never a fault in the keys)."""
         if self.meta(d, name) is None:  # the same checks of the file first: a regular file, rollback mode, whole
             return None
         errors, entries = schema.BY_NAME["ledger_errors"], schema.BY_NAME["ledger_error_entries"]
@@ -120,6 +120,8 @@ class SqliteStore:
         out = rows.ErrorRows([tuple(r) for r in found], [tuple(r) for r in held])
         ids = {r[0] for r in out.entries}
         if len(ids) != len(out.entries) or any(r[-1] is not None and r[-1] not in ids for r in out.errors):
+            return None
+        if any(not isinstance(r[1], str) for r in out.entries):  # a NULL or non-text entry: no baseline, never a fault
             return None
         return out
 

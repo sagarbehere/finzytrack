@@ -11,12 +11,14 @@ from __future__ import annotations
 import json
 import sqlite3
 from pathlib import Path
+from typing import cast
 
 import pytest
 from beancount.ops.validation import ValidationError
 
 from ledger_engine.fs.this_os import for_this_os
 from ledger_engine.ledger import beancount_port as port
+from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.overlay import Loaded, load
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.build import BuildFailed, tables, write
@@ -65,6 +67,35 @@ def test_s1022_equal_entries_of_two_objects_share_one_row() -> None:
     )
     assert [r[0] for r in made.entries] == [1, 2]
     assert [r[-1] for r in made.errors] == [1, 1, 2]
+
+
+class FreshEntryError:
+    """A plugin's own error class whose `entry` is made anew at each read (the S1022 red team's RT-A)."""
+
+    def __init__(self, message: str, entry: port.Directive) -> None:
+        self.source = None
+        self.message = message
+        self._entry = entry
+
+    @property
+    def entry(self) -> port.Directive:
+        return self._entry._replace(meta=dict(self._entry.meta))
+
+
+def test_s1022_an_entry_made_anew_at_each_read_keeps_its_own_row() -> None:
+    """Round 1, RT-A: the memo by object holds each object it keys; when it did not, each fresh entry was freed after
+    its row, the next one took its address, and 12 errors about 12 transactions got 2 rows (the preview's digests
+    collapsed with them, hiding a new error from the acknowledgement)."""
+    text = "".join(f'2024-02-{i + 1:02d} * "t{i}"\n  Expenses:Food  {i + 1} USD\n  Assets:Cash\n\n' for i in range(12))
+    entries = port.parse_string(text.encode(), "/l/m.bean")[0]
+    errors = cast("list[port.BeancountError]", [FreshEntryError(f"e{i}", e) for i, e in enumerate(entries)])
+    made = row_builders.error_rows(errors)
+    texts = dict(cast("list[tuple[int, str]]", made.entries))
+    joined = [(r[0], r[1], r[2], r[3], None if r[5] is None else texts[cast("int", r[5])], r[4]) for r in made.errors]
+    assert joined == errors_before(errors)
+    assert len(made.entries) == 12
+    digests = entry_keys.error_digests(made)
+    assert len(set(digests)) == 12
 
 
 def test_s1022_mirror_bytes_grow_linearly_with_errors_per_entry(tmp_path: Path) -> None:
@@ -139,7 +170,8 @@ def baseline_errors(db: Path) -> row_builders.ErrorRows | None:
 
 def test_s1022_a_generation_without_the_entries_table_is_no_baseline(tmp_path: Path) -> None:
     """The preview's baseline read (`SqliteStore.errors`): a generation whose errors name an entry its entries table
-    does not hold, or that has no entries table (a damaged file), is no baseline (None), never a fault."""
+    does not hold, whose entry is NULL, or that has no entries table (a damaged file), is no baseline (None), never a
+    fault."""
     con = build_text(tmp_path, per_posting_errors(4))
     con.close()
     path = tmp_path / "mirror.db"
@@ -147,6 +179,9 @@ def test_s1022_a_generation_without_the_entries_table_is_no_baseline(tmp_path: P
     assert good is not None
     assert (len(good.errors), len(good.entries)) == (4, 1)
     rw = sqlite3.connect(path)
+    rw.execute("UPDATE m_ledger_error_entries SET entry_json = NULL")
+    rw.commit()
+    assert baseline_errors(path) is None  # an entry that is not text (round 1: was a JSONDecodeError fault later)
     rw.execute("DELETE FROM m_ledger_error_entries")
     rw.commit()
     assert baseline_errors(path) is None  # an entry named and not held
