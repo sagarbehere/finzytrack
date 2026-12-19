@@ -15,6 +15,10 @@ brands; INV-06, INV-07, INV-09; S0231).
 - `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs;
   `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3).
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
+- `SecretText` (S1506; A-email-import B.2 "Typing", T23, T26): a secret the window sends (a mailbox password), read
+  into a `Secret` at the field (1 to `MAX_SECRET` characters, no control character), and written back as `"<secret>"`
+  in every dump, so no answer, model dump or request digest can carry the value. Its JSON schema is a write-only
+  password string. A refusal names the rule, never the value.
 - `MAX_REASON` (S1021): the longest `reason` a propose takes (the caller's words, bound into the plan's hash and kept
   in the activity trail; trail text, not ledger text, so the owner's Q3 of 2026-12-10, which removed the caps on
   ledger texts, left it); the one bound for `transactions.add`, `transactions.propose_*` and `changes.propose_undo`.
@@ -27,10 +31,12 @@ import hashlib
 import json
 from typing import Annotated, Final
 
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, PlainSerializer, PlainValidator, WithJsonSchema
 
 from app.domain.money import MAX_AMOUNT_DIGITS, PLAIN_NOTATION
+from app.domain.text import Secret
 from app.ops.envelope import ft_type
+from app.platform.secrets import MAX_SECRET, secret_problem
 
 __all__ = [
     "MAX_AMOUNT_DIGITS",
@@ -42,6 +48,7 @@ __all__ = [
     "CivilDateInput",
     "Money",
     "RequestId",
+    "SecretText",
     "SessionId",
     "Untrusted",
     "request_digest",
@@ -65,6 +72,29 @@ def _exact_amount(text: str) -> str:
         raise ValueError(msg)
     return text
 
+
+def _secret(value: object) -> Secret:
+    """The field's check: text of 1 to `MAX_SECRET` characters, no control character; the message never holds it."""
+    if isinstance(value, str):
+        value = Secret(value)
+    if not isinstance(value, Secret):
+        msg = "a secret is text"
+        raise TypeError(msg)  # pydantic reports it at the field
+    problem = secret_problem(value)
+    if problem is not None:
+        raise ValueError(problem)
+    return value
+
+
+SecretText = Annotated[
+    Secret,
+    PlainValidator(_secret),
+    PlainSerializer(lambda _s: "<secret>", return_type=str),
+    WithJsonSchema(
+        {"type": "string", "format": "password", "writeOnly": True, "minLength": 1, "maxLength": MAX_SECRET}
+    ),
+]
+"""A secret the window sends (the module's docstring)."""
 
 Untrusted = Annotated[str, ft_type("UntrustedText")]
 CivilDate = Annotated[str, ft_type("CivilDate")]

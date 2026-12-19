@@ -143,6 +143,8 @@ class ErrorCode(StrEnum):
     TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
     IDENTITY_KEY = "IDENTITY_KEY"
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
+    SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
+    SIGN_IN_NOT_SAVED = "SIGN_IN_NOT_SAVED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -169,6 +171,19 @@ class AgentKeysUnavailableDetails:
     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
+
+
+type SignInsUnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
+
+
+@dataclass(frozen=True, slots=True)
+class SignInsUnavailableDetails:
+    """Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a
+    file of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`
+    (the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a
+    rule that needs a password from it is disabled (INV-22, ADR-0021)."""
+
+    why: SignInsUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -1750,6 +1765,25 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step=(
                 "Revoke the key again now. If it keeps failing, check that Finzytrack's app data folder can be written."
             ),
+            details=None,
+        ),
+        # S1506 (A-email-import EM0; B.5 row "Secrets"): `secrets.set` and `secrets.clear`, the window's alone
+        ErrorSpec(
+            ErrorCode.SIGN_INS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the passwords it keeps for this workspace on this computer.",
+            data_safe=True,  # the file is never rewritten in this state; no ledger byte is touched
+            next_step="Copy the diagnostics and report a problem.",
+            details=SignInsUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_IN_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the password. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk; no ledger byte is touched
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
             details=None,
         ),
         ErrorSpec(

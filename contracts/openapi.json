@@ -4834,6 +4834,26 @@
         "title": "ChangedFile",
         "type": "object"
       },
+      "ClearPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in"
+        ],
+        "title": "ClearPassword",
+        "type": "object"
+      },
       "ClosedUnits": {
         "properties": {
           "commodity": {
@@ -7703,6 +7723,22 @@
         "title": "Envelope[Parsed]",
         "type": "object"
       },
+      "Envelope_PasswordState_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/PasswordState"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[PasswordState]",
+        "type": "object"
+      },
       "Envelope_Proposal_": {
         "properties": {
           "data": {
@@ -8016,6 +8052,8 @@
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
+                "SIGN_INS_UNAVAILABLE": "#/components/schemas/SignInsUnavailableError",
+                "SIGN_IN_NOT_SAVED": "#/components/schemas/SignInNotSavedError",
                 "SOURCE_UNKNOWN": "#/components/schemas/SourceUnknownError",
                 "SWITCH_BROKEN": "#/components/schemas/SwitchBrokenError",
                 "TARGET_AMBIGUOUS": "#/components/schemas/TargetAmbiguousError",
@@ -8349,6 +8387,12 @@
               },
               {
                 "$ref": "#/components/schemas/AgentKeyRevokeNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/SignInsUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/SignInNotSavedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -12216,6 +12260,24 @@
         "title": "Party",
         "type": "object"
       },
+      "PasswordState": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
+        "type": "object"
+      },
       "PausedReason": {
         "enum": [
           "unfinished_save",
@@ -15557,6 +15619,230 @@
         ],
         "title": "SetFieldAnswer",
         "type": "object"
+      },
+      "SetPassword": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in",
+          "password"
+        ],
+        "title": "SetPassword",
+        "type": "object"
+      },
+      "SignInInput": {
+        "additionalProperties": false,
+        "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+        "properties": {
+          "port": {
+            "description": "The mail server's port.",
+            "maximum": 65535.0,
+            "minimum": 1.0,
+            "title": "Port",
+            "type": "integer"
+          },
+          "server": {
+            "description": "The mail server's name.",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Server",
+            "type": "string"
+          },
+          "user": {
+            "description": "The user name, exactly as the server knows it.",
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "server",
+          "port",
+          "user"
+        ],
+        "title": "SignInInput",
+        "type": "object"
+      },
+      "SignInNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_IN_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SignInNotSavedError",
+        "type": "object"
+      },
+      "SignInsUnavailableDetails": {
+        "description": "Why the workspace's secrets file cannot be used (S1506, `app.platform.adapters.secrets_file`): `damaged` (not a\nfile of ours: its content, a link, not a regular file), `newer` (made by a newer Finzytrack, INV-17), `unreadable`\n(the system refused the read), `shared` (another user account may change it). It is never rewritten meanwhile, and a\nrule that needs a password from it is disabled (INV-22, ADR-0021).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/SignInsUnavailableWhy"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "SignInsUnavailableDetails",
+        "type": "object"
+      },
+      "SignInsUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SIGN_INS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/SignInsUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SignInsUnavailableError",
+        "type": "object"
+      },
+      "SignInsUnavailableWhy": {
+        "enum": [
+          "damaged",
+          "newer",
+          "unreadable",
+          "shared"
+        ],
+        "type": "string"
       },
       "SourceFacts": {
         "description": "One statement read into an import (`app.importing.reading`).",
@@ -21109,6 +21395,108 @@
         },
         "summary": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.",
         "x-ft-scope": "ledger",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/secrets.clear": {
+      "post": {
+        "operationId": "secrets_clear",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PasswordState_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a mailbox sign-in's password for this workspace from this computer (the window only).",
+        "x-ft-scope": "config",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/w/{ws}/ops/secrets.set": {
+      "post": {
+        "operationId": "secrets_set",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ws",
+            "required": true,
+            "schema": {
+              "title": "Ws",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_PasswordState_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Keep a mailbox sign-in's password for this workspace on this computer (the window only).",
+        "x-ft-scope": "config",
         "x-ft-writes": "none"
       }
     },

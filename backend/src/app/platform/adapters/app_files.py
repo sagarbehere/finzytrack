@@ -27,6 +27,13 @@ change and replace. A hand edit of the file while the app runs is not supported:
 **The read** (`read_app_file`): at most `most` bytes of `<name>`, never through a link (`O_NOFOLLOW`), never waiting
 on a FIFO (`O_NONBLOCK`), only a regular file (`NotAFileError` otherwise); None when nothing is there.
 
+**A subfolder** (S1506: the secrets, `secrets/<key>.env`): each call takes `folder`, one name, and then works inside
+that folder of the app folder exactly as above, the folder opened through the app folder's descriptor (or handle) as
+itself, never through a link (`O_DIRECTORY | O_NOFOLLOW`; on Windows `open_dir` and its reparse attribute): a link, a
+junction or a file at the folder's name is `NotAFileError` for a read and a removal, and fails a replace before any
+effect (`replaced=False`). A replace makes a missing folder (mode 0700; Windows: `make_dir`, the inherited ACL) and
+syncs the app folder before it writes in it; a read or a removal finds nothing there (None, False).
+
 **On Windows** (S0185, BL-0340) the same steps and outcomes, every one through a handle on the app folder held
 **without delete sharing** for the whole call (`windows_files.open_folder`: no program can remove, rename or replace
 the folder meanwhile), whose identity is checked against the start's first (another object, gone, or not ours to
@@ -66,13 +73,13 @@ import stat
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Final
+from typing import Final, cast
 
 from app.platform.adapters.app_folder import AppFolder, full_sync, others_may_change
 from app.platform.adapters.windows_pending import NotOnWindowsError
-from app.platform.engine import AppFolderChangedError
 
 FILE_MODE: Final = 0o600
+FOLDER_MODE: Final = 0o700
 TEMP_SUFFIX: Final = ".part"
 
 
@@ -130,22 +137,33 @@ def real_calls() -> Calls:
     return Calls(os.open, os.write, full_sync, os.close, os.rename, os.unlink)
 
 
-def read_app_file(app: AppFolder, name: str, most: int, *, private: bool = False) -> bytes | None:
-    """At most `most` bytes of the app folder's file `name`, or None when nothing is there. `NotAFileError` for
-    anything but a regular file; with `private` (a file whose bytes decide who is admitted: the AI app keys), POSIX,
-    `SharedFileError` for one another user account may change, judged on the open descriptor; any other `OSError`
+def read_app_file(
+    app: AppFolder, name: str, most: int, *, private: bool = False, folder: str | None = None
+) -> bytes | None:
+    """At most `most` bytes of the app folder's file `name` (in its subfolder `folder`, the module's docstring), or
+    None when nothing is there. `NotAFileError` for anything but a regular file (or a folder of ours); with `private`
+    (a file whose bytes decide who is admitted or are secret: the AI app keys, the secrets), POSIX, `SharedFileError`
+    for one another user account may change, judged on the open descriptor; any other `OSError`
     (`AppFolderChangedError` included) is raised. Windows: `private` checks nothing (no mode bits), a stated limit."""
     if sys.platform == "win32":
         from app.platform.adapters import windows_files  # Windows only
 
         with windows_files.held_app_folder(app) as (api, h):
+            root = h if folder is None else _win_subfolder(api, h, folder, make=False)
+            if root is None:
+                return None
             try:
-                return windows_files.read_in(api, h, name, most)
+                return windows_files.read_in(api, root, name, most)
             except FileNotFoundError:
                 return None
             except windows_files.NotRegularError as e:
                 raise NotAFileError(e.errno, "not a regular file", name) from None
-    dfd = app.open()
+            finally:
+                if root != h:
+                    windows_files.close(api, root)
+    dfd = _opened(app.open(), folder, make=False)
+    if dfd is None:
+        return None
     try:
         try:
             fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=dfd)
@@ -176,16 +194,21 @@ def read_app_file(app: AppFolder, name: str, most: int, *, private: bool = False
         os.close(dfd)
 
 
-def replace_app_file(app: AppFolder, name: str, data: bytes, calls: Calls | None = None) -> None:
-    """Replace the app folder's file `name` with `data` (the module's steps 1-4); `ReplaceFailedError` otherwise."""
+def replace_app_file(
+    app: AppFolder, name: str, data: bytes, calls: Calls | None = None, *, folder: str | None = None
+) -> None:
+    """Replace the app folder's file `name` (in its subfolder `folder`, made if missing) with `data` (the module's
+    steps 1-4); `ReplaceFailedError` otherwise."""
     calls = calls or real_calls()
     if sys.platform == "win32":
-        _replace_windows(app, name, data, calls)
+        _replace_windows(app, name, data, calls, folder)
         return
     try:
-        dfd = app.open()
-    except AppFolderChangedError as e:
+        dfd = _opened(app.open(), folder, make=True)
+    except OSError as e:  # `AppFolderChangedError`, or the subfolder (a link, a file, a refused mkdir)
         raise ReplaceFailedError(e.errno, replaced=False) from None
+    if dfd is None:  # pragma: no cover (`make` makes it or raises)
+        raise ReplaceFailedError(errno.ENOENT, replaced=False)
     temp = temp_name(name)
     try:
         try:
@@ -219,7 +242,7 @@ def _write_temp(dfd: int, temp: str, data: bytes, calls: Calls) -> None:
         calls.close(fd)
 
 
-def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls) -> None:
+def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls, folder: str | None = None) -> None:
     """`replace_app_file` on Windows (the module's docstring, "On Windows")."""
     if sys.platform != "win32":  # called on Windows only; the statement lets pyright read the rest for Windows
         raise NotImplementedError
@@ -233,6 +256,15 @@ def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls) -> No
             raise ReplaceFailedError(e.errno, replaced=False) from None
         if on_share:
             raise ReplaceFailedError(errno.ENOTSUP, replaced=False)
+        if folder is not None:
+            try:
+                sub = _win_subfolder(api, dh, folder, make=True)
+            except OSError as e:
+                raise ReplaceFailedError(e.errno, replaced=False) from None
+            if sub is None:  # pragma: no cover (`make` makes it or raises)
+                raise ReplaceFailedError(errno.ENOENT, replaced=False)
+            held.callback(windows_files.close, api, sub)
+            dh = sub
         temp = temp_name(name)
         failed: OSError | None = None
         try:
@@ -270,19 +302,100 @@ def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls) -> No
                 calls.close(wh)
 
 
-def remove_app_file(app: AppFolder, name: str) -> None:
-    """Remove the app folder's file `name` as an entry (a link itself, never its target), through the folder the start
-    made durable; nothing there is no error. Any other `OSError` (`AppFolderChangedError` included) is raised. Not
+def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None) -> bool:
+    """Remove the app folder's file `name` (in its subfolder `folder`) as an entry (a link itself, never its target),
+    through the folder the start made durable; True when this call removed it, False when nothing was there. Any other
+    `OSError` (`AppFolderChangedError` and `NotAFileError` for a subfolder that is not ours included) is raised. Not
     synced: a removal lost to a power cut leaves a file its next writer replaces (S0232: the run file, `mcp.json`)."""
     if sys.platform == "win32":
         from app.platform.adapters import windows_files  # Windows only
 
-        with windows_files.held_app_folder(app) as (api, h), contextlib.suppress(FileNotFoundError):
-            windows_files.remove_entry(api, name, dir_fd=h)
-        return
-    dfd = app.open()
+        with windows_files.held_app_folder(app) as (api, h):
+            root = h if folder is None else _win_subfolder(api, h, folder, make=False)
+            if root is None:
+                return False
+            try:
+                windows_files.remove_entry(api, name, dir_fd=root)
+            except FileNotFoundError:
+                return False
+            finally:
+                if root != h:
+                    windows_files.close(api, root)
+            return True
+    dfd = _opened(app.open(), folder, make=False)
+    if dfd is None:
+        return False
     try:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(name, dir_fd=dfd)
+        os.unlink(name, dir_fd=dfd)
+    except FileNotFoundError:
+        return False
     finally:
         os.close(dfd)
+    return True
+
+
+def _folder_flags() -> int:
+    if sys.platform == "win32":  # pragma: no cover (POSIX only)
+        raise NotOnWindowsError
+    return os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+def _opened(dfd: int, folder: str | None, *, make: bool) -> int | None:
+    """POSIX: `dfd` itself when `folder` is None; else its subfolder `folder` opened as itself (the module's docstring,
+    "A subfolder"), `dfd` closed either way: None when it is missing and not `make`. Raises `OSError`."""
+    if folder is None:
+        return dfd
+    try:
+        try:
+            return _open_folder(dfd, folder)
+        except FileNotFoundError:
+            if not make:
+                return None
+        with contextlib.suppress(FileExistsError):  # made meanwhile: opened below as any other
+            os.mkdir(folder, FOLDER_MODE, dir_fd=dfd)
+        full_sync(dfd)  # the new folder's entry is durable before anything is written in it
+        return _open_folder(dfd, folder)
+    finally:
+        os.close(dfd)
+
+
+def _open_folder(dfd: int, folder: str) -> int:
+    try:
+        return os.open(folder, _folder_flags(), dir_fd=dfd)
+    except OSError as e:
+        if e.errno in (errno.ELOOP, errno.ENOTDIR):  # a link, or something other than a folder, at the name
+            raise NotAFileError(e.errno, "not a folder of ours", folder) from None
+        raise
+
+
+def _win_subfolder(api: object, h: int, folder: str, *, make: bool) -> int | None:
+    """Windows: the subfolder `folder` of the held app folder `h`, held as itself (`open_dir`), or None when missing and
+    not `make`; a link, a junction or any reparse point at the name, or a file, is `NotAFileError`. Raises `OSError`."""
+    if sys.platform != "win32":  # pragma: no cover (Windows only; the statement lets pyright read the rest for it)
+        raise NotOnWindowsError
+    from app.platform.adapters import windows_files  # Windows only
+
+    w = cast("windows_files.Api", api)
+    try:
+        sub = windows_files.open_dir(w, h, folder)
+    except FileNotFoundError:
+        if not make:
+            return None
+        with contextlib.suppress(FileExistsError):
+            windows_files.make_dir(w, h, folder)
+        flush = windows_files.reopen_folder(w, h, windows_files.FILE_ADD_FILE)
+        try:
+            windows_files.flush(w, flush)
+        finally:
+            windows_files.close(w, flush)
+        sub = windows_files.open_dir(w, h, folder)
+    except NotADirectoryError as e:
+        raise NotAFileError(e.errno, "not a folder of ours", folder) from None
+    except OSError as e:
+        if e.errno == errno.ENOTDIR:
+            raise NotAFileError(e.errno, "not a folder of ours", folder) from None
+        raise
+    if windows_files.attributes(w, sub) & windows_files.FILE_ATTRIBUTE_REPARSE_POINT:
+        windows_files.close(w, sub)
+        raise NotAFileError(errno.ELOOP, "a link is at the folder's name", folder)
+    return sub

@@ -44,6 +44,7 @@ from app.domain.errors import DomainError
 from app.mirror.files import MirrorUnavailable, generation_name, generation_number, mirror_dir, pin
 from app.mirror.query import QueryRunner
 from app.mirror.reader import MirrorInfo, Reader
+from app.platform.adapters.secrets_file import SecretStore, WorkspaceSecrets
 from app.platform.clock import Clock
 from app.platform.engine_jobs.rebuild import (
     Loaded,
@@ -276,6 +277,8 @@ class WorkspaceContainer:
     (`in_turn`), so a call of a new open waits for the old open's call on the same session."""
     answers: StageAnswers = field(default_factory=StageAnswers)
     """The app's one answer book for a stage that keeps no answers of its own (S0307 fix round 1, F9), shared alike."""
+    secret_store: SecretStore | None = None
+    """The app's one secret store (S1506; A-email-import EM0), given to every open: `secrets()` is this open's scope."""
 
     async def in_turn[T](self, keys: Iterable[str], work: Callable[[], Awaitable[T]]) -> T:
         """`work` run in its turn on each of `keys` in this workspace (`app.workspaces.queues`)."""
@@ -290,6 +293,12 @@ class WorkspaceContainer:
         """The workspace's machine-local folder, `<app_local_data>/local/<key>/` (ADR-0017): its staged sessions live
         there (S0307). None when the container was made without the app's folder (tests of the slot alone)."""
         return None if self.checks is None else self.checks.app_local_data / LOCAL / self.key
+
+    def secrets(self) -> WorkspaceSecrets | None:
+        """This workspace's secrets (S1506; ADR-0021: a workspace reads only its own scope), keyed by this container's
+        key, so a call admitted before a switch reads and writes its own workspace's file; None without the app's
+        store (tests of the slot alone)."""
+        return None if self.secret_store is None else self.secret_store.scope(self.key)
 
     def session_store(self, family: Family) -> SessionStore | None:
         """The store of `family`'s staged sessions in this workspace (S0307), made per call; None without the app's
@@ -485,6 +494,7 @@ class WorkspaceSlot:
         "_lock",
         "_previews",
         "_queues",
+        "_secrets",
     )
 
     def __init__(
@@ -497,6 +507,7 @@ class WorkspaceSlot:
         *,
         queues: SessionQueues | None = None,
         answers: StageAnswers | None = None,
+        secrets: SecretStore | None = None,
     ) -> None:
         """`checks`: how a focus check runs (S0205); `previews`: how a propose plans (S0236); `applies`: how an apply
         saves and a change's status is read (S0238). None (tests of the slot alone): its containers refuse them.
@@ -511,6 +522,7 @@ class WorkspaceSlot:
         self._lock = threading.Lock()
         self._queues = queues if queues is not None else SessionQueues()  # one for every open (RT-2)
         self._answers = answers if answers is not None else StageAnswers()
+        self._secrets = secrets  # S1506: the app's one secret store, given to every open
 
     def workspace(self, key: str) -> WorkspaceContainer | None:
         """The open workspace's container when `key` names it; None otherwise. Reads one reference: no wait."""
@@ -532,6 +544,7 @@ class WorkspaceSlot:
                 applies=self._applies,
                 queues=self._queues,
                 answers=self._answers,
+                secret_store=self._secrets,
             )
 
     def workspace_closing(self) -> None:

@@ -5232,6 +5232,213 @@
       "description": "Run one read-only SELECT over the ledger's views (see query.schema) with named parameters.\nUse for: answer a question no other tool answers, with one read-only SQL query.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances); total the transactions that match a filter, such as everything paid to one payee last year (use transactions_totals)."
     },
     {
+      "name": "secrets.clear",
+      "mcp_name": "secrets_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/secrets.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "SignInInput": {
+            "additionalProperties": false,
+            "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+            "properties": {
+              "server": {
+                "description": "The mail server's name.",
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Server",
+                "type": "string"
+              },
+              "port": {
+                "description": "The mail server's port.",
+                "maximum": 65535,
+                "minimum": 1,
+                "title": "Port",
+                "type": "integer"
+              },
+              "user": {
+                "description": "The user name, exactly as the server knows it.",
+                "maxLength": 320,
+                "minLength": 1,
+                "title": "User",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "port",
+              "user"
+            ],
+            "title": "SignInInput",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/$defs/SignInInput"
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in"
+        ],
+        "title": "ClearPassword",
+        "type": "object"
+      },
+      "output": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SIGN_INS_UNAVAILABLE",
+        "SIGN_IN_NOT_SAVED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Remove a mailbox sign-in's password for this workspace from this computer (the window only)."
+    },
+    {
+      "name": "secrets.set",
+      "mcp_name": "secrets_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "config",
+      "method": "POST",
+      "path": "/api/w/{ws}/ops/secrets.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "SignInInput": {
+            "additionalProperties": false,
+            "description": "A mailbox sign-in as a rule names it: its server, port and user name (Q16).",
+            "properties": {
+              "server": {
+                "description": "The mail server's name.",
+                "maxLength": 255,
+                "minLength": 1,
+                "title": "Server",
+                "type": "string"
+              },
+              "port": {
+                "description": "The mail server's port.",
+                "maximum": 65535,
+                "minimum": 1,
+                "title": "Port",
+                "type": "integer"
+              },
+              "user": {
+                "description": "The user name, exactly as the server knows it.",
+                "maxLength": 320,
+                "minLength": 1,
+                "title": "User",
+                "type": "string"
+              }
+            },
+            "required": [
+              "server",
+              "port",
+              "user"
+            ],
+            "title": "SignInInput",
+            "type": "object"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "sign_in": {
+            "$ref": "#/$defs/SignInInput"
+          },
+          "password": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "sign_in",
+          "password"
+        ],
+        "title": "SetPassword",
+        "type": "object"
+      },
+      "output": {
+        "description": "Whether a password is kept now for the sign-in; never its value.",
+        "properties": {
+          "state": {
+            "enum": [
+              "saved",
+              "needed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "PasswordState",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "MIRROR_UNAVAILABLE",
+        "SIGN_INS_UNAVAILABLE",
+        "SIGN_IN_NOT_SAVED",
+        "VALIDATION_FAILED",
+        "WORKSPACE_NOT_OPEN",
+        "WORKSPACE_UNKNOWN"
+      ],
+      "description": "Keep a mailbox sign-in's password for this workspace on this computer (the window only)."
+    },
+    {
       "name": "transactions.add",
       "mcp_name": "transactions_add",
       "version": 1,

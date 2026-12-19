@@ -121,6 +121,8 @@ OPERATIONS = [
     "ledger.errors",
     "query.schema",
     "query.sql",
+    "secrets.clear",  # S1506
+    "secrets.set",  # S1506
     "transactions.add",
     "transactions.drafts.discard",
     "transactions.drafts.get",
@@ -169,6 +171,8 @@ def test_the_lists_are_the_registrys() -> None:
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",
@@ -223,6 +227,8 @@ def test_every_operation_has_its_http_route(name: str) -> None:
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",
         "transactions.drafts.get",

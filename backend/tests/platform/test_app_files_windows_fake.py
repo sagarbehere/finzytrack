@@ -26,7 +26,14 @@ from typing import Any
 import pytest
 
 from app.platform import adapters
-from app.platform.adapters.app_files import Calls, NotAFileError, ReplaceFailedError, read_app_file, replace_app_file
+from app.platform.adapters.app_files import (
+    Calls,
+    NotAFileError,
+    ReplaceFailedError,
+    read_app_file,
+    remove_app_file,
+    replace_app_file,
+)
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.engine import AppFolderChangedError
 from tests.platform.fake_win32 import windows_files
@@ -432,3 +439,104 @@ def test_must_not_pass_the_held_folder_is_the_starts_or_refused(
         pytest.fail("a replaced app folder was handed out")
     assert caught.value.errno == errno.ESTALE
     assert not folder.held
+
+
+# -- S1506: a subfolder of the app folder (the secrets, `secrets/<key>.env`) -------------------------------------------
+
+SUB = 11
+REPARSE = 0x400
+
+
+class FakeSubfolderWindowsFiles(FakeWindowsFiles):
+    """`FakeWindowsFiles` with the subfolder's calls: `open_dir` of `secrets` (missing until `make_dir`, or a reparse
+    point with `link`), its attributes, flush, close and an entry's removal, each recorded."""
+
+    FILE_ATTRIBUTE_REPARSE_POINT = REPARSE
+
+    def __init__(self, *, exists: bool = True, link: bool = False, **kw: Any) -> None:
+        super().__init__(**kw)
+        self.exists = exists
+        self.link = link
+
+    def open_dir(self, api: object, h: int, name: str) -> int:
+        self.events.append((f"open_dir({h}, {name})", self.held))
+        if not self.exists:
+            raise FileNotFoundError(errno.ENOENT, "missing")
+        return SUB
+
+    def make_dir(self, api: object, h: int, name: str) -> None:
+        self.events.append((f"make_dir({h}, {name})", self.held))
+        self.exists = True
+
+    def attributes(self, api: object, h: int) -> int:
+        return REPARSE if self.link else 0x10
+
+    def flush(self, api: object, h: int) -> None:
+        self.events.append((f"flush({h})", self.held))
+
+    def close(self, api: object, h: int) -> None:
+        self.events.append((f"close({h})", self.held))
+
+    def remove_entry(self, api: object, name: str, *, dir_fd: int) -> None:
+        self.events.append((f"remove({name}, {dir_fd})", self.held))
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_a_replace_in_a_new_subfolder_makes_it_then_writes_only_inside_it(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    fake = FakeSubfolderWindowsFiles(exists=False)
+    as_on_windows(monkeypatch, fake, lambda: replace_app_file(app, "k.env", b"x", fake.calls(), folder="secrets"))
+    assert labels(fake) == [
+        f"open_dir({FOLDER}, secrets)",
+        f"make_dir({FOLDER}, secrets)",
+        f"reopen({FOLDER}, {FILE_ADD_FILE})",
+        f"flush({FLUSH_HANDLE})",
+        f"close({FLUSH_HANDLE})",
+        f"open_dir({FOLDER}, secrets)",
+        f"unlink(k.env.part, {SUB})",
+        f"open(k.env.part, {SUB})",
+        f"write({TEMP_HANDLE})",
+        f"sync({TEMP_HANDLE})",
+        f"rename({TEMP_HANDLE}, k.env, {SUB})",
+        f"close({TEMP_HANDLE})",
+        f"reopen({SUB}, {FILE_ADD_FILE})",
+        f"sync({FLUSH_HANDLE})",
+        f"close({FLUSH_HANDLE})",
+        f"close({SUB})",
+    ]
+    assert all(held for _, held in fake.events)
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_must_not_pass_a_link_at_the_subfolder_gets_no_effect(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    fake = FakeSubfolderWindowsFiles(link=True)
+    with pytest.raises(ReplaceFailedError) as e:
+        as_on_windows(monkeypatch, fake, lambda: replace_app_file(app, "k.env", b"x", fake.calls(), folder="secrets"))
+    assert e.value.replaced is False
+    with pytest.raises(NotAFileError):
+        as_on_windows(monkeypatch, fake, lambda: read_app_file(app, "k.env", 100, folder="secrets"))
+    with pytest.raises(NotAFileError):
+        as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets"))
+    assert [label for label in labels(fake) if not label.startswith(("open_dir", "close"))] == []
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_a_missing_subfolder_reads_nothing_and_removes_nothing(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    fake = FakeSubfolderWindowsFiles(exists=False)
+    assert as_on_windows(monkeypatch, fake, lambda: read_app_file(app, "k.env", 100, folder="secrets")) is None
+    assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets")) is False
+    assert labels(fake) == [f"open_dir({FOLDER}, secrets)", f"open_dir({FOLDER}, secrets)"]
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_a_removal_in_the_subfolder_removes_the_entry_there(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    fake = FakeSubfolderWindowsFiles()
+    assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets")) is True
+    assert labels(fake) == [f"open_dir({FOLDER}, secrets)", f"remove(k.env, {SUB})", f"close({SUB})"]

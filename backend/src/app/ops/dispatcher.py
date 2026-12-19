@@ -31,7 +31,9 @@ the MCP adapter calls in process (`app.mcp`, S0232), and what the operations' te
    gate's own refusal) when its turn comes after its open ended, applying nothing; its run's stop check
    (`OpContext.stopped`) is true once its open has ended (S0307; fix round 1, RT-2); a stage whose state keeps no
    answers of its own (`Op.own_answers` false) is run once per `request_id` and caller, a repeat answered from the
-   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`);
+   kernel's answer book (S0307 fix round 1, F9; `app.workspaces.answers`), but a stage declared outside it
+   (`Op.answer_book` false, S1506, T23: the window's two operations on mailbox passwords), which runs again on a
+   repeat and leaves no entry and no request digest;
 4. on a worker thread again (the same one, for an operation that is not joined), **for a `query` or a `propose`
    only** (`GATED_AFTER_RUN`; a `stage` or an `apply` keeps the outcome its run had): **the gate asked again** (S0204:
    a read that ended after its workspace's open ended is the gate's refusal, never its data), then **the same open**
@@ -230,7 +232,7 @@ class Dispatcher:
             # S0307: a stage on staged state waits for its session's turn on the event loop (no thread held), and
             # runs to its end even when its caller leaves (`app.workspaces.queues`)
             return await admitted.in_turn(op.queues(caller, inp), partial(self._in_turn, admitted, ctx, run))
-        if op.kind == "stage" and not op.own_answers and admitted is not None:
+        if op.kind == "stage" and not op.own_answers and op.answer_book and admitted is not None:
             # S0307 fix round 1 (F9): a repeated request_id answers the first result from the kernel's answer book
             return await self._once(op, admitted, ctx, inp, rid, encode)
         return await self.offload(run)

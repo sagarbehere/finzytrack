@@ -86,6 +86,8 @@ export const serverErrorClasses = {
   SESSION_HELD: 'conflict',
   SESSION_UNKNOWN: 'not_found',
   SESSION_UNREADABLE: 'unavailable',
+  SIGN_INS_UNAVAILABLE: 'unavailable',
+  SIGN_IN_NOT_SAVED: 'unavailable',
   SOURCE_UNKNOWN: 'not_found',
   SWITCH_BROKEN: 'conflict',
   TARGET_AMBIGUOUS: 'conflict',

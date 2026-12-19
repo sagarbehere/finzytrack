@@ -3,7 +3,10 @@
 Spec: for each stage of the product's registry, a second call with the same `request_id` answers the first answer
 and changes nothing, even when a fresh call would now answer otherwise (S0307 fix round 1, F7: each case changes the
 state between the two calls so that a missing repeat lookup fails). A stage added without a case here fails, so each
-new stage op brings its own. No stage is exempt (owner, 2026-12-12, F9: "Add request_id (Recommended)").
+new stage op brings its own. Every stage carries a `request_id` (owner, 2026-12-12, F9: "Add request_id
+(Recommended)"); only `secrets.set` and `secrets.clear` are answered outside the answer book (A-email-import B.3
+"Departures" (a), T23; shared-layer §2.8 "Named exemptions"; S1506): a repeat writes the same value again, and keeping
+the answer would keep a digest of a password. `tests/secrets/test_secrets_operations.py` holds their repeat.
 """
 
 from __future__ import annotations
@@ -112,7 +115,9 @@ CASES: dict[str, Callable[[Path], Case]] = {
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
-STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
+STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage" and op.answer_book]
+OUTSIDE_THE_BOOK = ["secrets.clear", "secrets.set"]
+"""The named exemptions (shared-layer §2.8): exactly these stages keep no answer."""
 LISTED = [
     "changes.mark_reviewed",
     "changes.set_aside_damaged",
@@ -126,6 +131,12 @@ LISTED = [
 def test_every_stage_has_a_case() -> None:
     assert sorted(STAGES) == sorted(CASES)
     assert sorted(STAGES) == LISTED
+
+
+def test_only_the_named_stages_are_outside_the_answer_book() -> None:
+    outside = sorted(op.name for op in REGISTRY.ops if not op.answer_book)
+    assert outside == OUTSIDE_THE_BOOK
+    assert all(REGISTRY.get(name).kind == "stage" and not REGISTRY.get(name).agents for name in outside)
 
 
 @pytest.mark.parametrize(

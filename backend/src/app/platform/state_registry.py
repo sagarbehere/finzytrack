@@ -178,6 +178,13 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app restarts",
     ),
     StateEntry(
+        "app.platform.adapters.secrets_file",
+        "SecretStore",
+        "UserContainer",  # S1506 (A-email-import EM0): the secrets, given to every open's container (its scope)
+        "one lock; nothing read is kept (every read is of the file now, at most MAX_BYTES, 64 KiB, per call)",
+        "none needed: nothing is held beyond one call",
+    ),
+    StateEntry(
         "app.platform.change_limit",
         "ChangesPerHour",
         "UserContainer",  # S1008 (BL-0518 K2): each AI app's changes in the last hour, asked by every open's apply

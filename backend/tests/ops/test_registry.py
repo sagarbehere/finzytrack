@@ -327,6 +327,8 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "ledger.errors",
         "query.schema",
         "query.sql",
+        "secrets.clear",  # S1506
+        "secrets.set",  # S1506
         "transactions.add",
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012
@@ -426,13 +428,14 @@ def test_queue_keys_are_for_a_stage_or_a_propose_from_staged_state_only() -> Non
 
 
 def test_every_stage_declares_that_a_reused_request_id_is_refused() -> None:
-    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every stage alike."""
+    """RT2-3: a request id sent again with another body is `REQUEST_ID_REUSED`, for every stage the answer book serves
+    (S1506: `secrets.set` and `secrets.clear` are outside it, so nothing raises it for them)."""
     declared = stage(
         name="area.verb", version=1, scope="ledger", summary="s", input=Staged, output=Out, errors=(), run=run
     )
     assert "a stage declares REQUEST_ID_REUSED" in problems(declared)
     for op in REGISTRY.ops:
-        if op.kind == "stage":
+        if op.kind == "stage" and op.answer_book:
             assert ErrorCode.REQUEST_ID_REUSED in op.errors, op.name
 
 
@@ -452,3 +455,45 @@ def test_s0311_a_bound_below_one_is_refused(n: int) -> None:
 
 def test_s0311_a_bound_on_an_operation_not_offered_to_agents_is_refused() -> None:
     assert "only an operation offered to agents" in problems(op(agents_at_once=1, agents=False))
+
+
+def test_only_a_window_only_stage_of_its_own_is_kept_out_of_the_answer_book() -> None:
+    """S1506 (shared-layer §2.8 "Named exemptions"; T23): `answer_book=False` is for a stage the window alone calls,
+    with no answers and no queue of its own (`secrets.set`, `secrets.clear`); it need not declare `REQUEST_ID_REUSED`,
+    which only the answer book raises. Anything else declaring it is refused."""
+    rule = "only a window-only stage with no answers or queue of its own is kept out of the answer book (S1506)"
+    fine = Op("area.verb", 1, "stage", "config", "s", Staged, Out, (), run, agents=False, answer_book=False)
+    assert registry_problems((fine,)) == []
+    for wrong in (
+        Op("area.verb", 1, "query", "config", "s", NoInput, Out, (), run, agents=False, answer_book=False),
+        Op("area.verb", 1, "stage", "config", "s", Staged, Out, (ErrorCode.REQUEST_ID_REUSED,), run, answer_book=False),
+        Op(
+            "area.verb",
+            1,
+            "stage",
+            "config",
+            "s",
+            Staged,
+            Out,
+            (),
+            run,
+            agents=False,
+            own_answers=True,
+            answer_book=False,
+        ),
+        Op(
+            "area.verb",
+            1,
+            "stage",
+            "config",
+            "s",
+            Staged,
+            Out,
+            (),
+            run,
+            agents=False,
+            queues=lambda c, i: ("k",),
+            answer_book=False,
+        ),
+    ):
+        assert rule in problems(wrong)

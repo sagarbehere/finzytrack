@@ -152,6 +152,10 @@ class Op[I: BaseModel, O: BaseModel]:
     confusion (conventions §7)."""
     wrong_tool: tuple[WrongTool, ...] = ()
     """S0333: the inputs that show the caller wanted another tool's job, refused before validation."""
+    answer_book: bool = True
+    """S1506 (A-email-import B.3 "Departures" (a), T23; shared-layer §2.8 "Named exemptions"): False for a stage whose
+    repeat must keep no answer and no request digest (`secrets.set`, `secrets.clear`: a repeat writes the same value
+    again, and a digest of a password is a guessable hash); it runs again on a repeat. Only a stage declares it."""
 
     @property
     def idempotent(self) -> bool:
@@ -268,9 +272,11 @@ def stage[I: BaseModel, O: BaseModel](
     use_for: tuple[str, ...] = (),
     not_for: tuple[str, ...] = (),
     wrong_tool: tuple[WrongTool, ...] = (),
+    answer_book: bool = True,
 ) -> Op[I, O]:
     """A `stage` operation: machine-local working state only (§2.1). Its input has a required `request_id` (§2.8,
-    B-J13; the registry refuses one without): a repeat answers the first result and changes nothing."""
+    B-J13; the registry refuses one without): a repeat answers the first result and changes nothing; with
+    `answer_book=False` (S1506) a repeat runs again and nothing of the call is kept."""
     return Op(
         name,
         version,
@@ -287,4 +293,5 @@ def stage[I: BaseModel, O: BaseModel](
         use_for=use_for,
         not_for=not_for,
         wrong_tool=wrong_tool,
+        answer_book=answer_book,
     )

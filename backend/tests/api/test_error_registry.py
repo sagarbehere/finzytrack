@@ -217,6 +217,9 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
         "IDENTITY_KEY": ErrorClass.CONTRACT_REFUSED,
         "NOTHING_TO_CHANGE": ErrorClass.INVALID,
+        # S1506 (A-email-import EM0): the window's secrets
+        "SIGN_INS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "SIGN_IN_NOT_SAVED": ErrorClass.UNAVAILABLE,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -276,6 +279,7 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "DRAFT_STALE",  # S1012: after reading the draft again
         "DRAFT_HELD",  # S1013: once the save running now has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
+        "SIGN_IN_NOT_SAVED",  # S1506: a write of the secrets file that failed just now may pass
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

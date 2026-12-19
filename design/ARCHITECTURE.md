@@ -287,6 +287,8 @@ backend/src/app/
                  list, `changes.get` and `propose_undo` share; `undo.py` (S0267), `changes.propose_undo`, with
                  `undo_request.py`, the pure builder of the engine's `data.undo` request; an undo's plan is applied
                  by `changes.apply` and recorded with `undoes` (S0276)
+  secrets/       SLICE (S1506, A-email-import EM0). `secrets.set` and `secrets.clear`: the window's alone, addressed
+                 to the workspace, outside the stage answer book (T23); the store is `platform/adapters/secrets_file.py`
   importing/     SLICE. Import pipeline (ADR-0027): read -> adapt -> normalize -> resolve -> reconcile -> match ->
                  suggest; Draft sessions; matcher (bank and holdings reconciliation); categorizer;
                  RuleStore; commit via contract inserts. Adapter registry = importers + statement parsers.
@@ -571,7 +573,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 | `Http` | httpx with timeouts, used by price sources | recorded-response replayer | Price sources build requests as data (EP-08) |
 | `Imap` | imaplib with `ssl.create_default_context()` (M-4) | fake mailbox | — |
 | `Llm` | Pydantic AI agents with per-server model profiles | OpenAI-compatible stub server (acceptance) and a FunctionModel (unit) | `ModelCaps` per model (L6-08, ADR-0034) |
-| `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env` | dict | Rules see only their workspace's scope (ADR-0021) |
+| `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env`. Built (S1506, A-email-import EM0): `app.platform.secrets` (the port, the file's format, the mailbox sign-in's normal form), `app.platform.adapters.secrets_file.SecretStore` (one per app folder; `scope(key)`, `remove_workspace(key)`); the open workspace's scope is `WorkspaceContainer.secrets()` | a real store on a test's own app folder | Rules see only their workspace's scope (ADR-0021); passwords per mailbox sign-in (its amendment of 2026-12-17); a `Secret` is revealed only by the modules `tests/architecture/test_secret_reveal.py` lists |
 | Shell interface | backend side: CLI args (roots, port, shell token, `--app-root`, `--workspace`) and stdout handshake; frontend side: `ShellPort` (§5) | browser `ShellPort` | No other channel between shell and backend |
 
 ### 2.4 Dependency direction, enforced

@@ -91,6 +91,12 @@ export const operations = {
   '/api/w/{ws}/ops/query.sql': {
     post: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/secrets.clear': {
+    post: { scope: 'config', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/secrets.set': {
+    post: { scope: 'config', writes: 'none' },
+  },
   '/api/w/{ws}/ops/transactions.add': {
     post: { scope: 'ledger', writes: 'none' },
   },

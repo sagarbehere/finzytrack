@@ -23,6 +23,9 @@ nowhere. It is an immutable tuple: nothing is registered at run time (INV-11).
   round 3, RT2-3: the same request id with another body is refused); `queues` on any kind but a stage or a propose
   (S1013: a propose from staged state, `transactions.propose_changes` from a draft, reads and records the draft in its
   turn, so a stage of it waits; A-transactions B.2.2); and `own_answers` on any kind but a stage;
+- `answer_book` false (S1506; shared-layer §2.8 "Named exemptions") on anything but a window-only stage with no answers
+  and no queue of its own (`secrets.set`, `secrets.clear`); such a stage need not declare `REQUEST_ID_REUSED`, which
+  only the answer book raises;
 - an input field named `workspace` (S0230, the architecture read's overflow): an MCP tool's input is the operation's
   input plus `workspace` (§2.3), which such a field would collide with.
 
@@ -111,8 +114,10 @@ def _problems(op: Op[Any, Any]) -> Iterator[str]:
         yield "only a stage, or a propose from staged state, runs in a session's queue"
     if op.own_answers and op.kind != "stage":
         yield "only a stage keeps its own answers"
-    if op.kind == "stage" and ErrorCode.REQUEST_ID_REUSED not in op.errors:
+    if op.kind == "stage" and op.answer_book and ErrorCode.REQUEST_ID_REUSED not in op.errors:
         yield "a stage declares REQUEST_ID_REUSED (a request id sent again with another body; §2.8)"
+    if not op.answer_book and (op.kind != "stage" or op.own_answers or op.queues is not None or op.agents):
+        yield "only a window-only stage with no answers or queue of its own is kept out of the answer book (S1506)"
     wire = set(op.input.model_fields) | set(op.input.model_json_schema().get("properties", {}))  # names and aliases
     if "workspace" in wire:
         yield "an input field may not be named workspace (the MCP tool adds the workspace to the input)"

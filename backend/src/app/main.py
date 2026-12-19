@@ -135,6 +135,7 @@ from app.platform.adapters.engine_client import (
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from app.platform.adapters.secrets_file import SecretStore
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
 from app.platform.agent_keys import AgentKeys, May
@@ -160,6 +161,7 @@ from app.platform.observability import (
 from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_REMOVED, MCP_RUN_FILE_NOT_WRITTEN
 from app.platform.plans import PlanStore
 from app.query import operations as query
+from app.secrets import operations as secrets_ops
 from app.status import operations as status
 from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
@@ -223,6 +225,7 @@ class UserContainer:
     agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
+    secrets: SecretStore  # S1506 (EM0): the secrets, every open's scope through the slot; Forget's removal (WS9)
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
@@ -252,6 +255,7 @@ REGISTRY = Registry(
     + propose.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
+    + secrets_ops.OPERATIONS
     + guide.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
@@ -469,8 +473,16 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         limit=change_limit,
     )
     queues, answers = SessionQueues(), StageAnswers()  # S0307 fix round 1: one of each for every open (RT-2, F9)
+    secret_store = SecretStore(folder)  # S1506 (EM0): the only store of this app folder's secrets
     slot = WorkspaceSlot(  # the engine publishes under it
-        args.app_cache.resolve(), floors, checks, previews, applies, queues=queues, answers=answers
+        args.app_cache.resolve(),
+        floors,
+        checks,
+        previews,
+        applies,
+        queues=queues,
+        answers=answers,
+        secrets=secret_store,
     )
     workspaces = OpenWorkspace(
         registry, (jobs, plans, slot), app_problem=app_problem is not None, guard=jobs.check_announcer
@@ -538,6 +550,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
         agent_keys=agent_keys,
         change_limit=change_limit,
+        secrets=secret_store,
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 
