@@ -39,3 +39,13 @@
 - Checks that accept, tag or refuse: none (no check added or changed).
 - Self-mutation: not required (a UI part; no check guarding ledger data, finance, privacy or security).
 - Population: the DataTable's users, listed in the Brief from `grep '<DataTable'` over `src/` (7 files: ActivityPage, ChangeView, and the gallery's TablePage, PagedPage, TreePage, CardsPage, the perf page).
+
+## Verifier
+- Round 1, head 9d661a58: PASS WITH FINDINGS. Attacks: every DataTable page probed at four window sizes in Chromium and WebKit (all stay at 0 on open), End still lands fully in view, `ownRun` isolation confirmed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | d | A-transactions.md B.1.15's "As built (S0226): paging in the table" did not record the new option. Fixed in the landing commit: the paragraph names `scrollEndThreshold: -1` (`anchor.ts`) and why. |
+
+## Retro
+- Build about 3 h (much of it waiting on a load of 60-150 from Spotlight indexing), fix 5 min (docs only), 1 verifier round, findings 0H/0M/1L. Cheaper gate: the real-sidecar test first used fourteen changes and passed on the base; a probe of where the estimate meets the region would have picked ten at once. Process checks: none fired.
