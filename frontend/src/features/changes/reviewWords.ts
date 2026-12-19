@@ -154,7 +154,7 @@ export interface FlowWords {
    * 1 warning"; `transactions` is the plan's count (null: it lists none). */
   action(warnings: number, transactions: number | null): string
   /** The dialog's title once the outcome is known or lost (S1027, the UX red team's UX-4): never "before saving" or
-   * "preview" after the act. */
+   * "preview" after the act; in the Status column's words ("Cannot tell", "Not saved"). */
   readonly outcomeTitle: { readonly unknown: string; readonly notDone: string; readonly checking: string }
   /** The primary button while the apply runs. */
   readonly busy: string
@@ -173,9 +173,9 @@ const SAVE_WORDS: FlowWords = {
   reason: reasonLine,
   action: saveLabel,
   outcomeTitle: {
-    unknown: 'Save: outcome unknown',
-    notDone: 'Save: not saved',
-    checking: 'Save: checking the last save',
+    unknown: 'Cannot tell whether it was saved',
+    notDone: 'Not saved',
+    checking: 'Checking the last save',
   },
   busy: 'Saving…',
   notDone: 'Not saved.',
@@ -206,10 +206,10 @@ const UNDO_WORDS: FlowWords = {
   reason: undoReasonLine,
   action: (warnings) => (warnings === 0 ? 'Undo' : `Undo with ${plural(warnings, 'warning', 'warnings')}`),
   outcomeTitle: {
-    unknown: 'Undo: outcome unknown',
-    notDone: 'Undo: not undone',
+    unknown: 'Cannot tell whether it was undone',
+    notDone: 'Not undone',
     // an undo is never held, so it has no check (S0280)
-    checking: 'Undo: checking the last undo',
+    checking: 'Checking the last undo',
   },
   busy: 'Undoing…',
   notDone: 'Not undone.',

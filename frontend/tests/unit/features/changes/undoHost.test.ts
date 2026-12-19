@@ -325,7 +325,7 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     const t = dialogText()
     expect(t).toContain('Finzytrack cannot tell whether this change was undone.')
     // S1027 (UX-4): titled by the outcome, never "Undo preview" after the act; the link opens the change's own page
-    expect(dialogTitle()).toBe('Undo: outcome unknown')
+    expect(dialogTitle()).toBe('Cannot tell whether it was undone')
     expect(t).not.toContain('Undo preview')
     expect(t).toContain('Open the change')
     expect(t).not.toContain('Open in Activity')
@@ -346,7 +346,7 @@ describe('[CAP-DATA-UNDO] [INV-22] outcomes said as they are', () => {
     await focusRow(w, 'c0')
     await altZ(w)
     expect(dialogText()).toContain('Not undone.')
-    expect(dialogTitle()).toBe('Undo: not undone') // S1027 (UX-4)
+    expect(dialogTitle()).toBe('Not undone') // S1027 (UX-4)
     expect(dialogText()).toContain(
       'Finzytrack could not record this change in its activity list, so it did not save it.',
     )

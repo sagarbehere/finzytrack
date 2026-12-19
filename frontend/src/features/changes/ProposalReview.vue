@@ -26,8 +26,8 @@
 // S0280 (U2-10): an undo's flow draws the Undo preview in Undo's words (`flowWords`: "Undo preview", "Undo ⌘↵",
 // "Undo with 1 warning ⌘↵", "Undoing…", "Not undone.", "Nothing was undone.", "Finzytrack cannot tell whether this
 // change was undone."), with the line "Undo “<summary>” (<who>, <when>)" under the title (board 5).
-// S1027 (the UX red team's UX-4, UX-7, UX-15, UX-17): once the outcome is known or lost the title says it ("Save:
-// outcome unknown", "Save: not saved", "Undo: …"), never "Review before saving" or "Undo preview" after the act; the
+// S1027 (the UX red team's UX-4, UX-7, UX-15, UX-17): once the outcome is known or lost the title says it ("Cannot
+// tell whether it was saved", "Not saved", "Not undone"), never "Review before saving" or "Undo preview" after the act; the
 // link to a change's own page reads "Open the change" ("Open in Activity" only for the list); the dialog widens on a
 // wide window so the amounts show; ChangeView's strip names the flow's verb, with no heading when a why-line above says
 // it breaks a balance; the button counts the plan's transactions ("Save 3 transactions, 1 warning ⌘↵").

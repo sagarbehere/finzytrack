@@ -450,7 +450,7 @@ describe('[INV-22] each outcome said as it is', () => {
     expect(t).not.toContain('Saved ')
     expect(button(/^Save/)).toBeUndefined()
     // S1027 (UX-4): titled by the outcome; the link names where it goes (the change's page, or the list)
-    expect(dialog()?.querySelector('h2')?.textContent.trim()).toBe('Save: outcome unknown')
+    expect(dialog()?.querySelector('h2')?.textContent.trim()).toBe('Cannot tell whether it was saved')
     expect(t).not.toContain('Review before saving')
     const name = 'change_id' in answer ? 'Open the change' : 'Open in Activity'
     const link = [...(dialog()?.querySelectorAll('a') ?? [])].find((a) => a.textContent.trim() === name)

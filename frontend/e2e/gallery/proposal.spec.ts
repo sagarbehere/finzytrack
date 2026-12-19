@@ -150,7 +150,7 @@ test.describe('[INV-33] [CAP-TXN-SAVE] the window save by the keyboard alone', (
     const dialog = page.getByRole('dialog') // S1027 (UX-4): its title follows the outcome
     await expect(dialog).toContainText('Finzytrack cannot tell whether this change was saved.')
     // S1027 (UX-4): titled by the outcome, never "before saving" after the save
-    await expect(page.getByRole('dialog', { name: 'Save: outcome unknown' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Cannot tell whether it was saved' })).toBeVisible()
     await expect(dialog).not.toContainText('Not saved')
     await expect(dialog.getByRole('button', { name: /^Save/ })).toHaveCount(0)
     await expect.poll(() => focusedName(page)).toBe('Open in Activity')
