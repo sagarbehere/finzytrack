@@ -334,7 +334,7 @@ The format, checker, run, catalogs, operations and messages (B-core); the invest
 | `dashboards.validate` | editor, as you type (debounced; scope `config`, cheap) | |
 | `dashboards.propose_save`, `_delete`, `_unhide`, `_update`, `shipped_changes` | editor, Settings, notices, the tab's ⋯ and the error card (Part 2) | through `changes.apply`; the window's direct save (ADR-0038 amendment). **Go back to the shipped version…** is `propose_delete {mode: "revert"}`; **Use the new version** is `propose_delete {mode: "revert", keep_copy: true}`; `propose_update` is only the format upgrade (BC25) (**[T4-T4]**). Show (a hidden one) is `propose_unhide` |
 | `dashboard_themes.list`, `.propose_use`, `.propose_save`, `.propose_delete` | chart colours (list), Settings | |
-| `dashboards.propose_copy_from` | none here: the upgrade step's (CAP-LEGACY-ADOPT), **[MR2-9]** | window only (BC19) |
+| `dashboards.propose_copy_from` | none here: the upgrade step's (CAP-LEGACY-ADOPT), **[MR2-9]** | window only (BC19; **Cut** (owner, 2026-12-17, on the L-Workspaces design, Q6: "Cut both (Recommended)"; moving from 0.2/0.3 is a docs page, dashboard files copied by hand; recorded by S1026)) |
 | `transactions.totals` (lane A / S-Q) | not called by dashboards; the agreement test calls it | |
 | `prices.update` (Investments) | the Update prices action | |
 | `budgets.*` | none here: the Budgets design's (**[OWN-B7]**) | |

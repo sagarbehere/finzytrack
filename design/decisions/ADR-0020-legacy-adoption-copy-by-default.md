@@ -53,3 +53,9 @@ Owner, 2026-12-03, in session (ADR-0072 decision 1): "v0.4.0 = v0.3's capabiliti
 - **Kept:** Copy adoption of a v0.2/v0.3 install stays planned. It is how a v0.3 user reaches v0.4.0 with their ledgers, rules and dashboards, and ADR-0043's gate item 4 (the upgrade matrix) and INV-26 need it; it is parity, not new scope.
 - **Deferred past v0.4.0:** retiring a legacy install so that its ledgers open in place or as an external reference (ADR-0062 amendment, BL-0101), since in-place adoption and external references are deferred (ADR-0017 amendment of this date). Re-importing settings later stays deferred (CAP-LEGACY-REIMPORT).
 - **Unchanged:** the rest of this record as amended by ADR-0062.
+
+## Amendment of 2026-12-18: moving from 0.2/0.3 is a docs page (L-Workspaces)
+Owner, 2026-12-17, in session: "If you can find a way where users can follow a doc and do it, don't bother writing code for it"; Q2 "Doc only"; F1 "Doc only, as picked". Recorded by S1026 with the L-Workspaces design.
+- **Cut:** detection (the known roots, "Choose your old Finzytrack data folder", the legacy-root probe on every open of a path), the plan, the tool-state copy (rules, dashboards, themes, workspace settings, the secrets split, the OFX mappings), and the copy's try of the legacy lock (ADR-0062 as amended). In their place: the docs page "Moving from an older version of Finzytrack" and Open your ledger…, which copies one ledger set into a new workspace.
+- **Superseded:** "Refused with a reason when an include resolves outside the root's folder": outside files are copied under `outside/` (S0081, the owner's decision 3 of 2026-11-07, "Copy them in"); documents per ADR-0017's amendment of 2026-12-18.
+- **Kept:** v0.4's own app root; a legacy ledger comes in only by Copy; the copy only reads; the downgrade note. ADR-0043's gate item 4 is met by copy in (INV-26's corpus test).

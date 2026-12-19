@@ -98,6 +98,7 @@ STATEMENT_SNIFF_EXEMPT = (
     "design/specs/verticals/assets/A-transactions/Account.dc.html",
     "design/specs/verticals/assets/A-transactions/canvas.json",
     "design/specs/verticals/assets/I-investments/mockup.html",
+    "design/specs/verticals/assets/L-assistant/mockup.html",
 )
 
 

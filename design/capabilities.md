@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 25, deferred 27, partial 30, planned 274; 367 rows; release-blocking 313; writes: config 67, ledger 104, none 196.
+**Totals:** built 11, cut 29, deferred 27, partial 30, planned 275; 372 rows; release-blocking 310; writes: config 67, ledger 105, none 200.
 
 ## Setup and workspaces
 
@@ -15,12 +15,12 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SETUP-FRESH | Create a starter ledger with common accounts in the chosen currency | change | planned | L-Workspaces | yes | ledger |
 | CAP-SETUP-EXISTING | Use an existing ledger (multi-file allowed): v0.3 used it in place | change | planned | L-Workspaces | yes | config |
 | CAP-SETUP-DEMO-MODE | Wizard "demo" mode points `ledger_file` at `data/ledgers/fake.beancount` inside the user's own… | change | planned | L-Workspaces | yes | ledger |
-| CAP-SETUP-AI | Wizard step: skip, or bring your own model (provider, URL, key, model) | keep | planned | L-A | yes | config |
+| CAP-SETUP-AI | Wizard step: skip, or bring your own model (provider, URL, key, model) | change | planned | L-A | yes | config |
 | CAP-WS-LEDGER-SWITCH | Switch ledger by typing a path (or Browse) in Settings → Data | change | planned | L-Workspaces | yes | config |
 | CAP-WS-AUTOCREATE | A nonexistent ledger path (a typo, a moved file, a sync client mid-replace) silently creates a… | cut | cut | M2 | n/a | ledger |
 | CAP-WS-MULTI-ROOT | Several root ledgers in one folder, switched freely | keep | deferred | M2 | no | config |
-| CAP-WS-MULTI-ROOT-COPY | Each root ledger of a folder that holds several, brought in as its own copied workspace | keep | planned | L-Workspaces | yes | ledger |
-| CAP-WS-SHARED-CONFIG | Rules, dashboards, themes and settings shared by every ledger (one `config/`) | change | planned | L-Workspaces | yes | config |
+| CAP-WS-MULTI-ROOT-COPY | Each root ledger of a folder that holds several, brought in as its own copied workspace | cut | cut | L-Workspaces | no | ledger |
+| CAP-WS-SHARED-CONFIG | Rules, dashboards, themes and settings shared by every ledger (one `config/`) | cut | cut | L-Workspaces | no | config |
 | CAP-WS-SWITCH | Switch between registered workspaces from the shell header (pinned and recent, with status per row) | new | planned | L-Workspaces | yes | config |
 | CAP-WS-PALETTE | Command palette (⌘/Ctrl-K) with "Switch workspace" over the recents | new | deferred | M2 | no | config |
 | CAP-WS-CREATE | New workspace: Blank (currency + starter accounts) or "from settings of <workspace>" (copies… | new | planned | L-Workspaces | yes | ledger |
@@ -37,15 +37,15 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-WS-DEMO | "Try the demo": a separate demo workspace (`kind: demo`), replaced on each release without asking… | new | planned | L-Workspaces | yes | ledger |
 | CAP-WS-REGISTRY | Manage workspaces: recents, pin, rename, reveal, locate, forget (never deletes files) | new | planned | L-Workspaces | yes | config |
 | CAP-WS-UNAVAILABLE | "Ledger unavailable" screen with Retry / Locate / Stay / Forget | new | planned | L-Workspaces | yes | config |
-| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | new | planned | L-B | yes | config |
+| CAP-WS-COPY-ITEM | "Copy to workspace…" on a dashboard, rule or theme, keeping its origin | cut | cut | L-B | no | config |
 | CAP-WS-UI-MEMORY | UI memory (tabs, selections, layouts) scoped per workspace in localStorage | new | planned | L-Workspaces | yes | none |
 | CAP-WS-RESUME | Import sessions and AI threads survive a switch and come back with their workspace | new | planned | L-Assistant | yes | config |
-| CAP-WS-ALLOW-AI | "Allow AI in this workspace" switch, stored in the folder so the policy travels (default on; AI… | new | planned | L-A | yes | config |
+| CAP-WS-ALLOW-AI | "Allow AI in this workspace" switch, stored in the folder so the policy travels (default on; AI… | new | planned | L-Settings | yes | config |
 | CAP-WS-SETTINGS | Settings → Workspace: name, folder, ledger root or external reference, documents folder… | new | planned | L-Workspaces | yes | ledger |
 | CAP-MIRROR-EXTERNAL | Stable read-only mirror path with Copy / Reveal, and a documented `r_*` view surface for outside… | new | deferred | M7 | no | none |
 | CAP-SHELL-OPEN | File association (alternate handler), single-instance forward, drag-and-drop a ledger, CLI… | new | partial | Platform | yes | config |
 | CAP-SHELL-RECENTS | OS "Open Recent" menu / jump list from the registry | new | deferred | M2 | no | config |
-| CAP-LEGACY-ADOPT | Bring in a v0.2/v0.3 install: detect it, classify each ledger, copy settings, rules and dashboards | new | planned | L-Workspaces | yes | ledger |
+| CAP-LEGACY-ADOPT | Move from a v0.2/v0.3 install: a docs page, and Open your ledger… copying each ledger in (Copy… | new | planned | L-Workspaces | yes | ledger |
 | CAP-LEGACY-COEXIST | Share a ledger with a running legacy app: take every legacy lock, banner when a legacy app runs… | new | cut | M3 | n/a | config |
 | CAP-WS-MULTIWINDOW | Several native windows on different workspaces | cut | cut | M2 | n/a | none |
 
@@ -153,7 +153,8 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-RECON-IMPORT-CHECK | During import, opening balance + lines = closing balance is checked, and a `balance` assertion is… | new | planned | L-A | yes | ledger |
 | CAP-RECON-AUTO-ACCEPT | The offered assertion is accepted by default only when the internal check passed, the day is fully… | new | planned | L-A | yes | ledger |
 | CAP-RECON-THROUGH | Per account and currency: "reconciled through <date>" and the difference, derived from `balance`… | new | planned | L-A | yes | none |
-| CAP-RECON-ASSISTANT | The assistant can parse a pasted statement and explain a residual, using the same matcher | new | planned | L-Assistant | yes | none |
+| CAP-RECON-ASSISTANT | The AI Assistant reconciles from the chat when asked there (Reconcile's compare, "Looks right?"… | new | planned | L-Assistant | yes | none |
+| CAP-RECON-AI-READ | Reconcile's From AI tab: Read with AI fills the normal Reconcile screen (dates, closing, lines) for… | new | planned | L-Assistant | no | ledger |
 | CAP-RECON-TICKOFF | Manual: the statement's date and closing balance (start and opening optional) | new | planned | L-A | yes | ledger |
 | CAP-RECON-AGREEMENT | Where the ledger and the statement agree: the newest passing check | new | planned | L-A | yes | none |
 | CAP-RECON-RESUME | A reconciliation in progress is kept on this computer until saved or discarded | new | planned | L-A | yes | none |
@@ -384,6 +385,9 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-AI-CHAT | Chat: streamed answers, reasoning ("thinking") block, tool-call badges, New Chat, composer with… | change | planned | L-Assistant | yes | none |
+| CAP-AI-PANEL | The AI Assistant beside any page (⌘J, a top-bar button) and as its own page, one chat | new | planned | L-Assistant | no | none |
+| CAP-AI-HANDOFF | "Ask AI Assistant…" from a screen hands a job of several steps to the chat with the screen's context | new | planned | L-Assistant | no | none |
+| CAP-AI-USAGE | Tokens used per chat, shown in the chat's ⋯ menu ("This chat used 48,200 tokens (3,100 in answers)") | new | planned | L-Assistant | no | none |
 | CAP-AI-MARKDOWN | Answers rendered as markdown | change | planned | L-Assistant | yes | none |
 | CAP-AI-MODES | Two modes: attaching a file forces rule-setup mode (no ledger tools) | change | planned | L-Assistant | yes | none |
 | CAP-AI-RULES | Create CSV, XLS or email import rules from an attached file: quick-fill fields (save as, account… | change | planned | L-Assistant | yes | config |
@@ -415,8 +419,9 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-SET-ACCOUNTS | Default currency and default unknown account (free text) | change | planned | L-Settings | yes | config |
 | CAP-SET-OPCURRENCY | Operating currencies: chips, add with validation, save writes `option "operating_currency"` to the… | change | planned | L-Settings | yes | ledger |
 | CAP-SET-AI | AI section: Finzytrack AI toggle and token (hidden in v0.4.0 with Finzytrack AI mode, DECIDED… | change | planned | L-A | yes | config |
-| CAP-SET-CATEGORIZATION | Categorization on/off and engine (classifier or AI) | keep | planned | L-A | yes | config |
-| CAP-SET-EMAIL | Email import: enabled, default lookback days, max emails, IMAP timeout, default parsing mode | keep | planned | L-A | yes | config |
+| CAP-SET-CATEGORIZATION | Categorization: no on/off switch and no engine choice (Suggest categories is a button; the AI… | change | planned | L-Settings | yes | none |
+| CAP-SET-CATEGORY-RULES | Settings → Categories: your rules for categories, ordered, first match wins | new | planned | L-Settings | yes | config |
+| CAP-SET-EMAIL | Email import: enabled, default lookback days, max emails, IMAP timeout, default parsing mode | change | planned | L-A | yes | config |
 | CAP-SET-BACKUP | Backups on/off and retention count (applied live) | change | planned | L-Settings | yes | config |
 | CAP-SET-LOGGING | Log level (live), max file size, rotated files kept | keep | planned | L-Settings | yes | config |
 | CAP-SET-SERVER | Server host and port (restart required) | change | planned | L-Settings | yes | config |
@@ -459,7 +464,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | ID | Capability | v0.4 | Status | Milestone | Blocks release | Writes |
 |---|---|---|---|---|---|---|
 | CAP-DATA-SEED | First-run seeding of rules, dashboards and themes from the shipped template | change | planned | L-Workspaces | yes | config |
-| CAP-DATA-SEED-REFRESH | Demo refresh: demo ledger replaced with consent and a backup | change | planned | L-Workspaces | yes | ledger |
+| CAP-DATA-SEED-REFRESH | Demo refresh: demo ledger replaced with consent and a backup | cut | cut | L-Workspaces | no | ledger |
 | CAP-DATA-DEMO-GEN | Demo ledger: one hand-written generator on a fixed calendar, date-shifted at build time (interest… | change | partial | L-Workspaces | yes | ledger |
 | CAP-DATA-RECIPE-MIGRATION | Dashboard v1 → v2 (steps) migration with backups, as a startup task | change | planned | L-B | yes | config |
 | CAP-DATA-CURRENCY-UPGRADE | Currencies vs holdings upgrade (Layer 1/2) | change | planned | L-Investments | yes | ledger |

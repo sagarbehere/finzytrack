@@ -1244,3 +1244,21 @@ Format:
 - Expected effect: what an agent reads per slice falls to about 35 KB; stale-claim findings in reviews fall. Metric: the sizes (targets in `rewrite-2026-12.md`); class (e) stale-doc findings per broad review.
 - Status: new (built in P6-P9).
 - Owner approval: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session; option C includes B's docs diet). Covers S1017.
+
+## IMP-0139: INV-25 amended: the demo's aside folder and start-up sweep, its refusal while a save journal is open, and Forget removing the workspace's secrets file (L-Workspaces, 2026-12-19)
+- Trigger: owner request (the L-Workspaces design: review T13 of draft 3, the technical re-read's T2 and T15 of draft 4).
+- What changed: invariant: `design/INVARIANTS.md` INV-25's Rule and Enforced by (review:L-workspaces/joint-read A6); ADR-0022 amendment of 2026-12-19; ADR-0021 amendment of 2026-12-19 (on `lane/import`, S1505).
+- PROCESS.md section: none.
+- Why: the demo's replacement needs a crash-safe order (aside, make, remove) and must not remove a demo with an unfinished save; a forgotten workspace's saved passwords would otherwise stay on disk where no screen can see or remove them.
+- Expected effect: no removal path outside INV-25's named ones. Metric: none.
+- Status: new.
+- Owner approval: "As written + Forget (Rec.)" (2026-12-19, in session, question dialog on the L-Workspaces re-read, Q-A; the L-Workspaces commit, S1026).
+
+## IMP-0140: INV-26 narrowed to Copy without the legacy lock; its corpus test kept whole (L-Workspaces, 2026-12-19)
+- Trigger: owner request (the L-Workspaces design: Q2 and F1 of draft 1; the technical re-read's T4 of draft 4).
+- What changed: invariant: `design/INVARIANTS.md` INV-26's Rule and Enforced by (review:L-workspaces/joint-read A7); ADR-0062 and ADR-0020 amendments of 2026-12-18.
+- PROCESS.md section: none.
+- Why: moving from 0.2/0.3 is a docs page (owner, 2026-12-17); the copy tries no lock and refuses a source that changed; ADR-0043's gate item 4 still needs the corpus test, after a v0.4 session and interrupted mid-run.
+- Expected effect: none on the old install's files. Metric: none.
+- Status: new.
+- Owner approval: "Doc only" and "Doc only, as picked" (2026-12-17, in session); "Restore both (Rec.)" (2026-12-19, question dialog on the L-Workspaces re-read, Q-C; the L-Workspaces commit, S1026).

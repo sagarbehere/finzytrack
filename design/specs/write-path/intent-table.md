@@ -492,7 +492,7 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `recon.proceed`
 
-- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT; CAP-RECON-TICKOFF; CAP-RECON-WRITE-OFF; CAP-RECON-MCP
+- **Capabilities:** CAP-RECON-STATEMENT; CAP-AI-LEDGER-WRITES; CAP-AI-ATTACH-INTENT; CAP-RECON-TICKOFF; CAP-RECON-WRITE-OFF; CAP-RECON-MCP; CAP-RECON-AI-READ
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** insert; replace
@@ -791,7 +791,6 @@ Capability rows that write the ledger and that no row above cites, with why (BL-
 | `CAP-DATA-BACKUPS` | machinery: ADR-0012 (the backup before each write and the save's rollback; the restore of a run's backup is ADR-0019's) |
 | `CAP-DATA-NEWER-REFUSE` | machinery: ADR-0019 ("restore backup of run X" puts back the bytes that run backed up) |
 | `CAP-AI-PROPOSALS` | machinery: ADR-0038 (an AI proposal is previewed and confirmed through the one plan store; its ledger write is the mutator of what it proposes, CAP-AI-LEDGER-WRITES) |
-| `CAP-WS-MULTI-ROOT-COPY` | pending: BL-0311 (a copied workspace for another root ledger of the folder) |
 | `CAP-WS-SETTINGS` | pending: BL-0311 (whether its documents-folder field writes `option "documents"` through doc.documents-option is not specified) |
 | `CAP-DATA-CURRENCY-UPGRADE` | pending: BL-0311 (the ISO-codes-are-cash migration: what it writes is not specified) |
 | `CAP-NOTIFY-STARTUP` | pending: BL-0311 (the startup gate runs consented migrations; whether one writes the ledger is not specified) |
