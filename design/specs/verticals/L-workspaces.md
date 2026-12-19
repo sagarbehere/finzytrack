@@ -558,7 +558,7 @@ ledger that runs code (ADR-0040, not in v0.4.0; D7's trust line not taken); ever
 | Job cancel (`cancelled_text`, `too_late`): a cancel of a started job ends its engine and returns no result (`create.py`'s `run`: `WorkResult(None)`); no cleanup listing runs | built for the jobs; no route for these dialogs | `platform/engine_jobs/` (`scheduler.py` `CancelAnswer`) |
 | Engine bundle: Beancount 3.2.3 and beanquery 0.2.0 only; built-in `beancount.plugins.*` work, no other plugin package | built | `engine/uv.lock` (BL-1071) |
 | Copy-in with v0.3 lock naming | dev script (S0216); stays a dev tool | `backend/scripts/copy_in.py` |
-| Pin, rename, forget routes | parked patch (S0214, base ffddb7fc) | `finzytrack-design/2026-12-03-replan/s0214-parked/` |
+| Pin, rename, forget routes | parked patch (S0214, base ffddb7fc) | review:s0214-parked (the parked patch, in the owner's private review archive) |
 | Kernel answer book for `stage` repeats | built for workspace scope only (S0307; `ops/dispatcher.py` line 233); memory only (its docstring's stated limit) | `app.workspaces.answers` |
 | Read-by-path port | built (S1500, `lane/import` only until its merge into `next`, T16): `app.platform.file_read.read_by_path` | shared-layer §4.3 (`lane/import`'s text) |
 | Test-copy mark `CopyMark` and the promotion guard's use of it | type and guard built; no job writes the mark (BL-0267) | `workspaces/writes.py` |
@@ -911,8 +911,8 @@ review:L-workspaces/joint-read, "Amendments the commit makes".
 | CAP-SETUP-EXISTING | keep, by copy (WS4); a ledger already in a workspace refused (D4); own plugin files copied (WS4b), common plugin packages bundled (WS12) | ADR-0072; owner Q1; Q-B "Own files + popular pkgs (Rec.)" |
 | CAP-SETUP-DEMO-MODE | served by CAP-WS-DEMO | — |
 | CAP-WS-LEDGER-SWITCH | built (the switcher) | — |
-| CAP-WS-MULTI-ROOT-COPY | **cut**: repeat Open your ledger… per ledger (doc) | owner: "Cut as rare" |
-| CAP-WS-SHARED-CONFIG | **cut**: per workspace; files copied by hand | owner: "Cut as rare" |
+| CAP-WS-MULTI-ROOT-COPY | **cut**: repeat Open your ledger… per ledger (doc) | the orchestrator's "Cut as rare", accepted without objection (owner, 2026-12-17) |
+| CAP-WS-SHARED-CONFIG | **cut**: per workspace; files copied by hand | the orchestrator's "Cut as rare", accepted without objection (owner, 2026-12-17) |
 | CAP-WS-SWITCH | built; badges, order, type-ahead (WS6) | — |
 | CAP-WS-CREATE | keep Blank (WS3); "from settings of <workspace>" **cut** | owner: "Accept all (Recommended)" |
 | CAP-WS-PORTABLE | keep: tests only (WS10) | INV-27 |
@@ -926,7 +926,7 @@ review:L-workspaces/joint-read, "Amendments the commit makes".
 | CAP-LEGACY-ADOPT | **change: a docs page** (WS11) plus copy in (WS4) with no lock try; detection, the plan, the lock, copying settings, rules, dashboards and secrets cut | owner: "moving from v0.2.x/v0.3 is a docs page" |
 | CAP-DOC-LOCATION | keep: new workspaces `documents/`; copy keeps an inside documents folder, moves an outside one (D6) | owner D6 "Keep the ledger's own (Recommended)" |
 | CAP-DATA-SEED | change: nothing seeded into a workspace; shipped dashboards, themes and example rules read from the app's packs (D23) | ADR-0019 content packs |
-| CAP-DATA-SEED-REFRESH | **cut**; the demo is replaced on update (WS7) | owner: "Cut as rare" |
+| CAP-DATA-SEED-REFRESH | **cut**; the demo is replaced on update (WS7) | the orchestrator's "Cut as rare", accepted without objection (owner, 2026-12-17) |
 | CAP-DATA-DEMO-GEN | keep: packaging here (WS7) | ADR-0022 |
 | CAP-DATA-NEWER-REFUSE | built; "restore backup of run X" **cut** for 0.4 | owner: "Accept all (Recommended)" |
 | CAP-DATA-BACKUPS | built (S0074) | owner: "Keep: backups before every write" |

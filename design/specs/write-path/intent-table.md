@@ -764,15 +764,15 @@ What each ledger-writing mutator may change. Column meanings and rules: [README.
 
 ### `ws.refresh-demo`
 
-- **Capabilities:** CAP-DATA-SEED-REFRESH; CAP-WS-DEMO
+- **Capabilities:** CAP-WS-DEMO
 - **Kind of edit:** many
 - **Old endpoint:** n/a
 - **Edits:** replace_file
-- **Files:** the demo workspace folder only (INV-25: `kind: demo` and the realpath of the app's demo path, no symlinks)
-- **Intended change:** the demo's files replaced as a whole by the generator's output for the new build anchor (the one replacement in the system, INV-25, ADR-0022); if the demo was edited, one previous copy is kept in a hidden folder inside the app data dir first
+- **Files:** the demo workspace folder only, and its aside folder `<app_local_data>/demo.old-<build>/` (INV-25 as amended 2026-12-19: manifest `kind: demo` and the realpath exactly the app's demo path, no link)
+- **Intended change:** the demo's files replaced as a whole by the generator's output for the new build anchor (the one removal of a folder in the system, INV-25 as amended 2026-12-19, ADR-0022 as amended): the old folder renamed aside, the new demo made, the aside folder removed; a left-over aside folder removed at start under the same checks; nothing of the old demo is kept, the notice says so. (Forget's removal of the workspace's secrets file is an app file, not this mutator's; INV-25.)
 - **Metadata written:** —
 - **The preview may list (never a refusal, ADR-0067):** —
-- **Refused when:** policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a symlink (INV-25)
+- **Refused when:** policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a link; the aside folder is linked or not the app data folder's aside name (INV-25); policy: an unfinished save journal names a file in the demo (recovery runs first; INV-25 as amended 2026-12-19)
 - **v0.3 oracle expectation:** none: no old endpoint
 - **Status:** draft
 - **Milestone:** M3

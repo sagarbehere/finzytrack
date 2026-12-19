@@ -301,7 +301,7 @@ Each entry: what is built, the exit beyond §3.2, and the dogfood rule. Detail p
 - **Needs G1** (it creates ledger files through the contract).
 - **Built:** the lifecycle executor and migration framework (plan, consent, backup, apply, record; never write newer, INV-17); content packs; demo workspace replacement (INV-25); legacy detection and **adoption by Copy**, the only mode, refused while the old app holds its lock (ADR-0020, ADR-0062); one v0.4 instance per app root is enforced earlier, in M2 (BL-0100); Bring-in, secrets; test copies; the first mutators `create_ledger_set` and `seed_demo`.
 - **Also an exit item:** the concrete recipe schema v3, settled here so M7's engine work can start early.
-- **Exit:** adoption leaves the old install byte-identical, run twice and interrupted; every migration idempotent and dry-runnable; a newer workspace refused with "restore backup of run X"; the legacy-lock detection test (INV-26); data-safety and security red teams.
+- **Exit:** adoption leaves the old install byte-identical, run twice and interrupted; every migration idempotent and dry-runnable; a newer workspace refused with "restore backup of run X"; INV-26's corpus test (after a v0.4 session, cancelled and killed mid-copy; the legacy-lock detection test went with ADR-0062's amendment of 2026-12-18); data-safety and security red teams.
 - **Dogfood:** read-only on the book of record; you may adopt your real install **by Copy** after the adoption corpus passes on a copy of it (R5).
 
 ### M4: Accounts (L)

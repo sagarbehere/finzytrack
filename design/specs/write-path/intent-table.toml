@@ -801,15 +801,15 @@ adrs = ["ADR-0020", "ADR-0017", "ADR-0062", "ADR-0063"]
 
 [[mutator]]
 id = "ws.refresh-demo"
-caps = ["CAP-DATA-SEED-REFRESH", "CAP-WS-DEMO"]
+caps = ["CAP-WS-DEMO"]
 kind = "many"
 old = "n/a"
 edits = ["replace_file"]
-files = "the demo workspace folder only (INV-25: `kind: demo` and the realpath of the app's demo path, no symlinks)"
-intent = "the demo's files replaced as a whole by the generator's output for the new build anchor (the one replacement in the system, INV-25, ADR-0022); if the demo was edited, one previous copy is kept in a hidden folder inside the app data dir first"
+files = "the demo workspace folder only, and its aside folder `<app_local_data>/demo.old-<build>/` (INV-25 as amended 2026-12-19: manifest `kind: demo` and the realpath exactly the app's demo path, no link)"
+intent = "the demo's files replaced as a whole by the generator's output for the new build anchor (the one removal of a folder in the system, INV-25 as amended 2026-12-19, ADR-0022 as amended): the old folder renamed aside, the new demo made, the aside folder removed; a left-over aside folder removed at start under the same checks; nothing of the old demo is kept, the notice says so. (Forget's removal of the workspace's secrets file is an app file, not this mutator's; INV-25.)"
 meta = []
 ack = []
-refuses = ["policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a symlink (INV-25)"]
+refuses = ["policy: the folder is not the app's demo path, is not `kind: demo`, or is reached through a link; the aside folder is linked or not the app data folder's aside name (INV-25)", "policy: an unfinished save journal names a file in the demo (recovery runs first; INV-25 as amended 2026-12-19)"]
 oracle = ["none: no old endpoint"]
 status = "draft"
 milestone = "M3"

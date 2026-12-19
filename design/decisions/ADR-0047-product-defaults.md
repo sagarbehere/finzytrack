@@ -43,3 +43,6 @@ Owner, 2026-12-13: "Yes, on request (Recommended)" (fetched only when the user p
 - Prices are fetched only on request: the Update prices button, an AI's `prices.update`, or a dashboard action. The first fetch in a workspace asks once (workspace policy in `.finzytrack/settings.yaml`, written only by the window); Settings can withdraw it.
 - The same press back-fills month-end prices for every month a commodity was held, sold holdings included.
 - CAP-PRICE-AUTO is `cut`; CAP-PRICE-FX is `deferred`; BL-0177 stays as `prices.update`'s single-flight join. "Effective yield (per year)" is kept.
+
+## Note of 2026-12-19 (S1026): the demo keeps no previous copy
+The decision's "Demo refresh" line ("if it was edited, one previous copy is kept in a hidden folder") is superseded by ADR-0022's amendment of 2026-12-19 (L-Workspaces; owner, 2026-12-17: "Accept all (Recommended)"; INV-25 as amended): nothing of the old demo is kept, and the notice reads "The demo was updated. Any changes you made to it were replaced."

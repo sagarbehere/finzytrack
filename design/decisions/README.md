@@ -62,7 +62,7 @@ This folder holds the architecture decision records of Finzytrack v0.4: why the 
 | [ADR-0044](ADR-0044-process-lanes-and-review-cadences.md) | Process lanes and review cadences | Accepted | 2026-10-24 | process |
 | [ADR-0045](ADR-0045-local-agents-deterministic-ci-direct-commits.md) | Agents run locally; CI runs deterministic gates only; direct commits on `next` | Accepted; amended by ADR-0058 | 2026-10-24 | process, CI, repository |
 | [ADR-0046](ADR-0046-g1-checkpoint-and-pilot.md) | The G1 go/no-go checkpoint, the pilot, and the M1a/M1b split | Accepted | 2026-10-24 | process, planning |
-| [ADR-0047](ADR-0047-product-defaults.md) | Product defaults for v0.4.0 | Accepted; amended 2026-12-15 (prices only on request, S0339) | 2026-10-24 | product |
+| [ADR-0047](ADR-0047-product-defaults.md) | Product defaults for v0.4.0 | Accepted; amended 2026-12-15 (prices only on request, S0339); note 2026-12-19 (the demo keeps no previous copy, ADR-0022; S1026) | 2026-10-24 | product |
 | [ADR-0048](ADR-0048-v0-2-2-names-kept-through-0-4-x.md) | v0.2.2 mirror tables and compute functions keep their names through 0.4.x | Accepted; the `lots` part awaits the owner's re-confirmation | 2026-10-24 | mirror, recipes, compatibility |
 | [ADR-0049](ADR-0049-account-move-merge-delete.md) | Account rename, merge and delete are built on one move-postings primitive | Accepted; amended 2026-12-12 (merge offers the budget move and close; rename moves a folder on request; S0309) | 2026-10-24 | accounts, write path |
 | [ADR-0050](ADR-0050-agent-level-architecture-and-toolchain-choices.md) | Agent-level architecture and toolchain choices | Accepted; amended by S0056 (Vue 3) | 2026-10-24 | architecture, stack, verification |
