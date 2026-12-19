@@ -59,7 +59,8 @@ class SharedRepo(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.base = Path(self.tmp.name)
-        (self.base / "gitconfig").write_text("")
+        # BL-1509: no git here starts automatic maintenance in the background (its lock appeared in the snapshot).
+        (self.base / "gitconfig").write_text("[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
         self.env = {k: v for k, v in os.environ.items() if k not in OWN_DROP}
         self.env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(self.base / "gitconfig"),
                         GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@example.com", GIT_COMMITTER_NAME="a",
@@ -87,6 +88,28 @@ class SharedRepo(unittest.TestCase):
         changed = sorted(k for k in set(self.before) | set(after) if self.before.get(k) != after.get(k))
         self.assertEqual(changed, [], "the shared repository's git folder changed")
         self.assertIn(b"bare = false", after["config"])
+
+
+class TheRigStartsNoBackgroundMaintenance(SharedRepo):
+    """BL-1509 (lane/import's row; third sighting: S0303 on ab8eacec, S1501 on 5ddefc03, lane/import 310e1e88): a
+    commit in the rig started git's automatic maintenance detached, which could take `objects/maintenance.lock` in the
+    shared repository around the `before` snapshot, so `assert_unchanged` saw a change the hook never made. The rig's
+    global config turns automatic maintenance off, so no git these tests run starts it (git's own trace shows the
+    spawn: `run_command: git maintenance run --auto`, or `gc --auto` on an older git)."""
+
+    def test_a_commit_in_the_rig_starts_no_automatic_maintenance(self) -> None:  # must-not-pass: the spawn
+        trace = self.base / "trace"
+        (self.shared / "b.txt").write_text("b\n")
+        self.run_git(self.shared, "add", "b.txt")
+        subprocess.run(["git", "commit", "-q", "-m", "second"], cwd=self.shared, check=True, capture_output=True,
+                       env={**self.env, "GIT_TRACE": str(trace)})
+        spawned = [line for line in trace.read_text().splitlines()
+                   if "run_command:" in line and ("maintenance run" in line or "gc --auto" in line)]
+        self.assertEqual(spawned, [])
+
+    def test_the_rigs_config_turns_automatic_maintenance_off(self) -> None:
+        self.assertEqual(self.run_git(self.shared, "config", "--get", "maintenance.auto").strip(), "false")
+        self.assertEqual(self.run_git(self.shared, "config", "--get", "gc.auto").strip(), "0")
 
 
 class TheRunnerClearsGitsEnvironment(SharedRepo):

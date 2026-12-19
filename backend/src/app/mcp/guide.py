@@ -59,12 +59,14 @@ RECIPES: Final = (
             RecipeStep(
                 "transactions_add",
                 "Propose it with those account names and a reason (the user's request). Pass on plan_id and "
-                "preview_hash; if the answer has ack_required, tell the user first.",
+                "preview_hash. Then tell the user in one short message what you intend (its summary, net effect and "
+                'warnings, ack_required included) and ask "Looks right?".',
             ),
             RecipeStep(
                 "changes_apply",
-                "Save the plan by naming plan_id and preview_hash (and the acknowledged error keys, only if the user "
-                "agreed). Pass on change_id.",
+                "Only when the user agrees: save the plan by naming plan_id and preview_hash (and the acknowledged "
+                "error keys, only if the user agreed to them in that question). Pass on change_id, then tell the user "
+                "the summary, net effect and the change's Activity link.",
             ),
             RecipeStep(
                 "changes_get", "Only when the status is queued or pending: ask again with change_id until it settles."
@@ -74,6 +76,8 @@ RECIPES: Final = (
             "Never invent an account name: on ACCOUNT_UNKNOWN, pick a listed account or ask the user.",
             "Amounts are exact decimal texts: write them as the user or the statement gives them.",
             "Never propose the same transaction again while its change is queued or pending.",
+            'Ask "Looks right?" once per plan, never per transaction; if the user wants it different, propose '
+            "again and ask again.",
             "To add a transaction like one transactions_list answered, copy it without its id, content_hash and "
             "key_digest: those name the listed one, and transactions_add refuses them.",
         ),
@@ -91,13 +95,15 @@ RECIPES: Final = (
             RecipeStep(
                 "transactions_propose_edit",
                 "Propose the change with that target and a reason (the user's request); to delete it, "
-                "transactions_propose_delete. Pass on plan_id and preview_hash; if the answer has ack_required, tell "
-                "the user first.",
+                "transactions_propose_delete. Pass on plan_id and preview_hash. Then tell the user in one short "
+                'message what you intend (its summary, net effect and warnings, ack_required included) and ask "Looks '
+                'right?".',
             ),
             RecipeStep(
                 "changes_apply",
-                "Save the plan by naming plan_id and preview_hash (and the acknowledged error keys, only if the user "
-                "agreed). Pass on change_id.",
+                "Only when the user agrees: save the plan by naming plan_id and preview_hash (and the acknowledged "
+                "error keys, only if the user agreed to them in that question). Pass on change_id, then tell the user "
+                "the summary, net effect and the change's Activity link.",
             ),
         ),
         (
@@ -107,6 +113,8 @@ RECIPES: Final = (
             "A posting is named by its source_index; a cost you send keeps the lot's date and label unless you give "
             "them.",
             "If the change to correct was just saved by Finzytrack, the user may prefer to undo it (see undo_change).",
+            'Ask "Looks right?" once per plan, never per transaction; if the user wants it different, propose '
+            "again and ask again.",
         ),
     ),
     Recipe(
@@ -120,15 +128,16 @@ RECIPES: Final = (
             ),
             RecipeStep(
                 "changes_propose_undo",
-                "Propose the undo with that change_id and a reason. Pass on plan_id and preview_hash.",
+                "Propose the undo with that change_id and a reason. Pass on plan_id and preview_hash. Then tell the "
+                'user in one short message what it removes, that an undo is final, and ask "Looks right?".',
             ),
-            RecipeStep("changes_apply", "Save the undo by naming plan_id and preview_hash."),
+            RecipeStep("changes_apply", "Only when the user agrees: save the undo by naming plan_id and preview_hash."),
         ),
         (
             "On CHANGE_TOUCHED_LATER, undo the later changes it names first, newest first.",
             "To undo several changes, undo them one at a time, newest first.",
-            "An undo is final: it cannot be undone. Tell the user what it removes before you apply it, unless they "
-            "asked for exactly this undo.",
+            'An undo is final: it cannot be undone. Ask "Looks right?" once per plan, even when the user asked for '
+            "exactly this undo.",
         ),
     ),
     Recipe(

@@ -210,6 +210,27 @@ def test_a_surrogate_pair_is_text_and_passes() -> None:
     assert answer == {"jsonrpc": "2.0", "id": "\U0001f600", "result": {}}
 
 
+def test_s1025_the_instructions_say_to_ask_looks_right_and_apply_only_when_the_user_agrees() -> None:
+    """S1025 (BL-1068; ADR-0076 amendment of 2026-12-19; owner: "This is what I'm intending to do. Looks right?";
+    shared-layer §4.4): item 5 no longer applies at once; it proposes, tells the user what it intends, asks "Looks
+    right?" and applies only on agreement, once per plan; acknowledgements only after the user agreed to them in that
+    question; the review afterwards (Activity, Undo, an undo final) stays. Still within the 25-line cap."""
+    instructions: str = agent().result("initialize", {"protocolVersion": LATEST_HANDSHAKE_VERSION})["instructions"]
+    flat = " ".join(instructions.split())
+    assert "apply it at once" not in flat
+    for needed in (
+        "When the user asked for the change, propose it, tell them in one short message what you intend (its summary, "
+        'net effect and warnings), ask "Looks right?" and apply only when they agree: once per plan, never per '
+        "transaction.",
+        "Then give its summary, net effect and link: they review it in Finzytrack's Activity and can undo it there, "
+        "except an undo, which is final.",
+        "in acknowledged_error_keys only if they agreed to them in that question.",
+    ):
+        assert needed in flat, needed
+    assert len(instructions.splitlines()) <= 25
+    assert max(len(line) for line in instructions.splitlines()) <= 120
+
+
 def test_the_instructions_never_promise_undo_for_an_undo_the_agent_applied() -> None:
     """S0317 verifier F1 (adopted): ADR-0076's note of 2026-12-13 and shared-layer §3.3: an AI's undo is final, so the
     line that tells the agent to say the user "can undo it there" must except an undo (the outcome relayed is exact,

@@ -20,6 +20,12 @@ misspelt in both parts (`accout_lst`) is not seen.
 
 The check is `guidance_problems`, run on the product's catalogue (it must answer nothing) and, rule by rule, on a
 planted catalogue that breaks exactly that rule (EP-29: each rule beside the case that must not pass).
+
+**"Looks right?" before an apply** (S1025, BL-1068; ADR-0076 amendment of 2026-12-19; owner: "This is what I'm
+intending to do. Looks right?"): every recipe that reaches `changes_apply` has the user asked `ask "Looks right?"` in
+the step just before it, its apply step begins "Only when the user agrees", and a pitfall says to ask once per plan;
+every instructions text that names `changes_apply` says to ask "Looks right?", to apply only when they agree, and to
+ask once per plan, never per transaction. Guidance only: Finzytrack cannot see an AI app's chat.
 """
 
 from __future__ import annotations
@@ -36,7 +42,7 @@ from pydantic import BaseModel
 from app.main import REGISTRY
 from app.mcp.guide import RECIPES, Recipe, RecipeStep
 from app.mcp.jobs import JOBS, MAX_DESCRIPTION, PLANNED, GuideJob, describe
-from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS
+from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS, READ_INSTRUCTIONS
 from app.ops.op import NoInput, Op, WrongTool, query
 from app.platform.errors import ErrorCode, ErrorSpec, specs
 
@@ -72,6 +78,16 @@ INSTRUCTIONS_TOOL = "the instructions name a tool that does not exist"
 JOB_NAMES_TOOL = "a job's sentence names a tool"
 JOB_NOT_A_SENTENCE = "a job is one plain sentence: lower-case first word, no final full stop, no backticks"
 JOB_TWICE = "a job key is listed twice"
+RECIPE_NO_ASK = 'a recipe applies without asking "Looks right?" in the step before'
+RECIPE_APPLY_UNAGREED = 'a recipe\'s apply step does not begin "Only when the user agrees"'
+RECIPE_NOT_ONCE = "a recipe that applies does not say to ask once per plan"
+INSTRUCTIONS_NO_ASK = 'instructions that name the apply tool do not say to ask "Looks right?" before it'
+
+APPLY_TOOL = "changes_apply"
+ASK = 'ask "Looks right?"'
+AGREED = "Only when the user agrees"
+ONCE = "once per plan"
+INSTRUCTIONS_ASK = (ASK, "apply only when they agree", "once per plan, never per transaction")
 
 
 def open_rows() -> frozenset[str]:
@@ -98,8 +114,9 @@ def guidance_problems(
     planned: Sequence[tuple[str, str]] = PLANNED,
     registry: Sequence[ErrorSpec] | None = None,
     recipes: Sequence[Recipe] = RECIPES,
-    instructions: Sequence[str] = (INSTRUCTIONS, KEYLESS_INSTRUCTIONS),
+    instructions: Sequence[str] = (INSTRUCTIONS, READ_INSTRUCTIONS, KEYLESS_INSTRUCTIONS),
     rows: frozenset[str] | None = None,
+    applies: str = APPLY_TOOL,
 ) -> list[str]:
     """Every way the catalogue breaks §4.6 item 4, each as `<tool or job>: <rule>`; empty when it holds."""
     specs_by_code = {s.code: s for s in (specs() if registry is None else registry)}
@@ -194,9 +211,30 @@ def guidance_problems(
             _unknown_tools((recipe.job, *(s.does for s in recipe.steps), *recipe.pitfalls), ops, topics)
         ):
             out.append(f"{recipe.topic}: {RECIPE_TEXT_TOOL} ({word})")
+        out.extend(f"{recipe.topic}: {rule}" for rule in _unasked(recipe, applies))
 
     for word in sorted(_unknown_tools(instructions, ops, topics)):
         out.append(f"{word}: {INSTRUCTIONS_TOOL}")
+    for text in instructions:
+        flat = " ".join(text.split())
+        if applies in flat:
+            out.extend(f"{phrase}: {INSTRUCTIONS_NO_ASK}" for phrase in INSTRUCTIONS_ASK if phrase not in flat)
+    return out
+
+
+def _unasked(recipe: Recipe, applies: str) -> list[str]:
+    """The "Looks right?" rules a recipe breaks (S1025): each apply step follows a step that asks, and waits for the
+    user's agreement; a pitfall says once per plan. A recipe that never applies needs none of it."""
+    out: list[str] = []
+    for i, step in enumerate(recipe.steps):
+        if step.tool != applies:
+            continue
+        if i == 0 or ASK not in recipe.steps[i - 1].does:
+            out.append(RECIPE_NO_ASK)
+        if not step.does.startswith(AGREED):
+            out.append(RECIPE_APPLY_UNAGREED)
+    if any(step.tool == applies for step in recipe.steps) and not any(ONCE in p for p in recipe.pitfalls):
+        out.append(RECIPE_NOT_ONCE)
     return out
 
 
@@ -369,6 +407,102 @@ def planted(ops: Iterable[Op[Any, Any]] = GOOD, **kw: Any) -> list[str]:
 
 def test_the_planted_catalogue_holds_every_rule() -> None:
     assert planted() == []
+
+
+# -- "Looks right?" before an apply (S1025, BL-1068) -------------------------------------------------------------------
+
+ASKS = 'Show the user the plan and ask "Looks right?".'
+APPLYING = Recipe(
+    "apply_it",
+    "do the first thing, then save it",
+    (RecipeStep("test_one", ASKS), RecipeStep("test_two", "Only when the user agrees: save it.")),
+    ('Ask "Looks right?" once per plan, never per transaction.',),
+)
+APPLYING_TEXT = (
+    'Propose with test_one, ask "Looks right?" and apply only when they agree (test_two): once per plan, never per '
+    "transaction."
+)
+
+
+def test_every_applying_recipe_and_the_change_instructions_ask_looks_right_before_the_apply() -> None:
+    """The product's text (fails on the base 0348c8ae: item 5 said "apply it at once", and the three applying recipes
+    asked nothing). The inventory, by behaviour: the recipes whose steps reach `changes_apply`."""
+    applying = [r.topic for r in RECIPES if any(s.tool == APPLY_TOOL for s in r.steps)]
+    assert applying == ["add_transaction", "change_transaction", "undo_change"]  # 3 of the 4 recipes
+    for r in RECIPES:
+        assert _unasked(r, APPLY_TOOL) == [], r.topic
+    flat = " ".join(INSTRUCTIONS.split())
+    for needed in INSTRUCTIONS_ASK:
+        assert needed in flat, needed
+    assert "apply it at once" not in flat
+
+
+def test_the_read_and_keyless_instructions_and_a_recipe_that_applies_nothing_say_nothing_of_it() -> None:
+    """What must stay silent: a read key applies nothing, a keyless app reads nothing; `check_balance` saves nothing."""
+    for text in (READ_INSTRUCTIONS, KEYLESS_INSTRUCTIONS):
+        assert "Looks right" not in text
+        assert APPLY_TOOL not in text
+    check = next(r for r in RECIPES if r.topic == "check_balance")
+    assert "Looks right" not in " ".join((check.job, *(s.does for s in check.steps), *check.pitfalls))
+
+
+def test_the_planted_applying_catalogue_holds_the_rule() -> None:
+    """Must pass: a recipe that asks, waits and says once per plan; a recipe with no apply needs none of it; text that
+    names no apply tool needs no question."""
+    assert planted(recipes=(APPLYING,), instructions=(APPLYING_TEXT,), applies="test_two") == []
+    assert planted(recipes=(GOOD_RECIPE,), instructions=("Call test_one, then test_two.",), applies="test_three") == []
+
+
+@pytest.mark.parametrize(
+    ("kw", "found"),
+    [
+        pytest.param(
+            {"recipes": (replace(APPLYING, steps=(RecipeStep("test_one", "Show the plan."), APPLYING.steps[1])),)},
+            f"apply_it: {RECIPE_NO_ASK}",
+            id="the step before the apply does not ask",
+        ),
+        pytest.param(
+            {"recipes": (replace(APPLYING, steps=(APPLYING.steps[1], RecipeStep("test_one", ASKS))),)},
+            f"apply_it: {RECIPE_NO_ASK}",
+            id="the apply comes first: it asks after saving",
+        ),
+        pytest.param(
+            {"recipes": (replace(APPLYING, steps=(APPLYING.steps[0], RecipeStep("test_two", "Save it."))),)},
+            f"apply_it: {RECIPE_APPLY_UNAGREED}",
+            id="the apply does not wait for agreement",
+        ),
+        pytest.param(
+            {"recipes": (replace(APPLYING, pitfalls=("Ask each time.",)),)},
+            f"apply_it: {RECIPE_NOT_ONCE}",
+            id="no once per plan",
+        ),
+        pytest.param(
+            {"instructions": ("Propose with test_one, then apply it at once with test_two.",)},
+            f"{ASK}: {INSTRUCTIONS_NO_ASK}",
+            id="instructions that apply at once",
+        ),
+        pytest.param(
+            {
+                "instructions": (
+                    'Propose with test_one, ask "Looks right?", then test_two: once per plan, never per transaction.',
+                )
+            },
+            f"apply only when they agree: {INSTRUCTIONS_NO_ASK}",
+            id="instructions that ask but do not wait",
+        ),
+        pytest.param(
+            {"instructions": ('Propose with test_one, ask "Looks right?" and apply only when they agree (test_two).',)},
+            f"once per plan, never per transaction: {INSTRUCTIONS_NO_ASK}",
+            id="instructions that may ask per transaction",
+        ),
+    ],
+)
+def test_a_planted_apply_without_looks_right_is_found(kw: dict[str, Any], found: str) -> None:
+    kw.setdefault("recipes", (APPLYING,))
+    kw.setdefault("instructions", (APPLYING_TEXT,))
+    problems = planted(applies="test_two", **kw)
+    assert found in problems
+    assert planted(applies="test_two", recipes=(APPLYING,), instructions=(APPLYING_TEXT,)) == []
 
 
 @pytest.mark.parametrize(
