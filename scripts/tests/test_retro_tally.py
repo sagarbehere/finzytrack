@@ -209,6 +209,89 @@ class MustNotPass(unittest.TestCase):
         self.assertTrue(r.empty)
 
 
+class VerifierRoundOne(unittest.TestCase):
+    """S1028 verifier round 1: F-1 (prose numbers are not verifier rounds), F-5 (a name list sharing one count),
+    F-6 (a shared trailing false-positive count), F-3 (the finding tables, read reproducibly)."""
+
+    def test_prose_rounds_are_not_verifier_rounds(self):
+        for text in (
+            "- Build 40 min, fix 30 min, findings 0H/1M/2L. Cheaper gate: one table would have saved rounds 2 and 3.",
+            "- Build 40 min, fix 30 min, red team rounds 2, findings 0H/1M/2L.",
+            "- Build 40 min, verifier rounds 2 to 5 in all.",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(parse(text).rounds)
+
+    def test_a_bare_rounds_clause_still_counts(self):
+        self.assertEqual(parse("- Build ~49 min, rounds 1, findings H0/M1/L4.").rounds, 1)
+
+    def test_real_journals_with_prose_round_numbers(self):
+        folder = REPO / "design/journal"
+        for name, allowed in (("S0264", (5, None)), ("S0282", (10, None)), ("S0290", (4, None))):
+            with self.subTest(name=name):
+                path = next(folder.glob(name + "-*.md"))
+                self.assertIn(rt.parse_journal(path.read_text(encoding="utf-8")).rounds, allowed)
+
+    def test_a_name_list_shares_the_next_count(self):
+        r = parse("- Build 5 min. Process checks: invariants, capabilities, gate timer 0 / 0.")
+        self.assertEqual(
+            [(c.canonical, c.catch, c.fp) for c in r.checks],
+            [("invariants", 0, 0), ("capabilities", 0, 0), ("gate timer", 0, 0)],
+        )
+        self.assertEqual(r.problems, [])
+
+    def test_prose_before_a_count_outside_a_checks_label_is_not_a_name_list(self):
+        r = parse("- Cheaper gate: none, a review, invariants 1 catch / 0 false positive.")
+        self.assertEqual([c.canonical for c in r.checks], ["invariants"])
+
+    def test_a_name_list_starts_only_at_the_label_or_after_a_count(self):
+        r = parse(
+            "- Process checks: invariants, capabilities, generated, push gate 0 catch / 0 false positive; the "
+            "backlog ID clash was caught by the orchestrator, not a check; check_deferrals 1 catch / 0 false "
+            "positive."
+        )
+        self.assertEqual(
+            [(c.canonical, c.catch) for c in r.checks],
+            [("invariants", 0), ("capabilities", 0), ("generated", 0), ("push gate", 0), ("deferrals", 1)],
+        )
+
+    def test_a_shared_zero_false_positive_count(self):
+        r = parse("- Process checks: pyright 1 catch, concept_counters 1 catch, 0 false positives.")
+        self.assertEqual(
+            [(c.canonical, c.catch, c.fp, c.half) for c in r.checks],
+            [("pyright", 1, 0, False), ("concept counters", 1, 0, False)],
+        )
+        self.assertEqual(r.problems, [])
+
+    def test_a_shared_nonzero_false_positive_count_is_listed_not_split(self):
+        r = parse("- Process checks: pyright 1 catch, concept_counters 1 catch, 2 false positives.")
+        self.assertEqual([c.fp for c in r.checks], [None, None])
+        self.assertEqual(len(r.problems), 1)
+        self.assertIn("not split", r.problems[0])
+
+    def test_finding_table_rows(self):
+        text = journal("- Build 1 min.") + (
+            "| ID | Severity | Class | Disposition |\n|---|---|---|---|\n"
+            "| F1 | High | a | fixed |\n| F2 | Medium | (c) | row |\n| F1 | High | a | again |\n"
+            "| DS-1 | High | a | = F1 |\n| F3 | Low | e | dropped |\n| F4 | Highish | a | no |\n"
+        )
+        r = rt.parse_journal(text)
+        self.assertEqual(
+            [(i, s, c, p) for i, s, c, p in r.rows],
+            [
+                ("F1", "High", "a", False),
+                ("F2", "Medium", "c", False),
+                ("DS-1", "High", "a", True),
+                ("F3", "Low", "e", False),
+            ],
+        )
+        t = rt.Tally()
+        t.add("S0001-a.md", r)
+        tc = t.table_counts()
+        self.assertEqual(tc["severity"], {"High": 2, "Medium": 1, "Low": 1})
+        self.assertEqual(tc["highs"], ["S0001 F1 (a)"])
+
+
 class Inventory(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

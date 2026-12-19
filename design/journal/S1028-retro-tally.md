@@ -49,7 +49,7 @@
 
 ## Decisions
 - **D1, half-stated check clauses are counted on their stated side and listed** (agent). The brief first listed "a
-  catch with no false-positive count" as not parsed. The inventory has 36 such clauses in 22 slices, most of them
+  catch with no false-positive count" as not parsed. The inventory has 36 such clauses in 22 slices (30 in 19 after the round-1 fixes), most of them
   mutant catches ("mutants 4 catches"); refusing them would drop about 30 real catches from the reflection. The
   tool counts the stated number, never guesses the other, and lists each clause under "Half-stated" by file, so
   nothing is counted silently. The must-not-pass cases kept: words after a lone count ("1 catch so far"), a missing
@@ -85,15 +85,37 @@
   - a short form outside a checks label is not read as a check (`1/0/3/2/5`) →
     `test_a_check_clause_outside_a_checks_label_counts_only_in_full_form`;
   - the inventory adds up, by file → `Inventory.test_counts_in_and_out_add_up`, `TheRealJournals.test_every_journal_is_accounted_for`.
+- Round-1 fix checks (each with its must-not-pass test): a prose round number is not counted (F-1 tests above); a
+  name list takes the count only after a checks label or a check clause, never prose before a count
+  (`test_a_name_list_starts_only_at_the_label_or_after_a_count`,
+  `test_prose_before_a_count_outside_a_checks_label_is_not_a_name_list`); a shared non-zero false-positive count is
+  never split (`test_a_shared_nonzero_false_positive_count_is_listed_not_split`); a `=` pointer row is not a distinct
+  High and an ID twice in one journal counts once (`test_finding_table_rows`).
 - Self-mutation: not run (optional on tooling; the tool guards no ledger data, finance result, real-data privacy or
   product security; it reads the repo's own journals and writes nothing).
 - Population: the inventory is every `*.md` in `design/journal/` at 24a070dc plus this journal: 365 files, 7 outside
   the slice inventory (G1-evidence, G2-broad-review, M0/M1a/M1b/PhaseS exits, README), 151 slices in S0206-S1027
-  (96 full, 45 partial, 8 unparsed, 2 with no Retro), 207 outside the range. Counted out by name in the tool's output.
+  (after the round-1 fixes: 99 full, 41 partial, 9 unparsed, 2 with no Retro), 207 outside the range. Counted out by name in the tool's output.
 - Base-commit failure: `python3 -m unittest scripts/tests/test_retro_tally.py` at the base fails (the module
   `retro_tally` does not exist; one import error), run after the load rule's gate.
 
 ## Verifier
+- Round 1, head d719d7ea: PASS WITH FINDINGS, no High (3 Medium, 3 Low). Wall time: not given to the implementer
+  (T1 starts with the orchestrator's records). Repros adopted into `scripts/tests/test_retro_tally.py`
+  (`VerifierRoundOne`); the reflection's numbers recomputed from the tool after the fixes.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Medium | b | A bare `rounds <n>` in prose was read as verifier rounds (S0264, S0282, S0290, "red team rounds 2"). Read now only as a whole clause, `verifier rounds <n>` only with the number ending its clause; tests `test_prose_rounds_are_not_verifier_rounds`, `test_real_journals_with_prose_round_numbers`; reflection §2 and §8 recomputed, the S0197-S0205 comparison replaced by the difference between the two measures. |
+| F-2 | Low | b | The build median was S02xx's 150, not the period's 120. Fixed in §2 with each block's median. |
+| F-3 | Medium | b | The finding-table counts were a scratch count. The tool now reads every row (`finding_rows`, `Tally.table_counts`): 50H/223M/664L, 45 distinct Highs, matching the verifier's read; test `test_finding_table_rows`; §4's High lists completed; BL-1073 narrowed to telling the reviewer. |
+| F-4 | Medium | d | O2 said each check can fail only when its own file changes; the failure-modes check also reads the backlog, cited tests and the statechart. O2 corrected; the owner, asked again, chose "Workflows only (Rec.)"; both answers recorded in order (reflection, IMP-0142); BL-1074 is the workflow parse only. |
+| F-5 | Low | c | Bare check names sharing one count ("invariants, capabilities, gate timer 0 / 0") counted only the last name. Each name in such a list (after a checks label or a check clause, at most four words) now takes the count; tests `test_a_name_list_shares_the_next_count`, `test_a_name_list_starts_only_at_the_label_or_after_a_count`; gate timer now 10 slices. |
+| F-6 | Low | d | A trailing shared "0 false positives" over catch-only clauses was not read. A shared 0 is each one's 0; a non-zero one is listed, not split; tests `test_a_shared_zero_false_positive_count`, `test_a_shared_nonzero_false_positive_count_is_listed_not_split`; A1's baseline corrected (99 full, 30 half-stated, 12 not counted). |
+
+- Owner records at landing (orchestrator's relay, 2026-12-19, session 9, question dialog, verbatim): O1 "Keep
+  (Rec.)"; O2 "Only when touched", then after F-4's correction "Workflows only (Rec.)"; O3 "Keep (Rec.)"; T1 (B)
+  by the orchestrator. Recorded in the reflection, IMP-0142, IMP-0143; BL-1074 filed.
 
 ## Notes
 - **CI flake, first sighting (orchestrator's note):** CI on `next` at abec5589 (S1026's landing, docs only), job
@@ -103,3 +125,10 @@
   a fault, fixed or quarantined with a backlog ID in that slice (PROCESS.md §9, IMP-0095).
 
 ## Retro
+- Build about 150 min, fix about 60 min, 1 verifier round, findings 0H/3M/3L. Cheaper gate: running the tool's own
+  numbers against a plain hand read of five real retros with prose round counts and name lists before hand-off would
+  have caught F-1, F-5 and F-6; F-4 needed reading the check's own inputs before stating what an option costs.
+  Process checks: push gate 1 catch / 0 false positive (the tree changed during the push); invariants 0 / 0,
+  capabilities 0 / 0, generated 0 / 0, retired terms 0 / 0.
+- For the owner: the retro tally exists, the first reflection since 2026-12-02 is recorded with your three answers,
+  and the workflow parse will run only when a workflow file is pushed (BL-1074).

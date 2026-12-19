@@ -8,14 +8,19 @@ Reads every `S<nnnn>-*.md` in the journal folder (default `design/journal/`) who
 heading; a line in parentheses only, the template's note, is skipped) and reads, per slice:
   - build and fix minutes: `Build 40 min`, `build about 6 h`, `Build ~49 min`, `build 2 h 30 min`; `no fix round`
     is 0 fix minutes;
-  - verifier rounds: `1 verifier round`, `One verifier round`, `no verifier round`, `Verifier rounds 1`, `rounds 1`;
+  - verifier rounds: `1 verifier round`, `One verifier round`, `no verifier round`, `Verifier rounds 1` (the number
+    ending its clause), and `rounds 1` only as a whole clause; a number in prose ("rounds 2 and 3", "red team
+    rounds 2") is not read;
   - findings: `0H/1M/2L`, `0H / 6M / 7L`, `H0/M1/L4`, `findings 0` (none);
   - each process check, from a clause (the text between commas or semicolons) that is one of: `<name> <n> catch
     [words] / <n> false positive [words]`, the same swapped, `<name> <n> catch / <n>` (anywhere in the section);
     `<name> <n> / <n>` in a sentence that carries a checks label (`Process checks:`, `Checks fired:`) or a counted
     clause; `<name> <n> catch` or `<name> <n> false positive` alone is **half-stated**: the one number is counted,
     the clause is listed as half-stated, the other number is not guessed; `none fired` is a parsed "no check
-    fired". A name of more than eight words is prose, not a check.
+    fired". A name of more than eight words is prose, not a check. In a sentence with a checks label, bare names
+    of at most four words just before a counted clause share its count ("invariants, capabilities, gate timer 0 /
+    0" counts all three); a trailing "0 false positives" after catch-only clauses gives each of them 0 (a non-zero
+    shared count cannot be split and is listed).
 Parenthesised text is read through (removed) before the fields are read. A field stated twice with different values
 is **ambiguous** and not counted. A clause that names a catch or a false positive (`<n> catch`, `false positive`), or
 a short-form-looking clause after a checks label, that does not parse is **not parsed**: listed by file, never
@@ -27,12 +32,17 @@ The report states its inventory (PROCESS.md §3 step 4): the files read, the non
 records, reviews), the slices out of range, and for the slices in range those with no Retro section, an empty one,
 the four fields (build, fix, rounds, findings) parsed with no problem ("full"), some or a check count ("partial"),
 or nothing ("unparsed"); every total says over how many slices it was summed; then every item not counted and
-every half-stated clause, by file. `--slices` adds one line per slice; `--json` prints the same data as JSON.
+every half-stated clause, by file. It also reads every finding-table row of each journal in range (`| ID |
+High/Medium/Low | a-e | ...`, anywhere in the file, one per ID per journal) and gives the counts by severity and
+class and the High rows whose next cell is not a `=` pointer to another ID (S1028 verifier F-3). `--slices` adds one
+line per slice; `--json` prints the same data as JSON.
 
 Stated limits: the numbers are the authors' own (minutes are estimates, often "about"); a retro that states a
 number in words other than the forms above is "not stated", not guessed; a slice whose retro tells several rounds'
 findings separately is ambiguous for findings (read it by hand); the catch and false-positive counts are only as
-honest as each retro's judgement (IMP-0073, IMP-0093). Reads only; writes nothing. Exit 0, or 2 when the folder is
+honest as each retro's judgement (IMP-0073, IMP-0093); a short prose clause of at most four words just before a
+counted clause in a checks sentence is read as a name; the reviewer behind a finding (round 1, fresh round, red
+team) is not told (BL-1073). Reads only; writes nothing. Exit 0, or 2 when the folder is
 missing.
 """
 
@@ -119,9 +129,11 @@ _FIX = re.compile(rf"\bfix\s*:?\s*{_APPROX}{_DUR}", re.I)
 _NO_FIX = re.compile(r"\bno fix(?: rounds?)?\b", re.I)
 _ROUNDS = (
     re.compile(r"\b(\d+|no|zero|one|two|three|four|five|six)\s+verifier rounds?\b", re.I),
-    re.compile(r"\bverifier rounds\s*:?\s*(\d+)\b", re.I),
-    re.compile(r"(?<!fix )\brounds\s*:?\s*(\d+)\b", re.I),
+    re.compile(r"\bverifier rounds\s*:?\s*(\d+)(?=\s*(?:[,;.]|$))", re.I),
 )
+# A bare `rounds <n>` is read only when it is a whole clause (S0300's "rounds 1"); in prose ("rounds 2 and 3",
+# "red team rounds 2") it is not a verifier-round count (S1028 verifier F-1).
+_BARE_ROUNDS = re.compile(r"^rounds\s*:?\s*(\d+)$", re.I)
 _HML = (
     re.compile(r"\b(\d+)\s*H\s*/\s*(\d+)\s*M\s*/\s*(\d+)\s*L\b"),
     re.compile(r"\bH\s*(\d+)\s*/\s*M\s*(\d+)\s*/\s*L\s*(\d+)\b"),
@@ -145,6 +157,10 @@ _HALF_FORMS = (
     re.compile(rf"^{_NAME}\s+{_FPS}$", re.I),
 )
 _MAX_NAME_WORDS = 8
+_SHARED_FPS = re.compile(r"^(\d+)\s+false[ -]positives?$", re.I)
+# A bare check name in a list that shares the next clause's count: letters, `_`, `-`, quotes; at most four words.
+_BARE_NAME = re.compile(r"^[A-Za-z_`][A-Za-z_`' -]{0,40}$")
+_MAX_BARE_WORDS = 4
 _CHECKS_LABEL = re.compile(r"\bchecks?(?: that)?(?: fired)?\s*:", re.I)
 _CHECKISH = re.compile(r"\d+\s+catch|\bcatch(?:es)?\s+\d|false[ -]positive", re.I)
 _SHORTISH = re.compile(r"\d\s*/|/\s*\d")
@@ -192,6 +208,7 @@ class Retro:
     checks: list[Check] = field(default_factory=list)
     checks_none_fired: bool = False
     problems: list[str] = field(default_factory=list)
+    rows: list[tuple[str, str, str, bool]] = field(default_factory=list)  # finding-table rows: ID, severity, class, "="
 
     @property
     def parsed_fields(self) -> list[str]:
@@ -272,6 +289,10 @@ def parse_retro_text(section: str) -> Retro:
         for m in rx.finditer(text):
             g = m.group(1).lower()
             rounds.append(int(g) if g.isdigit() else _WORD_NUMBERS[g])
+    for clause in re.split(r"[,;]\s*|\.\s+|\.$", text):
+        m = _BARE_ROUNDS.match(clause.strip())
+        if m:
+            rounds.append(int(m.group(1)))
     r.rounds = _one(rounds, "verifier rounds", r.problems)
     hml = [tuple(int(x) for x in m.groups()) for rx in _HML for m in rx.finditer(text)]
     hml += [(0, 0, 0) for _ in _NO_FINDINGS.finditer(text)]
@@ -280,29 +301,55 @@ def parse_retro_text(section: str) -> Retro:
 
     r.checks_none_fired = bool(_NONE_FIRED.search(text))
     for sentence in re.split(r"\.\s+|\.$", text):
-        context = bool(_CHECKS_LABEL.search(sentence))
+        labelled = bool(_CHECKS_LABEL.search(sentence))
+        context = labelled
         clauses = [c.strip() for c in re.split(r"[;,]", sentence)]
         if not context:
             context = any(_match_check(_clause_body(c), False) for c in clauses)
+        pending: list[str] = []  # bare names before a counted clause: "invariants, capabilities, gate timer 0 / 0"
+        in_sentence: list[Check] = []
+        list_open = False  # a name list starts only at the checks label or right after a counted clause
         for clause in clauses:
             body = _clause_body(clause)
+            at_label = bool(_CHECKS_LABEL.search(clause))
             if not body:
+                list_open = at_label
                 continue
             m = _match_check(body, context)
             if m:
-                name, known = canonical_check(m.group("name"))
                 groups = m.groupdict()
-                r.checks.append(
-                    Check(
-                        m.group("name").replace("`", "").strip(),
-                        name,
-                        known,
-                        int(groups["c"]) if groups.get("c") is not None else None,
-                        int(groups["fp"]) if groups.get("fp") is not None else None,
-                    )
-                )
-            elif _CHECKISH.search(body) or (context and _SHORTISH.search(body) and not _has_hml(body)):
+                catch = int(groups["c"]) if groups.get("c") is not None else None
+                fp = int(groups["fp"]) if groups.get("fp") is not None else None
+                for raw in [*pending, m.group("name")]:
+                    name, known = canonical_check(raw)
+                    check = Check(raw.replace("`", "").strip(), name, known, catch, fp)
+                    r.checks.append(check)
+                    in_sentence.append(check)
+                pending = []
+                list_open = True
+                continue
+            shared = _SHARED_FPS.match(body)
+            if shared and any(c.fp is None and c.catch is not None for c in in_sentence):
+                # "pyright 1 catch, concept_counters 1 catch, 0 false positives": a shared 0 is each one's 0; a
+                # shared non-zero count cannot be split, so it is listed (S1028 verifier F-6).
+                if int(shared.group(1)) == 0:
+                    for c in in_sentence:
+                        if c.fp is None and c.catch is not None:
+                            c.fp = 0
+                else:
+                    r.problems.append(f"shared false-positive count not split, not counted: {body!r}")
+                pending = []
+                list_open = True
+                continue
+            if labelled and (list_open or at_label) and _BARE_NAME.match(body) and len(body.split()) <= _MAX_BARE_WORDS:
+                pending.append(body)
+                list_open = True
+                continue
+            pending = []
+            list_open = False
+            if _CHECKISH.search(body) or (context and _SHORTISH.search(body) and not _has_hml(body)):
                 r.problems.append(f"check clause not parsed, not counted: {body!r}")
+                list_open = True  # a check clause, if unread: a name list may follow it
     return r
 
 
@@ -329,11 +376,25 @@ def _clause_body(clause: str) -> str:
     return re.sub(r"^(?:and|plus)\s+", "", body, flags=re.I)
 
 
+_FINDING_ROW = re.compile(r"^\|\s*([^|]+?)\s*\|\s*(High|Medium|Low)\s*\|\s*\(?([a-e])\)?\s*\|(.*)$")
+
+
+def finding_rows(text: str) -> list[tuple[str, str, str, bool]]:
+    """The journal's finding-table rows `| ID | High/Medium/Low | a-e | ...`, anywhere in the file, one per ID (the
+    first wins), each with whether its next cell starts with `=` (a pointer to the same finding under another ID)."""
+    rows: dict[str, tuple[str, str, str, bool]] = {}
+    for line in text.splitlines():
+        m = _FINDING_ROW.match(line)
+        if m and m.group(1) not in rows:
+            rows[m.group(1)] = (m.group(1), m.group(2), m.group(3), m.group(4).strip().startswith("="))
+    return list(rows.values())
+
+
 def parse_journal(text: str) -> Retro:
     section = retro_section(text)
-    if section is None:
-        return Retro()
-    return parse_retro_text(section)
+    r = Retro() if section is None else parse_retro_text(section)
+    r.rows = finding_rows(text)
+    return r
 
 
 @dataclass
@@ -385,6 +446,20 @@ class Tally:
             if name not in total.slices:
                 total.slices.append(name)
 
+    def table_counts(self) -> dict:
+        """Severity and class counts over the finding-table rows, and the High rows that are not `=` pointers."""
+        sev: dict[str, int] = {"High": 0, "Medium": 0, "Low": 0}
+        cls: dict[str, int] = dict.fromkeys("abcde", 0)
+        highs: list[str] = []
+        for name, r in self.slices.items():
+            for fid, severity, klass, pointer in r.rows:
+                sev[severity] += 1
+                cls[klass] += 1
+                if severity == "High" and not pointer:
+                    highs.append(f"{name[:5]} {fid} ({klass})")
+        slices = sum(1 for r in self.slices.values() if r.rows)
+        return {"severity": sev, "class": cls, "highs": highs, "slices": slices}
+
     def field_sum(self, name: str) -> tuple[float, int]:
         values = [getattr(r, name) for r in self.slices.values() if getattr(r, name) is not None]
         total = sum(values)
@@ -414,6 +489,7 @@ class Tally:
             },
             "problems": self.problems,
             "half_stated": self.half,
+            "tables": self.table_counts(),
             "slices": {
                 name: {
                     "status": r.status,
@@ -480,6 +556,13 @@ def report(t: Tally, per_slice: bool) -> str:
     for name, notes in t.half.items():
         for n in notes:
             out.append(f"  {name}: {n}")
+    tc = t.table_counts()
+    sev, cls = tc["severity"], tc["class"]
+    out.append(
+        f"Finding-table rows ({tc['slices']} slices; one per ID per journal): {sev['High']}H/{sev['Medium']}M/"
+        f"{sev['Low']}L; classes " + ", ".join(f"({k}) {v}" for k, v in cls.items())
+    )
+    out.append(f"  distinct Highs (no '=' pointers) {len(tc['highs'])}: {'; '.join(tc['highs']) or 'none'}")
     if per_slice:
         out.append("Per slice: status, build, fix, rounds, findings, checks")
         for name, r in t.slices.items():

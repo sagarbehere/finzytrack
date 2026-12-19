@@ -1267,7 +1267,26 @@ Format:
 - Trigger: BL-1025 (the process rewrite's P5; owner: "Yes to all", 2026-12-18, OQ-4 B; G2 broad review R-28: the reflection had lapsed for about 150 slices).
 - What changed: tooling and process (a tightening of the record). (1) `scripts/retro_tally.py` counts the journals' Retro lines (build and fix minutes, verifier rounds, findings, each check's catches and false positives), lists what it cannot read by file and states its inventory; meta-tests in `scripts/tests/test_retro_tally.py`. (2) PROCESS.md §9 "Periodic reflection" names the tool and where reflections are recorded (`design/process/reflections/`). (3) PROCESS.md §9's retro bullet and the journal template: each check with both numbers, never one alone; findings as one `<n>H/<n>M/<n>L` total, a split by round in the Verifier section. The reflection's cadence of ADR-0044's amendment comes into force with BL-1022, unchanged here.
 - PROCESS.md section: §9.
-- Why: the first count over S0206-S1027 read 96 of 151 retros fully; 36 check clauses gave one number and 5 slices split their findings by round (`design/process/reflections/2026-12-19-S0206-S1027.md` A1).
-- Expected effect: reflections come from a run of the tool, not a hand count. Metric: retros fully read (64 % in S0206-S1027; target 90 % at the next reflection); half-stated check clauses (36; target 0).
+- Why: the first count over S0206-S1027 read 99 of 151 retros fully; 30 check clauses gave one number and 5 slices split their findings by round (`design/process/reflections/2026-12-19-S0206-S1027.md` A1).
+- Expected effect: reflections come from a run of the tool, not a hand count. Metric: retros fully read (66 % in S0206-S1027; target 90 % at the next reflection); half-stated check clauses (30; target 0). The tool also counts every finding-table row by severity and class (S1028 verifier F-3).
 - Status: new.
 - Owner approval: the tool is BL-1025 ("Yes to all", 2026-12-18, in session, OQ-4 B); the retro-form line is a tightening, agent-approved (PROCESS.md §9 "Guardrails").
+
+## IMP-0142: the workflow-files parse runs only when a workflow file is pushed (owner, 2026-12-19)
+- Trigger: the S0206-S1027 reflection's offer O2 (`design/process/reflections/2026-12-19-S0206-S1027.md`; IMP-0103): no catch or false positive recorded for the failure-modes check or the workflow-files parse in 151 slices.
+- What changed: process (a loosening, the owner's). The pre-push hook's workflow-files parse (`scripts/check_workflows.py`) runs only when a `.github/workflows/` file is in the pushed range. The failure-modes check keeps running on every push: it reads the backlog, every cited test file and the engine-supervision statechart besides its spec, so its inputs change in most pushes (S1028 verifier F-4). Built by BL-1074 (its own tooling slice; the hook is pinned by the meta-tests); in force when BL-1074 lands.
+- PROCESS.md section: none (GATES.md's list of what the push runs, with BL-1022).
+- Why: a check whose only input did not change cannot find anything new.
+- Expected effect: a few seconds off each push. Metric: a workflow file GitHub cannot read that reaches CI (target 0).
+- Status: new.
+- Owner approval: first "Only when touched" (2026-12-19, session 9, question dialog, on option B as first worded: both checks only when their file is in the pushed range); after the correction of F-4, "Workflows only (Rec.)" (2026-12-19, session 9, question dialog). The second answer is the decision.
+
+## IMP-0143: the orchestrator records review minutes and owner touches (S1028, 2026-12-19)
+- Trigger: the S0206-S1027 reflection's T1: the cost-against-reward table (IMP-0103) could not give the verifier's, the red teams' or the owner's cost in minutes.
+- What changed: process (a tightening, agent-approved). From S1028 on the orchestrator appends the wall minutes to each Verifier "Round n" line and each red-team line of a slice's journal, and the owner touches to its retro.
+- PROCESS.md section: none yet (the orchestrator's landing checklist, `slice` skill, with BL-1022).
+- Why: only the orchestrator sees the agents' run times; without them the next reflection again counts passes only.
+- Expected effect: the next reflection's cost column in minutes. Metric: slices whose Verifier lines carry minutes (target all from S1028).
+- Status: new.
+- Owner approval: tightening (PROCESS.md §9 "Guardrails"); option (B), chosen by the orchestrator, 2026-12-19.
+
