@@ -107,9 +107,9 @@ describe('[CAP-DATA-UNDO] [INV-22] the words after an undo (S0276’s table)', (
   it('the preview’s words: Undo, Undoing…, Not undone., Nothing was undone., cannot tell whether undone', () => {
     const w = flowWords('undo')
     expect(w.title).toBe('Undo preview')
-    expect(w.action(0)).toBe('Undo')
-    expect(w.action(1)).toBe('Undo with 1 warning')
-    expect(w.action(2)).toBe('Undo with 2 warnings')
+    expect(w.action(0, 3)).toBe('Undo')
+    expect(w.action(1, 3)).toBe('Undo with 1 warning')
+    expect(w.action(2, null)).toBe('Undo with 2 warnings')
     expect(w.busy).toBe('Undoing…')
     expect(w.notDone).toBe('Not undone.')
     expect(w.cannotTell).toBe('Finzytrack cannot tell whether this change was undone.')
@@ -176,7 +176,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
   })
 
   it('CHANGE_TOUCHED_LATER: the later changes newest first, at most three named, the rest counted (D4)', () => {
-    const e = refusal('CHANGE_TOUCHED_LATER', 'A later change edited these entries.', 'Undo it first.', {
+    const e = refusal('CHANGE_TOUCHED_LATER', 'A later change edited these transactions.', 'Undo it first.', {
       later: ['c-old', 'c-mid', 'c-new'],
     })
     expect(laterIds(e)).toEqual(['c-new', 'c-mid', 'c-old'])
@@ -184,7 +184,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
       { id: 'c-new', named: { summary: 'Add 1 transaction', who: 'Claude Desktop (agent)', when: '2026-12-02 14:40' } },
     ])
     expect(one.body).toBe(
-      'A later change edited these entries. Undo it first: “Add 1 transaction” (Claude Desktop (agent), 2026-12-02 14:40).',
+      'A later change edited these transactions. Undo it first: “Add 1 transaction” (Claude Desktop (agent), 2026-12-02 14:40).',
     )
     const five = refusalToast(e, [
       { id: 'a', named: { summary: 'A', who: 'You', when: 't5' } },
@@ -194,7 +194,7 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
       { id: 'e', named: null },
     ])
     expect(five.body).toBe(
-      'A later change edited these entries. Undo them first, newest first: “A” (You, t5); a change Finzytrack could ' +
+      'A later change edited these transactions. Undo them first, newest first: “A” (You, t5); a change Finzytrack could ' +
         'not read; “C” (You, t3); and 2 more.',
     )
   })
@@ -202,13 +202,13 @@ describe('[CAP-DATA-UNDO] a refused propose (nothing written: "Not undone.")', (
   it('CHANGE_TOUCHED_LATER_UNDONE keeps "Undo this change by hand." and never says "Undo it first"', () => {
     const e = refusal(
       'CHANGE_TOUCHED_LATER_UNDONE',
-      'A later change edited these entries and was undone since.',
+      'A later change edited these transactions and was undone since.',
       'Undo this change by hand.',
       { later: ['c-new'] },
     )
     expect(laterIds(e)).toEqual([])
     const t = refusalToast(e, [])
-    expect(t.body).toBe('A later change edited these entries and was undone since. Undo this change by hand.')
+    expect(t.body).toBe('A later change edited these transactions and was undone since. Undo this change by hand.')
     expect(t.body).not.toContain('Undo it first')
   })
 })

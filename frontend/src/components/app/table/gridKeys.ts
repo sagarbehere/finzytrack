@@ -4,13 +4,13 @@
 //
 // Row mode: ↑ ↓ the previous or next block; Home End and ⌘↑ ⌘↓ (Ctrl off Apple) the first or last loaded block;
 // PageUp PageDown one screen; Shift+↑/↓ extend the selection; Space selects; ⌘A selects every loaded block (S0233,
-// the header checkbox's keyboard path); Enter opens; ⌘C copies; `/` goes to the filter bar; `.` and Shift+F10 open the
-// active row's ⋯ menu (S0233); Esc clears the selection. A key while typing in a field or during IME composition is never the table's,
-// and neither is a key with a modifier the map does not use (⌥↓, ⌘Space, Ctrl+↓ on a Mac).
+// the header checkbox's keyboard path); Enter opens; ⌘C copies; ⌘F goes to the filter bar; Shift+F10 opens the
+// active row's ⋯ menu (S0233); Esc clears the selection. A key while typing in a field or during IME composition is
+// never the table's, and neither is a key with a modifier the map does not use (⌥↓, ⌘Space, Ctrl+↓ on a Mac).
 //
 // S0237, both modes: ↑ on the first row reaches the header row when a column is sortable (the active column's header
 // when it is sortable, else the sorted one's, else the first sortable); there ← → Home End move among the sortable
-// headers, Enter sorts (again reverses: `nextSort`), ↓ returns to the first row; ⌘A, ⌘C, `/` and Esc keep their meaning.
+// headers, Enter sorts (again reverses: `nextSort`), ↓ returns to the first row; ⌘A, ⌘C, ⌘F and Esc keep their meaning.
 // Cell mode: ← → the previous or next visible column; ↑ ↓ by line in a line column and by block in a block column
 // (into a line column from a block column, the first line: v0.3's 8.2-8.6); Home End the row's first or last column;
 // ⌘↑ ⌘↓ the first or last row; PageUp PageDown a screen of blocks; Enter and F2 edit an editable cell, and so does
@@ -25,8 +25,8 @@
 // S0313, a tree's keys (row mode with `tree`; A-accounts.md "Keyboard maps", WAI-ARIA treegrid): → opens a closed row,
 // or on an open row goes to its first child (the next row), nothing on a leaf; ← closes an open row, or goes to its
 // parent, nothing on a root that is closed or a leaf; `*` opens the row's siblings; ⇧← closes every row; a typed
-// character (not `/`, `.`, Space or the shell's `?`) is type-ahead (`find`), since a read-only tree's letters do not
-// type (conventions §5, JA-37).
+// character (not Space or the shell's `?`; S1027: `/` and `.` are typed now) is type-ahead (`find`), since a read-only
+// tree's letters do not type (conventions §5, JA-37).
 import { KEYS } from '../keyActions'
 import { actionFor, typedCharacter, type KeyAction } from '../keyGroups'
 
@@ -73,7 +73,7 @@ export interface RowState {
   selectable: boolean
   /** Something is selected (Esc clears it; otherwise Esc is not the table's). */
   hasSelection: boolean
-  /** The page has a filter bar for `/`. */
+  /** The page has a filter bar for ⌘F. */
   canFilter: boolean
   /** The page opens a row on Enter. */
   canOpen: boolean
@@ -180,7 +180,7 @@ export function gridEffect(a: KeyAction | null, typed: string | null, s: RowStat
   }
   if (a === T.copy) return { kind: 'copy' }
   if (a === T.select_all) return s.selectable ? { kind: 'selectAll' } : null
-  // `/` is Shift+7 on some layouts (German), and `.` is shifted on others (French): the registry reads no Shift on them
+  // ⌘F goes to the filter bar and Shift+F10 opens the row's menu (S1027: `/` and `.` retired, JA-24)
   if (a === T.filter && s.canFilter) return { kind: 'filter' }
   if (a === T.menu && s.canMenu && from !== null) return { kind: 'menu' }
   if (cell !== null && from !== null && typed !== null) return editable(cell) ? { kind: 'edit', text: typed } : null

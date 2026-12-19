@@ -40,9 +40,14 @@ export function warningCount(p: Pick<Proposal, 'ack_required' | 'new_errors' | '
   return w.breaks + w.errors
 }
 
-/** The primary button's words, before its key: "Save" or "Save with 2 warnings". */
-function saveLabel(warnings: number): string {
-  return warnings === 0 ? 'Save' : `Save with ${plural(warnings, 'warning', 'warnings')}`
+/** The primary button's words, before its key, in the counted form (S1027, the UX red team's UX-17; conventions §1,
+ * R2-D37): "Save 42 transactions", "Save 42 transactions, 1 warning"; a plan that lists no transactions: "Save" or
+ * "Save with 2 warnings". */
+function saveLabel(warnings: number, transactions: number | null): string {
+  const w = plural(warnings, 'warning', 'warnings')
+  if (transactions === null) return warnings === 0 ? 'Save' : `Save with ${w}`
+  const t = `Save ${plural(transactions, 'transaction', 'transactions')}`
+  return warnings === 0 ? t : `${t}, ${w}`
 }
 
 /** ⌘↵ on Apple systems, Ctrl+Enter elsewhere (the key registry's `review.confirm`). */
@@ -145,8 +150,12 @@ export type FlowKind = 'save' | 'undo'
 export interface FlowWords {
   readonly title: string
   reason(r: ReviewReason): string
-  /** The primary button before its key: "Save", "Save with 2 warnings", "Undo", "Undo with 1 warning". */
-  action(warnings: number): string
+  /** The primary button before its key: "Save 3 transactions", "Save 3 transactions, 2 warnings", "Undo", "Undo with
+   * 1 warning"; `transactions` is the plan's count (null: it lists none). */
+  action(warnings: number, transactions: number | null): string
+  /** The dialog's title once the outcome is known or lost (S1027, the UX red team's UX-4): never "before saving" or
+   * "preview" after the act. */
+  readonly outcomeTitle: { readonly unknown: string; readonly notDone: string; readonly checking: string }
   /** The primary button while the apply runs. */
   readonly busy: string
   /** A refusal that proves nothing was saved: its title. */
@@ -163,6 +172,11 @@ const SAVE_WORDS: FlowWords = {
   title: 'Review before saving',
   reason: reasonLine,
   action: saveLabel,
+  outcomeTitle: {
+    unknown: 'Save: outcome unknown',
+    notDone: 'Save: not saved',
+    checking: 'Save: checking the last save',
+  },
   busy: 'Saving…',
   notDone: 'Not saved.',
   notDoneReason: notSavedReason,
@@ -191,6 +205,12 @@ const UNDO_WORDS: FlowWords = {
   title: 'Undo preview',
   reason: undoReasonLine,
   action: (warnings) => (warnings === 0 ? 'Undo' : `Undo with ${plural(warnings, 'warning', 'warnings')}`),
+  outcomeTitle: {
+    unknown: 'Undo: outcome unknown',
+    notDone: 'Undo: not undone',
+    // an undo is never held, so it has no check (S0280)
+    checking: 'Undo: checking the last undo',
+  },
   busy: 'Undoing…',
   notDone: 'Not undone.',
   notDoneReason: (error) => error?.message ?? 'Finzytrack did not undo this change.',

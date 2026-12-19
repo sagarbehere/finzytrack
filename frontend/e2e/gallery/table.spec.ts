@@ -140,8 +140,9 @@ test.describe('[INV-33] keyboard only', () => {
     await page.keyboard.press('Enter')
     await expect(page.locator('#opened')).toHaveText('#2 City Power')
 
-    // `/` goes to the filter bar; Shift+Tab from the table leaves it in one step, Tab returns to the same row
-    await page.keyboard.press('/')
+    // ⌘F goes to the filter bar (S1027: `/` is retired, JA-24); Shift+Tab from the table leaves it in one step, Tab
+    // returns to the same row
+    await page.keyboard.press(`${keys.mod}+KeyF`)
     await expect(page.getByRole('searchbox', { name: 'Filter' })).toBeFocused()
     await page.getByRole('button', { name: 'Columns', exact: true }).focus()
     await page.keyboard.press('Tab')
@@ -333,7 +334,7 @@ test.describe('[INV-33] S0233: the ⋯ menu', () => {
     await expect(more).toBeVisible()
     await expect(more).toHaveAttribute('tabindex', '-1')
     const at = await more.boundingBox() // before the menu opens: an open menu hides the page from the accessibility tree
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await expect(menu(page)).toBeVisible()
     await expect(menu(page)).toBeInViewport() // placed at the row's ⋯, not off screen
     const box = await menu(page).boundingBox()
@@ -373,19 +374,19 @@ test.describe('[INV-33] S0233: the ⋯ menu', () => {
   }) => {
     await openTable(page)
     await tabTo(page, 3)
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await expect(menu(page)).toBeVisible()
     await rowOf(page, 6).locator('td').nth(3).click({ button: 'right' })
     await expect(page.getByRole('menu', { name: /^Actions for Hardware Store/ })).toBeVisible() // row 6's menu
     expect(await page.evaluate(() => document.activeElement?.closest('[role="menu"]') !== null)).toBe(true)
     await page.keyboard.press('Escape')
     expect(await focusedNumber(page)).toBe('6')
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await expect(menu(page)).toBeVisible()
     await rowOf(page, 8).locator('td').nth(3).click()
     await expect(menu(page)).toHaveCount(0)
     await expect.poll(() => focusedNumber(page)).toBe('8')
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await expect(menu(page)).toBeVisible()
   })
 
@@ -393,7 +394,7 @@ test.describe('[INV-33] S0233: the ⋯ menu', () => {
     test(`axe passes with the menu open (${theme}; verifier F2, INV-18)`, async ({ page }) => {
       await openTable(page, 200, theme)
       await tabTo(page, 3)
-      await page.keyboard.press('.')
+      await page.keyboard.press('Shift+F10')
       await expect(menu(page)).toBeVisible()
       await settled(page)
       await checkA11y(page)
@@ -538,7 +539,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await openTable(page, 20)
     await tabTo(page, 3)
     await page.keyboard.press('Alt+KeyL') // the page's key: drop this row in a moment
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await expect(menu(page)).toBeVisible()
     await expect(menu(page)).toHaveCount(0)
     await expect.poll(() => focusedNumber(page)).toBe('4')
@@ -550,7 +551,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
   }) => {
     await openTable(page, 20)
     await tabTo(page, 5)
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await page.keyboard.press('End') // the menu's last item
     await expect(page.getByRole('menuitem', { name: 'Delete…' })).toBeFocused()
     await page.keyboard.press('Enter')
@@ -563,7 +564,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await expect(dialog).toHaveCount(0)
     await expect.poll(() => focusedNumber(page)).toBe('6')
     // and Cancel gives focus back to the same row
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await page.keyboard.press('End')
     await page.keyboard.press('Enter')
     await expect(dialog).toBeVisible()
@@ -579,7 +580,7 @@ test.describe('[INV-33] S0224: focus restore by row id (the neighbour rule)', ()
     await openTable(page, 20)
     await tabTo(page, 5)
     await page.keyboard.press('Alt+KeyL') // the page's key: drop this row in a moment
-    await page.keyboard.press('.')
+    await page.keyboard.press('Shift+F10')
     await page.keyboard.press('End')
     await page.keyboard.press('Enter') // Delete…
     const dialog = page.getByRole('alertdialog', { name: 'Delete this transaction?' })

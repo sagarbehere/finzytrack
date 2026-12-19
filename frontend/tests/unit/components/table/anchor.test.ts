@@ -6,7 +6,7 @@
 import { Virtualizer, type VirtualizerOptions } from '@tanstack/vue-virtual'
 import { describe, expect, it } from 'vitest'
 
-import { ANCHOR } from '../../../../src/components/app/table/anchor'
+import { ANCHOR, anchorFor, arrivedInFront, atVeryTop } from '../../../../src/components/app/table/anchor'
 
 const HEIGHT = 600
 
@@ -107,5 +107,52 @@ describe('ANCHOR', () => {
     // block b15 at the view's top; ten blocks come in front of it
     r.setKeys(keys(30, 0))
     expect(r.top()).toBe(750)
+  })
+})
+
+// S1027 (BL-1067; owner, 2026-12-19, in session: "C"): a list at its very top (offset 0, no page left above) shows the
+// rows that arrive in front; scrolled down, it keeps its place and counts them for "N new … ↑". Must not pass: the
+// view moved off the top when rows came in front at offset 0; the anchor dropped while scrolled or while a page has
+// left above (pages coming back at the top keep the view, S0226); a page coming back counted as new rows.
+describe('anchorFor and arrivedInFront (S1027, BL-1067)', () => {
+  it('at the very top the virtualizer anchors to its start: rows put in front show, the view stays at 0', () => {
+    expect(anchorFor(true)).toEqual({ anchorTo: 'start', scrollEndThreshold: -1 })
+    const r = rig(keys(20, 10), 50, anchorFor(true), 0)
+    r.setKeys(keys(22, 8))
+    expect(r.top()).toBe(0)
+    // and it still opens at its top while its blocks measure taller (S1023)
+    for (let i = 0; i < 22; i++) r.v.resizeItem(i, 90)
+    expect(r.top()).toBe(0)
+  })
+
+  it('control: the end anchor at offset 0 moves the view down by the rows put in front (the defect)', () => {
+    const r = rig(keys(20, 10), 50, ANCHOR, 0)
+    r.setKeys(keys(22, 8))
+    expect(r.top()).toBe(100)
+  })
+
+  it('scrolled down the anchor stays: the top block keeps its place', () => {
+    expect(anchorFor(false)).toEqual(ANCHOR)
+    const r = rig(keys(20, 10), 50, anchorFor(false), 250)
+    r.setKeys(keys(22, 8))
+    expect(r.top()).toBe(350)
+  })
+
+  it('the view is at its very top only at offset 0 with no page left above it', () => {
+    expect(atVeryTop(0, false)).toBe(true)
+    expect(atVeryTop(0.4, false)).toBe(true) // a fraction of a pixel (a zoomed window) is the top
+    expect(atVeryTop(1, false)).toBe(false)
+    expect(atVeryTop(0, true)).toBe(false)
+  })
+
+  it('counts the blocks put in front of the old first block, and nothing else', () => {
+    expect(arrivedInFront(keys(20, 10), keys(22, 8))).toBe(2)
+    expect(arrivedInFront(keys(20, 10), keys(20, 10))).toBe(0)
+    // the old first block left (a new read, another filter): nothing is counted as new
+    expect(arrivedInFront(keys(20, 10), keys(5, 40))).toBe(0)
+    expect(arrivedInFront([], keys(5))).toBe(0)
+    // a new order moves known blocks up: none is new
+    expect(arrivedInFront(['b1', 'b2', 'b3'], ['b2', 'b3', 'b1'])).toBe(0)
+    expect(arrivedInFront(['b1', 'b2'], ['n1', 'b2', 'b1'])).toBe(1)
   })
 })

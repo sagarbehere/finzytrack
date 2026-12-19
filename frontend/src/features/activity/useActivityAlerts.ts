@@ -8,6 +8,10 @@
 // - **Never from a failed read:** while the list read has failed (even with an older answer held), the view is empty:
 //   the band withdraws its line and the bell gets nothing (S-U2: "if the read that would show it fails, the band and
 //   bell show nothing from an older read"). A failed record read only leaves the balances out of the one line.
+// - **But the failure is said** (S1027, the UX red team's UX-2; owner, 2026-12-19: "Neutral line"): `failed` is true
+//   while the list read has failed, until a read answers (a retry that still fails keeps it); the shell then shows one
+//   neutral line, "Couldn’t check for AI changes that need a look.", with Retry (`retry`: the list read again), so a
+//   failed check never reads as "nothing wrong" (INV-22).
 // - **When it reads again:** the list is a ledger query that declares the first-page rule (`refresh: 'first-page'`), so
 //   a new ledger version reads it after the version tracker's 1 s trailing pause, as the Activity list (T6: a burst of
 //   agent saves gives one read); a mark invalidates it at once (`useMarkReviewed.ts`). Both reads report their errors as
@@ -36,7 +40,16 @@ export const REVIEW_QUERY = {
   reviewed: String(BAND_FILTER.reviewed),
 } as const
 
-export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
+/** The band's and the bell's view, whether the read behind it has failed, and a way to read it again. */
+export interface ActivityAlerts {
+  readonly view: ComputedRef<AlertView>
+  /** The list read has failed and no read has answered since (S1027, UX-2). */
+  readonly failed: ComputedRef<boolean>
+  /** Reads the list again (the failure line's Retry). */
+  retry(): void
+}
+
+export function useActivityAlerts(ws: string): ActivityAlerts {
   const api = useApi()
   const zone = systemTimeZone()
   const list = useQuery({
@@ -61,7 +74,7 @@ export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
       meta: { errors: 'state' as const },
     })),
   )
-  return computed(() => {
+  const view = computed(() => {
     const id = only.value
     const answer = record.data.value
     const breaks =
@@ -70,4 +83,11 @@ export function useActivityAlerts(ws: string): ComputedRef<AlertView> {
         : null
     return alertView(flagged.value, zone, breaks)
   })
+  return {
+    view,
+    failed: computed(() => list.error.value !== null),
+    retry: () => {
+      void list.refetch()
+    },
+  }
 }

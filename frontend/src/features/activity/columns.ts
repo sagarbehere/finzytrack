@@ -4,6 +4,9 @@
 // text (Vue's text nodes; never as markup, INV-09). Amounts are drawn by MoneyText as the server sent them (EP-23).
 // An outside row (board 7) is drawn in the same columns: its words in Status ("Outside change, no Undo") and What (the
 // sentence, and its details once opened), not across the table on `muted` as board 7 draws it (S0252, Decisions).
+// S1027 (the UX red team's UX-3, UX-9): the Net effect of a change not saved reads "Would have changed:" before its
+// pills, of one that cannot be told (or still saving) "If saved:"; When is as wide as its date and time; the outside
+// row's words wrap inside Status, never over When.
 import { CircleHelp, CircleX, FileWarning, LoaderCircle, TriangleAlert, Undo2 } from '@lucide/vue'
 import { h, type FunctionalComponent, type VNode } from 'vue'
 
@@ -83,13 +86,21 @@ function pill(line: ListedChange['net_effect'][number], second: boolean): VNode 
   )
 }
 
+/** The words before a change's pills when it is not plainly saved (S1027, UX-3; INV-22), else null. */
+function netLead(c: Pick<ListedChange, 'status'>): string | null {
+  if (c.status === 'not_applied') return 'Would have changed:'
+  return c.status === 'applied' ? null : 'If saved:'
+}
+
 function netCell(c: ListedChange): VNode {
   if (c.net_effect.length === 0 && c.net_effect_more === 0)
     return h('span', { class: 'text-muted-foreground' }, 'No balance changes')
+  const lead = netLead(c)
   const [first, second] = c.net_effect
   const tableMore = moreText(c, 2)
   const cardMore = moreText(c, 1)
   return h('span', { class: 'inline-flex flex-wrap items-baseline gap-1.5' }, [
+    lead === null ? null : h('span', { class: 'font-semibold' }, lead),
     first === undefined ? null : pill(first, false),
     second === undefined ? null : pill(second, true),
     tableMore === null ? null : h('span', { class: 'text-muted-foreground [.ft-card_&]:hidden' }, tableMore),
@@ -103,9 +114,10 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
     'Status',
     140,
     (v) => {
+      // the words wrap inside the cell (S1027, UX-9: never over When)
       if (v.outside !== null)
-        return h('span', { class: 'inline-flex items-center gap-1 font-semibold whitespace-nowrap' }, [
-          h(FileWarning, { class: 'size-3.5 shrink-0', 'aria-hidden': 'true' }),
+        return h('span', { class: 'inline-flex items-start gap-1 font-semibold' }, [
+          h(FileWarning, { class: 'mt-0.5 size-3.5 shrink-0', 'aria-hidden': 'true' }),
           OUTSIDE_WORDS,
         ])
       if (isNewer(v))
@@ -132,7 +144,8 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
   column(
     'when',
     'When',
-    130,
+    // "2026-11-28 15:55" with the cell's padding (S1027, UX-9: 130 cut its time into Who)
+    156,
     (v) => h('span', { class: 'whitespace-nowrap tabular-nums' }, v.when),
     (v) => v.when,
   ),
@@ -193,7 +206,9 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
       if (c === null) return ''
       const lines = c.net_effect.map((l) => `${l.account} ${l.delta} ${l.commodity}`)
       const more = moreText(c, c.net_effect.length)
-      return [...lines, ...(more === null ? [] : [more])].join('; ')
+      const lead = netLead(c)
+      const text = [...lines, ...(more === null ? [] : [more])].join('; ')
+      return lead === null || text === '' ? text : `${lead} ${text}`
     },
   ),
   column(

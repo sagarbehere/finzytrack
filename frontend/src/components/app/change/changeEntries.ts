@@ -47,6 +47,12 @@ export type EntryBlock = TableBlock<EntryRow, PostingLine>
 
 const ORDER: readonly EntryGroup[] = ['added', 'changed', 'removed']
 const LABEL: Readonly<Record<EntryGroup, string>> = { added: 'Added', changed: 'Changed', removed: 'Removed' }
+/** A change that was not saved (S1027, the UX red team's UX-3): what it would have done, never "Added". */
+const WOULD: Readonly<Record<EntryGroup, string>> = {
+  added: 'Would add',
+  changed: 'Would change',
+  removed: 'Would remove',
+}
 
 const same = <T>(now: T): Shown<T> => ({ now, old: null })
 const shown = <T>(now: T, was: T, changed: boolean): Shown<T> =>
@@ -129,7 +135,21 @@ export function groupCounts(entries: readonly ShownEntry[]): Readonly<Record<Ent
   return counts
 }
 
-/** The table's group for a block ("Added · 3"): the counts of the whole change. */
-export function groupOfRow(counts: Readonly<Record<EntryGroup, number>>): (row: EntryRow) => TableGroup {
-  return (row) => ({ id: row.group, label: LABEL[row.group], count: counts[row.group] })
+/** The table's group for a block ("Added · 3"): the counts of the whole change; for a change that was not saved
+ * (`notSaved`), what it would have done ("Would add · 3"; S1027, UX-3). */
+export function groupOfRow(
+  counts: Readonly<Record<EntryGroup, number>>,
+  notSaved = false,
+): (row: EntryRow) => TableGroup {
+  const words = notSaved ? WOULD : LABEL
+  return (row) => ({ id: row.group, label: words[row.group], count: counts[row.group] })
+}
+
+/** The currency of every posting of `entries` when there is exactly one (the table then names it in its header and
+ * its cells carry no code; conventions §3, MR2-3; S1027, UX-17), else null. An old posting counts too. */
+export function soleCommodity(entries: readonly ShownEntry[]): string | null {
+  const seen = new Set<string>()
+  for (const e of entries)
+    for (const p of [...e.postings, ...(e.old?.postings ?? [])]) if (p.commodity !== null) seen.add(p.commodity)
+  return seen.size === 1 ? ([...seen][0] ?? null) : null
 }

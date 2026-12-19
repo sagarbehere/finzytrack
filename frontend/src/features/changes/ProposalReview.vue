@@ -26,6 +26,11 @@
 // S0280 (U2-10): an undo's flow draws the Undo preview in Undo's words (`flowWords`: "Undo preview", "Undo ⌘↵",
 // "Undo with 1 warning ⌘↵", "Undoing…", "Not undone.", "Nothing was undone.", "Finzytrack cannot tell whether this
 // change was undone."), with the line "Undo “<summary>” (<who>, <when>)" under the title (board 5).
+// S1027 (the UX red team's UX-4, UX-7, UX-15, UX-17): once the outcome is known or lost the title says it ("Save:
+// outcome unknown", "Save: not saved", "Undo: …"), never "Review before saving" or "Undo preview" after the act; the
+// link to a change's own page reads "Open the change" ("Open in Activity" only for the list); the dialog widens on a
+// wide window so the amounts show; ChangeView's strip names the flow's verb, with no heading when a why-line above says
+// it breaks a balance; the button counts the plan's transactions ("Save 3 transactions, 1 warning ⌘↵").
 import { computed, nextTick, onBeforeUnmount, useId, useTemplateRef, watch } from 'vue'
 
 import ChangeView from '../../components/app/change/ChangeView.vue'
@@ -74,6 +79,24 @@ const unsure = computed(() =>
   state.value.tag === 'proposing' || state.value.tag === 'reviewing' ? state.value.unsure : null,
 )
 const warnings = computed(() => (shown.value === null ? 0 : warningCount(shown.value.proposal)))
+/** The plan's count of transactions (null: it lists none). */
+const transactions = computed(() => shown.value?.proposal.entries?.length ?? null)
+/** The dialog's title: the flow's while nothing has happened, the outcome's once it is known or lost (UX-4). */
+const title = computed(() => {
+  switch (state.value.tag) {
+    case 'unknown':
+      return words.value.outcomeTitle.unknown
+    case 'notSaved':
+    case 'stale':
+      return words.value.outcomeTitle.notDone
+    case 'checking':
+      return words.value.outcomeTitle.checking
+    default:
+      return words.value.title
+  }
+})
+/** A why-line above says the plan breaks a reconciled balance (the strip then needs no heading, UX-15). */
+const breaksSaid = computed(() => (shown.value?.reasons ?? []).some((r) => r.kind === 'breaks'))
 const key = computed(() => saveKey(props.flow.apple))
 
 /** The lines under "Checking the last save…": what the check last heard (fix round 4, verifier round 4, F2). A lost
@@ -115,10 +138,19 @@ const outcome = computed((): { title: string; lines: string[] } | null => {
       return null
   }
 })
+/** Where the outcome's link goes, and its words: the change's own page ("Open the change"), or the list. */
 const unknownLink = computed(() => {
   const s = state.value
-  if (s.tag === 'unknown') return activityLink(s.shown.ws, s.changeId)
-  return unsure.value === null ? null : activityLink(unsure.value.shown.ws, unsure.value.changeId)
+  // an undo whose own change is not named: the change it undoes, whose page says whether it is undone
+  const undone = props.flow.kind === 'undo' ? (props.undoing?.change_id ?? null) : null
+  const [ws, id] =
+    s.tag === 'unknown'
+      ? [s.shown.ws, s.changeId ?? undone]
+      : unsure.value === null
+        ? [null, null]
+        : [unsure.value.shown.ws, unsure.value.changeId]
+  if (ws === null) return null
+  return { to: activityLink(ws, id), label: id === null ? 'Open in Activity' : 'Open the change' }
 })
 const offersSave = computed(() => ['reviewing', 'applying', 'notSaved', 'proposing'].includes(state.value.tag))
 const canSave = computed(
@@ -184,7 +216,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <DialogShell :open="open" :title="words.title" wide :busy="busy" :initial-focus="startFocus" @update:open="onOpen">
+  <DialogShell :open="open" :title="title" wide="table" :busy="busy" :initial-focus="startFocus" @update:open="onOpen">
     <template v-if="shown !== null && change !== null">
       <p v-if="undoLine !== null" class="text-muted-foreground text-sm [overflow-wrap:anywhere]">{{ undoLine }}</p>
       <ul v-if="reasons.length > 0" class="flex flex-col gap-0.5 text-sm font-semibold">
@@ -197,7 +229,14 @@ onBeforeUnmount(() => {
       >
         {{ w }}
       </p>
-      <ChangeView ref="view" :change="change" outcome="proposed" :read-key="shown.proposal.plan_id" />
+      <ChangeView
+        ref="view"
+        :change="change"
+        outcome="proposed"
+        :verb="props.flow.kind"
+        :said-above="breaksSaid"
+        :read-key="shown.proposal.plan_id"
+      />
     </template>
     <template #footer>
       <div ref="footer" class="flex w-full flex-col gap-3">
@@ -207,11 +246,11 @@ onBeforeUnmount(() => {
           <p v-if="unknownLink !== null">
             <RouterLink
               :id="nextId"
-              :to="unknownLink"
+              :to="unknownLink.to"
               tabindex="0"
               class="underline underline-offset-2"
               @click="props.flow.cancel()"
-              >Open in Activity</RouterLink
+              >{{ unknownLink.label }}</RouterLink
             >
           </p>
         </div>
@@ -230,7 +269,7 @@ onBeforeUnmount(() => {
           <Button v-if="offersSave" :disabled="!canSave" @click="props.flow.confirm()">
             <template v-if="state.tag === 'applying'">{{ words.busy }}</template>
             <template v-else>
-              {{ words.action(warnings) }} <span class="text-xs opacity-80">{{ key }}</span>
+              {{ words.action(warnings, transactions) }} <span class="text-xs opacity-80">{{ key }}</span>
             </template>
           </Button>
         </div>

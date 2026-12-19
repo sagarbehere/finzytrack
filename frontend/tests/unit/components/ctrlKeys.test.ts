@@ -30,8 +30,9 @@ const anyChord = (e: PressFacts, apple: boolean) => ALL_CHORDS.some((c) => match
 
 describe('[INV-33] S0315: ⌘ chords in the Windows and Linux form', () => {
   it('the inventory: every built ⌘ chord of the registry (the shell, the table, the review)', () => {
-    // 9 Go to (⌘1-⌘8, ⌘,), ⌘K ⌘[ ⌘] ⌘R ⌘O, ⌘↑ ⌘↓ ⌘A ⌘C, ⌘↵ ⌘S: 20. A new ⌘ chord joins the checks below by itself.
-    expect(MOD_CHORDS.length).toBe(20)
+    // 9 Go to (⌘1-⌘8, ⌘,), ⌘K ⌘[ ⌘] ⌘R ⌘O, ⌘↑ ⌘↓ ⌘A ⌘C ⌘F (S1027: the filter bar, JA-24), ⌘↵ ⌘S: 21. A new ⌘
+    // chord joins the checks below by itself.
+    expect(MOD_CHORDS.length).toBe(21)
   })
 
   it.each(MOD_CHORDS)('%s: Ctrl is the chord; Win, Ctrl+Win and Ctrl+Alt are not; Ctrl is not the Mac form', (_, c) => {

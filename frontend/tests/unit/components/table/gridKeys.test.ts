@@ -87,10 +87,12 @@ describe('row mode selects, opens, copies and filters', () => {
     expect(row(press('Escape'), at(2, { hasSelection: true }))).toEqual({ kind: 'clear' })
     expect(row(press('Escape'), at(2))).toBeNull()
   })
-  it('`/` goes to the filter bar when the page has one, with or without Shift', () => {
-    expect(row(press('/'), at(2))).toEqual({ kind: 'filter' })
-    expect(row(press('/', { shiftKey: true }), at(2))).toEqual({ kind: 'filter' })
-    expect(row(press('/'), at(2, { canFilter: false }))).toBeNull()
+  it('⌘F (Ctrl+F off Apple) goes to the filter bar when the page has one (S1027: `/` is retired, JA-24)', () => {
+    expect(row(press('f', { metaKey: true }), at(2))).toEqual({ kind: 'filter' })
+    expect(row(press('f', { ctrlKey: true }), at(2), false)).toEqual({ kind: 'filter' })
+    expect(row(press('f', { metaKey: true }), at(2, { canFilter: false }))).toBeNull()
+    // must not pass: the retired `/` still goes there
+    expect(row(press('/'), at(2))).toBeNull()
   })
 })
 
@@ -127,10 +129,10 @@ describe('must not pass: keys that are never the table’s', () => {
 })
 
 describe('S0233: the ⋯ menu and select all loaded', () => {
-  it('`.` and Shift+F10 open the active row’s menu (`.` with or without Shift: a layout may need it)', () => {
-    expect(row(press('.'), at(2))).toEqual({ kind: 'menu' })
-    expect(row(press('.', { shiftKey: true }), at(2))).toEqual({ kind: 'menu' })
+  it('Shift+F10 opens the active row’s menu (S1027: `.` is retired, JA-24)', () => {
     expect(row(press('F10', { shiftKey: true }), at(2))).toEqual({ kind: 'menu' })
+    // must not pass: the retired `.` still opens it
+    expect(row(press('.'), at(2))).toBeNull()
   })
   it('⌘A (Ctrl+A off Apple) selects every loaded block, by the letter or, on a non-Latin layout, its place', () => {
     expect(row(press('a', { metaKey: true }), at(2))).toEqual({ kind: 'selectAll' })
@@ -142,7 +144,6 @@ describe('S0233: the ⋯ menu and select all loaded', () => {
 
 describe('must not pass (S0233): the menu and select all where they are not the table’s', () => {
   it('`.` and Shift+F10 in a table with no row menu, or with no active block', () => {
-    expect(row(press('.'), at(2, { canMenu: false }))).toBeNull()
     expect(row(press('F10', { shiftKey: true }), at(2, { canMenu: false }))).toBeNull()
     expect(row(press('.'), at(null))).toBeNull()
     expect(row(press('F10', { shiftKey: true }), at(null))).toBeNull()
@@ -216,10 +217,10 @@ describe('S0237: in the header row', () => {
     expect(row(press('ArrowDown'), inHeader(1))).toEqual({ kind: 'move', to: 0 })
     expect(row(press('ArrowDown'), cellAt(2, 0, 3, { header: 2 }))).toEqual({ kind: 'cell', to: 0, line: 0, col: 4 })
   })
-  it('⌘A, ⌘C, `/` and Esc keep their meaning; a header works with no block loaded', () => {
+  it('⌘A, ⌘C, ⌘F and Esc keep their meaning; a header works with no block loaded', () => {
     expect(row(press('a', { metaKey: true }), inHeader(0))).toEqual({ kind: 'selectAll' })
     expect(row(press('c', { metaKey: true }), inHeader(0))).toEqual({ kind: 'copy' })
-    expect(row(press('/'), inHeader(0))).toEqual({ kind: 'filter' })
+    expect(row(press('f', { metaKey: true }), inHeader(0))).toEqual({ kind: 'filter' })
     expect(row(press('Escape'), inHeader(0, { hasSelection: true }))).toEqual({ kind: 'clear' })
     expect(row(press('Enter'), inHeader(0, { count: 0, active: null }))).toEqual({ kind: 'sort' })
     expect(row(press('ArrowDown'), inHeader(0, { count: 0, active: null }))).toBeNull()
@@ -281,13 +282,14 @@ describe('S0237: cell mode moves (B.1.5; v0.3 inventory 8.2-8.6)', () => {
     expect(row(press('PageDown'), cellAt(1, 2, 3))).toEqual({ kind: 'cell', to: 5, line: 0, col: 3 })
     expect(row(press('PageUp'), cellAt(1, 1, 3))).toEqual({ kind: 'cell', to: 0, line: 0, col: 3 })
   })
-  it('Space, Shift+↑/↓, ⌘A, ⌘C, `/`, `.` and Esc are the same as in row mode', () => {
+  it('Space, Shift+↑/↓, ⌘A, ⌘C, ⌘F, Shift+F10 and Esc are the same as in row mode; `/` types (S1027)', () => {
     expect(row(press(' '), cellAt(2, 0, 3))).toEqual({ kind: 'toggle' })
     expect(row(press('ArrowDown', { shiftKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'extend', to: 3 })
     expect(row(press('a', { metaKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'selectAll' })
     expect(row(press('c', { metaKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'copy' })
-    expect(row(press('/'), cellAt(2, 0, 3))).toEqual({ kind: 'filter' })
-    expect(row(press('.'), cellAt(2, 0, 3))).toEqual({ kind: 'menu' })
+    expect(row(press('f', { metaKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'filter' })
+    expect(row(press('F10', { shiftKey: true }), cellAt(2, 0, 3))).toEqual({ kind: 'menu' })
+    expect(row(press('/'), cellAt(2, 0, 3))).toEqual({ kind: 'edit', text: '/' })
     expect(row(press('Escape'), cellAt(2, 0, 3, { hasSelection: true }))).toEqual({ kind: 'clear' })
   })
 })
@@ -392,13 +394,15 @@ describe('[CAP-ACCT-KEYBOARD] tree keys', () => {
     expect(row(press('ArrowLeft', { shiftKey: true }), leaf)).toEqual({ kind: 'collapseAll' })
   })
 
-  it('a typed letter or digit is type-ahead; the shell’s `?`, `/`, `.` and Space keep their meaning', () => {
+  it('a typed letter or digit is type-ahead; the shell’s `?`, ⌘F, Shift+F10 and Space keep their meaning', () => {
     expect(row(press('c'), leaf)).toEqual({ kind: 'find', text: 'c' })
     expect(row(press('C', { shiftKey: true }), leaf)).toEqual({ kind: 'find', text: 'C' })
     expect(row(press('2'), leaf)).toEqual({ kind: 'find', text: '2' })
     expect(row(press('?', { shellKey: true }), leaf)).toBeNull()
-    expect(row(press('/'), leaf)).toEqual({ kind: 'filter' })
-    expect(row(press('.'), leaf)).toEqual({ kind: 'menu' })
+    expect(row(press('f', { metaKey: true }), leaf)).toEqual({ kind: 'filter' })
+    expect(row(press('F10', { shiftKey: true }), leaf)).toEqual({ kind: 'menu' })
+    // S1027: the retired `/` and `.` are typed characters now (type-ahead)
+    expect(row(press('/'), leaf)).toEqual({ kind: 'find', text: '/' })
     expect(row(press(' '), leaf)).toEqual({ kind: 'toggle' })
   })
 

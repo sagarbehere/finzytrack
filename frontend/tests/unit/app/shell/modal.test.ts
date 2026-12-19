@@ -81,3 +81,17 @@ describe('[L8-29] one listener', () => {
     expect(types.filter((t) => t === 'resize')).toHaveLength(0)
   })
 })
+
+// S1027 (the UX red team's UX-13; conventions §5): the `?` list says which keys act while typing in a field, as built.
+// Must not pass: "except ⌘K and Esc" (⌘R acts from a field too, and a dialog's ⌘↵).
+describe('the shortcut list’s typing rule (S1027, UX-13)', () => {
+  it('names every key that acts from a field', async () => {
+    await mountShell(fakeServer(routes({})))
+    await openListAndBlur()
+    const text = (document.querySelector('[role="dialog"]')?.textContent ?? '').replace(/\s+/g, ' ')
+    expect(text).not.toContain('except ⌘K and Esc')
+    expect(text).toContain(
+      'While you type in a field, ⌘K, ⌘R and Esc still act, and ⌘↵ in a dialog; other shortcuts do nothing.',
+    )
+  })
+})

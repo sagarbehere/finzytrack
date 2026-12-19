@@ -1055,7 +1055,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.CHANGE_TOUCHED_LATER,
             ErrorClass.CONFLICT,
             retryable=False,
-            message="A later change edited these entries.",
+            message="A later change edited these transactions.",
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Undo it first.",
             details=ChangeTouchedLaterDetails,
@@ -1067,7 +1067,7 @@ def specs() -> tuple[ErrorSpec, ...]:
             ErrorCode.CHANGE_TOUCHED_LATER_UNDONE,
             ErrorClass.CONFLICT,
             retryable=False,
-            message="A later change edited these entries and was undone since.",
+            message="A later change edited these transactions and was undone since.",
             data_safe=True,  # refused before any plan was kept: nothing was written
             next_step="Undo this change by hand.",
             details=ChangeTouchedLaterDetails,

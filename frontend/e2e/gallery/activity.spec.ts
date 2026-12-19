@@ -1,7 +1,7 @@
 // [INV-33] [INV-16] [EP-31] [CAP-ACT-PAGE] The Activity page in real Chromium and WebKit over the invented Activity
 // server (S0252; `/dev/gallery/activity/w/<ws>/activity`, `app/gallery/activityServer.ts`; S-U2 boards 1, 3, 7, 8):
 // the filled list (who, markers, review pills, an outside row whose files Enter shows), Who by the keyboard narrowing
-// the list, `/` back to the bar, the set-aside line, the damaged card with its confirm (focus on Cancel, then Set aside
+// the list, ⌘F back to the bar, the set-aside line, the damaged card with its confirm (focus on Cancel, then Set aside
 // by the keyboard: the server's count in a toast and the list back), `TRAIL_UNREADABLE`, and at 400 px the cards with
 // their checkbox, one pill each, nothing past the right edge. axe in both themes (the harness also runs it at the end).
 import type { Page } from '@playwright/test'
@@ -133,7 +133,7 @@ test.describe('the filled list (board 1)', () => {
       await checkA11y(page)
     })
 
-  test('keyboard only: Tab to the table, ↓ to the outside row, Enter shows its files; `/` back to the bar', async ({
+  test('keyboard only: Tab to the table, ↓ to the outside row, Enter shows its files; ⌘F back to the bar', async ({
     page,
   }) => {
     await openActivity(page, 'count=12')
@@ -177,7 +177,8 @@ test.describe('the filled list (board 1)', () => {
     await expect(grid).toContainText('Next Finzytrack change:')
     await page.keyboard.press('Enter')
     await expect(grid).not.toContainText('Files changed outside')
-    await page.keyboard.press('/')
+    // S1027: ⌘F, the retired `/`'s place (JA-24)
+    await page.keyboard.press(`${(await shortcutKeys(page)).mod}+KeyF`)
     await expect(page.getByRole('button', { name: 'All time', exact: true })).toBeFocused()
   })
 
@@ -478,13 +479,16 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2', theme)
       await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
       await page.getByRole('heading', { name: 'Activity' }).focus()
-      await tabTo(page, 'Mark all reviewed (5)')
+      // S1027 (UX-11): the button counts what it marks and says how many it leaves (once its count read answers)
+      await expect(page.getByRole('button', { name: 'Mark 3 reviewed (2 need a look)' })).toBeVisible()
+      await tabTo(page, 'Mark 3 reviewed (2 need a look)')
       await settled(page)
       await checkA11y(page)
       await page.keyboard.press('Enter')
       await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
       await expect(page.getByText('2 that broke a reconciled balance were left: review each one.')).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeVisible()
+      // only the two that need a look are left: nothing for the button to mark
+      await expect(page.getByRole('button', { name: /^Mark / })).toHaveCount(0)
     })
 
   // fix round 1 (verifier F2): focus is never dropped to the page while Mark all runs or after it
@@ -493,17 +497,19 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       const e = document.activeElement
       return e === null ? '' : `${e.tagName}:${e.textContent.trim()}`
     })
-  test('focus stays on Mark all while it runs and after; it goes to the heading when the list empties', async ({
+  test('focus stays on Mark all while it runs; it goes to the heading when nothing is left to mark', async ({
     page,
   }) => {
     await openActivity(page, 'count=12&reviewed=false&flaggedEvery=2&delay=200')
     await expect(page.getByRole('grid', { name: 'Changes' })).toContainText('Claude Desktop')
+    await expect(page.getByRole('button', { name: 'Mark 3 reviewed (2 need a look)' })).toBeVisible()
     await page.getByRole('heading', { name: 'Activity' }).focus()
-    await tabTo(page, 'Mark all reviewed (5)')
+    await tabTo(page, 'Mark 3 reviewed (2 need a look)')
     await page.keyboard.press('Enter')
-    expect(await focusedText(page)).toContain('BUTTON:Mark all reviewed')
+    expect(await focusedText(page)).toContain('BUTTON:Mark 3 reviewed')
     await expect(page.getByText('Marked 3 changes as reviewed.')).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Mark all reviewed (2)' })).toBeFocused()
+    // S1027 (UX-11): nothing left to mark, so the button leaves and focus goes to the page's heading
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeFocused()
   })
 
   // fix round 3 (verifier R3 F2, repro V3-N): on a "Not reviewed" list ⌥R keeps the row and focus, so ⌥J then visits
@@ -556,7 +562,7 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await openActivity(page, 'count=3', theme)
       const band = page.getByRole('status').filter({ hasText: 'An AI’s change broke a reconciled balance.' })
       await expect(band).toContainText(
-        'Liabilities:Card at the end of 2026-11-30: after this change, to agree, your ledger would need +100.35 EUR.',
+        'Liabilities:Card at the end of 2026-11-30: after this change your ledger would need +100.35 EUR to agree.',
       )
       await expect(band.getByRole('button')).toHaveText(['Review'])
       await settled(page)
@@ -572,4 +578,79 @@ test.describe('[CAP-ACT-REVIEWED] marks and the band (board 1)', () => {
       await page.keyboard.press('Alt+KeyR')
       await expect(band).toHaveCount(0)
     })
+})
+
+// S1027 (the UX red team's UX-9): nothing overlaps on the list at 1400 px. Must not pass: a When cell whose date and
+// time are cut or run into Who; the outside row's words printed over When; text of a scrolled row seen beside the header.
+test.describe('[CAP-ACT-PAGE] the columns do not collide (S1027, UX-9)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+  test('When fits its text; the outside row’s words stay in Status; the header spans the region', async ({ page }) => {
+    await openActivity(page, 'count=12')
+    const grid = page.getByRole('grid', { name: 'Changes' })
+    await expect(grid).toContainText('Outside change, no Undo')
+    await settled(page)
+    const found = await page.evaluate(() => {
+      const region = document.querySelector('[role="region"][aria-label="Changes"]')
+      const table = region?.querySelector('table')
+      if (!region || !table) return null
+      const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim())
+      const col = (name: string) => heads.indexOf(name)
+      const cut: string[] = []
+      const over: string[] = []
+      for (const row of table.querySelectorAll('tbody tr')) {
+        const cells = [...row.querySelectorAll('[role="gridcell"], [role="rowheader"]')]
+        const when = cells[col('When')]
+        const status = cells[col('Status')]
+        // the date and time fit their cell (the text's own box inside the cell's)
+        const text = when?.firstElementChild
+        if (when && text && text.getBoundingClientRect().right > when.getBoundingClientRect().right + 0.5)
+          cut.push(text.textContent)
+        // nothing of Status reaches past its cell into When
+        const content = status?.firstElementChild
+        if (status && content && content.getBoundingClientRect().right > status.getBoundingClientRect().right + 0.5)
+          over.push(content.textContent)
+      }
+      // a point on the header's line near the region's right edge belongs to the header
+      const head = table.querySelector('thead')?.getBoundingClientRect()
+      const box = region.getBoundingClientRect()
+      const at = head ? document.elementFromPoint(box.right - 24, head.top + head.height / 2) : null
+      return { cut, over, header: at?.closest('thead, [data-slot="ft-table-head"]') != null, heads }
+    })
+    expect(found?.heads).toContain('When')
+    expect(found?.cut).toEqual([])
+    expect(found?.over).toEqual([])
+    expect(found?.header).toBe(true)
+  })
+})
+
+// S1027 (the UX red team's UX-2; owner, 2026-12-19: "Neutral line"): when the band's read fails it says so, and Retry
+// is reached by Tab (INV-33). Must not pass: the band left empty (a failed check read as "all clear").
+test.describe('[CAP-NOTIFY-SERVER] the band when its read fails (S1027, UX-2)', () => {
+  test('the neutral line with Retry; Retry by Tab and Enter; the alert is back', async ({ page }) => {
+    await openActivity(page, 'count=3')
+    const alert = page.getByRole('status').filter({ hasText: 'An AI’s change broke a reconciled balance.' })
+    await expect(alert).toBeVisible()
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __activityServer: { failReads(n: number): void; changeLedger(): void }
+        __ledgerNews(): void
+      }
+      w.__activityServer.failReads(2)
+      w.__activityServer.changeLedger()
+      w.__ledgerNews()
+    })
+    const line = page.getByRole('status').filter({ hasText: 'Couldn’t check for AI changes that need a look.' })
+    await expect(line).toBeVisible()
+    await expect(alert).toHaveCount(0)
+    await expect(line.getByRole('button')).toHaveText(['Retry'])
+    await settled(page)
+    await checkA11y(page)
+    await page.evaluate(() => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+    })
+    await tabTo(page, 'Retry')
+    await page.keyboard.press('Enter')
+    await expect(alert).toBeVisible()
+    await expect(line).toHaveCount(0)
+  })
 })

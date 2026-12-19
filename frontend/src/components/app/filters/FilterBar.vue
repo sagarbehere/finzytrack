@@ -19,6 +19,7 @@ import type { Period } from '../../../domain/dates'
 import IconButton from '../IconButton.vue'
 import { KEYS } from '../keyActions'
 import { ariaKeys, keysText } from '../keyGroups'
+import { useTablePort } from '../table/tablePort'
 import AddFilter from './AddFilter.vue'
 import type { MenuChoice } from '../../../domain/filters'
 import type { BarValues, MenuEntry } from './types'
@@ -74,9 +75,11 @@ const set = (patch: Record<string, unknown>, options?: { typing?: boolean }) => 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- vue-tsc needs it (see above)
   props.filters.set(patch as Partial<Vs>, options)
 }
-// The table's `/` (the key registry's `table.filter`): a plain key, so the platform does not change how it is written.
-const FILTER_KEY = keysText(KEYS.table.filter, true)
-const FILTER_ARIA = ariaKeys(KEYS.table.filter, true)
+// The table's ⌘F (the key registry's `table.filter`; S1027: `/` retired, JA-24), in the platform's words (the table
+// port says which: the page's table and this bar share it).
+const port = useTablePort()
+const FILTER_KEY = keysText(KEYS.table.filter, port.apple)
+const FILTER_ARIA = ariaKeys(KEYS.table.filter, port.apple)
 /** Enter in the search field submits the filter (a field's own Enter). */
 function onTextKey(e: KeyboardEvent): void {
   // eslint-disable-next-line ft/keys-through-registry -- native: Enter in a one-line field submits it

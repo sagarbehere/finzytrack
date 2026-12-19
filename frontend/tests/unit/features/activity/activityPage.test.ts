@@ -168,7 +168,10 @@ function holdReads(server: ActivityServer) {
   const fetch = (async (input: Request) => {
     const u = new URL(input.url)
     const path = u.pathname.slice(u.pathname.lastIndexOf('/') + 1)
-    if (!pick(path, u.searchParams)) return respond(input)
+    // S1027 (UX-11): Mark all's count of the changes it leaves (one flagged row) is not the list's read: never held
+    const count =
+      path === 'changes.list' && u.searchParams.get('flagged') === 'true' && u.searchParams.get('limit') === '1'
+    if (count || !pick(path, u.searchParams)) return respond(input)
     asked += 1
     const gate = new Promise<void>((resolve, reject) => {
       // a request let go no longer listens for its abort (S0305 fix round 1, verifier F1: a later abort would take
@@ -275,6 +278,23 @@ describe('a filled list (board 1)', () => {
     expect(text(w)).toContain('Outside changes show only with no filter but the period.')
     expect(text(w)).not.toContain('Outside change, no Undo')
     expect(listReads(server).at(-1)?.query).toMatchObject({ reviewed: 'false' })
+  })
+})
+
+// S1027 (the UX red team's UX-3, INV-22): a change that was not saved, or whose save cannot be told, keeps its plan's
+// net effect (the trail records it); the list says what the figures are. Must not pass: pills under "Not saved" with no
+// word that they did not happen.
+describe('the Net effect cell by outcome (S1027, UX-3)', () => {
+  it('"Would have changed:" for a change not saved, "If saved:" for one that cannot be told, nothing for a saved one', async () => {
+    const { w } = await page(createActivityServer({ count: 12 }))
+    const net = (id: string) => {
+      const body = w.find(`tbody[id$="-b-${id}"]`)
+      const heads = w.findAll('thead th').map((th) => th.text().trim())
+      return body.findAll('[role="gridcell"]')[heads.indexOf('Net effect')]?.text().replace(/\s+/g, ' ') ?? ''
+    }
+    expect(net('c3')).toMatch(/^Would have changed: ?Liabilities:Card −70\.00 EUR/)
+    expect(net('c2')).toMatch(/^If saved: ?Expenses/)
+    expect(net('c0')).toMatch(/^Liabilities:Card −100\.35 EUR/)
   })
 })
 
@@ -729,7 +749,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     const server = createActivityServer({ count: 12 })
     const { w } = await page(server)
     await focusRow(w, 'c0')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'F10', shiftKey: true })
     await settle()
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) => e.textContent.includes('Looks right'))
     expect(item?.textContent).toContain('⌥R')
@@ -776,7 +796,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
     const server = createActivityServer({ count: 12 })
     const { w } = await page(server)
     await focusRow(w, 'c1')
-    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '.' })
+    await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: 'F10', shiftKey: true })
     await settle()
     const item = [...document.querySelectorAll('[role="menuitem"]')].find((e) =>
       e.textContent.includes('Next not reviewed'),
@@ -790,13 +810,14 @@ describe('[CAP-ACT-REVIEWED] [INV-22] Looks right (⌥R, the menu) and ⌥J', ()
 })
 
 describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () => {
-  const button = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Mark all reviewed'))
+  const button = (w: VueWrapper) => w.findAll('button').find((b) => /^Mark (all|\d[\d,]*) reviewed/.test(b.text()))
 
   it('shown only while Reviewed is "Not reviewed" (never with the broken-balance filter), with the list’s count', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     expect(button((await page(server)).w)).toBeUndefined()
     const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
-    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    // S1027 (UX-11): the changes it marks, and the ones it leaves (must not pass: the list's 5, which counts them)
+    expect(button(w)?.text()).toBe('Mark 3 reviewed (2 need a look)')
     expect(button((await page(server, `/w/${WS}/activity?reviewed=false&flagged=true`)).w)).toBeUndefined()
   })
 
@@ -843,7 +864,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     await router.push(`/w/${WS}/activity?reviewed=false&kind=assistant`)
     await settle()
     expect(hold.held().map((r) => r.query['kind'])).toEqual(['assistant']) // the new filter's first page is read
-    expect(button(w)?.text()).toBe('Mark all reviewed (5)') // the old rows, still shown
+    expect(button(w)?.text()).toMatch(/^Mark /) // the old rows, still shown
     expect(button(w)?.attributes('aria-disabled')).toBe('true')
     await button(w)?.trigger('click')
     await settle()
@@ -851,6 +872,57 @@ describe('[CAP-ACT-REVIEWED] [INV-22] [INV-13] Mark all reviewed (N) (D2)', () =
     hold.releaseAll()
     await settle()
     expect(server.reads.filter((r) => r.path === 'changes.mark_reviewed')).toHaveLength(0)
+  })
+
+  // S1027 (the UX red team's UX-11): the count is the server's, for the list's own filters (a second read: the same
+  // filters, flagged), so a filtered list counts its own; with that read failed the button says no number
+  it('UX-11: with no flagged change in the list the button counts them all; a failed count read gives no number', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 1000 })
+    const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
+    // c0 is the one flagged; the other four are marked
+    expect(button(w)?.text()).toBe('Mark 4 reviewed (1 needs a look)')
+    const { w: w2 } = await page(server, `/w/${WS}/activity?reviewed=false&kind=assistant`)
+    expect(button(w2)?.text()).toBe('Mark all reviewed (2)')
+    const counts = server.reads.filter((r) => r.path === 'changes.list' && r.query['flagged'] === 'true')
+    expect(counts.map((r) => r.query)).toContainEqual({
+      reviewed: 'false',
+      kind: 'assistant',
+      flagged: 'true',
+      limit: '1',
+    })
+  })
+
+  it('UX-11: must not pass: the list’s total shown while the count of changes it leaves is unknown', async () => {
+    const server = createActivityServer({ count: 12, flaggedEvery: 2 })
+    const respond = server.respond as unknown as (input: Request) => Promise<Response>
+    const failing = {
+      ...server,
+      respond: (async (input: Request) => {
+        const url = new URL(input.url)
+        if (url.pathname.endsWith('changes.list') && url.searchParams.get('flagged') === 'true')
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'TRAIL_UNREADABLE',
+                class: 'unavailable',
+                message: 'Finzytrack could not read its activity list.',
+                data_safe: true,
+                next_step: 'Try again in a moment. If it keeps happening, copy the diagnostics and report a problem.',
+                issues: [],
+                retryable: true,
+                retry_after_ms: null,
+                details: null,
+                correlation_id: 'x',
+              },
+            }),
+            { status: 503, headers: { 'Content-Type': 'application/json' } },
+          )
+        return respond(input)
+      }) as unknown as typeof globalThis.fetch,
+    }
+    const { w } = await page(failing, `/w/${WS}/activity?reviewed=false`)
+    expect(button(w)?.text()).toBe('Mark all reviewed')
+    expect(toastEntries.value).toEqual([])
   })
 
   it('changes that could not be marked are counted apart, with a generic cause', async () => {
@@ -883,7 +955,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     await w.find('[role="gridcell"][tabindex="0"]').trigger('keydown', { key: '®', code: 'KeyR', altKey: true })
     await settle()
   }
-  const button = (w: VueWrapper) => w.findAll('button').find((b) => b.text().startsWith('Mark all reviewed'))
+  const button = (w: VueWrapper) => w.findAll('button').find((b) => /^Mark (all|\d[\d,]*) reviewed/.test(b.text()))
   const live = () => document.querySelector('main p[aria-live="polite"].sr-only')?.textContent ?? ''
 
   it('V1: must not pass: a change marked by ⌥R reads "Not reviewed" again after a filter round trip', async () => {
@@ -1084,7 +1156,7 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const hold = holdReads(server)
     const { w, router } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
-    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    expect(button(w)?.text()).toBe('Mark 3 reviewed (2 need a look)')
     hold.hold((path) => path === 'changes.mark_reviewed')
     await button(w)?.trigger('click')
     await settle()
@@ -1096,14 +1168,16 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
     expect(server.marked()).toHaveLength(3)
     await router.push(`/w/${WS}/activity?reviewed=false`)
     await settle()
-    expect(button(w)?.text()).toBe('Mark all reviewed (2)')
+    // S1027 (UX-11): the two left need a look each, so nothing is left for the button to mark: it is gone
+    expect(w.findAll('tbody[id*="-b-"]')).toHaveLength(2)
+    expect(button(w)).toBeUndefined()
   })
 
   it('R2: must not pass: a list read that started before Mark all answers after it and puts the marked rows back @regression-guard', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const hold = holdReads(server)
     const { w, client } = await page(hold.server, `/w/${WS}/activity?reviewed=false`)
-    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    expect(button(w)?.text()).toBe('Mark 3 reviewed (2 need a look)')
     // a list read sees the trail when it starts; it is held until the test lets it go
     hold.hold((path) => path === 'changes.list')
     void client().invalidateQueries({ queryKey: ['ws', WS, 'ledger'] })
@@ -1126,11 +1200,11 @@ describe('[CAP-ACT-REVIEWED] [INV-22] fix round 1', () => {
   it('V3: after ⌥R on the "Not reviewed" list, Mark all counts one fewer', async () => {
     const server = createActivityServer({ count: 12, flaggedEvery: 2 })
     const { w } = await page(server, `/w/${WS}/activity?reviewed=false`)
-    expect(button(w)?.text()).toBe('Mark all reviewed (5)')
+    expect(button(w)?.text()).toBe('Mark 3 reviewed (2 need a look)')
     await focusRow(w, 'c4')
     await pressR(w)
     expect(server.marked()).toEqual(['c4'])
-    expect(button(w)?.text()).toBe('Mark all reviewed (4)')
+    expect(button(w)?.text()).toBe('Mark 2 reviewed (2 need a look)')
   })
 
   it('A3: must not pass: a second Mark all after the answer, before the list is read again, sends a second mark @regression-guard', async () => {

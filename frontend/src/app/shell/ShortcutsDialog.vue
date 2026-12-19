@@ -16,6 +16,14 @@ const open = defineModel<boolean>('open', { default: false })
 const { apple, hint } = usePlatform()
 const registry = useKeyRegistry() ?? shellKeyRegistry(apple)
 const groups = computed(() => registry.groups.value)
+/** S1027 (the UX red team's UX-13; conventions §5): the keys that act from a field as built, in the platform's words:
+ * the shell's ⌘K and ⌘R (`keymap.ts`), Esc, and a dialog's ⌘↵ (the review's, `KEYS.review.confirm`). Conventions §5's
+ * ⌘S, ⌘F and ⌘/ from a field join this sentence when a page builds them (the Transactions grid). */
+const typingRule = computed(
+  () =>
+    `While you type in a field, ${hint(KEYS.shell.search)}, ${hint(KEYS.shell.refresh)} and Esc still act, and ` +
+    `${hint(KEYS.review.confirm)} in a dialog; other shortcuts do nothing.`,
+)
 </script>
 
 <template>
@@ -44,8 +52,7 @@ const groups = computed(() => registry.groups.value)
     </div>
     <p class="text-muted-foreground border-hairline border-t pt-2.5 text-sm">
       Tab moves through the sidebar, then the top bar, then the page. In the sidebar, ↑ and ↓ move between the pages.
-      Shortcuts do nothing while you type in a field, except {{ hint(KEYS.shell.search) }} and Esc. While Finzytrack
-      switches workspaces or quits, page shortcuts do nothing.
+      {{ typingRule }} While Finzytrack switches workspaces or quits, page shortcuts do nothing.
     </p>
   </DialogShell>
 </template>

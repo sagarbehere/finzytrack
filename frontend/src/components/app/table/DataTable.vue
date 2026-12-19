@@ -61,6 +61,13 @@
 //   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height. **S1023:** a block measured
 //   taller than its estimate never moves the view unless it lies wholly above it, so a list opens at its top, its
 //   first rows in view (`anchor.ts`; before, a list estimated shorter than its region followed its end down).
+//   **S1027 (BL-1067; owner, 2026-12-19: "C"):** a list at its very top (offset 0, no page left above) shows the rows
+//   that arrive in front (`anchorFor`: no anchor there), so the newest row is the first one seen; a list scrolled down
+//   keeps its place and draws one line "N new <noun> ↑" over the top of its rows (the table's noun: "3 new changes ↑",
+//   "1 new transaction ↑"), a button reached by Tab before the rows (never by hover), which goes to the top and
+//   focuses the first row (Enter or a press); it leaves at the top, by hand or by it, and at a new read.
+// - **S1027 (the UX red team's UX-9):** the header row's background spans the region's whole width (a strip behind it,
+//   above the rows), so no text of a row scrolled under it shows beside a table narrower than its region.
 // - **S0249, group header rows** (`groupOf`; S-U2 B.4, shared-layer §6 "the group header is a row, not a stop of its
 //   own"): a header ("Added · 3", read "Added, 3 transactions") is the first row of each run's first block
 //   (`DataTableBlock`), so it is measured with that block and no block index changes: the keys, the selection, the
@@ -107,7 +114,7 @@ import { showToast } from '../useToasts'
 import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
-import { ANCHOR } from './anchor'
+import { anchorFor, arrivedInFront, atVeryTop } from './anchor'
 import { restoreTarget } from './focusRestore'
 import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
@@ -603,6 +610,17 @@ onBeforeUnmount(() => {
   cancelHeadFrame()
 })
 
+/** Whether a page of the list was left above the loaded blocks, now or at the options' last reading (S1027,
+ * BL-1067): a page that comes back at the top arrives with "no page above" already set, and must still keep the view
+ * where it was. Read only by the virtualizer's options, once per reading. */
+let pageAboveBefore = false
+function pageAboveUntilNow(): boolean {
+  const now = props.paging?.hasPrevious === true
+  const either = now || pageAboveBefore
+  pageAboveBefore = now
+  return either
+}
+
 const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
   computed(() => {
     const blocks = shown.value
@@ -634,7 +652,9 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
       // S0226: when the first or last block changes (pages leaving or coming back at either end), the block at the top
       // of the view keeps its place, found again by its id (B.1.15 "Pages leaving at the top"); no follow on append
       // S1023: and never follows the end as blocks are measured, so a list opens at its top (`anchor.ts`)
-      ...ANCHOR,
+      // S1027 (BL-1067): no anchor at the very top, so rows that arrive in front show there; a page that comes back
+      // in front (one was left above until now) keeps the anchor (S0226)
+      ...anchorFor(atVeryTop(scroller.value?.scrollTop ?? 0, pageAboveUntilNow())),
       rangeExtractor: (range: Range) => {
         const start = Math.max(0, range.startIndex - range.overscan)
         const end = Math.min(range.count - 1, range.endIndex + range.overscan)
@@ -1387,6 +1407,50 @@ const showing = computed(() => {
 const selectedOf = (id: string) => props.selectable && isSelected(selection.value, id)
 const SKELETON_ROWS = 5
 
+// --- Rows that arrive in front (S1027, BL-1067) ------------------------------------------------------------------
+/** How many blocks came in front while the view was not at its very top, since it last was. */
+const newAbove = shallowRef(0)
+/** A new read began: its first blocks (after a placeholder of the old read's) are never "new". */
+let newRead = false
+watch(
+  () => props.readKey,
+  () => {
+    newAbove.value = 0
+    newRead = true
+  },
+  { flush: 'pre' },
+)
+watch(
+  () => [shown.value.map((b) => b.id), props.paging?.hasPrevious === true] as const,
+  ([next, pageAbove], [previous, pageAboveBefore]) => {
+    const fresh = newRead
+    newRead = false
+    const el = scroller.value
+    // a page that came back at the top (one was above until now) is no news
+    if (fresh || pageAboveBefore || el === null || atVeryTop(el.scrollTop, pageAbove)) return
+    newAbove.value += arrivedInFront(previous, next)
+  },
+  { flush: 'pre' },
+)
+function onScroll(): void {
+  const el = scroller.value
+  if (newAbove.value > 0 && el !== null && atVeryTop(el.scrollTop, props.paging?.hasPrevious === true))
+    newAbove.value = 0
+}
+const newAboveText = computed(() => {
+  const n = newAbove.value
+  return `${formatCount(n)} new ${n === 1 ? props.noun.one : props.noun.other} ↑`
+})
+/** The line's press: to the top, focus on the first row. */
+async function toNewRows(): Promise<void> {
+  newAbove.value = 0
+  const el = scroller.value
+  if (el !== null) el.scrollTop = 0
+  if (props.blocks.length === 0) return
+  activeLine.value = 0
+  await activate(0)
+}
+
 /** Makes the loaded block `id` the active one and focuses it (S0257: the Activity page's ⌥J); false when no loaded
  * block has that id (nothing moves). */
 async function activateBlock(id: string): Promise<boolean> {
@@ -1440,9 +1504,24 @@ defineExpose({ selection, activeCell, activateBlock })
         v-if="updating"
         role="progressbar"
         :aria-label="`Updating the ${props.noun.other}`"
-        class="bg-primary/15 absolute inset-x-0 top-0 z-[4] h-0.75 overflow-hidden rounded-t-xl"
+        class="bg-primary/15 absolute inset-x-0 top-0 z-[6] h-0.75 overflow-hidden rounded-t-xl"
       >
         <div class="bg-primary motion-safe:animate-reread h-full w-1/3" />
+      </div>
+      <!-- S1027 (BL-1067): rows that came in front while the view was scrolled down; before the rows in Tab order -->
+      <div
+        v-if="newAbove > 0 && kind === 'data'"
+        class="pointer-events-none absolute inset-x-0 z-[6] flex justify-center"
+        :style="{ top: `${String(headHeight + 8)}px` }"
+      >
+        <Button
+          size="sm"
+          class="shadow-card pointer-events-auto"
+          :aria-label="`${newAboveText}, go to the top`"
+          @click="toNewRows"
+        >
+          {{ newAboveText }}
+        </Button>
       </div>
       <div
         ref="scroller"
@@ -1453,7 +1532,17 @@ defineExpose({ selection, activeCell, activateBlock })
         class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
         :class="cardMode ? '' : 'bg-card shadow-card'"
         @blur="regionStop = false"
+        @scroll.passive="onScroll"
       >
+        <!-- S1027 (UX-9): the header row's background across the region's whole width, above the rows, under the
+             header's cells (a table narrower than its region left the rows scrolled under it visible beside it) -->
+        <div
+          v-if="!cardMode && kind === 'data'"
+          aria-hidden="true"
+          data-slot="ft-table-head"
+          class="bg-table-header border-b-card-outline sticky top-0 left-0 z-[3] border-b"
+          :style="{ height: `${String(headHeight)}px`, marginBottom: `-${String(headHeight)}px` }"
+        />
         <!-- eslint-disable-next-line vuejs-accessibility/interactive-supports-focus, vuejs-accessibility/no-static-element-interactions -- one Tab stop, roving: a cell holds it; the role is grid or treegrid (S0312), bound -->
         <table
           ref="table"
@@ -1498,7 +1587,7 @@ defineExpose({ selection, activeCell, activateBlock })
                 :tabindex="isSortable(ci) ? (activeHeader === c.column.id ? 0 : -1) : undefined"
                 class="bg-table-header text-table-head border-b-card-outline sticky top-0 overflow-hidden border-b px-2.5 py-2.25 text-left font-medium text-ellipsis whitespace-nowrap first:pl-3.5 last:pr-3.5"
                 :class="[
-                  c.left === null ? 'z-[2]' : 'z-[3]',
+                  c.left === null ? 'z-[4]' : 'z-[5]',
                   c.column.align === 'end' ? 'text-right' : '',
                   props.gridLines === 'ledger' && ci !== model.layout.value.length - 1
                     ? 'border-r-grid-line border-r'
@@ -1550,7 +1639,7 @@ defineExpose({ selection, activeCell, activateBlock })
                 v-if="hasMenu"
                 scope="col"
                 :aria-colindex="colCount"
-                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[3] w-0 border-b p-0"
+                class="bg-table-header border-b-card-outline sticky top-0 right-0 z-[5] w-0 border-b p-0"
               >
                 <span class="sr-only">Actions</span>
               </th>

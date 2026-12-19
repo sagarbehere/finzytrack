@@ -10,3 +10,29 @@
 
 /** The virtualizer's anchoring options, spread into its options. */
 export const ANCHOR = { anchorTo: 'end', scrollEndThreshold: -1 } as const
+
+// S1027 (BL-1067; owner, 2026-12-19, in session: "C"): a list at its very top shows the rows that arrive in front. At
+// offset 0 with no page left above the view (`atVeryTop`), the virtualizer anchors to its start (`anchorFor(true)`):
+// rows put in front are drawn above the old first row and the view stays at 0, so the newest is the first row seen.
+// Anywhere else it keeps `ANCHOR`: the top block keeps its place (a list scrolled down, or one whose first page left
+// at the top and comes back, S0226), and the table counts what came in front (`arrivedInFront`) for its "N new … ↑"
+// line. Both options read the view's place at the moment the blocks change, before the virtualizer lays them out.
+
+/** The view is at the list's very top: at offset 0 (within a pixel's fraction, a zoomed window) with no page of the
+ * list left above the loaded blocks. */
+export const atVeryTop = (scrollTop: number, pageAbove: boolean): boolean => scrollTop < 1 && !pageAbove
+
+/** The anchoring options for a view at its very top or not. */
+export const anchorFor = (top: boolean) => (top ? ({ anchorTo: 'start', scrollEndThreshold: -1 } as const) : ANCHOR)
+
+/** How many blocks came in front of the old first block: the blocks of `next` (the new ids, in order) before the first
+ * of `previous` that `previous` did not hold (a block moved up by a new order is not new); 0 when the old first block
+ * is not among them (a new read, another filter: nothing is "new" then) or there was none. */
+export function arrivedInFront(previous: readonly string[], next: readonly string[]): number {
+  const first = previous[0]
+  if (first === undefined) return 0
+  const at = next.indexOf(first)
+  if (at <= 0) return 0
+  const held = new Set(previous)
+  return next.slice(0, at).filter((id) => !held.has(id)).length
+}

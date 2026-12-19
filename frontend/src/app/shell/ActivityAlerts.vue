@@ -10,6 +10,10 @@
 //   no line (none left, or the read failed) and when the open ends.
 // - **The bell:** one entry per change, notified the first time this open sees it, never again (a repeat would mark it
 //   unread); it stays as the history (the shell clears the bell at a switch, as for every entry).
+// - **A failed read** (S1027, the UX red team's UX-2; owner, 2026-12-19: "Neutral line"): a line of its own in the band,
+//   "Couldn’t check for AI changes that need a look." with Retry, neutral (`info`), ranked with the data notices, no
+//   Dismiss; it leaves once a read answers. The bell is told once per failure (not at each retry that fails again).
+//   The alert line is never shown with it: the view of a failed read is empty (nothing from an older read).
 import { onScopeDispose, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
@@ -22,9 +26,39 @@ const props = defineProps<{
 }>()
 const notices = useNotices()
 const router = useRouter()
-const view = useActivityAlerts(props.ws)
+const alerts = useActivityAlerts(props.ws)
+const view = alerts.view
 const id = `activity-alerts:${props.ws}`
+const failedId = `activity-alerts-unread:${props.ws}`
 const told = new Set<string>()
+/** The failure line's words (S1027; owner, 2026-12-19: "Neutral line"). */
+const CANNOT_CHECK = 'Couldn’t check for AI changes that need a look.'
+
+watch(
+  alerts.failed,
+  (failed, was) => {
+    if (!failed) {
+      notices.withdraw(failedId)
+      return
+    }
+    notices.show({
+      id: failedId,
+      tone: 'info',
+      rank: 'data',
+      title: CANNOT_CHECK,
+      body: '',
+      dismissible: false,
+      action: {
+        label: 'Retry',
+        run: () => {
+          alerts.retry()
+        },
+      },
+    })
+    if (was !== true) notices.notify({ id: failedId, tone: 'info', title: CANNOT_CHECK })
+  },
+  { immediate: true },
+)
 
 watch(
   view,
@@ -60,6 +94,7 @@ watch(
 )
 onScopeDispose(() => {
   notices.withdraw(id)
+  notices.withdraw(failedId)
 })
 </script>
 
