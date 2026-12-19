@@ -53,6 +53,24 @@
 - Population: the format's refused shapes were built from the grammar, one per rule of D5 (header, line end, encoding, name, value, sign-in form, JSON form, duplicates, bounds); the callers of `reveal` from an AST walk of `backend/src/app` (1 module: `platform/secrets.py`, the encoder and `secret_problem`).
 
 ## Verifier
+- Round 1, head 6fbd29a3: verifier PASS WITH FINDINGS (F-1..F-7) and security red team PASS WITH FINDINGS (RT-1..RT-4, Q1-Q4); no High; no value leaked. Dispositions are the orchestrator's (fix round, Full: a fresh verifier round on the fix range follows).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | a | Forget left a crash's `<key>.env.part`, and a set admitted before Forget wrote the file back. Fixed: `remove_workspace` removes `.part` too and remembers the key, so every later write is `SIGN_IN_NOT_SAVED` (`test_remove_workspace_also_removes_a_crash_leftover_temporary`, `test_a_write_after_remove_workspace_is_refused`, `test_a_set_after_forget_removed_the_secrets_is_not_saved`). |
+| F-5 | Low | a | The removal was not synced. Fixed: `remove_app_file(..., sync=True)` syncs the folder, POSIX and Windows (`test_remove_workspace_syncs_the_folder`, `test_S1506_round_1_a_synced_removal_flushes_the_subfolder_after_it`). |
+| F-1 / RT-2 | Low | e | A non-text password escaped as INTERNAL (the field raised `TypeError`). Fixed: `ValueError`, so 422 at `/password` (`test_a_password_that_is_not_text_is_refused_at_its_field`). |
+| F-2 / RT-3, F-7 | Low | c | `imap.example.org..` normalised to a form that was not its own normal form. Fixed: a server still ending in a dot after one is dropped is refused (an empty label is no host name; D6's fail-safe intent), so the form is a fixed point (`test_the_normal_form_is_a_fixed_point`, its Hypothesis twin, `test_a_server_ending_in_two_dots_is_no_sign_in`). |
+| F-3 | Low | a | A set past 256 entries or 64 KiB answered INTERNAL (`data_safe: false`). Fixed: `SIGN_INS_FULL`, nothing written (`test_a_change_past_the_entries_bound_is_full_and_writes_nothing`, `..._bytes_bound_...`, `test_a_password_past_the_files_bound_is_refused_by_name`). |
+| RT-4 | Low | e | A line nested past the recursion limit raised `RecursionError`. Fixed: read as damaged (`test_a_deeply_nested_line_is_damaged_not_a_crash`, `test_a_nested_hostile_line_is_damaged_over_the_api`). |
+| F-4 | Low | d | The two operations' `request_id` promised a first answer and `REQUEST_ID_REUSED`. Fixed: `RerunRequestId` says a repeat runs again; contracts regenerated (`test_the_request_id_says_a_repeat_runs_again`). |
+| F-6 | Low | c | No test held the comment line's control-character check. Fixed: `test_a_comment_with_a_control_character_is_damaged` (mutant R15 killed). |
+| RT Q2 | — | — | A retried set after a clear puts the password back. BL-1516: EM10's and WS9's briefs say the window never retries these by itself. |
+| RT Q4 | — | — | The sign-in key has no TLS mode. BL-1517: EM3's brief refuses a TLS-off rule finding the password. |
+| RT Q3 | — | — | A stated limit under ADR-0040, as the orchestrator directed. The red team's text was not passed to the implementer, so the limit's wording is the orchestrator's to add. |
+| RT Q1 | — | — | Not passed to the implementer with a disposition. |
+
+- Fix round 1, mutants on the changed lines only (IMP-0096; plan in the session scratchpad, each run in a copy with `PYTHONPATH=<copy>/backend/src`): 15 tried, 14 killed, 1 survived, R10 (the `RecursionError` catch in the value reader). It was equivalent: a value starts with `"`, so it is read as one JSON string and never nests. The catch was removed, and the line says why.
 
 ## Golden changes
 - none

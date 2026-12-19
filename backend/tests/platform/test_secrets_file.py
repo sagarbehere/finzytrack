@@ -28,7 +28,18 @@ from app.domain.text import Secret
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.secrets_file import SECRETS_FOLDER, SecretStore
-from app.platform.secrets import Cleared, Listing, NotSaved, Saved, SignIn, Unavailable, sign_in
+from app.platform.secrets import (
+    MAX_ENTRIES,
+    Cleared,
+    Damaged,
+    Listing,
+    NotSaved,
+    Saved,
+    SignIn,
+    Unavailable,
+    parse,
+    sign_in,
+)
 
 pytestmark = [pytest.mark.cap("CAP-WS-SECRETS")]
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX modes and links (the Windows form: S1506 D8)")
@@ -416,3 +427,85 @@ def test_the_store_knows_a_workspace_key_as_the_registry_does() -> None:
     from app.workspaces.format.registry import KEY_PATTERN
 
     assert f"^{_KEY.pattern}$" == KEY_PATTERN
+
+
+# --- S1506 round 1 (RT-1, F-5, F-3) -----------------------------------------------------------------------------------
+
+
+def test_remove_workspace_also_removes_a_crash_leftover_temporary(store: SecretStore, app: AppFolder) -> None:
+    """RT-1: a write that died before its rename leaves `<key>.env.part`; Forget removes it too, by its exact name."""
+    saved(store, A, MAIL, PW)
+    saved(store, B, MAIL, PW2)
+    (folder_of(app) / f"{A}.env.part").write_bytes(b'imap ["imap.example.org",993,"someone"]="pw-half"\n')
+    (folder_of(app) / f"{B}.env.part").write_bytes(b"other key's leftover\n")
+    assert store.remove_workspace(A) is True
+    assert sorted(p.name for p in folder_of(app).iterdir()) == [f"{B}.env", f"{B}.env.part"]
+
+
+def test_remove_workspace_of_a_leftover_alone_answers_removed(store: SecretStore, app: AppFolder) -> None:
+    folder_of(app).mkdir(mode=0o700)
+    (folder_of(app) / f"{A}.env.part").write_bytes(b"half\n")
+    assert store.remove_workspace(A) is True
+    assert list(folder_of(app).iterdir()) == []
+
+
+@posix_only
+def test_remove_workspace_removes_a_link_at_the_temporarys_name_itself(
+    store: SecretStore, app: AppFolder, tmp_path: Path
+) -> None:
+    target = tmp_path / "elsewhere.part"
+    target.write_bytes(b"kept\n")
+    folder_of(app).mkdir(mode=0o700)
+    (folder_of(app) / f"{A}.env.part").symlink_to(target)
+    assert store.remove_workspace(A) is True
+    assert target.read_bytes() == b"kept\n"
+    assert list(folder_of(app).iterdir()) == []
+
+
+def test_a_write_after_remove_workspace_is_refused(store: SecretStore, app: AppFolder) -> None:
+    """RT-1, F-5: a call admitted before Forget, whose write comes after it, never writes the file back."""
+    saved(store, A, MAIL, PW)
+    late = store.scope(A)  # taken before the removal, as an admitted call's
+    assert store.remove_workspace(A) is True
+    assert late.set_password(MOVED, Secret(PW2)) == NotSaved("removed")
+    assert store.scope(A).set_password(MAIL, Secret(PW2)) == NotSaved("removed")
+    assert late.clear_password(MAIL) == NotSaved("removed")
+    assert not (folder_of(app) / f"{A}.env").exists()
+    assert found(store, A, MAIL) is None
+    saved(store, B, MAIL, PW2)  # other workspaces write on
+
+
+def test_remove_workspace_syncs_the_folder(app: AppFolder, monkeypatch: pytest.MonkeyPatch) -> None:
+    """F-5: the removal is made durable (the folder synced after its entries are gone)."""
+    from app.platform.adapters import app_files
+
+    store = SecretStore(app)
+    saved(store, A, MAIL, PW)
+    synced: list[int] = []
+    real = app_files.full_sync
+
+    def recording(fd: int) -> None:
+        synced.append(fd)
+        real(fd)
+
+    monkeypatch.setattr(app_files, "full_sync", recording)
+    assert store.remove_workspace(A) is True
+    assert synced, "no folder sync after the removal"
+
+
+def test_a_change_past_the_entries_bound_is_full_and_writes_nothing(store: SecretStore, app: AppFolder) -> None:
+    """F-3: the 257th sign-in is refused by name, nothing written."""
+    for n in range(MAX_ENTRIES):
+        saved(store, A, SignIn("imap.example.org", 993, f"u{n}"), PW)
+    before = (folder_of(app) / f"{A}.env").read_bytes()
+    assert store.scope(A).set_password(SignIn("imap.example.org", 993, "u-extra"), Secret(PW)) == NotSaved("full")
+    assert (folder_of(app) / f"{A}.env").read_bytes() == before
+    saved(store, A, SignIn("imap.example.org", 993, "u0"), PW2)  # a change of a kept one still fits
+
+
+def test_a_change_past_the_bytes_bound_is_full_and_writes_nothing(store: SecretStore, app: AppFolder) -> None:
+    big = Secret("\U0001f600" * 1024)  # 12 bytes each once escaped
+    answers = [store.scope(A).set_password(SignIn("imap.example.org", 993, f"u{n}"), big) for n in range(8)]
+    assert answers[:5] == [Saved()] * 5
+    assert NotSaved("full") in answers
+    assert parse((folder_of(app) / f"{A}.env").read_bytes()) != Damaged()

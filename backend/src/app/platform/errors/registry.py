@@ -145,6 +145,7 @@ class ErrorCode(StrEnum):
     NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
     SIGN_IN_NOT_SAVED = "SIGN_IN_NOT_SAVED"
+    SIGN_INS_FULL = "SIGN_INS_FULL"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -1784,6 +1785,15 @@ def specs() -> tuple[ErrorSpec, ...]:
             message="Not saved: Finzytrack could not save the password. Nothing changed.",
             data_safe=True,  # the write failed before its rename: the old file is on disk; no ledger byte is touched
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.SIGN_INS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # S1506 round 1 (F-3): the file keeps at most 256 entries and 64 KiB
+            message="Not saved: Finzytrack keeps no more passwords for this workspace on this computer.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a password no rule uses any more, then try again.",
             details=None,
         ),
         ErrorSpec(

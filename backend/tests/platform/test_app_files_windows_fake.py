@@ -540,3 +540,20 @@ def test_S1506_a_removal_in_the_subfolder_removes_the_entry_there(
     fake = FakeSubfolderWindowsFiles()
     assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets")) is True
     assert labels(fake) == [f"open_dir({FOLDER}, secrets)", f"remove(k.env, {SUB})", f"close({SUB})"]
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_round_1_a_synced_removal_flushes_the_subfolder_after_it(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    """F-5: Forget's removal is made durable on Windows too (the subfolder flushed after the entry is gone)."""
+    fake = FakeSubfolderWindowsFiles()
+    assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets", sync=True)) is True
+    assert labels(fake) == [
+        f"open_dir({FOLDER}, secrets)",
+        f"remove(k.env, {SUB})",
+        f"reopen({SUB}, {FILE_ADD_FILE})",
+        f"flush({FLUSH_HANDLE})",
+        f"close({FLUSH_HANDLE})",
+        f"close({SUB})",
+    ]

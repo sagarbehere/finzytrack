@@ -18,7 +18,8 @@ again, idempotent by its effect, and nothing of the call (no answer, no request 
 `Secret` from the field on (`app.ops.fields.SecretText`): no answer, refusal or log line holds it.
 
 Refusals: `SIGN_INS_UNAVAILABLE {why}` (the file is damaged, newer, unreadable or shared: never rewritten),
-`SIGN_IN_NOT_SAVED` (the replace failed before its rename: nothing changed); a sign-in out of form is
+`SIGN_IN_NOT_SAVED` (the replace failed before its rename, or Forget removed this workspace's secrets meanwhile:
+nothing changed), `SIGN_INS_FULL` (past the file's bound: nothing changed); a sign-in out of form is
 `VALIDATION_FAILED` at `/sign_in`.
 """
 
@@ -29,7 +30,7 @@ from typing import Any, Final, Literal, Self
 from pydantic import BaseModel, Field, StrictInt, model_validator
 
 from app.ops.context import OpContext
-from app.ops.fields import RequestId, SecretText
+from app.ops.fields import RerunRequestId, SecretText
 from app.ops.op import Op
 from app.platform.adapters.secrets_file import WorkspaceSecrets
 from app.platform.errors import ErrorCode, error
@@ -63,13 +64,13 @@ class SignInInput(BaseModel, frozen=True, extra="forbid"):
 
 
 class SetPassword(BaseModel, frozen=True, extra="forbid"):
-    request_id: RequestId
+    request_id: RerunRequestId
     sign_in: SignInInput
     password: SecretText
 
 
 class ClearPassword(BaseModel, frozen=True, extra="forbid"):
-    request_id: RequestId
+    request_id: RerunRequestId
     sign_in: SignInInput
 
 
@@ -87,9 +88,13 @@ def _scope(ctx: OpContext) -> WorkspaceSecrets:
 
 
 def _refuse(not_saved: NotSaved) -> Exception:
-    if not_saved.why == "write_failed":
-        return error(ErrorCode.SIGN_IN_NOT_SAVED)
-    return error(ErrorCode.SIGN_INS_UNAVAILABLE, SignInsUnavailableDetails(not_saved.why))
+    match not_saved.why:
+        case "write_failed" | "removed":  # removed: a call admitted before Forget (round 1 RT-1)
+            return error(ErrorCode.SIGN_IN_NOT_SAVED)
+        case "full":
+            return error(ErrorCode.SIGN_INS_FULL)
+        case "damaged" | "newer" | "unreadable" | "shared" as why:
+            return error(ErrorCode.SIGN_INS_UNAVAILABLE, SignInsUnavailableDetails(why))
 
 
 def _set(ctx: OpContext, inp: SetPassword) -> PasswordState:
@@ -106,7 +111,7 @@ def _clear(ctx: OpContext, inp: ClearPassword) -> PasswordState:
     return PasswordState(state="needed")
 
 
-_ERRORS: Final = (ErrorCode.SIGN_INS_UNAVAILABLE, ErrorCode.SIGN_IN_NOT_SAVED)
+_ERRORS: Final = (ErrorCode.SIGN_INS_UNAVAILABLE, ErrorCode.SIGN_IN_NOT_SAVED, ErrorCode.SIGN_INS_FULL)
 
 SET: Final[Op[Any, Any]] = Op(
     name="secrets.set",

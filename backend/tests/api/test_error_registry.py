@@ -220,6 +220,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # S1506 (A-email-import EM0): the window's secrets
         "SIGN_INS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
         "SIGN_IN_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "SIGN_INS_FULL": ErrorClass.CONFLICT,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

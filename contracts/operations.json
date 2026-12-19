@@ -5285,7 +5285,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -5322,6 +5322,7 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "SIGN_INS_FULL",
         "SIGN_INS_UNAVAILABLE",
         "SIGN_IN_NOT_SAVED",
         "VALIDATION_FAILED",
@@ -5384,7 +5385,7 @@
         "additionalProperties": false,
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -5430,6 +5431,7 @@
       "errors": [
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
+        "SIGN_INS_FULL",
         "SIGN_INS_UNAVAILABLE",
         "SIGN_IN_NOT_SAVED",
         "VALIDATION_FAILED",

@@ -11,6 +11,8 @@ read as ours, never rewritten, INV-17). Every value below is invented (INV-23).
 from __future__ import annotations
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from app.domain.text import Secret
 from app.platform.secrets import (
@@ -22,6 +24,7 @@ from app.platform.secrets import (
     Entries,
     Newer,
     SignIn,
+    TooLarge,
     encode,
     parse,
     sign_in,
@@ -199,3 +202,60 @@ def test_the_encoder_refuses_what_the_reader_would() -> None:
         encode(entries({"A": "a\x00b"}))
     with pytest.raises(ValueError, match="value"):
         encode(entries({"A": "a\nb"}))
+
+
+# --- S1506 round 1 (F-2/RT-3, F-6, F-7, RT-4) -------------------------------------------------------------------------
+
+RED_TEAM_SERVERS = [
+    "imap.example.org..",
+    "imap.example.org...",
+    "IMAP.Example.Org.",
+    " imap.example.org. ",
+    "imap.example.org .",
+    ".",
+    "..",
+    "imap.example.org",
+    "İmap.example.org",  # a capital I with a dot: lower-cased to two characters
+]
+
+
+@pytest.mark.parametrize("server", RED_TEAM_SERVERS)
+def test_the_normal_form_is_a_fixed_point(server: str) -> None:
+    """F-2/RT-3: a sign-in in normal form is its own normal form, so a stored key is always found again."""
+    once = sign_in(server, 993, "someone")
+    if once is not None:
+        assert sign_in(once.server, once.port, once.user) == once
+
+
+@given(st.text(max_size=40), st.integers(-5, 70000), st.text(max_size=12))
+def test_the_normal_form_is_a_fixed_point_for_any_text(server: str, port: int, user: str) -> None:
+    once = sign_in(server, port, user)
+    if once is not None:
+        assert sign_in(once.server, once.port, once.user) == once
+
+
+def test_a_server_ending_in_two_dots_is_no_sign_in() -> None:
+    """F-7: one trailing dot is DNS's root (dropped); a second one is an empty label, no host name (refused)."""
+    assert sign_in("imap.example.org.", 993, "someone") == SignIn("imap.example.org", 993, "someone")
+    assert sign_in("imap.example.org..", 993, "someone") is None
+
+
+@pytest.mark.parametrize("line", [b"# a note\x07\n", b"#\x00\n", b"# \x1b[31m\n"])
+def test_a_comment_with_a_control_character_is_damaged(line: bytes) -> None:
+    """F-6: a comment line is held to the values' character rule too."""
+    assert isinstance(parse(b'A="1"\n' + line), Damaged)
+
+
+@pytest.mark.parametrize("line", [b"imap " + b"[" * 60000 + b"\n", b'imap ["' + b"[" * 60000 + b"\n"])
+def test_a_deeply_nested_line_is_damaged_not_a_crash(line: bytes) -> None:
+    """RT-4: JSON nested past the interpreter's recursion limit is damaged, never an exception."""
+    assert isinstance(parse(line), Damaged)
+
+
+def test_the_encoder_names_a_bound_it_passes() -> None:
+    """F-3: past the entries' or the bytes' bound the encoder raises `TooLarge`, which the store answers as full."""
+    with pytest.raises(TooLarge):
+        encode(entries({f"A{n}": "1" for n in range(MAX_ENTRIES + 1)}))
+    big = "\U0001f600" * MAX_SECRET  # 12 bytes each once escaped
+    with pytest.raises(TooLarge):
+        encode(entries({f"A{n}": big for n in range(8)}))

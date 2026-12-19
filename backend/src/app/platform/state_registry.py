@@ -181,8 +181,10 @@ REGISTRY: tuple[StateEntry, ...] = (
         "app.platform.adapters.secrets_file",
         "SecretStore",
         "UserContainer",  # S1506 (A-email-import EM0): the secrets, given to every open's container (its scope)
-        "one lock; nothing read is kept (every read is of the file now, at most MAX_BYTES, 64 KiB, per call)",
-        "none needed: nothing is held beyond one call",
+        "one lock and the names of the workspaces' files removed in this run (one per Forget, round 1 RT-1); nothing "
+        "read is kept (every read is of the file now, at most MAX_BYTES, 64 KiB, per call)",
+        "none: a removed name stays until the app restarts (each Forget adds one; a forgotten folder opened again gets "
+        "a new key)",
     ),
     StateEntry(
         "app.platform.change_limit",

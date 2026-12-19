@@ -157,6 +157,7 @@ describe('[S0046] the generated API types', () => {
       | 'AGENT_KEY_REVOKE_NOT_SAVED' // S0323 round 1: the same for a revoke, in a revoke's words
       | 'SIGN_INS_UNAVAILABLE' // S1506 (EM0): the workspace's passwords file cannot be used
       | 'SIGN_IN_NOT_SAVED' // S1506: a write of it failed
+      | 'SIGN_INS_FULL' // S1506 round 1 (F-3): past the file's bound
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'

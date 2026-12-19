@@ -48,6 +48,7 @@ __all__ = [
     "CivilDateInput",
     "Money",
     "RequestId",
+    "RerunRequestId",
     "SecretText",
     "SessionId",
     "Untrusted",
@@ -79,7 +80,7 @@ def _secret(value: object) -> Secret:
         value = Secret(value)
     if not isinstance(value, Secret):
         msg = "a secret is text"
-        raise TypeError(msg)  # pydantic reports it at the field
+        raise ValueError(msg)  # noqa: TRY004 (pydantic reports a ValueError at the field; a TypeError would escape)
     problem = secret_problem(value)
     if problem is not None:
         raise ValueError(problem)
@@ -114,6 +115,17 @@ RequestId = Annotated[
 ]
 """A stage call's `request_id` (shared-layer §2.8, B-J13; S0307): a repeat answers the first result. Lower case, so
 it names one answer file whatever the caller's spelling would have been."""
+RerunRequestId = Annotated[
+    str,
+    Field(
+        pattern=REQUEST_ID_PATTERN,
+        description=(
+            "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same "
+            "id runs again (S1506: these stages are outside the answer book)."
+        ),
+    ),
+]
+"""The `request_id` of a stage outside the answer book (`Op.answer_book` false; S1506 round 1, F-4)."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
 

@@ -12,9 +12,10 @@
   rule changes; only `secrets.clear` (the window) and Forget's `remove_workspace` remove.
 
 **The sign-in's normal form** (`sign_in`; D6): the server stripped, lower-cased and without one trailing dot (DNS names
-are case-blind), 1 to `MAX_SERVER` printable characters with no space; the port 1 to 65535 (never a bool); the user
-name exactly as typed, 1 to `MAX_USER` printable characters, never case-folded, so a mismatch reads "needs its
-password" (fail safe). Anything else is no sign-in (None).
+are case-blind; a name still ending in a dot after it has an empty label and is refused, round 1 F-2: so the normal
+form of a normal form is itself), 1 to `MAX_SERVER` printable characters with no space; the port 1 to 65535 (never a
+bool); the user name exactly as typed, 1 to `MAX_USER` printable characters, never case-folded, so a mismatch reads
+"needs its password" (fail safe). Anything else is no sign-in (None).
 
 **The file's format** (format 1; D5): UTF-8 lines, each ending in LF. An optional first line `HEADER`
 (`# finzytrack-secrets format <n>`): `n` above 1 is a newer format, never read as ours and never rewritten (INV-17); no
@@ -60,6 +61,7 @@ __all__ = [
     "Saved",
     "SecretResolver",
     "SignIn",
+    "TooLarge",
     "Unavailable",
     "UnavailableWhy",
     "encode",
@@ -83,7 +85,7 @@ _NAME: Final = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,63}")
 _IMAP: Final = "imap "
 
 type UnavailableWhy = Literal["damaged", "newer", "unreadable", "shared"]
-type NotSavedWhy = Literal["damaged", "newer", "unreadable", "shared", "write_failed"]
+type NotSavedWhy = Literal["damaged", "newer", "unreadable", "shared", "write_failed", "full", "removed"]
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -107,6 +109,8 @@ def sign_in(server: str, port: int, user: str) -> SignIn | None:
     if host.endswith("."):
         host = host[:-1]
     host = host.lower()
+    if host.endswith("."):  # S1506 round 1 (F-2, F-7): a second dot is an empty label, no host name; refused, so the
+        return None  # normal form is a fixed point (it is its own normal form, and a stored key is found again)
     if not 1 <= len(host) <= MAX_SERVER or not printable(host) or any(c.isspace() for c in host):
         return None
     if isinstance(port, bool) or not isinstance(port, int) or not 1 <= port <= 65535:  # pyright: ignore[reportUnnecessaryIsInstance]
@@ -142,6 +146,11 @@ class Entries:
 
     names: Mapping[str, Secret]
     passwords: Mapping[SignIn, Secret]
+
+
+class TooLarge(ValueError):
+    """`encode`: the entries pass the file's bound (`MAX_ENTRIES`, `MAX_BYTES`); the store answers `NotSaved("full")`
+    (S1506 round 1, F-3)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,7 +203,7 @@ def _entry(line: str) -> tuple[str | SignIn, Secret] | None:
         decoder = json.JSONDecoder(parse_float=Decimal)
         try:
             raw, end = decoder.raw_decode(line, len(_IMAP))
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: JSON nested past the interpreter's limit (round 1 RT-4)
             return None
         if not _is_sign_in(raw) or line[len(_IMAP) : end] != _compact(raw) or line[end : end + 1] != "=":
             return None
@@ -229,7 +238,7 @@ def _value(text: str) -> str | None:
         return None
     try:
         value, end = json.JSONDecoder(parse_float=Decimal).raw_decode(text)
-    except ValueError:
+    except ValueError:  # a value starts with `"`, so it is read as one string: it never nests (round 1, RT-4)
         return None
     if end != len(text) or not isinstance(value, str) or not _valid_value(value):
         return None
@@ -241,7 +250,7 @@ def encode(entries: Entries) -> bytes:
     The one place here that reveals a secret (T23)."""
     if len(entries.names) + len(entries.passwords) > MAX_ENTRIES:
         msg = "more entries than the file's bound"
-        raise ValueError(msg)
+        raise TooLarge(msg)
     lines: list[str] = []
     for name in sorted(entries.names):
         if not valid_name(name):
@@ -256,7 +265,7 @@ def encode(entries: Entries) -> bytes:
     data = HEADER + "".join(f"{line}\n" for line in lines).encode("ascii")
     if len(data) > MAX_BYTES:
         msg = "more bytes than the file's bound"
-        raise ValueError(msg)
+        raise TooLarge(msg)
     return data
 
 
@@ -295,8 +304,9 @@ class Cleared:
 
 @dataclass(frozen=True, slots=True)
 class NotSaved:
-    """Nothing changed on disk: the file could not be used (`Unavailable`'s reasons), or its replace failed before its
-    rename (`write_failed`; the old bytes stand)."""
+    """Nothing changed on disk: the file could not be used (`Unavailable`'s reasons), its replace failed before its
+    rename (`write_failed`; the old bytes stand), the change would pass the file's bound (`full`, round 1 F-3), or the
+    workspace's secrets were removed in this run (`removed`: Forget; round 1 RT-1, F-5)."""
 
     why: NotSavedWhy
 

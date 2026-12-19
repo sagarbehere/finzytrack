@@ -75,7 +75,7 @@ def rig(tmp_path: Path) -> Rig:
     return Rig(tmp_path)
 
 
-def set_payload(password: str = PW, **kw: Any) -> dict[str, Any]:
+def set_payload(password: Any = PW, **kw: Any) -> dict[str, Any]:
     return {"request_id": uid(), "sign_in": MAIL, "password": password, **kw}
 
 
@@ -241,3 +241,57 @@ def test_no_log_line_holds_a_secret(rig: Rig, caplog: pytest.LogCaptureFixture) 
 def test_the_input_models_take_a_sign_in_and_a_secret() -> None:
     clear = ClearPassword.model_validate({"request_id": uid(), "sign_in": MAIL})
     assert clear.sign_in.server == "IMAP.Example.org"  # the normal form is the store's (`sign_in`)
+
+
+# --- S1506 round 1 (F-1/RT-2, F-3, RT-4, F-4) -------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("bad", [["pw-invented-in-a-list"], 12345, {"value": "pw-invented-in-a-dict"}, None, True])
+def test_a_password_that_is_not_text_is_refused_at_its_field(rig: Rig, bad: Any) -> None:
+    r = rig.post("secrets.set", {"request_id": uid(), "sign_in": MAIL, "password": bad})
+    assert r.status_code == 422, r.text
+    assert body(r)["error"]["code"] == ErrorCode.VALIDATION_FAILED
+    assert [i["path"] for i in body(r)["error"]["issues"]] == ["/password"]
+    assert "pw-invented-in-a" not in r.text
+
+
+@pytest.mark.error_code("SIGN_INS_FULL")
+def test_a_password_past_the_files_bound_is_refused_by_name(rig: Rig) -> None:
+    from app.platform.secrets import MAX_ENTRIES
+
+    scope = rig.store.scope(K)
+    for n in range(MAX_ENTRIES):
+        scope.set_password(SignIn("imap.example.org", 993, f"u{n}"), Secret("pw-invented"))
+    before = (rig.app.path / SECRETS_FOLDER / f"{K}.env").read_bytes()
+    r = rig.post("secrets.set", set_payload(sign_in={**MAIL, "user": "u-extra"}))
+    error = body(r)["error"]
+    assert (error["code"], error["retryable"], error["data_safe"]) == (ErrorCode.SIGN_INS_FULL, False, True)
+    assert (rig.app.path / SECRETS_FOLDER / f"{K}.env").read_bytes() == before
+
+
+def test_a_nested_hostile_line_is_damaged_over_the_api(rig: Rig) -> None:
+    folder = rig.app.path / SECRETS_FOLDER
+    folder.mkdir(mode=0o700)
+    (folder / f"{K}.env").write_bytes(b"imap " + b"[" * 60000 + b"\n")
+    for name, payload in (("secrets.set", set_payload()), ("secrets.clear", {"request_id": uid(), "sign_in": MAIL})):
+        error = body(rig.post(name, payload))["error"]
+        assert (error["code"], error["details"]) == (ErrorCode.SIGN_INS_UNAVAILABLE, {"why": "damaged"}), name
+
+
+def test_the_request_id_says_a_repeat_runs_again() -> None:
+    """F-4: these two keep no answer, so their `request_id` promises no first answer and no REQUEST_ID_REUSED."""
+    for model in (SetPassword, ClearPassword):
+        text = model.model_json_schema()["properties"]["request_id"]["description"]
+        assert "runs again" in text
+        assert "REQUEST_ID_REUSED" not in text
+        assert "first answer comes back" not in text
+
+
+def test_a_set_after_forget_removed_the_secrets_is_not_saved(rig: Rig) -> None:
+    """RT-1: a call admitted before Forget, run after its removal, writes nothing back and says "Not saved"."""
+    assert rig.post("secrets.set", set_payload()).status_code == 200
+    assert rig.store.remove_workspace(K) is True
+    for name, payload in (("secrets.set", set_payload()), ("secrets.clear", {"request_id": uid(), "sign_in": MAIL})):
+        error = body(rig.post(name, payload))["error"]
+        assert error["code"] == ErrorCode.SIGN_IN_NOT_SAVED, name
+    assert not (rig.app.path / SECRETS_FOLDER / f"{K}.env").exists()

@@ -302,11 +302,13 @@ def _replace_windows(app: AppFolder, name: str, data: bytes, calls: Calls, folde
                 calls.close(wh)
 
 
-def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None) -> bool:
+def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None, sync: bool = False) -> bool:
     """Remove the app folder's file `name` (in its subfolder `folder`) as an entry (a link itself, never its target),
     through the folder the start made durable; True when this call removed it, False when nothing was there. Any other
     `OSError` (`AppFolderChangedError` and `NotAFileError` for a subfolder that is not ours included) is raised. Not
-    synced: a removal lost to a power cut leaves a file its next writer replaces (S0232: the run file, `mcp.json`)."""
+    synced unless `sync` (S1506 round 1, F-5: then the folder is synced after the removal, whether or not anything was
+    there, so an earlier removal of the same call is made durable too): a removal lost to a power cut leaves a file its
+    next writer replaces (S0232: the run file, `mcp.json`)."""
     if sys.platform == "win32":
         from app.platform.adapters import windows_files  # Windows only
 
@@ -315,23 +317,35 @@ def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None) -> 
             if root is None:
                 return False
             try:
-                windows_files.remove_entry(api, name, dir_fd=root)
-            except FileNotFoundError:
-                return False
+                try:
+                    windows_files.remove_entry(api, name, dir_fd=root)
+                    removed = True
+                except FileNotFoundError:
+                    removed = False
+                if sync:
+                    flush = windows_files.reopen_folder(api, root, windows_files.FILE_ADD_FILE)
+                    try:
+                        windows_files.flush(api, flush)
+                    finally:
+                        windows_files.close(api, flush)
             finally:
                 if root != h:
                     windows_files.close(api, root)
-            return True
+            return removed
     dfd = _opened(app.open(), folder, make=False)
     if dfd is None:
         return False
     try:
-        os.unlink(name, dir_fd=dfd)
-    except FileNotFoundError:
-        return False
+        try:
+            os.unlink(name, dir_fd=dfd)
+            removed = True
+        except FileNotFoundError:
+            removed = False
+        if sync:
+            full_sync(dfd)
     finally:
         os.close(dfd)
-    return True
+    return removed
 
 
 def _folder_flags() -> int:

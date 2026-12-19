@@ -28,10 +28,14 @@ before its rename is `NotSaved("write_failed")` (the old bytes stand); one that 
 the new file in place and is `Saved` (as S0182 and S0323).
 
 **`remove_workspace(key)`** (L-Workspaces WS9: Forget; ADR-0021 amendment of 2026-12-19; INV-25 as amended): removes
-`secrets/<key>.env` of that well-formed key, by its exact name, as an entry (a link itself, never its target), under
-the same lock; True when it removed it, False when nothing was there; a failure raises `OSError` (a link or a file at
-the `secrets` folder's name: `NotAFileError`; a folder at the file's name: the system's error) and removes nothing.
-Forget logs that and goes on (its design). Not synced, as `remove_app_file`.
+`secrets/<key>.env` of that well-formed key and a crash's leftover temporary `<key>.env.part` (round 1, RT-1), each by
+its exact name, as an entry (a link itself, never its target), under the same lock, then syncs the folder (F-5); True
+when it removed either, False when nothing was there; a failure raises `OSError` (a link or a file at the `secrets`
+folder's name: `NotAFileError`; a folder at the file's name: the system's error). Forget logs that and goes on (its
+design). From the moment it starts, no change of that key writes again in this run (`NotSaved("removed")`), so a call
+admitted before Forget never writes the file back; a forgotten folder opened again gets a new key (ADR-0021 amendment
+of 2026-12-19). **A change past the file's bound** (`MAX_ENTRIES`, `MAX_BYTES`) is `NotSaved("full")`, nothing
+written (F-3).
 
 **Nothing here logs** (INV-23): no value, name, server or user name reaches a log through this module.
 """
@@ -51,6 +55,7 @@ from app.platform.adapters.app_files import (
     read_app_file,
     remove_app_file,
     replace_app_file,
+    temp_name,
 )
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.secrets import (
@@ -63,6 +68,7 @@ from app.platform.secrets import (
     NotSaved,
     Saved,
     SignIn,
+    TooLarge,
     Unavailable,
     encode,
     parse,
@@ -87,12 +93,13 @@ def _name(key: str) -> str:
 class SecretStore:
     """The app folder's secrets (the module's docstring). One per app folder per process."""
 
-    __slots__ = ("_app", "_lock", "_replace")
+    __slots__ = ("_app", "_lock", "_removed", "_replace")
 
     def __init__(self, app: AppFolder, replace: Replace = replace_app_file) -> None:
         self._app = app
         self._replace = replace
         self._lock = threading.Lock()
+        self._removed: set[str] = set()  # the file names `remove_workspace` removed in this run (round 1, RT-1)
 
     def scope(self, key: str) -> WorkspaceSecrets:
         """The workspace `key`'s secrets; `ValueError` for anything but a workspace key."""
@@ -103,7 +110,9 @@ class SecretStore:
         workspace key."""
         name = _name(key)
         with self._lock:
-            return remove_app_file(self._app, name, folder=SECRETS_FOLDER)
+            self._removed.add(name)  # first: no write of this key after this call starts, even if the removal fails
+            part = remove_app_file(self._app, temp_name(name), folder=SECRETS_FOLDER)
+            return remove_app_file(self._app, name, folder=SECRETS_FOLDER, sync=True) or part
 
     def read_file(self, name: str) -> Entries | Unavailable:
         try:
@@ -126,6 +135,8 @@ class SecretStore:
         """The file's entries changed by `change` (None: no change, nothing written) and written whole, under the lock;
         answers the entries before the change."""
         with self._lock:
+            if name in self._removed:
+                return NotSaved("removed")
             before = self.read_file(name)
             if isinstance(before, Unavailable):
                 return NotSaved(before.why)
@@ -133,7 +144,11 @@ class SecretStore:
             if after is None:
                 return before
             try:
-                self._replace(self._app, name, encode(after), folder=SECRETS_FOLDER)
+                data = encode(after)
+            except TooLarge:
+                return NotSaved("full")
+            try:
+                self._replace(self._app, name, data, folder=SECRETS_FOLDER)
             except ReplaceFailedError as e:
                 if not e.replaced:
                     return NotSaved("write_failed")
