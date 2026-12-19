@@ -77,7 +77,7 @@ def test_s0317_the_instructions_say_to_apply_what_the_user_asked_and_report_it_a
     assert "may not apply" not in flat
     assert "say that it was not saved" not in flat
     for needed in (
-        "When the user asked for the change",
+        "Before any change",  # S1025 (verifier F-4, the orchestrator's call): every change, not only one asked for
         "your own plan",
         "link",
         "Activity",
@@ -219,7 +219,7 @@ def test_s1025_the_instructions_say_to_ask_looks_right_and_apply_only_when_the_u
     flat = " ".join(instructions.split())
     assert "apply it at once" not in flat
     for needed in (
-        "When the user asked for the change, propose it, tell them in one short message what you intend (its summary, "
+        "Before any change: propose it, tell the user in one short message what you intend (its summary, "
         'net effect and warnings), ask "Looks right?" and apply only when they agree: once per plan, never per '
         "transaction.",
         "Then give its summary, net effect and link: they review it in Finzytrack's Activity and can undo it there, "

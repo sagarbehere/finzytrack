@@ -82,12 +82,18 @@ RECIPE_NO_ASK = 'a recipe applies without asking "Looks right?" in the step befo
 RECIPE_APPLY_UNAGREED = 'a recipe\'s apply step does not begin "Only when the user agrees"'
 RECIPE_NOT_ONCE = "a recipe that applies does not say to ask once per plan"
 INSTRUCTIONS_NO_ASK = 'instructions that name the apply tool do not say to ask "Looks right?" before it'
+INSTRUCTIONS_ASK_AFTER = 'instructions that ask "Looks right?" only after the apply they gate'
+SAYS_NOT_TO_ASK = "a text says to apply without asking, or not to ask"
 
 APPLY_TOOL = "changes_apply"
 ASK = 'ask "Looks right?"'
 AGREED = "Only when the user agrees"
 ONCE = "once per plan"
-INSTRUCTIONS_ASK = (ASK, "apply only when they agree", "once per plan, never per transaction")
+AGREES = "apply only when they agree"
+INSTRUCTIONS_ASK = (ASK, AGREES, "once per plan, never per transaction")
+NOT_ASKING = re.compile(r"\bat once\b|\bwithout asking\b|\b(?:never|not|don't|no need to) ask\b", re.IGNORECASE)
+"""Words that take the question back (verifier F-3): "apply it at once", "never ask", "do not ask", "without asking".
+"""
 
 
 def open_rows() -> frozenset[str]:
@@ -217,8 +223,12 @@ def guidance_problems(
         out.append(f"{word}: {INSTRUCTIONS_TOOL}")
     for text in instructions:
         flat = " ".join(text.split())
-        if applies in flat:
-            out.extend(f"{phrase}: {INSTRUCTIONS_NO_ASK}" for phrase in INSTRUCTIONS_ASK if phrase not in flat)
+        if applies not in flat:
+            continue
+        out.extend(f"{phrase}: {INSTRUCTIONS_NO_ASK}" for phrase in INSTRUCTIONS_ASK if phrase not in flat)
+        if ASK in flat and AGREES in flat and flat.index(ASK) > flat.index(AGREES):
+            out.append(f"{ASK}: {INSTRUCTIONS_ASK_AFTER}")
+        out.extend(f"{m.group(0)}: {SAYS_NOT_TO_ASK}" for m in NOT_ASKING.finditer(flat))
     return out
 
 
@@ -233,8 +243,11 @@ def _unasked(recipe: Recipe, applies: str) -> list[str]:
             out.append(RECIPE_NO_ASK)
         if not step.does.startswith(AGREED):
             out.append(RECIPE_APPLY_UNAGREED)
-    if any(step.tool == applies for step in recipe.steps) and not any(ONCE in p for p in recipe.pitfalls):
-        out.append(RECIPE_NOT_ONCE)
+    if any(step.tool == applies for step in recipe.steps):
+        if not any(ONCE in p for p in recipe.pitfalls):
+            out.append(RECIPE_NOT_ONCE)
+        texts = (recipe.job, *(s.does for s in recipe.steps), *recipe.pitfalls)
+        out.extend(f"{SAYS_NOT_TO_ASK} ({m.group(0)})" for t in texts for m in NOT_ASKING.finditer(t))
     return out
 
 
@@ -480,6 +493,41 @@ def test_the_planted_applying_catalogue_holds_the_rule() -> None:
             {"instructions": ("Propose with test_one, then apply it at once with test_two.",)},
             f"{ASK}: {INSTRUCTIONS_NO_ASK}",
             id="instructions that apply at once",
+        ),
+        pytest.param(  # verifier F-3's first probe
+            {
+                "instructions": (
+                    'Propose with test_one, then apply it at once with test_two. Afterwards ask "Looks right?" '
+                    "(apply only when they agree is for next time): once per plan, never per transaction.",
+                )
+            },
+            f"at once: {SAYS_NOT_TO_ASK}",
+            id="instructions that apply first and ask afterwards",
+        ),
+        pytest.param(
+            {
+                "instructions": (
+                    "Propose with test_one; apply only when they agree, with test_two. Then ask "
+                    '"Looks right?": once per plan, never per transaction.',
+                )
+            },
+            f"{ASK}: {INSTRUCTIONS_ASK_AFTER}",
+            id="instructions whose question comes after the apply",
+        ),
+        pytest.param(  # verifier F-3's second probe
+            {
+                "instructions": (
+                    'Propose with test_one and apply with test_two at once; never ask "Looks right?"; '
+                    "do not apply only when they agree; once per plan, never per transaction.",
+                )
+            },
+            f"never ask: {SAYS_NOT_TO_ASK}",
+            id="instructions that say never ask",
+        ),
+        pytest.param(
+            {"recipes": (replace(APPLYING, pitfalls=(*APPLYING.pitfalls, 'Do not ask "Looks right?" for an undo.')),)},
+            f"apply_it: {SAYS_NOT_TO_ASK} (not ask)",
+            id="a recipe pitfall that says not to ask",
         ),
         pytest.param(
             {
