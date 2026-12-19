@@ -55,6 +55,18 @@ Recorded from the email import design (`design/specs/verticals/A-email-import.md
 - References: A-email-import F-E11, B.7, B.11; A-import B.2 "Matching"; A-accounts B.3; ADR-0026 amendment of 2026-12-17.
 - **Confirmed and recorded:** the owner confirmed this text, 2026-12-17: "Confirm all three (Recommended)" (with the ADR-0021, ADR-0026 and ADR-0027 amendments of the same day); appended by S1502 with the email import design.
 
+## Amendment (2026-12-19): tier 1, your rules for categories, lives in Settings → Categories
+Owner, 2026-12-19, in session, on the AI Assistant design's Q4 (where your rules for categories live), verbatim: "B, but if we are doing it anyway, I'm thinking might as well make it regex based, so power users have more power in specifying the rules, rather than simple payee->account." and then "C". On mock-up 2 (2026-12-19), the owner asked how "Always use this category for …" works and whether rules stop on the first match; the answers below were accepted with the mock-up ("Rest looks good.").
+- **Tier 1, "the user's explicit rules"**, is a list in Settings → Categories, kept in `.finzytrack/categories.yaml` (the workspace's config, written through propose and apply with Undo, A-import I12).
+- **Order:** the rules are tried top to bottom; the first that matches gives the category, and the suggestion says which ("· your rule 3"). Only a line no rule matches goes on to the next tiers. A new rule goes to the end of the list; the editor says when an earlier rule takes its matches first and offers to move it above.
+- **Matching:** each rule matches the payee, the narration or either; by Contains (the default; any case, spaces trimmed) or by a regular expression, run on a linear-time engine (RE2), refusing by name what it lacks (back-references, look-around).
+- **Use:** an existing account only (INV-15), never the uncategorised account named in Settings (it would undo what the rule is for); a rule naming an account that is not open is shown with its problem and skipped.
+- **Checked before saving:** the editor shows the rule's matches among past transactions (the same engine and text as Suggest categories, on the backend), and where each is now.
+- **A saved rule changes no past transaction**; it acts on the next Suggest categories. Recategorising past ones stays Transactions' bulk edit.
+- **From a line:** "Always use this category for <payee>…" opens the editor prefilled (Payee contains the payee, Use the line's category), not saved.
+- **Read by the categorizer** through a port that answers an empty list until the rules' store exists (L-assistant CR1), so the categorizer is built without waiting for it.
+- References: `verticals/L-assistant.md` §A.3.1 Categories, CR1-CR3; A-import IC6, B.2 "Categorization", I9a; A-transactions Δ17.
+
 ## References
 
 review:12 §1, §2, §3, §6; review:28 §4.1; review:19 §4 Q5; ADR-0008, ADR-0026, ADR-0028, ADR-0043; INV-14, INV-15; `design/specs/verticals/A-import.md` (D7).
