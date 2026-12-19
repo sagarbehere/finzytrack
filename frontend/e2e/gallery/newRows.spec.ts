@@ -96,6 +96,7 @@ test.describe('[CAP-ACT-PAGE] rows that arrive in front (S1027, BL-1067)', () =>
     })
     expect(anchor).not.toBeNull()
     expect(anchor?.inView).toBe(true)
+    const before = await region(page).evaluate((e) => e.scrollTop)
     await arrive(page, 2)
     const line = page.getByRole('button', { name: /^2 new changes ↑/ })
     await expect(line).toBeVisible()
@@ -106,7 +107,16 @@ test.describe('[CAP-ACT-PAGE] rows that arrive in front (S1027, BL-1067)', () =>
       anchor?.id ?? '',
     )
     expect(now).not.toBeNull()
-    expect(Math.abs((now ?? 0) - (anchor?.top ?? 0))).toBeLessThanOrEqual(1)
+    // S1029: on CI's Linux WebKit the row moved by about two rows' height; the message says which way and whether the
+    // engine honours `overflow-anchor` (its own scroll anchoring), to tell "not kept" from "kept twice"
+    const after = await region(page).evaluate((e) => e.scrollTop)
+    const engine = await page.evaluate(
+      () => `${navigator.platform}, overflow-anchor ${String(CSS.supports('overflow-anchor: none'))}`,
+    )
+    expect(
+      Math.abs((now ?? 0) - (anchor?.top ?? 0)),
+      `the row at the top moved ${String(anchor?.top)} → ${String(now)}; scrollTop ${String(before)} → ${String(after)}; ${engine}`,
+    ).toBeLessThanOrEqual(1)
     expect((await scrollRange(page, 10)).least).toBeGreaterThan(900)
     // by the keyboard: Tab from the page's heading reaches the line before the table; Enter goes to the top
     await page.getByRole('heading', { level: 1, name: 'Activity' }).focus()

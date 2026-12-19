@@ -77,15 +77,14 @@ const drawnBlocks = (page: Page) =>
     }),
   )
 
-/** How many blocks intersect the scroll region's visible area under the sticky header. */
+/** How many blocks intersect the scroll region's visible box (the virtualizer's own view: the strip under the sticky
+ * header counts). Never the `<thead>` box's rect: only its cells stick, the box scrolls away with the rows, and scrolled
+ * it counted the overscan above as visible (S1029). */
 const visibleBlocks = (page: Page) =>
   page.evaluate(() => {
     const region = document.querySelector('[role="region"][aria-label="Transactions"]')
-    // the sticky header as drawn: its cells stick, the `<thead>` box scrolls away with the rows (S1029)
-    const head = region?.querySelector('thead th')
-    if (!region || !head) return 0
-    const top = head.getBoundingClientRect().bottom
-    const bottom = region.getBoundingClientRect().bottom
+    if (!region) return 0
+    const { top, bottom } = region.getBoundingClientRect()
     return [...region.querySelectorAll('tbody:not([aria-hidden])')].filter((b) => {
       const r = b.getBoundingClientRect()
       return r.bottom > top && r.top < bottom

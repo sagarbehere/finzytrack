@@ -624,6 +624,50 @@ test.describe('[CAP-ACT-PAGE] the columns do not collide (S1027, UX-9)', () => {
     expect(found?.over).toEqual([])
     expect(found?.header).toBe(true)
   })
+
+  // S1029: a wider font (the Linux runner's, a person's own) must not push Status's words over When: the cell's
+  // markers wrap inside it. Letter spacing stands in for a wider font on every runner. Must not pass: a marker kept on
+  // one line ("Cannot tell whether undone" ran past its cell on CI's WebKit; here "Breaks balance" too).
+  test('with a wider font the Status words still stay in their cell', async ({ page }) => {
+    await openActivity(page, 'count=12&newer=1')
+    const grid = page.getByRole('grid', { name: 'Changes' })
+    await expect(grid).toContainText('Recorded by a newer Finzytrack')
+    await page.addStyleTag({ content: '[role="grid"][aria-label="Changes"] tbody { letter-spacing: 0.08em }' })
+    /** The drawn Status cells: their words, and the elements that reach past the cell's right edge. */
+    const statusCells = () =>
+      grid.evaluate((table) => {
+        const heads = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim())
+        const words: string[] = []
+        const over: string[] = []
+        for (const row of table.querySelectorAll('tbody tr')) {
+          const status = row.querySelectorAll('[role="gridcell"], [role="rowheader"]')[heads.indexOf('Status')]
+          if (!status) continue
+          words.push(status.textContent)
+          const right = status.getBoundingClientRect().right
+          for (const el of status.querySelectorAll('*'))
+            if (el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().right > right + 0.5)
+              over.push(el.textContent)
+        }
+        return { words, over }
+      })
+    const region = page.getByRole('region', { name: 'Changes' })
+    const seen: string[] = []
+    // the top of the list, then its end (the rows are drawn only near the view)
+    for (const end of [false, true]) {
+      await region.evaluate((e, toEnd) => {
+        e.scrollTop = toEnd ? e.scrollHeight : 0
+      }, end)
+      await settled(page)
+      const { words, over } = await statusCells()
+      expect(over).toEqual([])
+      seen.push(...words)
+    }
+    for (const words of ['Breaks balance', 'Cannot tell whether undone', 'Recorded by a newer Finzytrack'])
+      expect(
+        seen.some((w) => w.includes(words)),
+        words,
+      ).toBe(true)
+  })
 })
 
 // S1027 (the UX red team's UX-2; owner, 2026-12-19: "Neutral line"): when the band's read fails it says so, and Retry

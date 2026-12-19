@@ -172,6 +172,8 @@ export async function mountHarness(
       ...(q.getAll('agent').length === 0 ? {} : { agents: q.getAll('agent').slice(0, 10) }),
       // `flaggedEvery=n` (S0257): only every n-th agent change broke a reconciled balance
       flaggedEvery: Math.max(1, Math.min(1000, Number.parseInt(q.get('flaggedEvery') ?? '1', 10) || 1)),
+      // `newer=1` (S1029): a record by a newer Finzytrack after the first change, for its Status words
+      newer: q.get('newer') === '1',
     })
     ;(window as unknown as { __activityServer?: unknown }).__activityServer = server
     const { versions, errors } = installFoundations(app, { ...options, api: { ...options.api, fetch: server.respond } })

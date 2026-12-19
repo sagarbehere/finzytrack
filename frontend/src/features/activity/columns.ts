@@ -59,12 +59,13 @@ function marker(m: Marker): VNode {
     'span',
     {
       class: [
-        'inline-flex items-center gap-1 whitespace-nowrap',
+        // the words wrap inside the cell, never over When, whatever the font's width (S1029, UX-9)
+        'inline-flex items-start gap-1',
         m.danger ? 'text-amount-negative' : 'text-muted-foreground',
       ],
     },
     [
-      h(ICONS[m.id], { class: 'size-3.5 shrink-0', 'aria-hidden': 'true' }),
+      h(ICONS[m.id], { class: 'mt-0.5 size-3.5 shrink-0', 'aria-hidden': 'true' }),
       h('span', { 'aria-hidden': 'true' }, m.text),
       h('span', { class: 'sr-only' }, m.spoken),
     ],
@@ -121,8 +122,8 @@ export const ACTIVITY_COLUMNS: readonly TableColumn<RowView, null>[] = [
           OUTSIDE_WORDS,
         ])
       if (isNewer(v))
-        return h('span', { class: 'text-muted-foreground inline-flex items-center gap-1 whitespace-nowrap' }, [
-          h(CircleHelp, { class: 'size-3.5 shrink-0', 'aria-hidden': 'true' }),
+        return h('span', { class: 'text-muted-foreground inline-flex items-start gap-1' }, [
+          h(CircleHelp, { class: 'mt-0.5 size-3.5 shrink-0', 'aria-hidden': 'true' }),
           NEWER_WORDS,
         ])
       const c = changeOf(v)
