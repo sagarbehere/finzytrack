@@ -6,7 +6,13 @@ TransactionId, its content hash (`sha256`, the `transaction_content_hash` column
 and each posting), taken from v0.2.2's own code and re-derived from the spec (S0022). Each case is copied to a temp
 folder, loaded with the overlay load and built; the mirror's `postings` rows, posting by posting, must equal the
 goldens. The goldens store `filename` relative to the case folder (their one normalization); the mirror stores the
-absolute path, so the test makes it relative the same way before comparing. The `metadata-keys` case also pins every
+absolute path, so the test makes it relative the same way before comparing. The metadata JSON is compared byte for
+byte up to number spelling (S1024; owner, 2026-12-19: "Option 2" of
+`design/inbox/answered/20261218-mirror-json-decimal-spelling.md`, whose option 2 reads "Write plain notation
+everywhere and change INV-21's metadata comparison"): v0.2.2 wrote a Decimal as `str(Decimal)` (`"5E-9"`), the mirror
+writes it plain (`"0.000000005"`), so each value the load holds as a Decimal is respelled plain in the golden, from
+the golden's own text (`plain_numbers`); every other byte, a text that looks like a number included, is compared as
+v0.2.2 wrote it. The `metadata-keys` case also pins every
 other directive's metadata JSON; those with a table are compared with it.
 
 The v0.2.2 install fixture (`corpora/workspaces/legacy/`, S0095): the folder a v0.2.2 install holds after its setup
@@ -24,9 +30,10 @@ import json
 import os
 import shutil
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -71,12 +78,12 @@ def relative(text: str | None, root: str) -> str | None:
     return json.dumps(meta)
 
 
-def build_case(name: str, tmp_path: Path) -> tuple[sqlite3.Connection, str]:
+def build_case(name: str, tmp_path: Path) -> tuple[sqlite3.Connection, str, Places]:
     folder = tmp_path / name
     shutil.copytree(CORPUS / name, folder)
     loaded = load_root(folder / "main.beancount")
     assert loaded.errors == []
-    return build_loaded(loaded, tmp_path / f"{name}.db"), str(folder)
+    return build_loaded(loaded, tmp_path / f"{name}.db"), str(folder), places(loaded.entries, str(folder))
 
 
 def as_text(value: Any) -> Any:
@@ -85,12 +92,79 @@ def as_text(value: Any) -> Any:
     return value if value is None or isinstance(value, str) else json.dumps(value)
 
 
-def golden_postings(golden: dict[str, Any]) -> list[tuple[Any, ...]]:
-    return [
-        (t["transaction_id"], t["sha256"], as_text(t["metadata_json"]), as_text(p))
-        for t in golden["transactions"]
-        for p in t["posting_metadata_json"]
-    ]
+# ---- the comparison up to number spelling (S1024; owner, 2026-12-19: "Option 2") ---------------------------------
+Places = dict[tuple[str, str], list[Any]]
+"""The loaded entries by kind and place, the goldens' `type` and `at` (`file:line`, the file relative to the root)."""
+
+
+def places(entries: list[Any], root: str) -> Places:
+    out: Places = {}
+    for e in entries:
+        name, line = e.meta.get("filename"), e.meta.get("lineno")
+        if isinstance(name, str) and name.startswith(root + os.sep):
+            at = f"{name[len(root) + 1 :].replace(os.sep, '/')}:{line}"
+            out.setdefault((type(e).__name__, at), []).append(e)
+    return out
+
+
+def at_place(index: Places | None, kind: str, at: str) -> Any:
+    """The one loaded entry of `kind` at `at`; None when there is none or more than one (nothing is respelled then,
+    so the golden is compared as v0.2.2 wrote it)."""
+    found = [] if index is None else index.get((kind, at), [])
+    return found[0] if len(found) == 1 else None
+
+
+def plain(golden: Any, loaded: Any) -> Any:
+    """`golden` (parsed v0.2.2 JSON) with each value that `loaded` (the load's value at the same key and position)
+    holds as a Decimal written plain, when the golden's text is exactly that Decimal's `str`: `"5E-9"` becomes
+    `"0.000000005"`, its value and scale kept. A text the load holds as text stays as written, and so does every key,
+    order and nesting: a key added, dropped or renamed, or another shape, still differs."""
+    if isinstance(loaded, Decimal) and isinstance(golden, str):
+        try:
+            number = Decimal(golden)
+        except InvalidOperation:
+            return golden
+        return format(number, "f") if str(number) == golden else golden
+    if isinstance(golden, dict) and isinstance(loaded, Mapping):
+        found = cast("Mapping[str, Any]", loaded)
+        return {k: plain(v, found.get(k)) for k, v in cast("dict[str, Any]", golden).items()}
+    if isinstance(golden, list) and isinstance(loaded, list | tuple):  # an Amount, a list; never a set (no order)
+        items, values = cast("list[Any]", golden), cast("list[Any] | tuple[Any, ...]", loaded)
+        return [plain(g, values[i]) if i < len(values) else g for i, g in enumerate(items)]
+    return golden
+
+
+def plain_numbers(text: str | None, meta: Mapping[str, Any] | None) -> str | None:
+    """A golden metadata JSON with the numbers of `meta` (the loaded entry's or posting's metadata) written plain;
+    the text itself when nothing changes."""
+    if text is None or meta is None:
+        return text
+    parsed = json.loads(text)
+    respelled = plain(parsed, meta)
+    return text if respelled == parsed else json.dumps(respelled)
+
+
+def golden_postings(golden: dict[str, Any], index: Places | None = None) -> list[tuple[Any, ...]]:
+    """The goldens' posting rows; with `index` (the case's load) its numbers written plain (`plain_numbers`)."""
+    out: list[tuple[Any, ...]] = []
+    for t in golden["transactions"]:
+        entry = at_place(index, "Transaction", t["at"])
+        postings = [] if entry is None else entry.postings
+        meta = as_text(t["metadata_json"])
+        if entry is not None:
+            meta = plain_numbers(meta, entry.meta)
+        for i, p in enumerate(t["posting_metadata_json"]):
+            pmeta = as_text(p)
+            if i < len(postings):
+                pmeta = plain_numbers(pmeta, postings[i].meta)
+            out.append((t["transaction_id"], t["sha256"], meta, pmeta))
+    return out
+
+
+def golden_directive(d: dict[str, Any], index: Places) -> str | None:
+    entry = at_place(index, d["type"], d["at"])
+    text = as_text(d["metadata_json"])
+    return text if entry is None else plain_numbers(text, entry.meta)
 
 
 def mirror_postings(con: sqlite3.Connection, root: str) -> list[tuple[Any, ...]]:
@@ -110,10 +184,10 @@ def test_every_case_passes_its_goldens(tmp_path: Path) -> None:
     failures: list[str] = []
     postings = 0
     for name, golden in sorted(GOLDENS["cases"].items()):
-        con, root = build_case(name, tmp_path)
+        con, root, index = build_case(name, tmp_path)
         have = mirror_postings(con, root)
         postings += len(have)
-        failures += first_difference(name, have, golden_postings(golden))
+        failures += first_difference(name, have, golden_postings(golden, index))
     assert failures == []
     assert len(GOLDENS["cases"]) == 12
     assert postings > 77  # 77 transactions, each with two or more postings
@@ -122,12 +196,87 @@ def test_every_case_passes_its_goldens(tmp_path: Path) -> None:
 def test_the_directive_metadata_goldens(tmp_path: Path) -> None:
     golden = GOLDENS["cases"]["metadata-keys"]["directives"]
     assert {d["type"] for d in golden} == set(DIRECTIVE_TABLES)
-    con, root = build_case("metadata-keys", tmp_path)
+    con, root, index = build_case("metadata-keys", tmp_path)
     for kind, (table, column, order) in DIRECTIVE_TABLES.items():
-        want = [d["metadata_json"] for d in golden if d["type"] == kind]
+        want = [golden_directive(d, index) for d in golden if d["type"] == kind]
         sql = f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL ORDER BY {order}"  # noqa: S608
         have = [relative(r[0], root) for r in rows(con, sql)]
         assert have == want, kind
+
+
+def test_the_goldens_numbers_respelled_are_exactly_the_load_s_decimals(tmp_path: Path) -> None:
+    """Not vacuous, and no wider than asked: across the 12 cases the respelling changes exactly the two
+    `__tolerances__` of the 8-decimal BTC transactions in `source-account` (the only exponents v0.2.2 wrote there)."""
+    changed: list[tuple[str, str, str]] = []
+    for name, golden in sorted(GOLDENS["cases"].items()):
+        _, _, index = build_case(name, tmp_path)
+        for before, after in zip(golden_postings(golden), golden_postings(golden, index), strict=True):
+            changed += [(name, b, a) for b, a in zip(before[2:], after[2:], strict=True) if b != a]
+    pairs = {(n, json.loads(b)["__tolerances__"]["BTC"], json.loads(a)["__tolerances__"]["BTC"]) for n, b, a in changed}
+    assert pairs == {("source-account", "5E-9", "0.000000005")}
+    assert len({b for _, b, _ in changed}) == 2  # two transactions (each with its postings' rows)
+
+
+# The comparison's must-not-pass side (EP-29): each mirror text below differs from v0.2.2's by more than the spelling
+# of a number the ledger holds as a Decimal, so it must not equal the respelled golden.
+GOLDEN_TOL = '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "5E-9"}, "rate": "1E-8"}'
+LOADED_TOL: dict[str, Any] = {
+    "filename": "/x/main.beancount",
+    "lineno": 7,
+    "__tolerances__": {"BTC": Decimal("5E-9")},
+    "rate": Decimal("1E-8"),
+}
+
+
+def test_a_number_the_ledger_holds_compares_by_value_and_scale() -> None:
+    want = '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.000000005"}, "rate": "0.00000001"}'
+    assert plain_numbers(GOLDEN_TOL, LOADED_TOL) == want
+    assert plain_numbers('{"a": ["1E+2", "USD"]}', {"a": (Decimal("1E+2"), "USD")}) == '{"a": ["100", "USD"]}'
+    assert plain_numbers('{"a": "10.50"}', {"a": Decimal("10.50")}) == '{"a": "10.50"}'  # already plain: unchanged
+    assert plain_numbers(None, LOADED_TOL) is None
+
+
+@pytest.mark.parametrize(
+    "mirror",
+    [
+        # another value
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.000000006"}, "rate": "0.00000001"}',
+        # the same value with another scale
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.0000000050"}, "rate": "0.00000001"}',
+        # v0.2.2's spelling (the mirror must write plain)
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "5E-9"}, "rate": "1E-8"}',
+        # a JSON number in place of the text
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": 0.000000005}, "rate": "0.00000001"}',
+        # a key added
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.000000005"}, "rate": "0.00000001",'
+        ' "x": "1"}',
+        # a key dropped
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.000000005"}}',
+        # a key renamed
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": {"BTC": "0.000000005"}, "Rate": "0.00000001"}',
+        # another nesting
+        '{"filename": "main.beancount", "lineno": 7, "__tolerances__": "0.000000005", "rate": "0.00000001"}',
+        # another key order
+        '{"filename": "main.beancount", "lineno": 7, "rate": "0.00000001", "__tolerances__": {"BTC": "0.000000005"}}',
+    ],
+)
+def test_the_comparison_refuses_anything_but_the_spelling(mirror: str) -> None:
+    assert mirror != plain_numbers(GOLDEN_TOL, LOADED_TOL)
+
+
+def test_a_text_the_ledger_holds_is_compared_as_written() -> None:
+    """A value the user wrote as text (`code: "5E-9"`) is a string in the load: never respelled, so a mirror that
+    rewrote it as a number's plain text differs (Option 2: "a string the user wrote as `"5E-9"` still has to match
+    byte for byte")."""
+    golden = '{"code": "5E-9", "n": "7"}'
+    assert plain_numbers(golden, {"code": "5E-9", "n": "7"}) == golden
+    assert plain_numbers(golden, {"code": "5E-9", "n": "7"}) != '{"code": "0.000000005", "n": "7"}'
+    # A golden text that is not exactly the Decimal's `str` is never respelled either.
+    assert plain_numbers('{"a": "5e-9"}', {"a": Decimal("5E-9")}) == '{"a": "5e-9"}'
+    assert plain_numbers('{"a": "x"}', {"a": Decimal("5E-9")}) == '{"a": "x"}'
+    # A load with no entry at the golden's place respells nothing.
+    assert at_place({}, "Transaction", "main.beancount:7") is None
+    assert at_place({("Transaction", "m:7"): [1, 2]}, "Transaction", "m:7") is None
 
 
 # ---- the v0.2.2 install fixture (S0095) ----------------------------------------------------------------------------
@@ -150,11 +299,12 @@ def install_failures(install: Path, golden: dict[str, Any], out: Path) -> list[s
         loaded = load_root(install / rel)
         failures += [f"{rel}: load error {e}" for e in loaded.errors]
         con = build_loaded(loaded, out / (rel.replace("/", "_") + ".db"))
-        failures += first_difference(rel, mirror_postings(con, root), golden_postings(want))
+        index = places(loaded.entries, root)
+        failures += first_difference(rel, mirror_postings(con, root), golden_postings(want, index))
         kinds = {d["type"] for d in want["directives"]}
         failures += [f"{rel}: no table holds the metadata of {k}" for k in sorted(kinds - set(INSTALL_TABLES))]
         for kind, (table, column, order) in INSTALL_TABLES.items():
-            expected = [as_text(d["metadata_json"]) for d in want["directives"] if d["type"] == kind]
+            expected = [golden_directive(d, index) for d in want["directives"] if d["type"] == kind]
             sql = f"SELECT {column} FROM {table} WHERE {column} IS NOT NULL ORDER BY {order}"  # noqa: S608
             failures += first_difference(f"{rel} {kind}", [relative(r[0], root) for r in rows(con, sql)], expected)
         con.close()

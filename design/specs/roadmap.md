@@ -34,7 +34,7 @@ The current state, per phase and lane. Its history, as §1 was written up to 202
 **Next actions:**
 1. The full manual CI run at Phase S's exit (the orchestrator); its result into `PhaseS-exit.md`.
 2. On `next`: BL-1022 (P2, the rulebook), BL-1028, then Θ1 and Θ5.
-3. The owner: the macOS acceptance run, the UX red team decision for S-U2's screens, the A-8 inbox note (`design/inbox/20261218-mirror-json-decimal-spelling.md`), and the pace gate's choice after BL-1025.
+3. The owner: the macOS acceptance run, the UX red team decision for S-U2's screens, and the pace gate's choice after BL-1025.
 4. The lanes: finish their slices in flight; merge `next` once Θ1 lands.
 
 **User docs per vertical** (owner, 2026-12-12; IMP-0122): the docs-structure pass, then the first docs slice (Activity, review, Undo and AI apps): BL-1061.

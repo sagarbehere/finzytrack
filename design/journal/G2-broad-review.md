@@ -86,7 +86,7 @@ Owner, 2026-12-18, in session, "Yes to all", answering "Do you pick A for TS6, B
 | R-32 | Medium | e | Amounts drawn green and red by sign; the docs disagree | The code in TS12 (A-transactions, R2-D42); the doc lines BL-1055 |
 | R-33 | Low | a | OFX negation and sums round at 28 digits | In flight: S1503 on `lane/import` |
 | R-34 | Low | a | CSV and spreadsheet amounts skip the minor-unit check | In flight: S1503 on `lane/import` |
-| R-35 | Low | a | The mirror's JSON columns write Decimals in exponent form | Owner question: `design/inbox/20261218-mirror-json-decimal-spelling.md` (INV-21's goldens) |
+| R-35 | Low | a | The mirror's JSON columns write Decimals in exponent form | Owner: "Option 2" (2026-12-19; `design/inbox/answered/20261218-mirror-json-decimal-spelling.md`), built in S1024 (INV-21's goldens) |
 | R-36 | Low | a | `rows.EXACT` traps `Inexact` but not `Rounded` | Fixed: S1016 (A-9) |
 | R-37 | Low | a | A file outside the generation counted as the plan's | Fixed: S1016 (A-20, confirmed there) |
 | R-38 | Low | b | The product's command line never asserted free of `--test-ops` | BL-1051 (L-A: the next backend slice on `next`) |

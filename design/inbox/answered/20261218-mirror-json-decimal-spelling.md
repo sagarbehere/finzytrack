@@ -41,3 +41,9 @@ v0.2.2. Review history of the mechanism: `rows.json_value` has had no fix rounds
 the goldens; no Highs). No policy can forbid the setup: any ledger with an 8-decimal crypto amount has it.
 
 ## Answer (owner, verbatim, with date)
+Owner, 2026-12-19 (relayed by the orchestrator in S1024's dispatch): "Option 2". The option as the orchestrator put it:
+"write plain numbers, and have the INV-21 check compare numbers by value rather than spelling". Built in S1024
+(`design/journal/S1024-mirror-json-plain-numbers.md`) as option 2 is written above: `values.json_value` writes a
+Decimal in plain notation, the JSON columns are `changed` in `surface.toml`, and `engine/tests/mirror/test_inv21.py`
+respells in the golden only the values the load holds as a Decimal (a text the user wrote as `"5E-9"` is still
+compared byte for byte); INV-21's "Enforced by" says so.
