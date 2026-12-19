@@ -778,7 +778,10 @@ def test_an_old_error_is_not_new_after_a_splice_shifts_its_line(tmp_path: Path) 
     text = BROKER + SELL + "2024-01-10 balance Assets:Pay  5 USD\n"
     root, current = ledger(tmp_path, {"main.beancount": text})
     base = baseline(root)
-    assert sorted(k.split('"')[1] for k in base) == ["BalanceError", "ReductionError"]
+    loaded = overlay.load(root, {}, DESKTOP)
+    assert isinstance(loaded, overlay.Loaded), loaded
+    assert sorted(type(e).__name__ for e in loaded.reported) == ["BalanceError", "ReductionError"]
+    assert sum(base.values()) == 2  # the keys are digests since S1022: one each
     buy = se.Target(root, 3, D(2024, 1, 2), "txn")
     out = ok(
         prep(
