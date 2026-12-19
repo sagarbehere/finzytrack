@@ -67,7 +67,8 @@
 - **Stated limits:** each entry is serialised once per distinct object Beancount (or a plugin) made; a plugin that attaches a fresh copy of one entry to each of k errors costs k serialisations (their rows still shared by text), that is, in proportion to the objects the plugin made. User SQL that reads `entry_json` for every row of `ledger_errors` still receives one copy of the entry per error, as v0.2.2 did (the rows the owner kept), within the query runner's row and memory bounds. Row order without `ORDER BY` is not part of the surface (the load's order today; held for every corpus root).
 
 ## Verifier
-- Round 1, head 05c13236: verifier PASS WITH FINDINGS (F-1 Low); data-safety red team PASS WITH FINDINGS (RT-A Medium (a)). Fixed in fix round 1 (the reviewers' reports are the orchestrator's; summary below).
+- Round 1, head 05c13236: verifier PASS WITH FINDINGS (F-1 Low); data-safety red team PASS WITH FINDINGS (RT-A Medium (a)). Fixed in fix round 1, head 8f9cd81a (the reviewers' reports are the orchestrator's; summary below).
+- Red team re-check, head 8f9cd81a (the fix changed product code): PASS, RT-A closed as a class. The landing commit is 8f9cd81a's child.
 
 | ID | Severity | Class | Disposition |
 |---|---|---|---|
@@ -76,3 +77,6 @@
 | (both) | Low | c | A NULL `entry_json` in `m_ledger_error_entries` reached the keys as a `JSONDecodeError` fault; `SqliteStore.errors` now answers None (no baseline), held in `test_s1022_a_generation_without_the_entries_table_is_no_baseline`. |
 
 - Fix round 1: both new cases fail at 05c13236 (`PYTHONPATH` the archive's `engine/src`, `rows.__file__` under it) and pass now; the red team's repro file passes at the head. Mutants on the changed lines (plan `s1022/round1.toml`): 3 tried, 3 killed (the memo dropping its object, the memo naming row 1, a NULL entry accepted).
+
+## Retro
+- Build about 80 min (orient to the hand-off's gates, the waits on the shared load included), fix about 25 min, 1 verifier round and 1 red-team re-check, findings 0H/1M/1L (+1 Low hardening). Cheaper gate: an `id()` memo is a stated shape to check at write time (the key is unique only while its object lives), so the hand-off's Neighbours "everything it shares" should have listed the error's `entry` as a value an error class may make at each read, with the fresh-object test written with the memo. Process checks: tests-fail-on-base 1 catch (the base's 16-times cost) / 0 false positives; the hash-seeded checksum comparison 1 false alarm at first (run without `PYTHONHASHSEED=0`), caught before it was reported.
