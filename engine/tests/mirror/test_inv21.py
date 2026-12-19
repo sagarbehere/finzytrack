@@ -114,7 +114,7 @@ def at_place(index: Places | None, kind: str, at: str) -> Any:
     return found[0] if len(found) == 1 else None
 
 
-def plain(golden: Any, loaded: Any) -> Any:
+def plain(golden: object, loaded: object) -> object:
     """`golden` (parsed v0.2.2 JSON) with each value that `loaded` (the load's value at the same key and position)
     holds as a Decimal written plain, when the golden's text is exactly that Decimal's `str`: `"5E-9"` becomes
     `"0.000000005"`, its value and scale kept. A text the load holds as text stays as written, and so does every key,
@@ -131,7 +131,7 @@ def plain(golden: Any, loaded: Any) -> Any:
     if isinstance(golden, list) and isinstance(loaded, list | tuple):  # an Amount, a list; never a set (no order)
         items, values = cast("list[Any]", golden), cast("list[Any] | tuple[Any, ...]", loaded)
         return [plain(g, values[i]) if i < len(values) else g for i, g in enumerate(items)]
-    return golden
+    return cast("object", golden)  # any other value, or a shape the load does not share: kept as v0.2.2 wrote it
 
 
 def plain_numbers(text: str | None, meta: Mapping[str, Any] | None) -> str | None:
@@ -139,7 +139,7 @@ def plain_numbers(text: str | None, meta: Mapping[str, Any] | None) -> str | Non
     the text itself when nothing changes."""
     if text is None or meta is None:
         return text
-    parsed = json.loads(text)
+    parsed: object = json.loads(text)
     respelled = plain(parsed, meta)
     return text if respelled == parsed else json.dumps(respelled)
 
@@ -149,14 +149,15 @@ def golden_postings(golden: dict[str, Any], index: Places | None = None) -> list
     out: list[tuple[Any, ...]] = []
     for t in golden["transactions"]:
         entry = at_place(index, "Transaction", t["at"])
-        postings = [] if entry is None else entry.postings
+        postings: list[Any] = [] if entry is None else list(entry.postings)
         meta = as_text(t["metadata_json"])
         if entry is not None:
             meta = plain_numbers(meta, entry.meta)
         for i, p in enumerate(t["posting_metadata_json"]):
             pmeta = as_text(p)
             if i < len(postings):
-                pmeta = plain_numbers(pmeta, postings[i].meta)
+                posting: Any = postings[i]
+                pmeta = plain_numbers(pmeta, posting.meta)
             out.append((t["transaction_id"], t["sha256"], meta, pmeta))
     return out
 
