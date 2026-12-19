@@ -36,5 +36,14 @@
 - Population: none claimed.
 
 ## Verifier
+- Round 1, head cf21393f: PASS WITH FINDINGS (all Low). Landed with the fixes below, no round 2 (the orchestrator's call; Light records slice).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | e | The new text cites records not on this branch (CAP-RECON-AI-READ, ADR-0076's amendment of 2026-12-19, L-assistant AS6c/AS6d and board 12, BL-1068/BL-1069, shared-layer §4.4's new wording). Recorded, no change: they land with `next`'s design commit and reach this lane at its next merge of `next`. |
+| F-2 | Low | d | MR19 and UX-D6 still read "Ask AI Assistant" and MR2-14's "shows nothing" read as covering the AI Assistant. Fixed: both rows marked "Superseded for the AI Assistant by S2004", the "Earlier marks" paragraph notes UX-D23's revival, and §3's MR2-14 sentences name other AI apps, with Read with AI's "Reading…" job as this screen's own. |
+| F-3 | Low | e | ⌘↵ on From AI had two actions. Fixed: Read with AI until the dates and closing are shown, then Compare; no ⌘↵ action on the other AI app's half (§3 From AI and the Reconcile key table; INV-33). |
+| F-4 | Low | e | The `fill_from_ai` row staged rows without `date_order`, unlike the stage row and `import.stage_rows`. Fixed: it passes `date_order`, year-month-day, since the AI's answer writes dates as YYYY-MM-DD. |
 
 ## Retro
+- Build about 25 min (most of it waiting for the load to fall below 12), fix about 10 min, 1 verifier round, findings 0H/0M/4L. Cheaper gate: a grep of the edited spec for the replaced words ("Ask AI Assistant", "shows nothing") would have caught F-2 before hand-off. Process checks: none fired.
