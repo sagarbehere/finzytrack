@@ -9,8 +9,10 @@ kept in the bounded `PlanStore`, and only `changes.apply` naming it may save it 
    account with an amount and its commodity, or neither, at most one without; an amount in plain notation, at most 64
    digits, never a negative zero (`app.ops.fields.AmountInput`). No count of postings, tags or links and no length of
    a text or a name (the owner's Q3, 2026-12-10, "Remove all four (Recommended)"; BL-0493, S1021): the local API's
-   1 MiB request guard is the only bound before Beancount's own rules. The engine's producer
-   (`ledger_engine.ledger.core.txn_add`, an adapter over the engine's one transaction builder `txn_build` since S1021)
+   1 MiB request guard is the only bound before Beancount's own rules (an add whose every posting draws its own
+   Beancount error costs time and mirror bytes in proportion to its postings, never their square: S1022). The
+   engine's producer (`ledger_engine.ledger.core.txn_add`, an adapter over the engine's one transaction builder
+   `txn_build` since S1021)
    holds these rules and more (Beancount reading the text back as the request, each amount as written, the
    invisible-character and NFC rules for names) and is the authority; its refusal of a request is answered
    `VALIDATION_FAILED` too (`app.platform.engine_jobs.preview.refusal_of`).

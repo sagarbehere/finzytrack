@@ -2266,7 +2266,7 @@ name = "entry_json"
 type = "TEXT"
 format = "json-entry"
 meaning = "The entry the error is about, as a JSON array of its fields in Beancount's order (meta first, then date, ...); NULL when the error has no entry."
-source = "Error entry, converted by README 'Metadata JSON'."
+source = "Error entry, converted by README 'Metadata JSON'; each distinct entry stored once (S1022: Beancount attaches the whole entry to each error about it)."
 sign = "n/a"
 origin = "v0.2.2"
 change = "same"
@@ -2274,6 +2274,7 @@ cites = []
 why = ""
 user_sql = true
 status = "decided"
+stored_in = { table = "ledger_error_entries", key = "entry_id" }
 
 [[table.column]]
 name = "error_type"
@@ -2287,6 +2288,59 @@ change = "new"
 cites = ["ADR-0008"]
 why = "An error key is the error class plus the entry it is attached to (review:D1 §12.1); the class was not stored before."
 user_sql = true
+status = "decided"
+
+[[table.column]]
+name = "entry_id"
+type = "INTEGER"
+format = "int"
+meaning = "The row of `ledger_error_entries` that holds the error's entry; NULL when the error has no entry. Errors about one entry name one row."
+source = "Build: the entry's row, made the first time the entry is met (by Beancount's entry object, then by its JSON text)."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0015", "CAP-DATA-MIRROR"]
+why = "Each distinct entry is stored once, so one transaction with an error on each of its postings does not store the transaction once per error (S1022)."
+user_sql = false
+status = "decided"
+
+# ─────────────────────────────────────────────────────────────────────────────────────────────── ledger_error_entries
+[[table]]
+name = "ledger_error_entries"
+base = "m_ledger_error_entries"
+row = "One distinct entry that errors of the load are about, stored once however many errors name it. Internal: `r_ledger_errors` and `ledger_errors` join it back."
+as_of = "load"
+origin = "v0.4"
+status = "decided"
+cites = ["ADR-0015", "ADR-0048", "CAP-DATA-MIRROR"]
+note = "Indexed on `id`, the key the public view joins on."
+
+[[table.column]]
+name = "id"
+type = "INTEGER"
+format = "ordinal"
+meaning = "Position among the distinct entries, counting from 1, in the order the errors first name them."
+source = "Build counter."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0015"]
+why = "The key `ledger_errors.entry_id` names (S1022)."
+user_sql = false
+status = "decided"
+
+[[table.column]]
+name = "entry_json"
+type = "TEXT"
+format = "json-entry"
+meaning = "The entry, as a JSON array of its fields in Beancount's order (meta first, then date, ...)."
+source = "Error entry, converted by README 'Metadata JSON'."
+sign = "n/a"
+origin = "v0.4"
+change = "new"
+cites = ["ADR-0015"]
+why = "Each distinct entry once (S1022); `r_ledger_errors.entry_json` reads it."
+user_sql = false
 status = "decided"
 
 # ─────────────────────────────────────────────────────────────────────────────────────────────── training_data

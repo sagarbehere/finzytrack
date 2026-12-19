@@ -83,10 +83,9 @@ def test_ledger_errors_come_in_order_with_their_total(tmp_path: Path) -> None:
         line_number=3,
         message=UntrustedText("Balance failed for 'Assets:Bank'"),
         error_type="BalanceError",
-        entry_json=UntrustedText('["2026-01-01"]'),
     )
     second, third = errors.errors[1:]
-    assert (second.line_number, second.entry_json) == (None, None)  # NULL stays "none", not 0 or ""
+    assert second.line_number is None  # NULL stays "none", not 0 or ""
     assert second.message == UntrustedText("Unbalanced <b>transaction</b>")  # ledger text is data, never markup
     assert (third.source_file, third.line_number) == (None, 0)
 
@@ -263,3 +262,18 @@ def test_passed_assertions_refuse_a_mirror_of_another_shape(tmp_path: Path, sql:
     result = Reader(str(path)).passed_assertions([Assertion("2026-11-30", "Assets:Checking", "4210.00", "EUR")])
     assert isinstance(result, MirrorUnavailable), result
     assert result.reason == "not_a_mirror"
+
+
+def test_s1022_the_reader_reads_no_entry_and_the_views_join_it_back(tmp_path: Path) -> None:
+    """The mirror's DDL (`contracts/mirror-ddl.sql`) stores each errored entry once (`m_ledger_error_entries`); the
+    reader reads no entry (no caller shows it), and the v0.2.2 view still gives each error its entry."""
+    path = make_mirror(tmp_path / "m.db")
+    errors = Reader(str(path)).ledger_errors(10)
+    assert isinstance(errors, LedgerErrors)
+    assert not hasattr(errors.errors[0], "entry_json")
+    con = sqlite3.connect(path)
+    try:
+        rows = con.execute("SELECT id, entry_json FROM ledger_errors").fetchall()
+    finally:
+        con.close()
+    assert rows == [(1, '["2026-01-01"]'), (2, None), (3, None)]

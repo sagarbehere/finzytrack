@@ -3,11 +3,14 @@ and read it back with plain `sqlite3`, as an outside tool would (INV-23: synthet
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from pathlib import Path
 from typing import Any
 
+from ledger_engine.kernel import values
+from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.overlay import Loaded, load
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp, build
@@ -65,3 +68,26 @@ def one(con: sqlite3.Connection, sql: str, *params: Any) -> tuple[Any, ...]:
     found = rows(con, sql, *params)
     assert len(found) == 1, found
     return found[0]
+
+
+def errors_before(errors: list[port.BeancountError]) -> list[tuple[Any, ...]]:
+    """`r_ledger_errors`' rows (`id, source_file, line_number, message, entry_json, error_type`) as the mirror wrote
+    them before S1022 (`rows.error_rows` at f50f4a64): one row per error, its entry serialised into it. The oracle of
+    the view's rows and of the error keys' digests (S1022)."""
+    out: list[tuple[Any, ...]] = []
+    for n, error in enumerate(errors, start=1):
+        source = error.source
+        filename = None if not source else source.get("filename")
+        lineno = None if not source else source.get("lineno")
+        entry = error.entry
+        out.append(
+            (
+                n,
+                None if filename is None else str(filename),
+                None if lineno is None else int(lineno),
+                str(error.message),
+                None if entry is None else json.dumps(values.json_value(entry)),
+                type(error).__name__,
+            )
+        )
+    return out

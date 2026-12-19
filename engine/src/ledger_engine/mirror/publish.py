@@ -57,7 +57,7 @@ from ledger_engine.kernel.ledger_set import Fingerprint, UndecodableError, decod
 from ledger_engine.ledger.beancount_port import ParseResult
 from ledger_engine.mirror.build import BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import ParseKeys, Row
+from ledger_engine.mirror.core.rows import ErrorRows, ParseKeys
 from ledger_engine.tla import tla_action
 
 CURRENT: Final = "current.db"
@@ -185,9 +185,10 @@ class Store(Protocol):
         stands beside it (SQLite refuses it read-only), or it is not a whole mirror."""
         ...
 
-    def errors(self, d: DirHandle, name: str) -> list[Row] | None:
-        """The generation's `ledger_errors` rows, read only, in their order; None when they cannot be read (the
-        preview's baseline then has none, so the open and the rebuild do not take it as fresh: S0118 round 1)."""
+    def errors(self, d: DirHandle, name: str) -> ErrorRows | None:
+        """The generation's `ledger_errors` rows, read only, in their order, with the entries they name
+        (`ledger_error_entries`, S1022); None when they cannot be read (the preview's baseline then has none, so the
+        open and the rebuild do not take it as fresh: S0118 round 1)."""
         ...
 
 
@@ -569,8 +570,9 @@ class BaselineStore(Protocol):
 
     def meta(self, d: DirHandle, name: str) -> Meta | None: ...
 
-    def errors(self, d: DirHandle, name: str) -> list[Row] | None:
-        """The generation's `ledger_errors` rows, read only, in their order; None when it cannot be read."""
+    def errors(self, d: DirHandle, name: str) -> ErrorRows | None:
+        """The generation's `ledger_errors` rows, read only, in their order, with the entries they name (S1022); None
+        when they cannot be read."""
         ...
 
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
@@ -594,10 +596,11 @@ class BaselineStore(Protocol):
 @dataclass(frozen=True, slots=True)
 class Baseline:
     """The published generation the preview compares with (ADR-0008 step 3): its name and `meta`, its
-    `ledger_errors` rows, and its balances per account and commodity (S0235: what `net_effect` subtracts)."""
+    `ledger_errors` rows with their entries (S1022), and its balances per account and commodity (S0235: what
+    `net_effect` subtracts)."""
 
     current: Current
-    errors: list[Row]
+    errors: ErrorRows
     sums: dict[tuple[str, str], Decimal]
 
 

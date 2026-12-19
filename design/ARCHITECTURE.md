@@ -372,7 +372,8 @@ engine/src/ledger_engine/
     core/        source_edit.py (Fava-ported splicing, pure over a Snapshot of bytes: locate, route_insert,
                  replace_token, apply_edits, revert; the Edit/EditPlan types; S0115); entry_keys.py (an entry's
                  canonical key: the parsed value without location; an error's key: type, entry and message
-                 without locations, from a `ledger_errors` row; S0116); semantic_diff.py (IntendedChange and the
+                 without locations, from a `ledger_errors` row and its entry, as a digest, each entry read
+                 once; S0116, S1022); semantic_diff.py (IntendedChange and the
                  contract's steps 1, 2 and 2b: parse, diff, outside_spans; S0116);
                  the producers txn_add.py (S0235; since S1021 a request adapter over txn_build.py, the one
                  transaction builder, S1011), undo.py (S0262) and txn_batch.py (S0330: the transaction's own

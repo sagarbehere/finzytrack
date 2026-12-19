@@ -900,19 +900,21 @@ def oracle_new_errors(case_dir: Path, written: Path, files: Mapping[str, str]) -
 
     # The copy's paths are another folder's: keyed as if they were the case's own; the entries left out (a `document`
     # entry holds the copy's path).
-    def plain(r: rows.Row) -> rows.Row:
-        _, path, line, message, _, kind = r
-        here = None if path is None else str(path).replace(str(written), str(case_dir))
-        return (0, here, line, str(message).replace(str(written), str(case_dir)), None, kind)
+    def plain(made: rows.ErrorRows) -> rows.ErrorRows:
+        out: list[rows.Row] = []
+        for _, path, line, message, kind, _ in made.errors:
+            here = None if path is None else str(path).replace(str(written), str(case_dir))
+            out.append((0, here, line, str(message).replace(str(written), str(case_dir)), kind, None))
+        return rows.ErrorRows(out, [])
 
-    after = entry_keys.error_keys(plain(r) for r in rows.error_rows(new[1]))
-    return after - entry_keys.error_keys(plain(r) for r in rows.error_rows(old[1]))
+    after = entry_keys.error_keys(plain(rows.error_rows(new[1])))
+    return after - entry_keys.error_keys(plain(rows.error_rows(old[1])))
 
 
 def strip_entries(errors: tuple[contract.NewError, ...]) -> Counter[str]:
     """The new errors keyed as `oracle_new_errors` keys them (the entry left out: the oracle's copy holds other
     paths in its `document` entries)."""
-    return Counter(entry_keys.error_key((0, e.path, e.line, e.message, None, e.type)) for e in errors)
+    return entry_keys.error_keys(rows.ErrorRows([(0, e.path, e.line, e.message, e.type, None) for e in errors], []))
 
 
 def corpus_case(case: str, tmp_path: Path) -> int:

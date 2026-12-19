@@ -14,14 +14,20 @@
   lot, the price map's same-day price) with no key changed; a `lineno:` that is not a number makes `Snapshot.parsed`
   and `semantic_diff._lineno` raise (prepare fails closed, `locate` raises; engine-jobs §2; S0161, M1b finance F2).
 - **An error's key** (step 3) is its type, its entry and its message, each without locations, so a splice that shifts
-  lines does not make an old error new. It is read from a `ledger_errors` row (`mirror.core.rows.error_rows`), the
-  form in which the baseline is published (the published mirror generation's `ledger_errors`): the candidate's
-  errors are keyed from the same rows. The entry is the row's JSON (`values.json_value`) with every `filename` and
-  `lineno` key of its metadata dropped (the printer's text cannot be had from a published row; the JSON keeps every
-  field and every number exactly). The message has the locations Beancount puts in a message dropped: the
-  `'filename': ...` and `'lineno': N` of an entry or posting printed into it (a booking error prints the posting),
-  and the error's own file followed by `:N`. Example: "No position matches ... 'lineno': 7 ..." and the same error
-  one line lower ("... 'lineno': 8 ...") have one key.
+  lines does not make an old error new. It is read from the `ledger_errors` rows and the entries they name
+  (`mirror.core.rows.error_rows`, `ErrorRows`), the form in which the baseline is published (the published mirror
+  generation's `ledger_errors` and `ledger_error_entries`): the candidate's errors are keyed from the same rows. The
+  entry is its JSON (`values.json_value`) with every `filename` and `lineno` key of its metadata dropped (the
+  printer's text cannot be had from a published row; the JSON keeps every field and every number exactly). The
+  message has the locations Beancount puts in a message dropped: the `'filename': ...` and `'lineno': N` of an entry
+  or posting printed into it (a booking error prints the posting), and the error's own file followed by `:N`.
+  Example: "No position matches ... 'lineno': 7 ..." and the same error one line lower ("... 'lineno': 8 ...") have
+  one key. The key is the JSON text `[type, entry, message]` (sorted keys, non-ASCII kept); the preview and the plan
+  name it by its SHA-256 (`digest`), and so does this module: `error_digests`, `error_keys` and `new_errors` carry
+  digests and never build the text (S1022 D3). Beancount attaches the whole entry to each error about it (k errors
+  about one k-posting transaction), so each distinct entry is parsed and its located-free JSON made once, the
+  SHA-256 state after `[type, entry, ` is kept per (type, entry), and each error copies it and adds its message:
+  the cost of an error is its message, never its entry (the S1021 red team's RT-1).
 - Two errors with one key are counted (`error_keys` is a multiset): a second copy of an old error is new.
 """
 
@@ -38,7 +44,7 @@ from typing import Any, Final, cast
 from ledger_engine.kernel import place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.mirror.core import rows
-from ledger_engine.mirror.core.rows import Row
+from ledger_engine.mirror.core.rows import Row, Value
 
 LOCATION: Final = frozenset({"filename", "lineno"})
 _PRINTED_LINENO: Final = re.compile(r"'lineno': \d+")  # an entry's or posting's metadata printed into a message
@@ -112,27 +118,43 @@ def message_without_locations(message: str, source_file: str | None) -> str:
     return out
 
 
-def error_key(row: Row) -> str:
-    """The key of one `ledger_errors` row (`id`, `source_file`, `line_number`, `message`, `entry_json`,
-    `error_type`): its type, its entry and its message without locations, as one JSON text."""
-    _, source_file, _, message, entry_json, error_type = row
-    entry = None if entry_json is None else _without_location(json.loads(str(entry_json), parse_float=Decimal))
-    text = message_without_locations(str(message), None if source_file is None else str(source_file))
-    return json.dumps([str(error_type), entry, text], sort_keys=True, ensure_ascii=False, default=str)  # a Decimal
+_DUMPS: Final[dict[str, Any]] = {"sort_keys": True, "ensure_ascii": False, "default": str}  # `default`: a Decimal
 
 
-def error_keys(rows: Iterable[Row]) -> Counter[str]:
-    """The multiset of the rows' keys."""
-    return Counter(error_key(r) for r in rows)
+def error_digests(errors: rows.ErrorRows) -> list[str]:
+    """Each `ledger_errors` row's key digest, in the rows' order: the SHA-256 of the JSON text `[type, entry,
+    message]`, both without locations (module docstring), made from a state per (type, entry) so each entry is read
+    once. An `entry_id` the entries do not hold raises `KeyError` (the store refuses such a file first)."""
+    parts: dict[Value, str] = {}  # entry id -> its JSON without locations, as the key's middle
+    for entry_id, entry_json in errors.entries:
+        parts[entry_id] = json.dumps(_without_location(json.loads(str(entry_json), parse_float=Decimal)), **_DUMPS)
+    states: dict[tuple[str, Value], Any] = {}  # (type, entry id) -> the SHA-256 state after "[type, entry, "
+    out: list[str] = []
+    for _, source_file, _, message, error_type, entry_id in errors.errors:
+        kind = str(error_type)
+        state = states.get((kind, entry_id))
+        if state is None:
+            entry = "null" if entry_id is None else parts[entry_id]
+            state = hashlib.sha256(f"[{json.dumps(kind, **_DUMPS)}, {entry}, ".encode())
+            states[kind, entry_id] = state
+        text = message_without_locations(str(message), None if source_file is None else str(source_file))
+        one = state.copy()
+        one.update(f"{json.dumps(text, **_DUMPS)}]".encode())
+        out.append(one.hexdigest())
+    return out
 
 
-def new_errors(rows: Iterable[Row], baseline: Counter[str]) -> list[tuple[str, Row]]:
-    """The rows (with their keys) whose key the baseline lacks, as a multiset: of a key's rows, the first as many as
-    the baseline has are old, the rest new."""
+def error_keys(errors: rows.ErrorRows) -> Counter[str]:
+    """The multiset of the rows' key digests."""
+    return Counter(error_digests(errors))
+
+
+def new_errors(errors: rows.ErrorRows, baseline: Counter[str]) -> list[tuple[str, Row]]:
+    """The `ledger_errors` rows (with their key digests) whose key the baseline lacks, as a multiset: of a key's rows,
+    the first as many as the baseline has are old, the rest new."""
     left = Counter(baseline)
     out: list[tuple[str, Row]] = []
-    for row in rows:
-        key = error_key(row)
+    for key, row in zip(error_digests(errors), errors.errors, strict=True):
         if left[key] > 0:
             left[key] -= 1
         else:

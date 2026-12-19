@@ -637,24 +637,54 @@ def profile_rows(options: port.OptionsMap) -> list[Row]:
     return [(multiplier(options.get("tolerance_multiplier")),)]
 
 
-def error_rows(errors: Sequence[port.BeancountError]) -> list[Row]:
+@dataclass(frozen=True, slots=True)
+class ErrorRows:
+    """The load's errors as the mirror stores them (S1022): `errors` are the `ledger_errors` rows (`id, source_file,
+    line_number, message, error_type, entry_id`, the base table's columns), `entries` the `ledger_error_entries`
+    rows (`id, entry_json`), each distinct entry once; an error's `entry_id` names its entry's row, None when it has
+    none. The view `r_ledger_errors` joins them back into the rows of before (README "Three layers")."""
+
+    errors: list[Row]
+    entries: list[Row]
+
+
+def error_rows(errors: Sequence[port.BeancountError]) -> ErrorRows:
+    """The rows of `errors`, in their order. Beancount attaches the whole entry to each error about it (one
+    transaction of k postings in a commodity their accounts do not allow is k errors, each with the k-posting entry),
+    so each entry is serialised once, the first time its object is met, and stored once per distinct JSON text (a
+    plugin's equal copy shares the row): time and bytes grow with the errors and the distinct entries, never with
+    their product (S1021 red team RT-1; S1022 D1)."""
     out: list[Row] = []
+    entries: list[Row] = []
+    by_object: dict[int, int] = {}  # id() of an entry object -> its row; `errors` holds every object while this runs
+    by_text: dict[str, int] = {}
     for error in errors:
         source: Mapping[str, Any] | None = error.source
         filename = None if not source else source.get("filename")
         lineno = None if not source else source.get("lineno")
         entry = error.entry
+        ref: int | None = None
+        if entry is not None:
+            ref = by_object.get(id(entry))
+            if ref is None:
+                text = json.dumps(values.json_value(entry))
+                ref = by_text.get(text)
+                if ref is None:
+                    ref = len(entries) + 1
+                    entries.append((ref, text))
+                    by_text[text] = ref
+                by_object[id(entry)] = ref
         out.append(
             (
                 len(out) + 1,
                 None if filename is None else str(filename),
                 None if lineno is None else int(lineno),
                 str(error.message),
-                None if entry is None else json.dumps(values.json_value(entry)),
                 type(error).__name__,
+                ref,
             )
         )
-    return out
+    return ErrorRows(out, entries)
 
 
 def account_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
@@ -853,6 +883,7 @@ def table_rows(
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
     accounts = account_rows(entries, kind_of, keys)
+    errs = error_rows(errors)
     tables: dict[str, list[Row]] = {
         "postings": posting_rows(txns, kind_of, keys, unbalanced_marks(txns, errors, options)),
         "accounts": accounts,
@@ -865,7 +896,8 @@ def table_rows(
         "account_balances": account_balance_rows(up_to_today),
         "lots": lot_rows(up_to_today),
         "commodity_usage": usage_rows(txns),
-        "ledger_errors": error_rows(errors),
+        "ledger_errors": errs.errors,
+        "ledger_error_entries": errs.entries,
         "training_data": training_rows(txns, kind_of),
         "running_balances": running_balance_rows(txns),  # after the other aggregates: their refusals name themselves
         "meta": meta_rows(stamp, today),

@@ -31,7 +31,7 @@ from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import rows, schema
-from ledger_engine.mirror.core.rows import ParseKeys, Row
+from ledger_engine.mirror.core.rows import ParseKeys
 from ledger_engine.tla import tla_action
 
 HEADER: Final = b"SQLite format 3\x00"
@@ -94,23 +94,34 @@ class SqliteStore:
             return None
         return pb.meta_of(facts)
 
-    def errors(self, d: DirHandle, name: str) -> list[Row] | None:
-        """The generation's `ledger_errors` rows in their order (`pb.BaselineStore`, the preview's baseline, S0116),
-        opened read-only as `meta` is; None when it cannot be read."""
+    def errors(self, d: DirHandle, name: str) -> rows.ErrorRows | None:
+        """The generation's `ledger_errors` rows in their order and the entries they name, each once
+        (`ledger_error_entries`; `pb.BaselineStore`, the preview's baseline, S0116, S1022), read on one read-only
+        connection as `meta` is; None when it cannot be read, or an error names an entry the file does not hold (a
+        damaged file is no baseline, never a fault in the keys)."""
         if self.meta(d, name) is None:  # the same checks of the file first: a regular file, rollback mode, whole
             return None
-        table = next(t for t in schema.TABLES if t.name == "ledger_errors")  # columns in `rows.error_rows`' order
-        columns = ", ".join(c.name for c in table.columns)
+        errors, entries = schema.BY_NAME["ledger_errors"], schema.BY_NAME["ledger_error_entries"]
         try:
             con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
             try:
                 con.execute("PRAGMA query_only = 1")
-                found = con.execute(f"SELECT {columns} FROM {table.base} ORDER BY id").fetchall()  # noqa: S608
+                # S608: the names are constants of the schema; columns in `rows.error_rows`' order.
+                found = con.execute(
+                    f"SELECT {', '.join(c.name for c in errors.base_columns)} FROM {errors.base} ORDER BY id"  # noqa: S608
+                ).fetchall()
+                held = con.execute(
+                    f"SELECT {', '.join(c.name for c in entries.base_columns)} FROM {entries.base} ORDER BY id"  # noqa: S608
+                ).fetchall()
             finally:
                 con.close()
         except sqlite3.Error:
             return None
-        return [tuple(r) for r in found]
+        out = rows.ErrorRows([tuple(r) for r in found], [tuple(r) for r in held])
+        ids = {r[0] for r in out.entries}
+        if len(ids) != len(out.entries) or any(r[-1] is not None and r[-1] not in ids for r in out.errors):
+            return None
+        return out
 
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
         """The generation's balance per account and commodity, summed over its `postings` rows' amounts in the exact

@@ -182,8 +182,12 @@ CREATE TABLE m_ledger_errors (
   source_file TEXT,
   line_number INTEGER,
   message TEXT,
-  entry_json TEXT,
-  error_type TEXT
+  error_type TEXT,
+  entry_id INTEGER
+);
+CREATE TABLE m_ledger_error_entries (
+  id INTEGER,
+  entry_json TEXT
 );
 CREATE TABLE m_training_data (
   id INTEGER,
@@ -195,6 +199,7 @@ CREATE TABLE m_meta (
   value TEXT
 );
 CREATE INDEX i_running_balances_1 ON m_running_balances (account, commodity, posting_id);
+CREATE INDEX i_ledger_error_entries_1 ON m_ledger_error_entries (id);
 CREATE VIEW r_postings AS SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee, transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency, cost_amount, cost_currency, cost_date, price_amount, price_currency, source_account, source_account_type, transaction_metadata_json, posting_metadata_json, document_count, year, month, quarter, year_month, account_kind, cost_label, transaction_ordinal, transaction_unbalanced_json, source_posting_index, price_written, price_written_number, cost_written, cost_written_numbers, amount_auto FROM m_postings;
 CREATE VIEW r_accounts AS SELECT name, open_date, close_date, currencies_json, booking, metadata_json, account_kind, close_metadata_json FROM m_accounts;
 CREATE VIEW r_running_balances AS SELECT account, commodity, date, posting_id, units, cleared_units FROM m_running_balances;
@@ -212,7 +217,7 @@ CREATE VIEW r_ledger_profile AS SELECT tolerance_multiplier FROM m_ledger_profil
 CREATE VIEW r_account_balances AS SELECT account, currency, balance, transaction_count, last_transaction_date FROM m_account_balances;
 CREATE VIEW r_lots AS SELECT id, account, units_number, units_currency, cost_number, cost_currency, acquisition_date, label, book_value FROM m_lots;
 CREATE VIEW r_commodity_usage AS SELECT code, transaction_count, total_volume, first_seen, last_seen FROM m_commodity_usage;
-CREATE VIEW r_ledger_errors AS SELECT id, source_file, line_number, message, entry_json, error_type FROM m_ledger_errors;
+CREATE VIEW r_ledger_errors AS SELECT t.id, t.source_file, t.line_number, t.message, s1.entry_json, t.error_type FROM m_ledger_errors AS t LEFT JOIN m_ledger_error_entries AS s1 ON s1.id = t.entry_id;
 CREATE VIEW r_training_data AS SELECT id, description, category FROM m_training_data;
 CREATE VIEW postings AS SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_flag, transaction_payee, transaction_narration, transaction_tags, transaction_links, account, account_type, amount, currency, cost_amount, cost_currency, price_amount, price_currency, source_account, source_account_type, transaction_metadata_json, posting_metadata_json, document_count, year, month, quarter, year_month FROM r_postings;
 CREATE VIEW accounts AS SELECT name, open_date, close_date, currencies_json, booking, metadata_json FROM r_accounts;

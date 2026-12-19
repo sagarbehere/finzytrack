@@ -112,7 +112,7 @@ def write(path: str, made: Tables) -> None:
         for statement in schema.statements(indexes=False):
             con.execute(statement)
         for table in schema.TABLES:
-            marks = ", ".join("?" * len(table.columns))
+            marks = ", ".join("?" * len(table.base_columns))
             con.executemany(f"INSERT INTO {table.base} VALUES ({marks})", made[table.name])  # noqa: S608 (names from the schema)
         for statement in schema.index_statements():  # after the rows: one sort per index, not one update per row
             con.execute(statement)

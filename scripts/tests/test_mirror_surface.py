@@ -471,3 +471,64 @@ class Status(Base):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StoredElsewhere(Base):
+    """S1022: `ledger_errors.entry_json` is stored once per distinct entry in the internal `ledger_error_entries`
+    and read by `r_ledger_errors` through `entry_id`; each rule of `_stored_problems` has its must-not-pass case."""
+
+    def stored(self, spec: dict) -> dict:
+        return self.column(spec, "ledger_errors", "entry_json")["stored_in"]
+
+    def test_the_real_spec_stores_entry_json_once(self) -> None:
+        self.assertEqual(self.stored(self.spec()), {"table": "ledger_error_entries", "key": "entry_id"})
+
+    def test_a_misshapen_stored_in_is_refused(self) -> None:
+        for bad in ("ledger_error_entries", {"table": "ledger_error_entries"},
+                    {"table": "ledger_error_entries", "key": "entry_id", "extra": "x"},
+                    {"table": "ledger_error_entries", "key": 3}):
+            with self.subTest(bad=bad):
+                spec = self.spec()
+                self.column(spec, "ledger_errors", "entry_json")["stored_in"] = bad
+                self.refused(spec, "stored_in must be")
+
+    def test_a_stored_column_that_is_not_public_is_refused(self) -> None:
+        spec = self.spec()
+        self.column(spec, "ledger_errors", "entry_json")["user_sql"] = False
+        self.refused(spec, "so it must be user_sql")
+
+    def test_an_unknown_or_own_table_is_refused(self) -> None:
+        for table in ("no_such_table", "ledger_errors"):
+            with self.subTest(table=table):
+                spec = self.spec()
+                self.stored(spec)["table"] = table
+                self.refused(spec, "which is not another table of the spec")
+
+    def test_a_side_table_without_an_integer_id_is_refused(self) -> None:
+        spec = self.spec()
+        self.column(spec, "ledger_error_entries", "id")["type"] = "TEXT"
+        self.refused(spec, "has no INTEGER id to join on")
+
+    def test_a_side_column_of_another_name_type_or_format_is_refused(self) -> None:
+        for field, value in (("name", "json"), ("type", "INTEGER"), ("format", "json-meta")):
+            with self.subTest(field=field):
+                spec = self.spec()
+                self.column(spec, "ledger_error_entries", "entry_json")[field] = value
+                self.refused(spec, "has no column entry_json of type TEXT and format json-entry")
+
+    def test_a_public_side_table_is_refused(self) -> None:
+        spec = self.spec()
+        self.column(spec, "ledger_error_entries", "id")["user_sql"] = True
+        self.refused(spec, "so it is internal")
+
+    def test_a_key_that_is_missing_public_text_or_stored_is_refused(self) -> None:
+        cases = (("key", "no_such_column"), ("user_sql", True), ("type", "TEXT"),
+                 ("stored_in", {"table": "ledger_error_entries", "key": "id"}))
+        for field, value in cases:
+            with self.subTest(field=field):
+                spec = self.spec()
+                if field == "key":
+                    self.stored(spec)["key"] = value
+                else:
+                    self.column(spec, "ledger_errors", "entry_id")[field] = value
+                self.refused(spec, "its key")

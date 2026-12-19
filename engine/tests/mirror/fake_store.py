@@ -97,9 +97,9 @@ class FakeStore:
             return None
         return pb.meta_of({str(k): v for k, v in facts.items()})  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
 
-    def errors(self, d: DirHandle, name: str) -> list[pb.Row] | None:
+    def errors(self, d: DirHandle, name: str) -> pb.ErrorRows | None:
         """No error rows in a fake mirror; None where `meta` refuses the file (S0118 round 1)."""
-        return [] if self.meta(d, name) is not None else None
+        return pb.ErrorRows([], []) if self.meta(d, name) is not None else None
 
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
         """No postings rows in a fake mirror (its body is never read): no balance; None where `meta` refuses the

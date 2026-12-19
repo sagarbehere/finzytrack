@@ -4,8 +4,8 @@
 `prepare(current, produced, root, baseline, policy)` takes the bytes of the ledger's files now (`current`, by
 absolute, normalized path; or the `source_edit.Snapshot` of them the producer planned on, whose parses of those bytes
 are then reused: one parse of the edited file for the producer, the splice and step 1), an edit producer's plan
-and intended change (`Produced`), the ledger's root, the baseline's error keys (`entry_keys.error_keys` of the
-`ledger_errors` of the published mirror generation the plan was made on; the `preview` job reads it,
+and intended change (`Produced`), the ledger's root, the baseline's error keys (`entry_keys.error_keys`, the digests of
+the keys of the `ledger_errors` of the published mirror generation the plan was made on; the `preview` job reads it,
 `ledger.preview`) and the workspace's `LoadPolicy`. In order:
 - `apply`: the paths absolute and normalized (the load names files so; else `path_not_normal`), then
   `source_edit.apply_edits` (its refusals by their own names: a stale plan, a file outside the plan, overlaps, ...);
@@ -14,7 +14,8 @@ and intended change (`Produced`), the ledger's root, the baseline's error keys (
 - `load` (step 3): the overlay load of the ledger with the candidate texts in place of their files (`overlay.load`,
   ADR-0010). A load that cannot run (`LoadRefused`: an encrypted file, the policy, Beancount's own load raising)
   refuses with the load's reason;
-- `errors` (step 3): the candidate's errors keyed as the baseline is (`rows.error_rows` of `Loaded.reported`), and the
+- `errors` (step 3): the candidate's errors keyed as the baseline is (`rows.error_rows` of `Loaded.reported`: each
+  entry serialised once however many errors name it, S1022), and the
   ones the baseline lacks (as a multiset: a second copy of an old error is new) are the preview's list, each with the
   account and date of the entry Beancount names in it, when that entry has them (a `balance` assertion's, for the
   guard of shared-layer §3.4; a transaction has no one account). **They never refuse** (ADR-0067 decision 2:
@@ -229,7 +230,7 @@ def _prepare(
         placed = _assertions(found.entries)
         new = tuple(
             NewError(
-                entry_keys.digest(key),
+                key,
                 str(kind),
                 str(message),
                 None if path is None else str(path),
@@ -237,7 +238,7 @@ def _prepare(
                 *_about(reported[int(str(n)) - 1]),
                 _off(reported[int(str(n)) - 1], placed) if kind == "BalanceError" else None,
             )
-            for key, (n, path, line, message, _, kind) in entry_keys.new_errors(rows.error_rows(reported), baseline)
+            for key, (n, path, line, message, kind, _) in entry_keys.new_errors(rows.error_rows(reported), baseline)
         )
         pre = {p: current.hashes[p] for p in applied.files}
         return new, ledger_set.as_before(found.fingerprint, pre), len(found.errors)
