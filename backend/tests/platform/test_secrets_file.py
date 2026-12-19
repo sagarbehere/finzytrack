@@ -127,12 +127,12 @@ def test_rules_on_one_sign_in_share_its_password(store: SecretStore) -> None:
     """Q16: four alert rules that read one mailbox, each with the server written its own way, find one password, and a
     change made for one of them is the change for all."""
     spellings = ["imap.example.org", "IMAP.example.org", "imap.example.org.", "Imap.Example.Org"]
-    rules = [sign_in(s, 993, "someone") for s in spellings]
-    assert all(r == MAIL for r in rules)
+    rules = [r for s in spellings if (r := sign_in(s, 993, "someone")) is not None]
+    assert rules == [MAIL] * 4
     saved(store, A, rules[2], PW)
-    assert [found(store, A, r) for r in rules if r is not None] == [PW] * 4
+    assert [found(store, A, r) for r in rules] == [PW] * 4
     saved(store, A, rules[0], PW2)
-    assert [found(store, A, r) for r in rules if r is not None] == [PW2] * 4
+    assert [found(store, A, r) for r in rules] == [PW2] * 4
 
 
 def test_a_rule_moved_to_another_server_and_back_drops_nothing(store: SecretStore) -> None:
@@ -242,7 +242,7 @@ def test_a_file_another_account_may_change_is_refused(store: SecretStore, app: A
 
 
 @posix_only
-@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root reads any file")
 def test_an_unreadable_file_is_unreadable(store: SecretStore, app: AppFolder) -> None:
     saved(store, A, MAIL, PW)
     path = folder_of(app) / f"{A}.env"

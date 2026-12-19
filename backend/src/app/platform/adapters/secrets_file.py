@@ -105,7 +105,7 @@ class SecretStore:
         with self._lock:
             return remove_app_file(self._app, name, folder=SECRETS_FOLDER)
 
-    def _read(self, name: str) -> Entries | Unavailable:
+    def read_file(self, name: str) -> Entries | Unavailable:
         try:
             data = read_app_file(self._app, name, MAX_BYTES + 1, private=True, folder=SECRETS_FOLDER)
         except NotAFileError:
@@ -122,11 +122,11 @@ class SecretStore:
             case Newer():
                 return Unavailable("newer")
 
-    def _change(self, name: str, change: Callable[[Entries], Entries | None]) -> Entries | NotSaved:
+    def change_file(self, name: str, change: Callable[[Entries], Entries | None]) -> Entries | NotSaved:
         """The file's entries changed by `change` (None: no change, nothing written) and written whole, under the lock;
         answers the entries before the change."""
         with self._lock:
-            before = self._read(name)
+            before = self.read_file(name)
             if isinstance(before, Unavailable):
                 return NotSaved(before.why)
             after = change(before)
@@ -151,12 +151,12 @@ class WorkspaceSecrets:
 
     def password(self, sign_in: SignIn, /) -> Secret | Unavailable | None:
         """The password kept for exactly this sign-in."""
-        entries = self._store._read(self._name)
+        entries = self._store.read_file(self._name)
         return entries if isinstance(entries, Unavailable) else entries.passwords.get(sign_in)
 
     def named(self, name: str, /) -> Secret | Unavailable | None:
         """The `${NAME}` secret `name`."""
-        entries = self._store._read(self._name)
+        entries = self._store.read_file(self._name)
         return entries if isinstance(entries, Unavailable) else entries.names.get(name)
 
     def status(self, sign_in: SignIn, /) -> Literal["saved", "needed"] | Unavailable:
@@ -168,7 +168,7 @@ class WorkspaceSecrets:
 
     def listing(self) -> Listing | Unavailable:
         """The sign-ins and names kept, sorted; never a value."""
-        entries = self._store._read(self._name)
+        entries = self._store.read_file(self._name)
         if isinstance(entries, Unavailable):
             return entries
         return Listing(tuple(sorted(entries.passwords)), tuple(sorted(entries.names)))
@@ -179,7 +179,7 @@ class WorkspaceSecrets:
         def change(e: Entries) -> Entries | None:
             return Entries(e.names, {**e.passwords, sign_in: secret})
 
-        done = self._store._change(self._name, change)
+        done = self._store.change_file(self._name, change)
         return done if isinstance(done, NotSaved) else Saved()
 
     def clear_password(self, sign_in: SignIn, /) -> Cleared | NotSaved:
@@ -190,5 +190,5 @@ class WorkspaceSecrets:
                 return None
             return Entries(e.names, {k: v for k, v in e.passwords.items() if k != sign_in})
 
-        done = self._store._change(self._name, change)
+        done = self._store.change_file(self._name, change)
         return done if isinstance(done, NotSaved) else Cleared(was_there=sign_in in done.passwords)

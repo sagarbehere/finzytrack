@@ -39,7 +39,7 @@ import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Final, Literal, Protocol
+from typing import Final, Literal, Protocol, cast
 
 from app.domain.text import Secret
 
@@ -215,7 +215,7 @@ def _entry(line: str) -> tuple[str | SignIn, Secret] | None:
 def _is_sign_in(raw: object) -> bool:
     if not isinstance(raw, list) or len(raw) != 3:  # pyright: ignore[reportUnknownArgumentType]
         return False
-    server, port, user = raw  # pyright: ignore[reportUnknownVariableType]
+    server, port, user = cast("list[object]", raw)
     return isinstance(server, str) and type(port) is int and isinstance(user, str)
 
 

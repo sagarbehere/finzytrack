@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 import pickle
+from collections.abc import Callable
 
 import pytest
 
@@ -24,20 +25,20 @@ def test_reveal_gives_the_value() -> None:
     assert Secret(VALUE).reveal() == VALUE
 
 
-@pytest.mark.parametrize(
-    "shown",
-    [
-        lambda s: repr(s),
-        lambda s: str(s),
-        lambda s: f"{s}",
-        lambda s: f"{s!r}",
-        lambda s: f"{s:>40}",
-        lambda s: "%s %r" % (s, s),  # noqa: UP031 (the logging module's own form)
-        lambda s: repr([s, {"k": s}]),
-    ],
-)
-def test_no_text_form_shows_the_value(shown: object) -> None:
-    text = shown(Secret(VALUE))  # type: ignore[operator]
+SHOWN: list[Callable[[Secret], str]] = [
+    lambda s: repr(s),
+    lambda s: str(s),
+    lambda s: f"{s}",
+    lambda s: f"{s!r}",
+    lambda s: f"{s:>40}",
+    lambda s: "%s %r" % (s, s),  # noqa: UP031 (the logging module's own form)
+    lambda s: repr([s, {"k": s}]),
+]
+
+
+@pytest.mark.parametrize("shown", SHOWN)
+def test_no_text_form_shows_the_value(shown: Callable[[Secret], str]) -> None:
+    text = shown(Secret(VALUE))
     assert VALUE not in text
     assert "<secret>" in text
 
@@ -59,9 +60,9 @@ def test_it_is_not_text_and_cannot_be_changed() -> None:
     s = Secret(VALUE)
     assert not isinstance(s, str)
     with pytest.raises(AttributeError):
-        s.value = "other"  # type: ignore[attr-defined]
+        s.value = "other"
     with pytest.raises(AttributeError):
-        s._Secret__value = "other"  # type: ignore[attr-defined]  # noqa: S105 (an invented value)
+        s._Secret__value = "other"  # noqa: S105  privacy-scan: allow secret-entropy (an invented value)
     assert s.reveal() == VALUE
     assert not hasattr(s, "__dict__")
 
