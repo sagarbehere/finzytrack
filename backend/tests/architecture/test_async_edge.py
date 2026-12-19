@@ -142,6 +142,9 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.ops.dispatcher:Dispatcher.check_caller", "self.host.agents_allowed"): (
         "the agent switch in memory (`UserContainer.agent_switch.allowed`: one boolean read, S0248)"
     ),
+    ("app.ops.dispatcher:Dispatcher.check_caller", "self.host.agent_key_may"): (
+        "S1006 (BL-0552), S1008: `AgentKeys.in_force`, a dict lookup and a frozenset test in memory, no I/O, no lock"
+    ),
     # S0232 (BL-0387): an op route's validation issues located at the field, on the refusal's path only
     ("app.api.ops_routes:_op_route.OpRoute.get_route_handler.at_the_field", "RequestValidationError"): MEMORY,
     ("app.api.ops_routes:_op_route.OpRoute.get_route_handler.at_the_field", "e.errors"): (

@@ -32,12 +32,21 @@ from app.domain.accounts import AccountKind
 from app.domain.errors import DomainError
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.agent_keys import PER_HOUR_MOST, KeyEntry
+from app.platform.change_limit import ChangesPerHour, PlanRef, Reservation
 from app.platform.engine import PreviewDelta, PreviewPosting, PreviewSplice
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
 from app.platform.engine_jobs.scheduler import Failed, JobTicket, WorkResult
-from app.platform.errors import ChangeNotSavedDetails, EngineStoppedDetails, ErrorCode, WritesPausedDetails, error
-from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PreviewHash
+from app.platform.errors import (
+    AgentChangeLimitDetails,
+    ChangeNotSavedDetails,
+    EngineStoppedDetails,
+    ErrorCode,
+    WritesPausedDetails,
+    error,
+)
+from app.platform.plans import Binding, BrokenBalance, PlanCaller, PlanId, PlanPolicy, PlanStore, PreviewHash
 from app.platform.trail import (
     MAX_SEQ,
     AckedError,
@@ -90,7 +99,16 @@ from tests.workspaces.test_writes import (
 
 pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-01")]
 
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1")
+APP_KEY = "AbCdEfGh-_1"  # S1006: an AI app is known by its key's id (design S-K §10)
+
+
+def key_entry(key_id: str, per_hour: int, may: str = "change") -> KeyEntry:
+    """S1008: a key as the list holds it in force (`AgentKeys.in_force`)."""
+    return KeyEntry(key_id, "Claude Desktop", may, per_hour, "2026-12-17T00:00:00+00:00", None, None, None, "0" * 64)  # pyright: ignore[reportArgumentType]
+
+
+OTHER_KEY = "ZyXwVuTs012"
+AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", APP_KEY)
 WINDOW = PlanCaller("window")
 BINDING = Binding(op="transactions.add@1", proposer=AGENT, reason="lunch on Tuesday", summary="Add 1 transaction.")
 SPLICE = PreviewSplice(28, 28, "", '2026-01-02 note Assets:Cash "s0117"\n', 28)
@@ -217,8 +235,12 @@ class ApplyRig(Rig):
         self.trail = FakeTrail(self)
         self.memory = ChangeMemory()
         self.marked = mark(self.folder)
+        # S1008 (K2): the AI app's key in force, and its changes per hour (a test lowers `per_hour`)
+        self.keys: dict[str, KeyEntry] = {APP_KEY: key_entry(APP_KEY, PER_HOUR_MOST)}
+        self.now = 1000.0
+        self.limit = ChangesPerHour(self.keys.get, lambda: self.now)
         self.applies = WorkspaceApplies(
-            self.services, self.trail, self.memory, tmp / "app", tmp / "cache", mark=self.mark_of
+            self.services, self.trail, self.memory, tmp / "app", tmp / "cache", mark=self.mark_of, limit=self.limit
         )
         self.ledger = OpenedLedger(str(self.main), "lin1")
 
@@ -453,7 +475,9 @@ def test_an_outcome_the_save_could_not_tell_is_unknown_with_no_outcome_record(
     assert rig.trail.outcomes == {}
     ((cid, _),) = rig.trail.pending.items()
     assert known(rig.applies, cid).status == "unknown"
-    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    restarted = WorkspaceApplies(
+        rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache", limit=rig.limit
+    )
     assert known(restarted, cid).status == "unknown"
 
 
@@ -730,7 +754,9 @@ def test_an_undo_whose_save_could_not_tell_reads_its_change_cannot_tell_until_se
     assert rig.trail.pending[u].undoes == (c,)
     assert u not in rig.trail.outcomes
     assert undone(rig)[c] == Undone(None, u, "cannot_tell")
-    restarted = WorkspaceApplies(rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache")
+    restarted = WorkspaceApplies(
+        rig.services, rig.trail, ChangeMemory(), tmp_path / "app", tmp_path / "cache", limit=rig.limit
+    )
     assert undone(rig, restarted)[c] == Undone(None, u, "cannot_tell")
     rig.trail.outcomes[u] = OutcomeRecord(u, AT, "applied", None)  # settled from `.closed`
     assert undone(rig, restarted)[c] == Undone(True, u, "undone")
@@ -2396,7 +2422,7 @@ def test_an_apply_records_format_2_with_the_proposals_diff_the_errors_saved_anyw
     assert record.undoes == ()
     assert record.entries is not None
     assert [(e.change, e.old) for e in record.entries] == [("added", None)]
-    assert json.loads(encode_pending(record))["format"] == 2
+    assert json.loads(encode_pending(record))["format"] == 3  # S1006: format 3, which holds format 2's fields
 
 
 def test_a_plan_made_without_kinds_records_none_known(rig: ApplyRig) -> None:
@@ -2426,7 +2452,7 @@ NEWER_ID = uuid_like(95)
 
 
 def newer_change(seq: int = 70, outcome: object = None) -> ScannedChange:
-    return ScannedChange(NEWER_ID, Newer(3, AT, seq), outcome, False)  # pyright: ignore[reportArgumentType]
+    return ScannedChange(NEWER_ID, Newer(4, AT, seq), outcome, False)  # pyright: ignore[reportArgumentType]
 
 
 def test_numbering_counts_the_place_a_newer_record_holds(rig: ApplyRig) -> None:
@@ -2447,7 +2473,7 @@ def test_a_newer_record_is_listed_by_its_time_and_place_never_damaged(rig: Apply
     rows = applies.listed(W1)
     assert isinstance(rows, tuple), rows
     newer = next(r for r in rows if r.change_id == NEWER_ID)
-    assert (newer.seq, newer.summary, newer.newer, newer.status) == (70, Newer(3, AT, 70), True, "unknown")
+    assert (newer.seq, newer.summary, newer.newer, newer.status) == (70, Newer(4, AT, 70), True, "unknown")
     good = next(r for r in rows if r.change_id == GOOD.change_id)
     assert (isinstance(good.summary, Summary), good.newer) == (True, False)
 
@@ -2465,7 +2491,7 @@ def test_get_of_a_newer_change_says_newer_with_no_record(rig: ApplyRig) -> None:
         @override
         def read(self, workspace: str, change_id: str) -> TrailRead:
             if change_id == NEWER_ID:
-                return TrailRead(Newer(3, AT, 70), OutcomeRecord(NEWER_ID, AT, "applied", None))
+                return TrailRead(Newer(4, AT, 70), OutcomeRecord(NEWER_ID, AT, "applied", None))
             return super().read(workspace, change_id)
 
     applies = dataclasses.replace(rig.applies, trail=Later(rig))
@@ -2544,7 +2570,7 @@ def test_the_status_carries_the_changes_review_marker_on_every_path(
         pytest.param("ended", pending(change_id=CID, applier=WINDOW), None, True, id="ended in memory"),
         pytest.param("pending", pending(change_id=CID, applier=WINDOW), None, True, id="saving"),
         pytest.param(None, pending(change_id=CID, applier=AGENT), None, False, id="an agent's record"),
-        pytest.param(None, Newer(3, AT, 70), None, False, id="a newer record: the list's rule"),
+        pytest.param(None, Newer(4, AT, 70), None, False, id="a newer record: the list's rule"),
         pytest.param(None, Unreadable(), OutcomeRecord(CID, AT, "applied", None), None, id="a damaged record"),
         pytest.param(None, Unreadable(passing=True), None, None, id="a record that failed to read"),
         pytest.param(None, None, OutcomeRecord(CID, AT, "applied", None), None, id="an outcome with no record"),
@@ -2603,11 +2629,13 @@ def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(
 @pytest.mark.parametrize(
     ("proposer", "applier"),
     [
-        pytest.param(AGENT, PlanCaller("agent", "Cursor", "conv-1"), id="another agent's name"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2"), id="the same name, another conversation"),
-        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None), id="the same name, no conversation"),
-        pytest.param(AGENT, PlanCaller("agent"), id="a nameless agent, a named one's plan"),
-        pytest.param(PlanCaller("agent"), AGENT, id="a named agent, a nameless one's plan"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1", OTHER_KEY), id="another key, same name"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-1"), id="no key, the same name"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", "conv-2", APP_KEY), id="same key, another thread"),
+        pytest.param(AGENT, PlanCaller("agent", "Claude Desktop", None, APP_KEY), id="the same key, no conversation"),
+        pytest.param(PlanCaller("agent", "Claude Desktop", "conv-1"), AGENT, id="a keyed app, a keyless one's plan"),
+        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "B"), id="keyless, another name"),
+        pytest.param(PlanCaller("agent", "A"), PlanCaller("agent", "A"), id="keyless, the same name"),
         pytest.param(AGENT, ASSISTANT, id="the assistant, an agent's plan"),
         pytest.param(ASSISTANT, AGENT, id="an agent, the assistant's plan"),
         pytest.param(ASSISTANT, PlanCaller("assistant", None, "thread-2"), id="the assistant, another thread's plan"),
@@ -2619,12 +2647,27 @@ def test_an_agents_apply_of_the_windows_plan_is_refused_and_the_plan_stays_held(
 def test_an_ai_caller_that_did_not_propose_the_plan_is_refused(
     rig: ApplyRig, proposer: PlanCaller, applier: PlanCaller
 ) -> None:
-    """D1: the whole recorded caller (kind, claimed name, conversation) is compared, for every AI applier. The
-    nameless cases fail a rule that compares names alone (both None); the last fails one that ignores the kind."""
+    """D1, by key id since S1006 (K1c, design S-K §10, T4): the caller's identity (kind, key, conversation) is
+    compared, for every AI applier, never the name. Another key under the same name, and an app without a key, are
+    refused; an agent without a key never applies, even its "own" plan (every dispatched agent has one: fail closed);
+    the last fails a rule that ignores the kind."""
     p = rig.propose(binding=dataclasses.replace(BINDING, proposer=proposer))
     rig.script_saved()
     assert code(rig.apply(p, applier=applier)) == NOT_PROPOSER
     nothing_happened(rig, p)
+
+
+def test_a_renamed_key_applies_the_plan_it_proposed_under_its_old_name(rig: ApplyRig) -> None:
+    """S1006 (K1c, T4's rename test): the user renamed the key between the propose and the apply; the app is the same
+    key, so the apply is its own. The record keeps both names as they were at each step. Must not pass: a rule that
+    compares names refuses it."""
+    renamed = PlanCaller("agent", "Ledger helper", "conv-1", APP_KEY)
+    p = rig.propose(binding=BINDING)
+    rig.script_saved()
+    out = rig.apply(p, applier=renamed)
+    assert isinstance(out, Applied), out
+    record = rig.trail.pending[out.change_id]
+    assert (record.proposer, record.applier) == (AGENT, renamed)
 
 
 def test_an_agents_apply_of_the_windows_undo_plan_is_refused(rig: ApplyRig) -> None:
@@ -2839,3 +2882,373 @@ def test_s0291_named_refusals_at_submit_never_push_a_change_whose_job_ran_out_of
     assert memory.get(W1, "c-saved") == ("ended", "applied", None)
     assert memory.get(W1, "c-refused-0") is None
     assert memory.get(W1, "c-refused-2") == ("ended", "not_applied", ErrorCode.ENGINE_QUEUE_FULL)
+
+
+# -- an AI app's changes per hour (S1008, BL-0518 K2; design S-K §6, T3) ----------------------------------------------
+
+
+def limited(rig: ApplyRig, per_hour: int, may: str = "change") -> None:
+    rig.keys[APP_KEY] = key_entry(APP_KEY, per_hour, may)
+
+
+def applied(out: object) -> Applied:
+    assert isinstance(out, Applied), out
+    assert out.status == "applied", out
+    return out
+
+
+@pytest.mark.error_code("AGENT_CHANGE_LIMIT")
+def test_s1008_an_app_at_its_limit_is_refused_before_the_claim_and_nothing_is_saved_or_recorded(rig: ApplyRig) -> None:
+    """Must not pass: an AI app's apply past its changes per hour claims its plan, records a change or saves. The plan
+    stays held (unclaimed): the window can still save it."""
+    limited(rig, 1)
+    rig.script_saved()
+    applied(rig.apply(rig.propose(), applier=AGENT))
+    p = rig.propose()
+    refused = rig.apply(p, applier=AGENT)
+    assert code(refused) == ErrorCode.AGENT_CHANGE_LIMIT
+    assert isinstance(refused, DomainError)
+    assert refused.details == AgentChangeLimitDetails(name="Claude Desktop", per_hour=1, minutes=60)
+    assert rig.saves() == 1
+    assert len(rig.trail.pending) == 1
+    assert rig.services.plans.change_of(W1, p.plan_id) is None  # never claimed
+    rig.script_saved()
+    applied(rig.apply(p, applier=WINDOW))  # the plan stays the user's to save
+
+
+def test_s1008_the_window_and_the_assistant_never_count(rig: ApplyRig) -> None:
+    """Design §6: "The built-in AI Assistant has no key and no limit"; the window is the person."""
+    limited(rig, 1)
+    rig.script_saved()
+    applied(rig.apply(rig.propose(), applier=AGENT))
+    for _ in range(2):
+        rig.script_saved()
+        applied(rig.apply(rig.propose(), applier=WINDOW))
+    assistant = PlanCaller("assistant", None, "t1")
+    for _ in range(2):
+        rig.script_saved()
+        applied(rig.apply(rig.propose(binding=dataclasses.replace(BINDING, proposer=assistant)), applier=assistant))
+    assert rig.limit.held() == {APP_KEY: 1}
+
+
+def test_s1008_a_repeat_apply_at_the_limit_answers_the_same_change(rig: ApplyRig) -> None:
+    """T3's test: a repeat apply at the limit answers the same change id and status, so the app is never pushed to
+    propose a saved change again."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    first = applied(rig.apply(p, applier=AGENT))
+    again = applied(rig.apply(p, applier=AGENT))
+    assert again.change_id == first.change_id
+    assert rig.limit.held() == {APP_KEY: 1}
+
+
+def test_s1008_an_apply_the_confirm_refuses_never_counts(rig: ApplyRig) -> None:
+    limited(rig, 1)
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT, preview_hash="sha256:" + "0" * 64)) == ErrorCode.PREVIEW_STALE
+    assert rig.limit.held() == {}
+    rig.script_saved()
+    applied(rig.apply(p, applier=AGENT))
+
+
+def test_s1008_an_apply_that_loses_the_claim_gives_its_place_back(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T3: the reservation is released when the claim is lost (`plans.claim` answers another change, or none)."""
+    limited(rig, 1)
+    p = rig.propose()
+
+    def lost(workspace: str, plan_id: str, change_id: str) -> str | None:
+        return None  # another apply took the plan meanwhile
+
+    monkeypatch.setattr(rig.services.plans, "claim", lost)
+    assert isinstance(rig.apply(p, applier=AGENT), DomainError)
+    assert rig.limit.held() == {}
+
+
+def test_s1008_an_apply_whose_save_is_refused_still_counts(rig: ApplyRig) -> None:
+    """Design §6: counted once it reaches its claim, "whatever its outcome"."""
+    limited(rig, 1)
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    assert code(rig.apply(rig.propose(), applier=AGENT)) == ErrorCode.LEDGER_EXTERNALLY_CHANGED
+    assert code(rig.apply(rig.propose(), applier=AGENT)) == ErrorCode.AGENT_CHANGE_LIMIT
+
+
+@pytest.mark.error_code("AGENT_READ_ONLY")
+def test_s1008_a_key_set_to_read_only_after_the_dispatch_cannot_claim(rig: ApplyRig) -> None:
+    """D6: the reservation reads the key's level in force; a key set to "Read only" between the dispatch and the
+    claim is refused with nothing claimed (a save already claimed finishes: design §7)."""
+    limited(rig, 60, "read")
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.AGENT_READ_ONLY
+    assert rig.services.plans.change_of(W1, p.plan_id) is None
+    assert rig.saves() == 0
+
+
+@pytest.mark.error_code("AGENT_NO_KEY")
+def test_s1008_a_key_revoked_after_the_dispatch_cannot_claim(rig: ApplyRig) -> None:
+    del rig.keys[APP_KEY]
+    p = rig.propose()
+    assert code(rig.apply(p, applier=AGENT)) == ErrorCode.AGENT_NO_KEY
+    assert rig.services.plans.change_of(W1, p.plan_id) is None
+    assert rig.saves() == 0
+
+
+def test_s1008_concurrent_applies_at_the_limit_claim_no_more_than_it(rig: ApplyRig) -> None:
+    """Must not pass (design §6: "four calls at once cannot overshoot"): four applies of four plans at once by an app
+    of 2 per hour; exactly 2 reach their claim (and save), 2 are refused."""
+    limited(rig, 2)
+    plans = [rig.propose() for _ in range(4)]
+    for _ in range(2):
+        rig.script_saved()
+    barrier = threading.Barrier(4)
+    answers: list[Applied | DomainError] = []
+    lock = threading.Lock()
+
+    def go(p: Previewed) -> None:
+        barrier.wait(DEADLINE)
+        out = rig.apply(p, applier=AGENT)
+        with lock:
+            answers.append(out)
+
+    workers = [threading.Thread(target=go, args=(p,), daemon=True) for p in plans]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join(DEADLINE)
+    assert len(answers) == 4
+    assert sorted(code(a) if isinstance(a, DomainError) else a.status for a in answers) == [
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        ErrorCode.AGENT_CHANGE_LIMIT,
+        "applied",
+        "applied",
+    ]
+    assert rig.saves() == 2
+
+
+class HeldAfterReserve(ChangesPerHour):
+    """S1008 fix round 1 (red team F1): the first reservation's apply is held just after its reservation, before its
+    claim, until the test lets it go (`go_on`); `second_in` tells that a second reservation was asked."""
+
+    def __init__(self, rig: ApplyRig) -> None:
+        super().__init__(rig.keys.get, lambda: rig.now)
+        self.calls = 0
+        self.first_in = threading.Event()
+        self.second_in = threading.Event()
+        self.go_on = threading.Event()
+
+    @override
+    def reserve(self, key_id: str, plan: PlanRef) -> Reservation | DomainError:
+        self.calls += 1
+        out = super().reserve(key_id, plan)
+        if self.calls == 1:
+            self.first_in.set()
+            assert self.go_on.wait(DEADLINE)
+        else:
+            self.second_in.set()
+        return out
+
+
+def test_s1008_a_repeat_at_the_last_place_waits_for_the_first_applys_claim_and_answers_its_change(
+    rig: ApplyRig,
+) -> None:
+    """Must not pass (red team F1; T3): with one place left, apply A of a plan reserves it and is held before its
+    claim; apply B of the same plan (the app's retry) passes the confirm, is refused the place, and must answer A's
+    change once A has claimed, never `AGENT_CHANGE_LIMIT` for a change A saves. A is let go once B's place has been
+    refused, so on a no-wait mutant the outcome hangs on whether B's repeat beats A's claim (in practice it fails
+    every run); the deterministic form, which lets A go only from inside B's wait, is
+    `test_applies_limit_races.py::test_the_retry_waits_for_the_first_apply_and_answers_its_change` (V2-2)."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    held = HeldAfterReserve(rig)
+    rig.applies = dataclasses.replace(rig.applies, limit=held)
+    answers: dict[str, Applied | DomainError] = {}
+    first = threading.Thread(target=lambda: answers.__setitem__("A", rig.apply(p, applier=AGENT)), daemon=True)
+    first.start()
+    assert held.first_in.wait(DEADLINE)
+    second = threading.Thread(target=lambda: answers.__setitem__("B", rig.apply(p, applier=AGENT)), daemon=True)
+    second.start()
+    assert held.second_in.wait(DEADLINE)  # B was refused the last place (A holds it, unclaimed)
+    held.go_on.set()
+    first.join(DEADLINE)
+    second.join(DEADLINE)
+    assert not first.is_alive()
+    assert not second.is_alive()
+    a = applied(answers["A"])
+    b = answers["B"]
+    assert isinstance(b, Applied), b  # never AGENT_CHANGE_LIMIT for the change A saved
+    assert b.change_id == a.change_id
+    assert rig.saves() == 1
+    assert held.held() == {APP_KEY: 1}
+
+
+def test_s1008_a_repeat_racing_the_first_apply_at_the_limit_answers_its_change(
+    rig: ApplyRig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier round 1, V1 (T3): a repeat that got past step 1 and the confirm before the first apply claimed, and
+    whose place is refused after the first has claimed and saved, answers the first's change (the second `_repeat`),
+    never `AGENT_CHANGE_LIMIT`."""
+    limited(rig, 1)
+    rig.script_saved()
+    p = rig.propose()
+    real = WorkspaceApplies._reserve  # pyright: ignore[reportPrivateUsage]
+    first: list[Applied | DomainError] = []
+    started: list[bool] = []
+
+    def reserve_after_the_first_claims(self: WorkspaceApplies, applier: PlanCaller, plan: PlanRef) -> object:
+        if not started:
+            started.append(True)
+            first.append(rig.apply(p, applier=AGENT))  # the first apply runs to its end now
+        return real(self, applier, plan)
+
+    monkeypatch.setattr(WorkspaceApplies, "_reserve", reserve_after_the_first_claims)
+    repeat = rig.apply(p, applier=AGENT)
+    (one,) = first
+    assert isinstance(one, Applied), one
+    assert isinstance(repeat, Applied), repeat
+    assert repeat.change_id == one.change_id
+    assert rig.saves() == 1
+    assert rig.limit.held() == {APP_KEY: 1}
+
+
+# -- a draft's plan given up (S1013; owner's policy A of 2026-12-18, "a proposed draft is final") ------------------
+
+
+def restarted_applies(rig: ApplyRig, tmp_path: Path, **policy: Any) -> WorkspaceApplies:
+    """The same trail with a new plan store (a restart), as a new run of the app reads it."""
+    plans = PlanStore(rig.clock, PlanPolicy(**policy))
+    return WorkspaceApplies(
+        dataclasses.replace(rig.services, plans=plans),
+        rig.trail,
+        ChangeMemory(),
+        tmp_path / "app",
+        tmp_path / "cache",
+        limit=rig.limit,
+    )
+
+
+def test_a_drafts_plan_no_apply_holds_is_let_go_and_free(rig: ApplyRig) -> None:
+    p = rig.propose()
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"
+    assert isinstance(rig.apply(p), DomainError)  # let go: never saved after
+    assert rig.saves() == 0
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"  # let go in this run: still known never saved
+
+
+def test_a_drafts_plan_let_go_unconfirmed_in_this_run_is_free_whatever_the_trail_holds(rig: ApplyRig) -> None:
+    """Round 2 (V2-2): a plan a switch dropped was never saved; a record set aside long ago, of another change, does
+    not matter (no inference from the trail)."""
+    p = rig.propose()
+    rig.plans.workspace_closed()
+    assert rig.plans.fate(W1, p.plan_id) == "gone"
+    rig.trail.set_aside_count = lambda _w: 1  # type: ignore[method-assign]
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"
+
+
+def test_a_drafts_plan_whose_save_landed_is_applied_and_one_refused_is_free(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert rig.applies.release_plan(W1, p.plan_id) == "applied"
+    q = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "refused", "reason": "ledger_changed", "unchanged": True})
+    rig.apply(q)
+    assert rig.applies.release_plan(W1, q.plan_id) == "free"
+
+
+def test_a_drafts_plan_whose_save_runs_is_in_flight_and_one_that_cannot_tell_is_unknown(rig: ApplyRig) -> None:
+    p = rig.propose()
+    rig.engine.scripted["save"].append({**SAVED, "outcome": "not_saved", "reason": "io_error", "open_journal": True})
+    rig.apply(p)
+    assert rig.applies.release_plan(W1, p.plan_id) == "unknown"  # its save may have landed
+    q = rig.propose()
+    rig.trail.hold.clear()
+    rig.script_saved()
+    worker = threading.Thread(target=lambda: rig.apply(q))
+    worker.start()
+    threading_wait(lambda: rig.plans.change_of(W1, q.plan_id) is not None)
+    assert rig.applies.release_plan(W1, q.plan_id) == "in_flight"
+    rig.trail.hold.set()
+    worker.join(DEADLINE)
+    assert rig.applies.release_plan(W1, q.plan_id) == "applied"
+
+
+def test_a_plan_this_run_does_not_know_is_unknown_never_free(rig: ApplyRig, tmp_path: Path) -> None:
+    """Round 1 RT-1/RT-2 and round 2 V2-1/V2-4 (High, owner's policy A): after a restart, past the store's memory of
+    used ids, or an id never seen, the plan's fate is not this run's to tell: `unknown`, never `free` (which let a
+    saved draft's adds be planned again), whatever the trail holds or no longer holds. Must not pass: `free`."""
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    assert restarted_applies(rig, tmp_path).release_plan(W1, p.plan_id) == "unknown"
+    rig.trail.pending.clear()  # the trim removed its record
+    rig.trail.outcomes.clear()
+    assert restarted_applies(rig, tmp_path).release_plan(W1, p.plan_id) == "unknown"
+    assert restarted_applies(rig, tmp_path).release_plan(W1, "p-never") == "unknown"
+
+
+def test_a_plan_the_store_forgot_after_later_applies_is_unknown(rig: ApplyRig) -> None:
+    """RT-1: the store remembers at most `max_used` taken plans (here 1, standing for 256 later applies)."""
+    rig.plans = PlanStore(rig.clock, PlanPolicy(max_used=1))
+    rig.services = dataclasses.replace(rig.services, plans=rig.plans)
+    rig.applies = dataclasses.replace(rig.applies, services=rig.services)
+    p = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(p), Applied)
+    q = rig.propose()
+    rig.script_saved()
+    assert isinstance(rig.apply(q), Applied)
+    assert rig.plans.fate(W1, p.plan_id) == "unknown"
+    assert rig.applies.release_plan(W1, p.plan_id) == "unknown"
+
+
+def test_r1_the_kept_plan_binds_the_proposes_review_reasons_and_its_summary_from_the_entries(rig: ApplyRig) -> None:
+    """Round 1 (found while fixing V1): the kept plan's binding dropped `review_reasons`, so the hash did not bind
+    them; and the summary is made from the entries the kept plan lists (V1)."""
+    binding = dataclasses.replace(BINDING, review_reasons=(("drops_import_key", 1),))
+    rig.engine.scripted["preview"].append(rig.answer_v3())
+    ticket = submit_preview(
+        rig.services,
+        rig.target,
+        rig.generation,
+        MUTATOR,
+        {"edits": []},
+        binding,
+        summary=lambda entries: f"listed {None if entries is None else len(entries)}",
+    )
+    assert isinstance(ticket, JobTicket)
+    out = ticket.wait(DEADLINE)
+    value = getattr(out, "value", None)
+    assert isinstance(value, Previewed), out
+    kept = rig.plans.find(W1, value.plan_id)
+    assert kept is not None
+    assert kept.binding.review_reasons == (("drops_import_key", 1),)
+    assert kept.binding.summary == "listed 1"
+
+
+def test_a_taken_plan_whose_save_is_pending_or_not_yet_recorded_is_in_flight(rig: ApplyRig) -> None:
+    """Round 3 (V3-1): a job that took the plan, before and after its pending record, runs a save that may land:
+    `in_flight`, never `free`. Must not pass: `queued` or `pending` mapped to `free`."""
+    p = rig.propose()
+    rig.memory.queued(W1, "c3")
+    assert rig.plans.claim(W1, p.plan_id, "c3") == "c3"
+    assert rig.memory.start(W1, "c3")
+    assert rig.plans.take(W1, p.plan_id, "c3") is not None
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"  # taken, no record yet
+    rig.memory.recorded(W1, "c3")
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"  # pending: its save runs
+
+
+def test_a_claimed_plan_that_expires_before_its_job_takes_it_is_free_and_never_saved(rig: ApplyRig) -> None:
+    """Round 3 (V3-2): a claim whose job has not started yet, then the plan's TTL: `release` lets it go, and the job's
+    take fails, so nothing is saved from it."""
+    p = rig.propose()
+    rig.memory.queued(W1, "c1")
+    assert rig.plans.claim(W1, p.plan_id, "c1") == "c1"
+    assert rig.applies.release_plan(W1, p.plan_id) == "in_flight"
+    rig.clock.at = T0 + timedelta(minutes=16)
+    assert rig.applies.release_plan(W1, p.plan_id) == "free"
+    assert rig.plans.take(W1, p.plan_id, "c1") is None
+    assert rig.saves() == 0

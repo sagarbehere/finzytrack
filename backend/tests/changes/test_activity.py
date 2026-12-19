@@ -48,7 +48,7 @@ pytestmark = [pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22"), pytest.mark.
 
 T0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
 WINDOW = PlanCaller("window")
-CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1")
+CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
 MAIN = "/L/main.beancount"
 OTHER = "/L/2026.beancount"
 D1 = "d" * 64
@@ -366,6 +366,7 @@ def test_outside_rows_are_listed_with_no_filter_or_a_time_filter_only() -> None:
         Filters(accounts=frozenset({"Assets:Cash"})),
         Filters(accounts=frozenset()),
         Filters(client="x"),
+        Filters(key="AbCdEfGh-_1"),
         Filters(reviewed=False),
         Filters(entry=D1),
     ):
@@ -574,6 +575,37 @@ def test_kind_and_flagged_combine_with_the_other_filters_and_hide_outside_rows()
     assert changes_of(select(lines, Filters(kind="agent", flagged=True))) == [cid(1)]
     for filters in (Filters(kind="agent"), Filters(kind="window"), Filters(flagged=True), Filters(flagged=False)):
         assert outside(select(lines, filters)) == [], filters
+
+
+# -- the key filter (S1006, K1c: design S-K §10; T4's rename test for Activity's filter) -----------------------------
+
+
+def test_the_key_filter_selects_the_keys_changes_whatever_name_each_was_recorded_under() -> None:
+    """Every change whose proposer or applier has the key, under the name each was made with; never another key, nor
+    an app without a key (a format 1-2 record), that had the same name. Must not pass: a filter by name."""
+    renamed = PlanCaller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
+    same_name = PlanCaller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
+    keyless = PlanCaller("agent", "Claude Desktop", "conv-1")
+    lines = timeline(
+        [
+            change(1, proposer=CLAUDE, applier=CLAUDE),
+            change(2, proposer=same_name, applier=same_name),
+            change(3, proposer=keyless, applier=keyless),
+            change(4, proposer=renamed, applier=renamed),
+            change(5, proposer=CLAUDE, applier=WINDOW),  # proposed by the app, saved by you
+            change(6),
+        ]
+    )
+    assert changes_of(select(lines, Filters(key="AbCdEfGh-_1"))) == [cid(5), cid(4), cid(1)]
+    assert changes_of(select(lines, Filters(key="ZyXwVuTs012"))) == [cid(2)]
+    assert changes_of(select(lines, Filters(key="nokey000000"))) == []
+    assert changes_of(select(lines, Filters(key="AbCdEfGh-_1", client="Ledger helper"))) == [cid(4)]
+
+
+def test_the_key_filter_finds_a_change_the_app_only_applied() -> None:
+    """S1006 verifier V1-F2: either party, the applier too (a plan another caller proposed and the app saved)."""
+    lines = timeline([change(1, proposer=WINDOW, applier=CLAUDE), change(2)])
+    assert changes_of(select(lines, Filters(key="AbCdEfGh-_1"))) == [cid(1)]
 
 
 # -- the net effect's order (S0251; T7, D9) ---------------------------------------------------------------------------
@@ -858,7 +890,7 @@ def test_s0288_mark_all_marks_a_flagged_change_not_saved_and_never_counts_it_lef
 def newer(n: int, *, marker: bool | None = False, status: str = "unknown") -> Listed:
     """Change `n` whose pending record a newer Finzytrack wrote: only its time and place are read."""
     at = T0 + timedelta(minutes=n)
-    return Listed(cid(n), status, None, n, marker, Newer(3, at, n), True)  # pyright: ignore[reportArgumentType]
+    return Listed(cid(n), status, None, n, marker, Newer(4, at, n), True)  # pyright: ignore[reportArgumentType]
 
 
 def test_a_newer_change_is_listed_in_its_place_with_its_time() -> None:
@@ -891,6 +923,7 @@ def test_a_newer_change_not_applied_keeps_the_chain() -> None:
         pytest.param(Filters(reviewed=True), False, id="reviewed"),
         pytest.param(Filters(accounts=frozenset({"Assets:Cash"})), False, id="an account: cannot be told"),
         pytest.param(Filters(client="Claude Desktop"), False, id="a client: cannot be told"),
+        pytest.param(Filters(key="AbCdEfGh-_1"), False, id="a key: cannot be told"),
         pytest.param(Filters(kind="window"), False, id="a kind: cannot be told"),
         pytest.param(Filters(flagged=False), False, id="not flagged: cannot be told"),
         pytest.param(Filters(entry=D1), False, id="an entry: cannot be told"),

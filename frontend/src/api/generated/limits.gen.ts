@@ -25,6 +25,7 @@ export const queryLimits = {
     cursor: {"maxLength":4096},
     entry: {"pattern":"^[0-9a-f]{64}$"},
     flagged: {},
+    key: {"pattern":"^[A-Za-z0-9_-]{11}$"},
     kind: {},
     limit: {"minimum":1,"maximum":1000},
     reviewed: {},
@@ -42,6 +43,15 @@ export const queryLimits = {
   },
   '/api/w/{ws}/ops/ledger.errors': {
     limit: {"minimum":1,"maximum":1000},
+  },
+  '/api/w/{ws}/ops/transactions.drafts.get': {
+    cursor: {"maxLength":4096},
+    draft_id: {"pattern":"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"},
+    limit: {"minimum":1,"maximum":1000},
+  },
+  '/api/w/{ws}/ops/transactions.get': {
+    content_hash: {"minLength":1},
+    id: {"minLength":1},
   },
   '/api/w/{ws}/ops/transactions.list': {
     account: {"maxLength":1000,"minLength":1},

@@ -1089,6 +1089,7 @@ class DocsSelectionInventory(unittest.TestCase):
         "frontend/tests/unit/rawColours.test.ts": "readdirSync under frontend/src",
         "frontend/tests/unit/keysRule.test.ts": "readdirSync under frontend/src and its own temp tree (S0295)",
         "frontend/tests/unit/features/activity/rows.test.ts": "an `import.meta.glob` `?raw` of frontend/src (S0269)",
+        "frontend/tests/unit/app/heavyRunWorkers.test.ts": "readdirSync of its own scratch folder (S1002)",
     }
 
     def test_every_package_file_that_can_reach_design_is_reviewed(self) -> None:
@@ -1175,12 +1176,14 @@ MID_SLICE_CHECKS = [
     "invariants",
     "workflow files parse",
     "cargo 14-day rule (new entries verified)",
+    "vue-tsc",  # S1005: the frontend's types (S1500's landing escape, the second of IMP-0053's class; IMP-0132)
     "check times",
     "tree unchanged during the checks",
 ]
-# What a docs push runs (S0172, BL-0317): the mid-slice set and the checks that read documents, before the report.
+# What a docs push runs (S0172, BL-0317): the mid-slice set but the frontend's types (no package check), and the checks
+# that read documents, before the report.
 DOCS_ONLY_CHECKS = ["check-script meta-tests", "capability map", "generated artifacts", "write corpus", "oracle tests"]
-DOCS_CHECKS = MID_SLICE_CHECKS[:-2] + DOCS_ONLY_CHECKS + MID_SLICE_CHECKS[-2:]
+DOCS_CHECKS = [x for x in MID_SLICE_CHECKS[:-2] if x != "vue-tsc"] + DOCS_ONLY_CHECKS + MID_SLICE_CHECKS[-2:]
 # Checks a green record does not require in the log: the canary (its own run), the range checks (named per range), the
 # report and the last tree check (the record step itself)
 NOT_REQUIRED = {"canary", "check times", "tree unchanged during the checks"}

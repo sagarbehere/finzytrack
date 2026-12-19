@@ -44,7 +44,8 @@ pytestmark = [
     pytest.mark.cap("CAP-AI-PROPOSALS"),
 ]
 
-CLIENT = "Claude Desktop"
+CLIENT = "Claude Desktop"  # what the app claims: since S1006 only its key's "last seen as"
+KEY_NAME = "Ledger helper"  # the key's name, chosen by the user: the app's name in the record (S1006, K1c)
 REASON = "the user asked for the snack s0317-sent-reason"
 PAYEE = "s0317-sent-payee"
 
@@ -90,7 +91,7 @@ class Rig:
 
 def a_key(user: main.UserContainer) -> str:
     """A key made through the container's own store (S0331: an AI app's calls need one)."""
-    made = user.agent_keys.create("Tests", "change")
+    made = user.agent_keys.create(KEY_NAME, "change")
     assert isinstance(made, Created), made
     return made.key
 
@@ -152,14 +153,16 @@ def test_an_agent_applies_its_own_plan_activity_lists_it_not_reviewed_with_undo_
 
     # the record: the agent proposed and saved it, with its reason (every text wrapped for the agent)
     got = data_of(rig.tool("changes_get", change_id=change))
-    party = {"kind": "agent", "client": {"untrusted": CLIENT}, "conversation": None}
+    key_id = got["change"]["proposer"]["key"]
+    assert rig.user.agent_keys.admits(key_id)  # the very key the app called with (S1006)
+    party = {"kind": "agent", "client": {"untrusted": KEY_NAME}, "conversation": None, "key": key_id}
     assert (got["status"], got["change"]["proposer"], got["change"]["applier"]) == ("applied", party, party)
     assert got["change"]["reason"] == {"untrusted": REASON}
 
     # Activity, as the window reads it: the agent's change, not reviewed, Undo offered (ADR-0076 decision 4)
     rows = call(rig.user, "changes.list", rig.key, {}).envelope.data.items
     listed = row_of(rows, change)
-    assert (listed.proposer.kind, listed.applier.kind, listed.applier.client) == ("agent", "agent", CLIENT)
+    assert (listed.proposer.kind, listed.applier.kind, listed.applier.client) == ("agent", "agent", KEY_NAME)
     assert (listed.status, listed.reviewed, listed.undone, listed.undo_refused) == ("applied", False, False, None)
 
     # the agent undoes its own change: the ledger's bytes come back (INV-13: undone once)
@@ -173,7 +176,7 @@ def test_an_agent_applies_its_own_plan_activity_lists_it_not_reviewed_with_undo_
 
     # INV-23: nothing the agent sent reached the log (the trail keeps it; the log never does)
     text = repr(rig.log.lines)
-    for sent in (REASON, PAYEE, CLIENT, "s0317-sent"):
+    for sent in (REASON, PAYEE, CLIENT, KEY_NAME, "s0317-sent"):
         assert sent not in text, sent
 
 

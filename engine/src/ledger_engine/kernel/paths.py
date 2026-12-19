@@ -12,10 +12,18 @@ apart, never split names it treats as one (§15: it fails closed).
 
 from __future__ import annotations
 
+from typing import Final
+
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import MalformedPathError, Resolved, fold
 
-__all__ = ["canonical_path", "fold", "path_key"]
+__all__ = ["ENCRYPTED_SUFFIXES", "canonical_path", "fold", "path_key"]
+
+ENCRYPTED_SUFFIXES: Final = (".gpg", ".asc")
+"""A file Finzytrack never edits, writes or loads into a candidate (ADR-0059; any letter case: compare the name's
+`lower()`): the one definition (S1019, BL-1034; broad review R-48), read by the overlay's candidate rule, the
+save's step 0, the writer's check of a resolved name and the splicer. Beancount-free, so the writer imports it
+without loading Beancount."""
 
 
 def canonical_path(resolved: Resolved) -> str:

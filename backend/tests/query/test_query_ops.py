@@ -15,11 +15,13 @@ from __future__ import annotations
 import sqlite3
 import threading
 import tomllib
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from app.main import REGISTRY
 from app.query.operations import BLOB, NOTES
 from app.query.surface_gen import TABLES
 from app.workspaces.access import Open, WorkspaceKey
@@ -243,3 +245,41 @@ def test_every_view_and_column_the_schema_names_is_readable_in_a_built_mirror(tm
             assert [d[0] for d in cursor.description] == [c.name for c in table.columns], table.name
     finally:
         con.close()
+
+
+# -- S1016 (broad review A-7, R-3): the notes never advise a float sum as the way to total amounts -----------------
+
+FLOAT_EXAMPLE = ("10.10", "20.20", "0.10", "0.20")
+
+
+def test_S1016_the_notes_say_a_real_sum_is_approximate_at_every_size_and_name_the_exact_totals() -> None:
+    """Must not pass: the base's note ("SUM(CAST(...)) is approximate beyond about 15 significant digits"), which reads
+    as exact for everyday amounts. The note's worked example is SQLite's own answer, and every exact place it names
+    exists: a view's column in the query surface, an operation in the registry."""
+    notes = " ".join(NOTES)
+    assert "beyond about 15 significant digits" not in notes
+    assert "approximate at every size" in notes
+    con = sqlite3.connect(":memory:")
+    try:
+        union = " UNION ALL ".join("SELECT ? AS a" for _ in FLOAT_EXAMPLE)
+        [(total,)] = con.execute(f"SELECT SUM(CAST(a AS REAL)) FROM ({union})", FLOAT_EXAMPLE).fetchall()  # noqa: S608
+    finally:
+        con.close()
+    exact = sum((Decimal(a) for a in FLOAT_EXAMPLE), Decimal(0))
+    assert str(exact) == "30.60"
+    assert repr(total) != "30.6"  # the float sum misses the exact one
+    assert repr(total).endswith("998")
+    example = f"over {', '.join(FLOAT_EXAMPLE[:-1])} and {FLOAT_EXAMPLE[-1]}"
+    assert f"{example} does not give 30.6 but a number ending in ...998" in notes
+    columns = {(t.name, c.name) for t in TABLES for c in t.columns}
+    for view, column in (
+        ("r_account_balances", "balance"),
+        ("r_running_balances", "units"),
+        ("r_commodities", "display_precision"),
+    ):
+        assert f"{view}.{column}" in notes
+        assert (view, column) in columns
+    names = {op.name for op in REGISTRY.ops}
+    for name in ("accounts.balances", "transactions.totals"):
+        assert name in notes
+        assert name in names

@@ -55,8 +55,11 @@ power loss happened (`test_the_sequence_model_holds_and_reaches_every_rule`). **
 processes** (S0236 round 2, verifier R2-3; BL-0404): Hypothesis harvests constants from every local module already in
 `sys.modules` (`hypothesis.internal.conjecture.providers._get_local_constants`) and draws from them, so the same seed
 gives another run when the process imported another set of local modules (another test order, another xdist
-worker). The reach of the rare crash rules therefore never rests on the draws: `crash_prepared_preview` and
-`crash_recover` land inside their job at every step they can draw.
+worker). The reach of the rare rules therefore never rests on the draws: `crash_prepared_preview`, `crash_recover`,
+`crash_loading_open` and `crash_loading_rebuild` land inside their job at every step they can draw, and
+`confirm_beside_unfinished` cuts its save once the journal is `.open`, whatever the step (S1014: S1010's new modules
+moved Windows' draws off the drawn cut's window, so the run reached the case 0 times in 481; `crash:open` and
+`crash:rebuild` then came down to 1 and 0 in two module sets).
 
 **What the bounded run does not catch** (seeded mutants, S0121 journal; each killed by the per-effect suites):
 - recovery skipping its flush of a file found at pre (`restore-skips-the-flush`): it needs an unsynced outside edit, a
@@ -92,6 +95,7 @@ from hypothesis import HealthCheck, settings, stateful
 from hypothesis import strategies as st
 from hypothesis.stateful import RuleBasedStateMachine, initialize, invariant, precondition, rule
 
+from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, decode
 from ledger_engine.ledger import opening as op
 from ledger_engine.ledger import preview as pv
 from ledger_engine.ledger import publishing
@@ -102,7 +106,6 @@ from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.beancount_port import Directive, Posting, Transaction, parse_string
 from ledger_engine.ledger.core import entry_keys, journal
 from ledger_engine.ledger.core.journal import Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, Fingerprint, decode
 from ledger_engine.ledger.writer import Change, NotSaved, Unfinished
 from ledger_engine.mirror import publish as pb
 from tests.fakes.memfs import Crash, MemFS, tears
@@ -164,8 +167,19 @@ PREPARED_PREVIEW_STEPS: Final = 7
 always lands inside the preview (BL-0404)."""
 RECOVER_STEPS: Final = 7
 """The steps of recover-all with one `.open` journal (measured, the same test); with no journal folder it takes none."""
+OPEN_LOAD_STEPS: Final = 15
+"""The steps of an open that loads (an emptied cache; measured, the same test): a crash drawn below it always lands
+inside the open (S1014: a fresh open takes 2, so `crash_during` landed in one open in 85 in one module set)."""
+REBUILD_LOAD_STEPS: Final = 21
+"""The steps of a rebuild that loads (right after a landed save; measured, the same test): a crash drawn below it
+always lands inside the rebuild (S1014: `crash:rebuild` fell to 0 in one module set)."""
 OPEN_JOURNAL_STEP: Final = 25
-"""A save's step after its journal is `.open` (the tests' `_open_journal` cuts a save there)."""
+"""A save's step after its journal is `.open` (the tests' `_open_journal` cuts a save there): before any file swap on a
+ledger's first save, past one when the journal folder exists (S1014's probe: such a save reaches its `.open` record 4
+steps sooner)."""
+ONCE_JOURNAL_OPEN: Final = -1
+"""A crash point that is not a count: the first step once an `.open` journal exists, before the effect after its
+record's rename (S1014; `confirm_beside_unfinished`, which needs every file still at pre, whatever the save's count)."""
 
 INJECTED: Final = "injected by the model"
 KEEP: Final = 16
@@ -266,13 +280,16 @@ class Pending:
     """A save the engine did not call saved whose journal may still name it: its files' pre and post bytes, and the
     ledger's keys at post. `post_allowed`: the files may be at post (an unfinished save; never after a `NotSaved`,
     which promises every file at pre). `displaced`: files an outside edit changed since (their bytes are the editor's,
-    which recovery must keep)."""
+    which recovery must keep). `edited_after`: files an outside edit changed after the record left `.open` (a
+    recover-all that died after its rename to `.resolved`, before the model settled it): the record's durability
+    promise was made before that edit, so `_settle` does not ask the editor's bytes to be durable (S1014)."""
 
     name: str
     files: dict[str, tuple[bytes, bytes]]
     keys_post: Counter[str]
     post_allowed: bool = True
     displaced: set[str] = field(default_factory=set[str])
+    edited_after: set[str] = field(default_factory=set[str])
 
 
 @dataclass
@@ -442,7 +459,7 @@ class WriteSequence(RuleBasedStateMachine):
         if self.armed is None:
             return
         k, io = self.armed
-        if self.steps == k:
+        if self.steps == k or (k == ONCE_JOURNAL_OPEN and open_journals(self.fs)):
             self.armed = None
             self.fired = True
             if io:
@@ -717,6 +734,8 @@ class WriteSequence(RuleBasedStateMachine):
             # what each promises is durable: a closed save's files and a resolved one's pre bytes (`restore.Resolved`:
             # "durably holds its pre bytes", the flush of S0101), and what Keep kept ("now" is what a power loss keeps)
             for p in pend.files:
+                if p in pend.edited_after:  # the editor's own bytes, written after the promise (S1014)
+                    continue
                 now = self.fs.file(p)
                 durable = now is None or self.fs.synced_file(p) == now
                 assert durable, f"{pend.name} {state}, but {p}'s data is not durable"
@@ -902,6 +921,22 @@ class WriteSequence(RuleBasedStateMachine):
         # `include`, which would change the ledger's set of files (the model keeps it fixed).
         self.do_outside_edit(path, kind, pick, text, durable=durable or path == ROOT)
 
+    def _mark_edited_after(self, path: str) -> None:
+        """An outside edit of a file of the unfinished save whose record already left `.open` (S1014). The record's
+        promise is checked first, as `_settle` would: a `.closed`, `.resolved` or `.kept` record's file is durable
+        before the edit, so an edit can never hide a promise broken before it (S1014 verifier F1)."""
+        pend = self.ref.pending
+        if pend is None or path not in pend.files or path in pend.edited_after:
+            return
+        state = record_state(self.fs, pend.name)
+        if state is State.OPEN:
+            return
+        if state in (State.CLOSED, State.RESOLVED, State.KEPT):
+            now = self.fs.file(path)
+            durable = now is None or self.fs.synced_file(path) == now
+            assert durable, f"{pend.name} {state}, but {path}'s data is not durable before an outside edit"
+        pend.edited_after.add(path)
+
     def do_outside_edit(self, path: str, kind: str, pick: int, text: str, *, durable: bool) -> None:
         fs, ref = self.fs, self.ref
         data = fs.file(path)
@@ -936,6 +971,7 @@ class WriteSequence(RuleBasedStateMachine):
         new = "".join(lines).encode()
         TALLY[f"outside:{kind}:{'durable' if durable else 'unsynced'}"] += 1
         pend = ref.pending
+        self._mark_edited_after(path)
         if pend is not None and path in pend.files and path not in pend.displaced:
             if data == pend.files[path][1] != ref.files[path]:  # the editor edited the unfinished save's post bytes
                 ref.keys = Counter(pend.keys_post)
@@ -1029,6 +1065,31 @@ class WriteSequence(RuleBasedStateMachine):
         TALLY["rule:crash_recover"] += 1
         self.do_recover((int(at * RECOVER_STEPS), False))
 
+    @precondition(lambda self: self._ready() and not open_journals(self.fs))
+    @rule(at=st.floats(0, 1, exclude_max=True))
+    def crash_loading_open(self, at: float) -> None:
+        """The cache is emptied, then the engine dies during the open at a step drawn within the length of an open that
+        loads (`OPEN_LOAD_STEPS`), so the death always lands inside it (S1014, as BL-0404's targeted rules)."""
+        TALLY["rule:crash_loading_open"] += 1
+        self.purge_mirror()
+        self.do_open((int(at * OPEN_LOAD_STEPS), False))
+
+    @precondition(lambda self: self._ready() and self._preview_prepares())
+    @rule(at=st.floats(0, 1, exclude_max=True))
+    def crash_loading_rebuild(self, at: float) -> None:
+        """An insert is saved, then the engine dies during the rebuild after it at a step drawn within the length of a
+        rebuild that loads (`REBUILD_LOAD_STEPS`), so the death always lands inside it (S1014, as BL-0404's targeted
+        rules)."""
+        landed = len(self.ref.landed)
+        self.do_preview("insert", 0, SPARE, None)
+        if self.ref.plan is None:
+            return
+        self.do_confirm(None)
+        if len(self.ref.landed) == landed:
+            return
+        TALLY["rule:crash_loading_rebuild"] += 1
+        self.do_rebuild((int(at * REBUILD_LOAD_STEPS), False))
+
     def _job_ready(self, job: Job) -> bool:
         if job == "recover":
             return True
@@ -1064,6 +1125,8 @@ class WriteSequence(RuleBasedStateMachine):
                 ref.saved_post.pop(p, None)
         ref.unsynced = {}
         self.fs = chosen
+        if ref.pending is not None and record_state(chosen, ref.pending.name) is State.OPEN:
+            ref.pending.edited_after.clear()  # the rename was lost: a later promise covers the edit again (S1014)
         ref.lost_power = True
         self._restart()
 
@@ -1108,11 +1171,13 @@ class WriteSequence(RuleBasedStateMachine):
             self._settle("keep")
 
     @precondition(lambda self: self._ready() and not open_journals(self.fs))
-    @rule(at=st.floats(0, 1), text=txn_text())
-    def confirm_beside_unfinished(self, at: float, text: str) -> None:
-        """Two plans held (the sidecar's plan store holds up to 4): plan A, then plan B, whose save is cut; when the cut
-        leaves B's journal `.open` with every file still at pre, A still matches the disk and the mirror, and only the
-        gate's `.open` check refuses it (`unfinished_save`)."""
+    @rule(text=txn_text())
+    def confirm_beside_unfinished(self, text: str) -> None:
+        """Two plans held (the sidecar's plan store holds up to 4): plan A, then plan B, whose save is cut as soon as
+        its journal is `.open` (`ONCE_JOURNAL_OPEN`), so every file is still at pre; A still matches the disk and the
+        mirror, and only the gate's `.open` check refuses it (`unfinished_save`). The cut follows the event, never a
+        drawn step (S1014, BL-0404: a cut drawn over the save's length reached the case in about 6% of the calls, and
+        in none of 481 on Windows after S1010 moved the draws; a fixed step misses it after the first landed save)."""
         TALLY["rule:confirm_beside_unfinished"] += 1
         self.do_preview("insert", 0, text, None)
         held = self.ref.plan
@@ -1121,7 +1186,7 @@ class WriteSequence(RuleBasedStateMachine):
         self.do_preview("insert", 0, SPARE, None)
         if self.ref.plan is None or self.ref.plan is held:
             return
-        self.do_confirm((round(at * LENGTH["confirm"]), False))
+        self.do_confirm((ONCE_JOURNAL_OPEN, False))
         if self.ref.pending is None or at_post(self.fs, self.ref):
             return
         TALLY["confirm_beside_unfinished:reached"] += 1
@@ -1153,6 +1218,7 @@ class WriteSequence(RuleBasedStateMachine):
         before = self.fs.file(path)
         assert before is not None
         pend = self.ref.pending
+        self._mark_edited_after(path)
         if pend is not None and path in pend.files:
             pend.displaced.add(path)
         self.fs.outside_write(path, data)
@@ -1224,6 +1290,8 @@ REACHED: Final = (
     "keep:Done",
     "rule:crash_prepared_preview",
     "rule:crash_recover",
+    "rule:crash_loading_open",
+    "rule:crash_loading_rebuild",
     "crash:preview",
     "crash:confirm",
     "crash:rebuild",
@@ -1407,6 +1475,152 @@ def _open_journal(m: WriteSequence) -> None:
     assert m.ref.pending is not None
 
 
+def _saved_and_rebuilt(m: WriteSequence) -> None:
+    m.do_preview("insert", 0, '2026-06-01 * "Market"\n  Expenses:Food  4.00 EUR\n  Assets:Bank\n', None)
+    m.do_confirm(None)
+    m.rebuild()
+
+
+def _saved_twice(m: WriteSequence) -> None:
+    _saved_and_rebuilt(m)
+    _saved_and_rebuilt(m)
+
+
+def _saved_and_reopened(m: WriteSequence) -> None:
+    _saved_and_rebuilt(m)
+    m.purge_mirror()
+    m.do_open(None)
+
+
+def _recovered(m: WriteSequence) -> None:
+    _open_journal(m)
+    m.restart_and_recover(False)
+
+
+def test_confirm_beside_unfinished_always_reaches_its_case() -> None:
+    """S1014: B's save is cut once its journal is `.open`, before any file swap, from a fresh ledger and from the states
+    after landed saves (the journal folder exists, so a save reaches its `.open` record sooner), after an open and after
+    recover-all, so `confirm_beside_unfinished:reached` and `unfinished_save` do not rest on the draws (BL-0404; the
+    Windows CI runs after S1010 reached the case 0 times in 481)."""
+    setups: tuple[Callable[[WriteSequence], None], ...] = (
+        _nothing,
+        _saved_and_rebuilt,
+        _saved_twice,
+        _saved_and_reopened,
+        _recovered,
+    )
+    for setup in setups:
+        TALLY.clear()
+        m = booted()
+        setup(m)
+        m.check_all()
+        assert m._ready(), setup.__name__  # pyright: ignore[reportPrivateUsage]
+        assert not open_journals(m.fs), setup.__name__
+        pre = {p: m.fs.file(p) for p in FILES}
+        m.confirm_beside_unfinished('2026-07-01 * "Shop"\n  Expenses:Food  1.00 EUR\n  Assets:Bank\n')
+        pend = m.ref.pending
+        assert pend is not None, setup.__name__
+        assert open_journals(m.fs) == {pend.name}, setup.__name__  # B's journal is left `.open`
+        assert {p: m.fs.file(p) for p in FILES} == pre, setup.__name__  # every ledger file still at pre
+        assert TALLY["confirm_beside_unfinished:reached"] == 1, (setup.__name__, sorted(TALLY.items()))
+        assert TALLY["confirm:Refused:unfinished_save"] == 1, (setup.__name__, sorted(TALLY.items()))
+        m.check_all()
+
+
+def test_an_edit_after_a_died_recovery_resolved_the_record_is_the_editor_s_to_sync() -> None:
+    """S1014 (the bounded run's draws after the cut change): recover-all dies after its rename to `.resolved`, before
+    the model settles the save; the user then edits the file without a sync, and the next recover-all finds nothing
+    `.open`. The record promised the pre bytes durable before the edit, so the editor's unsynced bytes are not asked to
+    be durable; a power loss may still lose them (`ref.unsynced` keeps them)."""
+    before = booted()
+    _open_journal(before)
+    before.edit_unfinished("add", 0, SPARE, durable=False)
+    assert before.ref.pending is not None
+    assert before.ref.pending.edited_after == set()  # an edit while the record is `.open`: its promise still covers it
+    TALLY.clear()
+    m = booted()
+    m.crash_recover((RECOVER_STEPS - 1) / RECOVER_STEPS)  # dies at recover-all's last step, the folder sync
+    pend = m.ref.pending
+    assert pend is not None
+    assert record_state(m.fs, pend.name) is State.RESOLVED
+    m.check_all()
+    m.edit_unfinished("add", 0, SPARE, durable=False)
+    m.check_all()
+    assert pend.edited_after == set(pend.files)
+    path = sorted(pend.files)[0]
+    assert m.fs.synced_file(path) != m.fs.file(path)  # the editor's bytes are not durable
+    m.recover(then_keep=False)
+    assert TALLY["settled:recover:resolved"] == 1
+    assert m.ref.pending is None
+    assert path in m.ref.unsynced
+    m.check_all()
+    m.power_loss(0)
+    m.check_all()
+
+
+def _resolved_after_a_died_recovery_from_post() -> tuple[WriteSequence, str, bytes]:
+    """A save cut with its file at post, then recover-all dies right after renaming the record `.resolved` (before
+    its journal folder's sync): the file back at pre, the record's rename not yet durable (S1014 verifier F1)."""
+    for k in range(LENGTH["confirm"]):
+        m = booted()
+        m.do_preview("insert", 0, SPARE, None)
+        m.do_confirm((k, False))
+        pend = m.ref.pending
+        if pend is None or not open_journals(m.fs):
+            continue
+        path = sorted(pend.files)[0]
+        pre, post = pend.files[path]
+        if m.fs.file(path) != post:
+            continue
+        for r in range(LENGTH["recover"] + 8):  # a put-back from post takes more steps than `LENGTH`'s recover
+            n = booted()
+            n.do_preview("insert", 0, SPARE, None)
+            n.do_confirm((k, False))
+            n.restart()
+            TALLY.clear()
+            n.do_recover((r, False))
+            npend = n.ref.pending
+            assert npend is not None
+            if TALLY["crash:recover"] and record_state(n.fs, npend.name) is State.RESOLVED:
+                assert n.fs.file(path) == pre
+                return n, path, post
+    pytest.fail("no save cut at post whose recover-all died after `.resolved`")
+
+
+def test_an_edit_cannot_hide_a_resolved_record_s_unflushed_file() -> None:
+    """S1014 verifier F1 (must-not-pass): a recovery that put the pre bytes back without its flush (the disk durably
+    holds the post bytes under `.resolved`) fails the model when an unsynced outside edit follows, as it does without
+    one: the record's promise is checked before the edit is marked as the editor's."""
+    for edit in (False, True):
+        m, path, post = _resolved_after_a_died_recovery_from_post()
+        m.fs.outside_unsynced(path, synced=post)  # the restore's flush skipped: post is what a power loss keeps
+        with pytest.raises(AssertionError, match="not durable"):
+            _edit_then_recover(m, edit=edit)
+
+
+def _edit_then_recover(m: WriteSequence, *, edit: bool) -> None:
+    if edit:
+        m.edit_unfinished("comment", 0, SPARE, durable=False)
+    m.recover(then_keep=False)
+
+
+def test_a_power_loss_that_undoes_the_resolve_puts_the_edit_back_under_the_record() -> None:
+    """S1014 verifier F2: an edit after the died recover-all's rename is the editor's; a power loss that loses the
+    rename (the record `.open` again) clears `edited_after`, so the next settle asks durability of the file again."""
+    m, path, _ = _resolved_after_a_died_recovery_from_post()
+    m.edit_unfinished("comment", 0, SPARE, durable=False)
+    pend = m.ref.pending
+    assert pend is not None
+    assert pend.edited_after == {path}
+    states = list(m.fs.power_loss_states())
+    pick = next(i for i, st_ in enumerate(states) if record_state(st_, pend.name) is State.OPEN)
+    m.power_loss(pick)
+    m.check_all()
+    assert record_state(m.fs, pend.name) is State.OPEN
+    assert m.ref.pending is pend
+    assert pend.edited_after == set()
+
+
 def test_each_job_s_steps_fit_its_crash_range() -> None:
     """`LENGTH` covers every step of each job, so a crash point can land on any of them (verifier S0121 r1 F4)."""
     jobs: dict[Job, int] = {
@@ -1420,6 +1634,8 @@ def test_each_job_s_steps_fit_its_crash_range() -> None:
         assert n <= LENGTH[job], f"{job} takes {n} steps; LENGTH draws up to {LENGTH[job]}"
     assert jobs["preview"] == PREPARED_PREVIEW_STEPS  # the targeted rule's range is the real length (BL-0404)
     assert jobs["recover"] == RECOVER_STEPS
+    assert jobs["open"] == OPEN_LOAD_STEPS
+    assert jobs["rebuild"] == REBUILD_LOAD_STEPS
 
 
 def test_a_crash_drawn_by_the_targeted_rules_always_lands_inside_its_job() -> None:
@@ -1439,3 +1655,25 @@ def test_a_crash_drawn_by_the_targeted_rules_always_lands_inside_its_job() -> No
             setup(m)
             m.crash_recover(k / RECOVER_STEPS)
             assert TALLY["crash:recover"] == 1, k
+
+
+def test_a_crash_drawn_by_the_loading_rules_always_lands_inside_its_job() -> None:
+    """S1014: every step `crash_loading_open` and `crash_loading_rebuild` can draw kills the open or the rebuild, from a
+    fresh ledger and from the states after landed saves, an open and recover-all, so `crash:open` and `crash:rebuild`
+    do not rest on the draws (BL-0404)."""
+    setups: tuple[Callable[[WriteSequence], None], ...] = (_nothing, _saved_twice, _saved_and_reopened, _recovered)
+    for setup in setups:
+        for k in range(OPEN_LOAD_STEPS):
+            TALLY.clear()
+            m = booted()
+            setup(m)
+            m.crash_loading_open(k / OPEN_LOAD_STEPS)
+            assert TALLY["crash:open"] == 1, (setup.__name__, k)
+            m.check_all()
+        for k in range(REBUILD_LOAD_STEPS):
+            TALLY.clear()
+            m = booted()
+            setup(m)
+            m.crash_loading_rebuild(k / REBUILD_LOAD_STEPS)
+            assert TALLY["crash:rebuild"] == 1, (setup.__name__, k)
+            m.check_all()

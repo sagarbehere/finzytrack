@@ -13,7 +13,7 @@ from app.platform.staged import BOUNDS, bound_for, count_key
 
 
 def test_the_bounds_are_declared_once_per_family() -> None:
-    assert [b.family for b in BOUNDS] == ["import", "reconcile"]
+    assert [b.family for b in BOUNDS] == ["import", "reconcile", "transactions-draft"]
 
 
 @pytest.mark.parametrize(
@@ -24,6 +24,8 @@ def test_the_bounds_are_declared_once_per_family() -> None:
         ("import", PlanCaller("assistant", None, "c1"), 4),
         ("reconcile", PlanCaller("agent", "Claude Desktop"), 4),
         ("reconcile", PlanCaller("window"), None),
+        ("transactions-draft", PlanCaller("window"), 1),  # S1012: one kept draft per workspace
+        ("transactions-draft", PlanCaller("agent", "Claude Desktop", "c1", "AbCdEfGh-_1"), 1),  # one staged draft
     ],
 )
 def test_each_callers_bound(family: str, owner: PlanCaller, bound: int | None) -> None:
@@ -35,9 +37,13 @@ def test_an_undeclared_family_has_no_bound_of_its_own() -> None:
         bound_for("drafts", PlanCaller("window"))
 
 
-def test_a_clients_threads_share_one_count_and_clients_count_apart() -> None:
-    a1 = count_key(PlanCaller("agent", "Claude Desktop", "c1"))
-    a2 = count_key(PlanCaller("agent", "Claude Desktop", "c2"))
-    assert a1 == a2
-    assert a1 != count_key(PlanCaller("agent", "Other", "c1"))
+def test_a_keys_threads_and_names_share_one_count_and_keys_count_apart() -> None:
+    """S1006: the count is the key's (design S-K §10), whatever name the key has or the app claims; another key with
+    the same name counts apart. Must not pass: a count by name."""
+    a1 = count_key(PlanCaller("agent", "Claude Desktop", "c1", "AbCdEfGh-_1"))
+    a2 = count_key(PlanCaller("agent", "Claude Desktop", "c2", "AbCdEfGh-_1"))
+    renamed = count_key(PlanCaller("agent", "Ledger helper", "c1", "AbCdEfGh-_1"))
+    assert a1 == a2 == renamed
+    assert a1 != count_key(PlanCaller("agent", "Claude Desktop", "c1", "ZyXwVuTs012"))
+    assert a1 != count_key(PlanCaller("agent", "Claude Desktop", "c1"))
     assert count_key(PlanCaller("window")) == ("window", None)

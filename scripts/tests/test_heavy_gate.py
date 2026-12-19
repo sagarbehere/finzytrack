@@ -539,6 +539,108 @@ class Status(Rig):
         self.assertIn("1 of 2", r.stdout)
 
 
+# S1002: the gate's worker count, ours first, then pytest-xdist's (`-n auto`) and vitest's own variable
+VARIABLES = ("FT_HEAVY_WORKERS", "PYTEST_XDIST_AUTO_NUM_WORKERS", "VITEST_MAX_WORKERS")
+
+
+class WorkerCount(Rig):
+    """S1002 (BL-1002): a held slot's command gets the slot's worker count, in our variable and in each runner's own;
+    nothing outside the gate sets them, so an ungated run keeps its runner's default."""
+
+    SHOW = "import json, os; print(json.dumps({k: os.environ.get(k) for k in %r}))" % (VARIABLES,)
+
+    def shown(self, r: subprocess.CompletedProcess[str]) -> dict[str, str | None]:
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout.strip().splitlines()[-1])
+
+    def test_the_variables_are_ours_and_each_runners_own(self) -> None:
+        self.assertEqual(getattr(hg, "WORKER_VARIABLES", None), VARIABLES)
+
+    def test_the_count_is_a_slots_share_of_the_cores_at_least_one(self) -> None:
+        self.assertEqual(hg.SLOTS, 2)
+        workers = getattr(hg, "workers", lambda _cpus: None)
+        for cpus, count in ((14, 7), (15, 7), (16, 8), (4, 2), (3, 1), (2, 1), (1, 1), (0, 1), (None, 1)):
+            self.assertEqual(workers(cpus), count, cpus)
+
+    def test_a_gated_command_gets_the_slots_count_in_every_variable(self) -> None:
+        env = {**self.env, "FT_HEAVY_GATE_WORKERS": "3"}
+        # a caller's own values are replaced: the slot decides, not what the caller happened to export
+        env.update(dict.fromkeys(VARIABLES, "40"))
+        self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)),
+                         dict.fromkeys(VARIABLES, "3"))
+
+    def test_without_an_override_the_count_is_the_machines_share(self) -> None:
+        env = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        self.assertEqual(self.shown(self.gate("run", "--label", "w", "--", PY, "-c", self.SHOW, env=env)),
+                         dict.fromkeys(VARIABLES, str(max(1, (os.cpu_count() or 1) // 2))))
+        r = self.gate("workers", env=env)
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, str(max(1, (os.cpu_count() or 1) // 2))), r.stderr)
+
+    def test_a_child_sharing_a_slot_gets_the_same_count(self) -> None:
+        env = {**self.env, "FT_HEAVY_GATE_WORKERS": "2"}
+        inner = f"import subprocess, sys; sys.exit(subprocess.call([sys.executable, {GATE!r}, 'run', '--', " \
+                f"sys.executable, '-c', {self.SHOW!r}]))"
+        r = self.gate("run", "--label", "outer", "--", PY, "-c", inner, env=env)
+        self.assertIn("shares slot", r.stderr)
+        self.assertEqual(self.shown(r), dict.fromkeys(VARIABLES, "2"))
+
+    def test_the_workers_command_prints_the_slots_count(self) -> None:
+        r = self.gate("workers", env={**self.env, "FT_HEAVY_GATE_WORKERS": "5"})
+        self.assertEqual((r.returncode, r.stdout.strip()), (0, "5"), r.stderr)
+
+    def test_a_count_override_needs_a_folder_of_its_own(self) -> None:
+        self.assertEqual(getattr(hg.config({"FT_HEAVY_GATE_WORKERS": "1"}), "worker_count", None),
+                         max(1, (os.cpu_count() or 1) // 2))
+        self.assertEqual(getattr(hg.config({"FT_HEAVY_GATE_DIR": "/x", "FT_HEAVY_GATE_WORKERS": "1"}), "worker_count",
+                                 None), 1)
+
+    def test_a_gated_xdist_run_starts_the_slots_count_of_workers_and_an_ungated_one_its_default(self) -> None:
+        """Real pytest-xdist (the backend's pinned one): `-n auto` under the gate starts exactly the slot's count;
+        the same command ungated starts xdist's own default."""
+        python = REPO / "backend/.venv/bin/python"
+        suite = self.base / "suite"
+        suite.mkdir()
+        out = self.base / "seen"
+        out.mkdir()
+        (suite / "test_w.py").write_text(
+            "import os, pathlib\n"
+            + "".join(f"def test_{i}():\n    pathlib.Path(os.environ['SEEN'], os.environ['PYTEST_XDIST_WORKER'])"
+                      f".write_text(os.environ['PYTEST_XDIST_WORKER_COUNT'])\n" for i in range(4)))
+        cmd = [str(python), "-m", "pytest", "-q", "-n", "auto", "-p", "no:cacheprovider", "--rootdir", str(suite),
+               "-c", os.devnull, "--basetemp", str(self.base / "pytest"), str(suite)]
+        ungated = {k: v for k, v in self.env.items() if k not in VARIABLES}
+        ungated["SEEN"] = str(out)
+
+        def counts() -> set[str]:
+            found = {f.read_text() for f in out.iterdir()}
+            for f in out.iterdir():
+                f.unlink()
+            return found
+
+        r = self.gate("run", "--label", "xdist", "--", *cmd, env={**ungated, "FT_HEAVY_GATE_WORKERS": "2"})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(counts(), {"2"})
+        default = subprocess.run(
+            [str(python), "-c", "import types; from xdist.plugin import pytest_xdist_auto_num_workers as f; "
+             "print(f(types.SimpleNamespace(option=types.SimpleNamespace(numprocesses='auto'))))"],
+            env=ungated, capture_output=True, text=True, check=True).stdout.strip()
+        r = subprocess.run(cmd, env=ungated, capture_output=True, text=True, check=False, timeout=BACKSTOP_S)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(counts(), {default})
+
+
+class CINotGated(unittest.TestCase):
+    def test_no_workflow_sets_a_worker_variable(self) -> None:
+        """@regression-guard (S1002): CI is not gated (ADR-0060): its runners keep their own defaults, so no workflow
+        names the gate's variables."""
+        workflows = sorted((REPO / ".github/workflows").glob("*.y*ml"))
+        self.assertTrue(workflows)
+        for f in workflows:
+            text = f.read_text()
+            for name in (*VARIABLES, "FT_HEAVY_GATE_WORKERS"):
+                self.assertNotIn(name, text, f.name)
+
+
 class ThePrePushHook(unittest.TestCase):
     """The hook takes one slot for its heavy part: after the mode is read, before the first heavy check, outside
     `run` (whose hang detector would read a long wait as a hang), and releases it before its last line."""
@@ -563,6 +665,16 @@ class ThePrePushHook(unittest.TestCase):
                          ["exit 1", "fi", 'export FT_HEAVY_SLOT="$slot"'])
         self.assertIn("--pid $$ ", lines[acquire])
         self.assertIn("--pid $$;", lines[release])
+        # S1002 (BL-1002): right after the slot, the hook exports the slot's worker count in exactly the gate's
+        # variables, before the first heavy check
+        count = at(r"heavy_gate\.py workers")
+        self.assertTrue(count > acquire + 4 and all(s.strip().startswith("#") for s in lines[acquire + 5:count]))
+        self.assertEqual([s.strip() for s in lines[count:count + 4]], [
+            'if ! workers="$(python3 scripts/heavy_gate.py workers)"; then',
+            'echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2', "exit 1", "fi"])
+        export = lines[count + 4].strip()
+        self.assertEqual(export, "export " + " ".join(f'{v}="$workers"' for v in VARIABLES))
+        self.assertLess(count + 4, first_heavy)
 
 
 if __name__ == "__main__":

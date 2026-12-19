@@ -70,7 +70,7 @@ from app.changes.undo_request import Record, Unsettled, undo_request
 from app.changes.undone import Refused, Undone, undone_of
 from app.domain.errors import DomainError
 from app.ops.context import OpContext
-from app.ops.fields import Untrusted
+from app.ops.fields import MAX_REASON, Untrusted
 from app.ops.guard import account_kinds, breaks_reconciled
 from app.ops.op import Op
 from app.ops.proposal import Proposal, proposal_from
@@ -91,7 +91,6 @@ VERSION: Final = 1
 MUTATOR: Final = "data.undo"
 SUMMARY: Final = "Undo 1 change."
 """The undo's summary, in Finzytrack's own words: no record text (a record is a file another program could write)."""
-MAX_REASON: Final = 1000
 
 
 class ProposeUndo(BaseModel, frozen=True, extra="forbid"):
@@ -221,6 +220,9 @@ def _propose_undo(ctx: OpContext, inp: ProposeUndo) -> UndoProposal:
     )
     if isinstance(kept, DomainError):
         raise _dead_end(kept, undone, frozenset(r.change_id for r in request.later))
+    if any(e.change == "changed" for e in kept.entries or ()):  # an undo lists removed and added rows only (S0268)
+        msg = "an undo's plan lists a changed entry"
+        raise ValueError(msg)  # a bug of ours: INTERNAL (S1013: the check moved here from proposal_from)
     proposal = proposal_from(kept, SUMMARY)
     undoing = Undoing(
         change_id=facts.change_id,

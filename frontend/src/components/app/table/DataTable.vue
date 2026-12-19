@@ -58,7 +58,9 @@
 //   the read's, B.1.3). **The view does not jump** when pages leave or come back above it: the virtualizer keeps the
 //   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
 //   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
-//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height.
+//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height. **S1023:** a block measured
+//   taller than its estimate never moves the view unless it lies wholly above it, so a list opens at its top, its
+//   first rows in view (`anchor.ts`; before, a list estimated shorter than its region followed its end down).
 // - **S0249, group header rows** (`groupOf`; S-U2 B.4, shared-layer §6 "the group header is a row, not a stop of its
 //   own"): a header ("Added · 3", read "Added, 3 transactions") is the first row of each run's first block
 //   (`DataTableBlock`), so it is measured with that block and no block index changes: the keys, the selection, the
@@ -105,6 +107,7 @@ import { showToast } from '../useToasts'
 import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
+import { ANCHOR } from './anchor'
 import { restoreTarget } from './focusRestore'
 import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
@@ -630,7 +633,8 @@ const virtualizer = useVirtualizer<HTMLElement, HTMLElement>(
       scrollPaddingStart: headHeight.value,
       // S0226: when the first or last block changes (pages leaving or coming back at either end), the block at the top
       // of the view keeps its place, found again by its id (B.1.15 "Pages leaving at the top"); no follow on append
-      anchorTo: 'end' as const,
+      // S1023: and never follows the end as blocks are measured, so a list opens at its top (`anchor.ts`)
+      ...ANCHOR,
       rangeExtractor: (range: Range) => {
         const start = Math.max(0, range.startIndex - range.overscan)
         const end = Math.min(range.count - 1, range.endIndex + range.overscan)

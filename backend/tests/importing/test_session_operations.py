@@ -16,8 +16,9 @@ from typing import Any
 
 import pytest
 
+from app.platform.plans import PlanCaller
 from app.platform.sessions import Answered
-from tests.api.support import body
+from tests.api.support import AGENT_KEY_ID, body
 from tests.importing.session_support import AGENT, WINDOW, SessionRig, echo, uid
 from tests.mcp.support import data_of, error_of
 from tests.mcp.test_tools import tools
@@ -44,7 +45,7 @@ def test_the_window_lists_its_own_and_the_agents_sessions_read_only(rig: Session
     assert (by_id[mine]["read_only"], by_id[mine]["client"], by_id[mine]["drafts"]) == (False, None, 3)
     assert (by_id[theirs]["read_only"], by_id[theirs]["client"], by_id[theirs]["state"]) == (
         True,
-        "tests-agent",
+        "Tests",
         "reviewing",
     )
     assert by_id[mine]["last_change"] == "2026-12-12T09:00:00+00:00"
@@ -58,6 +59,20 @@ def test_an_agent_sees_only_its_own(rig: SessionRig) -> None:
     theirs = rig.session(AGENT)
     data = data_of(rig.agent().call("import_sessions_list", {"workspace": "000000000000000a"}))
     assert [s["session_id"] for s in data["sessions"]] == [theirs]
+
+
+def test_an_apps_session_stays_its_own_under_a_new_name_and_never_another_apps_of_that_name(rig: SessionRig) -> None:
+    """S1006 (K1c, T4's rename test at the import session's owner, `importing/operations.py` `_info`): a session the
+    key made under its old name is the key's own (not read-only), its recorded name shown as it was; a session of an
+    app without a key, or another key, under the very name the key has now is not. Must not pass: owners compared by
+    name."""
+    old_name = rig.session(PlanCaller("agent", "Old name", None, AGENT_KEY_ID))
+    rig.session(PlanCaller("agent", "Tests", None, None))
+    rig.session(PlanCaller("agent", "Tests", None, "otherkey002"))
+    data = data_of(rig.agent().call("import_sessions_list", {"workspace": "000000000000000a"}))
+    assert [(s["session_id"], s["read_only"], s["client"]) for s in data["sessions"]] == [
+        (old_name, False, {"untrusted": "Old name"})
+    ]
 
 
 @pytest.mark.error_code("SESSION_UNKNOWN")
@@ -258,7 +273,7 @@ def test_a_queued_call_whose_open_ended_is_refused_at_its_turn_and_applies_nothi
     dispatcher = Dispatcher(REGISTRY, rig.container, to_thread.run_sync, strict=True)
 
     async def scenario() -> tuple[Any, str]:
-        agent = Caller("agent", "tests-agent")
+        agent = Caller("agent", "Tests", key=AGENT_KEY_ID)
         first = asyncio.ensure_future(
             dispatcher.call("import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, agent)
         )
@@ -328,7 +343,7 @@ def test_an_agents_call_queued_behind_the_windows_discard_never_applies_after_it
                 break
             await asyncio.sleep(0.01)
         assert started.is_set()
-        agent = Caller("agent", "tests-agent")
+        agent = Caller("agent", "Tests", key=AGENT_KEY_ID)
         second = asyncio.ensure_future(
             dispatcher.call("import.sessions.discard", K, {"request_id": uid(), "session_id": theirs}, agent)
         )

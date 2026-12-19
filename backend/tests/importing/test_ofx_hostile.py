@@ -224,23 +224,7 @@ _SHAPES: dict[str, tuple[Callable[[int], bytes], tuple[int, ...]]] = {
 }
 
 
-_QUARANTINED: dict[str, str] = {
-    # PROCESS.md §9 and IMP-0120: a flake fault outside the slice's code is quarantined with its backlog row, until
-    # the lane's batch slice fixes it before the date; the other shapes keep the linear-time guard.
-    "unclosed-aggregates": (
-        "quarantined until 2026-12-20, BL-0521: fails in full suite runs (ratio about 10-11 against a bound of about "
-        "8, S0307, S0320, S0321), passes run alone"
-    ),
-}
-
-
-@pytest.mark.parametrize(
-    "shape",
-    [
-        pytest.param(name, marks=pytest.mark.skip(reason=_QUARANTINED[name])) if name in _QUARANTINED else name
-        for name in sorted(_SHAPES)
-    ],
-)
+@pytest.mark.parametrize("shape", sorted(_SHAPES))
 def test_every_pass_costs_linear_time(shape: str) -> None:
     make, sizes = _SHAPES[shape]
     _linear(make, sizes)

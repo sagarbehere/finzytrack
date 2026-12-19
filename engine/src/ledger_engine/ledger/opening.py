@@ -47,9 +47,9 @@ from typing import Final, Literal, Protocol
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, decode
 from ledger_engine.ledger import fingerprint as _fingerprint
 from ledger_engine.ledger import overlay, publishing
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, decode
 from ledger_engine.ledger.handles import DriveKind, drive_kind
 from ledger_engine.ledger.policy import DESKTOP
 from ledger_engine.mirror import publish as pb

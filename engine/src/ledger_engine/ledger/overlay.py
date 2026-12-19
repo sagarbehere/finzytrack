@@ -65,11 +65,12 @@ from dataclasses import dataclass, field
 from os import path
 from typing import Literal, cast
 
+from ledger_engine.kernel.ledger_set import Absent, FileState, Fingerprint, Module, ModuleKey
+from ledger_engine.kernel.paths import ENCRYPTED_SUFFIXES
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import fingerprint as fp
 from ledger_engine.ledger import imports, load_failure, precision
 from ledger_engine.ledger.core import entry_keys
-from ledger_engine.ledger.core.ledger_set import Absent, FileState, Fingerprint, Module, ModuleKey
 from ledger_engine.ledger.policy import LoadPolicy
 from ledger_engine.mirror.core.rows import Parsed, ParseKeys, Spot
 
@@ -84,7 +85,6 @@ type RefusalReason = Literal[
     "beancount-failed",
 ]
 
-ENCRYPTED_SUFFIXES = (".gpg", ".asc")
 DOCUMENTS_PLUGIN = "beancount.ops.documents"
 
 

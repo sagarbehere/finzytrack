@@ -30,7 +30,7 @@ from app.boot.switching import SwitchView
 from app.main import REGISTRY
 from app.mcp.bridge import BridgeCommand
 from app.ops.registry import Registry
-from app.platform.agent_keys import KeyEntry
+from app.platform.agent_keys import KeyEntry, May
 from app.platform.engine_jobs.queue import QueueState, QuitFacts
 from app.platform.engine_jobs.text import QuitView, quit_view
 from app.platform.engine_supervision import Idle, SupervisionState
@@ -188,12 +188,34 @@ class FakeKeys:
 
     uses: list[tuple[str, str | None]] = field(default_factory=lambda: [])
     checked: list[str] = field(default_factory=lambda: [])
+    gone: str | None = None
+    """S1006: "revoked", "blocked" or "removed": the test key is no longer admitted (as `AgentKeys.admits` says)."""
+    extra: str | None = None
+    """S1006: a second key id the list admits (another AI app), for the identity tests."""
+
+    level: May = "change"
+    """S1008 (K2): the test key's level in force ("read": a "Read only" key)."""
 
     def check(self, text: str) -> KeyEntry | None:
         self.checked.append(text)
         if text != AGENT_KEY:
             return None
-        return KeyEntry(AGENT_KEY_ID, "Tests", "change", 60, "2026-12-14T00:00:00+00:00", None, None, None, "0" * 64)
+        return self.in_force(AGENT_KEY_ID)
+
+    def in_force(self, key_id: str) -> KeyEntry | None:
+        """S1008: the key's entry when the list admits it now (`AgentKeys.in_force`): the test key at `level`, or the
+        `extra` key (S1006), which may change."""
+        if key_id == AGENT_KEY_ID and self.gone is None:
+            return KeyEntry(
+                AGENT_KEY_ID, "Tests", self.level, 60, "2026-12-14T00:00:00+00:00", None, None, None, "0" * 64
+            )
+        if self.extra is not None and key_id == self.extra:
+            return KeyEntry(key_id, "Other", "change", 60, "2026-12-14T00:00:00+00:00", None, None, None, "0" * 64)
+        return None
+
+    def admits(self, key_id: str) -> bool:
+        """S1006 (BL-0552): whether the list admits the key now (the dispatcher's check again)."""
+        return self.in_force(key_id) is not None
 
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         self.uses.append((key_id, seen_as))
@@ -228,6 +250,12 @@ class FakeContainer:
     def agents_allowed(self) -> bool:
         """Whether outside agents may call (S0232, `app.ops.dispatcher`'s caller policy)."""
         return self.agents
+
+    def agent_key_may(self, key_id: str) -> May | None:
+        """The level of the key the list (`keys`: `FakeKeys`, or a test's real `AgentKeys`) admits now, or None
+        (S1006; S1008)."""
+        entry: KeyEntry | None = self.keys.in_force(key_id)
+        return None if entry is None else entry.may
 
     @property
     def agent_switch(self) -> FakeSwitch:

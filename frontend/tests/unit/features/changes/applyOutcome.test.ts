@@ -48,6 +48,9 @@ const serverError = (code: ErrorCode, details: unknown = null, retryable = false
 const EXPECTED: Record<string, 'not-saved' | 'stale' | 'unknown'> = {
   ACK_REQUIRED: 'not-saved', // the confirm's check, before the queue
   ACK_UNEXPECTED: 'not-saved',
+  AGENT_CHANGE_LIMIT: 'not-saved', // S1008: an AI app's apply refused before the claim
+  AGENT_NO_KEY: 'not-saved', // S1008: the same, its key revoked or blocked since the dispatch
+  AGENT_READ_ONLY: 'not-saved', // S1008: the same, its key set to Read only since the dispatch
   CHANGE_NOT_FOUND: 'unknown', // never answered to a first apply: not proof of anything
   CHANGE_NOT_SAVED: 'not-saved', // the save's own NotDone
   CHANGE_OUTCOME_UNKNOWN: 'unknown',

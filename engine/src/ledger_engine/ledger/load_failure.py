@@ -33,6 +33,8 @@ from os import path
 from types import FrameType, TracebackType
 from typing import Final, Literal
 
+from ledger_engine.kernel.place import Place
+
 type Reason = Literal["number-failed", "beancount-failed"]
 
 _OURS: Final = path.dirname(path.dirname(path.abspath(__file__)))
@@ -59,9 +61,9 @@ def _place(tb: TracebackType | None) -> tuple[str, int] | None:
         if not isinstance(meta, Mapping):
             continue
         named: Mapping[object, object] = meta  # pyright: ignore[reportUnknownVariableType] (a plugin may set anything)
-        filename, lineno = named.get("filename"), named.get("lineno")
-        if isinstance(filename, str) and path.isabs(filename) and type(lineno) is int and lineno >= 1:
-            return filename, lineno
+        at = Place.of(named)
+        if at is not None and path.isabs(at.path) and at.line >= 1:
+            return at.path, at.line
     return None
 
 

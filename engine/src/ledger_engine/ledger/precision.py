@@ -45,12 +45,13 @@ from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from typing import Any, Final, NamedTuple
 
+from ledger_engine.kernel import values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.fingerprint import read_regular, regular
 
 DIGITS: Final = 28
 """Beancount's precision: Python's default context (`beancount_port.BEANCOUNT_CONTEXT`), the one every load runs in."""
-CHECK_DIGITS: Final = 64
+CHECK_DIGITS: Final = values.EXACT.prec
 """The precision the filled-in check computes the exact amount with (the mirror's, README "Exact numbers")."""
 
 WRITTEN_KEY: Final = "Number longer than 28 digits"
@@ -63,9 +64,12 @@ digits is in one (its digits from the first to the last are), so a file without 
 _RUN: Final = re.compile(rb"[0-9.,]+")
 """A run of digits, separators and points: a number Beancount's lexer reads is inside one (`Lexed.as_written`)."""
 
-_SUM: Final = decimal.Context(
+_FILL: Final = decimal.Context(
     prec=CHECK_DIGITS, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
 )
+"""Beancount's fill computed with 64 digits, refusing a nonzero digit it would cut. Not `values.EXACT`, which also
+traps `Rounded`: a weight whose product has more than 64 digits only because of trailing zeros is still the exact
+amount, and refusing it would warn falsely (S1019 V-1)."""
 _QUANTIZE: Final = decimal.Context(prec=CHECK_DIGITS, traps=[decimal.InvalidOperation, decimal.Overflow])
 _NORMAL: Final = decimal.Context(prec=10_000)
 """Wide enough to normalize a written number without cutting it below 28 digits (normalizing rounds to the context)."""
@@ -191,7 +195,7 @@ def _part(w: port.WrittenNumber) -> str:
     if w.used is None:
         return f"{w.text}, in an expression Beancount computes with 28 digits"
     if w.used != w.value:
-        return f"{w.text} as written, used as {format(w.used, 'f')}"
+        return f"{w.text} as written, used as {values.number(w.used)}"
     return f"{w.text}, kept as written, but every sum with it is cut to 28 digits"
 
 
@@ -249,7 +253,7 @@ def _exact(written: Sequence[port.Posting], currency: str, options: port.Options
     """Beancount's fill of `currency` with 64 digits, from the postings as written (the weight and the tolerance it
     infers both: a number Beancount cut also coarsens the tolerance it infers); None when 64 digits are too few."""
     try:
-        with decimal.localcontext(_SUM):
+        with decimal.localcontext(_FILL):
             weight = port.fill_weight(written, currency)
         with decimal.localcontext(_QUANTIZE):
             return port.quantize_fill(written, currency, weight, options)
@@ -305,12 +309,13 @@ def filled_in(
             if exact is not None and exact == got:
                 continue
             told = (
-                f"The exact amount is {format(exact, 'f')} {cur}."
+                f"The exact amount is {values.number(exact)} {cur}."
                 if exact is not None
                 else f"The exact amount has more than {CHECK_DIGITS} significant digits."
             )
             message = (
-                f"{FILLED_KEY}: {format(got, 'f')} {cur}. {told} Beancount, bean-check and Fava use the rounded amount."
+                f"{FILLED_KEY}: {values.number(got)} {cur}. {told} "
+                "Beancount, bean-check and Fava use the rounded amount."
             )
             meta = leg.meta or {}
             source = {"filename": meta.get("filename", entry.meta.get("filename")), "lineno": meta.get("lineno")}

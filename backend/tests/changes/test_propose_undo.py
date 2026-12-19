@@ -29,6 +29,7 @@ import pytest
 from app.changes.undo import MUTATOR, SUMMARY
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.change_limit import ChangesPerHour
 from app.platform.engine import PreviewChange, PreviewDelta, PreviewEntry, PreviewOld, PreviewSplice
 from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error, spec_for
 from app.platform.plans import (
@@ -51,6 +52,12 @@ from tests.platform.test_trail import AT, pending
 from tests.platform.trail_faults import unreadable
 from tests.transactions.support import K, Rig, refusal
 from tests.transactions.test_add_operation import ACCOUNTS, ADDED, LEDGER, MADE, OLD, PARENTS, FakePreviews, kept
+
+
+def no_key(_key_id: str) -> None:
+    """S1008: no AI app key in force (these tests apply as the window only; an app's apply would be refused)."""
+    return None
+
 
 pytestmark = [pytest.mark.op("changes.propose_undo"), pytest.mark.inv("INV-13"), pytest.mark.inv("INV-22")]
 
@@ -93,7 +100,9 @@ class UndoRig(Rig):
         self.app = AppFolder.of(tmp / "app")
         self.trail = TrailFiles(self.app)
         self.memory = ChangeMemory()
-        self.real = WorkspaceApplies(cast("WriteServices", None), self.trail, self.memory, self.app.path, tmp / "c")
+        self.real = WorkspaceApplies(
+            cast("WriteServices", None), self.trail, self.memory, self.app.path, tmp / "c", limit=ChangesPerHour(no_key)
+        )
         self.previews = FakePreviews(answer=removal())
         self.container.containers[K] = WorkspaceContainer(
             K,
@@ -141,8 +150,9 @@ class UndoRig(Rig):
         return r
 
     def newer(self, n: int) -> None:
-        """A pending record of change `n` written by a newer Finzytrack (format 3): only its envelope is read."""
-        data = {"format": 3, "kind": "pending", "change_id": cid(n), "at": AT.isoformat(), "seq": n}
+        """A pending record of change `n` written by a newer Finzytrack (format 4 since S1006): only its envelope is
+        read."""
+        data = {"format": 4, "kind": "pending", "change_id": cid(n), "at": AT.isoformat(), "seq": n}
         (self.activity / f"{cid(n)}.pending.json").write_bytes(json.dumps(data).encode())
 
     def post(self, payload: Any) -> Any:
@@ -217,8 +227,8 @@ def test_undoing_a_change_with_no_later_change_sends_its_record_and_answers_the_
     assert data["undoing"] == {
         "change_id": cid(1),
         "at": (AT + timedelta(minutes=1)).isoformat().replace("+00:00", "Z"),
-        "proposer": {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1"},
-        "applier": {"kind": "window", "client": None, "conversation": None},
+        "proposer": {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1", "key": None},
+        "applier": {"kind": "window", "client": None, "conversation": None, "key": None},
         "summary": "Add 1 transaction dated 2024-02-03 with 2 postings.",
     }
     assert answer["meta"]["ledger_version"].startswith("1/")
@@ -691,7 +701,12 @@ def test_a_record_that_named_other_files_at_the_first_read_is_refused_as_a_read_
             return dataclasses.replace(got, pending=dataclasses.replace(got.pending, files=got.pending.files[:1]))
 
     shifted = WorkspaceApplies(
-        cast("WriteServices", None), cast("TrailFiles", Shifting()), rig.memory, rig.app.path, rig.app.path
+        cast("WriteServices", None),
+        cast("TrailFiles", Shifting()),
+        rig.memory,
+        rig.app.path,
+        rig.app.path,
+        limit=ChangesPerHour(no_key),
     )
     rig.container.containers[K] = dataclasses.replace(rig.container.containers[K], applies=shifted)
     assert rig.refused(1) == ("TRAIL_UNREADABLE", None)
@@ -747,9 +762,10 @@ def test_the_undo_lists_each_entry_with_the_engines_change(rig: UndoRig) -> None
     ]
 
 
-def test_a_changed_entry_is_never_answered_until_entry_old_can_show_it(rig: UndoRig) -> None:
-    """BL-0473: `EntryOld` holds no `changed` list, tags or links, so a `changed` row would be shown with guessed old
-    values. An undo never lists one (S0268); a plan that does is a bug here: `INTERNAL`, never a Proposal."""
+def test_a_changed_entry_is_never_answered_in_an_undo(rig: UndoRig) -> None:
+    """An undo never lists a `changed` row (S0268: removed and added rows); a plan that does is a bug here: `INTERNAL`,
+    never a Proposal (S1013: `EntryOld` can show a changed row since BL-0473's sidecar half, so the check is the
+    undo's own)."""
     rig.record(1, f(ROOT, 0, 1))
     [entry] = listed("changed")
     entry = dataclasses.replace(entry, old=PreviewOld(changed=("narration",), narration="Lunch"))

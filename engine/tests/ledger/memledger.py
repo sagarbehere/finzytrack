@@ -39,12 +39,12 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import fingerprint as real_fp
 from ledger_engine.ledger import overlay, precision
 from ledger_engine.ledger import preview as pv
 from ledger_engine.ledger.beancount_port import Directive, OptionsMap, ParseResult
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger.policy import DESKTOP, LoadPolicy
 from tests.fakes.memfs import MemFS
 

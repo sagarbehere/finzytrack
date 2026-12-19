@@ -2,7 +2,7 @@
 
 This record decides how heavy the per-change process is, and how often the wider reviews run.
 
-- **Status:** Accepted
+- **Status:** Accepted. **Amended 2026-12-18 (below): the three lanes retired; the broad review every fourth weekly lane merge; the reflection, UI tour and mutation cadences.**
 - **Date:** 2026-10-24
 - **Deciders:** owner
 - **Area:** process
@@ -35,6 +35,20 @@ A risky change ran about 5–8 agent passes; lens reviews were planned monthly a
 ## Consequences
 
 - The reflection cycle reports process overhead per slice and the false-positive rate per check, and proposes consolidations when overhead rises.
+
+## Amendment (2026-12-18): lanes retired, the broad review regularly, the cadences that ran
+
+The broad review of 2026-12-18 (`design/journal/G2-broad-review.md`), the first cross-cutting review since G1, about 180 slices later, found 1 High, 3 more class (a) Mediums and growth themes whose fix grew with time (about 50 agent days). The owner: "We should have these kind of reviews regularly in our process." (2026-12-18, in session), and, on the process rewrite's questions, the drop list and the tightenings: "Yes, I approve the process rewrite answers from your previous message." (2026-12-18, in session); IMP-0134, IMP-0136, IMP-0137.
+- **The three lanes** (full, specialist, light) are retired: ADR-0072 decision 5's weight table (Full or Light) routes every slice, and "lane" means a parallel branch since IMP-0116 and IMP-0120. Kept from the specialist lane: the finance and security red teams run once per area unless a change alters what a number means or adds an input. Light work's user docs follow IMP-0122 (one docs slice per vertical), not "at milestone end".
+- **Cadences:**
+  - the cross-cutting review is the **broad review** (one reviewer per area: engine, backend, frontend, tests and tooling, plus an agreement reviewer), **at every fourth weekly lane merge and at each milestone exit, whichever comes first**. This replaces "G1, G2, after M8 and at M11 only; no monthly round" (M8 and M11 are retired milestone names, S0275). The rejected alternative below ("monthly lens rounds: cost without matching benefit") is reopened on this evidence: at 24-78 landings a week, four weeks is about the gap that produced the 2026-12-18 list;
+  - the **reflection** runs at each weekly lane merge and each milestone exit, from `scripts/retro_tally.py` (OQ-4 B, Q3 B; built by BL-1025);
+  - the **UI tour**: its scripted half is the full acceptance suite in the nightly CI (ADR-0060 as amended 2026-12-18); the exploratory half, which never ran (0 journals), is dropped (drop 6 of `design/process/rewrite-2026-12.md`);
+  - **mutation testing** runs nightly on the engine's write path and the backend's finance domain (mutmut; OQ-5 C), plus the per-slice loosening mutants (ADR-0057); the frontend's run (Stryker) and the release gate's floor come with the release hardening (BL-1024);
+  - the **whole-system review before release** is the broad review at the release gate.
+- Unchanged: the owner-only ceilings, the triage (integrity, security and wrong-number findings become slices at once), the cap on findings per review run (the owner, 2026-10-26: a standing rule for all reviewers; design reviews excepted by IMP-0102's amendment of 2026-12-09), the spot audits and the seeded-defect catch rate.
+- **Pending the owner (asked 2026-12-19), not decided here:** three changes the rewrite's draft proposed under "merged with a change of meaning", which were not put to the owner on 2026-12-18: (1) every reviewer reports every finding, with no cap on any review; (2) the risk classes High, Medium and Low merged into the Full and Light weight (the verifier's attack counts mapped from the weight); (3) seeded-defect plants in the broad review at G2 and before the release. Each stays as today until the owner answers.
+- **In force with P2 (BL-1022), when PROCESS.md is rewritten:** the broad review's cadence, the retirement of the three lanes, and the reflection's and the UI tour's cadences; until then PROCESS.md's text binds. The nightly mutation run is in force when the nightly first runs (BL-1024).
 
 ## References
 

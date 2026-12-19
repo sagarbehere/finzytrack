@@ -191,7 +191,7 @@ def test_must_not_pass_a_file_the_plan_saw_absent_and_now_cloud_only_is_the_ledg
     """Round 1 (the verifier's M4): a file the save creates (the plan saw it absent) that now stands, cloud-only: a
     file appeared, so the ledger changed (`ledger_changed`), never `cloud_unavailable`, which is only for a file whose
     bytes the plan read."""
-    from ledger_engine.ledger.core.ledger_set import Absent
+    from ledger_engine.kernel.ledger_set import Absent
     from ledger_engine.ledger.handles import sha256
     from ledger_engine.ledger.writer import Change
 
@@ -319,7 +319,7 @@ def _rebuild(led: Ledger, plan: sv.SavePlan | None = None) -> dict[str, Any]:
 
 
 def fingerprint_text(plan: sv.SavePlan) -> str:
-    from ledger_engine.ledger.core.ledger_set import encode
+    from ledger_engine.kernel.ledger_set import encode
 
     return encode(plan.fingerprint).decode("ascii")
 

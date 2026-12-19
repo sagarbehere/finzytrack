@@ -105,6 +105,8 @@ class ErrorCode(StrEnum):
     CALLER_NOT_ALLOWED = "CALLER_NOT_ALLOWED"
     AGENT_ACCESS_OFF = "AGENT_ACCESS_OFF"
     AGENT_NO_KEY = "AGENT_NO_KEY"
+    AGENT_READ_ONLY = "AGENT_READ_ONLY"
+    AGENT_CHANGE_LIMIT = "AGENT_CHANGE_LIMIT"
     AGENT_SWITCH_NOT_SAVED = "AGENT_SWITCH_NOT_SAVED"
     AGENT_KEYS_UNAVAILABLE = "AGENT_KEYS_UNAVAILABLE"
     AGENT_KEYS_FULL = "AGENT_KEYS_FULL"
@@ -126,6 +128,21 @@ class ErrorCode(StrEnum):
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
     ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
     SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
+    DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
+    DRAFT_STALE = "DRAFT_STALE"
+    DRAFTS_FULL = "DRAFTS_FULL"
+    DRAFT_UNREADABLE = "DRAFT_UNREADABLE"
+    DRAFT_NEWER = "DRAFT_NEWER"
+    DRAFT_TOO_LARGE = "DRAFT_TOO_LARGE"
+    DRAFT_HELD = "DRAFT_HELD"
+    DRAFT_SAVED = "DRAFT_SAVED"
+    DRAFT_UNSETTLED = "DRAFT_UNSETTLED"
+    DRAFT_PROPOSED = "DRAFT_PROPOSED"
+    TARGET_CHANGED = "TARGET_CHANGED"
+    TARGET_AMBIGUOUS = "TARGET_AMBIGUOUS"
+    TARGET_NOT_EDITABLE = "TARGET_NOT_EDITABLE"
+    IDENTITY_KEY = "IDENTITY_KEY"
+    NOTHING_TO_CHANGE = "NOTHING_TO_CHANGE"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -152,6 +169,26 @@ class AgentKeysUnavailableDetails:
     it; S0323 round 1, RT-1). Every key is refused meanwhile (INV-22)."""
 
     why: AgentKeysUnavailableWhy
+
+
+@dataclass(frozen=True, slots=True)
+class AgentReadOnlyDetails:
+    """An AI app whose key may only read called a tool that is not a query (S1008, BL-0518 K2;
+    `design/specs/verticals/S-K-ai-app-keys.md` §5): `name` the key's name (the user's), `may` its level now."""
+
+    name: str
+    may: Literal["read"]
+
+
+@dataclass(frozen=True, slots=True)
+class AgentChangeLimitDetails:
+    """An AI app's change past its changes per hour (S1008, BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md`
+    §6): `name` the key's name (the user's), `per_hour` its limit now, `minutes` until it may make one more (1 to 60,
+    rounded up)."""
+
+    name: str
+    per_hour: int
+    minutes: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +236,53 @@ class CursorStaleDetails:
     generation now: rows added or removed since may be passed over or seen again."""
 
     restart_cursor: str
+
+
+@dataclass(frozen=True, slots=True)
+class DraftStaleDetails:
+    """The draft's revision now (S1012, A-transactions B.2.2 `transactions.drafts.stage`): the call named an older one,
+    so another call changed the draft since the caller read it."""
+
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftsFullDetails:
+    """How many drafts the caller may keep in this workspace (S1012; shared-layer §2.8: the window one, an AI app
+    one)."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftTooLargeDetails:
+    """A draft's byte bound (S1012; owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."), in bytes."""
+
+    bound: int
+
+
+@dataclass(frozen=True, slots=True)
+class DraftDetails:
+    """The draft a refusal is about (S1012): its id, so the window can discard it."""
+
+    draft_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class TargetRef:
+    """A transaction as a change named it (A-transactions B.2.2, R2-T1): its id and content hash, ledger text."""
+
+    id: str
+    content_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class TargetsDetails:
+    """The transactions a refusal is about (S1013, A-transactions TS6), each once, in the order the change named them:
+    found by Finzytrack's own check before planning; empty when the engine found it while planning, which does not say
+    which one (a stated limit, `app.transactions.propose`)."""
+
+    targets: tuple[TargetRef, ...]
 
 
 type QueryRefusedReason = Literal["not_allowed", "timed_out", "too_large", "invalid"]
@@ -779,10 +863,9 @@ def specs() -> tuple[ErrorSpec, ...]:
             # S0333 round 1 (verifier V1): the input cannot tell a new transaction copied from a listed one from an
             # edit, so the next step leaves both open and names every key the refusal reads (the guidance check)
             next_step="If this is a new transaction, send it again without id, transaction_id, content_hash, "
-            "key_digest or target. To change an existing transaction, ask the user to change it in Finzytrack.",
+            "key_digest or target. To change an existing transaction, use transactions_propose_edit.",
             details=None,
-            # S0333: no AI tool changes a transaction yet; A-transactions TS6's transactions_propose_edit (BL-0627)
-            see=None,
+            see="transactions_propose_edit",  # S1013 (BL-0627): the edit tool
         ),
         ErrorSpec(
             ErrorCode.ACK_UNEXPECTED,
@@ -1306,6 +1389,175 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Use a source_id from this import's files, or leave it out to list every line.",
             details=None,
         ),
+        # S1012 (A-transactions B.2.2, shared-layer §2.8): no draft of this caller has that id (never there, discarded,
+        # released, or another caller's: its existence is not told)
+        ErrorSpec(
+            ErrorCode.DRAFT_UNKNOWN,
+            ErrorClass.NOT_FOUND,
+            retryable=False,
+            message="There is no draft of changes with that id. It may have been saved or discarded.",
+            data_safe=True,  # nothing was changed
+            next_step="Start a new draft, or read your draft without an id to find it.",
+            details=None,
+        ),
+        # S1012: the call named an older revision of the draft than the one on disk
+        ErrorSpec(
+            ErrorCode.DRAFT_STALE,
+            ErrorClass.CONFLICT,
+            retryable=True,  # after reading the draft again
+            message="This draft changed since you read it, so it was not changed now.",
+            data_safe=True,  # nothing was changed
+            next_step="Read the draft again, then send your change with its new revision.",
+            details=DraftStaleDetails,
+        ),
+        # S1012 (shared-layer §2.8): one draft per caller; another is never evicted
+        ErrorSpec(
+            ErrorCode.DRAFTS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until a draft is saved or discarded
+            message="You already have a draft of changes in this workspace.",
+            data_safe=True,  # nothing was changed
+            next_step=(
+                "Finish or discard your draft first: read it without an id to find it. A draft made in another "
+                "conversation of the same AI app goes after 15 minutes with no call; try again then."
+            ),
+            details=DraftsFullDetails,
+        ),
+        # S1012 (owner, 2026-12-18: "Fixed 64 MB cap is fine, go ahead."): a fixed byte bound per draft
+        ErrorSpec(
+            ErrorCode.DRAFT_TOO_LARGE,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until steps are saved or the draft is discarded
+            message="This draft of changes has reached its size limit of 64 MB, so this change was not added.",
+            data_safe=True,  # nothing was changed
+            next_step=(
+                "Save or discard the draft first. To change many transactions at once, use one step on all matching "
+                "transactions instead of listing each one."
+            ),
+            details=DraftTooLargeDetails,
+        ),
+        # S1013 round 2 (owner's policy A, 2026-12-18: a proposed draft is final): a save of the draft's plan runs now
+        ErrorSpec(
+            ErrorCode.DRAFT_HELD,
+            ErrorClass.CONFLICT,
+            retryable=True,  # once the save has ended
+            message="A save of the changes in this draft is running now, so Finzytrack did nothing now.",
+            data_safe=True,  # nothing was changed or prepared
+            next_step="Wait for the save to end, then try again.",
+            details=DraftDetails,
+            see="changes_get",
+        ),
+        # S1013 round 1 (V3): the draft's save landed in this run
+        ErrorSpec(
+            ErrorCode.DRAFT_SAVED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="The changes in this draft were already saved, so Finzytrack did not prepare them again.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Discard this draft: its changes are in your ledger.",
+            details=DraftDetails,
+            see="transactions_drafts_discard",
+        ),
+        # S1013 round 2 (owner's policy A): this run cannot tell whether the draft's save landed (an earlier run's)
+        ErrorSpec(
+            ErrorCode.DRAFT_UNSETTLED,
+            ErrorClass.CONFLICT,
+            # round 3 (V3-4): a later propose answers the same while this run cannot tell; once the save is settled
+            # (a later open settles a save this run left unknown) it may answer DRAFT_SAVED or go ahead, but no retry
+            # of this call changes what is known now, so it is not offered as "try again"
+            retryable=False,
+            message="Finzytrack cannot tell whether the changes in this draft were saved, so it did not prepare them "
+            "again.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Look for them in Activity. If they are there, discard this draft. If not, and Activity shows no "
+            "set-aside records, discard it and make the changes again.",
+            details=DraftDetails,
+            see="changes_list",
+        ),
+        # S1013 round 2 (owner's policy A): a proposed draft takes no stage
+        ErrorSpec(
+            ErrorCode.DRAFT_PROPOSED,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="This draft was already proposed for saving, so no change can be added to it or taken from it.",
+            data_safe=True,  # nothing was changed
+            next_step="Save or discard this draft first, then make further changes in a new one.",
+            details=DraftDetails,
+        ),
+        # S1013 (R2-T1): a transaction the change names is not the one the caller read
+        ErrorSpec(
+            ErrorCode.TARGET_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # the same change names the same old transaction again
+            message="A transaction this change names has changed or is gone since it was read, so Finzytrack did "
+            "not prepare the change.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Read the transaction again and make the change on what it holds now.",
+            details=TargetsDetails,
+            see="transactions_get",
+        ),
+        # S1013 (BL-0059): two written transactions answer one reference
+        ErrorSpec(
+            ErrorCode.TARGET_AMBIGUOUS,
+            ErrorClass.CONFLICT,
+            retryable=False,
+            message="A transaction this change names matches more than one transaction in your ledger, so Finzytrack "
+            "did not prepare the change.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Make this change in your ledger file with another program.",
+            details=TargetsDetails,
+        ),
+        # S1013 (S0330): a plugin's transaction, a file Finzytrack does not edit, a shape refused first
+        ErrorSpec(
+            ErrorCode.TARGET_NOT_EDITABLE,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,
+            message="Finzytrack cannot make this change to a transaction this change names, so it did not prepare it.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Make this change in your ledger file with another program.",
+            details=TargetsDetails,
+        ),
+        # S1013 (INV-21 (c), B-J19): an identity key is set, removed, or removed with its posting
+        ErrorSpec(
+            ErrorCode.IDENTITY_KEY,
+            ErrorClass.CONTRACT_REFUSED,
+            retryable=False,
+            message="This change would change a key that ties a transaction to an import, so Finzytrack did not "
+            "prepare it.",
+            data_safe=True,  # refused before any plan was made: nothing was written
+            next_step="Leave import-key and the other import keys as they are.",
+            details=None,
+        ),
+        # S1013: every transaction the change names already is as asked
+        ErrorSpec(
+            ErrorCode.NOTHING_TO_CHANGE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Your ledger already is as this change asks, so there is nothing to save.",
+            data_safe=True,  # nothing was prepared or written
+            next_step="Nothing to do.",
+            details=None,
+        ),
+        # S1012 (INV-22): a draft's files do not read as they were written; refused whole, never half read
+        ErrorSpec(
+            ErrorCode.DRAFT_UNREADABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # it stays damaged until it is discarded
+            message="This draft of changes could not be read.",
+            data_safe=True,  # your ledger is not touched by a draft until it is saved
+            next_step="Discard this draft. If it keeps happening, copy the diagnostics and report a problem.",
+            details=DraftDetails,
+        ),
+        # S1012 (shared-layer §2.8, the format rule): written by a newer version; never called damaged
+        ErrorSpec(
+            ErrorCode.DRAFT_NEWER,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,
+            message="This draft of changes was saved by a newer version of the app.",
+            data_safe=True,  # nothing was changed
+            next_step="Open it with the newer version, or discard it here.",
+            details=DraftDetails,
+        ),
         # S0307 (INV-22): a session's files do not read as Finzytrack wrote them; refused whole, never half read
         ErrorSpec(
             ErrorCode.SESSION_UNREADABLE,
@@ -1375,6 +1627,29 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything was read or run
             next_step="In Finzytrack, open Settings, AI apps, and connect it again.",
             details=None,
+        ),
+        # S1008 (BL-0518 K2; `design/specs/verticals/S-K-ai-app-keys.md` §5, §6): what a key allows. Fixed texts; the
+        # key's name, level, limit and minutes are details (S0323 D11: never composed into the words)
+        ErrorSpec(
+            ErrorCode.AGENT_READ_ONLY,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # the same call is refused until the user lets the app make changes
+            message="This AI app may only read your ledger.",
+            data_safe=True,  # refused before the operation's input, gate or run
+            next_step="To let it make changes, open Finzytrack's Settings, AI apps.",
+            details=AgentReadOnlyDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AGENT_CHANGE_LIMIT,
+            ErrorClass.FORBIDDEN,
+            retryable=False,  # not before the minutes in the details have passed (design §6: "not retryable")
+            message="This AI app has made as many changes in the last hour as its limit allows.",
+            data_safe=True,  # refused before the plan's claim: nothing recorded, nothing saved
+            next_step=(
+                "Tell the user. It can make changes again after the minutes in the details. To raise the limit, "
+                "open Finzytrack's Settings, AI apps."
+            ),
+            details=AgentChangeLimitDetails,
         ),
         # S0248 (BL-0392): the window's "Allow AI agents" could not be saved; agents are off in memory either way
         ErrorSpec(

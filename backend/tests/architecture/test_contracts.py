@@ -22,7 +22,7 @@ LINT_IMPORTS = Path(sys.executable).parent / "lint-imports"
 
 
 def lint_imports(src: Path) -> subprocess.CompletedProcess[str]:
-    env = {**os.environ, "PYTHONPATH": str(src)}
+    env = {**os.environ, "PYTHONPATH": str(src), "COLUMNS": "400"}  # S1018: one line per contract in the report
     return subprocess.run(  # noqa: S603 (fixed argv: the venv's own lint-imports)
         [str(LINT_IMPORTS), "--config", str(BACKEND / ".importlinter"), "--no-cache"],
         cwd=src.parent,
@@ -47,7 +47,47 @@ def plant(src: Path, module: str, text: str) -> None:
         init = src.joinpath(*parts[:i], "__init__.py")
         init.parent.mkdir(parents=True, exist_ok=True)
         init.touch()
-    (pkg / f"{parts[-1]}.py").write_text(text)
+    # S1020: the same bytes on every OS: never the locale's code page (cp1252 on Windows) or its "\r\n".
+    (pkg / f"{parts[-1]}.py").write_text(text, encoding="utf-8", newline="\n")
+
+
+KEEP_TEXT = frozenset({"app.boot.core"})
+"""Modules a plant adds to rather than replaces (S1018): the boot core's contract ignores its own `pathlib` import,
+and an ignore that matches nothing fails the run."""
+
+
+def kept(src: Path, module: str) -> str:
+    return (
+        src.joinpath(*module.split(".")).with_suffix(".py").read_text(encoding="utf-8") if module in KEEP_TEXT else ""
+    )
+
+
+def test_a_plant_keeps_the_text_in_utf8(tmp_path: Path) -> None:
+    """S1020: a plant writes the same bytes on every platform: UTF-8 whatever the locale, `\\n` whatever the OS. The
+    boot core's text carries a `§`; written in Windows' code page it is not UTF-8, and lint-imports fails before any
+    contract (every boot-core plant failed there). The child turns a default-encoding read or write into an error and
+    translates newlines as Windows does (the pure-Python `io` with `os.linesep` "\\r\\n"; verifier F-1), so this fails
+    on every platform, not only on Windows."""
+    text = "# § 2.4\n"
+    script = (
+        "import _pyio, io, os, sys\nfrom pathlib import Path\n"
+        "os.linesep = '\\r\\n'\nio.open = _pyio.open\n"
+        "from tests.architecture.test_contracts import kept, plant\n"
+        "src = Path(sys.argv[1])\n"
+        f"plant(src, 'app.boot.core', {text!r})\n"
+        "plant(src, 'app.boot.core', kept(src, 'app.boot.core') + 'import os\\n')\n"
+    )
+    r = subprocess.run(  # noqa: S603 (fixed argv: this interpreter)
+        [sys.executable, "-X", "warn_default_encoding", "-W", "error::EncodingWarning", "-c", script, str(tmp_path)],
+        cwd=BACKEND,
+        env={**os.environ, "PYTHONPATH": str(BACKEND)},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "app" / "boot" / "core.py").read_bytes() == f"{text}import os\n".encode()
 
 
 def test_contracts_hold_on_the_tree() -> None:
@@ -105,12 +145,26 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.planted", "import starlette\n", "Only the API edge and the entry know HTTP"),
         ("app.api_twin", "import fastapi\n", "Only the API edge and the entry know HTTP"),
         ("app.services.planted", "import uvicorn\n", "Only the API edge and the entry know HTTP"),
+        # Rule 3 for slice cores (S1018, BL-1033): indirect imports count (the session store does file I/O).
+        ("app.importing.core.planted", "import app.platform.sessions\n", "Every slice core is pure"),
+        ("app.importing.core.planted", "from app.platform.adapters import fs\n", "Every slice core is pure"),
+        ("app.importing.core.session", "from pathlib import Path\n", "Every slice core is pure"),
+        # Rule 2 (S1018): a slice's core never reaches its operations or use cases, a new core included.
+        ("app.importing.core.planted", "import app.importing.operations\n", "Per-slice layers"),
+        ("app.transactions.core.planted", "import app.transactions.operations\n", "Per-slice layers"),
+        ("app.importing.core.planted", "import app.importing.usecases.planted\n", "Per-slice layers"),
+        ("app.importing.usecases.planted", "import app.importing.operations\n", "Per-slice layers"),
+        # The named exception (BL-1064): the boot's core still imports no I/O module itself.
+        ("app.boot.core", "import os\n", "The boot core imports no I/O itself"),
+        ("app.boot.core", "import app.platform.adapters.fs\n", "The boot core imports no I/O itself"),
     ],
 )
 def test_planted_violation_breaks_its_contract(tree: Path, module: str, text: str, contract: str) -> None:
-    for extra in ("app.api.routes", "app.workspaces.registry", "app.boot.lifecycle", "app.platform.adapters.fs"):
-        plant(tree, extra, "")
-    plant(tree, module, text)
+    extras = ("app.api.routes", "app.workspaces.registry", "app.boot.lifecycle", "app.platform.adapters.fs")
+    for extra in (*extras, "app.importing.usecases.planted"):  # S1018: a use-case layer for rule 2's plants
+        if extra != module:
+            plant(tree, extra, "")
+    plant(tree, module, kept(tree, module) + text)
     r = lint_imports(tree)
     assert r.returncode != 0, f"planted {module}: {text!r} passed"
     # Every contract's name is printed with KEPT or BROKEN; the planted one must be the one that broke.
@@ -167,20 +221,28 @@ SUPERVISION_FORBIDDEN = (
 )
 
 
+CORE_FORBIDDEN = (*RULE_3_FORBIDDEN, "app.platform.adapters")
+"""Rule 3's list for a slice core (ARCHITECTURE.md §2.4 rule 3; S1018)."""
+BOOT_CORE_FORBIDDEN = tuple(m for m in CORE_FORBIDDEN if m != "pathlib")
+"""The boot core's direct imports (BL-1064): rule 3's list but `pathlib`, whose `PurePath` it reads names with."""
+
+
 @pytest.mark.parametrize(
     ("source", "forbidden", "contract"),
     [
         *(("app.domain.planted", m, "domain is pure") for m in RULE_3_FORBIDDEN),
         *(("app.content.demo.planted", m, "content is pure") for m in CONTENT_FORBIDDEN),
         *(("app.platform.engine_supervision", m, "supervision table is pure") for m in SUPERVISION_FORBIDDEN),
+        *(("app.importing.core.planted", m, "Every slice core is pure") for m in CORE_FORBIDDEN),
+        *(("app.boot.core", m, "The boot core imports no I/O itself") for m in BOOT_CORE_FORBIDDEN),
     ],
 )
 def test_each_forbidden_entry_is_enforced(tree: Path, source: str, forbidden: str, contract: str) -> None:
     if forbidden.startswith("app."):
         plant(tree, f"{forbidden}.target", "")
-    plant(tree, source, f"import {forbidden}\n")
+    plant(tree, source, kept(tree, source) + f"import {forbidden}\n")
     r = lint_imports(tree)
-    broken = [line for line in r.stdout.splitlines() if line.rstrip().endswith("BROKEN")]
+    broken = [line for line in r.stdout.splitlines() if " BROKEN" in line]  # may end "(n ignored imports)"
     assert any(contract in line for line in broken), f"{source} importing {forbidden} passed: {r.stdout}"
 
 
@@ -196,7 +258,8 @@ def test_a_stale_ignore_fails_the_contract_run(tree: Path) -> None:
 def test_allowed_direction_passes(tree: Path) -> None:
     # Must pass: a higher layer importing a lower one (guards against contracts that refuse everything).
     plant(tree, "app.api.routes", "import app.platform\nimport app.domain\n")
-    plant(tree, "app.platform.clock", "import time\nimport app.domain\n")
+    # S1018: a module of its own (the real clock is on the import core's chain, held by `cores-pure`).
+    plant(tree, "app.platform.planted_clock", "import time\nimport app.domain\n")
     plant(tree, "app.mirror.reader", "import app.platform\n")
     plant(tree, "app.boot.lifecycle", "import app.workspaces\n")  # §2.3: boot may import kernel packages
     plant(tree, "app.workspaces.registry", "import app.mirror\nimport app.platform\n")  # §2.3: may import mirror
@@ -204,6 +267,9 @@ def test_allowed_direction_passes(tree: Path) -> None:
     plant(tree, "app.platform.observability.planted", "import logging\nimport structlog\n")  # its one home
     plant(tree, "app.mirror.planted", "import sqlite3\n")  # S0103: the mirror is SQLite's one home
     plant(tree, "app.api.planted", "import fastapi\nimport starlette\n")  # S0103: the edge knows HTTP
+    # S1018: a slice core may use the domain and the platform's pure tables; its operations may import it.
+    plant(tree, "app.importing.core.planted", "import app.domain\nimport app.platform.staged\nimport decimal\n")
+    plant(tree, "app.importing.operations_planted", "import app.importing.core.planted\n")
     # S0040: the table may use the port's types, the codec's constants and the event registry (data).
     plant(
         tree,
@@ -312,3 +378,46 @@ def test_T9_a_forbidden_module_off_the_slices_line_is_reported() -> None:
     assert planted != CONTRACTS
     (problem,) = layer_problems(planted, top_level_parts(BACKEND / "src"))
     assert "is not the edge's forbidden list" in problem
+
+
+# -- every `*.core` is held to rule 3 (S1018, BL-1033; broad review B-3) -----------------------------------------------
+
+CORE_EXCEPTIONS = {
+    "app.boot.core": "BL-1064: reads the platform's outcome types from modules that do I/O; `boot-core-direct` holds "
+    "its own imports",
+}
+"""Every `*.core` of `app` that `cores-pure` does not hold, each with its backlog row and the contract that holds what
+it can (ARCHITECTURE.md §2.4 rule 3)."""
+
+
+def cores(src: Path) -> set[str]:
+    """Every module or package named `core` anywhere in `app`, by what is on disk."""
+    app = src / "app"
+    packages = {".".join(p.parent.relative_to(src).parts) for p in app.rglob("__init__.py") if p.parent.name == "core"}
+    modules = {".".join((*p.parent.relative_to(src).parts, "core")) for p in app.rglob("core.py")}
+    return packages | modules
+
+
+def core_problems(text: str, found: set[str]) -> list[str]:
+    held = set(_lines(_contract(text, "cores-pure")["source_modules"]))
+    excepted = set(_lines(_contract(text, "boot-core-direct")["source_modules"]))
+    out = [f"{c}: under no purity contract" for c in sorted(found - held - set(CORE_EXCEPTIONS))]
+    out += [f"{c}: an exception the contract file does not hold" for c in sorted(set(CORE_EXCEPTIONS) - excepted)]
+    return out
+
+
+def test_every_core_is_pure_or_a_named_exception() -> None:
+    found = cores(BACKEND / "src")
+    assert {"app.importing.core", "app.boot.core"} <= found  # the inventory reads the real tree
+    assert core_problems(CONTRACTS, found) == []
+    assert set(CORE_EXCEPTIONS) <= found  # no stale exception
+
+
+def test_a_new_slice_core_outside_the_contract_is_reported(tree: Path) -> None:
+    plant(tree, "app.accounts.core.planted", "")
+    assert core_problems(CONTRACTS, cores(tree)) == ["app.accounts.core: under no purity contract"]
+
+
+def test_the_per_slice_layers_cover_every_slice() -> None:
+    containers = set(_lines(_contract(CONTRACTS, "slice-layers")["containers"]))
+    assert containers == layered(CONTRACTS)[1]

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 from ledger_engine.fs.port import FileSystem, FoldRule, Resolved
-from ledger_engine.ledger.core import paths as core
+from ledger_engine.kernel import paths as core
 from ledger_engine.ledger.paths import canonical_path, identify, path_key
 from tests.fakes.memfs import MemFS
 from tests.macos_only import MACOS_ONLY

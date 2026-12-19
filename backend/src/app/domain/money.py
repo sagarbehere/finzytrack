@@ -3,7 +3,7 @@
 
 - `plain(d)` writes a number in plain positional notation with the scale it has: `0.00000000`, never `0E-8`; `100`,
   never `1E+2`. It is the sidecar's one home of the `number-format` concept (the engine's is the mirror's
-  `rows.number`; `scripts/concept_counters.py`), so the wire and the mirror write numbers alike.
+  `values.number`; `scripts/concept_counters.py`), so the wire and the mirror write numbers alike.
 - `PLAIN_NOTATION` is the shape of that notation on the wire (S0238 round 2).
 - `exact_sum(values)` adds decimal texts or `Decimal`s with no rounding: the context's precision is the largest
   `decimal` allows, and an inexact or rounded step raises (`decimal.Inexact`), so a total is exact or is not given. A
@@ -68,5 +68,5 @@ def negated(value: Decimal) -> Decimal:
 
 # @concept number-format
 def plain(value: Decimal) -> str:
-    """Plain positional notation with the scale the number has (`format(d, "f")`, as the mirror's `rows.number`)."""
+    """Plain positional notation with the scale the number has (`format(d, "f")`, as the engine's `values.number`)."""
     return format(value, "f")

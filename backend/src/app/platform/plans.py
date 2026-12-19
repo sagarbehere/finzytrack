@@ -58,6 +58,8 @@ PlanId = NewType("PlanId", str)
 PreviewHash = NewType("PreviewHash", str)
 """The SHA-256 (hex) of what the preview showed (the module's docstring; ARCHITECTURE §2.6)."""
 
+type Released = Literal["released", "gone", "claimed", "taken", "unknown"]
+"""What `PlanStore.release` found (S1013)."""
 type Fate = Literal["used", "gone", "unknown"]
 """What became of a plan the store no longer gives (`PlanStore.fate`; S0117 round 3)."""
 
@@ -68,12 +70,22 @@ type PlanClass = Literal["window", "ai"]
 @dataclass(frozen=True, slots=True)
 class PlanCaller:
     """Who asked for a plan or its apply (shared-layer §2.1's `Caller`, as the platform keeps it): the window, an
-    outside agent, or the built-in assistant; `client` its own name as claimed (never verified), `conversation` its
-    thread, if any. Both texts are the caller's (untrusted)."""
+    outside AI app, or the built-in assistant; `conversation` its thread, if any (the caller's text, untrusted).
+
+    **Identity is by key id** (S1006, K1c; `design/specs/verticals/S-K-ai-app-keys.md` §10): an AI app is its key,
+    `key` (the key's id, set by the MCP route from the key the list admitted; never a secret), and `client` is only a
+    name shown: the key's name at the call (chosen by the user), or for a record or session written before keys the
+    name the app claimed. Whether two callers are the same is `same`, `(kind, key, conversation)`, never the name; the
+    dataclass's `==` still compares every field (so a record's round trip keeps its name: D1)."""
 
     kind: CallerKind
     client: str | None = None
     conversation: str | None = None
+    key: str | None = None
+
+    def same(self, other: PlanCaller) -> bool:
+        """Whether `other` is this very caller: the same kind, key and conversation, whatever either's name (S1006)."""
+        return (self.kind, self.key, self.conversation) == (other.kind, other.key, other.conversation)
 
 
 WINDOW: Final = PlanCaller("window")
@@ -157,6 +169,10 @@ class Binding:
     undoing: UndoneFacts | None = None
     """What the undo's propose showed of the change it undoes (S0267), so a plan shown for one change is never applied
     under another's facts."""
+    review_reasons: tuple[tuple[str, int], ...] = ()
+    """The reasons the server knows a save of this plan must open the review (S1013; shared-layer §2.4 item 3,
+    `app.ops.proposal.ReviewReason`), each its kind and count; bound into the hash only when there is one, so every
+    plan made before keeps its hash. Not yet in the change's trail record (BL-1016)."""
 
 
 NO_BINDING: Final = Binding()
@@ -204,9 +220,9 @@ def _old_value(o: PreviewOld) -> list[object]:
 
 
 def _binding_value(b: Binding) -> dict[str, object]:
-    return {
+    value: dict[str, object] = {
         "op": b.op,
-        "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation],
+        "proposer": [b.proposer.kind, b.proposer.client, b.proposer.conversation, b.proposer.key],
         "reason": b.reason,
         "summary": b.summary,
         "net_effect": [[d.account, d.commodity, d.delta] for d in b.net_effect],
@@ -238,11 +254,19 @@ def _binding_value(b: Binding) -> dict[str, object]:
         else [
             b.undoing.change_id,
             b.undoing.at.isoformat(),
-            [b.undoing.proposer.kind, b.undoing.proposer.client, b.undoing.proposer.conversation],
-            [b.undoing.applier.kind, b.undoing.applier.client, b.undoing.applier.conversation],
+            [
+                b.undoing.proposer.kind,
+                b.undoing.proposer.client,
+                b.undoing.proposer.conversation,
+                b.undoing.proposer.key,
+            ],
+            [b.undoing.applier.kind, b.undoing.applier.client, b.undoing.applier.conversation, b.undoing.applier.key],
             b.undoing.summary,
         ],
     }
+    if b.review_reasons:  # S1013: only when there is one, so the plans made before keep their hashes
+        value["review_reasons"] = [[k, n] for k, n in b.review_reasons]
+    return value
 
 
 def preview_hash(
@@ -457,6 +481,27 @@ class PlanStore:
             self._claims.pop(plan.plan_id, None)
             self._remember_used(plan.plan_id, Used(workspace, change_id, plan.preview_hash, plan.binding.proposer))
             return plan
+
+    def release(self, workspace: str, plan_id: str) -> Released:
+        """A plan a draft holds is given up (S1013, A-transactions B.2.3 "The lifetime rule"; owner's policy A of
+        2026-12-18, "a proposed draft is final"), in one step under the store's lock, so no apply claims it between
+        the look and the release: `released` (it was held unclaimed here and is let go now, never to be applied),
+        `gone` (let go unconfirmed in this run: its TTL, a switch, room for newer plans: never applied), `claimed` (an
+        apply holds it: its save may land), `taken` (an apply took it in this run), `unknown` (the store does not know
+        it: another workspace's, an earlier run's, or one its bounded memory of used and let-go ids has forgotten)."""
+        with self._lock:
+            self._drop_expired()
+            pid = PlanId(plan_id)
+            plan = self._plans.get(pid)
+            if plan is not None and plan.workspace == workspace:
+                if pid in self._claims:
+                    return "claimed"
+                self._let_go(pid)
+                return "released"
+            u = self._used.get(pid)
+            if u is not None and u.workspace == workspace:
+                return "taken"
+            return "gone" if self._gone.get(pid) == workspace else "unknown"
 
     def used(self, workspace: str, plan_id: str) -> bool:
         """This workspace's plan of that id was taken (confirmed) in this session, as far as the store remembers

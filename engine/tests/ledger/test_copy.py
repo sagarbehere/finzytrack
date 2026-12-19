@@ -31,11 +31,11 @@ from dataclasses import dataclass, field
 import pytest
 
 from ledger_engine.fs.port import AclEntry, LegacyAbsent, LegacyHeld
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger import copy_check, overlay
 from ledger_engine.ledger.copy import CopyPlan, CopyPorts, outcome, run
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import FileEntry, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger.create import MANIFEST_DIR, TARGET, Created, CreateOutcome, NewFile, NotCreated
 from ledger_engine.ledger.paths import path_key
 from tests.fakes.memfs import Crash, MemFS

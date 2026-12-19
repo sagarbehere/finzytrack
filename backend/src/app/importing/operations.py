@@ -70,9 +70,10 @@ from pydantic import BaseModel, Field
 from app.domain.accounts import STATEMENT_KINDS
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, check_head, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
-from app.importing.core.session import FAMILY, SOURCE_NAME
+from app.importing.core.session import SOURCE_NAME
 from app.importing.core.statement import Statement, check_ofx
 from app.importing.reading import AnchorFrom, draft_of, source_facts
+from app.importing.session_family import FAMILY
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
 from app.ops.context import OpContext, unavailable
@@ -103,10 +104,12 @@ from app.platform.sessions import (
     Stale,
     Step,
     StoppedWrite,
+    TooLarge,
     Unknown,
     Unreadable,
     View,
 )
+from app.platform.staged import count_key
 from app.workspaces.queues import creation_key, session_key
 
 __all__ = ["OPERATIONS"]
@@ -160,7 +163,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
-    mine = v.owner == viewer.as_plan()
+    mine = v.owner.same(viewer.as_plan())  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
         state=v.state,
@@ -224,7 +227,7 @@ def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
             raise error(ErrorCode.SESSION_UNKNOWN)
         case NotNow(held=True):
             raise error(ErrorCode.SESSION_HELD)
-        case NotNow() | Stale() | Full() | StoppedWrite():  # pragma: no cover (not a discard's outcome)
+        case NotNow() | Stale() | Full() | StoppedWrite() | TooLarge():  # pragma: no cover (not a discard's outcome)
             raise error(ErrorCode.INTERNAL)
 
 
@@ -560,7 +563,7 @@ def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> Non
         held = store.view(owner, session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
-    if isinstance(held, Unknown) or held.owner != owner:
+    if isinstance(held, Unknown) or not held.owner.same(owner):
         raise error(ErrorCode.SESSION_UNKNOWN)
 
 
@@ -583,7 +586,8 @@ def _parsed(out: Outcome) -> Parsed:
 def _parse_queue(caller: Caller, inp: ParseFile) -> tuple[str, ...]:
     if inp.session_id is not None:
         return (session_key(FAMILY.name, inp.session_id),)
-    return (creation_key(FAMILY.name, caller.kind, caller.client),)
+    kind, who = count_key(caller.as_plan())  # BL-1007: the creation turn by key, as the count (S1006)
+    return (creation_key(FAMILY.name, kind, who),)
 
 
 def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
@@ -594,7 +598,7 @@ def _drafts(ctx: OpContext, inp: ListDrafts) -> DraftsPage:
         v = store.view(viewer, inp.session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
-    if isinstance(v, Unknown) or v.owner != viewer:  # the window sees an AI's import as one line only
+    if isinstance(v, Unknown) or not v.owner.same(viewer):  # the window sees an AI's import as one line only
         raise error(ErrorCode.SESSION_UNKNOWN)
     sources = [x for x in v.sources if inp.source_id is None or x.source_id == inp.source_id]
     if inp.source_id is not None and not sources:

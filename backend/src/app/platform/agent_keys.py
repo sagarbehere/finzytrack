@@ -66,8 +66,11 @@ the file's (`note_use` answers True at most once per key per day, and the caller
 not wait for); `save_uses` writes under the store's lock from the published list, so it never undoes a change, and a
 list that is not ours is never written. `note_use` and each publish, which keeps only the listed keys' uses (INV-10),
 share one small lock held for a dict build, so a use noted while a write publishes is kept. A failed write changes
-nothing and is not asked again that day; the call is never failed by it. Stated: after a crash or a failed write,
-they may lag a day.
+nothing and is not asked again that day (a change to the list that day still writes the uses); the call is never
+failed by it. Stated: a crash or a stop at the moment of a day's first call (a stop cancels the write if no worker
+has started it yet, S1001) loses that day's use with the memory that held it, and it is never written: the file keeps
+the last day written, which can be several days back, until a call after the next start writes its own day. A failed
+write leaves the file the same way until a later day's first call (or a change to the list).
 
 Stated limits: a hand edit of the file while the app runs is not seen until the next start, and the next change
 replaces it (as every app-level file).
@@ -101,7 +104,9 @@ from app.platform.clock import Clock
 
 __all__ = [
     "FORMAT",
+    "ID_PATTERN",
     "KEYS_FILE",
+    "KEY_ID_PATTERN",
     "KEY_PATTERN",
     "MAX_BYTES",
     "MAX_KEYS",
@@ -150,7 +155,10 @@ ID_BYTES: Final = 8
 SECRET_BYTES: Final = 32
 KEY_PATTERN: Final = re.compile(r"ftk_([A-Za-z0-9_-]{11})_([A-Za-z0-9_-]{43})")
 """A key, read only with `fullmatch` (the design's `^ftk_[A-Za-z0-9_-]{11}_[A-Za-z0-9_-]{43}$`)."""
+KEY_ID_PATTERN: Final = r"^[A-Za-z0-9_-]{11}$"
+"""A key's id as an input's pattern (S1006: `changes.list`'s `key`); `ID_PATTERN` reads it with `fullmatch`."""
 ID_PATTERN: Final = re.compile(r"[A-Za-z0-9_-]{11}")
+"""A key's id (not secret: it finds the entry), read only with `fullmatch` (the trail's callers too, S1006)."""
 HASH_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 OBJECT_START: Final = re.compile(rb"\A[ \t\n\r]*\{")
 SIGNIFICANT: Final = re.compile(rb'["{}\[\]]')
@@ -534,6 +542,20 @@ class AgentKeys:
         stored = entry.hash if usable and entry is not None and entry.hash is not None else DUMMY
         same = hmac.compare_digest(key_hash(key_id, secret), stored)
         return entry if same and usable else None
+
+    def in_force(self, key_id: str) -> KeyEntry | None:
+        """The key's entry in force when the list admits the key `key_id` now (S1006, BL-0552: the dispatcher's check
+        again, after the MCP route's `check`; S1008, K2: its level and its limit): listed, its fingerprint kept (not
+        revoked), not blocked; else None. In memory, no wait. While a change of the key is written, the entry is the
+        more restricted of the old and the new (the module's docstring). Reads the entries first, then the blocked
+        set, as `check` does: a failed write restricts the entry, blocks the key, then puts the entry back
+        (`_write`), so an entry read before the block is the restricted one or the one before the change."""
+        entry = self._entries.get(key_id)
+        return entry if entry is not None and entry.hash is not None and key_id not in self._blocked else None
+
+    def admits(self, key_id: str) -> bool:
+        """Whether the list admits the key `key_id` now (`in_force`)."""
+        return self.in_force(key_id) is not None
 
     def note_use(self, key_id: str, seen_as: str | None) -> bool:
         """Note that a call the gate admitted used the key `key_id` (which `check` admitted), now, as the app that

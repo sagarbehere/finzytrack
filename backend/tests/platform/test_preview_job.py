@@ -49,6 +49,7 @@ from app.platform.errors import (
     ContractStepDetails,
     EncryptedFileDetails,
     ErrorCode,
+    TargetsDetails,
     UndoFileDetails,
     WorkspaceNotReadyDetails,
     WritesPausedDetails,
@@ -559,6 +560,31 @@ def test_an_undos_bad_request_is_our_fault_never_the_callers_input(make: Any) ->
     `VALIDATION_FAILED`, whose words blame the caller (`txn.add` keeps it, above)."""
     rig = make({"preview": [refused("plan", "bad_request")]})
     assert error_of(undo_preview(rig)) == (ErrorCode.INTERNAL, None)
+
+
+BATCH_ORDER = PreviewOrder(generation=3, mutator="txn.batch", request={"deletes": []})
+
+
+@pytest.mark.parametrize(
+    ("reason", "code", "details"),
+    [
+        ("target_changed", ErrorCode.TARGET_CHANGED, TargetsDetails(())),
+        ("target_ambiguous", ErrorCode.TARGET_AMBIGUOUS, TargetsDetails(())),
+        ("target_not_editable", ErrorCode.TARGET_NOT_EDITABLE, TargetsDetails(())),
+        ("identity_key", ErrorCode.IDENTITY_KEY, None),
+        ("nothing_to_change", ErrorCode.NOTHING_TO_CHANGE, None),
+        ("targets_unread", ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan")),
+    ],
+)
+def test_a_batchs_refusals_have_their_codes_and_another_mutators_do_not(
+    make: Any, reason: str, code: ErrorCode, details: object
+) -> None:
+    """S1013 (A-transactions TS6): `txn.batch`'s target and request refusals (the engine names no target); a rows
+    read that failed stays a check that could not run (INV-22); the same reason from another producer keeps its old
+    code."""
+    rig = make({"preview": [refused("plan", reason)] * 2})
+    assert error_of(undo_preview(rig, BATCH_ORDER)) == (code, details)
+    assert error_of(undo_preview(rig, ORDER)) == (ErrorCode.WRITE_REFUSED_CHECK_FAILED, ContractStepDetails("plan"))
 
 
 @pytest.mark.parametrize(

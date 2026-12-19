@@ -51,12 +51,13 @@ from dataclasses import dataclass, field
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, FileSystem, LegacyAbsent, LegacyHeld, LegacyLocks, Lock
+from ledger_engine.kernel import place
+from ledger_engine.kernel.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import copy_check, create, fingerprint, fresh_load, loads_same, overlay
 from ledger_engine.ledger.core import copy_layout as cl
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, FileState, Fingerprint, LedgerSet
 from ledger_engine.ledger.create import CreateOutcome, CreatePlan, Facts, NewFile, Run, Stop, Streamed
 from ledger_engine.ledger.handles import join
 from ledger_engine.ledger.paths import path_key
@@ -109,7 +110,7 @@ def parsed_from(data: bytes, filename: str) -> cl.Parsed:
     `document` directive's line and resolved file."""
     entries, _, options = port.parse_string(data, filename)
     docs = [
-        (int(e.meta["lineno"]), str(e.filename))
+        (place.line(e.meta), str(e.filename))
         for e in entries
         if isinstance(e, port.Document) and e.meta.get("filename") == filename
     ]

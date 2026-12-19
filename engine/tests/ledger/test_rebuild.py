@@ -30,9 +30,9 @@ import beancount.parser.parser as parser_module
 import pytest
 
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, decode, digest
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay, rebuild
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, decode, digest
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.mirror import publish as pb

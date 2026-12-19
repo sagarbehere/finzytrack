@@ -13,8 +13,9 @@ from pathlib import Path
 import pytest
 from beancount.loader import LoadError
 
+from ledger_engine.kernel.values import meta_json
 from ledger_engine.mirror.core import schema
-from ledger_engine.mirror.core.rows import error_rows, meta_json
+from ledger_engine.mirror.core.rows import error_rows
 
 from .support import STAMP, TODAY, build_text, one, rows
 
@@ -475,7 +476,7 @@ def test_ledger_errors(tmp_path: Path) -> None:
 
 def test_an_error_with_a_file_but_no_line_has_a_null_line() -> None:
     # A plugin's error may name a file and no line; v0.2.2 wrote NULL (surface.toml `line_number`, change "same").
-    (row,) = error_rows([LoadError({"filename": "plugins/check.py"}, "plugin failed", None)])
+    (row,) = error_rows([LoadError({"filename": "plugins/check.py"}, "plugin failed", None)]).errors
     assert row[1:3] == ("plugins/check.py", None)
 
 

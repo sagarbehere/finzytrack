@@ -1,10 +1,13 @@
 """The mirror's SQL surface: its tables, their columns and the DDL that creates them (ADR-0015, ADR-0048; spec
 design/specs/mirror/README.md "Three layers" and surface.toml). Pure: names and text only.
 
-Three layers per table: the base table `m_<name>` (internal; every column), the public view `r_<name>` (the columns
-documented for user SQL), and the compatibility view under the v0.2.2 name (exactly v0.2.2's columns, in v0.2.2's
-order, read from `r_<name>`; `meta` has no public view and its compatibility view reads `m_meta`). Every view column
-is a plain reference to a base column, so it keeps the column's declared type and affinity (README "Three layers").
+Three layers per table: the base table `m_<name>` (internal; every column not stored elsewhere), the public view
+`r_<name>` (the columns documented for user SQL), and the compatibility view under the v0.2.2 name (exactly v0.2.2's
+columns, in v0.2.2's order, read from `r_<name>`; `meta` has no public view and its compatibility view reads
+`m_meta`). Every view column is a plain reference to a base column, so it keeps the column's declared type and
+affinity (README "Three layers"). A column stored elsewhere (`Column.stored_in`, S1022: `ledger_errors.entry_json`,
+each distinct entry once in `m_ledger_error_entries`) is read by the public view through a `LEFT JOIN` on that
+table's `id`, so the view keeps every row of its base table, in the base table's order.
 
 This list is checked against `surface.toml` by `engine/tests/mirror/test_surface.py`, on the built file (BL-0057);
 `engine/scripts/gen_mirror_ddl.py` writes the DDL snapshot `contracts/mirror-ddl.sql` from it (S0234). Base tables carry
@@ -26,10 +29,20 @@ SURFACE_VERSION: Final = 1
 
 
 @dataclass(frozen=True, slots=True)
+class Stored:
+    """Where a column stored elsewhere lives (S1022): the column of the same name of the internal table
+    `m_<table>`, in the row whose `id` is this table's `key` column (NULL there: the column is NULL)."""
+
+    table: str
+    key: str
+
+
+@dataclass(frozen=True, slots=True)
 class Column:
     name: str
     type: SqlType
     public: bool = True
+    stored_in: Stored | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +67,11 @@ class Table:
     @property
     def public(self) -> tuple[Column, ...]:
         return tuple(c for c in self.columns if c.public)
+
+    @property
+    def base_columns(self) -> tuple[Column, ...]:
+        """The base table's columns, in order: the columns not stored elsewhere (a row's layout)."""
+        return tuple(c for c in self.columns if c.stored_in is None)
 
 
 TABLES: Final[tuple[Table, ...]] = (
@@ -363,10 +381,20 @@ TABLES: Final[tuple[Table, ...]] = (
             Column("source_file", TEXT),
             Column("line_number", INTEGER),
             Column("message", TEXT),
-            Column("entry_json", TEXT),
+            Column("entry_json", TEXT, stored_in=Stored("ledger_error_entries", "entry_id")),
             Column("error_type", TEXT),
+            Column("entry_id", INTEGER, public=False),
         ),
         legacy=("id", "source_file", "line_number", "message", "entry_json"),
+    ),
+    Table(
+        "ledger_error_entries",
+        (
+            Column("id", INTEGER, public=False),
+            Column("entry_json", TEXT, public=False),
+        ),
+        legacy=None,
+        indexes=(("id",),),
     ),
     Table(
         "training_data",
@@ -403,14 +431,30 @@ def index_statements() -> list[str]:
     ]
 
 
+def _public_view(t: Table) -> str:
+    """`r_<name>`: the public columns read from the base table, or, when one is stored elsewhere, from the base table
+    `t` and each table its stored columns live in (`s1`, `s2`, ... in the order first named), joined `LEFT` on that
+    table's `id`, so every base row stays, in its order. Each column is a plain reference (README "Three layers")."""
+    stored = list(dict.fromkeys(c.stored_in for c in t.public if c.stored_in is not None))
+    # S608: every name is a constant of TABLES above, none comes from a ledger or a user.
+    if not stored:
+        return f"CREATE VIEW {t.view} AS SELECT {_names(t.public)} FROM {t.base}"  # noqa: S608
+    alias = {s: f"s{n}" for n, s in enumerate(stored, start=1)}
+    columns = ", ".join(f"t.{c.name}" if c.stored_in is None else f"{alias[c.stored_in]}.{c.name}" for c in t.public)
+    joins = "".join(f" LEFT JOIN m_{s.table} AS {a} ON {a}.id = t.{s.key}" for s, a in alias.items())
+    return f"CREATE VIEW {t.view} AS SELECT {columns} FROM {t.base} AS t{joins}"  # noqa: S608
+
+
 def statements(*, indexes: bool = True) -> list[str]:
     """The DDL, one statement each: the base tables, their indexes (unless `indexes` is False), then the public views,
     then the compatibility views."""
-    out = [f"CREATE TABLE {t.base} (\n" + ",\n".join(f"  {c.name} {c.type}" for c in t.columns) + "\n)" for t in TABLES]
+    out = [
+        f"CREATE TABLE {t.base} (\n" + ",\n".join(f"  {c.name} {c.type}" for c in t.base_columns) + "\n)"
+        for t in TABLES
+    ]
     if indexes:
         out += index_statements()
-    # S608: every name is a constant of TABLES above, none comes from a ledger or a user.
-    out += [f"CREATE VIEW {t.view} AS SELECT {_names(t.public)} FROM {t.base}" for t in TABLES if t.public]  # noqa: S608
+    out += [_public_view(t) for t in TABLES if t.public]
     out += [
         f"CREATE VIEW {t.name} AS SELECT {_names(t.legacy)} FROM {t.view if t.public else t.base}"  # noqa: S608
         for t in TABLES

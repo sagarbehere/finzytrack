@@ -123,11 +123,28 @@ describe('[S0046] the generated API types', () => {
       | 'ANCHOR_NOT_OPEN'
       | 'ANCHOR_WRONG_CURRENCY'
       | 'SOURCE_UNKNOWN' // S1500 fix round 1 (V-7): import.drafts.list's source id
+      | 'DRAFT_UNKNOWN' // S1012: the Transactions drafts (A-transactions B.2.2)
+      | 'DRAFT_STALE'
+      | 'DRAFTS_FULL'
+      | 'DRAFT_UNREADABLE'
+      | 'DRAFT_NEWER'
+      | 'DRAFT_TOO_LARGE'
+      | 'DRAFT_HELD' // S1013 (A-transactions TS6): a save of the draft's plan may still land
+      | 'DRAFT_SAVED' // S1013 round 1: the draft's last save landed
+      | 'DRAFT_UNSETTLED' // S1013 round 2: this run cannot tell whether the draft's save landed
+      | 'DRAFT_PROPOSED' // S1013 round 2: a proposed draft takes no stage
+      | 'TARGET_CHANGED'
+      | 'TARGET_AMBIGUOUS'
+      | 'TARGET_NOT_EDITABLE'
+      | 'IDENTITY_KEY'
+      | 'NOTHING_TO_CHANGE'
       | 'SWITCH_BROKEN'
       | 'CONFIRMATION_CHANGED'
       | 'CALLER_NOT_ALLOWED'
       | 'AGENT_ACCESS_OFF' // S0232: the agents' caller policy (shared-layer §4.2)
       | 'AGENT_NO_KEY' // S0331: an AI app's call with no key the list admits
+      | 'AGENT_READ_ONLY' // S1008: a "Read only" key's call of a tool that is not a query
+      | 'AGENT_CHANGE_LIMIT' // S1008: an AI app's change past its changes per hour
       | 'AGENT_SWITCH_NOT_SAVED' // S0248: the "Allow AI agents" switch could not be saved; agents are off
       | 'AGENT_KEYS_UNAVAILABLE' // S0323: the AI app keys' list is damaged, newer, unreadable or shared
       | 'AGENT_KEYS_FULL'

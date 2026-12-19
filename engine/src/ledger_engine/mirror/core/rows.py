@@ -19,32 +19,23 @@ workspace format and the publish own them (BL-0113).
 from __future__ import annotations
 
 import decimal
-import hashlib
 import json
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Any, Final, cast
 
+from ledger_engine.kernel import grammar, place, values
+from ledger_engine.kernel.place import Key
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import grammar
 from ledger_engine.mirror.core import iso4217, schema
 
 type Value = str | int | None
 type Row = tuple[Value, ...]
 
-# README "Exact numbers": 64 significant digits; a result that would need rounding raises instead of rounding.
-EXACT: Final = decimal.Context(
-    prec=64, traps=[decimal.Inexact, decimal.InvalidOperation, decimal.Overflow, decimal.DivisionByZero]
-)
-SOURCE_PREFIXES: Final = ("Assets:", "Liabilities:")  # v0.2.2's literal text (README "Ids")
-SOURCE_ROOTS: Final = ("Assets", "Liabilities")  # v0.2.2's `_compute_source_account` (README "`source_account`")
-CATEGORY_KINDS: Final = ("Income", "Expenses")
-HOLDING_KINDS: Final = ("Assets", "Liabilities")  # the account kinds that can hold a balance (`only_at_cost`)
 CASH_CLASSES: Final = frozenset({"cash", "currency"})  # `asset-class` values that mean cash (README "`is_currency`")
-KINDS: Final = ("Assets", "Liabilities", "Equity", "Income", "Expenses")
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,43 +62,7 @@ class InexactError(Exception):
         self.column = column
 
 
-# ---- conversions (README "Exact numbers", "Metadata JSON") ------------------------------------------------------
-
-
-# @concept number-format
-def number(value: Decimal | None) -> str | None:
-    """Plain positional notation with the scale the number has (`format(d, "f")`, never `1E-8`)."""
-    return None if value is None else format(value, "f")
-
-
-def iso(value: date | None) -> str | None:
-    """A date as ISO text. Typed optional: a plugin may hand over a lot without a date, which is written as NULL."""
-    return None if value is None else value.isoformat()
-
-
-def json_value(value: Any) -> Any:
-    """README "Metadata JSON": a Decimal is a string, a date an ISO string, a tuple (an Amount, a Beancount entry)
-    and a set arrays (a set's elements sorted by their JSON text, so the text is the same on every build: `{9, 10}`
-    gives `[10, 9]`), anything else not native to JSON its Python text."""
-    if isinstance(value, Decimal):
-        return str(value)
-    if isinstance(value, date | datetime):
-        return value.isoformat()
-    if value is None or isinstance(value, str | int | float | bool):
-        return value
-    if isinstance(value, dict):
-        items = cast("dict[Any, Any]", value)  # metadata keys and values are any Beancount value
-        return {k if isinstance(k, str) else str(k): json_value(v) for k, v in items.items()}
-    if isinstance(value, set | frozenset):
-        return sorted((json_value(v) for v in cast("Iterable[Any]", value)), key=json.dumps)
-    if isinstance(value, list | tuple):
-        return [json_value(v) for v in cast("Iterable[Any]", value)]
-    return str(value)
-
-
-def meta_json(meta: Mapping[str, Any] | None) -> str | None:
-    """A directive's or posting's metadata as JSON; NULL when it has none (v0.2.2)."""
-    return json.dumps(json_value(dict(meta))) if meta else None
+# ---- tags and links (README "Metadata JSON") ----------------------------------------------------------------------
 
 
 def tag_list(items: frozenset[str] | None) -> str:
@@ -120,24 +75,6 @@ def tag_list_or_null(items: frozenset[str] | None) -> str | None:
     return json.dumps(sorted(items)) if items else None
 
 
-def meta_text(value: Any) -> str:
-    """A metadata value as the ids read it: its Python text."""
-    return value if isinstance(value, str) else str(value)
-
-
-# @concept account-kinds
-def kinds(options: port.OptionsMap) -> dict[str, str]:
-    """Root name as written -> canonical kind, through the ledger's `name_*` options (ADR-0024)."""
-    roots = grammar.account_roots(options)
-    names = (roots.assets, roots.liabilities, roots.equity, roots.income, roots.expenses)
-    return dict(zip(names, KINDS, strict=True))
-
-
-type Place = tuple[object, object]
-"""Where an entry stands, as its metadata says: its `filename` and `lineno` values as Beancount (or a user's own
-metadata line) set them."""
-
-
 @dataclass(frozen=True, slots=True)
 class Written:
     """One posting of a parsed transaction as written, in the form the mirror's as-written columns hold it (README
@@ -145,7 +82,7 @@ class Written:
     `price_number` (the number as written, the total for `@@`), `cost` (`{}`, `{{}}` or None) with `cost_numbers`
     (JSON: `per`, `total`, `currency`, `date`, `label` as written), and `auto` (1 when the number was left out)."""
 
-    place: Place
+    place: Key
     price: str | None
     price_number: str | None
     cost: str | None
@@ -179,7 +116,7 @@ KEYED: Final[tuple[type, ...]] = (
 Prices, events, commodities, custom and query directives are not keyed (nothing targets them; a ledger may hold many
 prices)."""
 
-type Spot = tuple[type, Place]
+type Spot = tuple[type, Key]
 """A parsed directive's kind (its Beancount class, one of `KEYED`) and its place. Kinds are kept apart: Beancount
 puts a `pad`'s padding transaction at the pad's place, and it must not take the pad's digest."""
 
@@ -194,10 +131,10 @@ def cost_numbers(form: port.WrittenPosting) -> str | None:
         return None
     return json.dumps(
         {
-            "per": number(form.cost_per),
-            "total": number(form.cost_total),
+            "per": values.number(form.cost_per),
+            "total": values.number(form.cost_total),
             "currency": form.cost_currency,
-            "date": iso(form.cost_date),
+            "date": values.iso(form.cost_date),
             "label": form.cost_label,
         }
     )
@@ -210,7 +147,7 @@ def written(
     a posting has no place or no record."""
     out: list[Written] = []
     for posting in txn.postings:
-        at = place(posting.meta)
+        at = place.key(posting.meta)
         form = None if at is None else forms.get(cast("port.WrittenPlace", at))
         if at is None or form is None:
             return None
@@ -218,7 +155,7 @@ def written(
             Written(
                 at,
                 form.price,
-                number(form.price_number),
+                values.number(form.price_number),
                 form.cost,
                 cost_numbers(form),
                 int(form.auto),
@@ -227,48 +164,7 @@ def written(
     return tuple(out)
 
 
-def place(meta: Mapping[str, Any] | None) -> Place | None:
-    """The entry's place, or None when its metadata lacks one or holds a value that cannot name it (unhashable: only a
-    plugin can put one there)."""
-    if not meta or "filename" not in meta or "lineno" not in meta:
-        return None
-    at: Place = (meta["filename"], meta["lineno"])
-    try:
-        hash(at)
-    except TypeError:
-        return None
-    return at
-
-
-def location(meta: Mapping[str, Any] | None) -> tuple[str, int] | None:
-    if not meta or meta.get("filename") is None:
-        return None
-    return str(meta["filename"]), int(meta.get("lineno") or 0)
-
-
-# ---- TransactionId and content hash (README "Ids"; INV-21) -------------------------------------------------------
-
-
-def hash_input(txn: port.Transaction) -> str:
-    """v0.2.2's content-hash text: `date|payee|narration|amount|account`."""
-    meta = txn.meta or {}
-    if "source_account" in meta:
-        chosen: Any = meta["source_account"]
-    else:
-        chosen = next((p.account for p in txn.postings if p.account.startswith(SOURCE_PREFIXES)), None)
-    if not chosen:  # absent, empty text, or a value Python treats as false
-        chosen = txn.postings[0].account if txn.postings else ""
-    amount = "0"
-    if isinstance(chosen, str):  # text against text
-        for p in txn.postings:
-            if p.account == chosen and p.units is not None:
-                amount = f"{p.units.number} {p.units.currency}"  # str(Decimal), not the mirror's notation
-                break
-    return f"{txn.date.isoformat()}|{txn.payee or ''}|{txn.narration or ''}|{amount}|{meta_text(chosen).strip()}"
-
-
-def content_hash(txn: port.Transaction) -> str:
-    return hashlib.sha256(hash_input(txn).encode("utf-8")).hexdigest()
+# ---- TransactionId (README "Ids"; INV-21; the content hash is `kernel.values.content_hash`) ------------------------
 
 
 def first_import_key(txn: port.Transaction) -> str | None:
@@ -287,9 +183,9 @@ def transaction_ids(txns: Sequence[port.Transaction], hashes: Sequence[str]) -> 
     for txn, digest in zip(txns, hashes, strict=True):
         meta = txn.meta or {}
         if "id" in meta:
-            out.append(meta_text(meta["id"]))
+            out.append(values.meta_text(meta["id"]))
         elif "transaction_id" in meta:
-            out.append(meta_text(meta["transaction_id"]))
+            out.append(values.meta_text(meta["transaction_id"]))
         elif (key := first_import_key(txn)) is not None:
             out.append(f"k:{key}")
         else:
@@ -303,14 +199,14 @@ def source_account(txn: port.Transaction, posting: port.Posting) -> str | None:
     the other leg of two; else the first other `Assets`/`Liabilities` leg (literal roots, as v0.2.2); else NULL."""
     meta = txn.meta or {}
     if "source_account" in meta:
-        return meta_text(meta["source_account"])
+        return values.meta_text(meta["source_account"])
     keyed = next((p for p in txn.postings if p.meta and "import-key" in p.meta), None)
     if keyed is not None:
         return keyed.account
     others = [p for p in txn.postings if p is not posting]
     if len(txn.postings) == 2 and others:
         return others[0].account
-    return next((p.account for p in others if grammar.account_root(p.account) in SOURCE_ROOTS), None)
+    return next((p.account for p in others if grammar.account_root(p.account) in values.SOURCE_ROOTS), None)
 
 
 # ---- tables -------------------------------------------------------------------------------------------------------
@@ -330,7 +226,7 @@ def parsed_at(kind: type, entry: port.Directive, keys: ParseKeys) -> Parsed | No
     document Beancount found in a documents folder, one a plugin made at a place of its own or another directive's),
     and, for a kind other than a transaction, when the entry names another account or date than the parsed line (a
     plugin's copy or change of a written directive that keeps its metadata)."""
-    at = place(entry.meta)
+    at = place.key(entry.meta)
     parsed = None if at is None else keys.get((kind, at))
     if parsed is None or parsed.names is None:
         return parsed
@@ -345,7 +241,7 @@ def loaded_keys(entries: Sequence[port.Directive], keys: ParseKeys) -> ParseKeys
     twice: dict[Spot, None] = {}
     for entry in entries:
         kind = type(entry)
-        at = place(entry.meta)
+        at = place.key(entry.meta)
         if kind is port.Transaction or kind not in KEYED or at is None or parsed_at(kind, entry, keys) is None:
             continue
         if (kind, at) in seen:
@@ -371,13 +267,13 @@ def written_columns(parsed: Parsed | None) -> Callable[[port.Posting], tuple[Val
     plugin that keeps the posting's metadata; NOT_WRITTEN for a posting at no written place (one a plugin made, with
     no metadata or the transaction's own) and for every posting of a transaction with no parsed transaction (or an
     incomplete record) at its place."""
-    index: dict[Place, int | None] = {}
+    index: dict[Key, int | None] = {}
     for i, w in enumerate(() if parsed is None or parsed.postings is None else parsed.postings):
         index[w.place] = None if w.place in index else i  # one line holds one posting; two claiming it name neither
     postings = () if parsed is None or parsed.postings is None else parsed.postings
 
     def columns(posting: port.Posting) -> tuple[Value, ...]:
-        at = place(posting.meta)
+        at = place.key(posting.meta)
         i = None if at is None else index.get(at)
         if i is None:
             return NOT_WRITTEN
@@ -405,7 +301,7 @@ def unbalanced_marks(
         with port.beancount_context():
             check = grammar.transaction_balance(txn, options)
         off = [
-            {"commodity": commodity, "residual": number(residual), "tolerance": number(tolerance)}
+            {"commodity": commodity, "residual": values.number(residual), "tolerance": values.number(tolerance)}
             for commodity, residual, tolerance in grammar.off_by(check)
         ]
         out.append(json.dumps(off))
@@ -417,7 +313,7 @@ def posting_rows(
 ) -> list[Row]:
     """`keys`: the load's parse keys; `marks`: `unbalanced_marks` of `txns`. The ordinal is the transaction's position
     in `txns` (the load's order), counting from 1."""
-    hashes = [content_hash(t) for t in txns]
+    hashes = [values.content_hash(t) for t in txns]
     ids = transaction_ids(txns, hashes)
     out: list[Row] = []
     for ordinal, (txn, tid, digest, mark) in enumerate(zip(txns, ids, hashes, marks, strict=True), start=1):
@@ -435,7 +331,7 @@ def posting_rows(
             tag_list(txn.tags),
             tag_list(txn.links),
         )
-        txn_json = meta_json(txn.meta)
+        txn_json = values.meta_json(txn.meta)
         documents = sum(1 for k in meta if isinstance(k, str) and k.startswith("document"))  # pyright: ignore[reportUnnecessaryIsInstance]  # a plugin may add any key
         year, month = txn.date.year, txn.date.month
         for posting in txn.postings:
@@ -448,17 +344,17 @@ def posting_rows(
                     *shared,
                     posting.account,
                     grammar.account_root(posting.account),
-                    None if units is None else number(units.number),
+                    None if units is None else values.number(units.number),
                     None if units is None else units.currency,
-                    None if cost is None else number(cost.number),
+                    None if cost is None else values.number(cost.number),
                     None if cost is None else cost.currency,
-                    None if cost is None else iso(cost.date),
-                    None if price is None else number(price.number),
+                    None if cost is None else values.iso(cost.date),
+                    None if price is None else values.number(price.number),
                     None if price is None else price.currency,
                     source,
                     None if source is None else grammar.account_root(source),
                     txn_json,
-                    meta_json(posting.meta),
+                    values.meta_json(posting.meta),
                     documents,
                     year,
                     month,
@@ -515,7 +411,7 @@ def only_at_cost(entries: Iterable[port.Directive], kind_of: Mapping[str, str]) 
                 continue
             if p.cost is not None:
                 with_cost.setdefault(p.units.currency, set()).add(p.account)
-            elif kind_of.get(grammar.account_root(p.account)) in HOLDING_KINDS:
+            elif kind_of.get(grammar.account_root(p.account)) in values.HOLDING_KINDS:
                 plain.append((p.units.currency, p.account))
     held_plainly = {code for code, account in plain if account not in with_cost.get(code, ())}
     # A plugin may hand over a currency that is not text (None): it names no commodity.
@@ -547,12 +443,14 @@ def commodity_rows(entries: Sequence[port.Directive], options: port.OptionsMap) 
     order (Beancount reports the duplicate; its `getters.get_commodity_directives` and v0.2.2 keep the last too)."""
     declared = {e.currency: e for e in entries if isinstance(e, port.Commodity)}
     operating = frozenset(options.get("operating_currency") or ())
-    at_cost = only_at_cost(entries, kinds(options))
+    at_cost = only_at_cost(entries, values.kinds(options))
     out: list[Row] = []
     for code in sorted(declared.keys() | used_codes(entries)):
         entry = declared.get(code)
         meta = (entry.meta or {}) if entry is not None else {}
-        name, asset_class = (None if meta.get(k) is None else meta_text(meta[k]) for k in ("name", "asset-class"))
+        name, asset_class = (
+            None if meta.get(k) is None else values.meta_text(meta[k]) for k in ("name", "asset-class")
+        )
         out.append(
             (
                 code,
@@ -560,7 +458,7 @@ def commodity_rows(entries: Sequence[port.Directive], options: port.OptionsMap) 
                 name,
                 asset_class,
                 is_currency(code, asset_class, operating, at_cost),
-                None if entry is None else meta_json(entry.meta),
+                None if entry is None else values.meta_json(entry.meta),
                 display_precision(options, code),
             )
         )
@@ -597,11 +495,11 @@ def account_rows(entries: Sequence[port.Directive], kind_of: Mapping[str, str], 
                 None if close is None else close.date.isoformat(),
                 json.dumps(list(entry.currencies or [])),
                 None if entry.booking is None else str(entry.booking.value),
-                meta_json(entry.meta),
+                values.meta_json(entry.meta),
                 kind_of.get(grammar.account_root(entry.account)),
                 key_digest(port.Open, entry, keys),
                 key_digest(port.Close, close, keys),
-                None if close is None else meta_json(close.meta),
+                None if close is None else values.meta_json(close.meta),
             )
         )
     return out
@@ -621,13 +519,13 @@ def account_parent_rows(declared: Sequence[str], kind_of: Mapping[str, str]) -> 
 def pad_pairing(entries: Sequence[port.Directive]) -> dict[tuple[str, int], port.Pad]:
     """README "Pad pairing": each padding transaction (flag `P`) carries its pad's location on the transaction and
     its assertion's location on its postings; assertion location -> pad."""
-    pads = {loc: e for e in entries if isinstance(e, port.Pad) and (loc := location(e.meta)) is not None}
+    pads = {loc: e for e in entries if isinstance(e, port.Pad) and (loc := place.location(e.meta)) is not None}
     paired: dict[tuple[str, int], port.Pad] = {}
     for entry in entries:
         if not isinstance(entry, port.Transaction) or entry.flag != "P" or not entry.postings:
             continue
-        pad = pads.get(location(entry.meta) or ("", -1))
-        assertion = location(entry.postings[0].meta)
+        pad = pads.get(place.location(entry.meta) or ("", -1))
+        assertion = place.location(entry.postings[0].meta)
         if pad is not None and assertion is not None:
             paired.setdefault(assertion, pad)
     return paired
@@ -640,19 +538,19 @@ def balance_rows(entries: Sequence[port.Directive], keys: ParseKeys) -> list[Row
         if not isinstance(entry, port.Balance):
             continue
         diff = entry.diff_amount  # set by Beancount's balance check on a failing assertion, and only then
-        pad = paired.get(location(entry.meta) or ("", -1))
+        pad = paired.get(place.location(entry.meta) or ("", -1))
         out.append(
             (
                 len(out) + 1,
                 entry.date.isoformat(),
                 entry.account,
-                number(entry.amount.number),
+                values.number(entry.amount.number),
                 entry.amount.currency,
-                number(entry.tolerance),
+                values.number(entry.tolerance),
                 1 if diff is None else 0,
-                None if diff is None else number(diff.number),
+                None if diff is None else values.number(diff.number),
                 None if diff is None else diff.currency,
-                meta_json(entry.meta),
+                values.meta_json(entry.meta),
                 None if pad is None else pad.date.isoformat(),
                 None if pad is None else pad.source_account,
                 key_digest(port.Balance, entry, keys),
@@ -669,7 +567,7 @@ FOLDER_LINE: Final = 0
 def folder_document(entry: port.Document, options: port.OptionsMap) -> bool:
     """README "Document source": a document Beancount's documents step made from a file in an `option "documents"`
     folder, by the place it gives every such document: the root file, line 0."""
-    return place(entry.meta) == (options.get("filename"), FOLDER_LINE)
+    return place.key(entry.meta) == (options.get("filename"), FOLDER_LINE)
 
 
 def document_source(entry: port.Document, options: port.OptionsMap, keys: ParseKeys) -> tuple[str | None, str | None]:
@@ -696,7 +594,7 @@ def directive_rows(
                 table, row = "pad_directives", (e.account, e.source_account)
                 after = (key_digest(port.Pad, e, keys),)
             case port.Price():
-                table, row = "prices", (e.currency, number(e.amount.number), e.amount.currency)
+                table, row = "prices", (e.currency, values.number(e.amount.number), e.amount.currency)
             case port.Note():
                 table, row = "notes", (e.account, e.comment, tag_list_or_null(e.tags), tag_list_or_null(e.links))
                 after = (key_digest(port.Note, e, keys),)
@@ -706,18 +604,18 @@ def directive_rows(
                 table, row = "documents", (e.account, e.filename, tag_list_or_null(e.tags), tag_list_or_null(e.links))
                 after = document_source(e, options, keys)
             case port.Custom():
-                table, row = "custom_directives", (e.type, json.dumps([json_value(v) for v in e.values]))
+                table, row = "custom_directives", (e.type, json.dumps([values.json_value(v) for v in e.values]))
             case port.Query():
                 table, row = "stored_queries", (e.name, e.query_string)
             case _:
                 continue
         rows = out[table]
-        rows.append((len(rows) + 1, e.date.isoformat(), *row, meta_json(e.meta), *after))
+        rows.append((len(rows) + 1, e.date.isoformat(), *row, values.meta_json(e.meta), *after))
     return out
 
 
 def option_rows(options: port.OptionsMap) -> list[Row]:
-    return [(str(key), json.dumps(json_value(value))) for key, value in options.items()]
+    return [(str(key), json.dumps(values.json_value(value))) for key, value in options.items()]
 
 
 def multiplier(value: object) -> str | None:
@@ -727,9 +625,9 @@ def multiplier(value: object) -> str | None:
     if isinstance(value, bool):
         return None
     if isinstance(value, int):
-        return number(Decimal(value))  # exact: an int (a bool is refused above)
+        return values.number(Decimal(value))  # exact: an int (a bool is refused above)
     if isinstance(value, Decimal) and value.is_finite():
-        return number(value)
+        return values.number(value)
     return None
 
 
@@ -739,24 +637,57 @@ def profile_rows(options: port.OptionsMap) -> list[Row]:
     return [(multiplier(options.get("tolerance_multiplier")),)]
 
 
-def error_rows(errors: Sequence[port.BeancountError]) -> list[Row]:
+@dataclass(frozen=True, slots=True)
+class ErrorRows:
+    """The load's errors as the mirror stores them (S1022): `errors` are the `ledger_errors` rows (`id, source_file,
+    line_number, message, error_type, entry_id`, the base table's columns), `entries` the `ledger_error_entries`
+    rows (`id, entry_json`), each distinct entry once; an error's `entry_id` names its entry's row, None when it has
+    none. The view `r_ledger_errors` joins them back into the rows of before (README "Three layers")."""
+
+    errors: list[Row]
+    entries: list[Row]
+
+
+def error_rows(errors: Sequence[port.BeancountError]) -> ErrorRows:
+    """The rows of `errors`, in their order. Beancount attaches the whole entry to each error about it (one
+    transaction of k postings in a commodity their accounts do not allow is k errors, each with the k-posting entry),
+    so each entry is serialised once, the first time its object is met, and stored once per distinct JSON text (a
+    plugin's equal copy shares the row): time and bytes grow with the errors and the distinct entries, never with
+    their product (S1021 red team RT-1; S1022 D1). The memo by object holds each object it keys: an error whose
+    `entry` is made anew at each read (a plugin's own error class) would otherwise free it, and a later object at
+    the same address would be taken for it (S1022 round 1, RT-A)."""
     out: list[Row] = []
+    entries: list[Row] = []
+    by_object: dict[int, tuple[object, int]] = {}  # id() of an entry object -> (the object, held; its row)
+    by_text: dict[str, int] = {}
     for error in errors:
         source: Mapping[str, Any] | None = error.source
         filename = None if not source else source.get("filename")
         lineno = None if not source else source.get("lineno")
         entry = error.entry
+        ref: int | None = None
+        if entry is not None:
+            seen = by_object.get(id(entry))
+            ref = None if seen is None else seen[1]
+            if ref is None:
+                text = json.dumps(values.json_value(entry))
+                ref = by_text.get(text)
+                if ref is None:
+                    ref = len(entries) + 1
+                    entries.append((ref, text))
+                    by_text[text] = ref
+                by_object[id(entry)] = (entry, ref)
         out.append(
             (
                 len(out) + 1,
                 None if filename is None else str(filename),
                 None if lineno is None else int(lineno),
                 str(error.message),
-                None if entry is None else json.dumps(json_value(entry)),
                 type(error).__name__,
+                ref,
             )
         )
-    return out
+    return ErrorRows(out, entries)
 
 
 def account_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
@@ -770,12 +701,12 @@ def account_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
             key = (p.account, p.units.currency)
             total, count, last = totals.get(key, (Decimal(0), 0, txn.date))
             try:
-                total = EXACT.add(total, p.units.number)
-            except decimal.Inexact as e:
+                total = values.EXACT.add(total, p.units.number)
+            except values.ROUNDING as e:
                 raise InexactError("account_balances", "balance") from e
             totals[key] = (total, count + 1, max(last, txn.date))
     return [
-        (account, currency, number(total), count, last.isoformat())
+        (account, currency, values.number(total), count, last.isoformat())
         for (account, currency), (total, count, last) in sorted(totals.items())
         if total != 0
     ]
@@ -819,22 +750,24 @@ def running_balance_rows(txns: Iterable[port.Transaction]) -> list[Row]:
                 key = (account, units.currency)
                 total, total_cleared = sums.get(key, (Decimal(0), Decimal(0)))
                 try:
-                    total = EXACT.add(total, units.number)
+                    total = values.EXACT.add(total, units.number)
                     if cleared:
-                        total_cleared = EXACT.add(total_cleared, units.number)
-                except decimal.Inexact as e:
+                        total_cleared = values.EXACT.add(total_cleared, units.number)
+                except values.ROUNDING as e:
                     raise InexactError("running_balances", "units") from e
                 sums[key] = (total, total_cleared)
-                text = number(total)
+                text = values.number(total)
                 same = total_cleared == total and total_cleared.as_tuple().exponent == total.as_tuple().exponent
                 # One text object for both figures while nothing is pending (most rows): the build holds every row.
-                out.append((account, units.currency, day, posting_id, text, text if same else number(total_cleared)))
+                out.append(
+                    (account, units.currency, day, posting_id, text, text if same else values.number(total_cleared))
+                )
     return out
 
 
 def product(units: Decimal | None, cost: Decimal | None) -> Decimal | None:
     """`units x cost` in the exact context (typed optional: a plugin may hand over a lot without a number)."""
-    return None if units is None or cost is None else EXACT.multiply(units, cost)
+    return None if units is None or cost is None else values.EXACT.multiply(units, cost)
 
 
 def lot_rows(txns: Iterable[port.Transaction]) -> list[Row]:
@@ -842,35 +775,35 @@ def lot_rows(txns: Iterable[port.Transaction]) -> list[Row]:
     label. `txns` are the transactions up to the build date."""
     lots: list[tuple[str, port.Position, port.Cost]] = []
     try:
-        with decimal.localcontext(EXACT):  # Beancount's merge and reduction of lots: exact or refused
+        with decimal.localcontext(values.EXACT):  # Beancount's merge and reduction of lots: exact or refused
             booked = port.booked_positions(txns)
-    except decimal.Inexact as e:
+    except values.ROUNDING as e:
         raise InexactError("lots", "units_number") from e
     for account, positions in booked.items():
         lots.extend((account, pos, pos.cost) for pos in positions if pos.cost is not None)
 
     def order(lot: tuple[str, port.Position, port.Cost]) -> tuple[Any, ...]:
         account, pos, cost = lot
-        return (account, pos.units.currency, iso(cost.date) or "", cost.number, cost.currency, cost.label or "")
+        return (account, pos.units.currency, values.iso(cost.date) or "", cost.number, cost.currency, cost.label or "")
 
     out: list[Row] = []
     for account, pos, cost in sorted(lots, key=order):
         units = pos.units.number
         try:
             book = product(units, cost.number)
-        except decimal.Inexact as e:
+        except values.ROUNDING as e:
             raise InexactError("lots", "book_value") from e
         out.append(
             (
                 len(out) + 1,
                 account,
-                number(units),
+                values.number(units),
                 pos.units.currency,
-                number(cost.number),
+                values.number(cost.number),
                 cost.currency,
-                iso(cost.date),
+                values.iso(cost.date),
                 cost.label,
-                number(book),
+                values.number(book),
             )
         )
     return out
@@ -887,12 +820,12 @@ def usage_rows(txns: Iterable[port.Transaction]) -> list[Row]:
             count, volume, first, last = usage.get(code, (0, Decimal(0), txn.date, txn.date))
             if p.units.number is not None:
                 try:
-                    volume = EXACT.add(volume, p.units.number.copy_abs())  # copy_abs: abs() rounds to 28 digits
-                except decimal.Inexact as e:
+                    volume = values.EXACT.add(volume, p.units.number.copy_abs())  # copy_abs: abs() rounds to 28 digits
+                except values.ROUNDING as e:
                     raise InexactError("commodity_usage", "total_volume") from e
             usage[code] = (count + 1, volume, min(first, txn.date), max(last, txn.date))
     return [
-        (code, count, number(volume), first.isoformat(), last.isoformat())
+        (code, count, values.number(volume), first.isoformat(), last.isoformat())
         for code, (count, volume, first, last) in sorted(usage.items())
     ]
 
@@ -905,13 +838,14 @@ def training_rows(txns: Iterable[port.Transaction], kind_of: Mapping[str, str]) 
         if not txn.payee:
             continue
         category = next(
-            (p.account for p in txn.postings if kind_of.get(grammar.account_root(p.account)) in CATEGORY_KINDS), None
+            (p.account for p in txn.postings if kind_of.get(grammar.account_root(p.account)) in values.CATEGORY_KINDS),
+            None,
         )
         if category is None:
             continue
         meta = txn.meta or {}
         memo = meta.get("memo", "") or meta.get("ofx_memo", "")
-        parts = [txn.payee, *([meta_text(memo)] if memo else []), *([txn.narration] if txn.narration else [])]
+        parts = [txn.payee, *([values.meta_text(memo)] if memo else []), *([txn.narration] if txn.narration else [])]
         out.append((len(out) + 1, " ".join(parts).strip(), category))
     return out
 
@@ -947,11 +881,12 @@ def table_rows(
 ) -> dict[str, list[Row]]:
     """Every table's rows, keyed by the table's public name. Raises `InexactError` when an aggregate would round.
     `keys` are the load's parse keys (`overlay.Loaded.keys`)."""
-    kind_of = kinds(options)
+    kind_of = values.kinds(options)
     keys = loaded_keys(entries, keys)
     txns = [e for e in entries if isinstance(e, port.Transaction)]
     up_to_today = [t for t in txns if t.date <= today]
     accounts = account_rows(entries, kind_of, keys)
+    errs = error_rows(errors)
     tables: dict[str, list[Row]] = {
         "postings": posting_rows(txns, kind_of, keys, unbalanced_marks(txns, errors, options)),
         "accounts": accounts,
@@ -964,7 +899,8 @@ def table_rows(
         "account_balances": account_balance_rows(up_to_today),
         "lots": lot_rows(up_to_today),
         "commodity_usage": usage_rows(txns),
-        "ledger_errors": error_rows(errors),
+        "ledger_errors": errs.errors,
+        "ledger_error_entries": errs.entries,
         "training_data": training_rows(txns, kind_of),
         "running_balances": running_balance_rows(txns),  # after the other aggregates: their refusals name themselves
         "meta": meta_rows(stamp, today),

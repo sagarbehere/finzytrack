@@ -57,7 +57,12 @@ def test_the_first_recipes_carry_the_steps_their_job_needs() -> None:
     assert steps["add_transaction"][-3:] == ["transactions_add", "changes_apply", "changes_get"]
     assert steps["undo_change"] == ["workspaces_current", "changes_list", "changes_propose_undo", "changes_apply"]
     assert steps["check_balance"] == ["workspaces_current", "accounts_list", "accounts_balances", "transactions_list"]
-    assert steps["change_transaction"] == ["workspaces_current", "transactions_list"]
+    assert steps["change_transaction"] == [  # S1013 (BL-0627): the edit tool, then the apply
+        "workspaces_current",
+        "transactions_list",
+        "transactions_propose_edit",
+        "changes_apply",
+    ]
     change = next(r for r in RECIPES if r.topic == "change_transaction")
     assert any("transactions_add" in p for p in change.pitfalls)  # never a corrected copy
 

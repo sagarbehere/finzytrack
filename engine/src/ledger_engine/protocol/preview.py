@@ -23,9 +23,9 @@ from pydantic import TypeAdapter
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger import contract, preview
 from ledger_engine.ledger.core import effect
-from ledger_engine.ledger.core.ledger_set import encode
 from ledger_engine.protocol.messages import (
     AnyPreviewEntry,
     Message,

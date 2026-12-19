@@ -2,18 +2,21 @@
 server, no socket, no real MCP client configured anywhere, INV-24). Since S0248 round 1 it speaks the signed exchange
 the bridge speaks (`app.mcp.signing`): a signed hello, then the call signed with both nonces; the answer it hands a test
 is the one whose signature held (`SignedResponse.content`), or the refusal as it came.
+
+Each call runs on a loop of its own that ends as the served app's loop does not (S1001): what the app leaves running
+when the answer is complete (a key's use write, a run whose client left) runs on to its end, on a thread of its own,
+and is never cancelled at the call's end as `asyncio.run` would (`tests.served_loop.run_as_served`; the backend's
+`tests/conftest.py` waits for it after each test and fails the test on its exception or a hang).
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 import httpx
-from anyio.from_thread import BlockingPortal
 from fastapi import FastAPI
 
 from app.api.callers import CLIENT_HEADER
@@ -27,6 +30,7 @@ from app.mcp.signing import (
     open_answer,
 )
 from tests.api.support import AGENT_KEY, AGENT_TOKEN, PORT
+from tests.served_loop import run_as_served
 
 MCP = "/mcp"
 
@@ -46,11 +50,7 @@ class SignedResponse:
 
 class Agent:
     """Posts JSON-RPC messages to `/mcp` as an agent: our Host, the signed exchange with the agent token, a claimed
-    client name and an AI app key (S0331: `AGENT_KEY`, which the fake container's keys admit; None sends none).
-
-    Each call runs in an event loop of its own, which ends when the answer is read and cancels what the route left
-    running; `loop`, a portal on an event loop that outlives the call as the app's does, runs the calls there instead,
-    so work the route did not wait for (a key's use written, S0331) is not cancelled with the call (S1501)."""
+    client name and an AI app key (S0331: `AGENT_KEY`, which the fake container's keys admit; None sends none)."""
 
     def __init__(
         self,
@@ -59,10 +59,8 @@ class Agent:
         token: str = AGENT_TOKEN,
         client: str | None = "tests-agent",
         key: str | None = AGENT_KEY,
-        loop: BlockingPortal | None = None,
     ) -> None:
         self.app = app
-        self.loop = loop
         self.token = token
         self.client = client
         self.key = key
@@ -76,7 +74,7 @@ class Agent:
             async with httpx.AsyncClient(transport=transport, base_url=f"http://127.0.0.1:{PORT}") as c:
                 return await exchange(c, token, body, self.client, headers, self.key)
 
-        return asyncio.run(go()) if self.loop is None else self.loop.call(go)
+        return run_as_served(go())
 
     def rpc(self, method: str, params: Any = None) -> dict[str, Any]:
         """One request; the whole JSON-RPC answer (its `id` checked)."""

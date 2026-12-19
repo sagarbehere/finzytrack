@@ -29,8 +29,8 @@ from pathlib import Path
 import pytest
 
 import ledger_engine
+from ledger_engine.kernel.ledger_set import Content, Fingerprint, Module
 from ledger_engine.ledger import create, overlay
-from ledger_engine.ledger.core.ledger_set import Content, Fingerprint, Module
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.ledger.policy import DESKTOP
 
@@ -387,7 +387,7 @@ def test_a_load_never_runs_cached_bytecode(tmp_path: Path, names: Names, mode: s
 CONTRACT = """
 import json, sys
 from ledger_engine.ledger import overlay
-from ledger_engine.ledger.core.ledger_set import encode
+from ledger_engine.kernel.ledger_set import encode
 from ledger_engine.ledger.policy import DESKTOP
 out = overlay.load(sys.argv[1], {}, DESKTOP)
 codes = [e.message for e in out.errors if e.message.startswith("CODE=")]
@@ -630,7 +630,7 @@ def test_a_plugin_that_raises_at_import_is_in_the_refusals_read(tmp_path: Path, 
 SCRIPT = """
 import dataclasses, sys
 from ledger_engine.ledger import imports, overlay, rebuild
-from ledger_engine.ledger.core.ledger_set import encode, Fingerprint
+from ledger_engine.kernel.ledger_set import encode, Fingerprint
 from ledger_engine.ledger.policy import DESKTOP
 root = sys.argv[2]
 if sys.argv[1] == "overlay":

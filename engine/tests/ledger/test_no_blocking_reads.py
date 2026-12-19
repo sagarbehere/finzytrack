@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
+from ledger_engine.kernel.ledger_set import Content, Unreadable
 from ledger_engine.ledger import fingerprint as fp
 from ledger_engine.ledger import overlay, precision
-from ledger_engine.ledger.core.ledger_set import Content, Unreadable
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.ledger.writer import sha256
 from tests.windows_pending import NO_FIFO

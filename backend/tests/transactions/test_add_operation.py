@@ -38,7 +38,7 @@ from app.platform.errors import ContractStepDetails, ErrorCode, WorkspaceNotRead
 from app.platform.plans import NO_BINDING, Binding, PlanCaller, PlanId, PlannedFile, PreviewHash
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
-from app.workspaces.writes import Guard, Kinds, Previewed
+from app.workspaces.writes import Guard, Kinds, Previewed, Summary
 from tests.api.support import body, client, create_app
 from tests.transactions.support import GEN1, GEN2, K, P, Rig, T, refusal
 
@@ -135,12 +135,15 @@ class FakePreviews:
         binding: Binding = NO_BINDING,
         guard: Guard | None = None,
         kinds: Kinds | None = None,
+        summary: Summary | None = None,
     ) -> Previewed | DomainError:
         """As `submit_preview`'s keep (S0239): the guard runs on the engine's new errors, its refusal keeps no plan,
         and its list is the kept plan's (`use_guard` False: a plan kept with no guard, `None`); `kinds` is recorded
-        (S0256)."""
+        (S0256); `summary` (S1013 round 1) makes the recorded binding's summary from the answer's entries."""
         self.orders.append((key, ledger, generation, mutator, dict(request)))
         self.ai.append(ai)
+        if summary is not None and isinstance(self.answer, Previewed):
+            binding = dataclasses.replace(binding, summary=summary(self.answer.entries))
         self.bindings.append(binding)
         self.guards.append(guard)
         self.kinds.append(kinds)
@@ -158,8 +161,10 @@ class FakePreviews:
 
 
 class AddRig(Rig):
-    def __init__(self, tmp: Path, previews: FakePreviews | None = None) -> None:
-        super().__init__(tmp, LEDGER, accounts=ACCOUNTS, parents=PARENTS)
+    def __init__(
+        self, tmp: Path, previews: FakePreviews | None = None, accounts: list[tuple[str, str, str, None]] = ACCOUNTS
+    ) -> None:
+        super().__init__(tmp, LEDGER, accounts=accounts, parents=PARENTS)
         self.previews = previews or FakePreviews()
         self.container.containers[K] = WorkspaceContainer(
             K, str(self.folder), self.floors, OpenedLedger(ROOT, "lineage-1"), previews=self.previews
@@ -230,7 +235,6 @@ BAD_INPUTS: list[tuple[str, dict[str, Any], str]] = [
     ("not a real day", dinner(date="2024-02-30"), "/date"),
     ("a flag other than * or !", dinner(flag="P"), "/flag"),
     ("one posting", dinner(postings=[FOOD]), "/postings"),
-    ("101 postings", dinner(postings=[FOOD] * 101), "/postings"),
     ("two amounts left out", dinner(postings=[FOOD, NO_AMOUNT, {"account": "Assets:Cash"}]), "/postings"),
     ("an amount without a commodity", dinner(postings=[{**FOOD, "commodity": None}, NO_AMOUNT]), "/postings/0"),
     ("a commodity without an amount", dinner(postings=[{**FOOD, "amount": None}, NO_AMOUNT]), "/postings/0"),
@@ -242,7 +246,6 @@ BAD_INPUTS: list[tuple[str, dict[str, Any], str]] = [
     ("an unknown key", {**dinner(), "metadata": {}}, "/metadata"),
     ("a posting key too many", dinner(postings=[{**FOOD, "price": "1"}, NO_AMOUNT]), "/postings/0/price"),
     ("an empty account", dinner(postings=[{**FOOD, "account": ""}, NO_AMOUNT]), "/postings/0/account"),
-    ("a narration too long", dinner(narration="x" * 1001), "/narration"),
     ("a tag twice", dinner(tags=["a", "a"]), "/tags"),
 ]
 
@@ -256,6 +259,24 @@ def test_an_input_that_is_not_one_transaction_is_refused_at_its_field_and_nothin
     issues = body(rig.post(payload))["error"]["issues"]
     assert any(i["path"].startswith(path) for i in issues), (why, issues)
     assert rig.previews.orders == []
+
+
+def test_s1021_no_cap_on_postings_texts_tags_or_names(tmp_path: Path) -> None:
+    """BL-0493 (the owner's Q3, 2026-12-10, "Remove all four"): 150 postings, a payee and a narration of 1,500
+    characters, 150 tags and links, and a 250-character account are sent to the engine as given (only the declared-
+    account check and Beancount's own rules refuse)."""
+    long_account = "Expenses:" + "F" * 241
+    rig = AddRig(tmp_path, accounts=[*ACCOUNTS, (long_account, "Expenses", "2024-01-01", None)])
+    postings = [{**FOOD, "account": long_account} for _ in range(149)] + [NO_AMOUNT]
+    tags = [f"t{i}" for i in range(150)]
+    payload = dinner(payee="p" * 1500, narration="n" * 1500, postings=postings, tags=tags, links=tags)
+    proposal(rig, payload)
+    request = rig.previews.orders[0][4]
+    assert len(request["postings"]) == 150
+    assert request["postings"][0] == {"account": long_account, "amount": "1.00", "commodity": "USD"}
+    assert (request["payee"], request["narration"]) == ("p" * 1500, "n" * 1500)
+    assert request["tags"] == tags
+    assert request["links"] == tags
 
 
 def test_64_digits_and_a_zero_amount_pass_the_shape(rig: AddRig) -> None:

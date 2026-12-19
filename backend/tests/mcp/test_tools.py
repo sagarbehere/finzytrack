@@ -331,15 +331,24 @@ def test_an_operation_that_answers_a_wrong_open_is_refused_by_the_gate(rig: Rig)
 def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
     S0240 round 3 one stage, `changes.set_aside_damaged`; since S0254 a second, `changes.mark_reviewed`, which no agent
-    is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages."""
+    is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages; since S1012
+    the Transactions drafts' stages."""
     assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
+        "transactions.drafts.stage",  # S1012
+        "transactions.drafts.discard",
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
         "import.parse_file",  # S1500
         "import.sessions.discard",
     ]
-    assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == ["transactions.add", "changes.propose_undo"]
+    assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == [
+        "transactions.add",
+        "transactions.propose_changes",  # S1013
+        "transactions.propose_edit",
+        "transactions.propose_delete",
+        "changes.propose_undo",
+    ]
     assert [op.name for op in REGISTRY.ops if op.kind == "apply"] == ["changes.apply"]
     # S0317 (U2-11): agents may apply, so the code that refused them is gone with its rule
     assert "AGENT_APPLY_NOT_YET" not in {c.value for c in ErrorCode}
@@ -524,8 +533,8 @@ def test_s0333_an_edit_sent_to_transactions_add_is_refused_as_the_wrong_tool_and
 ) -> None:
     """§4.6 item 2: an add that names an existing transaction (the identity fields `transactions_list` answers, or an
     edit's target) is refused with the code whose next step says what to do; before S0333 it was `VALIDATION_FAILED`
-    ("Extra inputs are not permitted"), after which a model drops the id and adds a second copy. No edit tool exists
-    yet (A-transactions TS6, BL-0627), so `see` is null."""
+    ("Extra inputs are not permitted"), after which a model drops the id and adds a second copy. Since S1013 (BL-0627)
+    the edit tool exists, and `see` names it."""
     from tests.transactions.test_add_operation import dinner
 
     r = add_rig(tmp_path)
@@ -534,7 +543,8 @@ def test_s0333_an_edit_sent_to_transactions_add_is_refused_as_the_wrong_tool_and
     assert err["code"] == "EDIT_SENT_TO_ADD"
     assert (err["message"], err["next_step"], err["retryable"]) == registry_words("EDIT_SENT_TO_ADD")
     assert "existing transaction" in err["next_step"]
-    assert err["see"] is None
+    assert err["see"] == "transactions_propose_edit"
+    assert "transactions_propose_edit" in err["next_step"]
     assert err["details"] is None
     assert r.previews.orders == []
 

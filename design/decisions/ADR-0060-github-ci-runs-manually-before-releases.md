@@ -2,7 +2,7 @@
 
 This record moves the per-push and nightly gates off GitHub Actions: the workflows stay in the repo and run when started by hand, before each release.
 
-- **Status:** Accepted. **Amended 2026-11-21 (below): a push that does not land a slice runs a lighter pre-push gate.**
+- **Status:** Accepted. **Amended 2026-11-21 (below): a push that does not land a slice runs a lighter pre-push gate. Amended 2026-12-06: CI after each landing. Amended 2026-12-18: CI runs nightly on a schedule.**
 - **Date:** 2026-10-25
 - **Deciders:** owner: "I think we should do a manual GitHub CI run prior to each release." (2026-10-25, in session, after "I don't think we need to run any CI jobs on GitHub at this time. What possible advantage would it give over everything that we are already doing?")
 - **Area:** process, CI
@@ -43,6 +43,16 @@ Owner, 2026-11-21, in session: "I'm accepting the inbox note as written" (`desig
 The first consequence above came true: no slice from S0228 to S0246 ran on Windows or Linux, and the run of 2026-12-06 on c8515a00 found 314 Windows failures a week after their causes (journal S0247). Owner, 2026-12-06: "Why can't you run it yourself? I've removed the sandbox so in theory you should be able to do it?"
 - The first decision ("No GitHub workflow runs on push or on a schedule") now adds: the orchestrator starts `ci.yml` by hand on the full SHA of each landed slice and of each integration merge; a red job is fixed before the next landing; only a test that fails only on Linux or Windows, is not cheap to fix and is not a safety test may instead be marked `fixme` with a backlog row due the next milestone (ADR-0061 decision 4(b), as amended 2026-11-14), and INV-tagged, integrity-core, data-safety and write-path tests are never deferred or quarantined (PROCESS.md §9, ADR-0061) (PROCESS.md §3 step 7; IMP-0111). The workflows still never start on a push; implementers never start a run.
 - Owner, 2026-12-06, in session, answering "Accept it?" on this wording: "Accept as written (Recommended)".
+
+## Amendment (2026-12-18): CI runs nightly on a schedule
+
+The broad review of 2026-12-18 (`design/journal/G2-broad-review.md`, D-2, D-17): a run after every landing cost 29-45 minutes each at 24-78 landings a week, 11 of the last 29 runs were red, every opened red a harness or portability problem and none a product defect, while the deep write-path profiles that say "for T2" were set by no workflow and had not run since 2026-11-28. The owner chose the process rewrite's option C, which includes nightly CI ("I want C. ...", 2026-12-18, in session), the nightly mutation run (OQ-5 C: "Yes to all", 2026-12-18, in session) and the schedule on `main` (Q4 A: "Yes, I approve the process rewrite answers from your previous message.", 2026-12-18, in session); IMP-0137.
+- Decision 1 ("No GitHub workflow runs on push or on a schedule") now reads: **no workflow runs on a push; `ci.yml` and `nightly.yml` run nightly**, from a `schedule:` trigger in `main`'s dispatcher (`run-next-ci.yaml`, which only the owner pushes, ADR-0045), on `next` and on each lane branch whose head has no green nightly yet. `nightly.yml` gains the `write-path-deep` job (the deep write-path profiles, Linux and macOS, Windows for the engine) and a `mutation` job (mutmut over the engine's write path and the backend's finance domain); the frontend's mutation run and ADR-0043's mutation-score floor come with the release hardening.
+- The amendment of 2026-12-06 (a run on each landed slice and each integration merge) is replaced by: the orchestrator also starts a full run before each lane merge, at each milestone exit, before a release, and at once after a landing that changes a workflow, packaging, the shell or sidecar build, a lockfile or OS-specific code, or fixes a CI red. A red run is the next session's first item on its branch and is fixed before any other landing there; ADR-0061 decision 4(b)'s `fixme` exception and the never-deferred INV-tagged, integrity-core, data-safety and write-path tests are unchanged. No lane merge or milestone exit on red. Implementers never start a run.
+- Decision 2 (the full manual run at each milestone exit and before each release) stands.
+- **In force when the nightly first runs** (BL-1024 builds the jobs; the owner then pushes the schedule to `main`). Until then the amendment of 2026-12-06 holds.
+- Cost accepted: a Windows or Linux break is found up to a day after its landing, not within the hour.
+- Rejected: a local launchd job on the owner's Mac (a new background daemon; no run while the Mac sleeps); the orchestrator starting "the nightly" at each day's first session (runs missed on days without a session).
 
 ## References
 

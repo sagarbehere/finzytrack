@@ -1,53 +1,63 @@
-// The band's and the bell's words for agent changes that broke a reconciled balance, pure (S0257; S-U2 Part A "The band
-// and the bell", board 1; ADR-0073 decision 3, owner: "Yes, this is okay."; INV-12).
-// - **Which changes:** an agent's change (either party an agent: `kind: agent`, as the list's filter) that was saved
-//   (`applied`: a change not saved, saving or that cannot be told broke nothing the ledger shows), breaks one or more
-//   reconciled balances (`breaks_reconciled`) and is not known to be reviewed (a mark that cannot be read counts as not
-//   reviewed, as the list's "Not reviewed" does). "Not reviewed" alone is never counted here.
-// - **The band:** one change: "An agent’s change broke a reconciled balance." then who, when (the computer's time,
-//   ADR-0023) and each broken balance from the change's record, named by the end of the day its check confirms and
-//   with the change the ledger would need, the same for every account kind (S0306, BL-0520; S-U2 Part A "The band",
-//   UX-D8, MR14, JA-7; `balanceWords.needFigure`): "Liabilities:Card at the end of 2026-11-30: to agree, your ledger
-//   would need +100.35 EUR" (EP-23: nothing added, compared or rounded), or "your ledger no longer agrees with the
-//   statement" when the server has no number (Beancount may have rounded, shared-layer §3.4). Without the
-//   record's balances (its read failed, or it holds none) the line says who and when only. Two or more: "N agent
-//   changes broke reconciled balances."
-// - **The bell:** one entry per change: the same title, then who, when and the change's summary.
+// The band's and the bell's words for AI changes that broke a reconciled balance, pure (S0257; S-U2 Part A "The band
+// and the bell", board 1; ADR-0073 decision 3, ADR-0076 decision 4, owner: "Yes, this is okay."; INV-12).
+// - **Which changes: the server's** (S1015, the broad review's R-1/C-1, C-15, C-16): every change of the server's
+//   answer to the band's read (`changes.list` with `flagged: true, reviewed: false`, `useActivityAlerts.ts`), in its
+//   order, judged by nothing here. The server's `flagged_of` takes a change that broke one or more reconciled balances,
+//   was saved or cannot be told (S0288, INV-22) and that no person undid (S0310, BL-0525: an AI's undo leaves it);
+//   "not reviewed" takes every change no person marked or saved, so only an agent's or the AI Assistant's. The count
+//   is the server's `total_changes`, not the page's length. "Not reviewed" alone is never counted here.
+// - **Every line is true for the change's state, now and later** (S1015 fix round 1, verifier V-1; the change page's
+//   rule, `ChangeView.vue` and `balanceWords.ts`: "after this change", "would need", never "now"), so a bell entry,
+//   kept as the history of what was told, stays true whatever happens to the change after:
+//   - saved (`applied`): "An AI’s change broke a reconciled balance." and each broken balance in the band's short form
+//     (`balanceWords.breakNeed`, S0306, BL-0520: "Liabilities:Card at the end of 2026-11-30: after this change, to
+//     agree, your ledger would need +100.35 EUR"; EP-23: nothing added, compared or rounded);
+//   - its save cannot be told, or still saving: "If an AI’s change was saved, it broke a reconciled balance." (the
+//     page's "If this change was saved, …", in the past so it stays true after a later undo), the balances alike;
+//   - undone by an AI, or cannot tell whether undone (only a person's undo unflags it): the saved title, and only the
+//     checks it broke ("Liabilities:Card at the end of 2026-11-30"), never a gap, which the undo may have put back.
+//   After who and when (the computer's time, ADR-0023) the line names a state that is not plainly saved in the Status
+//   column's words (`rows.ts` `markers`: "(Undone)", "(Cannot tell whether it was saved)", "(Saving)", "(Cannot tell
+//   whether undone)"). Without the record's balances (its read failed, or it holds none) the line says who, when and
+//   the state only. Two or more: "N AI changes broke reconciled balances.", or "… broke, or may have broken, …" when
+//   one listed is not saved for certain or the server counts more than the page holds.
+// - **The bell:** one entry per change of the page: its title, then who, when, the state and the change's summary.
 // Every name and account is ledger or caller text, drawn as text (INV-09); who is `whoText`: the notices take text, so
 // an agent's name is followed by the agent mark's words "(agent)" (S0269, BL-0444).
-import type { ActivityRow, ListedChange, RecordedBreak } from '../../api/schemas'
-import { checkDay, needFigure } from '../../components/app/change/balanceWords'
+import type { ActivityPageAnswer, ListedChange, RecordedBreak } from '../../api/schemas'
+import { breakNeed, checkDay } from '../../components/app/change/balanceWords'
 import { localMinute } from '../../domain/dates'
 import { formatCount } from '../../domain/format'
-import { whoText } from './rows'
+import { markers, whoText } from './rows'
 
-export const ALERT_TITLE = 'An agent’s change broke a reconciled balance.'
+export const ALERT_TITLE = 'An AI’s change broke a reconciled balance.'
+/** The title of a change whose save cannot be told or is still running (the change page's conditional). */
+export const IF_SAVED_TITLE = 'If an AI’s change was saved, it broke a reconciled balance.'
 
 /** A change the band and the bell tell, with its time. */
-export interface FlaggedChange extends ListedChange {
+interface FlaggedChange extends ListedChange {
   readonly at: string
 }
 
-const byAgent = (c: ListedChange) => c.proposer.kind === 'agent' || c.applier.kind === 'agent'
-
-/** The changes of `rows` the band and the bell tell, in the list's order. */
-export function flaggedAgentChanges(rows: readonly ActivityRow[]): FlaggedChange[] {
-  const out: FlaggedChange[] = []
-  for (const r of rows) {
-    const c = r.change
-    // S0280: an undone change no longer breaks the balance, so the band leaves on undo (Part A, the band and the bell)
-    if (c === null || !byAgent(c) || c.status !== 'applied' || c.reviewed === true || c.undone === true) continue
-    if (c.breaks_reconciled === null || c.breaks_reconciled < 1) continue
-    out.push({ ...c, at: r.at })
-  }
-  return out
+/** The changes the band and the bell tell: the page's, in its order, and how many the server counts in all. */
+export interface Flagged {
+  readonly changes: readonly FlaggedChange[]
+  readonly total: number
 }
 
-/** One broken balance in words. */
-function breakWords(b: RecordedBreak): string {
-  const at = `${b.account} ${checkDay(b.date)}`
-  if (b.off_by === null) return `${at}: your ledger no longer agrees with the statement`
-  return `${at}: to agree, your ledger would need ${needFigure(b.off_by, b.commodity)}`
+/** The server's answer to the band's read, as the band and the bell tell it: every change of it (an outside row is
+ * never in a flagged answer; it is skipped as the type allows it), and the server's count. */
+export function flaggedChanges(page: ActivityPageAnswer): Flagged {
+  const changes = page.items.flatMap((r) => (r.change === null ? [] : [{ ...r.change, at: r.at }]))
+  return { changes, total: Math.max(page.total_changes, changes.length) }
+}
+
+/** Whether the change was saved for certain (its title says "broke"; else "If … was saved"). */
+const saved = (c: ListedChange) => c.status === 'applied'
+
+/** One broken balance in words: the band's short form, or only the check when the change may have been undone. */
+function breakWords(c: ListedChange, b: RecordedBreak): string {
+  return c.undone === false ? breakNeed(b) : `${b.account} ${checkDay(b.date)}`
 }
 
 interface AlertEntry {
@@ -62,27 +72,28 @@ export interface AlertView {
   readonly entries: readonly AlertEntry[]
 }
 
-/** The band's line and the bell's entries for `changes`; `breaks` is the one change's broken balances (null: not
+/** The band's line and the bell's entries for `flagged`; `breaks` is the one change's broken balances (null: not
  * read). */
-export function alertView(
-  changes: readonly FlaggedChange[],
-  timeZone: string,
-  breaks: readonly RecordedBreak[] | null,
-): AlertView {
-  const lead = (c: FlaggedChange) => `${whoText(c)}, ${localMinute(c.at, timeZone) ?? c.at}`
-  const entries = changes.map((c) => ({ changeId: c.change_id, title: ALERT_TITLE, body: `${lead(c)}: ${c.summary}` }))
+export function alertView(flagged: Flagged, timeZone: string, breaks: readonly RecordedBreak[] | null): AlertView {
+  const { changes, total } = flagged
+  const lead = (c: FlaggedChange) => {
+    const state = markers(c).filter((m) => m.id !== 'breaks')
+    const words = state.length === 0 ? '' : ` (${state.map((m) => m.spoken).join(', ')})`
+    return `${whoText(c)}, ${localMinute(c.at, timeZone) ?? c.at}${words}`
+  }
+  const title = (c: ListedChange) => (saved(c) ? ALERT_TITLE : IF_SAVED_TITLE)
+  const entries = changes.map((c) => ({ changeId: c.change_id, title: title(c), body: `${lead(c)}: ${c.summary}` }))
   const [only] = changes
-  if (only === undefined) return { band: null, entries }
-  if (changes.length > 1)
+  if (total > 1) {
+    const certain = total === changes.length && changes.every(saved)
+    const verb = certain ? 'broke' : 'broke, or may have broken,'
     return {
-      band: {
-        title: `${formatCount(changes.length)} agent changes broke reconciled balances.`,
-        body: '',
-        changeId: null,
-      },
+      band: { title: `${formatCount(total)} AI changes ${verb} reconciled balances.`, body: '', changeId: null },
       entries,
     }
-  const words = (breaks ?? []).map(breakWords)
+  }
+  if (only === undefined) return { band: null, entries }
+  const words = (breaks ?? []).map((b) => breakWords(only, b))
   const body = words.length === 0 ? `${lead(only)}.` : `${lead(only)}: ${words.join('; ')}.`
-  return { band: { title: ALERT_TITLE, body, changeId: only.change_id }, entries }
+  return { band: { title: title(only), body, changeId: only.change_id }, entries }
 }

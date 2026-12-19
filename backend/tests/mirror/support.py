@@ -58,10 +58,18 @@ def make_mirror(
             " VALUES (?, ?, ?, ?, ?)",
             [(i + 1, *row) for i, row in enumerate(POSTINGS)],
         )
+        entries = list(dict.fromkeys(row[3] for row in errors if row[3] is not None))  # each entry once (S1022)
         con.executemany(
-            "INSERT INTO m_ledger_errors (id, source_file, line_number, message, entry_json, error_type)"
+            "INSERT INTO m_ledger_errors (id, source_file, line_number, message, error_type, entry_id)"
             " VALUES (?, ?, ?, ?, ?, ?)",
-            [(i + 1, *row) for i, row in enumerate(errors)],
+            [
+                (i + 1, source, line, message, kind, None if entry is None else entries.index(entry) + 1)
+                for i, (source, line, message, entry, kind) in enumerate(errors)
+            ],
+        )
+        con.executemany(
+            "INSERT INTO m_ledger_error_entries (id, entry_json) VALUES (?, ?)",
+            [(n, entry) for n, entry in enumerate(entries, start=1)],
         )
         con.executemany("INSERT INTO m_meta (key, value) VALUES (?, ?)", meta)
         con.commit()

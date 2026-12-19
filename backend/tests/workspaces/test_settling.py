@@ -254,7 +254,7 @@ def test_round1_RT2_a_missing_entry_with_a_file_not_at_its_bytes_before_stays_un
     [
         pytest.param(lambda: (rec(2, 2), OutcomeRecord(cid(2), CLOCK.now(), "applied", None)), id="applied"),
         pytest.param(lambda: (rec(2, 2), OutcomeRecord(cid(2), CLOCK.now(), "not_applied", "X")), id="not-applied"),
-        pytest.param(lambda: (Newer(3, CLOCK.now(), 2), None), id="a-newer-build's"),
+        pytest.param(lambda: (Newer(4, CLOCK.now(), 2), None), id="a-newer-build's"),
     ],
 )
 @pytest.mark.parametrize("record", ["none", "part"])
@@ -373,7 +373,7 @@ def test_a_change_with_an_outcome_record_is_never_asked_or_written(rig: Rig, out
 
 
 def test_a_newer_builds_pending_record_is_never_settled(rig: Rig) -> None:
-    rig.trail.pending[cid(1)] = Newer(3, CLOCK.now(), 1)
+    rig.trail.pending[cid(1)] = Newer(4, CLOCK.now(), 1)
     ctx = rig.run()
     assert ctx.calls == []
     assert rig.trail.written == []
@@ -568,7 +568,7 @@ def test_the_facts_hold_no_record_and_only_a_lone_pending_records_files() -> Non
     assert alone == SettleFacts(cid(1), 4, True, rec(1, 4).files, "a-b")
     done = settle_facts(ScannedChange(cid(1), rec(1, 4), OutcomeRecord(cid(1), CLOCK.now(), "applied", None), True))
     assert done == SettleFacts(cid(1), 4, True, None, None)
-    newer = settle_facts(ScannedChange(cid(1), Newer(3, CLOCK.now(), 6), None, False))
+    newer = settle_facts(ScannedChange(cid(1), Newer(4, CLOCK.now(), 6), None, False))
     assert newer == SettleFacts(cid(1), 6, True, None, None)
     for bad in (
         ScannedChange(cid(1), Unreadable(), None, False),

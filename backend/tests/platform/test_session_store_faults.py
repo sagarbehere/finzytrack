@@ -23,7 +23,8 @@ from typing import Any
 
 import pytest
 
-from app.importing.core.session import CHART, FAMILY
+from app.importing.core.session import CHART
+from app.importing.session_family import FAMILY
 from app.platform import sessions
 from app.platform.adapters import session_files
 from app.platform.sessions import (

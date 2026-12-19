@@ -4,7 +4,7 @@
 
 Every table and column of the v0.4 mirror at M1a, the `r_*` views and the v0.2.2 compatibility names. Conventions and rules: [README.md](README.md). Edit `surface.toml`, then run `python3 scripts/gen_mirror_surface.py`.
 
-Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 from v0.4; 22 changed, 31 new, 100 same; 147 decided, 6 draft.
+Surface version 1. 22 tables, 156 columns: 121 from v0.2.2, 1 from v0.3.0, 34 from v0.4; 22 changed, 34 new, 100 same; 150 decided, 6 draft.
 
 ## Tables
 
@@ -29,6 +29,7 @@ Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 fr
 | `lots` | `m_lots` | `r_lots` | yes | today | decided |
 | `commodity_usage` | `m_commodity_usage` | `r_commodity_usage` | yes | ledger-end | decided |
 | `ledger_errors` | `m_ledger_errors` | `r_ledger_errors` | yes | load | decided |
+| `ledger_error_entries` | `m_ledger_error_entries` | — (internal) | no | load | decided |
 | `training_data` | `m_training_data` | `r_training_data` | yes | ledger-end | decided |
 | `meta` | `m_meta` | — (internal) | yes | load | draft |
 
@@ -104,7 +105,7 @@ Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 fr
 - **One row is:** One parent of a declared account that has no `open` of its own: every root (Beancount refuses `open Expenses`) and, for example, `Expenses:Food` when only `Expenses:Food:Bakery` is opened. Each name once.
 - **As of:** entry
 - **Origin:** v0.4; **status:** decided; **cites:** ADR-0024
-- **Note:** Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`ledger.grammar.account_parents`, EP-23).
+- **Note:** Internal (no public or compatibility view): `accounts.list` reads it so a filter can name a parent (S0243, BL-0421). The names come from the engine's account grammar (`kernel.grammar.account_parents`, EP-23).
 
 | Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
 |---|---|---|---|---|---|---|---|---|
@@ -360,8 +361,21 @@ Surface version 1. 21 tables, 153 columns: 121 from v0.2.2, 1 from v0.3.0, 31 fr
 | `source_file` | TEXT / path | File the error points at; NULL when Beancount gives none. | Error source `filename`. | n/a | v0.2.2 | same | yes | decided |
 | `line_number` | INTEGER / int | Line the error points at; NULL when Beancount gives none, also when it gives a file but no line (as v0.2.2). | Error source `lineno`. | n/a | v0.2.2 | same | yes | decided |
 | `message` | TEXT / text | Beancount's error message. | Error message. | n/a | v0.2.2 | same | yes | decided |
-| `entry_json` | TEXT / json-entry | The entry the error is about, as a JSON array of its fields in Beancount's order (meta first, then date, ...); NULL when the error has no entry. | Error entry, converted by README 'Metadata JSON'. | n/a | v0.2.2 | same | yes | decided |
+| `entry_json` | TEXT / json-entry | The entry the error is about, as a JSON array of its fields in Beancount's order (meta first, then date, ...); NULL when the error has no entry. | Error entry, converted by README 'Metadata JSON'; each distinct entry stored once (S1022: Beancount attaches the whole entry to each error about it). Stored in `m_ledger_error_entries`, by `entry_id`. | n/a | v0.2.2 | same | yes | decided |
 | `error_type` | TEXT / text | The error's Beancount class name (`BalanceError`, `ValidationError`, ...). | Error class name. | n/a | v0.4 | new | yes | decided |
+| `entry_id` | INTEGER / int | The row of `ledger_error_entries` that holds the error's entry; NULL when the error has no entry. Errors about one entry name one row. | Build: the entry's row, made the first time the entry is met (by Beancount's entry object, then by its JSON text). | n/a | v0.4 | new | no | decided |
+
+## `ledger_error_entries`
+
+- **One row is:** One distinct entry that errors of the load are about, stored once however many errors name it. Internal: `r_ledger_errors` and `ledger_errors` join it back.
+- **As of:** load
+- **Origin:** v0.4; **status:** decided; **cites:** ADR-0015, ADR-0048, CAP-DATA-MIRROR
+- **Note:** Indexed on `id`, the key the public view joins on.
+
+| Column | Type / format | Meaning | Source | Sign | Origin | Change from legacy | User SQL | Status |
+|---|---|---|---|---|---|---|---|---|
+| `id` | INTEGER / ordinal | Position among the distinct entries, counting from 1, in the order the errors first name them. | Build counter. | n/a | v0.4 | new | no | decided |
+| `entry_json` | TEXT / json-entry | The entry, as a JSON array of its fields in Beancount's order (meta first, then date, ...). | Error entry, converted by README 'Metadata JSON'. | n/a | v0.4 | new | no | decided |
 
 ## `training_data`
 

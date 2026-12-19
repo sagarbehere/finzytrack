@@ -137,7 +137,8 @@ from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
-from app.platform.agent_keys import AgentKeys
+from app.platform.agent_keys import AgentKeys, May
+from app.platform.change_limit import ChangesPerHour
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
 from app.platform.engine_jobs.quit import Quit
@@ -160,7 +161,9 @@ from app.platform.observability.events import ENGINE_STDERR, MCP_RUN_FILE_NOT_RE
 from app.platform.plans import PlanStore
 from app.query import operations as query
 from app.status import operations as status
+from app.transactions import draft_operations as drafts
 from app.transactions import operations as transactions
+from app.transactions import propose
 from app.workspaces.access import Current
 from app.workspaces.answers import StageAnswers
 from app.workspaces.applies import ChangeMemory, WorkspaceApplies
@@ -219,11 +222,18 @@ class UserContainer:
     listing: WorkspaceLister  # the switcher's list (S0196)
     agent_switch: AgentSwitch  # "Allow AI agents": read at the start (S0232), turned by the window (S0248)
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
+    change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
         """Whether the user allows outside agents now (S0232; the dispatcher's caller policy): in memory, no wait."""
         return self.agent_switch.allowed()
+
+    def agent_key_may(self, key_id: str, /) -> May | None:
+        """The level of the key when the AI app keys admit it now, else None (S1006, BL-0552; S1008: the level in
+        force; the dispatcher's caller policy): in memory."""
+        entry = self.agent_keys.in_force(key_id)
+        return None if entry is None else entry.may
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
@@ -238,6 +248,8 @@ REGISTRY = Registry(
     + query.OPERATIONS
     + accounts.OPERATIONS
     + transactions.OPERATIONS
+    + drafts.OPERATIONS
+    + propose.OPERATIONS
     + changes.OPERATIONS
     + importing.OPERATIONS
     + guide.OPERATIONS
@@ -444,6 +456,9 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
     # applies`); no workspace carries a test-copy mark before M3 (`no_mark`): only promoted mutators save (S0281)
     changes = ChangeMemory()
     trail = TrailFiles(folder)
+    agent_keys = AgentKeys.load(folder, clock)  # S0323: the only store of this app folder's keys
+    # S1008 (K2): each AI app's changes per hour, counted by every open's apply against the key's limit in force
+    change_limit = ChangesPerHour(agent_keys.in_force)
     applies = WorkspaceApplies(
         services,
         trail,
@@ -451,6 +466,7 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         args.app_local_data.resolve(),
         args.app_cache.resolve(),
         ui_origin=args.ui_origin,
+        limit=change_limit,
     )
     queues, answers = SessionQueues(), StageAnswers()  # S0307 fix round 1: one of each for every open (RT-2, F9)
     slot = WorkspaceSlot(  # the engine publishes under it
@@ -520,7 +536,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         quit=Quit(jobs),
         listing=WorkspaceLister(registry, workspaces, app_problem),
         agent_switch=AgentSwitch.load(folder, turned_off=plans.drop_agent_plans),  # S0317: off drops agents' plans
-        agent_keys=AgentKeys.load(folder, clock),  # S0323: the only store of this app folder's keys
+        agent_keys=agent_keys,
+        change_limit=change_limit,
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 

@@ -46,14 +46,26 @@ def test_an_added_entry_holds_its_postings_and_no_old_values() -> None:
 def test_a_changed_entry_names_only_the_fields_that_changed() -> None:
     """A recategorized dinner: the postings changed, the payee did not (left null in `old`)."""
     misc: list[dict[str, str]] = [{"account": "Expenses:Misc", "amount": "45.00", "commodity": "USD"}, CARD]
-    old: dict[str, Any] = {"date": None, "flag": None, "payee": None, "narration": None, "postings": misc}
+    old: dict[str, Any] = {
+        "changed": ["postings"],
+        "date": None,
+        "flag": None,
+        "payee": None,
+        "narration": None,
+        "tags": None,
+        "links": None,
+        "postings": misc,
+    }
     entry = ProposalEntry.model_validate({**DINNER, "change": "changed", "old": old})
     assert entry.old is not None
+    assert entry.old.changed == ["postings"]
     assert entry.old.postings is not None
     assert entry.old.postings[0].account == "Expenses:Misc"
     assert (entry.old.date, entry.old.flag, entry.old.payee, entry.old.narration) == (None, None, None, None)
     with pytest.raises(ValidationError):
         EntryOld.model_validate({"postings": misc})  # an answer names every field (ADR-0038 amendment: no defaults)
+    with pytest.raises(ValidationError):  # S1013 (BL-0473): a field outside the trail's list is no changed field
+        EntryOld.model_validate({**old, "changed": ["memo"]})
 
 
 @pytest.mark.parametrize(
@@ -105,6 +117,7 @@ def test_a_proposal_carries_its_entries() -> None:
         ack_required=False,
         breaks_reconciled=[],
         warnings=[],
+        review_reasons=[],
         expires_at=datetime(2026, 12, 3, 12, tzinfo=UTC),
     )
     assert proposal.entries is not None

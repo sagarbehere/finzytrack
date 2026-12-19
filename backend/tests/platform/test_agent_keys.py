@@ -521,6 +521,53 @@ def test_a_blocked_key_is_refused_by_the_check(folder: Path) -> None:
     assert store(folder).check(made.key) == made.entry  # it may connect again after a restart
 
 
+# --- the dispatcher's check again by id (S1006, BL-0552) ---
+
+
+def test_admits_answers_whether_the_list_admits_the_key_now_by_its_id(folder: Path) -> None:
+    """`admits` (the dispatcher's re-check, in memory): a listed key with its fingerprint, not blocked. Must not pass:
+    a revoked, removed, blocked or unknown id admitted."""
+    keys = store(folder)
+    made = created(keys.create("Tallyfox", "change"))
+    other = created(keys.create("Ledger helper", "read"))
+    assert keys.admits(made.entry.id)
+    assert keys.admits(other.entry.id)
+    assert not keys.admits("Z" * 11)
+    assert not keys.admits(made.key)  # the whole key is not an id
+    assert isinstance(keys.revoke(made.entry.id), Made)
+    assert not keys.admits(made.entry.id)
+    assert keys.admits(other.entry.id)
+    assert isinstance(keys.remove(made.entry.id), Made)
+    assert not keys.admits(made.entry.id)
+    blocking = store(folder, replace_fails(replaced=False))
+    assert blocking.admits(other.entry.id)
+    assert isinstance(blocking.change(other.entry.id, name="Renamed"), Blocked)
+    assert not blocking.admits(other.entry.id)
+
+
+def test_admits_during_a_revokes_write_is_false(folder: Path) -> None:
+    """In memory first, as `check`: while a revoke is written the key is no longer admitted."""
+    seen: list[bool] = []
+    holder: dict[str, Any] = {}
+
+    def replace(app: AppFolder, name: str, data: bytes) -> None:
+        if "id" in holder:
+            seen.append(holder["keys"].admits(holder["id"]))
+        replace_app_file(app, name, data)
+
+    keys = store(folder, replace)
+    holder["keys"] = keys
+    made = created(keys.create("Tallyfox", "change"))
+    holder["id"] = made.entry.id
+    assert isinstance(keys.revoke(made.entry.id), Made)
+    assert seen == [False]
+
+
+def test_admits_on_a_list_that_is_not_ours_is_false(folder: Path) -> None:
+    (folder / KEYS_FILE).write_bytes(b"not json")
+    assert not store(folder).admits("Z" * 11)
+
+
 def test_a_create_or_remove_whose_write_failed_changed_nothing(folder: Path) -> None:
     keys = store(folder, replace_fails(replaced=False))
     assert keys.create("Tallyfox", "read") == NotSaved(errno.EIO)

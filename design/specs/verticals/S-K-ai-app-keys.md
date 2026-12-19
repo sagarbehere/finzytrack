@@ -115,8 +115,10 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   (§10). **Rename** changes the list; Activity keeps the name recorded with each change; "Undo recent changes" finds
   changes by id, so also those made under an old name.
 - **Revoke, level and limit changes** work like the "Allow AI apps" switch (`AgentSwitch.turn`): they hold in memory at
-  once (the next call is checked against them; a call already admitted finishes; until K1c "admitted" means past the
-  MCP route's key check, BL-0552), then the file is written. A failed write:
+  once (the next call is checked against them; a call already admitted finishes; "admitted" means dispatched: the MCP route checks the key and every
+  dispatch asks the list again, `Dispatcher.check_caller`, built in K1c, S1006, BL-0552; for an apply the cut is
+  later, at its place in the hourly count, just before the plan's claim: §6 "As built", K2, S1008), then the file is
+  written. A failed write:
   the change's words (`AGENT_KEY_BLOCKED`): "Not saved: Finzytrack could not save the change to this AI app's
   key. The app is blocked until Finzytrack restarts. It may then connect again, as before the change. Try again."; a
   revoke's own words (`AGENT_KEY_REVOKE_NOT_SAVED`, S0323 round 1, RT-4): "Not revoked: Finzytrack could not save the
@@ -125,7 +127,9 @@ Checked in code: `app/mcp/signing.py`, `bridge.py`, `app/api/callers.py`, `mcp_r
   A change that changes nothing writes nothing. A revoked key stays listed, dimmed, so its recent changes can still be undone; **Remove…** forgets it.
 - **Last used and "last seen as"** (the bridge's `clientInfo.name`, at most 100 printable ASCII characters, untrusted,
   always shown marked as the app's claim): kept in memory on each admitted call; written to the file only when the day
-  changes, on a worker thread; a failed write never fails the call. Stated: after a crash they may lag a day.
+  changes, on a worker thread; a failed write never fails the call. Stated: a crash or a stop at the moment of a
+  day's first call (S1001) loses that day's use, which is never written; a failed write is not tried again that day.
+  Until a later call writes its own day, the file shows the last day written, which can be several days back.
 - **Not here:** a key per workspace, an expiry date, OAuth (so claude.ai's own web and phone connectors cannot connect).
 
 ## 4. How keys travel
@@ -183,6 +187,15 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   Finzytrack's Settings, AI apps." (name and level as details).
 - **Stated:** AI apps read the tool list when they connect and get no notifications; after a level change, restart that
   app to see the new tools. Every call is checked against the level now.
+- **As built (K2, S1008):** on `next` the table is 14 queries (the 12 above plus accounts.balances and guide.get) and 5
+  more for "Read and change" (the 5 above); `tests/mcp/test_levels.py` pins it. The level is read from the key's entry
+  in force (`AgentKeys.in_force`, in the same lookup that tells whether the list admits it; while a change is written, the more restricted
+  version), in `Dispatcher.call` after the operation's name and before its address, input and gate. The "Read only"
+  listing describes each tool among the listed ones only, so no "use <tool>" points to a hidden tool; stated: an
+  operation's one-line summary may name one (`changes_get`'s names `changes_apply`), and `guide_get`'s recipes name
+  the write tools (a "Read only" app that follows one is refused with the level's words). The refusal is
+  `AGENT_READ_ONLY` with fixed words ("This AI app may only read your ledger." / "To let it make changes, open
+  Finzytrack's Settings, AI apps."), the key's name (wrapped as text for the app) and level as details.
 
 ## 6. The hourly limit
 
@@ -193,13 +206,32 @@ only make previews nobody can save since ADR-0076; it may return if a screen for
   a reservation under a lock (four calls at once cannot overshoot), released when the claim is lost (`:607`) or the
   apply is refused before it. So a repeat apply at the limit still gets its change id and status, and the app is never
   pushed to re-propose a saved change (test: a repeat at the limit answers the same change id and status).
-- **Window:** the last 60 minutes, sliding, per key id; at most `per_hour` times kept per key (INV-10), monotonic clock,
-  in memory. Stated: a restart starts every count again.
+- **Window:** the last 60 minutes, sliding, per key id; at most 1000 (`PER_HOUR_MOST`) times kept per key (INV-10:
+  a lowered limit keeps the times made under the higher one until they leave the hour), monotonic clock, in memory. Stated: a restart starts every count again.
 - **Refusal** (no elicitation), a tool error, not retryable; a registry message with name and minutes as details, never
   composed: "Tallyfox has made 60 changes in the last hour, its limit. It can make changes again in 12 minutes. To raise
   the limit, open Finzytrack's Settings, AI apps." The instructions say to relay it and not to retry before then.
 - **Range** 1 to 1000; default 60 (§14 Q3). No "no limit". No separate burst limit (§14 Q4). The built-in
   **AI Assistant** has no key and no limit (stated).
+- **As built (K2, S1008):** `app.platform.change_limit.ChangesPerHour`, one per app (made beside `AgentKeys`), asked
+  by `WorkspaceApplies.apply` after `confirm_checks` and before `memory.queued` and the claim. It reads the key's
+  entry in force, so a key revoked, blocked or set to "Read only" between the dispatch and the claim is refused there
+  too (`AGENT_NO_KEY`, `AGENT_READ_ONLY`; stricter than "a call already admitted finishes", for applies only). Kept:
+  a key's times grow only while fewer than its limit in force are kept, so never more than 1000 (`PER_HOUR_MOST`;
+  after a limit is lowered, the times made under the higher one stay until they leave the hour), and none is dropped
+  early; only keys the list admits. A refused reservation first asks for a repeat (another apply of the same plan
+  that claimed meanwhile is the answer); refused at the limit while another apply of the same plan holds a place it
+  has not yet tried to claim with, it waits for that claim first, on that apply's completion (`wait_for_plan`,
+  `Reservation.settle`; fix round 1, red team F1), so a retry at the last place answers the change being saved
+  (but for the instant of §13 item 20). The wait has no time backstop, by design: the holder's path from its
+  reservation to `settle` is in memory only (the change id, `memory.queued`, the claim), with `settle` in a
+  `finally`, so it always ends in a few steps; a time limit would only add a second outcome to explain.
+  Between the reservation and the claim are a few in-memory steps: a revoke or "Read only" landing there does not
+  stop that apply (stated, red team F2). Fixed words with details `{name, per_hour, minutes}`: "This AI app
+  has made as many changes in the last hour as its limit allows." / "Tell the user. It can make changes again after
+  the minutes in the details. To raise the limit, open Finzytrack's Settings, AI apps." The count for Settings' row
+  ("12 in the last hour", state 10) is K3a's to read. Stated: on macOS the monotonic clock stops during sleep, so an
+  hour holding a sleep lasts longer (stricter).
 
 ## 7. "Undo recent changes" (BL-0526): a new way into S0280's chain
 
@@ -297,6 +329,16 @@ Copy key; Done never disabled.
   format-2 reader; the e2e harness creates keys for its agents.
 - Activity's words follow the amended conventions §1: the key's name, the AI-app icon, "(connected AI app)" at first
   mention.
+- **As built (K1c, S1006):** `Caller.key` and `PlanCaller.key` (the admitted key's id; the MCP route sets `client` to
+  the key's name, the app's claim going only to "last seen as"); identity is `PlanCaller.same` (kind, key,
+  conversation), used by `may_apply` (an AI app without a key never applies), the dispatcher's answer book, the
+  session store (owner, reads, repeats, the count: `count_key` is `(kind, key)`; an owner is written as four items and
+  one of three, written before, still reads), Import's `read_only`, `changes.list`'s `key` filter (either party,
+  "Mark all" too) and `undoChain.ts` (the chain reads by `key` and is offered only on a change whose proposer has one).
+  Trail format 3: each caller gains `key`, null or a key id, an `agent`'s only; golden `corpora/trail/format-3/`, the
+  newer fixture moved to `format-4-newer/`. `Dispatcher.check_caller` asks `AgentKeys.admits` (listed, fingerprint
+  kept, not blocked; in memory) after "Allow AI apps": `AGENT_NO_KEY`, nothing run. `Party` on the wire carries
+  `key`. Not built here: Activity's words for an AI app ("(agent)" today) and its Who filter by key, BL-1006.
 
 ## 11. Migration
 
@@ -317,8 +359,8 @@ Copy key; Done never disabled.
 |---|---|---|---|
 | K1a (S0323) | `AgentKeys` (format, file, fail closed with its three cases, bounds, in-memory-first writes); window routes (create, list, rename, set, revoke, remove); a minimal "Connect an AI app" form with the shown-once box on the placeholder Settings page | U2-11 (done) | Full + security red team. Hand-off: S0323 |
 | K1b (S0331) | Gate and bridge: `X-FT-Agent-Key` after the proof and after the signature holds; `--key-file`; the keyless answer and instructions; "last seen as". From S0323's red team (RT-9): the bridge drops `FINZYTRACK_KEY` from its own environment once read, so no child inherits it; `--key-file` refuses a file another user account may change or read (`kept_privately`, as the run file). Identity (Activity's "who", the proposer rule) stays the claimed name until K1c | K1a | Full + security red team. Hand-off: S0331 |
-| K1c | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended. The admitted key's id on `Caller`, checked again in `Dispatcher.check_caller` beside "Allow AI apps", so a revoke stops a call not yet dispatched (S0331 red team RT-1, BL-0552) | K1b | Full + data-safety red team |
-| K2 | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team |
+| K1c (S1006) | Trail format 3; identity by key id at the five sites; `changes.list` `key` filter; conventions §1 amended. The admitted key's id on `Caller`, checked again in `Dispatcher.check_caller` beside "Allow AI apps", so a revoke stops a call not yet dispatched (S0331 red team RT-1, BL-0552) | K1b | Full + data-safety red team. Hand-off: S1006 |
+| K2 (S1008) | Levels (op table and test, hidden tools, per-level instructions, refusal); hourly limit (reservation before the claim) | K1b | Full + security red team. Hand-off: S1008 |
 | K3a | Settings → AI apps, all §9 states; conventions §5 keys | K1a-K2 | Full (UI, keys, a11y) |
 | K3b | "Undo recent changes": a start into S0280's chain, `chainOf` by key, the workspace named | K1c, K3a | Full + data-safety red team (the new start and filter) |
 | K4 | CLI `agents …` (offline under the instance lock); the server path is the bridge over SSH (§4.2, with K1b's `--key-file`); §4.3 only if BL-0519's brief finds Hermes cannot run a command | K1a-K2; BL-0359 for headless | Full + security red team (with M2's exit red team) |
@@ -337,7 +379,7 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
 6. Format 1-2 trail records have no key: "Undo recent changes" does not find them.
 7. A copied key may stay in a clipboard manager; typed on a command line, in the shell history.
 8. No OAuth: claude.ai's own web and phone connectors cannot connect.
-9. "Last used" and "last seen as" may lag a day after a crash.
+9. After a crash or a stop at the moment of a day's first call (S1001), or a failed write, "Last used" and "last seen as" show the last day written, which can be several days back, until a later call writes its own day.
 10. The AI Assistant has no key or limit.
 11. An app's undo of another change stays final; "Undo recent changes" skips the app's undos and says so.
 12. "Undo recent changes" covers the open workspace only.
@@ -349,6 +391,23 @@ Rough size: K1a 1 d, K1b 1 d, K1c 1 d, K2 1 d, K3a 1.5 d, K3b 0.5 d, K4 0.5-1 d.
     defended (POSIX), at every start (S0323 round 3, V3-1); the user's own app folder that others may write in is
     made private at start (S0323 round 2, V2-1); on Windows neither is checked (S0323, RT-1), and on macOS an ACL
     that opens a folder of private mode to others is not judged (V3-4).
+16. The undo chain cannot see a record a newer Finzytrack wrote (S1006 data-safety red team RT-2; since S0280): it
+    reads Activity by the app's key, and a newer record's parties are not read, so its "stop before a change it cannot
+    judge" never fires for one; each undo is still its own propose and the chain stops at one that needs a look. K3b
+    fixes it (BL-1008).
+17. Import sessions written by K1c (S1006) hold a four-item owner in session format 1: an older build reads them as
+    damaged and offers to remove them (RT-3, D5). No released build reads sessions, so this stays a stated limit; the
+    rule for the next change to a session owner's shape (or any other field an older build would refuse) is to bump
+    the session file's `format` and give the reader a "newer" refusal first, as the trail did (INV-17).
+18. A "Read only" app still meets write tools by name in an operation's summary line and in `guide_get`'s recipes
+    (S1008); calling one is refused with the level's words.
+19. On macOS the hourly window runs on a clock that stops while the computer sleeps, so an hour holding a sleep is
+    longer (stricter, S1008).
+20. A retry of an apply refused at the limit can still be told "limit reached" for a change the same plan's other
+    apply saves, when a place frees in the instant between the retry's refusal and its look for that apply (the
+    hour slides, or another plan's apply gives its place back) and that apply takes it just after (S1008 verifier
+    round 2, V2-3; the case where that apply already holds the place is closed, red team F1). It needs two applies
+    of one plan racing exactly as a place frees; `changes_list` and Activity then show the change saved.
 
 ## 14. Decided: the owner's answers to Q1-Q5
 

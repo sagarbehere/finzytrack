@@ -22,9 +22,7 @@ from typing import Any
 
 import pytest
 
-from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import fingerprint as fp_module
-from ledger_engine.ledger.core.ledger_set import (
+from ledger_engine.kernel.ledger_set import (
     Absent,
     Content,
     Fingerprint,
@@ -33,6 +31,8 @@ from ledger_engine.ledger.core.ledger_set import (
     decode,
     encode,
 )
+from ledger_engine.ledger import beancount_port as port
+from ledger_engine.ledger import fingerprint as fp_module
 from ledger_engine.ledger.fingerprint import observe
 from ledger_engine.ledger.overlay import Loaded, load
 from ledger_engine.ledger.policy import DESKTOP

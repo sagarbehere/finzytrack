@@ -22,7 +22,7 @@ from typing import cast
 
 from beancount.core import data
 
-from ledger_engine.ledger import grammar
+from ledger_engine.kernel import grammar
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se

@@ -20,7 +20,7 @@ from datetime import date
 from typing import Protocol
 
 from ledger_engine.fs.port import DirHandle, FileSystem
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, decode
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, decode
 from ledger_engine.ledger.save import records
 from ledger_engine.mirror import publish as pb
 

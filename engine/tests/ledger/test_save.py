@@ -32,11 +32,11 @@ from typing import Any
 import pytest
 
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, as_before
 from ledger_engine.ledger import overlay, writer
 from ledger_engine.ledger import save as sv
 from ledger_engine.ledger.core import journal
 from ledger_engine.ledger.core.journal import FileEntry, FolderEntry, Record, State
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, as_before
 from ledger_engine.ledger.fingerprint import observe as observe_set
 from ledger_engine.ledger.policy import DesktopPolicy
 from ledger_engine.ledger.writer import BadPlanError, Change, NotSaved, Reason, sha256
@@ -419,10 +419,6 @@ def test_a_link_to_an_encrypted_file_swapped_in_after_the_gate_is_not_written(le
     assert Path(out.path).samefile(secret)
     assert secret.read_bytes() == MAIN
     assert led.main.is_symlink()
-
-
-def test_the_writer_and_the_overlay_name_the_same_encrypted_suffixes() -> None:
-    assert writer.ENCRYPTED_SUFFIXES == overlay.ENCRYPTED_SUFFIXES
 
 
 def test_a_save_that_creates_a_file_named_by_a_new_include_lands(led: Ledger) -> None:

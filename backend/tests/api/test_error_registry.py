@@ -159,6 +159,8 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         # in-flight bound is a dependency busy (Unavailable: try again)
         "AGENT_ACCESS_OFF": ErrorClass.FORBIDDEN,
         "AGENT_NO_KEY": ErrorClass.FORBIDDEN,  # S0331: an AI app's call with no key the list admits
+        "AGENT_READ_ONLY": ErrorClass.FORBIDDEN,  # S1008 (K2): a "Read only" key's call of a tool that is not a query
+        "AGENT_CHANGE_LIMIT": ErrorClass.FORBIDDEN,  # S1008 (K2): an AI app's change past its changes per hour
         "PLAN_NOT_PROPOSED_BY_CALLER": ErrorClass.FORBIDDEN,  # S0286: an AI caller's apply of another's plan
         "TRAIL_UNAVAILABLE": ErrorClass.UNAVAILABLE,  # S0238: the trail's pending record could not be written
         "CHANGE_NOT_FOUND": ErrorClass.NOT_FOUND,  # S0238 round 1 (F2): no record of an id not issued here
@@ -199,6 +201,22 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "ANCHOR_NOT_OPEN": ErrorClass.INVALID,
         "ANCHOR_WRONG_CURRENCY": ErrorClass.INVALID,  # S1500 fix round 2 (RF-4): the account's open lists others
         "SOURCE_UNKNOWN": ErrorClass.NOT_FOUND,  # S1500 fix round 1 (V-7): a source id the import does not hold
+        "DRAFT_UNKNOWN": ErrorClass.NOT_FOUND,  # S1012: another caller's draft is not told
+        "DRAFT_STALE": ErrorClass.CONFLICT,  # S1012: another call changed the draft since it was read
+        "DRAFTS_FULL": ErrorClass.CONFLICT,  # S1012: one draft per caller, none evicted
+        "DRAFT_UNREADABLE": ErrorClass.UNAVAILABLE,  # S1012 (INV-22): refused whole until discarded
+        "DRAFT_NEWER": ErrorClass.UNAVAILABLE,  # S1012: a newer build's draft, never called damaged
+        "DRAFT_TOO_LARGE": ErrorClass.CONFLICT,  # S1012 (owner, 2026-12-18): a draft's 64 MiB bound
+        # S1013 (A-transactions TS6): a draft whose save may land; the targets, the identity keys, nothing to change
+        "DRAFT_HELD": ErrorClass.CONFLICT,
+        "DRAFT_SAVED": ErrorClass.CONFLICT,  # round 1 (V3): the draft's last save landed
+        "DRAFT_UNSETTLED": ErrorClass.CONFLICT,  # round 2 (owner's policy A): this run cannot tell
+        "DRAFT_PROPOSED": ErrorClass.CONFLICT,  # round 2: a proposed draft takes no stage
+        "TARGET_CHANGED": ErrorClass.CONFLICT,
+        "TARGET_AMBIGUOUS": ErrorClass.CONFLICT,
+        "TARGET_NOT_EDITABLE": ErrorClass.CONTRACT_REFUSED,
+        "IDENTITY_KEY": ErrorClass.CONTRACT_REFUSED,
+        "NOTHING_TO_CHANGE": ErrorClass.INVALID,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -217,6 +235,8 @@ def test_a_refusal_that_happens_before_any_handler_says_the_data_is_safe() -> No
         "REQUEST_TOO_LARGE",
         "AGENT_ACCESS_OFF",  # S0232: refused before the operation is looked up
         "AGENT_NO_KEY",  # S0331: refused before the operation is looked up
+        "AGENT_READ_ONLY",  # S1008: refused before the operation's input, gate or run
+        "AGENT_CHANGE_LIMIT",  # S1008: refused before the plan's claim: nothing recorded or saved
         "BUSY",  # S0232: refused before anything starts
     ):
         spec = spec_for(code)
@@ -253,6 +273,8 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "AGENT_KEY_BLOCKED",  # S0323: the same; the key stays blocked until the restart either way
         "AGENT_KEY_REVOKE_NOT_SAVED",  # S0323 round 1: the same, for a revoke
         "SESSION_HELD",  # S0307: once the save's outcome is known
+        "DRAFT_STALE",  # S1012: after reading the draft again
+        "DRAFT_HELD",  # S1013: once the save running now has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
     }
     assert {s.code for s in specs() if s.retryable} == retryable

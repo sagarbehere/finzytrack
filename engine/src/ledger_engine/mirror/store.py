@@ -25,19 +25,20 @@ from pathlib import Path
 from typing import Final
 
 from ledger_engine.fs.port import DirHandle
+from ledger_engine.kernel import booked as bk
 from ledger_engine.ledger.beancount_port import ParseResult
-from ledger_engine.ledger.core import effect, targets
 from ledger_engine.mirror import build as _build
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.build import FILE_MODE, BuildFailed, Built, Stamp
 from ledger_engine.mirror.core import rows, schema
-from ledger_engine.mirror.core.rows import ParseKeys, Row
+from ledger_engine.mirror.core.rows import ParseKeys
 from ledger_engine.tla import tla_action
 
 HEADER: Final = b"SQLite format 3\x00"
 HEADER_BYTES: Final = 100
 ROLLBACK: Final = 1  # header bytes 18 and 19: 1 rollback journal, 2 WAL
 MAX_META_ROWS: Final = 64
+_POSTINGS: Final = next(t for t in schema.TABLES if t.name == "postings")
 
 
 def _uri(d: DirHandle, name: str, mode: str) -> str:
@@ -93,110 +94,81 @@ class SqliteStore:
             return None
         return pb.meta_of(facts)
 
-    def errors(self, d: DirHandle, name: str) -> list[Row] | None:
-        """The generation's `ledger_errors` rows in their order (`pb.BaselineStore`, the preview's baseline, S0116),
-        opened read-only as `meta` is; None when it cannot be read."""
+    def errors(self, d: DirHandle, name: str) -> rows.ErrorRows | None:
+        """The generation's `ledger_errors` rows in their order and the entries they name, each once
+        (`ledger_error_entries`; `pb.BaselineStore`, the preview's baseline, S0116, S1022), read on one read-only
+        connection as `meta` is; None when it cannot be read, an error names an entry the file does not hold, or an
+        entry is not text (a damaged file is no baseline, never a fault in the keys)."""
         if self.meta(d, name) is None:  # the same checks of the file first: a regular file, rollback mode, whole
             return None
-        table = next(t for t in schema.TABLES if t.name == "ledger_errors")  # columns in `rows.error_rows`' order
-        columns = ", ".join(c.name for c in table.columns)
+        errors, entries = schema.BY_NAME["ledger_errors"], schema.BY_NAME["ledger_error_entries"]
         try:
             con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
             try:
                 con.execute("PRAGMA query_only = 1")
-                found = con.execute(f"SELECT {columns} FROM {table.base} ORDER BY id").fetchall()  # noqa: S608
+                # S608: the names are constants of the schema; columns in `rows.error_rows`' order.
+                found = con.execute(
+                    f"SELECT {', '.join(c.name for c in errors.base_columns)} FROM {errors.base} ORDER BY id"  # noqa: S608
+                ).fetchall()
+                held = con.execute(
+                    f"SELECT {', '.join(c.name for c in entries.base_columns)} FROM {entries.base} ORDER BY id"  # noqa: S608
+                ).fetchall()
             finally:
                 con.close()
         except sqlite3.Error:
             return None
-        return [tuple(r) for r in found]
+        out = rows.ErrorRows([tuple(r) for r in found], [tuple(r) for r in held])
+        ids = {r[0] for r in out.entries}
+        if len(ids) != len(out.entries) or any(r[-1] is not None and r[-1] not in ids for r in out.errors):
+            return None
+        if any(not isinstance(r[1], str) for r in out.entries):  # a NULL or non-text entry: no baseline, never a fault
+            return None
+        return out
 
     def sums(self, d: DirHandle, name: str) -> dict[tuple[str, str], Decimal] | None:
         """The generation's balance per account and commodity, summed over its `postings` rows' amounts in the exact
-        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `ledger.core.effect.sums_of_rows`), opened
+        context (`pb.BaselineStore`, the preview's `net_effect`, S0235; `kernel.booked.sums_of_rows`), opened
         read-only as `meta` is; None when it cannot be read or a sum would round."""
         if self.meta(d, name) is None:
             return None
-        table = next(t for t in schema.TABLES if t.name == "postings")
         try:
             con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
             try:
                 con.execute("PRAGMA query_only = 1")
-                cursor = con.execute(f"SELECT account, currency, amount FROM {table.base}")  # noqa: S608
-                return effect.sums_of_rows(cursor)
+                return bk.sums_of_rows(con.execute(bk.sums_sql(_POSTINGS.base)))
             finally:
                 con.close()
         except (sqlite3.Error, TypeError, decimal.DecimalException):
             return None
 
-    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[effect.Booked, ...]] | None:
-        """The generation's booked transactions whose `transaction_key_digest` is one of `digests` (`pb.BaselineStore`,
-        the preview's removed and changed entries, S0268; `ledger.core.effect.booked_of_rows`), opened read-only as
-        `meta` is, the rows of those digests only, in posting order; None when it cannot be read or a row has another
-        shape. The table has no index (BL-0122): one scan of `postings`, as `sums` makes."""
+    def _decoded(self, d: DirHandle, name: str, sql: str, wanted: Collection[str]) -> tuple[bk.BookedTxn, ...] | None:
+        """The rows `sql` selects (one parameter: `wanted` as a JSON array), decoded (`kernel.booked.decode`), opened
+        read-only as `meta` is, in one statement; None when the file cannot be read or a row has another shape. The
+        table has no index (BL-0122): each statement scans `postings`."""
         if self.meta(d, name) is None:
             return None
-        table = next(t for t in schema.TABLES if t.name == "postings")
-        columns = ", ".join(BOOKED_COLUMNS)
         try:
             con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
             try:
                 con.execute("PRAGMA query_only = 1")
-                cursor = con.execute(
-                    f"SELECT {columns} FROM {table.base} WHERE transaction_key_digest IN "  # noqa: S608 (names from the schema)
-                    "(SELECT value FROM json_each(?)) ORDER BY posting_id",
-                    (json.dumps(sorted(digests)),),
-                )
-                return effect.booked_of_rows(cursor)
+                return bk.decode(con.execute(sql, (json.dumps(sorted(wanted)),)))
             finally:
                 con.close()
-        except (sqlite3.Error, TypeError, ValueError):
+        except (sqlite3.Error, ValueError):  # `bk.Unreadable` is a `ValueError`
             return None
+
+    def booked(self, d: DirHandle, name: str, digests: Collection[str]) -> dict[str, tuple[bk.BookedTxn, ...]] | None:
+        """The generation's booked transactions whose `transaction_key_digest` is one of `digests` (`pb.BaselineStore`,
+        the preview's removed and changed entries, S0268; `kernel.booked.by_digest`), in the load's order; None when
+        it cannot be read or a row has another shape."""
+        found = self._decoded(d, name, bk.by_digests_sql(_POSTINGS.base), digests)
+        return None if found is None else bk.by_digest(found)
 
     def referenced(
-        self, d: DirHandle, name: str, refs: Collection[targets.Ref]
-    ) -> Mapping[targets.Ref, tuple[targets.Found, ...]] | None:
+        self, d: DirHandle, name: str, refs: Collection[bk.Ref]
+    ) -> Mapping[bk.Ref, tuple[bk.BookedTxn, ...]] | None:
         """The generation's transactions each reference names, with every other one standing at the written places
-        they name (`pb.BaselineStore`; S0330, the preview's resolver, `ledger.core.targets.found_of_rows`), opened
-        read-only as `meta` is, in one statement (one snapshot of the file): the rows whose content hash is one of the
-        references', and the rows that share a key digest with those (V2-1: a plugin's occurrences of the entry), then
-        matched by TransactionId and place by `found_of_rows`; None when it cannot be read. Two scans of `postings`
-        (no index, BL-0122)."""
-        if self.meta(d, name) is None:
-            return None
-        table = next(t for t in schema.TABLES if t.name == "postings")
-        columns = ", ".join(targets.COLUMNS)
-        try:
-            con = sqlite3.connect(_uri(d, name, "ro"), uri=True)
-            try:
-                con.execute("PRAGMA query_only = 1")
-                cursor = con.execute(
-                    "WITH wanted AS (SELECT value FROM json_each(?)) "  # noqa: S608 (names from the schema)
-                    f"SELECT {columns} FROM {table.base} WHERE transaction_content_hash IN wanted "
-                    f"OR transaction_key_digest IN (SELECT transaction_key_digest FROM {table.base} "
-                    "WHERE transaction_content_hash IN wanted) ORDER BY posting_id",
-                    (json.dumps(sorted({r.content_hash for r in refs})),),
-                )
-                return targets.found_of_rows(cursor, refs)
-            finally:
-                con.close()
-        except (sqlite3.Error, TypeError, ValueError):
-            return None
-
-
-BOOKED_COLUMNS: Final = (
-    "transaction_ordinal",
-    "transaction_key_digest",
-    "transaction_metadata_json",
-    "transaction_content_hash",
-    "transaction_date",
-    "transaction_flag",
-    "transaction_payee",
-    "transaction_narration",
-    "transaction_tags",
-    "transaction_links",
-    "account",
-    "amount",
-    "currency",
-)
-"""The `postings` columns `effect.booked_of_rows` reads, in its order."""
+        they name (`pb.BaselineStore`; S0330, the preview's resolver, `kernel.booked.referenced`), read in one
+        statement (one snapshot of the file); None when it cannot be read or a row has another shape."""
+        found = self._decoded(d, name, bk.by_references_sql(_POSTINGS.base), {r.content_hash for r in refs})
+        return None if found is None else bk.referenced(found, refs)

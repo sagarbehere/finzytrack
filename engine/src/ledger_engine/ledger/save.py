@@ -5,9 +5,9 @@
 ledger's plugins and trusts the plan, whose fingerprint is what the preview's load read (BL-0106); the sidecar still
 retires its engine after it (the safe default). Its steps:
 0. **An encrypted file is never written** (ADR-0059): a change whose name, or the canonical name it resolves to (a
-   link), ends `.gpg` or `.asc` (any case; the overlay's own candidate rule, `overlay.ENCRYPTED_SUFFIXES`) refuses
+   link), ends `.gpg` or `.asc` (any case; the overlay's own candidate rule, `kernel.paths.ENCRYPTED_SUFFIXES`) refuses
    `encrypted_file`, before any ledger byte is written (the refusal re-hashes the targets to say "unchanged"). A link
-   swapped in after the gate is met by the writer's own check of the resolved name (`writer.ENCRYPTED_SUFFIXES`).
+   swapped in after the gate is met by the writer's own check of the resolved name (the same suffixes).
 1. **The records** (§6.1 step 1): an `.open` journal of this workspace, re-read from disk (`records`), refuses
    `unfinished_save`, writing nothing. A `.closed` record gates nothing (ADR-0067); no other record state is read.
 2. *(Removed, ADR-0068 D4.)* The save tries no legacy lock: only Copy does (INV-26, BL-0026).
@@ -66,12 +66,12 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import FileSystem, FolderId, Kind, folder_id, same_folder, split_absolute
+from ledger_engine.kernel import paths as core_paths
+from ledger_engine.kernel.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger import fingerprint as _fingerprint
-from ledger_engine.ledger import history, overlay
+from ledger_engine.ledger import history
 from ledger_engine.ledger.core import journal
-from ledger_engine.ledger.core import paths as core_paths
 from ledger_engine.ledger.core.journal import FolderEntry, Record, State
-from ledger_engine.ledger.core.ledger_set import Absent, Content, Fingerprint, Unreadable
 from ledger_engine.ledger.fingerprint import CLOUD_UNAVAILABLE
 from ledger_engine.ledger.handles import join, sha256
 from ledger_engine.ledger.writer import (
@@ -274,13 +274,13 @@ def _open_journal(fs: FileSystem, plan: SavePlan) -> str | None:
 def _encrypted(fs: FileSystem, path: str) -> bool:
     """Step 0: the change's name, or the canonical name it resolves to (a link to a `.gpg` file, S0070 red team r1 F1),
     ends `.gpg` or `.asc` in any case. A name that cannot be resolved is the next steps' to refuse (an I/O error)."""
-    if path.lower().endswith(overlay.ENCRYPTED_SUFFIXES):
+    if path.lower().endswith(core_paths.ENCRYPTED_SUFFIXES):
         return True
     try:
         resolved = core_paths.canonical_path(fs.resolve(path))
     except OSError:
         return False
-    return resolved.lower().endswith(overlay.ENCRYPTED_SUFFIXES)
+    return resolved.lower().endswith(core_paths.ENCRYPTED_SUFFIXES)
 
 
 def _key(fs: FileSystem, path: str) -> str:

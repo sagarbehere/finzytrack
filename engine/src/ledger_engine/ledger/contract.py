@@ -4,8 +4,8 @@
 `prepare(current, produced, root, baseline, policy)` takes the bytes of the ledger's files now (`current`, by
 absolute, normalized path; or the `source_edit.Snapshot` of them the producer planned on, whose parses of those bytes
 are then reused: one parse of the edited file for the producer, the splice and step 1), an edit producer's plan
-and intended change (`Produced`), the ledger's root, the baseline's error keys (`entry_keys.error_keys` of the
-`ledger_errors` of the published mirror generation the plan was made on; the `preview` job reads it,
+and intended change (`Produced`), the ledger's root, the baseline's error keys (`entry_keys.error_keys`, the digests of
+the keys of the `ledger_errors` of the published mirror generation the plan was made on; the `preview` job reads it,
 `ledger.preview`) and the workspace's `LoadPolicy`. In order:
 - `apply`: the paths absolute and normalized (the load names files so; else `path_not_normal`), then
   `source_edit.apply_edits` (its refusals by their own names: a stale plan, a file outside the plan, overlaps, ...);
@@ -14,7 +14,8 @@ and intended change (`Produced`), the ledger's root, the baseline's error keys (
 - `load` (step 3): the overlay load of the ledger with the candidate texts in place of their files (`overlay.load`,
   ADR-0010). A load that cannot run (`LoadRefused`: an encrypted file, the policy, Beancount's own load raising)
   refuses with the load's reason;
-- `errors` (step 3): the candidate's errors keyed as the baseline is (`rows.error_rows` of `Loaded.reported`), and the
+- `errors` (step 3): the candidate's errors keyed as the baseline is (`rows.error_rows` of `Loaded.reported`: each
+  entry serialised once however many errors name it, S1022), and the
   ones the baseline lacks (as a multiset: a second copy of an old error is new) are the preview's list, each with the
   account and date of the entry Beancount names in it, when that entry has them (a `balance` assertion's, for the
   guard of shared-layer §3.4; a transaction has no one account). **They never refuse** (ADR-0067 decision 2:
@@ -37,7 +38,6 @@ the new errors; and the count of Beancount's errors in the candidate. No entry o
 from __future__ import annotations
 
 import datetime
-import decimal
 import hashlib
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
@@ -46,12 +46,14 @@ from decimal import Decimal
 from typing import Final, Literal, cast, get_args
 
 from ledger_engine.fs.pathmodel import host
+from ledger_engine.kernel import booked as bk
+from ledger_engine.kernel import ledger_set, place, values
+from ledger_engine.kernel.ledger_set import Fingerprint
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import overlay, precision
-from ledger_engine.ledger.core import effect, entry_keys, ledger_set
+from ledger_engine.ledger.core import effect, entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
 from ledger_engine.ledger.core import source_edit as se
-from ledger_engine.ledger.core.ledger_set import Fingerprint
 from ledger_engine.ledger.policy import LoadPolicy
 from ledger_engine.mirror.core import rows
 
@@ -97,7 +99,7 @@ class PlannedFile:
 class BalanceOff:
     """A failed balance assertion's numbers (protocol v4, S0239; shared-layer §3.4): the assertion's own amount
     (`expected`), the balance Beancount computed for it (`actual`: the account and its children, at the start of the
-    assertion's day) and their commodity, in the mirror's notation (`rows.number`). Example: `2024-01-10 balance
+    assertion's day) and their commodity, in the mirror's notation (`values.number`). Example: `2024-01-10 balance
     Assets:Cash -14.50 USD` after a 5.00 USD cash payment on 2024-01-07 is `(-14.50, -19.50, USD)`. `actual` is None
     when Beancount's 28 digits may have rounded the numbers (`precision.may_be_rounded` of the amount, the difference
     or the balance: S0239 round 1, finance F1): never a rounded number; `expected` still names the assertion."""
@@ -162,8 +164,8 @@ def prepare(
     policy: LoadPolicy,
     *,
     load: Load = overlay.load,
-    baseline_sums: effect.Sums | None = None,
-    booked: effect.Baseline | None = None,
+    baseline_sums: bk.Sums | None = None,
+    booked: bk.Baseline | None = None,
 ) -> Prepared | Refused:
     """The module's docstring: steps `apply` to `errors`, each failing closed."""
     try:
@@ -197,8 +199,8 @@ def _prepare(
     baseline: Counter[str],
     policy: LoadPolicy,
     load: Load,
-    baseline_sums: effect.Sums | None,
-    booked: effect.Baseline | None,
+    baseline_sums: bk.Sums | None,
+    booked: bk.Baseline | None,
 ) -> Prepared:
     plan, intent = produced.plan, produced.intent
     applied = _step("apply", lambda: _apply(current, plan))
@@ -228,7 +230,7 @@ def _prepare(
         placed = _assertions(found.entries)
         new = tuple(
             NewError(
-                entry_keys.digest(key),
+                key,
                 str(kind),
                 str(message),
                 None if path is None else str(path),
@@ -236,7 +238,7 @@ def _prepare(
                 *_about(reported[int(str(n)) - 1]),
                 _off(reported[int(str(n)) - 1], placed) if kind == "BalanceError" else None,
             )
-            for key, (n, path, line, message, _, kind) in entry_keys.new_errors(rows.error_rows(reported), baseline)
+            for key, (n, path, line, message, kind, _) in entry_keys.new_errors(rows.error_rows(reported), baseline)
         )
         pre = {p: current.hashes[p] for p in applied.files}
         return new, ledger_set.as_before(found.fingerprint, pre), len(found.errors)
@@ -282,7 +284,7 @@ def _assertions(entries: Sequence[port.Directive]) -> dict[tuple[str, int], list
     out: dict[tuple[str, int], list[port.Balance]] = {}
     for entry in entries:
         if isinstance(entry, port.Balance):
-            at = rows.location(entry.meta)
+            at = place.location(entry.meta)
             if at is not None:
                 out.setdefault(at, []).append(entry)
     return out
@@ -302,7 +304,7 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     entry = getattr(error, "entry", None)
     if not isinstance(entry, port.Balance):
         return None
-    at = rows.location(entry.meta)
+    at = place.location(entry.meta)
     if at is None:
         return None
     copies = [
@@ -318,8 +320,11 @@ def _off(error: object, placed: Mapping[tuple[str, int], list[port.Balance]]) ->
     expected = entry.amount.number
     if currency != entry.amount.currency or not isinstance(diff, Decimal) or not isinstance(expected, Decimal):
         return None
-    shown = cast("str", rows.number(expected))
+    shown = cast("str", values.number(expected))
     if precision.may_be_rounded(expected) or precision.may_be_rounded(diff):
         return BalanceOff(shown, None, entry.amount.currency)
-    actual = decimal.Context(prec=decimal.MAX_PREC).add(expected, diff)  # exact: two finite decimals' sum
-    return BalanceOff(shown, None if precision.may_be_rounded(actual) else rows.number(actual), entry.amount.currency)
+    try:
+        actual = values.EXACT.add(expected, diff)
+    except values.ROUNDING:  # more than 64 digits: more than 28, so it may be rounded anyway
+        return BalanceOff(shown, None, entry.amount.currency)
+    return BalanceOff(shown, None if precision.may_be_rounded(actual) else values.number(actual), entry.amount.currency)

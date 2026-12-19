@@ -117,7 +117,7 @@ def sha(text: str) -> str:
 
 
 def fingerprint(root: str, files: dict[str, str]) -> str:
-    """The engine's encoding (`ledger_engine.ledger.core.ledger_set.encode`, v2) of a set of files at these hashes."""
+    """The engine's encoding (`ledger_engine.kernel.ledger_set.encode`, v2) of a set of files at these hashes."""
     value = {
         "v": 2,
         "root": root,

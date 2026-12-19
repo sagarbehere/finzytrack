@@ -45,11 +45,11 @@ from typing import Final, Literal, Protocol
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, FileSystem
 from ledger_engine.fs.this_os import for_this_os
+from ledger_engine.kernel.ledger_set import Fingerprint, LedgerSet, Module, ModuleKey, Unreadable, decode
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger import fingerprint as _fingerprint
 from ledger_engine.ledger import imports, load_failure, precision, publishing
 from ledger_engine.ledger.core import entry_keys
-from ledger_engine.ledger.core.ledger_set import Fingerprint, LedgerSet, Module, ModuleKey, Unreadable, decode
 from ledger_engine.ledger.overlay import documents_roots
 from ledger_engine.mirror import publish as pb
 from ledger_engine.mirror.core.rows import Parsed, Spot

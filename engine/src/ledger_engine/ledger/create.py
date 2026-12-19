@@ -66,9 +66,9 @@ from typing import Final, Literal, Protocol
 
 from ledger_engine.fs.pathmodel import host
 from ledger_engine.fs.port import CloudUnavailable, DirHandle, FileSystem, Kind, MalformedPathError, check_name
+from ledger_engine.kernel import paths as core_paths
 from ledger_engine.ledger import beancount_port as port
-from ledger_engine.ledger import fingerprint, overlay
-from ledger_engine.ledger.core import paths as core_paths
+from ledger_engine.ledger import fingerprint
 from ledger_engine.ledger.handles import Handles, Mode, PathMovedError, folder_blocked, join, ledger_sync, move
 from ledger_engine.ledger.writer import BadPlanError
 from ledger_engine.tla import tla_action
@@ -244,7 +244,7 @@ def _check_files(files: tuple[NewFile, ...], *, top_reserved: bool) -> None:
         top = _folded(parts[0])
         if top_reserved and (top == MANIFEST_DIR or top.startswith(MANIFEST_DIR + TEMP_INFIX)):
             raise BadPlanError("reserved_name")
-        if isinstance(f.data, bytes) and p.lower().endswith(overlay.ENCRYPTED_SUFFIXES):
+        if isinstance(f.data, bytes) and p.lower().endswith(core_paths.ENCRYPTED_SUFFIXES):
             raise BadPlanError("encrypted_file")  # ADR-0059: never written (a copied document is copied byte for byte)
         key = _folded(p)
         if key in seen:

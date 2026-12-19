@@ -33,7 +33,7 @@ from app.platform.engine import PreviewDelta
 from app.platform.errors import ErrorCode, error
 from app.platform.plans import PlanCaller
 from app.platform.trail import MAX_SEQ, Newer, ReviewMarks
-from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, Summary, UndoScan
+from app.workspaces.applies import Applied, ChangeStatus, FileChange, Listed, PlanHeld, Summary, UndoScan
 from app.workspaces.containers import WorkspaceContainer
 from app.workspaces.open_record import OpenedLedger
 from tests.api.support import body, create_app
@@ -46,7 +46,7 @@ pytestmark = [pytest.mark.op("changes.list"), pytest.mark.inv("INV-13"), pytest.
 ROOT = "/books/main.beancount"
 T0 = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
 WINDOW = PlanCaller("window")
-CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1")
+CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1", "AbCdEfGh-_1")
 
 
 def cid(n: int) -> str:
@@ -109,6 +109,9 @@ class FakeApplies:
     ) -> Applied | DomainError:
         raise AssertionError
 
+    def release_plan(self, key: str, plan_id: str) -> PlanHeld:  # pragma: no cover (S1013's files)
+        raise AssertionError
+
     def status(self, key: str, change_id: str) -> ChangeStatus | DomainError:  # pragma: no cover
         raise AssertionError
 
@@ -169,7 +172,12 @@ def test_a_page_lists_the_changes_newest_first_with_what_activity_shows(rig: Lis
     change = row["change"]
     assert change["change_id"] == cid(2)
     assert (change["status"], change["code"]) == ("applied", None)
-    assert change["proposer"] == {"kind": "agent", "client": "Claude Desktop", "conversation": "conv-1"}
+    assert change["proposer"] == {
+        "kind": "agent",
+        "client": "Claude Desktop",
+        "conversation": "conv-1",
+        "key": "AbCdEfGh-_1",
+    }
     assert change["applier"]["kind"] == "agent"
     assert change["reason"] == "import my November statement"
     assert change["summary"] == "Add 1 transaction."
@@ -267,6 +275,9 @@ def test_the_filters_reach_the_list(rig: ListRig) -> None:
         pytest.param({"account_match": "Subtree"}, id="a match in another case"),
         pytest.param({"account": ""}, id="an empty account"),
         pytest.param({"client": ""}, id="an empty client"),
+        pytest.param({"key": "AbCdEfGh-_"}, id="a key id too short"),
+        pytest.param({"key": "AbCdEfGh+/1"}, id="a key id outside base64url"),
+        pytest.param({"key": "ftk_AbCdEfGh-_1_" + "k" * 43}, id="a whole key"),
         pytest.param({"limit": 0}, id="no rows"),
         pytest.param({"limit": 1001}, id="more than a page"),
         pytest.param({"status": "applied"}, id="a field it does not take"),
@@ -276,6 +287,23 @@ def test_an_input_outside_the_contract_is_refused_before_the_trail_is_read(rig: 
     status, code, _ = refusal(rig.request("changes.list", **params))
     assert (status, code) == (422, "VALIDATION_FAILED")
     assert rig.applies.asked == []
+
+
+def test_s1006_the_key_filter_lists_one_apps_changes_under_every_name(rig: ListRig) -> None:
+    """S1006 (K1c, design S-K §10): `key` selects every change whose proposer or applier has that key id, renamed or
+    not; another key, or an app without a key, of the same name is never listed. The id is shown on each party (not a
+    secret: design §3)."""
+    renamed = PlanCaller("agent", "Ledger helper", "conv-1", "AbCdEfGh-_1")
+    same_name = PlanCaller("agent", "Claude Desktop", "conv-1", "ZyXwVuTs012")
+    rig.applies.rows = (
+        made(1),
+        made(2, proposer=same_name, applier=same_name),
+        made(3, proposer=PlanCaller("agent", "Claude Desktop", "conv-1"), applier=WINDOW),
+        made(4, proposer=renamed, applier=renamed),
+    )
+    assert [i["id"] for i in rig.get("changes.list", key="AbCdEfGh-_1")["data"]["items"]] == [cid(4), cid(1)]
+    marks = rig.get("changes.list", key="ZyXwVuTs012")["data"]["items"]
+    assert [(i["id"], i["change"]["proposer"]["key"]) for i in marks] == [(cid(2), "ZyXwVuTs012")]
 
 
 def page_ids(rig: ListRig, **params: Any) -> tuple[list[str], str | None, str | None]:
@@ -789,7 +817,7 @@ def test_a_newer_record_is_a_row_with_its_time_and_newer_and_nothing_else(rig: L
     """S-U2 T1: "Recorded by a newer Finzytrack" (the row's words are the window's). Must not pass: the list refused,
     or the row answered as a change or an outside row."""
     at = T0 + timedelta(minutes=2)
-    newer = Listed(cid(2), "unknown", None, 2, False, Newer(3, at, 2), True)
+    newer = Listed(cid(2), "unknown", None, 2, False, Newer(4, at, 2), True)
     rig.applies.rows = (listed(1, pre=0, post=1), newer)
     items = rig.get("changes.list")["data"]["items"]
     assert [(i["id"], i["change"], i["outside"], i["newer"]) for i in items[:1]] == [(cid(2), None, None, True)]
@@ -851,7 +879,7 @@ def test_s0261_scope_a_change_not_applied_is_not_offered_undo(rig: ListRig) -> N
 def test_s0300_bl0465_a_row_followed_by_a_newer_record_says_newer_after(rig: ListRig) -> None:
     """The list answers the one rule's reason as `changes.get` does (S0300, BL-0465)."""
     at = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
-    rig.applies.rows = (listed(1, pre=0, post=1), Listed(cid(2), "applied", None, 2, False, Newer(3, at, 2), True))
+    rig.applies.rows = (listed(1, pre=0, post=1), Listed(cid(2), "applied", None, 2, False, Newer(4, at, 2), True))
     items = {i["id"]: i["change"] for i in rig.get("changes.list")["data"]["items"]}
     assert (items[cid(1)]["undone"], items[cid(1)]["undo_refused"]) == (None, "newer_after")
 
@@ -908,7 +936,7 @@ def test_s0310_total_changes_counts_the_changes_never_the_outside_rows(rig: List
     `total` still counts rows (the paging contract). A change recorded by a newer Finzytrack is a change. Must-not-pass:
     `total_changes` counting the outside row, leaving out the newer record, or counting the page instead of the
     filter."""
-    newer = Listed(cid(7), "unknown", None, 7, False, Newer(3, T0 + timedelta(minutes=7), 7), True)
+    newer = Listed(cid(7), "unknown", None, 7, False, Newer(4, T0 + timedelta(minutes=7), 7), True)
     rig.applies.rows = (*(listed(n, pre=n - 1, post=n) for n in range(1, 6)), listed(6, pre=40, post=41), newer)
     first = rig.get("changes.list", limit=2)["data"]
     assert (first["total"], first["total_changes"]) == (8, 7)

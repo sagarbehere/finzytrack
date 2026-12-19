@@ -11,12 +11,21 @@ acknowledged to save anyway, so `ack_required` is true exactly when there is one
 table (D2) and of "find the change that wrote this row" (D3): `key_digest` is the entry's key digest
 (`entry_keys.digest`), `content_hash` the mirror's transaction hash (`surface.toml`; null when no one loaded
 transaction stands at the entry's place: a plugin dropped or copied it), so a row on any screen finds its change. A
-changed entry carries in `old` only the fields that changed (the others null). Since protocol v6 (S0268; mapped here
-since S0267, BL-0474) each entry's `change` is the engine's: an undo lists the transaction it takes out as `removed`
-(as the ledger booked it) and the one it puts back as `added`. No operation answered here plans a `changed` entry
-yet: one is refused as a bug of ours until `EntryOld` carries what the trail's old values carry (BL-0473, M4's
-`txn.edit`). `entries` is null when the engine lists none: exact or absent, never partial (a plan that touches an
-entry that is not a transaction, BL-0475, or a list the change's record could not hold, S0268).
+changed entry carries in `old` the fields that changed, named in `changed`, with their values before (the others
+null; a payee that was none is named with a null value). Since protocol v6 (S0268; mapped here since S0267, BL-0474)
+each entry's `change` is the engine's: an undo lists the transaction it takes out as `removed` (as the ledger booked
+it) and the one it puts back as `added`; since S1013 (A-transactions TS6, the first operation that plans one; BL-0473's
+sidecar half) a `txn.batch` edit lists its transaction `changed`, `old` as the trail's old values carry them
+(`changes.get`'s `RecordedOld`). `entries` is null when the engine lists none: exact or absent, never partial (a plan
+that touches an entry that is not a transaction, BL-0475; an edit of only a price, a cost or metadata, which no listed
+field shows, S0268 policy 4 and TS5; or a list the change's record could not hold, S0268).
+
+`review_reasons` (S1013; shared-layer §2.4 item 3, B-J9; conventions §6): the reasons the server knows a save of the
+plan must open the review, each from the plan itself and bound by the preview hash (`Binding.review_reasons`); in the
+window they open the review, on an AI app's change they are flags (ADR-0076). The one built: `drops_import_key
+{count}`, a delete of transactions that came from an import (their `import-key`, `external_id` or `ofx_id` goes with
+them, so importing that statement again may bring them back; S1011 RT-2). Every other operation answers an empty
+list.
 
 Every ledger text (an account name, a payee, a narration, a tag, a link, an error's message, a file's path or its
 hunks) is `UntrustedText` (INV-09), as in `accounts.list` and `transactions.list`, so the MCP adapter wraps it for
@@ -33,25 +42,30 @@ from the account's kind (S0306, BL-0520, MR14): the window words the gap from th
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 
 from pydantic import BaseModel
 
 from app.ops.fields import CivilDate, Money, Untrusted
+from app.platform.engine import PreviewOld
 from app.platform.engine_jobs.save_text import large_file_tip
 from app.workspaces.diff import hunks
 from app.workspaces.writes import Previewed
 
 __all__ = [
     "BrokenBalanceItem",
+    "DropsImportKey",
     "EntryOld",
     "EntryPosting",
     "FileDiff",
     "NetEffect",
     "NewLedgerError",
+    "OldField",
     "Proposal",
     "ProposalEntry",
+    "ReviewReason",
     "proposal_from",
 ]
 
@@ -75,15 +89,36 @@ class EntryPosting(BaseModel, frozen=True, extra="forbid"):
     commodity: str | None
 
 
-class EntryOld(BaseModel, frozen=True, extra="forbid"):
-    """A changed entry's earlier values: only the fields that changed are set; the others are null (every field is
-    named: an answer's model carries no defaults, ADR-0038 amendment)."""
+OldField = Literal["date", "flag", "payee", "narration", "tags", "links", "postings"]
 
+
+class EntryOld(BaseModel, frozen=True, extra="forbid"):
+    """A changed entry's earlier values (S1013, BL-0473's sidecar half: as `changes.get`'s `RecordedOld`): `changed`
+    names the fields that changed (never none), and only those hold their earlier value; the others are null (every
+    field is named: an answer's model carries no defaults, ADR-0038 amendment). So a payee that was none is `changed`
+    with "payee" and `payee` null."""
+
+    changed: list[OldField]
     date: CivilDate | None
     flag: str | None
     payee: Untrusted | None
     narration: Untrusted | None
+    tags: list[Untrusted] | None
+    links: list[Untrusted] | None
     postings: list[EntryPosting] | None
+
+
+class DropsImportKey(BaseModel, frozen=True, extra="forbid"):
+    """A review reason (S1013, S1011 RT-2): the plan deletes `count` transactions that came from an import; their
+    import keys go with them, so importing that statement again may bring them in again. Example: deleting a
+    transaction a bank statement brought in, to re-enter it by hand on another date."""
+
+    kind: Literal["drops_import_key"]
+    count: int
+
+
+ReviewReason = DropsImportKey
+"""Every review reason this build sets (shared-layer §2.4 item 3); a union once there are two."""
 
 
 class ProposalEntry(BaseModel, frozen=True, extra="forbid"):
@@ -157,22 +192,38 @@ class Proposal(BaseModel, frozen=True, extra="forbid"):
     ack_required: bool
     breaks_reconciled: list[BrokenBalanceItem]
     warnings: list[Untrusted]
+    review_reasons: list[ReviewReason]
     expires_at: datetime
 
 
-def proposal_from(kept: Previewed, summary: str) -> Proposal:
+def _old(o: PreviewOld | None) -> EntryOld | None:
+    if o is None:
+        return None
+    return EntryOld(
+        changed=[cast("OldField", f) for f in o.changed],
+        date=o.date,
+        flag=o.flag,
+        payee=o.payee,
+        narration=o.narration,
+        tags=None if o.tags is None else list(o.tags),
+        links=None if o.links is None else list(o.links),
+        postings=None
+        if o.postings is None
+        else [EntryPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in o.postings],
+    )
+
+
+def proposal_from(kept: Previewed, summary: str, reasons: Sequence[ReviewReason] = ()) -> Proposal:
     """The answer for a kept plan, with `summary` in Finzytrack's own words (S0236's `transactions.add`, shared since
     S0267 with `changes.propose_undo`): every field the plan's (the module's docstring), each entry with the engine's
-    `change` (protocol v6). `ValueError` when the plan's splices do not hold together with its files, or it lists a
-    `changed` entry (BL-0473): a bug of ours, no diff or entry is shown that is not the plan's."""
+    `change` (protocol v6) and a changed entry's `old`, and `reasons` (bound into the plan's hash by the caller's
+    `Binding`). `ValueError` when the plan's splices do not hold together with its files: a bug of ours, no diff is
+    shown that is not the plan's."""
     if kept.expires_at is None:
         msg = "a kept plan has its expiry"
         raise ValueError(msg)
     if kept.breaks_reconciled is None:  # a plan made with no guard is never shown as "breaks nothing" (S0239)
         msg = "a proposed plan carries the reconciled-balance guard's list"
-        raise ValueError(msg)
-    if any(e.change == "changed" for e in kept.entries or ()):  # BL-0473: `EntryOld` cannot show it faithfully yet
-        msg = "a proposed plan lists a changed entry, which no operation answered here plans yet"
         raise ValueError(msg)
     tip = large_file_tip(kept.large_files)
     return Proposal(
@@ -194,7 +245,7 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
                 tags=list(e.tags),
                 links=list(e.links),
                 postings=[EntryPosting(account=p.account, amount=p.amount, commodity=p.commodity) for p in e.postings],
-                old=None,
+                old=_old(e.old),
             )
             for e in kept.entries
         ],
@@ -220,5 +271,6 @@ def proposal_from(kept: Previewed, summary: str) -> Proposal:
             for b in kept.breaks_reconciled
         ],
         warnings=[] if tip is None else [tip],
+        review_reasons=list(reasons),
         expires_at=kept.expires_at,
     )

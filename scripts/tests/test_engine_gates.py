@@ -126,6 +126,7 @@ class EngineChecksAreWired(unittest.TestCase):
                      'ruff.toml ."',
                      'run "ruff lint (engine)" bash -c "cd engine && .venv/bin/ruff check --config ruff.toml ."',
                      'run "pyright (engine)" python3 scripts/pyright_platforms.py engine',
+                     'run "import contracts (engine)" bash -c "cd engine && .venv/bin/lint-imports"',  # S1018
                      'run "engine tests" bash -c "cd engine && .venv/bin/python -m pytest -q -x -n auto --dist '
                      "loadgroup --junitxml='$reports/engine.xml'\""):  # S0172 (BL-0317): in parallel
             self.assertIn(line, lines)
@@ -143,6 +144,7 @@ class EngineChecksAreWired(unittest.TestCase):
             rest = ci[start + 1:]
             nxt = [rest.index(f"\n  {n}:\n") for n in names if f"\n  {n}:\n" in rest and n != name]
             jobs[name] = rest[:min(nxt) + 1] if nxt else rest
+        self.assertIn("run: .venv/bin/lint-imports\n", jobs["engine"])  # S1018: the engine's import contracts
         repo_checks = jobs["repo-checks"]
         self.assertLess(repo_checks.index("run: uv sync --locked --directory engine\n"),
                         repo_checks.index("run: python3 scripts/check_generated.py --all"))

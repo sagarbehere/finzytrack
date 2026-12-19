@@ -128,11 +128,14 @@ class Filters:
     entry: str | None = None
     kind: CallerKind | None = None
     flagged: bool | None = None
+    key: str | None = None
+    """S1006 (K1c): an AI app's key id: every change whose proposer or applier has it, under any name."""
 
     def on_records(self) -> bool:
         """Whether a filter reads a change's record (outside rows have none, so they are left out)."""
         return any(
-            v is not None for v in (self.accounts, self.client, self.reviewed, self.entry, self.kind, self.flagged)
+            v is not None
+            for v in (self.accounts, self.client, self.reviewed, self.entry, self.kind, self.flagged, self.key)
         )
 
 
@@ -281,7 +284,7 @@ def _selects(line: Line, f: Filters) -> bool:
     s = c.summary
     reviewed = reviewed_of(c)
     if not isinstance(s, Summary):  # S0256: a newer record is told by its time and its marker only
-        others = (f.accounts, f.client, f.entry, f.kind, f.flagged)
+        others = (f.accounts, f.client, f.entry, f.kind, f.flagged, f.key)
         return (
             _in_time(s.at, f)
             and all(v is None for v in others)
@@ -291,6 +294,7 @@ def _selects(line: Line, f: Filters) -> bool:
         _in_time(s.at, f)
         and _account(s.accounts, f)
         and (f.client is None or f.client in (s.proposer.client, s.applier.client))
+        and (f.key is None or f.key in (s.proposer.key, s.applier.key))
         and (f.reviewed is None or (reviewed is True) == f.reviewed)
         and (f.entry is None or s.names_entry is True)
         and (f.kind is None or f.kind in (s.proposer.kind, s.applier.kind))

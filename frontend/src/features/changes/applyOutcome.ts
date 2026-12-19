@@ -55,6 +55,9 @@ export type ApplyOutcome =
 const NOT_SAVED: ReadonlySet<ErrorCode> = new Set<ErrorCode>([
   'ACK_REQUIRED',
   'ACK_UNEXPECTED',
+  'AGENT_CHANGE_LIMIT', // S1008: an AI app's apply past its changes per hour, before the claim; never the window's
+  'AGENT_NO_KEY', // S1008: an AI app's key revoked before the claim; never the window's
+  'AGENT_READ_ONLY', // S1008: an AI app's key set to Read only before the claim; never the window's
   'CHANGE_NOT_SAVED',
   'ENCRYPTED_FILE_NOT_EDITABLE',
   'ENGINE_QUEUE_FULL',
