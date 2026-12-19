@@ -68,7 +68,7 @@
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
-  - The band's failure line (`ActivityAlerts.vue`, `useActivityAlerts.failed`): shown while the read has failed, gone at the first answer; must-not-pass: "a line from a failed read (nothing from the older read; S1027: the neutral line instead)", "UX-2: the line stays while a retry still fails, and the bell is not told again" (`activityAlerts.test.ts`); gallery "the band when its read fails" (Retry by Tab and Enter, both engines).
+  - The band's failure line (`ActivityAlerts.vue`, `useActivityAlerts.failed`): shown while the read has failed, gone at the first answer; must-not-pass: "a line from a failed read (nothing from the older read; S1027: the neutral line instead)", "UX-2: the line stays while the read keeps failing on Retry, and the bell is not told again" (`activityAlerts.test.ts`); gallery "the band when its read fails" (Retry by Tab and Enter, both engines).
   - The anchor rule (`anchor.ts` `atVeryTop`, `anchorFor`; DataTable's `pageAboveUntilNow`): must-not-pass: "control: the end anchor at offset 0 moves the view down" (`anchor.test.ts`), gallery `newRows.spec.ts` "at the very top" (red on the base), and `paged.spec.ts` "pages leave at the top and come back; the focused row does not jump" (a page coming back keeps its anchor; it caught the first build).
   - The arrivals count (`arrivedInFront`): must-not-pass: a new order counted as new, a new read counted (`anchor.test.ts`).
   - Mark all's label (`markAllLabel`, `leftCountQuery`): must-not-pass: "UX-11: the list's total shown while the count of changes it leaves is unknown" (`activityPage.test.ts`), `review.test.ts`.

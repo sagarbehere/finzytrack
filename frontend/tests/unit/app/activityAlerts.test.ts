@@ -351,7 +351,7 @@ describe('the band (board 1)', () => {
     expect(told()).toHaveLength(1)
   })
 
-  it('UX-2: the line stays while a retry still fails, and the bell is not told again', async () => {
+  it('UX-2: the line stays while the read keeps failing on Retry, and the bell is not told again', async () => {
     const server = createActivityServer({ count: 3 })
     const { client, notices } = await shell(server)
     server.failReads(5)
