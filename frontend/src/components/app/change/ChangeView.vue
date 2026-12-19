@@ -21,7 +21,8 @@
 // before a row is drawn), else the open tab.
 // S1027 (the UX red team's UX-3, UX-5, UX-6, UX-15, UX-17; INV-22):
 // - the figures are labelled by the outcome: "Would have changed:" before the pills of a change not saved (the trail
-//   keeps its plan's lines) and its groups "Would add · N"; "If saved:" for one that cannot be told;
+//   keeps its plan's lines) and its groups "Would add · N"; "If saved:" for one that cannot be told, and its groups
+//   "If saved, adds · N" (verifier round 1, F-2);
 // - the strip of a change since undone speaks in the past ("Broke a reconciled balance (since undone)."), or "…; it
 //   may since have been undone." when that cannot be told; the balance sentence stays anchored "after this change";
 // - an accepted error that is a broken balance's own (the strip's key) is not listed again under it, and an error is
@@ -97,7 +98,12 @@ const netLead = computed(() =>
   props.outcome === 'not-saved' ? 'Would have changed:' : props.outcome === 'unknown' ? 'If saved:' : null,
 )
 const blocks = computed(() => (props.change.entries === null ? [] : entryBlocks(props.change.entries)))
-const groupOf = computed(() => groupOfRow(groupCounts(props.change.entries ?? []), props.outcome === 'not-saved'))
+const groupOf = computed(() =>
+  groupOfRow(
+    groupCounts(props.change.entries ?? []),
+    props.outcome === 'not-saved' ? 'not-saved' : props.outcome === 'unknown' ? 'unknown' : 'done',
+  ),
+)
 const columns = computed(() => changeColumns(soleCommodity(props.change.entries ?? [])))
 const total = computed(() => props.change.entries_total ?? props.change.entries?.length ?? null)
 const tabs = computed(() => {

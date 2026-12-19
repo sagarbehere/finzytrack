@@ -227,7 +227,7 @@ describe('[INV-22] each status said as the server says it', () => {
     expect(link?.attributes('href')).toContain('dateTo=2026-11-29')
     expect(t).toContain('was Green Grocr, now Green Grocer')
     expect(t).toContain('was 45.00, now 105.00')
-    expect(t).toContain('Changed')
+    expect(t).toContain('If saved, changes · 1') // S1027 verifier round 1, F-2
   })
 
   // S0300 (BL-0463): the registry's words; must not pass: the code alone where the server gave its words
@@ -255,6 +255,9 @@ describe('[INV-22] each status said as the server says it', () => {
     const t = text(w)
     expect(t).toContain('If saved:')
     expect(t).not.toContain('Would have changed:')
+    // verifier round 1, F-2: the groups take the same conditional; must not pass: a bare "Changed · 1" (read as done)
+    expect(t).toContain('If saved, changes · 1')
+    expect(t).not.toMatch(/\b(Added|Changed|Removed) · \d/)
   })
 
   // S1027 (UX-17): a table of one currency names it in its header (conventions §3, MR2-3), and the link names the page

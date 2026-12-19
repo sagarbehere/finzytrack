@@ -36,15 +36,15 @@
   - *Keyboard only:* (1) the failure line's Retry is a band action (Tab through the band); the "N new ↑" button is a Tab stop before the table region, Enter goes to the top and focuses the first row; ⌘F from the table goes to the filter bar (`/` types in an editable cell now); Shift+F10 opens the row menu (`.` does nothing); (2) shared: every DataTable (Activity, ChangeView's table, Transactions' later grid, the galleries), the notices band; the band's line words also in the bell; (3) silent: a band read that answers keeps the failure line away; opening a list says nothing. Tests: gallery `newRows.spec.ts` (Tab to the button, Enter, focus on the first row; Chromium and WebKit), `table.spec.ts` (⌘F), `keyActions.test.ts`.
 - **Acceptance tests** (new or changed, failing on the base `abec5589` unless marked):
   - UX-2: `tests/unit/app/activityAlerts.test.ts` "a failed read shows the neutral line with Retry; it leaves once a read answers".
-  - UX-3, UX-5, UX-6, UX-15, UX-17: `tests/unit/components/change/changeView.test.ts` (new): labels by outcome, groups by outcome, past tense for undone, no break's own error, no class prefix, the strip heading by verb or dropped, the currency in the header.
+  - UX-3, UX-5, UX-6, UX-17: `tests/unit/features/activity/changeDetail.test.ts` (labels and groups by outcome, past tense after an undo, no break's own error, no class name, the currency in the header, Show Transactions); UX-15: `tests/unit/features/changes/undoHost.test.ts`, `proposalReview.test.ts`, and (verifier round 1, F-3) `tests/unit/components/change/changeView.test.ts` (the verb heading). (Corrected by F-4: the brief first named `changeView.test.ts` for all of these.)
   - UX-3 (list): `tests/unit/features/activity/activityPage.test.ts` Net effect cell of a not-saved and a cannot-tell change.
   - UX-4, UX-17 (button): `tests/unit/features/changes/proposalReview.test.ts`, `undoHost.test.ts`.
   - UX-7, UX-9: gallery `activity.spec.ts`/`proposal.spec.ts` geometry (Amount column inside the dialog at 1400 px; When cell's text not cut; header strip across the region), Chromium and WebKit.
   - UX-11: `activityPage.test.ts` "Mark all counts what it marks".
   - UX-12: `alerts.test.ts`.
-  - UX-13: `keyActions.test.ts`, `shortcuts` test.
-  - UX-14: `undo.test.ts`/`undoRequests` "the running toast closes when the undo ends".
-  - UX-16: `undoWords`/`undoHost.test.ts`; backend `tests/platform/test_errors_registry.py` if the text is pinned there.
+  - UX-13: `keyActions.test.ts`, `gridKeys.test.ts`, `keyGroups.test.ts`, `ctrlKeys.test.ts`, `dataTable.test.ts`, and the typing sentence in `tests/unit/app/shell/modal.test.ts` (no separate shortcuts test).
+  - UX-14: `undoHost.test.ts` (the second ⌥Z, the toast's second request, RT3): the running toast shown, then gone when the undo ends (no `undoRequests` test file).
+  - UX-16: `undoHost.test.ts` (the gallery server's words) and `activityServer.test.ts` (held to the backend registry); no backend test pins the text, so none changed (corrected by F-4).
   - UX-18: `tests/unit/app/activityServer.test.ts` "the invented errors are the registry's".
   - BL-1067: `tests/unit/components/table/anchor.test.ts` (offset 0: rows in front show; a page above keeps its anchor), gallery `e2e/gallery/newRows.spec.ts` (Chromium and WebKit: offset 0 shows the new row; scrolled keeps its place with "2 new changes ↑", Enter goes to the top).
 - **Expected doc impact:** S-U2 Part A amended (above); conventions §5 unchanged (it already says ⌘F); shared-layer's `CHANGE_TOUCHED_LATER` words; L-assistant row; DataTable header comment; BL-1067 row; the capability notes. No user docs (the docs slice BL-1061 is not built).
@@ -75,5 +75,19 @@
   - Mark all's label (`markAllLabel`, `leftCountQuery`): must-not-pass: "UX-11: the list's total shown while the count of changes it leaves is unknown" (`activityPage.test.ts`), `review.test.ts`.
   - The retired keys (`KEYS.table.filter`, `KEYS.table.menu`): must-not-pass: "the filter bar is ⌘F and the row menu Shift+F10 only" (`keyActions.test.ts`), `gridKeys.test.ts` (`/` and `.` reach nothing).
   - The gallery server's errors (`ACTIVITY_ERRORS`): must-not-pass: a drift from the backend registry's words or the generated class (`activityServer.test.ts`).
+- Fix round 1 (verifier F-1, F-3), mutants seeded by hand on the lines the round's tests hold: the arrivals guard neutralised (`pageAboveBefore && false`, type-clean) → `paged.spec.ts` "a page coming back while scrolled a little" red in Chromium and WebKit, green at head after restoring; the strip's verb fixed to "save" → `changeView.test.ts` "names the undo" red, green at head. 0 survivors.
 - Self-mutation: not required (Light; no check guards ledger data, finance results, real-data privacy or product security: every figure is the server's, EP-23, and no write path changed).
 - Population: the retired keys' users, by behaviour (every press of `/` or `.` in `frontend/src` handlers and in `tests/` and `e2e/`: `grep` of `key: '.'`, `press('.')`, `press('/')`, `{ key: '/' }`): 9 Playwright presses (table 8, cards 1, undo 1, activity 1, filters 1: 12 in all) and 15 unit presses moved to Shift+F10 or ⌘F; none left.
+
+## Verifier
+- Round 1, head edffa61a: PASS WITH FINDINGS (1 Medium, 3 Low). All fixed in this round (tests and a small product change; Light row).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Medium | c | The `pageAboveBefore` guard of the arrivals count had no test. Adopted the verifier's repro as `paged.spec.ts` "a page coming back while scrolled a little: no "new" line" (Chromium, WebKit); red with the guard neutralised, green at head. |
+| F-2 | Low | a | A cannot-tell change's groups read as done ("Changed · 1"). Groups now "If saved, adds/changes/removes · N" (orchestrator's decision), Part A amended; `changeDetail.test.ts` "UX-3: cannot tell". |
+| F-3 | Low | c | No test held the verb heading. `changeView.test.ts` (new): "This undo breaks …", "This save breaks …", none under `saidAbove`. |
+| F-4 | Low | d | The brief named test files the diff did not have. Acceptance list corrected to the real files. |
+
+## Retro
+- Build about 6 h, fix about 40 min, 1 verifier round, findings 0H/1M/3L. Cheaper gate: the Neighbours list named "a page coming back keeps its anchor" but not "a page coming back is not counted as new", the entry F-1 then needed. Process checks: retired-terms 1 catch / 0 false positive ("outcome unknown" in the first titles), check_invariants 0 catch / 1 false positive (a test title containing "still fails"), privacy scan 0 catch / 2 false positives (a date and minute read as an account number).

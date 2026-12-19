@@ -9,6 +9,7 @@
 import type { Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from '../harness/fixtures'
+import { settled } from '../keys'
 import { quietDevClient } from './devClient'
 
 async function openPaged(
@@ -189,4 +190,31 @@ test.describe('[BL-0396] the totals footer', () => {
       await expect(page.locator('.ft-totals-root').first()).toBeVisible()
       await checkA11y(page)
     })
+})
+
+// S1027 verifier round 1, F-1 (the verifier's repro, adopted): a page that comes back above the view while it is
+// scrolled a little (not at 0) is no news: no "N new … ↑" line (the DataTable's `pageAboveBefore` guard; with it
+// neutralised, the returning page read as "100 new transactions ↑").
+test.describe('[BL-1067] a page coming back is no news (S1027)', () => {
+  test('a page coming back while scrolled a little: no "new" line', async ({ page }) => {
+    await openPaged(page, { delay: 400 })
+    await page.getByRole('button', { name: 'Account filter' }).focus()
+    await page.keyboard.press('Tab')
+    for (const shown of ['200', '300']) {
+      await page.keyboard.press('End')
+      await expect(page.getByText(`Showing ${shown} of 1,000`)).toBeVisible()
+    }
+    await page.keyboard.press('End')
+    const loading = page.getByRole('status').filter({ hasText: 'Loading more…' })
+    await expect(loading).toBeVisible()
+    await expect(loading).toBeHidden()
+    // the first loaded row is 101 now (page 1 left at the top); a little scroll brings it back
+    await page.getByRole('region', { name: 'Transactions' }).evaluate((e) => {
+      e.scrollTop = 120
+    })
+    await expect(loading).toBeVisible()
+    await expect(loading).toBeHidden()
+    await settled(page)
+    await expect(page.getByRole('button', { name: /new transactions? ↑/ })).toHaveCount(0)
+  })
 })
