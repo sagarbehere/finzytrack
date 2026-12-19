@@ -38,6 +38,7 @@ import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Final, Literal, Protocol
 
 from app.domain.text import Secret
@@ -190,7 +191,7 @@ def parse(data: bytes) -> Entries | Damaged | Newer:
 
 def _entry(line: str) -> tuple[str | SignIn, Secret] | None:
     if line.startswith(_IMAP):
-        decoder = json.JSONDecoder()
+        decoder = json.JSONDecoder(parse_float=Decimal)
         try:
             raw, end = decoder.raw_decode(line, len(_IMAP))
         except ValueError:
@@ -227,7 +228,7 @@ def _value(text: str) -> str | None:
     if not text.startswith('"'):
         return None
     try:
-        value, end = json.JSONDecoder().raw_decode(text)
+        value, end = json.JSONDecoder(parse_float=Decimal).raw_decode(text)
     except ValueError:
         return None
     if end != len(text) or not isinstance(value, str) or not _valid_value(value):

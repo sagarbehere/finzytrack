@@ -48,7 +48,7 @@ class Secret:
     __str__ = __repr__
 
     def __format__(self, spec: str) -> str:
-        return format("<secret>", spec)
+        return "<secret>".__format__(spec)
 
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Secret) and other.__value == self.__value

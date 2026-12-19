@@ -1076,6 +1076,7 @@ class DocsSelectionInventory(unittest.TestCase):
     NOT_READERS = {
         "backend/tests/temp_guard.py": "os.walk over the run's own temp folder (S0193)",
         "backend/tests/workspaces/test_assess.py": "os.walk over the test's temp folder (S0173)",
+        "backend/tests/platform/test_secrets_file.py": "os.walk over the test's own app folder (S1506)",
         "engine/scripts/probe_windows_share_save.py": "os.walk over the probe's own scratch folder",
         "engine/src/ledger_engine/ledger/fingerprint.py": "os.walk over a ledger's documents root (corpora or temp)",
         "engine/tests/ledger/test_save.py": "os.walk over the test's temp folder",
