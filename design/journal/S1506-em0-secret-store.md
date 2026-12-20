@@ -82,8 +82,16 @@
 | R2-4 | Low | e | `SIGN_IN_NOT_SAVED` is answered retryable for the removed case. Filed as BL-1518; the code is unchanged. |
 | R2-5 | Low | d | A-email-import B.2's as-built note, the EM0 row and B.3's `secrets.*` row now name the `.part` removal, the refusal of later writes, `SIGN_INS_FULL` and the operations' errors. |
 - Fix round 2, mutants on the changed lines only (IMP-0096): 10 tried, 10 killed. These cover the removal order, the first error stopping the other removal, the error being swallowed, the sync dropped, the key marked only after the removal (the verifier's M-b), the sync skipped after a failed unlink, the sync placed before the unlink, and the sync only when something was removed, on POSIX and on Windows (the verifier's M-d and M-g). The first run's one survivor (the sync skipped after a failed unlink) was killed by `test_the_folder_is_synced_when_the_temporarys_removal_fails`.
+- Round 3 (a narrow look at the fix range), head 8ff44e32: PASS WITH FINDINGS, one Low.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| V3-1 | Low | c | The Windows branch of `remove_app_file` that flushes and then raises after a failed `remove_entry` had no test. The verifier's repro is adopted as `test_S1506_round_3_a_failed_synced_removal_flushes_then_raises` (test-only; no further round). |
+| V3-1b | Low | c | When both removals fail, the test does not check which error is raised. Dropped: either one is an `OSError`, and Forget only logs it. |
 
 ## Golden changes
 - none
 
 ## Retro
+- Build ~6 h, fix ~3 h, 3 verifier rounds (2 fix rounds: the second went to the owner, "Small fix (Rec.)") and one security red team; findings 0H / 2M / 14L (verifier F-1..F-7, R2-1..R2-5, V3-1 and V3-1b; red team RT-1..RT-4 and Q1-Q4). Cheaper gate: the Neighbours list should have named "a crash's leftover temporary at the removed name" and "a removal that fails half way", which would have caught RT-1 and R2-1 at the brief. Process checks: privacy scan 0 catch / 3 false positive (the keyword rule on code names, prose and invented keys; D11); generated 1 catch (contracts out of date) / 0 false positive; retired terms, deferrals, invariants and capabilities did not fire; the meta-tests' concept counter 1 catch (a hand-written `format`), the money/dates check 1 catch (JSON without `parse_float`), the push-gate inventory 1 catch / 0 false positive; the guard hook 1 refusal (D10: a copy over a generated file).
+- Daily batch: EM0 (the secret store) is built and verified; the store's write is now addressed to the workspace rather than the app (D3), and Forget's removal order is the owner's "Small fix (Rec.)".

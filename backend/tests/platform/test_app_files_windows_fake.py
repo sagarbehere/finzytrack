@@ -583,3 +583,30 @@ def test_S1506_round_2_a_synced_removal_of_nothing_still_flushes(
         f"close({FLUSH_HANDLE})",
         f"close({SUB})",
     ]
+
+
+class FakeFailingSubfolderWindowsFiles(FakeSubfolderWindowsFiles):
+    """A subfolder whose entry cannot be removed (a folder at the name, a refusal)."""
+
+    @override
+    def remove_entry(self, api: object, name: str, *, dir_fd: int) -> None:
+        self.events.append((f"remove({name}, {dir_fd})", self.held))
+        raise PermissionError(errno.EACCES, "a folder at the name")
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_round_3_a_failed_synced_removal_flushes_then_raises(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    """V3-1 (the verifier's repro, adopted): a failed removal on Windows still flushes the folder, then raises."""
+    fake = FakeFailingSubfolderWindowsFiles()
+    with pytest.raises(PermissionError):
+        as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets", sync=True))
+    assert labels(fake) == [
+        f"open_dir({FOLDER}, secrets)",
+        f"remove(k.env, {SUB})",
+        f"reopen({SUB}, {FILE_ADD_FILE})",
+        f"flush({FLUSH_HANDLE})",
+        f"close({FLUSH_HANDLE})",
+        f"close({SUB})",
+    ]
