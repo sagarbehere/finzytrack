@@ -211,5 +211,5 @@
 | F5 | Low | c | Weak tests strengthened (the v7 order exact, two reads proven in flight together on their own transports, cancellation proven to leave the request and close the transport, the production transport run); docstring and BL-1519 corrected on what keeps environment proxies out. |
 | F6 | Low | d | ADR-0034 implementation note (2026-12-20) records D1. |
 | F7 | Low | d | CAP-AI-PROVIDERS' `adrs`, `code`, `tests` filled; `check_capabilities` and `check_generated` green. |
-| F8 | Low | d | Not fixed: the dispatch named "the three doc slips" without saying which, and the verifier's report was not handed to me; to be named and fixed in the next round. |
+| F8 | Low | d | Three doc slips: the new `[mapping.*]` entries moved from under the acknowledgments' comment to the mapping block; ARCHITECTURE §2.3's Fake column names the files (the OpenAI-compatible stub does exist: `LlmStub` in `scripts/acceptance/launcher.py`, S0030; its streaming is BL-0072); `Reply`'s `hang` and `pad` docstrings were already back in order in 7ebf50e9. |
 | RT-3, Q2, Q3, verifier question | — | — | Recorded for the chat's briefs as BL-1521 (no fix now, as dispatched). |
