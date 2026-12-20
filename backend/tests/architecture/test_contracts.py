@@ -154,6 +154,15 @@ def test_contracts_hold_on_the_tree() -> None:
         ("app.transactions.core.planted", "import app.transactions.operations\n", "Per-slice layers"),
         ("app.importing.core.planted", "import app.importing.usecases.planted\n", "Per-slice layers"),
         ("app.importing.usecases.planted", "import app.importing.operations\n", "Per-slice layers"),
+        # S1507: the AI libraries, and the adapter that holds them, only in `app.platform.adapters.llm`.
+        ("app.platform.planted", "import pydantic_ai\n", "The AI libraries only in the Llm adapter"),
+        (
+            "app.platform.adapters.planted",
+            "from openai import AsyncOpenAI\n",
+            "The AI libraries only in the Llm adapter",
+        ),
+        ("app.importing.planted", "import anthropic\n", "The AI libraries only in the Llm adapter"),
+        ("app.platform.adapters.planted", "import httpx2\n", "The AI libraries only in the Llm adapter"),
         # The named exception (BL-1064): the boot's core still imports no I/O module itself.
         ("app.boot.core", "import os\n", "The boot core imports no I/O itself"),
         ("app.boot.core", "import app.platform.adapters.fs\n", "The boot core imports no I/O itself"),

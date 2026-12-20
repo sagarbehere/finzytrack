@@ -107,6 +107,21 @@ source = "xlrd-2.0.2.dist-info/LICENSE: 'There are two licenses associated with 
 
 # Acknowledgments a licence requires every redistribution to keep (S0037). THIRD_PARTY_NOTICES carries the text under
 # the package's line. One exact version each; the text must equal the sentence the licence quotes.
+[mapping.anthropic]
+version = "1.13.0"
+spdx = "MIT"
+source = "anthropic-1.13.0.dist-info/licenses/LICENSE (MIT text, 'Copyright 2023 Anthropic, PBC.'); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); the Llm adapter's Anthropic SDK since S1507; read 2026-12-20"
+
+[mapping.docstring-parser]
+version = "0.18.0"
+spdx = "MIT"
+source = "docstring_parser-0.18.0.dist-info/licenses/LICENSE.md (MIT text); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); required by the anthropic SDK since S1507; read 2026-12-20"
+
+[mapping.sniffio]
+version = "1.3.1"
+spdx = "MIT OR Apache-2.0"
+source = "sniffio-1.3.1.dist-info/LICENSE ('either of the licenses found in LICENSE.APACHE2 or LICENSE.MIT'), LICENSE.MIT and LICENSE.APACHE2; METADATA License: MIT OR Apache-2.0; required by the openai and anthropic SDKs since S1507; read 2026-12-20"
+
 [acknowledgment.tatsu-lts]
 version = "5.16.0"
 text = 'This product includes software developed by "Juancarlo Añez" (https://apalala.bitbucket.io).'

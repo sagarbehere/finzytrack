@@ -149,6 +149,23 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "closes the connection; only the named outcomes become values (`NotAMirrorError`, `MemoryError`, a SQLite "
         "error `app_read_outcome` names), anything else is re-raised (a swallow by type, never by message)",
     ),
+    # S1507: the `Llm` adapter turns every failure of a model call into one `LlmFailed(why)` raised after the handler,
+    # so it carries no context: the provider's text (which may echo the key) never travels with it (L-assistant §B.7).
+    ("app.platform.adapters.llm", "PydanticAiLlm.read", "swallow"): (
+        1,
+        "every failure of the model call becomes `LlmFailed(why)` (its kind read from the chain by `_why`), raised "
+        "after the handler without the exception's text (test_llm.py::test_status_answers_map_to_fixed_words)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.converse", "swallow"): (
+        1,
+        "as `read`: a failure outside the run's stream (the client's close) becomes `LlmFailed(why)`; the run's own "
+        "failures reach `_Stream.on_error`, which streams our words (test_llm.py::test_a_provider_error_mid_turn_*)",
+    ),
+    ("app.platform.adapters.llm", "_agent_tool.call", "swallow"): (
+        1,
+        "a tool's exception ends the turn as `tool_failed`, raised after the handler without its text "
+        "(test_llm.py::test_a_tool_that_raises_ends_the_turn_as_tool_failed)",
+    ),
 }
 """(module, function, kind) -> (how many such handlers, why)."""
 

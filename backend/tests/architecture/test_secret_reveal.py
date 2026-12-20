@@ -2,9 +2,10 @@
 IMAP adapter's `login` ... unwrapped in one place"; B.6 "Credentials"; S1506 D1).
 
 Spec: the value of a `Secret` is reached only through `reveal()`, and only the modules listed here call it: the secrets
-file's encoder, which writes it to the owner-only file. EM3 adds the IMAP adapter's sign-in and AI0a2 the provider's
-client, each in its own slice. A new caller anywhere else fails this test, so a secret cannot drift into a log, an
-answer or a file of another kind without a reviewed change to this list.
+file's encoder, which writes it to the owner-only file, and the `Llm` adapter's request guard, which puts the AI key in
+its auth header (S1507, AI0a1). EM3 adds the IMAP adapter's sign-in in its own slice. A new caller anywhere else fails
+this test, so a secret cannot drift into a log, an answer or a file of another kind without a reviewed change to this
+list.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import pytest
 pytestmark = [pytest.mark.cap("CAP-WS-SECRETS")]
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "app"
-ALLOWED = frozenset({"platform/secrets.py"})
+ALLOWED = frozenset({"platform/secrets.py", "platform/adapters/llm.py"})
 
 
 def callers(root: Path) -> set[str]:

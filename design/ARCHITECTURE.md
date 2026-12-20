@@ -572,7 +572,7 @@ Each slice has the same internal layout, so an agent finds things by convention:
 | `Ids`, `Rng` | uuid7 (`uuid-utils`), `secrets` | seeded sequences | Every id in the core is injected (EP-10) |
 | `Http` | httpx with timeouts, used by price sources | recorded-response replayer | Price sources build requests as data (EP-08) |
 | `Imap` | imaplib with `ssl.create_default_context()` (M-4) | fake mailbox | — |
-| `Llm` | Pydantic AI agents with per-server model profiles | OpenAI-compatible stub server (acceptance) and a FunctionModel (unit) | `ModelCaps` per model (L6-08, ADR-0034) |
+| `Llm` | Built (S1507, AI0a1): `app.platform.llm` (the port: `read` for one structured answer from `Text` and `Image` parts, `converse` for one chat turn with tools that writes the AI SDK v7 stream through `emit`, the history opaque bytes; `ModelCaps(tools, images)`; `LlmFailed(why)` in fixed words), `app.platform.adapters.llm.PydanticAiLlm` (Pydantic AI over the `openai` and `anthropic` SDKs; the only module importing them and `httpx2`, contract `llm-in-one-adapter`), loaded at the first AI call by `app.platform.adapters.llm_lazy.LazyLlm` (the app starts without the AI libraries, about 70 MB) | a scripted provider behind an `httpx2.MockTransport` (unit, `tests/platform/llm_fakes.py`); the OpenAI-compatible stub server (acceptance) | `ModelCaps` per model (L6-08, ADR-0034). The key comes from the caller as a reader run on a worker thread and is revealed only in the request guard (`Guard`: the model's origin only, https or http to this computer, headers from an allow list, no redirect, no proxy or `.netrc` from the environment, the wait as hang detection, a bound on the answer's bytes) |
 | `SecretResolver` | per-workspace `secrets/<key>.env`; app `secrets/app.env`. Built (S1506, A-email-import EM0): `app.platform.secrets` (the port, the file's format, the mailbox sign-in's normal form), `app.platform.adapters.secrets_file.SecretStore` (one per app folder; `scope(key)`, `remove_workspace(key)`); the open workspace's scope is `WorkspaceContainer.secrets()` | a real store on a test's own app folder | Rules see only their workspace's scope (ADR-0021); passwords per mailbox sign-in (its amendment of 2026-12-17); a `Secret` is revealed only by the modules `tests/architecture/test_secret_reveal.py` lists |
 | Shell interface | backend side: CLI args (roots, port, shell token, `--app-root`, `--workspace`) and stdout handshake; frontend side: `ShellPort` (§5) | browser `ShellPort` | No other channel between shell and backend |
 
@@ -592,6 +592,8 @@ import-linter holds these contracts, in the main sidecar (`backend/.importlinter
    - `importing → accounts.usecases` (anchor-account resolution; the Profile).
 6. **Nothing imports `api` or `main`.**
 7. **`content` is pure** (S0027): no `app.platform`, kernel or edge package above it, and none of rule 3's I/O, clock or randomness modules. The demo generator writes ledger text only; its Beancount checks run in the oracle environment (ADR-0054).
+
+8. **The AI libraries only in the `Llm` adapter** (S1507; contract `llm-in-one-adapter`): no module of `app` but `app.platform.adapters.llm` imports `pydantic_ai`, `openai`, `anthropic` or `httpx2`; that nothing imports the adapter at start is a run-time test (`test_the_app_starts_without_the_ai_libraries`), since a contract cannot forbid a module of its own source.
 
 A generated package diagram (from the contract file plus the actual import graph) goes to `design/generated/backend-packages.md` on every T1 run (EP-20).
 
@@ -1175,10 +1177,11 @@ The versions below are the newest stable releases published on or before **2026-
 | fastapi | 0.143.0 | Starlette is resolved by the lock |
 | uvicorn | 0.54.0 | since S0048: plain h11 and asyncio (no `[standard]` extras: no uvloop, httptools, websockets or watchfiles); its h11 0.16.0 and click 8.5.0 join the sidecar's runtime closure |
 | pydantic | 2.14.0 | edges only (EP-06); in the engine since S0035, for the protocol's message models (pydantic-core 2.50.0 via the lock; a direct pin of the sidecar since S0232, whose encoders call its `to_json` on slices of a large answer, BL-0384) |
-| pydantic-ai-slim[openai,anthropic] | 2.55.0 | Vercel adapter `sdk_version=7`; requires pydantic ≥2.12, anthropic ≥1.12.1, openai ≥3.26 |
-| anthropic | 1.13.0 | **2.3.0 is the latest but under 14 days old**; the lock checks compatibility with pydantic-ai |
-| openai | 3.27.0 | |
-| anyio | 4.15.1 | `to_thread` |
+| pydantic-ai-slim[anthropic] | 2.55.0 | since S1507 (AI0a1). Vercel adapter `sdk_version=7`; requires pydantic ≥2.12, anthropic ≥1.12.1, openai ≥3.26. Not the `[openai]` extra: it adds only `openai` (pinned below) and `tiktoken`, which only Pydantic AI's embeddings and realtime modules import, which downloads its encodings on first use, and which brings `regex` (not on the sidecar's licence list); S1507 D1 |
+| anthropic | 1.13.0 | since S1507; MIT (its wheel's licence text); 2.55.0 requires ≥1.12.1 |
+| openai | 3.27.0 | since S1507; Apache-2.0, pending legal advice (`licences.allow.toml`) |
+| httpx2 | 2.18.0 | since S1507: the HTTP client of the `openai` and `anthropic` SDKs and of Pydantic AI 2.55.0 (not `httpx`); the `Llm` adapter imports it for its request guard. Its `httpcore2` and `truststore` (the OS's certificate store) join the sidecar's runtime |
+| anyio | 4.15.1 | `to_thread`; a direct pin since S1507 (the `Llm` adapter's worker threads and limiter) |
 | mcp-types | 2.3.0 | since S0232: the MCP protocol's revisions (`mcp_types.version`); the full `mcp` SDK is not used (shared-layer §4.1: its dependencies) |
 | portalocker | **3.2.0 (pinned on purpose; 4.4.0 exists)** | ADR-0005, ADR-0062: detecting a held legacy lock needs the same lock primitive and byte range as the legacy apps, which pin 3.2.0. Upgrading needs an ADR and INV-26's detection test |
 | structlog | 26.1.0 | EP-15 |

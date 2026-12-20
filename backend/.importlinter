@@ -114,6 +114,27 @@ forbidden_modules =
     app.importing
     app.secrets
 
+[importlinter:contract:llm-in-one-adapter]
+# S1507 (ARCHITECTURE.md §2.3; L-assistant §B.2; A-email-import B.2): only the `Llm` port's adapter imports Pydantic AI,
+# the providers' SDKs and their HTTP client; everything else asks through `app.platform.llm`. The adapter itself is
+# loaded at the first AI call (`app.platform.adapters.llm_lazy`); that nothing imports it at start is a run-time test
+# (`tests/platform/test_llm.py::test_the_app_starts_without_the_ai_libraries`): a contract cannot forbid a module of
+# its own source package.
+name = The AI libraries only in the Llm adapter (ARCHITECTURE.md §2.3)
+type = forbidden
+source_modules =
+    app
+forbidden_modules =
+    pydantic_ai
+    openai
+    anthropic
+    httpx2
+ignore_imports =
+    app.platform.adapters.llm -> pydantic_ai
+    app.platform.adapters.llm -> openai
+    app.platform.adapters.llm -> anthropic
+    app.platform.adapters.llm -> httpx2
+
 [importlinter:contract:mcp-framework-free]
 # S0232 (shared-layer §2.2, T10: "`app.mcp` has no fastapi"): the MCP server speaks JSON over plain bytes; only the
 # edge (`app.api.mcp_route`) knows the web framework.

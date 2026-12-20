@@ -6,11 +6,16 @@ version = "0.4.0.dev0"
 requires-python = "==3.13.*"
 license = "GPL-2.0-or-later"
 dependencies = [
+    "anthropic==1.13.0",
+    "anyio==4.15.1",
     "defusedxml==0.7.1",
     "fastapi==0.143.0",
+    "httpx2==2.18.0",
     "mcp-types==2.3.0",
     "ofxtools==1.0.1",
+    "openai==3.27.0",
     "pydantic==2.14.0",
+    "pydantic-ai-slim[anthropic]==2.55.0",
     "pydantic-core==2.50.0",
     "starlette==1.8.0",
     "structlog==26.1.0",
@@ -51,6 +56,9 @@ build-backend = "uv_build"
 
 [tool.uv]
 exclude-newer = "14 days"
+# The OSes the sidecar ships on (S1507): the lock resolves for these only, so a package that only a browser's Python
+# needs (`httpx2-jsfetch`, `sys_platform == 'emscripten'`) is never locked, exported or licence-judged.
+environments = ["sys_platform == 'darwin'", "sys_platform == 'linux'", "sys_platform == 'win32'"]
 
 [tool.uv.build-backend]
 module-name = "app"

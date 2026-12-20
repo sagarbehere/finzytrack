@@ -269,6 +269,53 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.platform.observability.log:bound_context", "structlog.contextvars.bound_contextvars"): (
         "binds context variables"
     ),
+    # S1507: the `Llm` adapter. Its key read, client build, history parse and history write run on a worker thread
+    # (`PydanticAiLlm._build`, `_turn_result`); what stays on the loop is in memory or is the async library itself.
+    ("app.platform.adapters.llm:Guard._headers", "name.lower"): MEMORY,
+    ("app.platform.adapters.llm:Guard._headers", "request.headers.multi_items"): "the request's headers (memory)",
+    ("app.platform.adapters.llm:Guard._headers", "httpx2.Headers"): "builds a headers list (memory)",
+    ("app.platform.adapters.llm:Guard._headers", "request.url.netloc.decode"): MEMORY,
+    ("app.platform.adapters.llm:Guard._headers", "self._key.reveal"): "the key's value, held in memory (`Secret`)",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "anyio.fail_after"): "a cancel scope with a deadline",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "httpx2.ReadTimeout"): "an exception object (memory)",
+    ("app.platform.adapters.llm:_Watched.__aiter__", "self._inner.__aiter__"): (
+        "the transport's async byte stream; its reads are awaited (`anext`)"
+    ),
+    ("app.platform.adapters.llm:_Watched.__aiter__", "anyio.fail_after"): "a cancel scope with a deadline",
+    ("app.platform.adapters.llm:_Watched.__aiter__", "httpx2.ReadTimeout"): "an exception object (memory)",
+    ("app.platform.adapters.llm:PydanticAiLlm.converse", "built.agent.run_stream_events"): (
+        "builds the run's async context manager; the run starts at the first awaited event"
+    ),
+    ("app.platform.adapters.llm:PydanticAiLlm.converse", "UsageLimits"): "a dataclass of counts (memory)",
+    ("app.platform.adapters.llm:PydanticAiLlm.converse", "stream.transform_stream"): (
+        "an async generator over the run's events; each step is awaited"
+    ),
+    ("app.platform.adapters.llm:PydanticAiLlm.converse", "stream.encode_event"): (
+        "one stream part to its JSON frame (memory; a part is one delta, a tool's input or its answer, bounded by "
+        "the answer's bound and the tool's cut, T28)"
+    ),
+    ("app.platform.adapters.llm:PydanticAiLlm.read", "PromptedOutput"): "wraps the schema class (memory)",
+    ("app.platform.adapters.llm:_Stream.handle_run_result", "super().handle_run_result"): (
+        "the library's async generator of the run's last parts, iterated with `async for`"
+    ),
+    ("app.platform.adapters.llm:_Stream.on_error", "super().on_error"): (
+        "the library's async generator of the error's parts, iterated with `async for`"
+    ),
+    ("app.platform.adapters.llm:_Stream.on_error", "ErrorChunk"): "a pydantic model of one text (memory)",
+    ("app.platform.adapters.llm:_chain", "todo.pop"): MEMORY,
+    ("app.platform.adapters.llm:_chain", "seen.add"): MEMORY,
+    ("app.platform.adapters.llm:_chain", "todo.extend"): MEMORY,
+    ("app.platform.adapters.llm:_content", "BinaryContent"): "wraps the part's bytes, no copy (memory)",
+    ("app.platform.adapters.llm:_loopback", "ipaddress.ip_address"): "parses an address's text (memory)",
+    ("app.platform.adapters.llm:_origin", "host.lower"): MEMORY,
+    ("app.platform.adapters.llm:_origin", "host.lower().strip"): MEMORY,
+    ("app.platform.adapters.llm:_origin", "scheme.lower"): MEMORY,
+    ("app.platform.adapters.llm:check_address", "httpx2.URL"): "parses a URL's text (memory)",
+    ("app.platform.adapters.llm_lazy:LazyLlm._loaded", "cast"): "a type cast (no call at run time beyond identity)",
+    ("app.platform.adapters.llm_lazy:LazyLlm._loaded", "module.PydanticAiLlm"): (
+        "builds the adapter: stores its two arguments (memory); the module itself was imported on a worker thread"
+    ),
+    ("app.platform.llm:LlmFailed.__init__", "super().__init__"): "an exception object (memory)",
 }
 
 
