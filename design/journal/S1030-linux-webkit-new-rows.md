@@ -40,3 +40,16 @@ Sources: the trace, screenshots and video CI kept for the failed `newRows.spec.t
   - The Status walk's wait (`drawsTheView`): without it the base walk fails with scroll events held back (above); with it the walk passes in both engines, held or not.
 - Self-mutation (optional here: a UI part, no ledger, finance, privacy or security check), by hand on `placeKeeper`: 6 loosening mutants (the reported place ignored; never forgotten; a re-measurement judged as a first one; a first measurement never moving; `seen` ignored; the moving-up clause dropped): all killed, after two survivors got their tests (the spanning block; the moving-up clause, as a pure call).
 - Population: none claimed.
+
+## Verifier
+- Round 1, head 52e5ff6a: FAIL (relayed by the orchestrator). No product High.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Medium | c | Removing both markers left `fixmeOnLinuxWebkit` unused, knip failed CI's frontend job and the Playwright flows (the Linux proof) never ran. Fix round 1: both markers restored as they were (BL-1075, until 2026-12-27); they come off in a follow-up whose CI run is the proof (the orchestrator's simpler option). The new place tests carry no marker, so this round's CI runs them on Linux WebKit. |
+| F-2 | Medium | c | `placeKeeper` notes the place when its own ResizeObserver fires, so when the browser's report itself comes late (Diagnosis 4(a)) the view still moves (900 → 1044 → 1235). Open, back to the orchestrator with options (Decisions, fix round 1): the timing-free rewrite broke 9 paging and keyboard flows and was not committed. |
+| F-3 | Low | c | A report whose measurement changed nothing leaves its record. Dropped, equivalent in the table: an element already measured is measured again only from a report (which rewrites its record first, the observer being called before the virtualizer's next frame); the sync path that a redraw takes returns the cached size, so no delta, so no call. |
+
+## Decisions, fix round 1
+- F-1: both `fixmeOnLinuxWebkit` markers restored as they were (BL-1075, until 2026-12-27), so knip is clean and the quarantine holds; the markers come off in a follow-up whose CI run is the proof (the orchestrator's simpler option). The grow-then-scroll race test and the late-scroll walk test carry no marker, so this round's CI runs them on Linux WebKit. (agent)
+- F-2, tried and not committed: one mechanism that keeps the place by what the page shows (the virtualizer never moves the view; the table notes the row at the top of the view at every scroll and, after each redraw and each change of the table's height, scrolls by however far that row moved; the browser's own anchoring done by the table). It passed the verifier's 4(a) model (1.5 s and 300 ms) and the race, but broke 9 flows in Chromium and WebKit: End and the end lines of paging ("Could not load more.", the totals footer), pages leaving at the top (P7, the focused row moved in WebKit), BL-0442's End during the pause, even with the virtualizer's own scroll commands exempted. It changes S0226's paging anchor and the keyboard's scrolling at once, which is past this round's review budget (third attempt on this mechanism). The patch is kept in the session scratchpad (`s1030/dom-keeper-attempt.patch`). The options go to the orchestrator for the owner. (agent)
