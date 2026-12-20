@@ -509,3 +509,89 @@ def test_a_change_past_the_bytes_bound_is_full_and_writes_nothing(store: SecretS
     assert answers[:5] == [Saved()] * 5
     assert NotSaved("full") in answers
     assert parse((folder_of(app) / f"{A}.env").read_bytes()) != Damaged()
+
+
+# --- S1506 round 2 (R2-1, R2-2, R2-3) ---------------------------------------------------------------------------------
+
+
+def test_a_folder_at_the_temporarys_name_never_keeps_the_password_file(store: SecretStore, app: AppFolder) -> None:
+    """R2-1 (owner, 2026-12-20: "Small fix (Rec.)"): the password file is removed first, then the temporary, each tried
+    whatever the other did; then the folder is synced and the first error raised."""
+    saved(store, A, MAIL, PW)
+    (folder_of(app) / f"{A}.env.part").mkdir()
+    with pytest.raises(OSError):  # noqa: PT011 (the system's own error: a folder at the temporary's name)
+        store.remove_workspace(A)
+    assert not (folder_of(app) / f"{A}.env").exists()
+    assert found(store, A, MAIL) is None
+
+
+def test_a_folder_at_the_files_name_still_lets_the_temporary_go(store: SecretStore, app: AppFolder) -> None:
+    (folder_of(app) / f"{A}.env").mkdir(parents=True)
+    (folder_of(app) / f"{A}.env.part").write_bytes(b"half\n")
+    with pytest.raises(OSError):  # noqa: PT011
+        store.remove_workspace(A)
+    assert not (folder_of(app) / f"{A}.env.part").exists()
+
+
+def test_a_key_is_refused_from_the_start_of_a_removal_that_fails(store: SecretStore, app: AppFolder) -> None:
+    """R2-2: no write of the key after `remove_workspace` starts, even when the removal raises."""
+    saved(store, A, MAIL, PW)
+    late = store.scope(A)
+    (folder_of(app) / f"{A}.env.part").mkdir()
+    with pytest.raises(OSError):  # noqa: PT011
+        store.remove_workspace(A)
+    assert late.set_password(MAIL, Secret(PW2)) == NotSaved("removed")
+    assert not (folder_of(app) / f"{A}.env").exists()
+
+
+@posix_only
+@pytest.mark.parametrize("there", [True, False])
+def test_the_folder_is_synced_after_both_removals(app: AppFolder, monkeypatch: pytest.MonkeyPatch, there: bool) -> None:
+    """R2-3: the sync comes after both entries are gone, and also when nothing was there."""
+    from app.platform.adapters import app_files
+
+    store = SecretStore(app)
+    if there:
+        saved(store, A, MAIL, PW)
+        (folder_of(app) / f"{A}.env.part").write_bytes(b"half\n")
+    else:
+        folder_of(app).mkdir(mode=0o700)
+    events: list[str] = []
+    real_sync, real_unlink = app_files.full_sync, os.unlink
+
+    def sync(fd: int) -> None:
+        events.append("sync")
+        real_sync(fd)
+
+    def unlink(path: str, *, dir_fd: int | None = None) -> None:
+        events.append(f"unlink {path}")
+        real_unlink(path, dir_fd=dir_fd)
+
+    monkeypatch.setattr(app_files, "full_sync", sync)
+    monkeypatch.setattr(os, "unlink", unlink)
+    assert store.remove_workspace(A) is there
+    assert events == [f"unlink {A}.env", f"unlink {A}.env.part", "sync"]
+
+
+@posix_only
+def test_the_folder_is_synced_when_the_temporarys_removal_fails(
+    app: AppFolder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """R2-1, R2-3: the password file's removal is made durable even when the temporary's removal then fails."""
+    from app.platform.adapters import app_files
+
+    store = SecretStore(app)
+    saved(store, A, MAIL, PW)
+    (folder_of(app) / f"{A}.env.part").mkdir()
+    synced: list[int] = []
+    real = app_files.full_sync
+
+    def sync(fd: int) -> None:
+        synced.append(fd)
+        real(fd)
+
+    monkeypatch.setattr(app_files, "full_sync", sync)
+    with pytest.raises(OSError):  # noqa: PT011
+        store.remove_workspace(A)
+    assert len(synced) == 1
+    assert not (folder_of(app) / f"{A}.env").exists()

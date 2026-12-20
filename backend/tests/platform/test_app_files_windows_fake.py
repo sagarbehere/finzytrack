@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 
@@ -549,6 +549,32 @@ def test_S1506_round_1_a_synced_removal_flushes_the_subfolder_after_it(
     """F-5: Forget's removal is made durable on Windows too (the subfolder flushed after the entry is gone)."""
     fake = FakeSubfolderWindowsFiles()
     assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets", sync=True)) is True
+    assert labels(fake) == [
+        f"open_dir({FOLDER}, secrets)",
+        f"remove(k.env, {SUB})",
+        f"reopen({SUB}, {FILE_ADD_FILE})",
+        f"flush({FLUSH_HANDLE})",
+        f"close({FLUSH_HANDLE})",
+        f"close({SUB})",
+    ]
+
+
+class FakeEmptySubfolderWindowsFiles(FakeSubfolderWindowsFiles):
+    """A subfolder with nothing at the name: the removal finds nothing."""
+
+    @override
+    def remove_entry(self, api: object, name: str, *, dir_fd: int) -> None:
+        self.events.append((f"remove({name}, {dir_fd})", self.held))
+        raise FileNotFoundError(errno.ENOENT, "nothing there")
+
+
+@pytest.mark.cap("CAP-WS-SECRETS")
+def test_S1506_round_2_a_synced_removal_of_nothing_still_flushes(
+    monkeypatch: pytest.MonkeyPatch, app: AppFolder
+) -> None:
+    """R2-3: the flush comes after the removal, also when nothing was there."""
+    fake = FakeEmptySubfolderWindowsFiles()
+    assert as_on_windows(monkeypatch, fake, lambda: remove_app_file(app, "k.env", folder="secrets", sync=True)) is False
     assert labels(fake) == [
         f"open_dir({FOLDER}, secrets)",
         f"remove(k.env, {SUB})",

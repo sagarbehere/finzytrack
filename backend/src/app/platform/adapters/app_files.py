@@ -307,7 +307,8 @@ def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None, syn
     through the folder the start made durable; True when this call removed it, False when nothing was there. Any other
     `OSError` (`AppFolderChangedError` and `NotAFileError` for a subfolder that is not ours included) is raised. Not
     synced unless `sync` (S1506 round 1, F-5: then the folder is synced after the removal, whether or not anything was
-    there, so an earlier removal of the same call is made durable too): a removal lost to a power cut leaves a file its
+    there and whether or not the removal failed, so an earlier removal is made durable too; the failure is raised after
+    the sync, round 2): a removal lost to a power cut leaves a file its
     next writer replaces (S0232: the run file, `mcp.json`)."""
     if sys.platform == "win32":
         from app.platform.adapters import windows_files  # Windows only
@@ -316,12 +317,15 @@ def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None, syn
             root = h if folder is None else _win_subfolder(api, h, folder, make=False)
             if root is None:
                 return False
+            failed: OSError | None = None
             try:
                 try:
                     windows_files.remove_entry(api, name, dir_fd=root)
                     removed = True
                 except FileNotFoundError:
                     removed = False
+                except OSError as e:  # round 2 (R2-1): the sync still runs, then this is raised
+                    failed, removed = e, False
                 if sync:
                     flush = windows_files.reopen_folder(api, root, windows_files.FILE_ADD_FILE)
                     try:
@@ -331,20 +335,27 @@ def remove_app_file(app: AppFolder, name: str, *, folder: str | None = None, syn
             finally:
                 if root != h:
                     windows_files.close(api, root)
+            if failed is not None:
+                raise failed
             return removed
     dfd = _opened(app.open(), folder, make=False)
     if dfd is None:
         return False
+    failed: OSError | None = None
     try:
         try:
             os.unlink(name, dir_fd=dfd)
             removed = True
         except FileNotFoundError:
             removed = False
+        except OSError as e:  # round 2 (R2-1): the sync still runs, then this is raised
+            failed, removed = e, False
         if sync:
             full_sync(dfd)
     finally:
         os.close(dfd)
+    if failed is not None:
+        raise failed
     return removed
 
 

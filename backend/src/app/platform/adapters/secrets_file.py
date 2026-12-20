@@ -28,10 +28,11 @@ before its rename is `NotSaved("write_failed")` (the old bytes stand); one that 
 the new file in place and is `Saved` (as S0182 and S0323).
 
 **`remove_workspace(key)`** (L-Workspaces WS9: Forget; ADR-0021 amendment of 2026-12-19; INV-25 as amended): removes
-`secrets/<key>.env` of that well-formed key and a crash's leftover temporary `<key>.env.part` (round 1, RT-1), each by
-its exact name, as an entry (a link itself, never its target), under the same lock, then syncs the folder (F-5); True
-when it removed either, False when nothing was there; a failure raises `OSError` (a link or a file at the `secrets`
-folder's name: `NotAFileError`; a folder at the file's name: the system's error). Forget logs that and goes on (its
+`secrets/<key>.env` of that well-formed key, then a crash's leftover temporary `<key>.env.part` (round 1, RT-1), each by
+its exact name, as an entry (a link itself, never its target), each tried whatever the other did, under the same lock,
+then syncs the folder (F-5), then raises the first failure (round 2, R2-1; owner, 2026-12-20: "Small fix (Rec.)"):
+`OSError` (a link or a file at the `secrets` folder's name: `NotAFileError`; a folder at either name: the system's
+error). True when it removed either, False when nothing was there. Forget logs that and goes on (its
 design). From the moment it starts, no change of that key writes again in this run (`NotSaved("removed")`), so a call
 admitted before Forget never writes the file back; a forgotten folder opened again gets a new key (ADR-0021 amendment
 of 2026-12-19). **A change past the file's bound** (`MAX_ENTRIES`, `MAX_BYTES`) is `NotSaved("full")`, nothing
@@ -111,8 +112,18 @@ class SecretStore:
         name = _name(key)
         with self._lock:
             self._removed.add(name)  # first: no write of this key after this call starts, even if the removal fails
-            part = remove_app_file(self._app, temp_name(name), folder=SECRETS_FOLDER)
-            return remove_app_file(self._app, name, folder=SECRETS_FOLDER, sync=True) or part
+            # round 2 (R2-1; owner, 2026-12-20: "Small fix (Rec.)"): the password file first, then the temporary,
+            # each tried whatever the other did; the second call syncs the folder; then the first error is raised
+            failed: OSError | None = None
+            removed = False
+            for entry, sync in ((name, False), (temp_name(name), True)):
+                try:
+                    removed = remove_app_file(self._app, entry, folder=SECRETS_FOLDER, sync=sync) or removed
+                except OSError as e:
+                    failed = failed or e
+            if failed is not None:
+                raise failed
+            return removed
 
     def read_file(self, name: str) -> Entries | Unavailable:
         try:

@@ -67,10 +67,21 @@
 | F-6 | Low | c | No test held the comment line's control-character check. Fixed: `test_a_comment_with_a_control_character_is_damaged` (mutant R15 killed). |
 | RT Q2 | — | — | A retried set after a clear puts the password back. BL-1516: EM10's and WS9's briefs say the window never retries these by itself. |
 | RT Q4 | — | — | The sign-in key has no TLS mode. BL-1517: EM3's brief refuses a TLS-off rule finding the password. |
-| RT Q3 | — | — | A stated limit under ADR-0040, as the orchestrator directed. The red team's text was not passed to the implementer, so the limit's wording is the orchestrator's to add. |
-| RT Q1 | — | — | Not passed to the implementer with a disposition. |
+| RT Q3 | — | — | Stated limit (wording from the orchestrator, round 2): "A hostile ledger can `include` another workspace's `secrets/<key>.env`, and its plugins can read any file; ADR-0040 accepts this on the desktop in v0.4.0 (no trust prompt); this slice does not widen it. Whether the engine's include errors echo the included line's text to AI apps is not checked here (a line for L-Workspaces WS0b's security red team)." |
+| RT Q1 | — | — | Closed by round 1's refusal of every write of a removed key (RT-1). |
 
 - Fix round 1, mutants on the changed lines only (IMP-0096; plan in the session scratchpad, each run in a copy with `PYTHONPATH=<copy>/backend/src`): 15 tried, 14 killed, 1 survived, R10 (the `RecursionError` catch in the value reader). It was equivalent: a value starts with `"`, so it is read as one JSON string and never nests. The catch was removed, and the line says why.
+
+- Round 2 (fresh verifier round), head 99d2ca59: PASS WITH FINDINGS. R2-1 was a second fix round on one mechanism, so it went to the owner (ADR-0068 D6) with the options; **owner, 2026-12-20, question dialog, verbatim: "Small fix (Rec.)"**, meaning: remove the real password file first, then the temporary file, each tried whatever the other did, sync, then raise the first error.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Medium | a | Round 1's fix removed `<key>.env.part` first, so a folder or a refusal at that name raised before `<key>.env` was tried and the password file stayed after Forget. Fixed as the owner chose; `remove_app_file` syncs and then raises a failed unlink (`test_a_folder_at_the_temporarys_name_never_keeps_the_password_file`, `test_a_folder_at_the_files_name_still_lets_the_temporary_go`). |
+| R2-2 | Low | c | Pinned that the key is refused from the start even when the removal raises (`test_a_key_is_refused_from_the_start_of_a_removal_that_fails`). |
+| R2-3 | Low | c | The sync test now records its order against both unlinks, with and without anything there, on POSIX and the Windows fake (`test_the_folder_is_synced_after_both_removals`, `test_S1506_round_2_a_synced_removal_of_nothing_still_flushes`). |
+| R2-4 | Low | e | `SIGN_IN_NOT_SAVED` is answered retryable for the removed case. Filed as BL-1518; the code is unchanged. |
+| R2-5 | Low | d | A-email-import B.2's as-built note, the EM0 row and B.3's `secrets.*` row now name the `.part` removal, the refusal of later writes, `SIGN_INS_FULL` and the operations' errors. |
+- Fix round 2, mutants on the changed lines only (IMP-0096): 10 tried, 10 killed. These cover the removal order, the first error stopping the other removal, the error being swallowed, the sync dropped, the key marked only after the removal (the verifier's M-b), the sync skipped after a failed unlink, the sync placed before the unlink, and the sync only when something was removed, on POSIX and on Windows (the verifier's M-d and M-g). The first run's one survivor (the sync skipped after a failed unlink) was killed by `test_the_folder_is_synced_when_the_temporarys_removal_fails`.
 
 ## Golden changes
 - none
