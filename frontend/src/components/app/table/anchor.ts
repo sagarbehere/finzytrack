@@ -6,6 +6,7 @@
 //   region is at its end at the top, so it opened hundreds of pixels down with its newest rows out of view. No table
 //   follows its end (no follow on append), and a distance is never below 0, so the view is never at the end by that
 //   test: a block that grows in or below the view moves nothing; one wholly above it still keeps the view in place.
+// - `placeKeeper` (S1030): a block that changes size is judged against where the view was when the browser reported it.
 // The pinned library's behaviour under these options is held by `tests/unit/components/table/anchor.test.ts`.
 
 /** The virtualizer's anchoring options, spread into its options. */
@@ -35,4 +36,53 @@ export function arrivedInFront(previous: readonly string[], next: readonly strin
   if (at <= 0) return 0
   const held = new Set(previous)
   return next.slice(0, at).filter((id) => !held.has(id)).length
+}
+
+// S1030 (BL-1075): when a drawn block changes size above the view's top, the content under it moves, and the virtualizer
+// moves the view by the change to keep what it shows. Whether the block was above the view must be judged where the view
+// was when the browser laid the change out (and reported it), not where it is when the virtualizer gets round to it:
+// the virtualizer measures a frame later (`useAnimationFrameWithResizeObserver`), and a scroll in between (a script, a
+// fling) put the view past blocks whose change it never saw. On CI's Linux WebKit the web font arrived just before a
+// script scrolled the Activity list to 900: every row grew where the view was at 0 (nothing moved), the virtualizer
+// measured them with the view at 900, and moved the view by their growth (900 → 1107, then 1277 with two new rows in
+// front). The rule itself is the library's: a first measurement moves the view when the block starts above the view's
+// top, a re-measurement when it lies wholly above it (and the view is not moving up).
+
+/** What the keeper needs of the virtualizer (structural, so the rule needs no instance). */
+export interface MeasuredSizes {
+  readonly itemSizeCache: ReadonlyMap<unknown, number>
+  readonly elementsCache: ReadonlyMap<unknown, object>
+  readonly scrollOffset: number | null
+  readonly scrollDirection: 'forward' | 'backward' | null
+}
+
+/** A block as the virtualizer passes it to `shouldAdjust`. */
+export interface MeasuredBlock {
+  readonly key: unknown
+  readonly start: number
+  readonly end: number
+}
+
+/** Where the view was when the browser last reported each drawn element's size (`seen`, from a ResizeObserver of the
+ * page's own, called as the browser reports), and the virtualizer's `shouldAdjustScrollPositionOnItemSizeChange`, which
+ * judges a measured block against that place, or against the view now when the browser has reported nothing yet (a
+ * block measured as it is drawn). A record is used once. */
+export function placeKeeper() {
+  const seenAt = new WeakMap<object, number>()
+  return {
+    /** The browser reports `element`'s size while the view's top is at `offset`. */
+    seen(element: object, offset: number): void {
+      seenAt.set(element, offset)
+    },
+    /** Whether a block whose size changed by `delta` moves the view to keep what it shows. */
+    shouldAdjust: (block: MeasuredBlock, _delta: number, sizes: MeasuredSizes): boolean => {
+      const element = sizes.elementsCache.get(block.key)
+      const at = element === undefined ? undefined : seenAt.get(element)
+      if (element !== undefined) seenAt.delete(element)
+      const offset = at ?? sizes.scrollOffset ?? 0
+      return sizes.itemSizeCache.has(block.key)
+        ? block.end <= offset && sizes.scrollDirection !== 'backward'
+        : block.start < offset
+    },
+  }
 }

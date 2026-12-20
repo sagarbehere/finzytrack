@@ -1,12 +1,12 @@
 // [EP-31] [CAP-ACT-PAGE] The view keeps its place when rows arrive in front of a list scrolled down (S1027, BL-1067;
 // owner, 2026-12-19, in session: "C"), in real Chromium and WebKit over the invented Activity server: the row at the
 // top of the view stays within a pixel, the view never moves up, and nothing in the table's scroll region may be a
-// browser scroll anchor (the table keeps the place itself). Apart from `newRows.spec.ts` (S1029; owner, 2026-12-20:
-// "B now") so that file's keyboard proof runs everywhere while the place check waits for BL-1075 in WebKit on Linux.
-// Must not pass: the view moved when scrolled; an element in the region a browser may anchor to.
+// browser scroll anchor (the table keeps the place itself); also when the rows grew just before a script scrolled, as
+// on CI's Linux WebKit (S1030, BL-1075). Apart from `newRows.spec.ts` (S1029; owner, 2026-12-20: "B now"), which keeps
+// the keyboard proof. Must not pass: the view moved when scrolled, after rows grew just before a scroll, or when rows
+// arrived; an element in the region a browser may anchor to.
 import type { Page } from '@playwright/test'
 
-import { fixmeOnLinuxWebkit } from '../fixme'
 import { expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
 import { quietDevClient } from './devClient'
@@ -29,6 +29,20 @@ async function arrive(page: Page, n: number): Promise<void> {
   }, n)
 }
 
+/** The row at the top of the view: the first one below the sticky header cell as drawn (its cells stick; the `<thead>`
+ * box itself scrolls away, S1029), its top, and whether it is inside the region's visible box. */
+const topOfView = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.querySelector('[role="region"][aria-label="Changes"]')
+    const head = el?.querySelector('thead th')?.getBoundingClientRect()
+    if (!el || !head) return null
+    const top = [...el.querySelectorAll('tbody[id]')].find((r) => r.getBoundingClientRect().bottom > head.bottom)
+    if (!top) return null
+    const r = top.getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return { id: top.id, top: r.top, inView: r.bottom > box.top && r.top < box.bottom }
+  })
+
 const region = (page: Page) => page.getByRole('region', { name: 'Changes' })
 const firstRow = (page: Page) => page.getByRole('grid', { name: 'Changes' }).locator('tbody[id]').first()
 
@@ -50,19 +64,7 @@ const scrollRange = (page: Page, frames: number) =>
 test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front (S1027, BL-1067)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
 
-  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({
-    page,
-    browserName,
-  }) => {
-    fixmeOnLinuxWebkit(
-      {
-        id: 'BL-1075',
-        due: 'Platform',
-        until: '2026-12-27',
-        reason: 'on the Linux runner the view moves 270 px when rows arrive in front; the trace slice finds why',
-      },
-      browserName,
-    )
+  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({ page }) => {
     await openActivity(page, 'count=40&delay=20')
     await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
     await settled(page)
@@ -70,20 +72,7 @@ test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front
       e.scrollTop = 900
     })
     await settled(page)
-    // the row at the top of the view (the first one below the sticky header as drawn: its cells stick, the `<thead>`
-    // box itself scrolls away, so its rect would name the first drawn row, six blocks of overscan above the view,
-    // whose staying drawn proves nothing; S1029), and where it is
-    const anchor = await page.evaluate(() => {
-      const el = document.querySelector('[role="region"][aria-label="Changes"]')
-      const head = el?.querySelector('thead th')?.getBoundingClientRect()
-      if (!el || !head) return null
-      const rows = [...el.querySelectorAll('tbody[id]')]
-      const top = rows.find((r) => r.getBoundingClientRect().bottom > head.bottom)
-      if (!top) return null
-      const r = top.getBoundingClientRect()
-      const box = el.getBoundingClientRect()
-      return { id: top.id, top: r.top, inView: r.bottom > box.top && r.top < box.bottom }
-    })
+    const anchor = await topOfView(page)
     expect(anchor).not.toBeNull()
     expect(anchor?.inView).toBe(true)
     const before = await region(page).evaluate((e) => e.scrollTop)
@@ -108,6 +97,98 @@ test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front
       `the row at the top moved ${String(anchor?.top)} → ${String(now)}; scrollTop ${String(before)} → ${String(after)}; ${engine}`,
     ).toBeLessThanOrEqual(1)
     expect((await scrollRange(page, 10)).least).toBeGreaterThan(900)
+  })
+
+  // S1030 (BL-1075): on CI's Linux WebKit the web font arrived just before the script scrolled to 900: the rows grew
+  // where the view was at the top (nothing moved), the virtualizer measured them a frame later with the view at 900, and
+  // moved the view by their growth (900 → 1107, then 1277 with two new rows; the trace CI kept). Here the rows grow (wider
+  // letters, as a font that arrives) in the frame just before the script scrolls, on every runner. Must not pass: the
+  // view moved after the script put it at 900, or when rows arrived in front.
+  test('rows that grew just before a scroll: the view stays where the script put it, and keeps it when rows arrive', async ({
+    page,
+  }) => {
+    await openActivity(page, 'count=40&delay=20')
+    await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
+    await settled(page)
+    // The race, made certain: the browser lays the wider rows out and reports their sizes; the virtualizer measures
+    // them in its next animation frame, which is held back here until the script has scrolled to 900 and the virtualizer
+    // has heard of that scroll. (A ResizeObserver of the test's own, on the first row: its first report is the row as
+    // it is, its second the row grown.)
+    const anchor = await page.evaluate(
+      () =>
+        new Promise<{ id: string; top: number } | null>((resolve) => {
+          const el = document.querySelector('[role="region"][aria-label="Changes"]')
+          const first = el?.querySelector('tbody[id]')
+          if (!el || !first) {
+            resolve(null)
+            return
+          }
+          const nativeFrame = window.requestAnimationFrame.bind(window)
+          const held: FrameRequestCallback[] = []
+          let holding = false
+          window.requestAnimationFrame = (callback) => {
+            if (!holding) return nativeFrame(callback)
+            held.push(callback)
+            return 0
+          }
+          let reports = 0
+          const observer = new ResizeObserver(() => {
+            reports++
+            if (reports === 1) {
+              // after this report, so the growth comes in a report of its own (no ResizeObserver loop)
+              setTimeout(() => {
+                holding = true
+                const style = document.createElement('style')
+                style.textContent = '[role="grid"][aria-label="Changes"] tbody { letter-spacing: 0.08em }'
+                document.head.append(style)
+              }, 0)
+              return
+            }
+            observer.disconnect()
+            // the virtualizer listens first, so when this listener runs it has heard of the scroll
+            el.addEventListener(
+              'scroll',
+              () => {
+                setTimeout(() => {
+                  holding = false
+                  window.requestAnimationFrame = nativeFrame
+                  const now = performance.now()
+                  for (const callback of held.splice(0)) callback(now)
+                  resolve(place)
+                }, 0)
+              },
+              { once: true },
+            )
+            el.scrollTop = 900
+            const head = el.querySelector('thead th')?.getBoundingClientRect()
+            const top = [...el.querySelectorAll('tbody[id]')].find(
+              (r) => head !== undefined && r.getBoundingClientRect().bottom > head.bottom,
+            )
+            const place = top ? { id: top.id, top: top.getBoundingClientRect().top } : null
+          })
+          observer.observe(first)
+        }),
+    )
+    expect(anchor).not.toBeNull()
+    await settled(page)
+    const place = async () => {
+      const now = await page.evaluate(
+        (id) => document.getElementById(id)?.getBoundingClientRect().top ?? null,
+        anchor?.id ?? '',
+      )
+      const top = await region(page).evaluate((e) => e.scrollTop)
+      return {
+        shift: Math.abs((now ?? Number.NaN) - (anchor?.top ?? 0)),
+        message: `the row at the top moved ${String(anchor?.top)} → ${String(now)}; scrollTop 900 → ${String(top)}`,
+      }
+    }
+    const grown = await place()
+    expect(grown.shift, `after the scroll: ${grown.message}`).toBeLessThanOrEqual(1)
+    await arrive(page, 2)
+    await expect(page.getByRole('button', { name: /^2 new changes ↑/ })).toBeVisible()
+    await settled(page)
+    const arrived = await place()
+    expect(arrived.shift, `rows arrived: ${arrived.message}`).toBeLessThanOrEqual(1)
   })
 
   // S1029: CI's Linux WebKit ran its own scroll anchoring on top of the table's ("scrollTop 900 → 1277", the row at

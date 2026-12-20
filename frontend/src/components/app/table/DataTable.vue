@@ -60,9 +60,12 @@
 //   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
 //   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height. **S1029:** and on everything in
 //   it: Linux WebKit anchored the region though it computed `none` (CI: the view moved by the new rows' height again),
-//   and by the spec an element that opts out is never chosen as an anchor. **S1023:** a block measured
-//   taller than its estimate never moves the view unless it lies wholly above it, so a list opens at its top, its
-//   first rows in view (`anchor.ts`; before, a list estimated shorter than its region followed its end down).
+//   and by the spec an element that opts out is never chosen as an anchor (it did not fix Linux: S1030). **S1030
+//   (BL-1075):** a block that changes size moves the view only if it was above the view where the view was when the
+//   browser reported the change, not a frame later when the virtualizer measures it (`anchor.ts` `placeKeeper`): CI's
+//   Linux WebKit scrolled past rows whose web font had just arrived, and the view jumped by their growth. **S1023:** a
+//   block measured taller than its estimate never moves the view unless it lies wholly above it, so a list opens at its
+//   top, its first rows in view (`anchor.ts`; before, a list estimated shorter than its region followed its end down).
 //   **S1027 (BL-1067; owner, 2026-12-19: "C"):** a list at its very top (offset 0, no page left above) shows the rows
 //   that arrive in front (`anchorFor`: no anchor there), so the newest row is the first one seen; a list scrolled down
 //   keeps its place and draws one line "N new <noun> ↑" over the top of its rows (the table's noun: "3 new changes ↑",
@@ -116,7 +119,7 @@ import { showToast } from '../useToasts'
 import { cardProblems } from './cards'
 import { COPY_REFUSED, copyPlan, tsv, type Noun } from './copy'
 import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
-import { anchorFor, arrivedInFront, atVeryTop } from './anchor'
+import { anchorFor, arrivedInFront, atVeryTop, placeKeeper } from './anchor'
 import { restoreTarget } from './focusRestore'
 import { nextMatch, shownAncestor } from './tree'
 import { firstRowIndexes, groupHeads } from './groups'
@@ -745,9 +748,38 @@ watch(
 // `measure` while it is drawn, inside that block's render, so reading the ref there would make every drawn block
 // redraw on every scroll or key (P3); the instance is read once.
 const instance = virtualizer.value
+// S1030 (BL-1075): a block that changes size moves the view (to keep what it shows) only if it was above the view where
+// the view was when the browser reported the change (`anchor.ts` `placeKeeper`): the virtualizer measures a frame later,
+// and CI's Linux WebKit scrolled past rows in between (their web font had just arrived) and the view jumped by their
+// growth. This observer only notes where the view was; it changes nothing, so it cannot loop. Each drawn block is
+// observed while it is drawn (blocks no longer in the page are let go as the virtualizer lets go of them).
+const keeper = placeKeeper()
+instance.shouldAdjustScrollPositionOnItemSizeChange = keeper.shouldAdjust
+const observed = new Set<HTMLElement>()
+const sizesSeen =
+  typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver((entries) => {
+        const offset = instance.scrollOffset ?? 0
+        for (const entry of entries) keeper.seen(entry.target, offset)
+      })
 function measure(el: HTMLElement | null): void {
+  if (el !== null && sizesSeen !== null && !observed.has(el)) {
+    observed.add(el)
+    sizesSeen.observe(el)
+  }
   instance.measureElement(el)
+  if (el === null)
+    for (const node of observed)
+      if (!node.isConnected) {
+        sizesSeen?.unobserve(node)
+        observed.delete(node)
+      }
 }
+onBeforeUnmount(() => {
+  sizesSeen?.disconnect()
+  observed.clear()
+})
 // A new density changes every block's height: the sizes kept for blocks not drawn are estimated again.
 watch(density, () => {
   void nextTick(() => {

@@ -6,7 +6,7 @@
 import { Virtualizer, type VirtualizerOptions } from '@tanstack/vue-virtual'
 import { describe, expect, it } from 'vitest'
 
-import { ANCHOR, anchorFor, arrivedInFront, atVeryTop } from '../../../../src/components/app/table/anchor'
+import { ANCHOR, anchorFor, arrivedInFront, atVeryTop, placeKeeper } from '../../../../src/components/app/table/anchor'
 
 const HEIGHT = 600
 
@@ -56,6 +56,12 @@ function rig(
   state.v._willUpdate()
   return {
     ...state,
+    /** A script scrolls the region to `to` (reported at rest: the stub element has no scroll range of its own, so a
+     * report while scrolling would read as past its end, where the library holds its writes back). */
+    scrollTo: (to: number) => {
+      offset = to
+      report?.(to, false)
+    },
     setKeys: (next: string[]) => {
       state.keys = next
       state.v.setOptions(options())
@@ -154,5 +160,105 @@ describe('anchorFor and arrivedInFront (S1027, BL-1067)', () => {
     // a new order moves known blocks up: none is new
     expect(arrivedInFront(['b1', 'b2', 'b3'], ['b2', 'b3', 'b1'])).toBe(0)
     expect(arrivedInFront(['b1', 'b2'], ['n1', 'b2', 'b1'])).toBe(1)
+  })
+})
+
+// S1030 (BL-1075): a block that changes size moves the view only if it was above the view where the view was when the
+// browser reported the change; the virtualizer measures a frame later, and a scroll in between must not count. On CI's
+// Linux WebKit the rows grew (the web font arrived) with the view at 0, a script scrolled to 900 before the virtualizer
+// measured them, and the library's rule, judged at 900, moved the view by their growth (900 → 1107). Must not pass: a
+// change reported with the view at the top moves the view once it has passed the block; a change reported with the
+// block above the view does not keep the view in place; the place is used twice.
+describe('placeKeeper (S1030, BL-1075)', () => {
+  /** A rig whose virtualizer asks the keeper, with blocks `b0`…`b39` drawn as elements the virtualizer knows. */
+  function kept(start = 0) {
+    const r = rig(keys(40), 50, ANCHOR, start)
+    const keeper = placeKeeper()
+    r.v.shouldAdjustScrollPositionOnItemSizeChange = keeper.shouldAdjust
+    const elements = r.keys.map(() => document.createElement('tbody'))
+    r.keys.forEach((k, i) => r.v.elementsCache.set(k, elements[i] ?? document.createElement('tbody')))
+    /** The browser reports blocks `from`..`to` with the view where it is now. */
+    const report = (from: number, to: number) => {
+      for (let i = from; i <= to; i++) keeper.seen(elements[i] ?? {}, r.top())
+    }
+    return { r, report }
+  }
+
+  it('first measurements reported at the top and measured after the view moved past them move nothing', () => {
+    const { r, report } = kept(0)
+    report(0, 11)
+    r.scrollTo(400)
+    for (let i = 0; i < 12; i++) r.v.resizeItem(i, 90)
+    expect(r.top()).toBe(400)
+  })
+
+  it('a re-measurement reported at the top and measured after the view moved past the block moves nothing', () => {
+    const { r, report } = kept(0)
+    for (let i = 0; i < 12; i++) r.v.resizeItem(i, 90) // measured as drawn, at the top: nothing moves
+    expect(r.top()).toBe(0)
+    report(0, 11) // they grow again (a web font arrives) while the view is at the top
+    r.scrollTo(1200)
+    for (let i = 0; i < 12; i++) r.v.resizeItem(i, 110)
+    expect(r.top()).toBe(1200)
+  })
+
+  it('control: the library alone, judging where the view is when it measures, moves the view (the defect)', () => {
+    const r = rig(keys(40), 50, ANCHOR, 0)
+    for (let i = 0; i < 12; i++) r.v.resizeItem(i, 90)
+    r.scrollTo(1200)
+    for (let i = 0; i < 12; i++) r.v.resizeItem(i, 110)
+    expect(r.top()).toBeGreaterThan(1200)
+  })
+
+  it('a change reported with the block above the view keeps the view in place', () => {
+    const { r, report } = kept(1000)
+    report(2, 2)
+    r.v.resizeItem(2, 80) // first measurement, block 2 at 100: above
+    expect(r.top()).toBe(1030)
+    report(2, 2)
+    r.v.resizeItem(2, 100) // re-measurement, wholly above
+    expect(r.top()).toBe(1050)
+  })
+
+  it('a block measured with nothing reported (measured as it is drawn) is judged where the view is now', () => {
+    const { r } = kept(1000)
+    r.v.resizeItem(2, 80)
+    expect(r.top()).toBe(1030)
+    // a measured block in the view that grows moves nothing
+    r.v.resizeItem(21, 120)
+    expect(r.top()).toBe(1030)
+  })
+
+  it('a re-measured block that spans the view top grows below it and moves nothing', () => {
+    const { r, report } = kept(1010)
+    r.v.resizeItem(20, 60) // first measured as drawn: it starts above the view's top (1,000), so the view follows
+    expect(r.top()).toBe(1020)
+    report(20, 20)
+    r.v.resizeItem(20, 200) // grows; it spans the view's top (1,000 to 1,060): what is above it did not move
+    expect(r.top()).toBe(1020)
+  })
+
+  it("a re-measured block wholly above the view moves nothing while the view is moving up (the library's rule)", () => {
+    const keeper = placeKeeper()
+    const sizes = (direction: 'forward' | 'backward' | null) => ({
+      itemSizeCache: new Map([['b2', 50]]),
+      elementsCache: new Map<unknown, object>(),
+      scrollOffset: 1000,
+      scrollDirection: direction,
+    })
+    const block = { key: 'b2', start: 100, end: 150 }
+    expect(keeper.shouldAdjust(block, 30, sizes('backward'))).toBe(false)
+    expect(keeper.shouldAdjust(block, 30, sizes('forward'))).toBe(true)
+    expect(keeper.shouldAdjust(block, 30, sizes(null))).toBe(true)
+  })
+
+  it('a reported place is used once: the next change of that block is judged where the view is then', () => {
+    const { r, report } = kept(0)
+    report(3, 3)
+    r.v.resizeItem(3, 80) // reported at the top: nothing moves
+    expect(r.top()).toBe(0)
+    r.scrollTo(1000)
+    r.v.resizeItem(3, 100) // no new report: judged at 1,000, wholly above
+    expect(r.top()).toBe(1020)
   })
 })
