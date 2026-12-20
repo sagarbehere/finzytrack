@@ -222,6 +222,8 @@
 | R2-2 | Low | c | `test_the_localhost_lookup_runs_off_the_loop_and_before_the_key` (kills the verifier's `lookup_after_key` mutant, re-run here: killed). |
 | Q-a | — | c | CI on a446e72d was red on it, as asked: Linux's loopback buffers drained unseen past the 1 s wait. The test now uploads faster (about 20 MB/s) and longer (49 MB) with a 2 s wait, so the unseen drain (about 0.5 s) stays within it. The same run on Windows: `test_the_lazy_llm_loads_the_adapter_on_a_worker_thread` saw `timed_out` (Windows retries a refused connection) and now accepts either answer; run alone on macOS it also showed that its import hook refused the libraries' own two-argument imports (`setup_failed`), fixed. Both test-only. `test_keys_gate` failed there too, a Windows file-sharing race outside this slice (BL-1522). S1506's Windows tests passed. |
 
+- Landing: verifier round 2 ran on a446e72d; its findings (tests and docs only) and CI's two OS-dependent test fixes are in 8fbe8453, the landed commit's parent. CI on 8fbe8453 green on every job (Linux, Windows, macOS backends included). L6-08 and L6-11 stay in-progress as their rows say (AI0a2's settings; the first callers of `read`).
+
 ## Retro
 - Build ~3 h, fix ~3 h (round 1, one High: the answer's bound on wire bytes), 2 verifier rounds and one security red team;
   findings 1H / 4M / 7L (F1-F8, R2-1, R2-2; red team RT-1..RT-4, Q1-Q3). Cheaper gate: the Neighbours list should have
