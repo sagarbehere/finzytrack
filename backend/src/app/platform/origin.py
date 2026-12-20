@@ -31,7 +31,8 @@ MAX_ADDRESS: Final = 2048
 MAX_HOST: Final = 253
 _NAME: Final = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
 _PRINTABLE: Final = re.compile(r"[\x21-\x7e]+")
-_PATH: Final = re.compile(r"(/[A-Za-z0-9._~!$&'()*+,;=:@%-]*)*")
+_HOST_PORT: Final = re.compile(r"([^:]*)(:[0-9]*)?")
+_PATH_CHARS: Final = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._~!$&'()*+,;=:@%-/")
 
 type Scheme = Literal["https", "http"]
 
@@ -101,7 +102,7 @@ def origin_of(address: str) -> Origin | None:
         return None
     if "@" in parts.netloc or parts.query or parts.fragment or "?" in address or "#" in address:
         return None
-    if not _PATH.fullmatch(parts.path):
+    if parts.path and (not parts.path.startswith("/") or not set(parts.path) <= _PATH_CHARS):
         return None
     raw = parts.netloc
     if raw.startswith("["):
@@ -112,7 +113,10 @@ def origin_of(address: str) -> Origin | None:
         if ":" not in host:  # a bracketed name or IPv4 is no IPv6 literal
             return None
     else:
-        host = raw.rsplit(":", 1)[0] if ":" in raw else raw
+        found = _HOST_PORT.fullmatch(raw)
+        if found is None:
+            return None
+        host = found.group(1)
     if parts.hostname is None or _host(host) != _host(parts.hostname):
         return None
     default = 443 if parts.scheme == "https" else 80

@@ -222,7 +222,19 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     assert len(offered) == 28
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
-    assert hidden == ["changes_mark_reviewed", "secrets_set", "secrets_clear"]  # S1506: the window's alone
+    assert hidden == [  # S1506, S1508: the window's alone
+        "changes_mark_reviewed",
+        "secrets_set",
+        "secrets_clear",
+        "ai_provider_get",
+        "ai_provider_set",
+        "ai_provider_key_set",
+        "ai_provider_key_clear",
+        "ai_provider_header_set",
+        "ai_provider_header_clear",
+        "ai_provider_test",
+        "ai_provider_models",
+    ]
 
 
 def test_a_tools_description_is_its_summary_then_its_jobs_then_what_it_is_not_for() -> None:

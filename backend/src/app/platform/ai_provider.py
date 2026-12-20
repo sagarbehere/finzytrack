@@ -42,6 +42,7 @@ import math
 import threading
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
+from decimal import Decimal
 from typing import Final, Literal, cast
 
 import anyio
@@ -216,7 +217,7 @@ class Settings:
 
 
 def _in(value: object, bounds: tuple[float, float], *, whole: bool) -> bool:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
         return False
     if whole and not isinstance(value, int):
         return False
@@ -226,7 +227,7 @@ def _in(value: object, bounds: tuple[float, float], *, whole: bool) -> bool:
 def parse_settings(data: bytes) -> Settings | Literal["damaged", "newer"]:
     """The settings of the file's bytes (the module's docstring)."""
     try:
-        raw: object = json.loads(data.decode("utf-8"))
+        raw: object = json.loads(data.decode("utf-8"), parse_float=Decimal)
     except (UnicodeDecodeError, ValueError, RecursionError):
         return "damaged"
     if not isinstance(raw, dict):
@@ -272,12 +273,23 @@ def _settings(got: dict[str, object]) -> Settings | None:
         address=address,
         model=model,
         caps=found_caps,
-        temperature=None if temperature is None else float(cast("float", temperature)),
+        temperature=None if temperature is None else float(cast("Decimal", temperature)),  # not money: a temperature
         answer_tokens=cast("int | None", tokens),
         steps=cast("int", steps),
         wait=cast("int", wait),
-        extra=cast("dict[str, object]", extra),
+        extra=cast("dict[str, object]", _plain(cast("dict[str, object]", extra))),
     )
+
+
+def _plain(value: object) -> object:
+    """JSON read with exact numbers, as the request's body takes them (its encoder knows no `Decimal`)."""
+    if isinstance(value, Decimal):
+        return float(value)  # not money: an extra request setting the provider reads as a JSON number
+    if isinstance(value, dict):
+        return {k: _plain(v) for k, v in cast("dict[str, object]", value).items()}
+    if isinstance(value, list):
+        return [_plain(v) for v in cast("list[object]", value)]
+    return value
 
 
 def encode_settings(settings: Settings) -> bytes:
@@ -490,7 +502,8 @@ class AiProvider:
         tuning = Tuning(settings.temperature, dict(settings.extra) if settings.extra else None)
         caps = settings.caps or ModelCaps(tools=False, images=False)
         chosen = Model(settings.kind, settings.address, settings.model or "", caps, tuning)
-        limits = Limits(wait=float(settings.wait), answer_tokens=settings.answer_tokens, steps=settings.steps)
+        wait = float(settings.wait)  # not money: seconds
+        limits = Limits(wait=wait, answer_tokens=settings.answer_tokens, steps=settings.steps)
         return Ready(chosen, self._key_source(here), limits)
 
     def _key_source(self, expected: Origin) -> KeySource:

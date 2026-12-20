@@ -312,6 +312,14 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
     assert sorted(o.name for o in REGISTRY.ops) == [
         "accounts.balances",
         "accounts.list",
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",
+        "ai.provider.header.set",
+        "ai.provider.key.clear",
+        "ai.provider.key.set",
+        "ai.provider.models",
+        "ai.provider.set",
+        "ai.provider.test",
         "changes.apply",
         "changes.get",
         "changes.list",

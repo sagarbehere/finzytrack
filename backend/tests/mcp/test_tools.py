@@ -343,6 +343,12 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
         "import.sessions.discard",
         "secrets.set",  # S1506: the window's alone, no tool
         "secrets.clear",
+        "ai.provider.set",  # S1508: the window's alone, no tool
+        "ai.provider.key.set",
+        "ai.provider.key.clear",
+        "ai.provider.header.set",
+        "ai.provider.header.clear",
+        "ai.provider.test",
     ]
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == [
         "transactions.add",

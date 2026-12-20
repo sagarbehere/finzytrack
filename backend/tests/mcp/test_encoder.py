@@ -647,8 +647,9 @@ def test_RT1_every_detail_that_is_not_ours_reaches_an_agent_wrapped() -> None:
     # and AGENT_CHANGE_LIMIT (the user's text, wrapped as every free text is); S1012: the draft id of DRAFT_UNREADABLE
     # and DRAFT_NEWER (ours, passed back); S1013: DRAFT_HELD's draft id (ours), and the targets of TARGET_CHANGED,
     # TARGET_AMBIGUOUS and TARGET_NOT_EDITABLE (ledger text, wrapped); S1013 round 1: DRAFT_SAVED's draft id (ours);
-    # round 2: DRAFT_UNSETTLED's, DRAFT_PROPOSED's
-    assert seen == 50  # S1504: lane/import's 39 and next's 40 over a base of 29
+    # round 2: DRAFT_UNSETTLED's, DRAFT_PROPOSED's; S1508: AI_FAILED's words, and the two hosts of AI_ADDRESS_QUESTION
+    # and AI_KEY_NOT_MOVED (ours and the user's; these codes reach the window only)
+    assert seen == 55  # S1504: lane/import's 39 and next's 40 over a base of 29; S1508: +5
 
 
 def test_RT1_a_composed_message_that_quotes_a_path_gives_the_agent_the_registrys_words() -> None:
