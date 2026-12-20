@@ -221,6 +221,18 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "SIGN_INS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
         "SIGN_IN_NOT_SAVED": ErrorClass.UNAVAILABLE,
         "SIGN_INS_FULL": ErrorClass.CONFLICT,
+        # S1508 (L-assistant AI0a2): the AI provider's settings and calls
+        "AI_NOT_SET_UP": ErrorClass.CONFLICT,
+        "AI_FAILED": ErrorClass.UNAVAILABLE,
+        "PROVIDER_URL_INSECURE": ErrorClass.INVALID,
+        "HEADER_NAME_INVALID": ErrorClass.INVALID,
+        "AI_HEADERS_FULL": ErrorClass.CONFLICT,
+        "AI_ADDRESS_QUESTION": ErrorClass.CONFLICT,
+        "AI_SETTINGS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "AI_SETTINGS_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "AI_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
+        "AI_KEY_NOT_SAVED": ErrorClass.UNAVAILABLE,
+        "AI_KEY_NOT_MOVED": ErrorClass.UNAVAILABLE,
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }
@@ -281,6 +293,10 @@ def test_not_ready_is_retryable_and_the_others_are_not() -> None:
         "DRAFT_HELD",  # S1013: once the save running now has ended
         "CHANGE_NOT_SETTLED",  # S0267: a save still running settles; one a crash left settles at the next open
         "SIGN_IN_NOT_SAVED",  # S1506: a write of the secrets file that failed just now may pass
+        "AI_FAILED",  # S1508: the AI service may answer on another try
+        "AI_SETTINGS_NOT_SAVED",  # S1508: a write that failed just now may pass
+        "AI_KEY_NOT_SAVED",  # S1508: as above
+        "AI_KEY_NOT_MOVED",  # S1508: saving the address again with the same answer may pass
     }
     assert {s.code for s in specs() if s.retryable} == retryable
 

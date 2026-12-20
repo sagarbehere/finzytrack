@@ -106,6 +106,14 @@ def op_path(op: Op[Any, Any]) -> str:
 OPERATIONS = [
     "accounts.balances",
     "accounts.list",
+    "ai.provider.get",  # S1508
+    "ai.provider.header.clear",  # S1508
+    "ai.provider.header.set",  # S1508
+    "ai.provider.key.clear",  # S1508
+    "ai.provider.key.set",  # S1508
+    "ai.provider.models",  # S1508
+    "ai.provider.set",  # S1508
+    "ai.provider.test",  # S1508
     "changes.apply",
     "changes.get",
     "changes.list",
@@ -156,6 +164,14 @@ def test_the_lists_are_the_registrys() -> None:
     [
         "accounts.balances",
         "accounts.list",
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",  # S1508
+        "ai.provider.header.set",  # S1508
+        "ai.provider.key.clear",  # S1508
+        "ai.provider.key.set",  # S1508
+        "ai.provider.models",  # S1508
+        "ai.provider.set",  # S1508
+        "ai.provider.test",  # S1508
         "changes.apply",
         "changes.get",
         "changes.list",
@@ -212,6 +228,14 @@ def test_every_operation_has_its_http_route(name: str) -> None:
     [
         "accounts.balances",
         "accounts.list",
+        "ai.provider.get",  # S1508
+        "ai.provider.header.clear",  # S1508
+        "ai.provider.header.set",  # S1508
+        "ai.provider.key.clear",  # S1508
+        "ai.provider.key.set",  # S1508
+        "ai.provider.models",  # S1508
+        "ai.provider.set",  # S1508
+        "ai.provider.test",  # S1508
         "changes.apply",
         "changes.get",
         "changes.list",

@@ -13,10 +13,19 @@ providers' SDKs):
   window never sends history (T14). `prompt` is the turn's new message (S1507 D2: §B.2's signature has no way to pass
   it, since the history is opaque).
 
-**The key** (T35; ADR-0021 amendment of 2026-12-19): the caller passes a `KeySource`, a plain function that returns
-the provider's key as a `Secret`, or None for a model that needs none (a local model). The adapter calls it on a worker
-thread, never on the event loop, after the model's address and caps have passed their checks, and reveals the value in
-one place only, the request guard that puts it on the wire (S1507 D3).
+**The key and the request headers** (T35; ADR-0021 amendment of 2026-12-19; S1508): the caller passes a `KeySource`,
+a plain function that takes the origin the call's requests go to (`app.platform.origin.Origin`) and returns that
+origin's `Credentials`: the key (None for a model that needs none, such as a local model) and the request headers
+(name and `Secret` value, such as Cloudflare Access's `cf-access-client-id`). The adapter calls it on a worker thread,
+never on the event loop, after the model's address and caps have passed their checks, with the origin its request
+guard enforces, so credentials saved for one origin are asked for and sent only there; it reveals the values in one
+place only, the request guard that puts them on the wire (S1507 D3). A request header's name is never one the guard
+sets itself or a framing header (`header_name_problem`).
+
+**Test connection and the models list** (S1508; L-assistant §A.3.1, §B.4 `ai.provider.test`, `.models`, §B.7):
+`probe(model, key, limits) -> Probe` asks the model for a structured answer (it can use tools, or not) and to name the
+colour of a small red picture (it can read pictures, or not), and answers how long the first answer took;
+`models(kind, address, key, limits)` lists the service's model names. Both send nothing of the user's.
 
 **Failures** are one type, `LlmFailed`, whose `why` is one word and whose text is fixed words for the user
 (`words`): never the text of the exception that caused it, which may carry the provider's answer or echo the key. It
@@ -29,15 +38,23 @@ a long answer that keeps arriving, or a slow steady upload, is not cut; §B.3 it
 
 from __future__ import annotations
 
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol, override
+from typing import Final, Literal, Protocol, override
 
 from pydantic import BaseModel
 
 from app.domain.text import Secret
+from app.platform.origin import Origin
 
 __all__ = [
+    "MAX_HEADERS",
+    "MAX_HEADER_NAME",
+    "MAX_MODELS",
+    "MAX_MODEL_NAME",
+    "RESERVED_HEADERS",
+    "Credentials",
     "Emit",
     "FailWhy",
     "Image",
@@ -50,11 +67,16 @@ __all__ = [
     "Model",
     "ModelCaps",
     "Part",
+    "Probe",
     "Text",
     "Tool",
+    "Tuning",
     "TurnResult",
     "Usage",
     "has_image",
+    "header_name_problem",
+    "header_value_problem",
+    "model_name_ok",
     "words",
 ]
 
@@ -100,6 +122,16 @@ class ModelCaps:
 
 
 @dataclass(frozen=True, slots=True)
+class Tuning:
+    """The user's Advanced settings sent with every request (L-assistant §B.5): `temperature` (None: the provider's
+    own), `extra`, a JSON object merged into the request's body (its keys checked when saved:
+    `app.platform.ai_provider`)."""
+
+    temperature: float | None = None
+    extra: Mapping[str, object] | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class Model:
     """One model at one address: `address` is the API's base URL (`https://api.openai.com/v1`,
     `http://127.0.0.1:1234/v1`), https, or plain http to this computer only (owner, draft 3 Q1: "A")."""
@@ -108,11 +140,94 @@ class Model:
     address: str
     name: str
     caps: ModelCaps
+    tuning: Tuning = Tuning()
 
 
-type KeySource = Callable[[], Secret | None]
-"""Returns the provider's key, or None for a model that needs none. It may block (it reads a file): the adapter runs
-it on a worker thread."""
+MAX_HEADERS: Final = 16
+"""The most request headers kept for one origin."""
+MAX_HEADER_NAME: Final = 64
+_TOKEN: Final = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")  # RFC 9110 §5.6.2's token
+_HEADER_VALUE: Final = re.compile(r"[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?")
+
+RESERVED_HEADERS: Final = frozenset(
+    {
+        "accept",
+        "accept-encoding",
+        "anthropic-beta",
+        "anthropic-version",
+        "authorization",
+        "connection",
+        "content-encoding",
+        "content-length",
+        "content-type",
+        "expect",
+        "host",
+        "keep-alive",
+        "proxy-authorization",
+        "proxy-connection",
+        "te",
+        "trailer",
+        "transfer-encoding",
+        "upgrade",
+        "user-agent",
+        "x-api-key",
+    }
+)
+"""Names a request header of the user's may not have: the ones the request guard sends or sets itself (the SDKs'
+protocol headers, `host`, the key's auth headers), and the connection's own framing; also every `proxy-*` name."""
+
+
+def header_name_problem(name: str) -> str | None:
+    """Why `name` cannot be a request header of the user's (a rule's words), or None. Names are compared in lower
+    case (HTTP's names are case-blind)."""
+    if not 1 <= len(name) <= MAX_HEADER_NAME or _TOKEN.fullmatch(name) is None:
+        return f"a header name is 1 to {MAX_HEADER_NAME} letters, digits or !#$%&'*+.^_`|~-"
+    lower = name.lower()
+    if lower in RESERVED_HEADERS or lower.startswith("proxy-"):
+        return "Finzytrack sets this header itself"
+    return None
+
+
+def header_value_problem(value: str) -> str | None:
+    """Why `value` cannot be sent as a header's value, the key's included (a rule's words, never the value), or None:
+    visible ASCII, spaces only inside."""
+    if _HEADER_VALUE.fullmatch(value) is None:
+        return "a header value or key is visible ASCII characters, with spaces only inside"
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class Credentials:
+    """What is sent to one origin besides the request (the module's docstring): the key and the request headers, each
+    name in lower case."""
+
+    key: Secret | None = None
+    headers: tuple[tuple[str, Secret], ...] = ()
+
+
+type KeySource = Callable[[Origin], Credentials]
+"""Returns the credentials saved for the origin the call's requests go to (the module's docstring). It may block (it
+reads a file): the adapter runs it on a worker thread. It may raise to refuse the call: nothing is then sent."""
+
+MAX_MODELS: Final = 1000
+"""The most model names `models` answers."""
+MAX_MODEL_NAME: Final = 200
+
+
+def model_name_ok(name: str) -> bool:
+    """A model's name as the service gives it and the user types it: 1 to `MAX_MODEL_NAME` visible ASCII characters
+    (`claude-sonnet-4-6`, `gpt-4.1`, `qwen2.5:7b`, `org/model`)."""
+    return 1 <= len(name) <= MAX_MODEL_NAME and re.fullmatch(r"[\x21-\x7e]+", name) is not None
+
+
+@dataclass(frozen=True, slots=True)
+class Probe:
+    """What Test connection found: `seconds` until the first answer, whether the model can use `tools` and read
+    `images`."""
+
+    seconds: float
+    tools: bool
+    images: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,3 +354,7 @@ class Llm(Protocol):
         limits: Limits,
         emit: Emit,
     ) -> TurnResult: ...
+
+    async def probe(self, model: Model, key: KeySource, limits: Limits) -> Probe: ...
+
+    async def models(self, kind: Kind, address: str, key: KeySource, limits: Limits) -> tuple[str, ...]: ...

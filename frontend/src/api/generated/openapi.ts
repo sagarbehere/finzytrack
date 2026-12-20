@@ -139,6 +139,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ops/ai.provider.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The AI provider of this computer, whether a key is saved and the request headers' names (the window). */
+        get: operations["ai_provider_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.header.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove a request header of the AI provider from this computer (the window). */
+        post: operations["ai_provider_header_clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.header.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a request header for the AI provider's address on this computer (the window). */
+        post: operations["ai_provider_header_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.key.clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove the AI provider's key from this computer (the window). */
+        post: operations["ai_provider_key_clear"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.key.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the AI provider's key for its address on this computer (the window). */
+        post: operations["ai_provider_key_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The model names the AI provider offers (the window). */
+        post: operations["ai_provider_models"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.set": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save the AI provider of this computer: its preset, address, model and Advanced settings (the window). */
+        post: operations["ai_provider_set"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ops/ai.provider.test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test the connection to the AI provider and record what its model can do (the window). */
+        post: operations["ai_provider_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ops/guide.get": {
         parameters: {
             query?: never;
@@ -1058,6 +1194,48 @@ export interface components {
             /** Tags */
             tags?: string[];
         };
+        /** AdvancedData */
+        AdvancedData: {
+            /** Answer Tokens */
+            answer_tokens: number | null;
+            /** Extra */
+            extra: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Steps */
+            steps: number;
+            /** Temperature */
+            temperature: number | null;
+            /** Wait */
+            wait: number;
+        };
+        /**
+         * AdvancedInput
+         * @description The Advanced settings (§B.5's table); a field left out takes its default.
+         */
+        AdvancedInput: {
+            /** Answer Tokens */
+            answer_tokens?: number | null;
+            /** Extra */
+            extra?: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Steps
+             * @default 12
+             */
+            steps: number;
+            /**
+             * Temperature
+             * @default 0.1
+             */
+            temperature: number | null;
+            /**
+             * Wait
+             * @default 120
+             */
+            wait: number;
+        };
         /** AgentAccessOffError */
         AgentAccessOffError: {
             /**
@@ -1559,6 +1737,297 @@ export interface components {
             allowed: boolean;
             /** Desktop Config */
             desktop_config: string;
+        };
+        /**
+         * AiAddressQuestionDetails
+         * @description The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
+         *     `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
+         *     saved for now.
+         */
+        AiAddressQuestionDetails: {
+            /** Host */
+            host: string;
+            /** Saved For */
+            saved_for: string;
+        };
+        /** AiAddressQuestionError */
+        AiAddressQuestionError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_ADDRESS_QUESTION";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiAddressQuestionDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** @enum {string} */
+        AiFailWhy: "cannot_read_images" | "cannot_use_tools" | "address_refused" | "key_refused" | "rate_limited" | "provider_error" | "unreachable" | "timed_out" | "bad_answer" | "too_many_steps" | "bad_history" | "tool_failed" | "key_unreadable" | "setup_failed";
+        /**
+         * AiFailedDetails
+         * @description A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's
+         *     fixed words for it, never the service's own text (which may echo the key).
+         */
+        AiFailedDetails: {
+            why: components["schemas"]["AiFailWhy"];
+            /** Words */
+            words: string;
+        };
+        /** AiFailedError */
+        AiFailedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_FAILED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFailedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * AiFileUnavailableDetails
+         * @description Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of
+         *     ours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`
+         *     (another user account may change it). It is never rewritten meanwhile, and no AI call is made.
+         */
+        AiFileUnavailableDetails: {
+            why: components["schemas"]["AiFileUnavailableWhy"];
+        };
+        /** @enum {string} */
+        AiFileUnavailableWhy: "newer" | "unreadable" | "shared" | "damaged";
+        /** AiHeadersFullError */
+        AiHeadersFullError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_HEADERS_FULL";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeyNotMovedError */
+        AiKeyNotMovedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEY_NOT_MOVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiAddressQuestionDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeyNotSavedError */
+        AiKeyNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEY_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiKeysUnavailableError */
+        AiKeysUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_KEYS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFileUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiNotSetUpError */
+        AiNotSetUpError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "conflict";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_NOT_SET_UP";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiSettingsNotSavedError */
+        AiSettingsNotSavedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_SETTINGS_NOT_SAVED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** AiSettingsUnavailableError */
+        AiSettingsUnavailableError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "unavailable";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "AI_SETTINGS_UNAVAILABLE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["AiFileUnavailableDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * AllScope
@@ -2184,6 +2653,16 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * CapsData
+         * @description What Test connection found the model can do.
+         */
+        CapsData: {
+            /** Images */
+            images: boolean;
+            /** Tools */
+            tools: boolean;
+        };
+        /**
          * ChangeAlreadyUndoneDetails
          * @description The applied undo that undid the change asked for (S0267, `changes.propose_undo`).
          */
@@ -2699,6 +3178,24 @@ export interface components {
             pre_sha: string & {
                 readonly __ftBrand: 'UntrustedText';
             };
+        };
+        /** ClearHeader */
+        ClearHeader: {
+            /** Name */
+            name: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
+        };
+        /** ClearKey */
+        ClearKey: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
         };
         /** ClearPassword */
         ClearPassword: {
@@ -3829,6 +4326,11 @@ export interface components {
             data: components["schemas"]["MarkedReviewed"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[ModelsData] */
+        Envelope_ModelsData_: {
+            data: components["schemas"]["ModelsData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[AccountItem]] */
         Envelope_Page_AccountItem__: {
             data: components["schemas"]["Page_AccountItem_"];
@@ -3852,6 +4354,11 @@ export interface components {
         /** Envelope[Proposal] */
         Envelope_Proposal_: {
             data: components["schemas"]["Proposal"];
+            meta: components["schemas"]["Meta"];
+        };
+        /** Envelope[ProviderData] */
+        Envelope_ProviderData_: {
+            data: components["schemas"]["ProviderData"];
             meta: components["schemas"]["Meta"];
         };
         /** Envelope[QuerySchema] */
@@ -3894,6 +4401,11 @@ export interface components {
             data: components["schemas"]["SwitchData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[TestData] */
+        Envelope_TestData_: {
+            data: components["schemas"]["TestData"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[TransactionDetail] */
         Envelope_TransactionDetail_: {
             data: components["schemas"]["TransactionDetail"];
@@ -3922,7 +4434,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -4068,6 +4580,35 @@ export interface components {
             does: string;
             /** Tool */
             tool: string;
+        };
+        /** HeaderNameInvalidError */
+        HeaderNameInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "HEADER_NAME_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /** HealthData */
         HealthData: {
@@ -4288,6 +4829,7 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
+        JsonValue: unknown;
         /**
          * KeepAction
          * @description Reverses a delete of the same rows (Keep, R2-D15).
@@ -4871,6 +5413,11 @@ export interface components {
         };
         /** @enum {string} */
         MirrorUnavailableReason: "busy" | "gone";
+        /** ModelsData */
+        ModelsData: {
+            /** Models */
+            models: string[];
+        };
         /**
          * Moved
          * @description Where a transaction is after the plan is saved: its id (null when only the next read can tell it), content hash
@@ -5676,6 +6223,16 @@ export interface components {
             /** Units */
             units: string | null;
         };
+        /** PresetData */
+        PresetData: {
+            /** Address */
+            address: string | null;
+            id: components["schemas"]["PresetId"];
+            /** Label */
+            label: string;
+        };
+        /** @enum {string} */
+        PresetId: "anthropic" | "openai" | "lm_studio" | "ollama" | "other";
         /** PreviewStaleError */
         PreviewStaleError: {
             /**
@@ -5870,6 +6427,60 @@ export interface components {
             change_id: string;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ProviderData
+         * @description The provider as the window shows it (the module's docstring); never a key or header value.
+         */
+        ProviderData: {
+            /** Address */
+            address: string | null;
+            advanced: components["schemas"]["AdvancedData"] | null;
+            caps: components["schemas"]["CapsData"] | null;
+            /** Elsewhere */
+            elsewhere: string | null;
+            /** Has Key */
+            has_key: boolean;
+            /** Header Names */
+            header_names: string[];
+            /** Keys Problem */
+            keys_problem: ("damaged" | "newer" | "unreadable" | "shared") | null;
+            /** Model */
+            model: string | null;
+            preset: components["schemas"]["PresetId"] | null;
+            /** Presets */
+            presets: components["schemas"]["PresetData"][];
+            /** Problem */
+            problem: ("damaged" | "newer" | "unreadable" | "shared") | null;
+        };
+        /** ProviderUrlInsecureError */
+        ProviderUrlInsecureError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "PROVIDER_URL_INSECURE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * QueryRefusedDetails
@@ -6616,6 +7227,34 @@ export interface components {
             /** Value */
             value: string | string[] | null;
         };
+        /** SetHeader */
+        SetHeader: {
+            /** Name */
+            name: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
+            /**
+             * Value
+             * Format: password
+             */
+            value: string;
+        };
+        /** SetKey */
+        SetKey: {
+            /**
+             * Key
+             * Format: password
+             */
+            key: string;
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
+        };
         /** SetPassword */
         SetPassword: {
             /**
@@ -6629,6 +7268,22 @@ export interface components {
              */
             request_id: string;
             sign_in: components["schemas"]["SignInInput"];
+        };
+        /** SetProvider */
+        SetProvider: {
+            /** Address */
+            address?: string | null;
+            advanced?: components["schemas"]["AdvancedInput"];
+            /** Model */
+            model?: string | null;
+            preset: components["schemas"]["PresetId"];
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
+            /** Secrets */
+            secrets?: ("remove" | "keep") | null;
         };
         /**
          * SignInInput
@@ -7246,6 +7901,25 @@ export interface components {
             kind: "targets";
             /** Targets */
             targets: components["schemas"]["HeldTargetAnswer"][];
+        };
+        /** TestData */
+        TestData: {
+            /** Images */
+            images: boolean;
+            /** Recorded */
+            recorded: boolean;
+            /** Seconds */
+            seconds: number;
+            /** Tools */
+            tools: boolean;
+        };
+        /** TestInput */
+        TestInput: {
+            /**
+             * Request Id
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).
+             */
+            request_id: string;
         };
         /** TrailRecordUnreadableError */
         TrailRecordUnreadableError: {
@@ -8455,6 +9129,262 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_BootData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_header_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearHeader"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_header_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetHeader"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_key_clear: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClearKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_key_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_models: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ModelsData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_set: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetProvider"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_ProviderData_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    ai_provider_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TestInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_TestData_"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

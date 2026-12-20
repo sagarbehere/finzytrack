@@ -6,9 +6,10 @@ ARCHITECTURE.md §2.3 port table; INV-22, INV-23, INV-25; S1506).
 folder is the user's own and private (`app_folder.prepare`, 0700); the `secrets` folder is made 0700 and each file 0600
 (`app_files.replace_app_file`: a whole new file renamed over the old one, both synced; never through a link). Nothing
 of it is in the workspace folder, so copying or syncing a workspace never copies a password (INV-27, INV-30).
-`app.env`, the AI provider's key and request headers (ADR-0021; L-assistant §B.7), lives in the same folder and format
-and is AI0a2's: no workspace scope can name it, since a scope's file is named by a workspace key only (16 lower-case
-hex digits, `KEY_PATTERN`), never `app`.
+`app.env`, the AI provider's key and request headers (ADR-0021; L-assistant §B.7; S1508), lives in the same folder,
+under the same lock and the same reads and replaces, with entries of its own (`app.platform.secrets.parse_app`):
+`SecretStore.app()` is its only door (`AppSecrets`); no workspace scope can name it, since a scope's file is named by a
+workspace key only (16 lower-case hex digits, `KEY_PATTERN`), never `app`, and Forget's removal names a key too.
 
 **Scopes** (ADR-0021: "Rules see only their workspace's scope"): `SecretStore.scope(key)` is one workspace's
 `WorkspaceSecrets`; it reads and writes only `<key>.env`. The workspace container hands the open workspace's scope to
@@ -61,6 +62,7 @@ from app.platform.adapters.app_files import (
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.secrets import (
     MAX_BYTES,
+    AppEntries,
     Cleared,
     Damaged,
     Entries,
@@ -72,12 +74,16 @@ from app.platform.secrets import (
     TooLarge,
     Unavailable,
     encode,
+    encode_app,
     parse,
+    parse_app,
 )
 
-__all__ = ["SECRETS_FOLDER", "Replace", "SecretStore", "WorkspaceSecrets"]
+__all__ = ["APP_FILE", "SECRETS_FOLDER", "AppSecrets", "Replace", "SecretStore", "WorkspaceSecrets"]
 
 SECRETS_FOLDER: Final = "secrets"
+APP_FILE: Final = "app.env"
+"""The AI provider's key and request headers (S1508): never a workspace scope's file, whose name is a workspace key."""
 _KEY: Final = re.compile(r"[0-9a-f]{16}")  # `app.workspaces.format.registry.KEY_PATTERN` (a test holds them equal)
 
 type Replace = Callable[..., None]
@@ -125,7 +131,14 @@ class SecretStore:
                 raise failed
             return removed
 
+    def app(self) -> AppSecrets:
+        """`app.env`, the AI provider's key and request headers (the module's docstring)."""
+        return AppSecrets(self)
+
     def read_file(self, name: str) -> Entries | Unavailable:
+        return self.read_parsed(name, parse)
+
+    def read_parsed[E](self, name: str, parser: Callable[[bytes], E | Damaged | Newer]) -> E | Unavailable:
         try:
             data = read_app_file(self._app, name, MAX_BYTES + 1, private=True, folder=SECRETS_FOLDER)
         except NotAFileError:
@@ -134,28 +147,37 @@ class SecretStore:
             return Unavailable("shared")
         except OSError:
             return Unavailable("unreadable")
-        match parse(data or b""):
-            case Entries() as entries:
-                return entries
+        match parser(data or b""):
             case Damaged():
                 return Unavailable("damaged")
             case Newer():
                 return Unavailable("newer")
+            case entries:
+                return entries
 
     def change_file(self, name: str, change: Callable[[Entries], Entries | None]) -> Entries | NotSaved:
         """The file's entries changed by `change` (None: no change, nothing written) and written whole, under the lock;
         answers the entries before the change."""
+        return self.change_parsed(name, change, parse, encode)
+
+    def change_parsed[E](
+        self,
+        name: str,
+        change: Callable[[E], E | None],
+        parser: Callable[[bytes], E | Damaged | Newer],
+        encoder: Callable[[E], bytes],
+    ) -> E | NotSaved:
         with self._lock:
             if name in self._removed:
                 return NotSaved("removed")
-            before = self.read_file(name)
+            before = self.read_parsed(name, parser)
             if isinstance(before, Unavailable):
                 return NotSaved(before.why)
             after = change(before)
             if after is None:
                 return before
             try:
-                data = encode(after)
+                data = encoder(after)
             except TooLarge:
                 return NotSaved("full")
             try:
@@ -218,3 +240,20 @@ class WorkspaceSecrets:
 
         done = self._store.change_file(self._name, change)
         return done if isinstance(done, NotSaved) else Cleared(was_there=sign_in in done.passwords)
+
+
+class AppSecrets:
+    """`app.env` (the module's docstring): read per call, changed whole under the store's lock."""
+
+    __slots__ = ("_store",)
+
+    def __init__(self, store: SecretStore) -> None:
+        self._store = store
+
+    def entries(self) -> AppEntries | Unavailable:
+        """What the file holds now (`Unavailable` when it cannot be used: nothing in it is then sent)."""
+        return self._store.read_parsed(APP_FILE, parse_app)  # the store's own file access
+
+    def change(self, change: Callable[[AppEntries], AppEntries | None]) -> AppEntries | NotSaved:
+        """The entries changed by `change` (None: nothing written) and written whole; answers the entries before."""
+        return self._store.change_parsed(APP_FILE, change, parse_app, encode_app)

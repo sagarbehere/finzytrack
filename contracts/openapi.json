@@ -759,6 +759,112 @@
         "title": "AddTransaction",
         "type": "object"
       },
+      "AdvancedData": {
+        "properties": {
+          "answer_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Tokens"
+          },
+          "extra": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Extra",
+            "type": "object"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "wait": {
+            "title": "Wait",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "temperature",
+          "answer_tokens",
+          "steps",
+          "wait",
+          "extra"
+        ],
+        "title": "AdvancedData",
+        "type": "object"
+      },
+      "AdvancedInput": {
+        "additionalProperties": false,
+        "description": "The Advanced settings (§B.5's table); a field left out takes its default.",
+        "properties": {
+          "answer_tokens": {
+            "anyOf": [
+              {
+                "maximum": 200000.0,
+                "minimum": 256.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Tokens"
+          },
+          "extra": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "title": "Extra",
+            "type": "object"
+          },
+          "steps": {
+            "default": 12,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Steps",
+            "type": "integer"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "maximum": 2.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0.1,
+            "title": "Temperature"
+          },
+          "wait": {
+            "default": 120,
+            "maximum": 600.0,
+            "minimum": 10.0,
+            "title": "Wait",
+            "type": "integer"
+          }
+        },
+        "title": "AdvancedInput",
+        "type": "object"
+      },
       "AgentAccessOffError": {
         "properties": {
           "class": {
@@ -1967,6 +2073,709 @@
           "desktop_config"
         ],
         "title": "AgentsData",
+        "type": "object"
+      },
+      "AiAddressQuestionDetails": {
+        "description": "The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):\n`host`, the address's host they would be kept for (\"keep them for api.example.net?\"); `saved_for`, the host they are\nsaved for now.",
+        "properties": {
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "saved_for": {
+            "title": "Saved For",
+            "type": "string"
+          }
+        },
+        "required": [
+          "host",
+          "saved_for"
+        ],
+        "title": "AiAddressQuestionDetails",
+        "type": "object"
+      },
+      "AiAddressQuestionError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_ADDRESS_QUESTION",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiAddressQuestionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiAddressQuestionError",
+        "type": "object"
+      },
+      "AiFailWhy": {
+        "enum": [
+          "cannot_read_images",
+          "cannot_use_tools",
+          "address_refused",
+          "key_refused",
+          "rate_limited",
+          "provider_error",
+          "unreachable",
+          "timed_out",
+          "bad_answer",
+          "too_many_steps",
+          "bad_history",
+          "tool_failed",
+          "key_unreadable",
+          "setup_failed"
+        ],
+        "type": "string"
+      },
+      "AiFailedDetails": {
+        "description": "A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's\nfixed words for it, never the service's own text (which may echo the key).",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/AiFailWhy"
+          },
+          "words": {
+            "title": "Words",
+            "type": "string"
+          }
+        },
+        "required": [
+          "why",
+          "words"
+        ],
+        "title": "AiFailedDetails",
+        "type": "object"
+      },
+      "AiFailedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_FAILED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFailedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiFailedError",
+        "type": "object"
+      },
+      "AiFileUnavailableDetails": {
+        "description": "Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of\nours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`\n(another user account may change it). It is never rewritten meanwhile, and no AI call is made.",
+        "properties": {
+          "why": {
+            "$ref": "#/components/schemas/AiFileUnavailableWhy"
+          }
+        },
+        "required": [
+          "why"
+        ],
+        "title": "AiFileUnavailableDetails",
+        "type": "object"
+      },
+      "AiFileUnavailableWhy": {
+        "enum": [
+          "newer",
+          "unreadable",
+          "shared",
+          "damaged"
+        ],
+        "type": "string"
+      },
+      "AiHeadersFullError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_HEADERS_FULL",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiHeadersFullError",
+        "type": "object"
+      },
+      "AiKeyNotMovedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEY_NOT_MOVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiAddressQuestionDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiKeyNotMovedError",
+        "type": "object"
+      },
+      "AiKeyNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEY_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiKeyNotSavedError",
+        "type": "object"
+      },
+      "AiKeysUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_KEYS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFileUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiKeysUnavailableError",
+        "type": "object"
+      },
+      "AiNotSetUpError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_NOT_SET_UP",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiNotSetUpError",
+        "type": "object"
+      },
+      "AiSettingsNotSavedError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_SETTINGS_NOT_SAVED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiSettingsNotSavedError",
+        "type": "object"
+      },
+      "AiSettingsUnavailableError": {
+        "properties": {
+          "class": {
+            "const": "unavailable",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "AI_SETTINGS_UNAVAILABLE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/AiFileUnavailableDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "AiSettingsUnavailableError",
         "type": "object"
       },
       "AllScope": {
@@ -3505,6 +4314,25 @@
         "title": "CallerNotAllowedError",
         "type": "object"
       },
+      "CapsData": {
+        "description": "What Test connection found the model can do.",
+        "properties": {
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "tools",
+          "images"
+        ],
+        "title": "CapsData",
+        "type": "object"
+      },
       "ChangeAlreadyUndoneDetails": {
         "description": "The applied undo that undid the change asked for (S0267, `changes.propose_undo`).",
         "properties": {
@@ -4832,6 +5660,45 @@
           "post_sha"
         ],
         "title": "ChangedFile",
+        "type": "object"
+      },
+      "ClearHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "name"
+        ],
+        "title": "ClearHeader",
+        "type": "object"
+      },
+      "ClearKey": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "ClearKey",
         "type": "object"
       },
       "ClearPassword": {
@@ -7675,6 +8542,22 @@
         "title": "Envelope[MarkedReviewed]",
         "type": "object"
       },
+      "Envelope_ModelsData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ModelsData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ModelsData]",
+        "type": "object"
+      },
       "Envelope_Page_AccountItem__": {
         "properties": {
           "data": {
@@ -7753,6 +8636,22 @@
           "meta"
         ],
         "title": "Envelope[Proposal]",
+        "type": "object"
+      },
+      "Envelope_ProviderData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ProviderData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[ProviderData]",
         "type": "object"
       },
       "Envelope_QuerySchema_": {
@@ -7883,6 +8782,22 @@
         "title": "Envelope[SwitchData]",
         "type": "object"
       },
+      "Envelope_TestData_": {
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/TestData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        },
+        "required": [
+          "data",
+          "meta"
+        ],
+        "title": "Envelope[TestData]",
+        "type": "object"
+      },
       "Envelope_TransactionDetail_": {
         "properties": {
           "data": {
@@ -7985,6 +8900,15 @@
                 "AGENT_NO_KEY": "#/components/schemas/AgentNoKeyError",
                 "AGENT_READ_ONLY": "#/components/schemas/AgentReadOnlyError",
                 "AGENT_SWITCH_NOT_SAVED": "#/components/schemas/AgentSwitchNotSavedError",
+                "AI_ADDRESS_QUESTION": "#/components/schemas/AiAddressQuestionError",
+                "AI_FAILED": "#/components/schemas/AiFailedError",
+                "AI_HEADERS_FULL": "#/components/schemas/AiHeadersFullError",
+                "AI_KEYS_UNAVAILABLE": "#/components/schemas/AiKeysUnavailableError",
+                "AI_KEY_NOT_MOVED": "#/components/schemas/AiKeyNotMovedError",
+                "AI_KEY_NOT_SAVED": "#/components/schemas/AiKeyNotSavedError",
+                "AI_NOT_SET_UP": "#/components/schemas/AiNotSetUpError",
+                "AI_SETTINGS_NOT_SAVED": "#/components/schemas/AiSettingsNotSavedError",
+                "AI_SETTINGS_UNAVAILABLE": "#/components/schemas/AiSettingsUnavailableError",
                 "ANCHOR_NEEDED": "#/components/schemas/AnchorNeededError",
                 "ANCHOR_NOT_OPEN": "#/components/schemas/AnchorNotOpenError",
                 "ANCHOR_WRONG_CURRENCY": "#/components/schemas/AnchorWrongCurrencyError",
@@ -8024,6 +8948,7 @@
                 "ENGINE_STOPPED": "#/components/schemas/EngineStoppedError",
                 "ENGINE_UNAVAILABLE": "#/components/schemas/EngineUnavailableError",
                 "FILE_UNREADABLE": "#/components/schemas/FileUnreadableError",
+                "HEADER_NAME_INVALID": "#/components/schemas/HeaderNameInvalidError",
                 "IDENTITY_KEY": "#/components/schemas/IdentityKeyError",
                 "IMPORT_SESSIONS_FULL": "#/components/schemas/ImportSessionsFullError",
                 "INTERNAL": "#/components/schemas/InternalError",
@@ -8044,6 +8969,7 @@
                 "PLAN_NOT_PROPOSED_BY_CALLER": "#/components/schemas/PlanNotProposedByCallerError",
                 "PLAN_UNKNOWN": "#/components/schemas/PlanUnknownError",
                 "PREVIEW_STALE": "#/components/schemas/PreviewStaleError",
+                "PROVIDER_URL_INSECURE": "#/components/schemas/ProviderUrlInsecureError",
                 "QUERY_REFUSED": "#/components/schemas/QueryRefusedError",
                 "RECOVERY_BLOCKED": "#/components/schemas/RecoveryBlockedError",
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
@@ -8397,6 +9323,39 @@
               },
               {
                 "$ref": "#/components/schemas/SignInsFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AiNotSetUpError"
+              },
+              {
+                "$ref": "#/components/schemas/AiFailedError"
+              },
+              {
+                "$ref": "#/components/schemas/ProviderUrlInsecureError"
+              },
+              {
+                "$ref": "#/components/schemas/HeaderNameInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/AiHeadersFullError"
+              },
+              {
+                "$ref": "#/components/schemas/AiAddressQuestionError"
+              },
+              {
+                "$ref": "#/components/schemas/AiSettingsUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/AiSettingsNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeysUnavailableError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeyNotSavedError"
+              },
+              {
+                "$ref": "#/components/schemas/AiKeyNotMovedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -8923,6 +9882,76 @@
         "title": "GuideStep",
         "type": "object"
       },
+      "HeaderNameInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "HEADER_NAME_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "HeaderNameInvalidError",
+        "type": "object"
+      },
       "HealthData": {
         "properties": {
           "engine": {
@@ -9432,6 +10461,7 @@
         "title": "JobCancelledProblem",
         "type": "object"
       },
+      "JsonValue": {},
       "KeepAction": {
         "additionalProperties": false,
         "description": "Reverses a delete of the same rows (Keep, R2-D15).",
@@ -10977,6 +12007,22 @@
           "gone"
         ],
         "type": "string"
+      },
+      "ModelsData": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ModelsData",
+        "type": "object"
       },
       "Moved": {
         "additionalProperties": false,
@@ -13236,6 +14282,45 @@
         "title": "PostingSpecAnswer",
         "type": "object"
       },
+      "PresetData": {
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "id": {
+            "$ref": "#/components/schemas/PresetId"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "address"
+        ],
+        "title": "PresetData",
+        "type": "object"
+      },
+      "PresetId": {
+        "enum": [
+          "anthropic",
+          "openai",
+          "lm_studio",
+          "ollama",
+          "other"
+        ],
+        "type": "string"
+      },
       "PreviewStaleError": {
         "properties": {
           "class": {
@@ -13793,6 +14878,211 @@
           "change_id"
         ],
         "title": "ProposeUndo",
+        "type": "object"
+      },
+      "ProviderData": {
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "ProviderUrlInsecureError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "PROVIDER_URL_INSECURE",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ProviderUrlInsecureError",
         "type": "object"
       },
       "QueryRefusedDetails": {
@@ -15624,6 +16914,63 @@
         "title": "SetFieldAnswer",
         "type": "object"
       },
+      "SetHeader": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "value": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "value"
+        ],
+        "title": "SetHeader",
+        "type": "object"
+      },
+      "SetKey": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "key"
+        ],
+        "title": "SetKey",
+        "type": "object"
+      },
       "SetPassword": {
         "additionalProperties": false,
         "properties": {
@@ -15651,6 +16998,70 @@
           "password"
         ],
         "title": "SetPassword",
+        "type": "object"
+      },
+      "SetProvider": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "advanced": {
+            "$ref": "#/components/schemas/AdvancedInput"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "preset": {
+            "$ref": "#/components/schemas/PresetId"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "enum": [
+                  "remove",
+                  "keep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secrets"
+          }
+        },
+        "required": [
+          "request_id",
+          "preset"
+        ],
+        "title": "SetProvider",
         "type": "object"
       },
       "SignInInput": {
@@ -17414,6 +18825,50 @@
           "targets"
         ],
         "title": "TargetsScopeAnswer",
+        "type": "object"
+      },
+      "TestData": {
+        "properties": {
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seconds",
+          "tools",
+          "images",
+          "recorded"
+        ],
+        "title": "TestData",
+        "type": "object"
+      },
+      "TestInput": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "TestInput",
         "type": "object"
       },
       "TrailRecordUnreadableError": {
@@ -20178,6 +21633,306 @@
           }
         },
         "summary": "Boot",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.get": {
+      "get": {
+        "operationId": "ai_provider_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The AI provider of this computer, whether a key is saved and the request headers' names (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.header.clear": {
+      "post": {
+        "operationId": "ai_provider_header_clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearHeader"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a request header of the AI provider from this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.header.set": {
+      "post": {
+        "operationId": "ai_provider_header_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetHeader"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save a request header for the AI provider's address on this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.key.clear": {
+      "post": {
+        "operationId": "ai_provider_key_clear",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClearKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove the AI provider's key from this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.key.set": {
+      "post": {
+        "operationId": "ai_provider_key_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save the AI provider's key for its address on this computer (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.models": {
+      "post": {
+        "operationId": "ai_provider_models",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ModelsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The model names the AI provider offers (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.set": {
+      "post": {
+        "operationId": "ai_provider_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetProvider"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ProviderData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window).",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/ai.provider.test": {
+      "post": {
+        "operationId": "ai_provider_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_TestData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Test the connection to the AI provider and record what its model can do (the window).",
         "x-ft-scope": "app",
         "x-ft-writes": "none"
       }

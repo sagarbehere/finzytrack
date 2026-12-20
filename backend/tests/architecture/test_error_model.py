@@ -162,10 +162,30 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "failures reach `_Stream.on_error`, which streams our words (test_llm.py::test_a_provider_error_mid_turn_*)",
     ),
     ("app.platform.adapters.llm", "PydanticAiLlm._build", "swallow"): (
-        2,
-        "round 1 (F4/RT-2): the key's read and the client's build each become `LlmFailed` (`key_unreadable`, "
-        "`setup_failed`) raised after the handler, without the text a `KeySource` or a library put in its message "
-        "(test_llm.py::test_a_key_source_that_raises_*, test_a_failure_while_building_*)",
+        1,
+        "round 1 (F4/RT-2): the client's build becomes `LlmFailed(setup_failed)` raised after the handler, without "
+        "the text a library put in its message (test_llm.py::test_a_failure_while_building_*)",
+    ),
+    # S1508: the key's read moved into `_open` (shared with the models list); the probe's plain answer and the models
+    # list fail as `read` does
+    ("app.platform.adapters.llm", "PydanticAiLlm._open", "swallow"): (
+        1,
+        "round 1 (F4/RT-2): the `KeySource`'s read becomes `LlmFailed(key_unreadable)` raised after the handler, "
+        "without the text it put in its message (test_llm.py::test_a_key_source_that_raises_*)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm._say", "swallow"): (
+        1,
+        "as `read`: the probe's plain answer's failure becomes `LlmFailed(why)` raised after the handler "
+        "(test_llm.py::test_test_connection_fails_in_fixed_words)",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.models.build", "swallow"): (
+        1,
+        "the models list's client build becomes `LlmFailed(setup_failed)`, without the library's text",
+    ),
+    ("app.platform.adapters.llm", "PydanticAiLlm.models", "swallow"): (
+        1,
+        "as `read`: the list's failure becomes `LlmFailed(why)` raised after the handler "
+        "(test_llm.py::test_the_models_list_*)",
     ),
     ("app.platform.adapters.llm", "_agent_tool.call", "swallow"): (
         1,

@@ -479,6 +479,1979 @@
       "description": "List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.\nUse for: find an account's exact name, its type, and when it was opened or closed.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
+      "name": "ai.provider.get",
+      "mcp_name": "ai_provider_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/ai.provider.get",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The AI provider of this computer, whether a key is saved and the request headers' names (the window)."
+    },
+    {
+      "name": "ai.provider.header.clear",
+      "mcp_name": "ai_provider_header_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.header.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "name"
+        ],
+        "title": "ClearHeader",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Remove a request header of the AI provider from this computer (the window)."
+    },
+    {
+      "name": "ai.provider.header.set",
+      "mcp_name": "ai_provider_header_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.header.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Value",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "value"
+        ],
+        "title": "SetHeader",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_HEADERS_FULL",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "HEADER_NAME_INVALID",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save a request header for the AI provider's address on this computer (the window)."
+    },
+    {
+      "name": "ai.provider.key.clear",
+      "mcp_name": "ai_provider_key_clear",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.key.clear",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "ClearKey",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Remove the AI provider's key from this computer (the window)."
+    },
+    {
+      "name": "ai.provider.key.set",
+      "mcp_name": "ai_provider_key_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.key.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "key": {
+            "format": "password",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Key",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "request_id",
+          "key"
+        ],
+        "title": "SetKey",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_SAVED",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save the AI provider's key for its address on this computer (the window)."
+    },
+    {
+      "name": "ai.provider.models",
+      "mcp_name": "ai_provider_models",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.models",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          }
+        },
+        "required": [
+          "models"
+        ],
+        "title": "ModelsData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_FAILED",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The model names the AI provider offers (the window)."
+    },
+    {
+      "name": "ai.provider.set",
+      "mcp_name": "ai_provider_set",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.set",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "AdvancedInput": {
+            "additionalProperties": false,
+            "description": "The Advanced settings (§B.5's table); a field left out takes its default.",
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "maximum": 2.0,
+                    "minimum": 0.0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": 0.1,
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "maximum": 200000,
+                    "minimum": 256,
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "default": 12,
+                "maximum": 50,
+                "minimum": 1,
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "default": 120,
+                "maximum": 600,
+                "minimum": 10,
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "title": "AdvancedInput",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "preset": {
+            "$ref": "#/$defs/PresetId"
+          },
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model"
+          },
+          "advanced": {
+            "$ref": "#/$defs/AdvancedInput"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "enum": [
+                  "remove",
+                  "keep"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Secrets"
+          }
+        },
+        "required": [
+          "request_id",
+          "preset"
+        ],
+        "title": "SetProvider",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AdvancedData": {
+            "properties": {
+              "temperature": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Temperature"
+              },
+              "answer_tokens": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Answer Tokens"
+              },
+              "steps": {
+                "title": "Steps",
+                "type": "integer"
+              },
+              "wait": {
+                "title": "Wait",
+                "type": "integer"
+              },
+              "extra": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/JsonValue"
+                },
+                "title": "Extra",
+                "type": "object"
+              }
+            },
+            "required": [
+              "temperature",
+              "answer_tokens",
+              "steps",
+              "wait",
+              "extra"
+            ],
+            "title": "AdvancedData",
+            "type": "object"
+          },
+          "CapsData": {
+            "description": "What Test connection found the model can do.",
+            "properties": {
+              "tools": {
+                "title": "Tools",
+                "type": "boolean"
+              },
+              "images": {
+                "title": "Images",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "tools",
+              "images"
+            ],
+            "title": "CapsData",
+            "type": "object"
+          },
+          "JsonValue": {},
+          "PresetData": {
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/PresetId"
+              },
+              "label": {
+                "title": "Label",
+                "type": "string"
+              },
+              "address": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Address"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "address"
+            ],
+            "title": "PresetData",
+            "type": "object"
+          },
+          "PresetId": {
+            "enum": [
+              "anthropic",
+              "openai",
+              "lm_studio",
+              "ollama",
+              "other"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The provider as the window shows it (the module's docstring); never a key or header value.",
+        "properties": {
+          "preset": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PresetId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "caps": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/CapsData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advanced": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AdvancedData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "has_key": {
+            "title": "Has Key",
+            "type": "boolean"
+          },
+          "header_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Header Names",
+            "type": "array"
+          },
+          "elsewhere": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elsewhere"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem"
+          },
+          "keys_problem": {
+            "anyOf": [
+              {
+                "enum": [
+                  "damaged",
+                  "newer",
+                  "unreadable",
+                  "shared"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Keys Problem"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/$defs/PresetData"
+            },
+            "title": "Presets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "preset",
+          "address",
+          "model",
+          "caps",
+          "advanced",
+          "has_key",
+          "header_names",
+          "elsewhere",
+          "problem",
+          "keys_problem",
+          "presets"
+        ],
+        "title": "ProviderData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_KEY_NOT_MOVED",
+        "AI_SETTINGS_NOT_SAVED",
+        "AI_SETTINGS_UNAVAILABLE",
+        "INTERNAL",
+        "PROVIDER_URL_INSECURE",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window)."
+    },
+    {
+      "name": "ai.provider.test",
+      "mcp_name": "ai_provider_test",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/ai.provider.test",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again (S1506: these stages are outside the answer book).",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id"
+        ],
+        "title": "TestInput",
+        "type": "object"
+      },
+      "output": {
+        "properties": {
+          "seconds": {
+            "title": "Seconds",
+            "type": "number"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "boolean"
+          },
+          "images": {
+            "title": "Images",
+            "type": "boolean"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "seconds",
+          "tools",
+          "images",
+          "recorded"
+        ],
+        "title": "TestData",
+        "type": "object"
+      },
+      "errors": [
+        "AI_ADDRESS_QUESTION",
+        "AI_FAILED",
+        "AI_KEYS_UNAVAILABLE",
+        "AI_NOT_SET_UP",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Test the connection to the AI provider and record what its model can do (the window)."
+    },
+    {
       "name": "changes.apply",
       "mcp_name": "changes_apply",
       "version": 1,

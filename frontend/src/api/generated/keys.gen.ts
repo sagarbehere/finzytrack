@@ -28,6 +28,30 @@ export const operations = {
   '/api/boot': {
     get: { scope: 'app', writes: 'none' },
   },
+  '/api/ops/ai.provider.get': {
+    get: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.header.clear': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.header.set': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.key.clear': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.key.set': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.models': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.set': {
+    post: { scope: 'app', writes: 'none' },
+  },
+  '/api/ops/ai.provider.test': {
+    post: { scope: 'app', writes: 'none' },
+  },
   '/api/ops/guide.get': {
     get: { scope: 'app', writes: 'none' },
   },

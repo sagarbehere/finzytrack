@@ -241,6 +241,7 @@ class FakeContainer:
     switch_fails: bool = False  # S0248: the switch's write fails (agents then off, as `AgentSwitch.turn`)
     bridge: BridgeCommand = field(default_factory=lambda: BridgeCommand("/opt/ft/bin/python3", "/opt/ft/app data"))
     keys: Any = field(default_factory=FakeKeys)  # S0323: a key route's test's `AgentKeys`; S0331: else `FakeKeys`
+    ai: Any = None  # S1508: an `ai.provider.*` test's `AiProvider`; else none (INTERNAL)
 
     @property
     def agent_keys(self) -> Any:
@@ -265,6 +266,10 @@ class FakeContainer:
     def workspace(self, key: str, /) -> Any:
         """The open workspace's container (S0204): the one a test put in `containers` for `key`, else none."""
         return self.containers.get(key)
+
+    def ai_provider(self) -> Any:
+        """The app's AI provider (S1508): the one a test put in `ai`, else none."""
+        return self.ai
 
     def current_workspace(self) -> Current:
         """The open workspace as the fake gate's fixed answer says (S0228, `workspaces.current`)."""

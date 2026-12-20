@@ -21,6 +21,8 @@ from app.mcp.guide import Recipe, RecipeStep
 from app.mcp.jobs import GuideJob
 from app.ops.op import Caller, Op, WrongTool
 from app.ops.registry import Registry
+from app.platform.ai_provider import Preset
+from app.platform.llm import Tuning
 from app.platform.observability.events import Event, Field
 from app.platform.plans import Binding, PlanCaller
 from app.platform.sessions import Family
@@ -42,6 +44,8 @@ CONTAINER_CALLS = frozenset({"frozenset", "tuple"})
 # S0282: the import parsers' reasons (`app.domain.parse.Unreadable`), frozen, slotted, of two texts.
 # S0333: tool guidance (`app.mcp.jobs.GuideJob`, `app.mcp.guide.Recipe` and `RecipeStep`, `app.ops.op.WrongTool`),
 # frozen, slotted, of texts, tuples, a frozenset of texts and an error code.
+# S1508: the AI provider's presets (`app.platform.ai_provider.Preset`: texts, an int or None) and the `Llm` port's
+# `Tuning` (a float or None and a mapping or None; its class default is `Tuning()`, both None), frozen and slotted.
 # S0307: the staged-state kernel's records (`app.platform.staged.FamilyBound`, `Chart`, `Row`) and a stage family
 # (`app.platform.sessions.Family`: texts, a chart and pure functions), each frozen and slotted.
 RECORD_CALLS = frozenset(
@@ -65,6 +69,8 @@ RECORD_CALLS = frozenset(
         "Recipe",
         "RecipeStep",
         "WrongTool",
+        "Preset",
+        "Tuning",
     }
 )
 # In a class body, a per-instance default is not class state.
@@ -416,6 +422,8 @@ def test_the_record_calls_are_frozen_slotted_dataclasses() -> None:
         "Chart": Chart,
         "Row": Row,
         "Family": Family,
+        "Preset": Preset,
+        "Tuning": Tuning,
     }
     assert set(records) == RECORD_CALLS
     for name, cls in records.items():

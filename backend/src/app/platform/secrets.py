@@ -28,8 +28,21 @@ writer (`encode`) puts the header first, then the names, then the sign-ins, each
 anything else, a name or a sign-in twice, more than `MAX_ENTRIES` entries or `MAX_BYTES` bytes is `Damaged`, and the
 adapter then refuses every change and resolves nothing.
 
-**The values** stay `Secret`s from the file to the one place that sends them (T23); `encode` is the one place here that
-reveals them, to write the file. Nothing here logs.
+**`app.env`** (S1508; ADR-0021 and its amendment of 2026-12-19; L-assistant §B.6, §B.7, T14): the AI provider's key and
+request headers, app-level, in the same folder, header and value encoding, with entries of its own and nothing else
+(`parse_app`, `encode_app`); a workspace's entry in it, or one of its entries in a workspace's file, is damaged. Each
+entry is saved with the **origin** it may be sent to (`app.platform.origin`):
+- `ai-key ["<scheme>","<host>",<port>]="<value>"`: the key for that origin;
+- `ai-header ["<scheme>","<host>",<port>,"<name>"]="<value>"`: a request header, its name in lower case and never one
+  the request guard sets (`app.platform.llm.header_name_problem`).
+The origin in normal form (`app.platform.origin.origin`), one key per origin and one header per origin and name;
+every value is also a header value (`header_value_problem`: visible ASCII, spaces only inside), since each is sent in
+one. The writer puts the keys first, then the headers, each sorted. `AppEntries`' pure changes are what the provider's
+operations do: a key or header set or cleared for one origin, and the address-change question's Remove (`only`) and
+Keep (`moved_to`).
+
+**The values** stay `Secret`s from the file to the one place that sends them (T23); `encode` and `encode_app` are the
+places here that reveal them, to write the file. Nothing here logs.
 """
 
 from __future__ import annotations
@@ -43,6 +56,8 @@ from decimal import Decimal
 from typing import Final, Literal, Protocol, cast
 
 from app.domain.text import Secret
+from app.platform.llm import Credentials, header_name_problem, header_value_problem
+from app.platform.origin import Origin, origin
 
 __all__ = [
     "HEADER",
@@ -51,6 +66,7 @@ __all__ = [
     "MAX_SECRET",
     "MAX_SERVER",
     "MAX_USER",
+    "AppEntries",
     "Cleared",
     "Damaged",
     "Entries",
@@ -65,9 +81,12 @@ __all__ = [
     "Unavailable",
     "UnavailableWhy",
     "encode",
+    "encode_app",
     "parse",
+    "parse_app",
     "printable",
     "secret_problem",
+    "sendable_problem",
     "sign_in",
     "valid_name",
 ]
@@ -140,6 +159,12 @@ def secret_problem(secret: Secret) -> str | None:
     return None
 
 
+def sendable_problem(secret: Secret) -> str | None:
+    """Why `secret` cannot be sent in a request header (an AI key or request header value; S1508): the rule's words,
+    never the value (`app.platform.llm.header_value_problem`), or None."""
+    return header_value_problem(secret.reveal())
+
+
 @dataclass(frozen=True, slots=True)
 class Entries:
     """One workspace's entries: those of `names` by their `${NAME}`, those of `passwords` by their sign-in."""
@@ -163,8 +188,8 @@ class Newer:
     """The file is of a newer format: never read as ours, never rewritten (INV-17)."""
 
 
-def parse(data: bytes) -> Entries | Damaged | Newer:
-    """The entries of the file's bytes (the module's docstring); `b""` (nothing there) is no entry."""
+def _lines(data: bytes) -> list[str] | Damaged | Newer:
+    """The entry lines of a file's bytes, past its header, blank lines and comments (the module's docstring)."""
     header = _HEADER_LINE.match(data)
     if header is not None:
         if int(header.group(1)) > FORMAT:
@@ -180,13 +205,26 @@ def parse(data: bytes) -> Entries | Damaged | Newer:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         return Damaged()
-    names: dict[str, Secret] = {}
-    passwords: dict[SignIn, Secret] = {}
+    lines: list[str] = []
     for line in text.split("\n")[:-1] if text else ():
         if line == "" or line.startswith("#"):
             if not printable(line):
                 return Damaged()
             continue
+        lines.append(line)
+    if len(lines) > MAX_ENTRIES:
+        return Damaged()
+    return lines
+
+
+def parse(data: bytes) -> Entries | Damaged | Newer:
+    """The entries of the file's bytes (the module's docstring); `b""` (nothing there) is no entry."""
+    lines = _lines(data)
+    if not isinstance(lines, list):
+        return lines
+    names: dict[str, Secret] = {}
+    passwords: dict[SignIn, Secret] = {}
+    for line in lines:
         entry = _entry(line)
         if entry is None:
             return Damaged()
@@ -273,6 +311,154 @@ def _encoded(secret: Secret) -> str:
     value = secret.reveal()
     if not _valid_value(value):
         msg = "a secret's value is out of form"
+        raise ValueError(msg)
+    return json.dumps(value, ensure_ascii=True)
+
+
+# --- app.env: the AI provider's key and request headers (S1508) -------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AppEntries:
+    """`app.env`'s entries (the module's docstring, "`app.env`"): the key saved for each origin, and each request
+    header by its origin and its name (lower case)."""
+
+    keys: Mapping[Origin, Secret]
+    headers: Mapping[tuple[Origin, str], Secret]
+
+    def origins(self) -> frozenset[Origin]:
+        """Every origin some entry is saved for."""
+        return frozenset(self.keys) | frozenset(o for o, _ in self.headers)
+
+    def credentials(self, origin: Origin) -> Credentials:
+        """What is saved for exactly `origin`: its key and its headers, sorted by name."""
+        headers = tuple(sorted((name, value) for (o, name), value in self.headers.items() if o == origin))
+        return Credentials(self.keys.get(origin), headers)
+
+    def header_names(self, origin: Origin) -> tuple[str, ...]:
+        return tuple(sorted(name for o, name in self.headers if o == origin))
+
+    def with_key(self, origin: Origin, key: Secret) -> AppEntries:
+        return AppEntries({**self.keys, origin: key}, self.headers)
+
+    def without_key(self, origin: Origin) -> AppEntries:
+        return AppEntries({o: k for o, k in self.keys.items() if o != origin}, self.headers)
+
+    def with_header(self, origin: Origin, name: str, value: Secret) -> AppEntries:
+        return AppEntries(self.keys, {**self.headers, (origin, name.lower()): value})
+
+    def without_header(self, origin: Origin, name: str) -> AppEntries:
+        gone = (origin, name.lower())
+        return AppEntries(self.keys, {k: v for k, v in self.headers.items() if k != gone})
+
+    def only(self, origin: Origin) -> AppEntries:
+        """Every entry of another origin removed (the address-change question's Remove)."""
+        return AppEntries(
+            {o: k for o, k in self.keys.items() if o == origin},
+            {(o, n): v for (o, n), v in self.headers.items() if o == origin},
+        )
+
+    def moved_to(self, origin: Origin) -> AppEntries:
+        """Every entry of another origin saved for `origin` instead (the question's Keep); a moved entry takes the
+        place of one already there, since it is the one the user chose to keep."""
+        keys = {o: k for o, k in self.keys.items() if o == origin}
+        headers = {(o, n): v for (o, n), v in self.headers.items() if o == origin}
+        for o, k in sorted(self.keys.items(), key=lambda item: item[0]):
+            if o != origin:
+                keys[origin] = k
+        for (o, n), v in sorted(self.headers.items(), key=lambda item: item[0]):
+            if o != origin:
+                headers[(origin, n)] = v
+        return AppEntries(keys, headers)
+
+
+_AI_KEY: Final = "ai-key "
+_AI_HEADER: Final = "ai-header "
+
+
+def parse_app(data: bytes) -> AppEntries | Damaged | Newer:
+    """`app.env`'s entries (the module's docstring, "`app.env`"); `b""` is none. Fail closed: any line that is not an
+    entry of `app.env` (a workspace's entry included), an origin or a header name out of form, an entry twice."""
+    lines = _lines(data)
+    if not isinstance(lines, list):
+        return lines
+    keys: dict[Origin, Secret] = {}
+    headers: dict[tuple[Origin, str], Secret] = {}
+    for line in lines:
+        entry = _app_entry(line)
+        if entry is None:
+            return Damaged()
+        where, name, value = entry
+        if name is None:
+            if where in keys:
+                return Damaged()
+            keys[where] = value
+        else:
+            if (where, name) in headers:
+                return Damaged()
+            headers[(where, name)] = value
+    return AppEntries(keys, headers)
+
+
+def _app_entry(line: str) -> tuple[Origin, str | None, Secret] | None:
+    if line.startswith(_AI_KEY):
+        start, size = len(_AI_KEY), 3
+    elif line.startswith(_AI_HEADER):
+        start, size = len(_AI_HEADER), 4
+    else:
+        return None
+    try:
+        raw, end = json.JSONDecoder(parse_float=Decimal).raw_decode(line, start)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(raw, list) or len(raw) != size or line[start:end] != _compact(raw) or line[end : end + 1] != "=":  # pyright: ignore[reportUnknownArgumentType]
+        return None
+    parts = cast("list[object]", raw)
+    scheme, host, port = parts[0], parts[1], parts[2]
+    if not isinstance(scheme, str) or not isinstance(host, str) or type(port) is not int:
+        return None
+    where = origin(scheme, host, port)
+    if where is None or (where.scheme, where.host, where.port) != (scheme, host, port):  # only the normal form
+        return None
+    name: str | None = None
+    if size == 4:
+        name = parts[3] if isinstance(parts[3], str) else None
+        if name is None or name != name.lower() or header_name_problem(name) is not None:
+            return None
+    text = _value(line[end + 1 :])
+    if text is None or header_value_problem(text) is not None:
+        return None
+    return where, name, Secret(text)
+
+
+def encode_app(entries: AppEntries) -> bytes:
+    """`app.env`'s one byte form of `entries`: the header line, then the keys, then the headers, each sorted;
+    `ValueError` for what `parse_app` would refuse (`TooLarge` past the file's bound). Reveals the values to write them
+    (T23)."""
+    if len(entries.keys) + len(entries.headers) > MAX_ENTRIES:
+        msg = "more entries than the file's bound"
+        raise TooLarge(msg)
+    lines: list[str] = []
+    for where in sorted(entries.keys):
+        value = _header_value(entries.keys[where])
+        lines.append(f"{_AI_KEY}{_compact([where.scheme, where.host, where.port])}={value}")
+    for where, name in sorted(entries.headers):
+        if name != name.lower() or header_name_problem(name) is not None:
+            msg = "a header name is out of form"
+            raise ValueError(msg)
+        value = _header_value(entries.headers[(where, name)])
+        lines.append(f"{_AI_HEADER}{_compact([where.scheme, where.host, where.port, name])}={value}")
+    data = HEADER + "".join(f"{line}\n" for line in lines).encode("ascii")
+    if len(data) > MAX_BYTES:
+        msg = "more bytes than the file's bound"
+        raise TooLarge(msg)
+    return data
+
+
+def _header_value(secret: Secret) -> str:
+    value = secret.reveal()
+    if not _valid_value(value) or header_value_problem(value) is not None:
+        msg = "a key or header value is out of form"
         raise ValueError(msg)
     return json.dumps(value, ensure_ascii=True)
 

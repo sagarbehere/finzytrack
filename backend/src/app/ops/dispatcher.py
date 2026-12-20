@@ -79,6 +79,7 @@ from app.ops.gate import served
 from app.ops.op import Caller, Kind, Op
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
+from app.platform.ai_provider import AiProvider
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -143,6 +144,10 @@ class OpsHost(Protocol):
     def agent_key_may(self, key_id: str, /) -> May | None:
         """The level of the key `key_id` when the AI app keys admit it now (listed, not revoked, not blocked), else
         None (S1006, BL-0552; S1008, K2: the level in force); in memory, no wait (it is asked on the event loop)."""
+        ...
+
+    def ai_provider(self) -> AiProvider | None:
+        """The app's AI provider (S1508; `OpContext.ai_provider`), None when the host has none."""
         ...
 
 
@@ -223,7 +228,13 @@ class Dispatcher:
         inp = _validated(op, payload)
         rid = request_id if request_id is not None else self.host.ids.new_id()
         admitted = self._admitted(op, ws)
-        ctx = OpContext(caller, admitted, self.host.current_workspace, stopped=partial(self._stopped, admitted))
+        ctx = OpContext(
+            caller,
+            admitted,
+            self.host.current_workspace,
+            stopped=partial(self._stopped, admitted),
+            ai_provider=self.host.ai_provider,
+        )
         if op.joined and admitted is not None:
             outcome: _Outcome = await admitted.joined.check(partial(_run_joined, op, ctx, inp), self.offload)
             return await self.offload(partial(self._finish, op, admitted, outcome, rid, encode))

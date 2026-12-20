@@ -18,6 +18,8 @@ import threading
 import time
 import traceback
 from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal, get_args, override
 
@@ -29,7 +31,8 @@ from pydantic import BaseModel
 
 from app.domain.text import Secret
 from app.platform.adapters.llm import MAX_ANSWER_BYTES, SENT_HEADERS, PydanticAiLlm
-from app.platform.llm import FailWhy, Image, Kind, Limits, LlmFailed, Text, Tool, TurnResult, words
+from app.platform.llm import Credentials, FailWhy, Image, Kind, Limits, LlmFailed, Text, Tool, Tuning, TurnResult, words
+from app.platform.origin import Origin
 from tests.platform.llm_fakes import (
     ANTHROPIC_ADDRESS,
     KEY_TEXT,
@@ -61,8 +64,12 @@ class Rows(BaseModel):
 ANSWER = {"rows": [{"payee": "Cafe", "amount": "4.50"}]}
 
 
-def key() -> Secret | None:
-    return Secret(KEY_TEXT)
+def key(origin: Origin) -> Credentials:
+    return Credentials(Secret(KEY_TEXT))
+
+
+def no_key(origin: Origin) -> Credentials:
+    return Credentials()
 
 
 def llm(p: Provider) -> PydanticAiLlm:
@@ -116,9 +123,9 @@ def test_an_image_to_a_model_that_cannot_read_pictures_is_refused_before_anythin
     p = provider("openai", answer_reply("openai"))
     read_key: list[bool] = []
 
-    def counting_key() -> Secret | None:
+    def counting_key(origin: Origin) -> Credentials:
         read_key.append(True)
-        return Secret(KEY_TEXT)
+        return Credentials(Secret(KEY_TEXT))
 
     with pytest.raises(LlmFailed) as failed:
         run(read, p, model("openai", images=False), [Image(PNG, "image/png")], counting_key)
@@ -173,7 +180,7 @@ def test_the_key_goes_only_in_the_kinds_auth_header(kind: Kind, header: str, val
 @pytest.mark.parametrize("kind", ["openai", "anthropic"])
 def test_no_key_sends_no_auth_header(kind: Kind) -> None:
     p = provider(kind, answer_reply(kind))
-    run(read, p, None, None, lambda: None)
+    run(read, p, None, None, no_key)
     names = {k for k, _ in p.seen[0].raw_headers}
     assert not names & {"authorization", "x-api-key", "api-key", "proxy-authorization", "cookie"}
 
@@ -181,9 +188,9 @@ def test_no_key_sends_no_auth_header(kind: Kind) -> None:
 def test_the_key_is_read_on_a_worker_thread() -> None:
     threads: list[threading.Thread] = []
 
-    def reading_key() -> Secret | None:
+    def reading_key(origin: Origin) -> Credentials:
         threads.append(threading.current_thread())
-        return Secret(KEY_TEXT)
+        return Credentials(Secret(KEY_TEXT))
 
     loop_thread: list[threading.Thread] = []
 
@@ -264,9 +271,9 @@ def test_plain_http_to_another_computer_is_refused_before_the_key_is_read() -> N
     p = provider("openai", answer_reply("openai"))
     read_key: list[bool] = []
 
-    def counting_key() -> Secret | None:
+    def counting_key(origin: Origin) -> Credentials:
         read_key.append(True)
-        return Secret(KEY_TEXT)
+        return Credentials(Secret(KEY_TEXT))
 
     for address in (
         "http://ai.example.test/v1",
@@ -306,7 +313,7 @@ def test_a_request_to_another_origin_is_refused_by_the_guard() -> None:
     p = provider("openai", answer_reply("openai"))
     origin = check_address(OPENAI_ADDRESS)
     assert origin is not None
-    guard = Guard(p.transport(), origin, "openai", Secret(KEY_TEXT), LIMITS)
+    guard = Guard(p.transport(), origin, "openai", Credentials(Secret(KEY_TEXT)), LIMITS)
 
     async def main() -> None:
         async with httpx2.AsyncClient(transport=guard) as client:
@@ -963,7 +970,7 @@ def test_a_key_source_that_raises_is_key_unreadable_without_its_text() -> None:
     """F4/RT-2: a `KeySource` that raises (its message holding the key) is one `LlmFailed`, nothing sent."""
     p = provider("openai", answer_reply("openai"))
 
-    def broken() -> Secret | None:
+    def broken(origin: Origin) -> Credentials:
         msg = f"cannot read {KEY_TEXT}"
         raise OSError(msg)
 
@@ -1046,9 +1053,9 @@ def test_the_localhost_lookup_runs_off_the_loop_and_before_the_key(monkeypatch: 
         order.append(("lookup", threading.current_thread()))
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.7", 1234))]
 
-    def counting_key() -> Secret | None:
+    def counting_key(origin: Origin) -> Credentials:
         order.append(("key", threading.current_thread()))
-        return Secret(KEY_TEXT)
+        return Credentials(Secret(KEY_TEXT))
 
     monkeypatch.setattr(adapter.socket, "getaddrinfo", lookup)
     loop: list[threading.Thread] = []
@@ -1098,3 +1105,121 @@ def test_the_sdks_debug_switches_log_no_response_header(tmp_path: Path) -> None:
     )
     assert out.stdout.strip() == "clean", out.stdout
     assert KEY_TEXT not in out.stderr, out.stderr[-2000:]
+
+
+# --- S1508: the credentials by origin, the request headers, Advanced, Test connection and the models list ---
+
+
+HEADERS = (("cf-access-client-id", Secret("id-invented")), ("cf-access-client-secret", Secret("cf-invented-secret")))
+
+
+def test_the_key_source_is_asked_for_the_origin_the_guard_sends_to() -> None:
+    p = provider("openai", answer_reply("openai"))
+    asked: list[Origin] = []
+
+    def source(origin: Origin) -> Credentials:
+        asked.append(origin)
+        return Credentials(Secret(KEY_TEXT), HEADERS)
+
+    run(read, p, model("openai", address="https://AI.example.test:443/v1"), None, source)
+    assert asked == [Origin("https", "ai.example.test", 443)]
+    sent = p.seen[0]
+    assert sent.headers["cf-access-client-id"] == "id-invented"
+    assert sent.headers["cf-access-client-secret"] == HEADERS[1][1].reveal()
+    assert sent.headers["authorization"] == f"Bearer {KEY_TEXT}"
+
+
+@pytest.mark.parametrize("name", ["host", "authorization", "x-api-key", "content-length", "proxy-x", "accept"])
+def test_a_request_header_the_guard_sets_itself_is_never_sent(name: str) -> None:
+    """The names are refused when saved (`header_name_problem`); the guard holds it again: nothing is sent."""
+    p = provider("anthropic", answer_reply("anthropic"))
+
+    def source(origin: Origin) -> Credentials:
+        return Credentials(Secret(KEY_TEXT), ((name, Secret("planted")),))
+
+    with pytest.raises(LlmFailed):
+        run(read, p, None, None, source)
+    assert p.seen == []
+
+
+def test_the_advanced_settings_reach_the_request() -> None:
+    p = provider("openai", answer_reply("openai"))
+    tuned = replace(model("openai"), tuning=Tuning(temperature=0.3, extra={"top_k": 5, "reasoning": {"effort": "low"}}))
+    run(read, p, tuned)
+    body = p.seen[0].body
+    assert body.get("temperature") == Decimal("0.3")
+    assert body.get("top_k") == 5
+    assert body.get("reasoning") == {"effort": "low"}
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic"])
+def test_test_connection_finds_tools_and_pictures(kind: Kind) -> None:
+    p = provider(kind, Reply(calls=(Call("final_result", {"ok": True}, "call_1"),)), Reply(text="Red."))
+    found = run(lambda: llm(p).probe(model(kind, tools=False, images=False), key, LIMITS))
+    assert found.tools is True
+    assert found.images is True
+    assert 0 <= found.seconds < 5
+    assert len(p.seen) == 2
+    assert p.seen[0].body.get("tools")  # the structured answer by a tool call
+    assert "iVBORw0KGgo" in json.dumps(p.seen[1].body)  # the red square, nothing of the user's
+
+
+@pytest.mark.parametrize("refusal", [Reply(status=400, body=b'{"error":{"message":"no tools"}}'), Reply(text="ok")])
+def test_a_model_that_cannot_use_tools_is_found_by_a_plain_answer(refusal: Reply) -> None:
+    replies = [refusal] if refusal.text is None else [refusal, refusal]  # a text answer is retried once
+    p = provider("openai", *replies, Reply(text="OK"), Reply(text="It is blue."))
+    found = run(lambda: llm(p).probe(model("openai"), key, LIMITS))
+    assert found.tools is False
+    assert found.images is False
+    assert not p.seen[-2].body.get("tools")
+
+
+@pytest.mark.parametrize(("status", "why"), [(401, "key_refused"), (429, "rate_limited")])
+def test_test_connection_fails_in_fixed_words(status: int, why: FailWhy) -> None:
+    p = provider("openai", Reply(status=status, body=f'{{"error":{{"message":"{KEY_TEXT}"}}}}'.encode()))
+    with pytest.raises(LlmFailed) as failed:
+        run(lambda: llm(p).probe(model("openai"), key, LIMITS))
+    assert failed.value.why == why
+    assert KEY_TEXT not in str(failed.value)
+    assert len(p.seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("kind", "path"),
+    [("openai", "https://ai.example.test/v1/models"), ("anthropic", "https://claude.example.test/v1/models")],
+)
+def test_the_models_list_is_read_through_the_guard(kind: Kind, path: str) -> None:
+    listing = {
+        "object": "list",
+        "data": [
+            {"id": "zeta-2", "object": "model", "type": "model", "created": 0, "created_at": "2026-01-01T00:00:00Z"},
+            {"id": "alpha:7b", "object": "model", "type": "model", "created": 0, "created_at": "2026-01-01T00:00:00Z"},
+            {"id": "has space", "object": "model", "type": "model", "created": 0, "created_at": "2026-01-01T00:00:00Z"},
+            {"id": "alpha:7b", "object": "model", "type": "model", "created": 0, "created_at": "2026-01-01T00:00:00Z"},
+        ],
+        "has_more": False,
+        "first_id": None,
+        "last_id": None,
+    }
+    p = provider(kind, Reply(body=json.dumps(listing).encode(), headers={"content-type": "application/json"}))
+    address = OPENAI_ADDRESS if kind == "openai" else ANTHROPIC_ADDRESS
+    names = run(lambda: llm(p).models(kind, address, key, LIMITS))
+    assert names == ("alpha:7b", "zeta-2")
+    assert p.seen[0].method == "GET"
+    assert p.seen[0].url.split("?")[0] == path
+    assert KEY_TEXT in (p.seen[0].headers.get("authorization", "") + p.seen[0].headers.get("x-api-key", ""))
+
+
+def test_the_models_list_to_another_computer_over_http_is_refused_before_the_key() -> None:
+    p = provider("openai")
+    asked: list[Origin] = []
+
+    def source(origin: Origin) -> Credentials:
+        asked.append(origin)
+        return Credentials(Secret(KEY_TEXT))
+
+    with pytest.raises(LlmFailed) as failed:
+        run(lambda: llm(p).models("openai", "http://192.168.1.20:1234/v1", source, LIMITS))
+    assert failed.value.why == "address_refused"
+    assert asked == []
+    assert p.seen == []

@@ -106,6 +106,7 @@ from uvicorn.server import ServerState
 from uvicorn.server import logger as uvicorn_log
 
 from app.accounts import operations as accounts
+from app.ai import operations as ai_ops
 from app.api import create_app
 from app.api.callers import CALLER_KEY, Callers, valid_token
 from app.boot.core import assess_app
@@ -135,10 +136,12 @@ from app.platform.adapters.engine_client import (
 from app.platform.adapters.engine_lock import engine_lock_path, wait_engine_lock
 from app.platform.adapters.ids import Uuid7Ids
 from app.platform.adapters.instance_lock import InstanceLock, take_instance_lock
+from app.platform.adapters.llm_lazy import LazyLlm
 from app.platform.adapters.secrets_file import SecretStore
 from app.platform.adapters.trail_files import TrailFiles
 from app.platform.agent_access import AgentSwitch
 from app.platform.agent_keys import AgentKeys, May
+from app.platform.ai_provider import AiProvider
 from app.platform.change_limit import ChangesPerHour
 from app.platform.clock import Clock, FrozenClock
 from app.platform.engine import EngineEnd
@@ -226,6 +229,7 @@ class UserContainer:
     agent_keys: AgentKeys  # the AI app keys: read at the start, changed by the window (S0323, BL-0518)
     change_limit: ChangesPerHour  # S1008 (K2): each AI app's changes in the last hour, held by every open's apply too
     secrets: SecretStore  # S1506 (EM0): the secrets, every open's scope through the slot; Forget's removal (WS9)
+    ai: AiProvider  # S1508 (AI0a2): the AI provider's settings, key and headers; its `Llm` loads at the first call
     bridge: BridgeCommand  # how Claude Desktop starts the bridge for this install (S0248)
 
     def agents_allowed(self) -> bool:
@@ -240,6 +244,10 @@ class UserContainer:
 
     def workspace(self, key: str, /) -> WorkspaceContainer | None:
         return self.slot.workspace(key)
+
+    def ai_provider(self) -> AiProvider | None:
+        """The app's AI provider (S1508; the `ai.provider.*` operations)."""
+        return self.ai
 
     def current_workspace(self) -> Current:
         """The open workspace, an open under way during the boot's own open included (BL-0385, S0230)."""
@@ -256,6 +264,7 @@ REGISTRY = Registry(
     + changes.OPERATIONS
     + importing.OPERATIONS
     + secrets_ops.OPERATIONS
+    + ai_ops.OPERATIONS
     + guide.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
@@ -551,6 +560,8 @@ def build_user_container(args: Args, folder: AppFolder, log: EventSink, app_vers
         agent_keys=agent_keys,
         change_limit=change_limit,
         secrets=secret_store,
+        # S1508 (AI0a2): the provider; `LazyLlm` loads the AI libraries at the first AI call, never at start
+        ai=AiProvider(folder, secret_store.app(), LazyLlm()),
         bridge=BridgeCommand(sys.executable, os.path.abspath(folder.path)),
     )
 

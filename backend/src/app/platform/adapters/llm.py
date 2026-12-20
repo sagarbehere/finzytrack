@@ -65,8 +65,9 @@ from __future__ import annotations
 
 import ipaddress
 import socket
+import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, cast, override
 
 import anthropic
@@ -91,23 +92,30 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.ui.vercel_ai import VercelAIEventStream
 from pydantic_ai.ui.vercel_ai.response_types import BaseChunk, ErrorChunk
 
-from app.domain.text import Secret
+from app.platform.llm import MAX_MODELS as MAX_MODEL_NAMES
 from app.platform.llm import (
+    RESERVED_HEADERS,
+    Credentials,
     Emit,
     FailWhy,
+    Image,
     KeySource,
     Kind,
     Limits,
     LlmFailed,
     Model,
+    ModelCaps,
     Part,
+    Probe,
     Text,
     Tool,
     TurnResult,
     Usage,
     has_image,
+    model_name_ok,
     words,
 )
+from app.platform.origin import Origin, origin, origin_of
 
 __all__ = ["MAX_ANSWER_BYTES", "SENT_HEADERS", "Guard", "PydanticAiLlm", "check_address"]
 
@@ -157,43 +165,27 @@ _PIECE: Final = 64 * 1024
 pydantic_ai.BANNER_ENABLED = False
 
 
-@dataclass(frozen=True, slots=True)
-class _Origin:
-    scheme: str
-    host: str
-    port: int
+def _origin(scheme: str, host: str, port: int | None) -> Origin | None:
+    scheme = scheme.lower()
+    return origin(scheme, host.strip("[]"), port if port is not None else (443 if scheme == "https" else 80))
 
 
-def _loopback(host: str) -> bool:
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host).is_loopback
-    except ValueError:
-        return False
-
-
-def _origin(scheme: str, host: str, port: int | None) -> _Origin | None:
-    scheme, host = scheme.lower(), host.lower().strip("[]")
-    if not host or scheme not in ("https", "http") or (scheme == "http" and not _loopback(host)):
-        return None
-    return _Origin(scheme, host, port if port is not None else (443 if scheme == "https" else 80))
-
-
-def check_address(address: str) -> _Origin | None:
+def check_address(address: str) -> Origin | None:
     """The address's origin when the address may be used (https, or http to this computer; no user or password in
     it), else None. Parsed as the client parses the request's URL (`httpx2.URL`), so the guard compares like with
-    like."""
+    like, and refused unless `app.platform.origin.origin_of` reads the same origin (S1508): the origin the key and
+    headers were saved under is then the one the guard sends to."""
     try:
         url = httpx2.URL(address)
     except httpx2.InvalidURL:
         return None
     if url.userinfo:
         return None
-    return _origin(url.scheme, url.host, url.port)
+    found = _origin(url.scheme, url.raw_host.decode("ascii", "replace"), url.port)
+    return found if found is not None and found == origin_of(address) else None
 
 
-def _resolves_to_loopback(origin: _Origin) -> bool:
+def _resolves_to_loopback(origin: Origin) -> bool:
     """Plain http to `localhost` only when every address the name resolves to is this computer's (round 1, red team
     Q1: a hosts file may point the name elsewhere); an IP literal is judged by `_origin`, https needs no check. Run on
     a worker thread (a name lookup). Stated limit: the connection resolves the name again; a hosts file changed
@@ -280,12 +272,12 @@ class Guard(httpx2.AsyncBaseTransport):
     """The request guard (the module's docstring)."""
 
     def __init__(
-        self, inner: httpx2.AsyncBaseTransport, origin: _Origin, kind: Kind, key: Secret | None, limits: Limits
+        self, inner: httpx2.AsyncBaseTransport, origin: Origin, kind: Kind, credentials: Credentials, limits: Limits
     ) -> None:
         self._inner = inner
         self._origin = origin
         self._kind = kind
-        self._key = key
+        self._credentials = credentials
         self._wait = limits.wait
 
     def _headers(self, request: httpx2.Request) -> httpx2.Headers:
@@ -293,17 +285,24 @@ class Guard(httpx2.AsyncBaseTransport):
         headers = httpx2.Headers(kept)
         headers["host"] = request.url.netloc.decode("ascii")
         headers["accept-encoding"] = "identity"  # the answer's bound counts what is read (F1): no compressed answer
-        if self._key is not None:
+        for name, value in self._credentials.headers:  # S1508: the user's request headers, saved for this origin
+            lower = name.lower()
+            if lower in RESERVED_HEADERS or lower.startswith("proxy-") or lower in headers:
+                msg = "a request header Finzytrack sets itself"  # never sent: checked when saved, held here too
+                raise _Refused(msg, request=request)
+            headers[lower] = value.reveal()
+        key = self._credentials.key
+        if key is not None:
             if self._kind == "anthropic":
-                headers["x-api-key"] = self._key.reveal()
+                headers["x-api-key"] = key.reveal()
             else:
-                headers["authorization"] = "Bearer " + self._key.reveal()
+                headers["authorization"] = "Bearer " + key.reveal()
         return headers
 
     @override
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         url = request.url
-        if _origin(url.scheme, url.host, url.port) != self._origin:
+        if _origin(url.scheme, url.raw_host.decode("ascii", "replace"), url.port) != self._origin:
             msg = "not the model's address"
             raise _Refused(msg, request=request)
         body = request.stream
@@ -473,6 +472,23 @@ class PydanticAiLlm:
         self._transport = transport or (lambda: httpx2.AsyncHTTPTransport(trust_env=False, retries=0))
         self._limiter = limiter
 
+    def _open(self, address: str, key: KeySource) -> tuple[Origin, Credentials]:
+        """On a worker thread: the address (before the key: refused first), then the credentials saved for its origin,
+        the one the guard sends to (S1508). Anything raised while reading them is `key_unreadable` without its text
+        (round 1, F4/RT-2): a `KeySource` may put the key in its message."""
+        origin = check_address(address)
+        if origin is None or not _resolves_to_loopback(origin):
+            raise LlmFailed("address_refused")
+        credentials: Credentials | None = None
+        why: FailWhy | None = None
+        try:
+            credentials = key(origin)
+        except Exception:  # noqa: BLE001 (raised below as `key_unreadable`, without its text)
+            why = "key_unreadable"
+        if why is not None or not isinstance(credentials, Credentials):
+            raise LlmFailed("key_unreadable")
+        return origin, credentials
+
     def _build(
         self,
         model: Model,
@@ -484,61 +500,62 @@ class PydanticAiLlm:
         history: bytes = b"",
     ) -> _Built:
         """On a worker thread: the history and the address (both before the key: refused first), the key, then the
-        guard, the clients, the model and the agent. Anything raised while reading the key or building is one
-        `LlmFailed` without its text (round 1, F4/RT-2): a `KeySource` or a library may put the key in its message."""
+        guard, the clients, the model and the agent. Anything raised while building is one `LlmFailed` without its
+        text (round 1, F4/RT-2): a library may put the key in its message."""
         messages = _history(history)
         if messages is None:
             raise LlmFailed("bad_history")
-        origin = check_address(model.address)
-        if origin is None or not _resolves_to_loopback(origin):
-            raise LlmFailed("address_refused")
-        why: FailWhy | None = None
-        secret: Secret | None = None
-        try:
-            secret = key()
-        except Exception:  # noqa: BLE001 (raised below as `key_unreadable`, without its text)
-            why = "key_unreadable"
-        if why is not None:
-            raise LlmFailed(why)
+        origin, credentials = self._open(model.address, key)
         built: _Built | None = None
+        why: FailWhy | None = None
         try:
-            built = self._assemble(model, origin, secret, limits, instructions, output, tools, messages)
+            built = self._assemble(model, origin, credentials, limits, instructions, output, tools, messages)
         except Exception:  # noqa: BLE001 (raised below as `setup_failed`, without its text)
             why = "setup_failed"
-        if built is None:
-            raise LlmFailed(why or "setup_failed")
+        if why is not None or built is None:
+            raise LlmFailed("setup_failed")
         return built
+
+    def _client(
+        self, kind: Kind, address: str, origin: Origin, credentials: Credentials, limits: Limits
+    ) -> tuple[httpx2.AsyncClient, anthropic.AsyncAnthropic | openai.AsyncOpenAI]:
+        guard = Guard(self._transport(), origin, kind, credentials, limits)
+        timeout = httpx2.Timeout(limits.wait)
+        client = httpx2.AsyncClient(transport=guard, follow_redirects=False, trust_env=False, timeout=timeout)
+        if kind == "anthropic":
+            return client, anthropic.AsyncAnthropic(
+                api_key=_PLACEHOLDER, base_url=address, http_client=client, max_retries=0, timeout=timeout
+            )
+        return client, openai.AsyncOpenAI(
+            api_key=_PLACEHOLDER, base_url=address, http_client=client, max_retries=0, timeout=timeout
+        )
 
     def _assemble(
         self,
         model: Model,
-        origin: _Origin,
-        secret: Secret | None,
+        origin: Origin,
+        credentials: Credentials,
         limits: Limits,
         instructions: str,
         output: object,
         tools: Sequence[Tool],
         messages: list[ModelMessage],
     ) -> _Built:
-        guard = Guard(self._transport(), origin, model.kind, secret, limits)
-        timeout = httpx2.Timeout(limits.wait)
-        client = httpx2.AsyncClient(transport=guard, follow_redirects=False, trust_env=False, timeout=timeout)
+        client, sdk = self._client(model.kind, model.address, origin, credentials, limits)
         agent_model: AgentModel
-        if model.kind == "anthropic":
-            sdk_a = anthropic.AsyncAnthropic(
-                api_key=_PLACEHOLDER, base_url=model.address, http_client=client, max_retries=0, timeout=timeout
-            )
-            agent_model = AnthropicModel(model.name, provider=AnthropicProvider(anthropic_client=sdk_a))
+        if isinstance(sdk, anthropic.AsyncAnthropic):
+            agent_model = AnthropicModel(model.name, provider=AnthropicProvider(anthropic_client=sdk))
         else:
-            sdk_o = openai.AsyncOpenAI(
-                api_key=_PLACEHOLDER, base_url=model.address, http_client=client, max_retries=0, timeout=timeout
-            )
-            agent_model = OpenAIChatModel(model.name, provider=OpenAIProvider(openai_client=sdk_o))
+            agent_model = OpenAIChatModel(model.name, provider=OpenAIProvider(openai_client=sdk))
         settings = ModelSettings()
         if limits.answer_tokens is not None:
             settings["max_tokens"] = limits.answer_tokens
         if tools or output is not str:
             settings["parallel_tool_calls"] = False
+        if model.tuning.temperature is not None:  # S1508: the user's Advanced settings
+            settings["temperature"] = model.tuning.temperature
+        if model.tuning.extra:
+            settings["extra_body"] = dict(model.tuning.extra)
         agent = Agent(
             agent_model,
             output_type=cast("OutputSpec[object]", output),
@@ -617,3 +634,103 @@ class PydanticAiLlm:
         if failure is not None or stream.finished is None:
             raise LlmFailed(failure or "provider_error")
         return await anyio.to_thread.run_sync(_turn_result, stream.finished, limiter=self._limiter)
+
+    async def probe(self, model: Model, key: KeySource, limits: Limits) -> Probe:
+        """Test connection (S1508; the module's docstring "Test connection"): a structured answer by a tool call, or,
+        when the service refuses that or answers otherwise, one plain answer (it cannot use tools); then a small red
+        picture to name (it can read pictures when the answer says red). A failure of the first answer is the
+        probe's failure; the picture's failure only means it cannot read pictures."""
+        if check_address(model.address) is None:
+            raise LlmFailed("address_refused")
+        started = time.monotonic()
+        try:
+            await self.read(
+                replace(model, caps=ModelCaps(tools=True, images=False)),
+                key,
+                _PROBE_INSTRUCTIONS,
+                [Text(_PROBE_TOOLS)],
+                _Pong,
+                limits,
+            )
+            tools = True
+        except LlmFailed as failed:
+            if failed.why not in ("provider_error", "bad_answer"):
+                raise
+            started = time.monotonic()
+            await self._say(model, key, limits, [Text(_PROBE_PLAIN)])
+            tools = False
+        seconds = time.monotonic() - started
+        try:
+            seen = await self._say(model, key, limits, [Text(_PROBE_IMAGE), Image(_RED_SQUARE, "image/png")])
+        except LlmFailed:
+            seen = ""
+        return Probe(seconds=seconds, tools=tools, images="red" in seen.lower())
+
+    async def _say(self, model: Model, key: KeySource, limits: Limits, content: Sequence[Part]) -> str:
+        """One plain text answer (the probe's), bounded to `_PROBE_ANSWER` characters."""
+        built = await anyio.to_thread.run_sync(
+            self._build, model, key, limits, _PROBE_INSTRUCTIONS, str, (), limiter=self._limiter
+        )
+        why: FailWhy
+        try:
+            async with built.client:
+                result = await built.agent.run(_content(content), model_settings=built.settings)
+        except Exception as exc:  # noqa: BLE001 (every failure is one LlmFailed; its text is dropped below)
+            why = _why(exc)
+        else:
+            if isinstance(result.output, str):
+                return result.output[:_PROBE_ANSWER]
+            why = "bad_answer"
+        raise LlmFailed(why)
+
+    async def models(self, kind: Kind, address: str, key: KeySource, limits: Limits) -> tuple[str, ...]:
+        """The service's model names (S1508; `GET <address>/models`, OpenAI's and Anthropic's own list), the first
+        page only: those that are a model's name (`model_name_ok`), each once, sorted, at most `MAX_MODELS`."""
+        if check_address(address) is None:
+            raise LlmFailed("address_refused")
+
+        def build() -> tuple[httpx2.AsyncClient, anthropic.AsyncAnthropic | openai.AsyncOpenAI] | None:
+            origin, credentials = self._open(address, key)
+            try:
+                return self._client(kind, address, origin, credentials, limits)
+            except Exception:  # noqa: BLE001 (raised below as `setup_failed`, without its text)
+                return None
+
+        built = await anyio.to_thread.run_sync(build, limiter=self._limiter)
+        if built is None:
+            raise LlmFailed("setup_failed")
+        client, sdk = built
+        found: list[object] = []
+        why: FailWhy | None = None
+        try:
+            async with client:
+                if isinstance(sdk, anthropic.AsyncAnthropic):
+                    page_a = await sdk.models.list(limit=MAX_MODEL_NAMES)
+                    found = [getattr(item, "id", None) for item in page_a.data]
+                else:
+                    page_o = await sdk.models.list()
+                    found = [getattr(item, "id", None) for item in page_o.data]
+        except Exception as exc:  # noqa: BLE001 (every failure is one LlmFailed; its text is dropped below)
+            why = _why(exc)
+        if why is not None:
+            raise LlmFailed(why)
+        names = sorted({name for name in found if isinstance(name, str) and model_name_ok(name)})
+        return tuple(names[:MAX_MODEL_NAMES])
+
+
+class _Pong(BaseModel):
+    ok: bool
+
+
+_PROBE_INSTRUCTIONS: Final = "This is a connection test by Finzytrack. Answer briefly."
+_PROBE_TOOLS: Final = "Answer with ok set to true."
+_PROBE_PLAIN: Final = "Answer with the word OK."
+_PROBE_IMAGE: Final = "What colour is this picture? Answer with one word."
+_PROBE_ANSWER: Final = 200
+
+
+_RED_SQUARE: Final = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x08\x00\x00\x00\x08\x08\x02\x00\x00\x00Km)\xdc\x00\x00\x00\x12IDATx"
+    b"\x9cc\xf8\xcf\xc0\x80\x15a\x17\x1d\xb4\x12\x00(\xff?\xc1n\xec\xdfa\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+"""An 8 by 8 red PNG (nothing of the user's): Test connection's picture. `tests/platform/test_llm.py` decodes it."""

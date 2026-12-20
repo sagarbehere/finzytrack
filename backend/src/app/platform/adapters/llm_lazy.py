@@ -13,7 +13,7 @@ import anyio
 import anyio.to_thread
 from pydantic import BaseModel
 
-from app.platform.llm import Emit, KeySource, Limits, Llm, Model, Part, Tool, TurnResult
+from app.platform.llm import Emit, KeySource, Kind, Limits, Llm, Model, Part, Probe, Tool, TurnResult
 
 __all__ = ["LazyLlm"]
 
@@ -62,3 +62,9 @@ class LazyLlm:
         emit: Emit,
     ) -> TurnResult:
         return await (await self._loaded()).converse(model, key, instructions, history, prompt, tools, limits, emit)
+
+    async def probe(self, model: Model, key: KeySource, limits: Limits) -> Probe:
+        return await (await self._loaded()).probe(model, key, limits)
+
+    async def models(self, kind: Kind, address: str, key: KeySource, limits: Limits) -> tuple[str, ...]:
+        return await (await self._loaded()).models(kind, address, key, limits)

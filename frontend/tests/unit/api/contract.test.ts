@@ -158,6 +158,17 @@ describe('[S0046] the generated API types', () => {
       | 'SIGN_INS_UNAVAILABLE' // S1506 (EM0): the workspace's passwords file cannot be used
       | 'SIGN_IN_NOT_SAVED' // S1506: a write of it failed
       | 'SIGN_INS_FULL' // S1506 round 1 (F-3): past the file's bound
+      | 'AI_NOT_SET_UP' // S1508 (AI0a2): the AI provider's settings and calls
+      | 'AI_FAILED'
+      | 'PROVIDER_URL_INSECURE'
+      | 'HEADER_NAME_INVALID'
+      | 'AI_HEADERS_FULL'
+      | 'AI_ADDRESS_QUESTION'
+      | 'AI_SETTINGS_UNAVAILABLE'
+      | 'AI_SETTINGS_NOT_SAVED'
+      | 'AI_KEYS_UNAVAILABLE'
+      | 'AI_KEY_NOT_SAVED'
+      | 'AI_KEY_NOT_MOVED'
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'

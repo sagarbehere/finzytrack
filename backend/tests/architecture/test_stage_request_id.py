@@ -116,7 +116,16 @@ CASES: dict[str, Callable[[Path], Case]] = {
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
 STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage" and op.answer_book]
-OUTSIDE_THE_BOOK = ["secrets.clear", "secrets.set"]
+OUTSIDE_THE_BOOK = [
+    "ai.provider.header.clear",  # S1508: the window's app stages (no workspace's book; a repeat runs again)
+    "ai.provider.header.set",
+    "ai.provider.key.clear",
+    "ai.provider.key.set",
+    "ai.provider.set",
+    "ai.provider.test",
+    "secrets.clear",
+    "secrets.set",
+]
 """The named exemptions (shared-layer §2.8): exactly these stages keep no answer."""
 LISTED = [
     "changes.mark_reviewed",

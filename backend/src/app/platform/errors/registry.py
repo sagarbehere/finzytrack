@@ -146,6 +146,17 @@ class ErrorCode(StrEnum):
     SIGN_INS_UNAVAILABLE = "SIGN_INS_UNAVAILABLE"
     SIGN_IN_NOT_SAVED = "SIGN_IN_NOT_SAVED"
     SIGN_INS_FULL = "SIGN_INS_FULL"
+    AI_NOT_SET_UP = "AI_NOT_SET_UP"
+    AI_FAILED = "AI_FAILED"
+    PROVIDER_URL_INSECURE = "PROVIDER_URL_INSECURE"
+    HEADER_NAME_INVALID = "HEADER_NAME_INVALID"
+    AI_HEADERS_FULL = "AI_HEADERS_FULL"
+    AI_ADDRESS_QUESTION = "AI_ADDRESS_QUESTION"
+    AI_SETTINGS_UNAVAILABLE = "AI_SETTINGS_UNAVAILABLE"
+    AI_SETTINGS_NOT_SAVED = "AI_SETTINGS_NOT_SAVED"
+    AI_KEYS_UNAVAILABLE = "AI_KEYS_UNAVAILABLE"
+    AI_KEY_NOT_SAVED = "AI_KEY_NOT_SAVED"
+    AI_KEY_NOT_MOVED = "AI_KEY_NOT_MOVED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -185,6 +196,56 @@ class SignInsUnavailableDetails:
     rule that needs a password from it is disabled (INV-22, ADR-0021)."""
 
     why: SignInsUnavailableWhy
+
+
+type AiFailWhy = Literal[
+    "cannot_read_images",
+    "cannot_use_tools",
+    "address_refused",
+    "key_refused",
+    "rate_limited",
+    "provider_error",
+    "unreachable",
+    "timed_out",
+    "bad_answer",
+    "too_many_steps",
+    "bad_history",
+    "tool_failed",
+    "key_unreadable",
+    "setup_failed",
+]
+"""`app.platform.llm.FailWhy`, the `Llm` port's failure kinds (a test holds the two equal)."""
+
+
+@dataclass(frozen=True, slots=True)
+class AiFailedDetails:
+    """A call to the AI service failed (S1508; `app.platform.llm.LlmFailed`): `why` in one word, `words` the user's
+    fixed words for it, never the service's own text (which may echo the key)."""
+
+    why: AiFailWhy
+    words: str
+
+
+@dataclass(frozen=True, slots=True)
+class AiAddressQuestionDetails:
+    """The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
+    `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
+    saved for now."""
+
+    host: str
+    saved_for: str
+
+
+type AiFileUnavailableWhy = Literal["newer", "unreadable", "shared", "damaged"]
+
+
+@dataclass(frozen=True, slots=True)
+class AiFileUnavailableDetails:
+    """Why the AI provider's settings file or its keys file cannot be used (S1508): `damaged` (keys only: not a file of
+    ours), `newer` (made by a newer Finzytrack, INV-17), `unreadable` (the system refused the read), `shared`
+    (another user account may change it). It is never rewritten meanwhile, and no AI call is made."""
+
+    why: AiFileUnavailableWhy
 
 
 @dataclass(frozen=True, slots=True)
@@ -1795,6 +1856,110 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # refused before anything was written
             next_step="Remove a password no rule uses any more, then try again.",
             details=None,
+        ),
+        # S1508 (L-assistant AI0a2; ADR-0021 amendment of 2026-12-19): the AI provider's settings and calls, the
+        # window's alone
+        ErrorSpec(
+            ErrorCode.AI_NOT_SET_UP,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window sets the provider up
+            message="The AI Assistant is not set up.",
+            data_safe=True,  # refused before anything was sent or written
+            next_step="Choose a provider, its address and a model in Settings, AI Assistant.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_FAILED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # the service may answer on another try
+            message="The AI service did not answer as expected. Nothing was changed.",
+            data_safe=True,  # a provider call writes nothing; the caps are recorded only on a success
+            next_step="Read the reason, check the provider's address, key and model, then try again.",
+            details=AiFailedDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.PROVIDER_URL_INSECURE,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: Finzytrack sends to an http address only on this computer.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Use https, or http to 127.0.0.1 or localhost for a model on this computer.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.HEADER_NAME_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Not saved: this is not a request header Finzytrack can send.",
+            data_safe=True,  # refused before anything was written
+            next_step="Use a header name of letters, digits and dashes that Finzytrack does not set itself.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_HEADERS_FULL,
+            ErrorClass.CONFLICT,
+            retryable=False,  # at most 16 request headers per address
+            message="Not saved: Finzytrack keeps at most 16 request headers.",
+            data_safe=True,  # refused before anything was written
+            next_step="Remove a request header you no longer need, then try again.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_ADDRESS_QUESTION,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the window answers the question
+            message="The key and request headers are saved for another address. Nothing was saved or sent.",
+            data_safe=True,  # refused before anything was written or sent
+            next_step="Choose whether to remove the key and request headers or keep them for the new address.",
+            details=AiAddressQuestionDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays newer, unreadable or shared until the user acts
+            message="Not saved: Finzytrack cannot use the AI Assistant's settings file on this computer.",
+            data_safe=True,  # the file is never rewritten in this state
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_SETTINGS_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the AI Assistant's settings. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEYS_UNAVAILABLE,
+            ErrorClass.UNAVAILABLE,
+            retryable=False,  # the file stays damaged, newer, unreadable or shared until the user acts
+            message="Finzytrack cannot use the AI key it keeps on this computer. Nothing was saved or sent.",
+            data_safe=True,  # the file is never rewritten in this state, and no AI call is made
+            next_step="Copy the diagnostics and report a problem.",
+            details=AiFileUnavailableDetails,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_SAVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # a write that failed just now may pass
+            message="Not saved: Finzytrack could not save the key or request header. Nothing changed.",
+            data_safe=True,  # the write failed before its rename: the old file is on disk
+            next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
+            details=None,
+        ),
+        ErrorSpec(
+            ErrorCode.AI_KEY_NOT_MOVED,
+            ErrorClass.UNAVAILABLE,
+            retryable=True,  # saving the address again with the same answer may pass
+            message=(
+                "The address is saved, but the key and request headers could not be changed. They stay with the old "
+                "address and are not sent to the new one."
+            ),
+            data_safe=True,  # the keys file is as it was; the AI is not used until the question is answered
+            next_step="Save the address again and answer the question about the key.",
+            details=AiAddressQuestionDetails,
         ),
         ErrorSpec(
             ErrorCode.BUSY,

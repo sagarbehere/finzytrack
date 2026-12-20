@@ -187,6 +187,14 @@ REGISTRY: tuple[StateEntry, ...] = (
         "a new key)",
     ),
     StateEntry(
+        "app.platform.ai_provider",
+        "AiProvider",
+        "UserContainer",  # S1508 (AI0a2): the AI provider's settings, key and headers, asked by `ai.provider.*`
+        "one lock and the `Llm` (`LazyLlm`: the adapter once loaded, which keeps nothing between calls); nothing read "
+        "is kept (each read is of the files now: the settings at most MAX_BYTES, 16 KiB, the keys at most 64 KiB)",
+        "none needed beyond the bound: nothing grows",
+    ),
+    StateEntry(
         "app.platform.change_limit",
         "ChangesPerHour",
         "UserContainer",  # S1008 (BL-0518 K2): each AI app's changes in the last hour, asked by every open's apply
