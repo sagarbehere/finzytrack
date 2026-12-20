@@ -246,7 +246,11 @@ def test_a_comment_with_a_control_character_is_damaged(line: bytes) -> None:
     assert isinstance(parse(b'A="1"\n' + line), Damaged)
 
 
-@pytest.mark.parametrize("line", [b"imap " + b"[" * 60000 + b"\n", b'imap ["' + b"[" * 60000 + b"\n"])
+@pytest.mark.parametrize(
+    "line",
+    [b"imap " + b"[" * 60000 + b"\n", b'imap ["' + b"[" * 60000 + b"\n"],
+    ids=["bare", "in-a-string"],  # short ids: pytest puts the id in an environment variable, 32767 chars on Windows
+)
 def test_a_deeply_nested_line_is_damaged_not_a_crash(line: bytes) -> None:
     """RT-4: JSON nested past the interpreter's recursion limit is damaged, never an exception."""
     assert isinstance(parse(line), Damaged)

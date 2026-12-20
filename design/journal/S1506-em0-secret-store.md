@@ -92,6 +92,17 @@
 ## Golden changes
 - none
 
+## Post-landing CI fix (2026-12-20, in S1507's fix round)
+- CI on the landing 92db6822 was red on backend-windows (rest): `tests/platform/test_secrets_file.py`'s
+  `snapshot` keyed entries with the OS's separator (`secrets\\...` on Windows), so two tests looked up `secrets/...`
+  and failed; `test_remove_workspace_syncs_the_folder` hooked `app_files.full_sync`, which Windows never calls (it
+  flushes the folder's handle, `windows_files.flush`); and `test_secrets_format.py`'s two deeply nested lines used the
+  60,000-byte line as the test id, which pytest puts in `PYTEST_CURRENT_TEST`, past Windows' 32,767-character limit for
+  an environment variable. Fixed in the tests only: keys built with `as_posix()`, the sync hooked per OS, short ids.
+  The product has no separator assumption: the store names its file through `app_files` with the folder and the name
+  apart. Run on macOS; Windows is proven by the next CI run.
+
 ## Retro
 - Build ~6 h, fix ~3 h, 3 verifier rounds (2 fix rounds: the second went to the owner, "Small fix (Rec.)") and one security red team; findings 0H / 2M / 14L (verifier F-1..F-7, R2-1..R2-5, V3-1 and V3-1b; red team RT-1..RT-4 and Q1-Q4). Cheaper gate: the Neighbours list should have named "a crash's leftover temporary at the removed name" and "a removal that fails half way", which would have caught RT-1 and R2-1 at the brief. Process checks: privacy scan 0 catch / 3 false positive (the keyword rule on code names, prose and invented keys; D11); generated 1 catch (contracts out of date) / 0 false positive; retired terms, deferrals, invariants and capabilities did not fire; the meta-tests' concept counter 1 catch (a hand-written `format`), the money/dates check 1 catch (JSON without `parse_float`), the push-gate inventory 1 catch / 0 false positive; the guard hook 1 refusal (D10: a copy over a generated file).
+- Post-landing: CI's Windows job caught three test-only OS assumptions (a path separator, the folder sync's Windows form, a test id past Windows' environment limit); cheaper gate: build snapshot keys with `as_posix()` and give large parametrized values short ids.
 - Daily batch: EM0 (the secret store) is built and verified; the store's write is now addressed to the workspace rather than the app (D3), and Forget's removal order is the owner's "Small fix (Rec.)".

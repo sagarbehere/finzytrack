@@ -21,6 +21,7 @@ import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -74,7 +75,7 @@ def snapshot(root: Path) -> dict[str, bytes | str]:
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         for name in dirnames + filenames:
             p = Path(dirpath) / name
-            rel = str(p.relative_to(root))
+            rel = p.relative_to(root).as_posix()  # one separator on every OS (CI on S1506's landing, Windows)
             if p.is_symlink():
                 out[rel] = "link:" + os.readlink(p)
             elif p.is_file():
@@ -481,14 +482,25 @@ def test_remove_workspace_syncs_the_folder(app: AppFolder, monkeypatch: pytest.M
 
     store = SecretStore(app)
     saved(store, A, MAIL, PW)
-    synced: list[int] = []
-    real = app_files.full_sync
+    synced: list[object] = []
+    if sys.platform == "win32":  # Windows flushes the folder's handle (`windows_files.flush`), never `full_sync`
+        from app.platform.adapters import windows_files
 
-    def recording(fd: int) -> None:
-        synced.append(fd)
-        real(fd)
+        real_flush = windows_files.flush
 
-    monkeypatch.setattr(app_files, "full_sync", recording)
+        def flushing(*args: Any) -> None:
+            synced.append(args[1])
+            real_flush(*args)
+
+        monkeypatch.setattr(windows_files, "flush", flushing)
+    else:
+        real = app_files.full_sync
+
+        def recording(fd: int) -> None:
+            synced.append(fd)
+            real(fd)
+
+        monkeypatch.setattr(app_files, "full_sync", recording)
     assert store.remove_workspace(A) is True
     assert synced, "no folder sync after the removal"
 
