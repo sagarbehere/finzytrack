@@ -25,7 +25,15 @@ export default defineConfig({
   forbidOnly: true,
   retries: 0,
   ...(gatedWorkers > 0 ? { workers: gatedWorkers } : {}),
-  use: { baseURL: PREVIEW },
+  // S1029: on CI (GitHub sets `CI`) a failed test keeps its trace, screenshot and video in `test-results/`, which the
+  // frontend job uploads, so a failure seen only on the Linux runner can be read without guessing; local runs record
+  // nothing extra
+  use: {
+    baseURL: PREVIEW,
+    ...(process.env['CI']
+      ? { trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure' }
+      : {}),
+  },
   projects: [
     { name: 'chromium', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Chrome'], ...west } },
     { name: 'webkit', testIgnore: ['gallery/**', 'perf/**'], use: { ...devices['Desktop Safari'], ...west } },

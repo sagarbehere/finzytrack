@@ -378,6 +378,14 @@ jobs:
         run: pnpm exec playwright install-deps chromium webkit
       - name: acceptance flows through the harness (Chromium and WebKit west of UTC, Chromium in Kolkata)
         run: pnpm -s e2e
+      # S1029: the traces, screenshots and videos of failed flows (invented gallery and demo data only), kept a week
+      - name: Keep the failed flows' traces for a week
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failures
+          path: frontend/test-results/
+          retention-days: 7
   shell:
     # The Tauri desktop shell (S0010; ADR-0007; ARCHITECTURE.md §5): format, pedantic clippy and unit tests on
     # Linux. Packaged builds and --smoke-test on three OSes: packaged.yml (S0012).
