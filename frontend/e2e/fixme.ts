@@ -25,10 +25,14 @@ export function fixme(meta: FixmeMeta): TestDetails {
  *   fixmeOnLinuxWebkit({ id, due, until, reason }, browserName)
  * `scripts/check_invariants.py` accepts exactly that form: `id` an open row whose milestone is `due`, `until` a date
  * no later than 7 days ahead and not past (IMP-0123), and never in a file tagged with an invariant. */
+// Kept while no test uses it (S1030: both BL-1075 uses removed), as IMP-0144's mechanism for the next Linux-WebKit-only
+// failure; `@public` tells knip the unused export is meant.
+/** @public */
 export interface PlatformFixmeMeta extends FixmeMeta {
   until: string
 }
 
+/** @public */
 export function fixmeOnLinuxWebkit(meta: PlatformFixmeMeta, browserName: string): void {
   test.fixme(
     process.platform === 'linux' && browserName === 'webkit',

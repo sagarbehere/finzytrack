@@ -7,6 +7,10 @@
 //   follows its end (no follow on append), and a distance is never below 0, so the view is never at the end by that
 //   test: a block that grows in or below the view moves nothing; one wholly above it still keeps the view in place.
 // - `placeKeeper` (S1030): a block that changes size is judged against where the view was when the browser reported it.
+//   Stated limit (owner, 2026-12-20: "Preload the font (Rec.)"): a size report that the browser itself delivers late,
+//   after a scroll, is still judged where the view is then, so the view can move by the growth of rows that grew
+//   before the scroll; the web font is loaded at the start (app/fontPreload.ts) so rows are first measured at their final
+//   size. One mechanism that keeps the place by what the page shows is BL-1076.
 // The pinned library's behaviour under these options is held by `tests/unit/components/table/anchor.test.ts`.
 
 /** The virtualizer's anchoring options, spread into its options. */

@@ -5,7 +5,6 @@
 // "Breaks balance" and "Recorded by a newer Finzytrack" ran past the cell); a list without the three longest words.
 import type { Locator, Page } from '@playwright/test'
 
-import { fixmeOnLinuxWebkit } from '../fixme'
 import { expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
 import { quietDevClient } from './devClient'
@@ -87,16 +86,7 @@ test.describe('[CAP-ACT-PAGE] the Status words wrap in their cell (S1029, UX-9)'
   // S1029: a wider font (the Linux runner's, a person's own) must not push Status's words over When: the cell's
   // markers wrap inside it. Letter spacing stands in for a wider font on every runner. Must not pass: a marker kept on
   // one line ("Cannot tell whether undone" ran past its cell on CI's WebKit; here "Breaks balance" too).
-  test('with a wider font the Status words still stay in their cell', async ({ page, browserName }) => {
-    fixmeOnLinuxWebkit(
-      {
-        id: 'BL-1075',
-        due: 'Platform',
-        until: '2026-12-27',
-        reason: 'held until a CI run shows it green on the Linux runner with S1030 (the walk waits for the drawn view)',
-      },
-      browserName,
-    )
+  test('with a wider font the Status words still stay in their cell', async ({ page }) => {
     await walkStatus(page)
   })
 

@@ -10,6 +10,8 @@
 import '@fontsource-variable/inter/wght.css'
 import '../theme.css'
 
+import { preloadFont } from '../fontPreload'
+
 import { createApp } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 
@@ -23,6 +25,9 @@ import { installReturnFocus } from '../returnFocus'
 import { installPlatform } from '../shell/platform'
 import PerfPage from './PerfPage.vue'
 import { burn, closeKeyTask, firstBlockDrawn, noteAnswer, startRecord } from './record'
+
+// S1030 (BL-1075): the web font's file is fetched now, so rows are first laid out in it (app/fontPreload.ts)
+preloadFont()
 
 const params = new URLSearchParams(window.location.search)
 /** A whole number from the query, within [0, max], else `fallback`. */
