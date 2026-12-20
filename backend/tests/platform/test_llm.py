@@ -28,7 +28,7 @@ import pytest
 from pydantic import BaseModel
 
 from app.domain.text import Secret
-from app.platform.adapters.llm import MAX_ANSWER_BYTES, PydanticAiLlm
+from app.platform.adapters.llm import MAX_ANSWER_BYTES, SENT_HEADERS, PydanticAiLlm
 from app.platform.llm import FailWhy, Image, Kind, Limits, LlmFailed, Text, Tool, TurnResult, words
 from tests.platform.llm_fakes import (
     ANTHROPIC_ADDRESS,
@@ -226,6 +226,35 @@ def test_the_environment_adds_nothing_to_the_request(
     text = repr(seen.raw_headers)
     for leaked in ("env", "netrc", "proxy"):
         assert leaked not in text.lower(), text
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic"])
+def test_only_six_non_secret_header_names_can_carry_the_environments_values(
+    kind: Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Round 2, R2-1 (a stated limit): the SDKs' `*_CUSTOM_HEADERS` variables may set a header the guard sends by name,
+    so their value can reach the wire under `accept`, `anthropic-beta`, `anthropic-version`, `content-type`,
+    `content-length` or `transfer-encoding` only (the last three can break the request's framing: the call then
+    fails, nothing is disclosed); never under any other name, and never as the key or an auth header (each name of
+    `SENT_HEADERS` and the auth names tried)."""
+    names = [*sorted(SENT_HEADERS), "host", "authorization", "x-api-key", "api-key", "cookie", "proxy-authorization"]
+    custom = "\n".join(f"{name}: ENV-{name}" for name in names)
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", custom)
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", custom)
+    p = provider(kind, answer_reply(kind))
+    run(read, p)
+    from_env = {name for name, value in p.seen[0].raw_headers if "ENV-" in value}
+    assert from_env <= {
+        "accept",
+        "anthropic-beta",
+        "anthropic-version",
+        "content-type",
+        "content-length",
+        "transfer-encoding",
+    }, from_env
+    assert "user-agent" not in from_env  # the SDKs set their own
+    auth = "x-api-key" if kind == "anthropic" else "authorization"
+    assert dict(p.seen[0].raw_headers)[auth] == (KEY_TEXT if kind == "anthropic" else f"Bearer {KEY_TEXT}")
 
 
 # --- the guard ---
@@ -711,9 +740,10 @@ def test_the_lazy_llm_loads_the_adapter_on_a_worker_thread(monkeypatch: pytest.M
     threads: list[threading.Thread] = []
     real = importlib.import_module
 
-    def watched(name: str) -> Any:
-        threads.append(threading.current_thread())
-        return real(name)
+    def watched(name: str, package: str | None = None) -> Any:
+        if name == llm_lazy.ADAPTER:  # the libraries import their own parts this way too, while the client is built
+            threads.append(threading.current_thread())
+        return real(name, package)
 
     monkeypatch.setattr(llm_lazy.importlib, "import_module", watched)
     loop_thread: list[threading.Thread] = []
@@ -728,7 +758,9 @@ def test_the_lazy_llm_loads_the_adapter_on_a_worker_thread(monkeypatch: pytest.M
 
     with pytest.raises(LlmFailed) as failed:
         anyio.run(main)
-    assert failed.value.why == "unreachable"  # the real adapter ran, against a closed port on this computer
+    # the real adapter ran, against a closed port on this computer: refused at once, or (Windows retries a refused
+    # connection for about 2 s) not answered within the wait (CI on a446e72d)
+    assert failed.value.why in {"unreachable", "timed_out"}
     assert len(threads) == 1
     assert threads[0] is not loop_thread[0]
 
@@ -840,10 +872,11 @@ def test_a_long_answer_that_keeps_arriving_is_not_cut(kind: Kind) -> None:
 
 
 def test_a_slow_steady_upload_is_not_cut() -> None:
-    """F2: a server on this computer that takes the request's body slowly but steadily (about 256 KiB every 0.1 s, some
-    3 s for an 8 MB body) and then answers at once: the upload is progress, so a 1 s wait does not cut it. Runs the
-    production transport (round 1, F5). The wait sees progress when the system takes the bytes, so a wait shorter than
-    the time the system's send buffer takes to drain would still cut it (the docstring's stated limit)."""
+    """F2: a server on this computer that takes the request's body slowly but steadily (about 2 MiB every 0.1 s, some
+    2.5 s for a 49 MB body) and then answers at once: the upload is progress, so a 2 s wait does not cut it. Runs the
+    production transport (round 1, F5). The wait sees progress when the system takes the bytes, so the system's
+    buffers drain unseen (the docstring's stated limit): Linux grows them to some 10 MB on loopback, about 0.5 s at
+    this rate, within the wait (CI on a446e72d cut the slower first version on Linux)."""
     answer = json.dumps(
         {
             "id": "c",
@@ -883,9 +916,9 @@ def test_a_slow_steady_upload_is_not_cut() -> None:
                 int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length")
             )
             got = len(rest)
-            while got < length:  # slowly, never silent for long: about 256 KiB, then 0.1 s
+            while got < length:  # slowly, never silent for long: about 2 MiB, then 0.1 s
                 burst = 0
-                while burst < 256 * 1024 and got + burst < length:
+                while burst < 2 * 1024 * 1024 and got + burst < length:
                     burst += len(await stream.receive(32768))
                 got += burst
                 await anyio.sleep(0.1)
@@ -894,7 +927,7 @@ def test_a_slow_steady_upload_is_not_cut() -> None:
                 + answer
             )
 
-    picture = Image(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 24000, "image/png")  # about 8 MB as base64
+    picture = Image(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 144000, "image/png")  # about 49 MB as base64
 
     async def main() -> Rows:
         raw = socket.socket()
@@ -913,7 +946,7 @@ def test_a_slow_steady_upload_is_not_cut() -> None:
                     "x",
                     [Text("x"), picture],
                     Rows,
-                    Limits(wait=1.0),
+                    Limits(wait=2.0),
                 )
             tg.cancel_scope.cancel()
         assert got is not None
@@ -922,7 +955,7 @@ def test_a_slow_steady_upload_is_not_cut() -> None:
     start = time.monotonic()
     got = anyio.run(main)
     assert got == Rows.model_validate(ANSWER)
-    assert time.monotonic() - start > 2.0  # the upload took twice the wait and more
+    assert time.monotonic() - start > 2.0  # the upload took longer than the wait
     assert "accept-encoding: identity" in seen[0]
 
 
@@ -1000,6 +1033,36 @@ def test_plain_http_to_localhost_only_when_the_name_is_this_computer(
             run(read, p, m)
         assert failed.value.why == "address_refused"
         assert p.seen == []
+
+
+def test_the_localhost_lookup_runs_off_the_loop_and_before_the_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Round 2, R2-2: the name is looked up on a worker thread, and before the key is read (a refused address reads
+    no key)."""
+    from app.platform.adapters import llm as adapter
+
+    order: list[tuple[str, threading.Thread]] = []
+
+    def lookup(*_: object, **__: object) -> list[tuple[object, ...]]:
+        order.append(("lookup", threading.current_thread()))
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("203.0.113.7", 1234))]
+
+    def counting_key() -> Secret | None:
+        order.append(("key", threading.current_thread()))
+        return Secret(KEY_TEXT)
+
+    monkeypatch.setattr(adapter.socket, "getaddrinfo", lookup)
+    loop: list[threading.Thread] = []
+    p = provider("openai", answer_reply("openai"))
+
+    async def main() -> None:
+        loop.append(threading.current_thread())
+        await read(p, model("openai", address="http://localhost:1234/v1"), None, counting_key)
+
+    with pytest.raises(LlmFailed) as failed:
+        anyio.run(main)
+    assert failed.value.why == "address_refused"
+    assert [what for what, _ in order] == ["lookup"]  # refused before the key was read
+    assert order[0][1] is not loop[0]
 
 
 def test_the_sdks_debug_switches_log_no_response_header(tmp_path: Path) -> None:

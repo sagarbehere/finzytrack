@@ -213,3 +213,22 @@
 | F7 | Low | d | CAP-AI-PROVIDERS' `adrs`, `code`, `tests` filled; `check_capabilities` and `check_generated` green. |
 | F8 | Low | d | Three doc slips: the new `[mapping.*]` entries moved from under the acknowledgments' comment to the mapping block; ARCHITECTURE §2.3's Fake column names the files (the OpenAI-compatible stub does exist: `LlmStub` in `scripts/acceptance/launcher.py`, S0030; its streaming is BL-0072); `Reply`'s `hang` and `pad` docstrings were already back in order in 7ebf50e9. |
 | RT-3, Q2, Q3, verifier question | — | — | Recorded for the chat's briefs as BL-1521 (no fix now, as dispatched). |
+- Round 2, head a446e72d: PASS WITH FINDINGS (fresh round, Full). Two Low (c), fixed with tests and docs only; no
+  further round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | c | The SDKs' `*_CUSTOM_HEADERS` values still reach the wire under names the guard sends; the test found six such names, not three: `accept`, `anthropic-beta`, `anthropic-version`, and the framing headers `content-type`, `content-length`, `transfer-encoding` (which can break the request; it then fails). No key or auth header can. Stated in the adapter's docstring and pinned by `test_only_six_non_secret_header_names_can_carry_the_environments_values`. The product option for a later round: build the SDK clients with their environment headers emptied, or set the framing headers from the body in the guard. |
+| R2-2 | Low | c | `test_the_localhost_lookup_runs_off_the_loop_and_before_the_key` (kills the verifier's `lookup_after_key` mutant, re-run here: killed). |
+| Q-a | — | c | CI on a446e72d was red on it, as asked: Linux's loopback buffers drained unseen past the 1 s wait. The test now uploads faster (about 20 MB/s) and longer (49 MB) with a 2 s wait, so the unseen drain (about 0.5 s) stays within it. The same run on Windows: `test_the_lazy_llm_loads_the_adapter_on_a_worker_thread` saw `timed_out` (Windows retries a refused connection) and now accepts either answer; run alone on macOS it also showed that its import hook refused the libraries' own two-argument imports (`setup_failed`), fixed. Both test-only. `test_keys_gate` failed there too, a Windows file-sharing race outside this slice (BL-1522). S1506's Windows tests passed. |
+
+## Retro
+- Build ~3 h, fix ~3 h (round 1, one High: the answer's bound on wire bytes), 2 verifier rounds and one security red team;
+  findings 1H / 4M / 7L (F1-F8, R2-1, R2-2; red team RT-1..RT-4, Q1-Q3). Cheaper gate: the Neighbours list should have
+  named "a compressed answer", "a slow upload" and "a key reader that raises" beside "a provider that hangs"; each was a
+  round-1 finding. Process checks: privacy scan 2 catch / 3 false positive (invented keys in tests, a run id read as an
+  account number); retired terms 1 catch; licence check 2 catch (the emscripten-only package, the classifier names);
+  the async-edge walk and the error-model scan 1 catch each (the history's parse and dump moved off the loop);
+  mutants 3 survivors over three runs (all closed or shown equivalent).
+- Daily batch: the AI provider's first layer is built (the `Llm` port and its Pydantic AI adapter, the key revealed in
+  one place, no compressed or unbounded answer); AI0a2 (provider settings) is next.

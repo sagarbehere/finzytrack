@@ -16,9 +16,14 @@ client is closed when it ends, however it ends. Two calls share nothing.
   redirect;
 - the headers: the SDKs' own protocol headers from `SENT_HEADERS` only, and the key in the kind's auth header
   (`Authorization: Bearer` for `openai`, `x-api-key` for `anthropic`), set here from the `Secret`, the one place the
-  value is revealed; with no key, no auth header. So nothing from the environment reaches the wire: the SDKs' own key
-  and header variables (`OPENAI_API_KEY`, `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `ANTHROPIC_AUTH_TOKEN`,
-  `ANTHROPIC_CUSTOM_HEADERS`, ...) and `.netrc` are dropped, and the SDKs get a placeholder key, never ours. No proxy
+  value is revealed; with no key, no auth header. So no key, auth header or other name from the environment reaches
+  the wire: the SDKs' key variables (`OPENAI_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, ...), `OPENAI_ORG_ID`, `.netrc` and
+  every other header are dropped, and the SDKs get a placeholder key, never ours. Stated limit (round 2, R2-1): the
+  SDKs' `OPENAI_CUSTOM_HEADERS` and `ANTHROPIC_CUSTOM_HEADERS` can set the value of a header the guard sends by name,
+  so a value from the environment can go out under `accept`, `anthropic-beta`, `anthropic-version`, `content-type`,
+  `content-length` or `transfer-encoding` (the last three can break the request, which then fails); none carries a
+  secret of ours. Building the SDK clients with their environment headers emptied would close it (a product change
+  for a later round, S1507's journal). No proxy
   from the environment either (a stated limit, BL-1519): the client is given its own transport (this guard), and
   `httpx2` mounts the environment's proxies only for a client built without one; `trust_env=False` is a second line;
 - the answer: `accept-encoding: identity` is asked for and an answer that carries a content encoding is refused
