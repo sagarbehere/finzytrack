@@ -1181,7 +1181,7 @@ The versions below are the newest stable releases published on or before **2026-
 | anthropic | 1.13.0 | since S1507; MIT (its wheel's licence text); 2.55.0 requires ≥1.12.1 |
 | openai | 3.27.0 | since S1507; Apache-2.0, pending legal advice (`licences.allow.toml`) |
 | httpx2 | 2.18.0 | since S1507: the HTTP client of the `openai` and `anthropic` SDKs and of Pydantic AI 2.55.0 (not `httpx`); the `Llm` adapter imports it for its request guard. Its `httpcore2` and `truststore` (the OS's certificate store) join the sidecar's runtime |
-| anyio | 4.15.1 | `to_thread`; a direct pin since S1507 (the `Llm` adapter's worker threads and limiter) |
+| anyio | 4.15.1 | `to_thread`; a direct pin since S1507 (the `Llm` adapter runs its blocking work on worker threads, in the pool its caller names) |
 | mcp-types | 2.3.0 | since S0232: the MCP protocol's revisions (`mcp_types.version`); the full `mcp` SDK is not used (shared-layer §4.1: its dependencies) |
 | portalocker | **3.2.0 (pinned on purpose; 4.4.0 exists)** | ADR-0005, ADR-0062: detecting a held legacy lock needs the same lock primitive and byte range as the legacy apps, which pin 3.2.0. Upgrading needs an ADR and INV-26's detection test |
 | structlog | 26.1.0 | EP-15 |
