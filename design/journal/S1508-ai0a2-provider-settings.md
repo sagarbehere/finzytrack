@@ -237,3 +237,22 @@
 - Round-1 mutants (`scripts/mutants.py`, on the lines the fix changed; the copy's own `backend/src` checked): 10 tried
   (the trailing dot, the extra's plain numbers, Keep for two hosts, Keep's header cap, the fingerprint, the red word
   and its negation, the total wait, the preset in the caps check, the scheme's case), 10 killed.
+- Round 2 (fresh, Full), head 9a18fc87: PASS WITH FINDINGS, three Low, no High and no (a)/(b). Tests and a row only; no
+  further round. The landing commit's parent is 9a18fc87, the head round 2 verified.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| R2-1 | Low | c | No test for the negations "can't"/"don't", "unable", "none"; four answers added to `test_llm.py::test_a_picture_is_read_only_when_the_answer_says_red` (kills the verifier's m1, run against its tree's own `src`). |
+| R2-2 | Low | c | No test for `_settled`'s Keep guard under a hand edit between the check and the write; `test_r2_keep_moves_nothing_when_a_hand_edit_adds_a_host_between_the_check_and_the_write` (kills m2, run against its tree). |
+| R2-3 | Low | e | The question names the first host while Remove drops every other host's entries: BL-1524 (options for AI0b's brief); BL-1523 also lists `AI_HEADERS_FULL` among `set`'s refusals. |
+
+## Retro
+- Build ~4 h, fix ~2 h, 2 verifier rounds and one security red team; findings 2H / 4M / 7L (RT1, F-1 High; RT3, F-2=RT2,
+  F-3, F-5 Medium; F-4, F-6, F-7, F-8, R2-1..R2-3 Low). Cheaper gate: the Neighbours list named "a hand edit" but not
+  "what the file this build writes reads back as" (F-1) nor "the host as the resolver sees it" (RT1); a round-trip
+  property test of the settings codec and a differential test of loopback against the resolver would have caught
+  both before review. Process checks: privacy scan 3 catch / 4 false positive (invented keys, the Keep answer read as a secret);
+  concept counter 2 false positive (a URL path class, a colon split); money check 1 catch (floats from JSON); async
+  edge walk 3 catch; mutants 1 survivor over 3 runs (an equivalent duplicate check, removed).
+- Daily batch: the AI provider can now be set up from operations (presets, key and request headers tied to their
+  address, the address-change question, Test connection, model list); its Settings screen (AI0b) is next.

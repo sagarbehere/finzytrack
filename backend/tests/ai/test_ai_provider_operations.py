@@ -855,3 +855,25 @@ def test_f3_the_wait_bounds_a_test_in_all_even_when_bytes_keep_arriving() -> Non
     assert refused.code == ErrorCode.AI_FAILED
     assert refused.details == AiFailedDetails("timed_out", words("timed_out"))
     assert elapsed < 2.5  # the drip alone would take about 4 s, within every silence of 5 s
+
+
+def test_r2_keep_moves_nothing_when_a_hand_edit_adds_a_host_between_the_check_and_the_write(rig: Rig) -> None:
+    """Round 2 (R2-2): the question was asked about one host; if another appears before the keys file is written,
+    Keep moves nothing (`_settled`), and the question stays open."""
+    rig.setup()
+    rig.ok("ai.provider.key.set", key_payload())
+    path = rig.app.path / SECRETS_FOLDER / APP_FILE
+    third = Origin("https", "third.example.test", 443)
+    real = rig.ai._replace  # pyright: ignore[reportPrivateUsage]
+
+    def write_then_edit(*args: Any, **kw: Any) -> None:
+        real(*args, **kw)  # the settings' write; then a hand edit of the keys file, before its change
+        entries = rig.entries()
+        path.write_bytes(encode_app(AppEntries({**entries.keys, third: Secret("key-for-third")}, {})))
+
+    rig.ai._replace = write_then_edit  # pyright: ignore[reportPrivateUsage]
+    got = rig.setup(OTHER, secrets="keep")  # privacy-scan: allow secret-entropy (an answer)
+    rig.ai._replace = real  # pyright: ignore[reportPrivateUsage]
+    assert rig.entries().origins() == {HERE, third}  # nothing moved
+    assert got["has_key"] is False
+    assert got["elsewhere"] is not None

@@ -1234,6 +1234,10 @@ def test_the_models_list_to_another_computer_over_http_is_refused_before_the_key
         "I cannot see any picture; none was shared with me.",
         "An error occurred.",
         "No",
+        "I can't see it; it may be red.",  # round 2 (R2-1): "can't" and "don't" end in "t"
+        "I don't see red.",
+        "Unable to say; red?",
+        "None, though red is a guess.",
     ],
 )
 def test_a_picture_is_read_only_when_the_answer_says_red(answer: str) -> None:
