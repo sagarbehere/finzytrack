@@ -11,15 +11,17 @@ ADR-0021 and its amendment of 2026-12-19; S1508).
 - `secrets/app.env`, the key and the request headers (`app.platform.secrets`, "`app.env`"), each saved with the
   **origin** of the address it was given for (`app.platform.origin`), changed through the secret store's lock.
 
-**The key and headers belong to their address** (T14; the ADR's amendment): `set_key` and `set_header` save them for
-the origin of the address saved now. A save of an address of another origin, while a key or header is saved for any
-origin but the new one, is refused (`AI_ADDRESS_QUESTION`, nothing written) unless it carries the answer: `remove`
-drops them, `keep` moves them to the new origin. The settings are written first, then the keys file; if that second
-write fails, the address is saved and the key and headers stay with the old origin (`AI_KEY_NOT_MOVED`). **While any
-key or header is saved for an origin other than the address's** (that failure, or a hand edit), **no AI call is made**:
-`ready()` refuses `AI_ADDRESS_QUESTION`, and the `KeySource` it hands the adapter refuses too, read again at the call.
-The `KeySource` gives the adapter only the credentials saved for the very origin the adapter's guard sends to, and
-refuses any other origin.
+**The key and headers belong to their address** (T14; the ADR's amendment): `set_key` and `set_header` save them for the
+origin of the address saved now. A save of an address of another origin, while a key or header is saved for any origin
+but the new one, is refused (`AI_ADDRESS_QUESTION`, nothing written) unless it carries the answer: `remove` drops them,
+`keep` moves them to the new origin. Keep is offered only when they are saved for one other origin (round 1, RT3: Keep
+never moves a key of a host the question did not name; with two or more only Remove is offered, `can_keep`), and never
+past 16 headers for the address (F-4: `AI_HEADERS_FULL`, nothing written). The settings are written first, then the keys
+file; if that second write fails, the address is saved and the key and headers stay with the old origin
+(`AI_KEY_NOT_MOVED`). **While any key or header is saved for an origin other than the address's** (that failure, or a
+hand edit), **no AI call is made**: `ready()` refuses `AI_ADDRESS_QUESTION`, and the `KeySource` it hands the adapter
+refuses too, read again at the call. The `KeySource` gives the adapter only the credentials saved for the very origin
+the adapter's guard sends to, and refuses any other origin.
 
 **Every AI call** goes through `ready()`: the `Model` (its kind, address, name, caps and the user's Advanced
 settings), the `KeySource` and the `Limits`, or a refusal: `AI_NOT_SET_UP` (no usable settings file, or no model when
@@ -30,6 +32,11 @@ the event loop (`anyio.from_thread`) within the wait (`wait` seconds in all, the
 most that long. A test records the caps it found for the saved model, only if the saved preset, address and model are
 still the ones tested (checked under the lock after the call).
 
+**A section's save never overwrites another's** (round 1, F-5; L-assistant §B.5 T28): `state()` answers the settings'
+`fingerprint` (a digest of the user's own settings; the caps a test records leave it as it is), and `save` takes the
+fingerprint the window's section was opened with: another save since is `SETTINGS_CHANGED`, nothing written, unless it
+saved these very settings (a repeat).
+
 **One lock** over both files' read, change and write (one `AiProvider` per app folder per process, built by the
 composition root), so two windows never interleave a question's answer with a key's save. **Nothing here logs**, and
 no answer holds a key or header value: `state()` gives whether a key is saved and the header names only.
@@ -37,6 +44,7 @@ no answer holds a key or header value: `state()` gives whether a key is saved an
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import threading
@@ -238,7 +246,10 @@ def parse_settings(data: bytes) -> Settings | Literal["damaged", "newer"]:
         return "newer"
     if fmt != FORMAT or isinstance(fmt, bool):
         return "damaged"
-    found = _settings(got)
+    try:
+        found = _settings(got)
+    except (RecursionError, TypeError, ValueError):  # round 1 (F-1): a value no check here expected is damage
+        found = None
     return "damaged" if found is None else found
 
 
@@ -266,7 +277,11 @@ def _settings(got: dict[str, object]) -> Settings | None:
         return None
     if not _in(steps, STEPS, whole=True) or not _in(wait, WAIT, whole=True):
         return None
-    if not isinstance(extra, dict) or extra_problem(cast("dict[str, object]", extra)) is not None:
+    if not isinstance(extra, dict):
+        return None
+    # round 1 (F-1): the numbers were read exact (`Decimal`); the check and the request take them as JSON numbers
+    plain = cast("dict[str, object]", _plain(cast("dict[str, object]", extra)))
+    if extra_problem(plain) is not None:
         return None
     return Settings(
         preset=cast("PresetId", chosen),
@@ -277,7 +292,7 @@ def _settings(got: dict[str, object]) -> Settings | None:
         answer_tokens=cast("int | None", tokens),
         steps=cast("int", steps),
         wait=cast("int", wait),
-        extra=cast("dict[str, object]", _plain(cast("dict[str, object]", extra))),
+        extra=plain,
     )
 
 
@@ -321,6 +336,13 @@ class State:
     header_names: tuple[str, ...]
     elsewhere: str | None
     keys_problem: Problem | None
+    fingerprint: str
+    """The settings as this answer read them (round 1, F-5; T28): `ai.provider.set` takes it back."""
+
+
+def fingerprint(settings: Settings) -> str:
+    """The digest of the user's own settings: everything but the caps a test records."""
+    return hashlib.sha256(encode_settings(replace(settings, caps=None))).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -352,19 +374,26 @@ class AiProvider:
     # --- reads ---
 
     def _read(self) -> Settings | Problem | None:
+        return self._read_printed()[0]
+
+    def _read_printed(self) -> tuple[Settings | Problem | None, str]:
+        """The settings and the file's fingerprint (round 1, F-5; T28): a digest of the user's settings (the caps a
+        test records leave it unchanged, so a test never makes an open section stale), of the bytes of a file that is
+        not ours, `none` when there is no file, `unreadable` when it cannot be read."""
         try:
             data = read_app_file(self._app, FILE, MAX_BYTES + 1, private=True)
         except NotAFileError:
-            return "damaged"
+            return "damaged", "unreadable"
         except SharedFileError:
-            return "shared"
+            return "shared", "unreadable"
         except OSError:
-            return "unreadable"
+            return "unreadable", "unreadable"
         if data is None:
-            return None
-        if len(data) > MAX_BYTES:
-            return "damaged"
-        return parse_settings(data)
+            return None, "none"
+        found = "damaged" if len(data) > MAX_BYTES else parse_settings(data)
+        if isinstance(found, Settings):
+            return found, fingerprint(found)
+        return found, hashlib.sha256(data).hexdigest()
 
     def _entries(self) -> AppEntries:
         entries = self._secrets.entries()
@@ -378,12 +407,12 @@ class AiProvider:
             return self._state()
 
     def _state(self) -> State:
-        read = self._read()
+        read, printed = self._read_printed()
         settings = read if isinstance(read, Settings) else None
         problem: Problem | None = read if isinstance(read, str) else None
         entries = self._secrets.entries()
         if isinstance(entries, Unavailable):
-            return State(settings, problem, has_key=False, header_names=(), elsewhere=None, keys_problem=entries.why)
+            return State(settings, problem, False, (), None, entries.why, printed)
         here = None if settings is None else origin_of(settings.address)
         others = sorted(entries.origins() - {here} if here is not None else entries.origins())
         credentials = Credentials() if here is None else entries.credentials(here)
@@ -394,6 +423,7 @@ class AiProvider:
             header_names=tuple(name for name, _ in credentials.headers),
             elsewhere=others[0].label() if others else None,
             keys_problem=None,
+            fingerprint=printed,
         )
 
     def _saved(self) -> Settings:
@@ -407,23 +437,29 @@ class AiProvider:
     def _question(entries: AppEntries, here: Origin) -> None:
         others = sorted(entries.origins() - {here})
         if others:
-            raise error(ErrorCode.AI_ADDRESS_QUESTION, AiAddressQuestionDetails(here.label(), others[0].label()))
+            raise error(ErrorCode.AI_ADDRESS_QUESTION, _asked(here, others))
 
     # --- the settings ---
 
-    def save(self, new: Settings, answer: Answer | None) -> State:
-        """`ai.provider.set` (the module's docstring): the settings written whole, then the question's answer."""
+    def save(self, new: Settings, answer: Answer | None, expected: str | None = None) -> State:
+        """`ai.provider.set` (the module's docstring): the settings written whole, then the question's answer.
+        `expected`: the fingerprint the window's section was opened with (T28); another save since is
+        `SETTINGS_CHANGED`, unless it saved these very settings (a repeat). None: no check (a test's own call)."""
         here = origin_of(new.address)
         if here is None:
             raise error(ErrorCode.PROVIDER_URL_INSECURE)
         with self._lock:
-            old = self._read()
+            old, printed = self._read_printed()
+            if expected is not None and printed not in (expected, fingerprint(new)):
+                raise error(ErrorCode.SETTINGS_CHANGED)
             if old in ("newer", "unreadable", "shared"):
                 raise error(ErrorCode.AI_SETTINGS_UNAVAILABLE, AiFileUnavailableDetails(cast("Problem", old)))
             entries = self._entries()
             others = sorted(entries.origins() - {here})
-            if others and answer is None:
-                raise error(ErrorCode.AI_ADDRESS_QUESTION, AiAddressQuestionDetails(here.label(), others[0].label()))
+            if others and (answer is None or (answer == "keep" and len(others) > 1)):
+                raise error(ErrorCode.AI_ADDRESS_QUESTION, _asked(here, others))
+            if others and answer == "keep" and len(entries.moved_to(here).header_names(here)) > MAX_HEADERS:
+                raise error(ErrorCode.AI_HEADERS_FULL)  # round 1 (F-4): Keep would pass 16 headers for the address
             if isinstance(old, Settings) and old.same_model(new):
                 new = replace(new, caps=old.caps)  # the same model at the same address keeps what its test found
             else:
@@ -432,12 +468,17 @@ class AiProvider:
             if others:
                 done = self._secrets.change(lambda now: _settled(now, here, answer))
                 if isinstance(done, NotSaved):
-                    raise error(ErrorCode.AI_KEY_NOT_MOVED, AiAddressQuestionDetails(here.label(), others[0].label()))
+                    raise error(ErrorCode.AI_KEY_NOT_MOVED, _asked(here, others))
             return self._state()
 
     def _write(self, settings: Settings) -> None:
+        """The settings written whole; never a file this module would not read back as these settings (round 1,
+        F-1: such a write is refused before anything is written)."""
+        data = encode_settings(settings)
+        if parse_settings(data) != settings:  # pragma: no cover (a fault of ours: nothing is written)
+            raise error(ErrorCode.INTERNAL)
         try:
-            self._replace(self._app, FILE, encode_settings(settings))
+            self._replace(self._app, FILE, data)
         except ReplaceFailedError as e:
             if not e.replaced:
                 raise error(ErrorCode.AI_SETTINGS_NOT_SAVED) from None
@@ -493,6 +534,9 @@ class AiProvider:
     def ready(self, *, model: bool = True) -> Ready:
         """What an AI call needs, or its refusal (the module's docstring); `model=False` for the models list, which
         needs no model."""
+        return self._ready(model=model)[0]
+
+    def _ready(self, *, model: bool = True) -> tuple[Ready, Settings]:
         with self._lock:
             settings = self._saved()
             here = origin_of(settings.address)
@@ -504,7 +548,7 @@ class AiProvider:
         chosen = Model(settings.kind, settings.address, settings.model or "", caps, tuning)
         wait = float(settings.wait)  # not money: seconds
         limits = Limits(wait=wait, answer_tokens=settings.answer_tokens, steps=settings.steps)
-        return Ready(chosen, self._key_source(here), limits)
+        return Ready(chosen, self._key_source(here), limits), settings
 
     def _key_source(self, expected: Origin) -> KeySource:
         def source(asked: Origin) -> Credentials:
@@ -520,15 +564,11 @@ class AiProvider:
     def test(self) -> tuple[Probe, bool]:
         """Test connection on the saved provider; answers what it found and whether the caps were recorded (the
         module's docstring). From an operation's worker thread."""
-        ready = self.ready()
+        ready, tested = self._ready()
         found = _call(lambda: self._llm.probe(ready.model, ready.key, ready.limits), ready.limits.wait)
         with self._lock:
             now = self._read()
-            if not isinstance(now, Settings) or (now.kind, now.address, now.model) != (
-                ready.model.kind,
-                ready.model.address,
-                ready.model.name,
-            ):
+            if not isinstance(now, Settings) or not now.same_model(tested):  # round 1 (F-6): the preset too
                 return found, False  # changed since the test began: its caps are not this model's
             try:
                 self._write(replace(now, caps=ModelCaps(tools=found.tools, images=found.images)))
@@ -544,9 +584,16 @@ class AiProvider:
         )
 
 
+def _asked(here: Origin, others: list[Origin]) -> AiAddressQuestionDetails:
+    """The question's details: the new host, the first host they are saved for, and whether Keep is offered (only for
+    one host: round 1, RT3)."""
+    return AiAddressQuestionDetails(here.label(), others[0].label(), can_keep=len(others) == 1)
+
+
 def _settled(now: AppEntries, here: Origin, answer: Answer | None) -> AppEntries | None:
     """The question's answer applied to the keys file as it is now (None: nothing saved for another origin)."""
-    if not now.origins() - {here}:
+    others = now.origins() - {here}
+    if not others or (answer == "keep" and len(others) > 1):  # a hand edit meanwhile: Keep names one host only
         return None
     return now.moved_to(here) if answer == "keep" else now.only(here)
 

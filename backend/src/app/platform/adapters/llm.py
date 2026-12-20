@@ -64,6 +64,7 @@ output.
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 import time
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
@@ -664,7 +665,7 @@ class PydanticAiLlm:
             seen = await self._say(model, key, limits, [Text(_PROBE_IMAGE), Image(_RED_SQUARE, "image/png")])
         except LlmFailed:
             seen = ""
-        return Probe(seconds=seconds, tools=tools, images="red" in seen.lower())
+        return Probe(seconds=seconds, tools=tools, images=_says_red(seen))
 
     async def _say(self, model: Model, key: KeySource, limits: Limits, content: Sequence[Part]) -> str:
         """One plain text answer (the probe's), bounded to `_PROBE_ANSWER` characters."""
@@ -716,6 +717,18 @@ class PydanticAiLlm:
             raise LlmFailed(why)
         names = sorted({name for name in found if isinstance(name, str) and model_name_ok(name)})
         return tuple(names[:MAX_MODEL_NAMES])
+
+
+def _says_red(answer: str) -> bool:
+    """The picture was read (round 1, F-2/RT2): the answer names red as a word and says no "not", "no", "cannot" or
+    "can't" ("Red.", "It is red."; never "shared", "required", "not red", "I cannot see a picture")."""
+    words = _WORDS.findall(answer.lower())
+    return "red" in words and not (_NEGATIONS & set(words))
+
+
+_WORDS: Final = re.compile(r"[a-z]+")
+_NEGATIONS: Final = frozenset({"not", "no", "cannot", "t", "unable", "none"})
+"""`t` is the end of "can't", "don't", "isn't"."""
 
 
 class _Pong(BaseModel):

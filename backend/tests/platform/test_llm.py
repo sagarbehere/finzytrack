@@ -1223,3 +1223,26 @@ def test_the_models_list_to_another_computer_over_http_is_refused_before_the_key
     assert failed.value.why == "address_refused"
     assert asked == []
     assert p.seen == []
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "shared",
+        "It is required.",
+        "Not red.",
+        "I cannot see any picture; none was shared with me.",
+        "An error occurred.",
+        "No",
+    ],
+)
+def test_a_picture_is_read_only_when_the_answer_says_red(answer: str) -> None:
+    """Round 1 (F-2/RT2): "red" as a word, and no "not", "no" or "cannot" beside it."""
+    p = provider("openai", Reply(calls=(Call("final_result", {"ok": True}, "call_1"),)), Reply(text=answer))
+    assert run(lambda: llm(p).probe(model("openai"), key, LIMITS)).images is False
+
+
+@pytest.mark.parametrize("answer", ["Red", "red.", "It is red.", "RED"])
+def test_a_picture_named_red_is_read(answer: str) -> None:
+    p = provider("openai", Reply(calls=(Call("final_result", {"ok": True}, "call_1"),)), Reply(text=answer))
+    assert run(lambda: llm(p).probe(model("openai"), key, LIMITS)).images is True

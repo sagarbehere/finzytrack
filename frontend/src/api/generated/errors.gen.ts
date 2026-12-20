@@ -97,6 +97,7 @@ export const serverErrorClasses = {
   SESSION_HELD: 'conflict',
   SESSION_UNKNOWN: 'not_found',
   SESSION_UNREADABLE: 'unavailable',
+  SETTINGS_CHANGED: 'conflict',
   SIGN_INS_FULL: 'conflict',
   SIGN_INS_UNAVAILABLE: 'unavailable',
   SIGN_IN_NOT_SAVED: 'unavailable',

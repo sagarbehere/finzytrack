@@ -233,6 +233,7 @@ def test_the_codes_of_architecture_6_1_this_slice_raises_have_their_classes() ->
         "AI_KEYS_UNAVAILABLE": ErrorClass.UNAVAILABLE,
         "AI_KEY_NOT_SAVED": ErrorClass.UNAVAILABLE,
         "AI_KEY_NOT_MOVED": ErrorClass.UNAVAILABLE,
+        "SETTINGS_CHANGED": ErrorClass.CONFLICT,  # S1508 round 1 (F-5, T28)
         "BUSY": ErrorClass.UNAVAILABLE,
         "INTERNAL": ErrorClass.INTERNAL,
     }

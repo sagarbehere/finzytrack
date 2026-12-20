@@ -169,6 +169,7 @@ describe('[S0046] the generated API types', () => {
       | 'AI_KEYS_UNAVAILABLE'
       | 'AI_KEY_NOT_SAVED'
       | 'AI_KEY_NOT_MOVED'
+      | 'SETTINGS_CHANGED' // S1508 round 1 (T28)
       | 'BUSY' // S0232: the agents' calls in flight are bounded
       | 'REQUEST_TOO_LARGE'
       | 'INTERNAL'

@@ -5,7 +5,9 @@ the rules they keep are `app.platform.ai_provider`'s.
 - **`ai.provider.get`**: the provider's settings, whether a key is saved for the address, the request headers' names,
   the host a key or header is saved for when it is not the address's (`elsewhere`: the address-change question is
   still open), each file's problem, and the presets. Never a key or header value.
-- **`ai.provider.set {request_id, preset, address?, model?, advanced?, secrets?}`**: the settings, whole. `address`
+- **`ai.provider.set {request_id, preset, address?, model?, advanced?, secrets?, expected_fingerprint}`**: the settings,
+  whole; `expected_fingerprint` is `get`'s when the section opened (T28): another window's save since is
+  `SETTINGS_CHANGED`. `address`
   defaults to the preset's (required for Other OpenAI-compatible); https, or plain http to this computer only
   (`PROVIDER_URL_INSECURE`). **The address-change question** (T14): when a key or request header is saved for an
   origin other than the new address's, the save is refused (`AI_ADDRESS_QUESTION {host, saved_for}`, nothing
@@ -28,7 +30,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Final, Literal, Self, cast
 
-from pydantic import BaseModel, Field, JsonValue, StrictInt, model_validator
+from pydantic import BaseModel, Field, JsonValue, StrictFloat, StrictInt, model_validator
 
 from app.ops.context import OpContext
 from app.ops.fields import RerunRequestId, SecretText
@@ -98,6 +100,8 @@ class ProviderData(BaseModel, frozen=True):
     """The settings file's: not set up until it is fixed (`damaged`: the next save replaces it)."""
     keys_problem: Literal["damaged", "newer", "unreadable", "shared"] | None
     """The keys file's: nothing is sent and nothing saved until it is fixed."""
+    fingerprint: str
+    """The settings as read now: `ai.provider.set` takes it back as `expected_fingerprint` (T28)."""
     presets: list[PresetData]
 
 
@@ -135,6 +139,7 @@ def _data(state: State) -> ProviderData:
         elsewhere=state.elsewhere,
         problem=state.problem,
         keys_problem=state.keys_problem,
+        fingerprint=state.fingerprint,
         presets=[PresetData(id=p.id, label=p.label, address=p.address) for p in PRESETS],
     )
 
@@ -145,7 +150,7 @@ def _data(state: State) -> ProviderData:
 class AdvancedInput(BaseModel, frozen=True, extra="forbid"):
     """The Advanced settings (§B.5's table); a field left out takes its default."""
 
-    temperature: float | None = Field(default=DEFAULT_TEMPERATURE, ge=TEMPERATURE[0], le=TEMPERATURE[1])
+    temperature: StrictFloat | None = Field(default=DEFAULT_TEMPERATURE, ge=TEMPERATURE[0], le=TEMPERATURE[1])
     """None: the provider's own (for a model that refuses a temperature)."""
     answer_tokens: StrictInt | None = Field(default=None, ge=ANSWER_TOKENS[0], le=ANSWER_TOKENS[1])
     """None: the preset's default (Anthropic 8192; the server's own for OpenAI-compatible)."""
@@ -171,6 +176,9 @@ class SetProvider(BaseModel, frozen=True, extra="forbid"):
     advanced: AdvancedInput = Field(default_factory=AdvancedInput)
     secrets: Literal["remove", "keep"] | None = None
     """The address-change question's answer (the module's docstring)."""
+    expected_fingerprint: str = Field(min_length=1, max_length=64)
+    """`ai.provider.get`'s `fingerprint` when the section was opened (T28): another save since is
+    `SETTINGS_CHANGED`."""
 
     @model_validator(mode="after")
     def _in_form(self) -> Self:
@@ -252,7 +260,7 @@ def _set(ctx: OpContext, inp: SetProvider) -> ProviderData:
         wait=advanced.wait,
         extra=dict(advanced.extra),
     )
-    return _data(_provider(ctx).save(settings, inp.secrets))
+    return _data(_provider(ctx).save(settings, inp.secrets, inp.expected_fingerprint))
 
 
 def _set_key(ctx: OpContext, inp: SetKey) -> ProviderData:
@@ -319,6 +327,8 @@ SET: Final[Op[Any, Any]] = Op(
         ErrorCode.AI_SETTINGS_NOT_SAVED,
         ErrorCode.AI_KEYS_UNAVAILABLE,
         ErrorCode.AI_KEY_NOT_MOVED,
+        ErrorCode.AI_HEADERS_FULL,
+        ErrorCode.SETTINGS_CHANGED,
     ),
     run=_set,
     agents=False,

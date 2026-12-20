@@ -13,8 +13,10 @@ disagree (`app.platform.adapters.llm.check_address`), so the origin a key is sav
 go to. Accepted: printable ASCII with no space or backslash, at most `MAX_ADDRESS` characters; scheme `https`, or
 `http` to this computer only (`localhost` or a loopback IP literal; owner, draft 3 Q1: "A"); a host of letters,
 digits, `.`, `-` (an IDN host is written in its `xn--` form), or an IP literal (IPv6 in brackets, no zone); an
-optional port 1-65535; an optional path; no user or password, no query, no fragment. The host is lower-cased and
-loses one trailing dot; the port defaults by the scheme.
+optional port 1-65535; an optional path; no user or password, no query, no fragment. The scheme is read in any case.
+The host is lower-cased and nothing else: **a host ending in a dot is refused** (round 1, RT1: `127.0.0.1.` is no IP
+literal to the system's resolver but a name it looks up, so a host is judged, loopback included, exactly as the
+connection will use it); the port defaults by the scheme.
 """
 
 from __future__ import annotations
@@ -64,9 +66,7 @@ def loopback(host: str) -> bool:
 
 def _host(host: str) -> str | None:
     """The host's normal form, or None: a DNS name of ASCII labels, or an IP literal (no IPv6 zone)."""
-    host = host.lower()
-    if host.endswith("."):
-        host = host[:-1]
+    host = host.lower()  # S1508 round 1 (RT1): no trailing dot is taken off; a host ending in one is refused
     if not 1 <= len(host) <= MAX_HOST:
         return None
     if ":" in host:
@@ -98,7 +98,7 @@ def origin_of(address: str) -> Origin | None:
         port = parts.port
     except ValueError:
         return None
-    if parts.scheme not in ("https", "http") or not address.startswith(parts.scheme + "://"):
+    if parts.scheme not in ("https", "http") or address[: len(parts.scheme) + 3].lower() != parts.scheme + "://":
         return None
     if "@" in parts.netloc or parts.query or parts.fragment or "?" in address or "#" in address:
         return None

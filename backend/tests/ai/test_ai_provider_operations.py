@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import sys
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -89,7 +90,10 @@ class Rig:
         c = client(app, raise_app_exceptions=False)
         if name in ("ai.provider.get",):
             return c.get(f"/api/ops/{name}")
-        return c.request("POST", f"/api/ops/{name}", json=payload if payload is not None else {})
+        payload = dict(payload) if payload is not None else {}
+        if name == "ai.provider.set" and "expected_fingerprint" not in payload:  # the section opened just now (T28)
+            payload["expected_fingerprint"] = body(c.get("/api/ops/ai.provider.get"))["data"]["fingerprint"]
+        return c.request("POST", f"/api/ops/{name}", json=payload)
 
     def ok(self, name: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         r = self.call(name, payload)
@@ -275,7 +279,11 @@ def test_a_new_address_asks_and_saves_nothing_until_answered(rig: Rig) -> None:
     before = (rig.app.path / FILE).read_bytes()
     r = rig.call("ai.provider.set", {"request_id": uid(), "preset": "other", "address": OTHER, "model": "m"})
     assert body(r)["error"]["code"] == "AI_ADDRESS_QUESTION"
-    assert body(r)["error"]["details"] == {"host": "other.example.test", "saved_for": "ai.example.test"}
+    assert body(r)["error"]["details"] == {
+        "host": "other.example.test",
+        "saved_for": "ai.example.test",
+        "can_keep": True,
+    }
     assert (rig.app.path / FILE).read_bytes() == before
     assert rig.entries().origins() == {HERE}
 
@@ -587,3 +595,263 @@ def test_a_settings_file_another_account_may_change_is_not_used(rig: Rig) -> Non
     assert rig.code("ai.provider.set", {"request_id": uid(), "preset": "other", "address": OTHER}) == (
         "AI_SETTINGS_UNAVAILABLE"
     )
+
+
+# --- round 1 (verifier F-1..F-8, security red team RT1..RT3) ---
+
+
+@pytest.mark.error_code("PROVIDER_URL_INSECURE")
+@pytest.mark.parametrize("address", ["http://127.0.0.1.:1234/v1", "http://localhost.:1234/v1"])
+def test_rt1_a_loopback_name_with_a_trailing_dot_is_refused(rig: Rig, address: str) -> None:
+    """`127.0.0.1.` is a name the resolver looks up, not this computer: plain http to it is refused."""
+    assert rig.code("ai.provider.set", {"request_id": uid(), "preset": "other", "address": address}) == (
+        "PROVIDER_URL_INSECURE"
+    )
+    assert not (rig.app.path / FILE).exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"top_p": 0.9},
+        {"num_ctx": 4096, "top_k": 40},
+        {"options": {"mirostat_tau": 5.0, "stop": ["\n\n", 1.5], "seed": -3}, "presence_penalty": -0.25},
+    ],
+)
+def test_f1_extra_settings_with_numbers_are_saved_and_read_back(rig: Rig, extra: dict[str, Any]) -> None:
+    got = rig.setup(advanced={"extra": extra})
+    assert got["advanced"]["extra"] == extra
+    assert rig.ok("ai.provider.get")["advanced"]["extra"] == extra
+    assert rig.setup(advanced={"extra": extra})["problem"] is None  # saved again over the file it wrote
+    assert rig.ai.ready().model.tuning.extra == extra
+    rig.reply(Reply(text="OK"))
+    rig.ai.ready()  # nothing else refuses
+
+
+def test_f1_a_file_this_build_wrote_is_never_damaged_on_read(rig: Rig) -> None:
+    (rig.app.path / FILE).write_text(
+        json.dumps(
+            {
+                "format": 1,
+                "preset": "other",
+                "address": ADDRESS,
+                "model": "m",
+                "caps": None,
+                "temperature": 0.7,
+                "answer_tokens": None,
+                "steps": 12,
+                "wait": 120,
+                "extra": {"top_p": 0.95, "deep": {"x": [0.5]}},
+            }
+        )
+    )
+    got = rig.ok("ai.provider.get")
+    assert got["problem"] is None
+    assert got["advanced"]["extra"] == {"top_p": 0.95, "deep": {"x": [0.5]}}
+
+
+@pytest.mark.error_code("AI_ADDRESS_QUESTION")
+def test_rt3_keep_is_offered_only_for_one_host(rig: Rig) -> None:
+    rig.setup()
+    a, z = Origin("https", "a.example.test", 443), Origin("https", "z.example.test", 443)
+    path = rig.app.path / SECRETS_FOLDER / APP_FILE
+    path.parent.mkdir(mode=0o700)
+    path.write_bytes(encode_app(AppEntries({a: Secret("key-for-a"), z: Secret("key-for-z")}, {})))
+    path.chmod(0o600)
+    r = rig.call("ai.provider.set", {"request_id": uid(), "preset": "other", "address": OTHER, "model": "m"})
+    assert body(r)["error"]["details"]["can_keep"] is False
+    keep = {"request_id": uid(), "preset": "other", "address": OTHER, "model": "m", "secrets": "keep"}
+    assert rig.code("ai.provider.set", keep) == "AI_ADDRESS_QUESTION"
+    assert rig.entries().origins() == {a, z}  # nothing moved
+    assert rig.ok("ai.provider.get")["address"] == ADDRESS  # nothing saved
+    got = rig.setup(OTHER, secrets="remove")
+    assert got["elsewhere"] is None
+    assert rig.entries().origins() == frozenset()
+
+
+@pytest.mark.error_code("AI_HEADERS_FULL")
+def test_f4_keep_never_passes_sixteen_headers(rig: Rig) -> None:
+    rig.setup(OTHER)
+    for i in range(10):
+        rig.ok("ai.provider.header.set", header_payload(f"x-b{i}", "v"))
+    path = rig.app.path / SECRETS_FOLDER / APP_FILE
+    entries = rig.entries()
+    headers = dict(entries.headers)
+    for i in range(10):
+        headers[(HERE, f"x-a{i}")] = Secret("v")
+    path.write_bytes(encode_app(AppEntries({}, headers)))
+    before = (rig.app.path / FILE).read_bytes()
+    keep = {"request_id": uid(), "preset": "other", "address": ADDRESS, "model": "m", "secrets": "keep"}
+    assert rig.code("ai.provider.set", keep) == "AI_HEADERS_FULL"
+    assert (rig.app.path / FILE).read_bytes() == before
+    assert rig.entries().origins() == {HERE, THERE}
+
+
+@pytest.mark.error_code("SETTINGS_CHANGED")
+def test_f5_a_section_opened_before_another_windows_save_is_not_saved(rig: Rig) -> None:
+    rig.setup()
+    opened = rig.ok("ai.provider.get")["fingerprint"]  # both windows open the section
+    rig.ok("ai.provider.set", {"request_id": uid(), "preset": "other", "address": ADDRESS, "model": "m",
+                               "advanced": {"temperature": 0.7}, "expected_fingerprint": opened})  # fmt: skip
+    stale = {"request_id": uid(), "preset": "other", "address": ADDRESS, "model": "m2", "expected_fingerprint": opened}
+    assert rig.code("ai.provider.set", stale) == "SETTINGS_CHANGED"
+    got = rig.ok("ai.provider.get")
+    assert (got["model"], got["advanced"]["temperature"]) == ("m", 0.7)  # window 1's save stands
+    again = {"request_id": uid(), "preset": "other", "address": ADDRESS, "model": "m",
+             "advanced": {"temperature": 0.7}, "expected_fingerprint": opened}  # fmt: skip
+    assert rig.ok("ai.provider.set", again)["model"] == "m"  # a repeat of the save that won is no conflict
+
+
+def test_f5_a_test_leaves_the_sections_fingerprint_as_it_was(rig: Rig) -> None:
+    rig.setup()
+    opened = rig.ok("ai.provider.get")["fingerprint"]
+    rig.reply(Reply(calls=(Call("final_result", {"ok": True}, "c1"),)), Reply(text="Red."))
+    assert rig.ok("ai.provider.test", {"request_id": uid()})["recorded"] is True
+    assert rig.ok("ai.provider.get")["fingerprint"] == opened
+
+
+def test_f6_caps_are_not_recorded_when_the_preset_changed_meanwhile(rig: Rig) -> None:
+    rig.setup("http://127.0.0.1:1234/v1", preset="lm_studio")
+    real = rig.provider.handle
+    calls = {"n": 0}
+
+    async def handle(request: Any) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            settings = rig.ai.state().settings
+            assert settings is not None
+            await to_thread.run_sync(rig.ai.save, replace(settings, preset="other"), None)
+        return await real(request)
+
+    rig.provider.handle = handle
+    rig.reply(Reply(calls=(Call("final_result", {"ok": True}, "c1"),)), Reply(text="red"))
+    assert rig.ok("ai.provider.test", {"request_id": uid()})["recorded"] is False
+    assert rig.ok("ai.provider.get")["caps"] is None
+
+
+def test_f7_both_files_change_under_the_one_lock(rig: Rig) -> None:
+    """Every write of either file happens while the provider's lock is held, so a key's save never lands between an
+    address's save and its question's answer."""
+    held: list[bool] = []
+    real_settings, real_keys = rig.ai._replace, rig.store._replace  # pyright: ignore[reportPrivateUsage]
+
+    def settings_write(*args: Any, **kw: Any) -> None:
+        held.append(rig.ai._lock.locked())  # pyright: ignore[reportPrivateUsage]
+        real_settings(*args, **kw)
+
+    def keys_write(*args: Any, **kw: Any) -> None:
+        held.append(rig.ai._lock.locked())  # pyright: ignore[reportPrivateUsage]
+        real_keys(*args, **kw)
+
+    rig.ai._replace = settings_write  # pyright: ignore[reportPrivateUsage]
+    rig.store._replace = keys_write  # pyright: ignore[reportPrivateUsage]
+    rig.setup()
+    rig.ok("ai.provider.key.set", key_payload())
+    rig.ok("ai.provider.header.set", header_payload())
+    rig.setup(OTHER, secrets="keep")  # privacy-scan: allow secret-entropy (an answer)
+    rig.ok("ai.provider.key.clear", {"request_id": uid()})
+    assert len(held) == 6  # the settings three times, the keys file three times (key, header, the move)
+    assert all(held)
+
+
+def test_f7_two_windows_at_once_never_leave_a_key_for_another_address(rig: Rig) -> None:
+    import threading
+
+    rig.setup()
+    errors: list[BaseException] = []
+
+    def move() -> None:
+        for i in range(12):
+            try:
+                rig.ai.save(_with_address(rig, OTHER if i % 2 == 0 else ADDRESS), "keep")
+            except DomainError as e:
+                errors.append(e)
+
+    def keys() -> None:
+        for _ in range(12):
+            try:
+                rig.ai.set_key(Secret(KEY))
+            except DomainError as e:
+                errors.append(e)
+
+    threads = [threading.Thread(target=move), threading.Thread(target=keys)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(timeout=60)
+    assert not any(t.is_alive() for t in threads)
+    state = rig.ai.state()
+    assert state.elsewhere is None  # every key is saved for the address saved now
+    assert all(isinstance(e, DomainError) for e in errors)
+
+
+def _with_address(rig: Rig, address: str) -> Any:
+    settings = rig.ai.state().settings
+    assert settings is not None
+    return replace(settings, address=address)
+
+
+def test_f7_the_composition_root_wires_the_lazy_llm() -> None:
+    import ast
+    import inspect
+
+    import app.main
+
+    tree = ast.parse(inspect.getsource(app.main.build_user_container))
+    calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == "AiProvider"]
+    assert len(calls) == 1
+    (llm,) = [a for a in calls[0].args if isinstance(a, ast.Call)][-1:]
+    assert getattr(llm.func, "id", None) == "LazyLlm"
+
+
+def test_f7_no_log_line_at_the_products_levels_holds_an_address(rig: Rig, caplog: pytest.LogCaptureFixture) -> None:
+    """The product never lowers the root logger below WARNING (`test_logging_config.py`); at that level no line holds
+    the provider's address, key or headers. Stated limit: `httpx2` logs each request's URL at INFO."""
+    caplog.set_level(logging.WARNING)
+    rig.setup()
+    rig.ok("ai.provider.key.set", key_payload())
+    rig.ok("ai.provider.header.set", header_payload())
+    rig.call("ai.provider.set", {"request_id": uid(), "preset": "other", "address": OTHER, "model": "m"})
+    rig.reply(Reply(status=401, body=b"{}"))
+    rig.call("ai.provider.test", {"request_id": uid()})
+    logged = repr(rig.container.log.lines) + caplog.text
+    for text in ("example.test", KEY, CF):
+        assert text not in logged
+
+
+@pytest.mark.error_code("VALIDATION_FAILED")
+def test_f8_a_temperature_of_true_is_refused(rig: Rig) -> None:
+    payload = {"request_id": uid(), "preset": "other", "address": ADDRESS, "advanced": {"temperature": True}}
+    assert rig.call("ai.provider.set", payload).status_code == 422
+
+
+def test_f3_the_wait_bounds_a_test_in_all_even_when_bytes_keep_arriving() -> None:
+    """The adapter's wait is the longest silence; Test connection and the models list are also bounded in all by the
+    wait (`_call`), so a provider that drips an answer holds the worker thread at most that long."""
+    import anyio
+
+    import app.platform.ai_provider as module
+    from app.platform.errors.registry import AiFailedDetails
+    from app.platform.llm import Credentials, Limits, words
+    from tests.platform.llm_fakes import model
+
+    dripping = Provider(
+        "openai", [Reply(calls=(Call("final_result", {"ok": True}, "c1"),), pad=64 * 1024 * 40, drip=0.1)]
+    )
+    llm = PydanticAiLlm(transport=dripping.transport)
+
+    def call() -> Any:
+        return module._call(  # pyright: ignore[reportPrivateUsage]
+            lambda: llm.probe(model("openai"), lambda _o: Credentials(), Limits(wait=5.0)), 0.6
+        )
+
+    async def main() -> tuple[float, DomainError]:
+        start = anyio.current_time()
+        with pytest.raises(DomainError) as e:
+            await to_thread.run_sync(call)
+        return anyio.current_time() - start, e.value
+
+    elapsed, refused = anyio.run(main)
+    assert refused.code == ErrorCode.AI_FAILED
+    assert refused.details == AiFailedDetails("timed_out", words("timed_out"))
+    assert elapsed < 2.5  # the drip alone would take about 4 s, within every silence of 5 s

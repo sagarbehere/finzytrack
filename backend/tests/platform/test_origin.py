@@ -22,7 +22,7 @@ pytestmark = [pytest.mark.cap("CAP-AI-PROVIDERS")]
     [
         ("https://api.anthropic.com", Origin("https", "api.anthropic.com", 443)),
         ("https://API.Example.NET/v1", Origin("https", "api.example.net", 443)),
-        ("https://api.example.net./v1", Origin("https", "api.example.net", 443)),
+        ("HTTPS://api.example.net/v1", Origin("https", "api.example.net", 443)),  # round 1 (F-8): a scheme in any case
         ("https://api.example.net:8443/v1/", Origin("https", "api.example.net", 8443)),
         ("http://127.0.0.1:1234/v1", Origin("http", "127.0.0.1", 1234)),
         ("http://localhost:11434/v1", Origin("http", "localhost", 11434)),
@@ -64,6 +64,10 @@ def test_a_usable_address_has_its_origin(address: str, expected: Origin) -> None
         "https://" + "a" * 2050,
         "https://-bad.example/v1",
         "https://a..b.example/v1",
+        # round 1 (RT1): a host ending in a dot is a name the resolver looks up, never this computer's literal
+        "http://127.0.0.1.:1234/v1",
+        "http://localhost.:1234/v1",
+        "https://api.example.net./v1",
     ],
 )
 def test_an_unusable_address_has_no_origin(address: str) -> None:
@@ -91,7 +95,9 @@ def test_the_guard_never_reads_another_origin_than_the_one_saved(address: str) -
 
 
 def test_origin_parts_are_held_to_their_normal_form() -> None:
-    assert origin("https", "API.example.net.", 443) == Origin("https", "api.example.net", 443)
+    assert origin("https", "API.example.net", 443) == Origin("https", "api.example.net", 443)
+    assert origin("https", "api.example.net.", 443) is None  # round 1 (RT1): a trailing dot is never taken off
+    assert origin("http", "127.0.0.1.", 80) is None
     assert origin("http", "api.example.net", 80) is None
     assert origin("https", "api.example.net", 0) is None
     assert origin("https", "api.example.net", True) is None

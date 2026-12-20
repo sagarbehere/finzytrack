@@ -721,6 +721,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -740,6 +744,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -1010,6 +1015,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -1029,6 +1038,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -1311,6 +1321,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -1330,6 +1344,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -1599,6 +1614,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -1618,6 +1637,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -1893,6 +1913,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -1912,6 +1936,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -2116,11 +2141,18 @@
             ],
             "default": null,
             "title": "Secrets"
+          },
+          "expected_fingerprint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Fingerprint",
+            "type": "string"
           }
         },
         "required": [
           "request_id",
-          "preset"
+          "preset",
+          "expected_fingerprint"
         ],
         "title": "SetProvider",
         "type": "object"
@@ -2347,6 +2379,10 @@
             ],
             "title": "Keys Problem"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "presets": {
             "items": {
               "$ref": "#/$defs/PresetData"
@@ -2366,6 +2402,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -2373,12 +2410,14 @@
       },
       "errors": [
         "AI_ADDRESS_QUESTION",
+        "AI_HEADERS_FULL",
         "AI_KEYS_UNAVAILABLE",
         "AI_KEY_NOT_MOVED",
         "AI_SETTINGS_NOT_SAVED",
         "AI_SETTINGS_UNAVAILABLE",
         "INTERNAL",
         "PROVIDER_URL_INSECURE",
+        "SETTINGS_CHANGED",
         "VALIDATION_FAILED"
       ],
       "description": "Save the AI provider of this computer: its preset, address, model and Advanced settings (the window)."

@@ -2076,8 +2076,12 @@
         "type": "object"
       },
       "AiAddressQuestionDetails": {
-        "description": "The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):\n`host`, the address's host they would be kept for (\"keep them for api.example.net?\"); `saved_for`, the host they are\nsaved for now.",
+        "description": "The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):\n`host`, the address's host they would be kept for (\"keep them for api.example.net?\"); `saved_for`, the host they are\nsaved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep\nnever moves a key the question did not name, so with two or more hosts only Remove is offered).",
         "properties": {
+          "can_keep": {
+            "title": "Can Keep",
+            "type": "boolean"
+          },
           "host": {
             "title": "Host",
             "type": "string"
@@ -2089,7 +2093,8 @@
         },
         "required": [
           "host",
-          "saved_for"
+          "saved_for",
+          "can_keep"
         ],
         "title": "AiAddressQuestionDetails",
         "type": "object"
@@ -8978,6 +8983,7 @@
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
+                "SETTINGS_CHANGED": "#/components/schemas/SettingsChangedError",
                 "SIGN_INS_FULL": "#/components/schemas/SignInsFullError",
                 "SIGN_INS_UNAVAILABLE": "#/components/schemas/SignInsUnavailableError",
                 "SIGN_IN_NOT_SAVED": "#/components/schemas/SignInNotSavedError",
@@ -9356,6 +9362,9 @@
               },
               {
                 "$ref": "#/components/schemas/AiKeyNotMovedError"
+              },
+              {
+                "$ref": "#/components/schemas/SettingsChangedError"
               },
               {
                 "$ref": "#/components/schemas/BusyError"
@@ -14925,6 +14934,10 @@
             ],
             "title": "Elsewhere"
           },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
           "has_key": {
             "title": "Has Key",
             "type": "boolean"
@@ -15010,6 +15023,7 @@
           "elsewhere",
           "problem",
           "keys_problem",
+          "fingerprint",
           "presets"
         ],
         "title": "ProviderData",
@@ -17019,6 +17033,12 @@
           "advanced": {
             "$ref": "#/components/schemas/AdvancedInput"
           },
+          "expected_fingerprint": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Expected Fingerprint",
+            "type": "string"
+          },
           "model": {
             "anyOf": [
               {
@@ -17059,9 +17079,80 @@
         },
         "required": [
           "request_id",
-          "preset"
+          "preset",
+          "expected_fingerprint"
         ],
         "title": "SetProvider",
+        "type": "object"
+      },
+      "SettingsChangedError": {
+        "properties": {
+          "class": {
+            "const": "conflict",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "SETTINGS_CHANGED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "title": "Details",
+            "type": "null"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "SettingsChangedError",
         "type": "object"
       },
       "SignInInput": {

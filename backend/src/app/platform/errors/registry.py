@@ -157,6 +157,7 @@ class ErrorCode(StrEnum):
     AI_KEYS_UNAVAILABLE = "AI_KEYS_UNAVAILABLE"
     AI_KEY_NOT_SAVED = "AI_KEY_NOT_SAVED"
     AI_KEY_NOT_MOVED = "AI_KEY_NOT_MOVED"
+    SETTINGS_CHANGED = "SETTINGS_CHANGED"
     BUSY = "BUSY"
     REQUEST_TOO_LARGE = "REQUEST_TOO_LARGE"
     INTERNAL = "INTERNAL"
@@ -230,10 +231,12 @@ class AiFailedDetails:
 class AiAddressQuestionDetails:
     """The key or request headers are saved for another address (S1508; ADR-0021 amendment of 2026-12-19, T14):
     `host`, the address's host they would be kept for ("keep them for api.example.net?"); `saved_for`, the host they are
-    saved for now."""
+    saved for now; `can_keep`, whether Keep is offered: only when they are saved for that one host (round 1, RT3: Keep
+    never moves a key the question did not name, so with two or more hosts only Remove is offered)."""
 
     host: str
     saved_for: str
+    can_keep: bool
 
 
 type AiFileUnavailableWhy = Literal["newer", "unreadable", "shared", "damaged"]
@@ -1960,6 +1963,16 @@ def specs() -> tuple[ErrorSpec, ...]:
             data_safe=True,  # the keys file is as it was; the AI is not used until the question is answered
             next_step="Save the address again and answer the question about the key.",
             details=AiAddressQuestionDetails,
+        ),
+        # S1508 round 1 (F-5; L-assistant §B.5, T28): a section's save never overwrites another window's
+        ErrorSpec(
+            ErrorCode.SETTINGS_CHANGED,
+            ErrorClass.CONFLICT,
+            retryable=False,  # until the section is read again
+            message="Not saved: changed elsewhere since you opened this section.",
+            data_safe=True,  # refused before anything was written
+            next_step="Revert to see the saved settings, then make your change again.",
+            details=None,
         ),
         ErrorSpec(
             ErrorCode.BUSY,

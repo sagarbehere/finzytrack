@@ -198,3 +198,42 @@
 - **Stated limits:** a transient server error on Test connection's tool request reads as "cannot use tools" (the plain
   answer then passes); test again. The probe's picture check trusts a model that says "red". A hand edit of
   `ai_provider.json` while the app runs is read at the next call (no cache), as `agents.json` is not.
+
+## Decisions (fix round 1)
+- D16 (agent; RT1): a host ending in a dot is refused rather than normalised; the host is judged (loopback included)
+  exactly as the connection uses it. An address like `https://api.example.net./v1` is refused too (refuse first; no
+  one needs it).
+- D17 (agent; F-1): the settings file is read with exact numbers (INV-06) and the extra settings turned into JSON
+  numbers before their check; a value no check expects reads as damaged (the next save replaces it); and the provider
+  never writes a settings file it would not read back as the same settings (`_write` checks the round trip first).
+- D18 (agent; RT3, F-4): Keep is offered only when the key and headers are saved for one other host (`can_keep` in the
+  question's details); with two or more, only Remove. Keep that would pass 16 headers is `AI_HEADERS_FULL`, nothing
+  written.
+- D19 (orchestrator's decision on F-5, applied): `ai.provider.get` answers a `fingerprint` (a digest of the user's own
+  settings, so a test's recorded caps leave it as it is) and `ai.provider.set` takes `expected_fingerprint`;
+  another save since is `SETTINGS_CHANGED` (the design's code and words), unless it saved the same settings (a repeat).
+- D20 (agent; F-2/RT2): a picture is read only when the answer has "red" as a word and no negation ("not", "no",
+  "cannot", "can't", "unable", "none").
+- D21 (agent; F-7): `httpx2` logs each request's URL at INFO; the product's root logger stays at WARNING (nothing
+  lowers it: `test_logging_config.py`), so no line holds the address; the test runs at that level. Stated limit: a
+  future debug log level (CAP-SET-LOGGING) must keep library INFO records out, or they carry the provider's URL.
+
+## Verifier
+- Round 1, head d042ff43: verifier FAIL (F-1 High) and security red team FAIL (RT1 High). Fixed in the round-1 range;
+  mutants on the changed lines below.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT1 | High | a | `127.0.0.1.` passed as loopback after the trailing dot was taken off, while the connection looks it up as a name; a trailing dot is now refused (D16); `test_origin.py` unusable cases, `test_rt1_a_loopback_name_with_a_trailing_dot_is_refused`. |
+| F-1 | High | a | Extra settings with a fraction broke the read (Decimal into `json.dumps`): set answered INTERNAL after writing, every later call INTERNAL; fixed read path and round-trip check (D17); `test_f1_extra_settings_with_numbers_are_saved_and_read_back` (3 cases), `test_f1_a_file_this_build_wrote_is_never_damaged_on_read`. |
+| RT3 | Medium | a | Keep with two other hosts moved a key from a host the question did not name; Keep now only for one host (D18); `test_rt3_keep_is_offered_only_for_one_host`. |
+| F-2 = RT2 | Medium | a | "red" matched inside "shared", "required", "not red"; whole word, no negation (D20); `test_llm.py::test_a_picture_is_read_only_when_the_answer_says_red` (6), `::test_a_picture_named_red_is_read` (4). |
+| F-3 | Medium | c | No test that the total wait bounds `_call`; `test_f3_the_wait_bounds_a_test_in_all_even_when_bytes_keep_arriving` (kills the verifier's m15). |
+| F-4 | Low | a | Keep could merge past 16 headers; refused (D18); `test_f4_keep_never_passes_sixteen_headers`. |
+| F-5 | Medium | a | §B.5 T28's fingerprint rule was not applied; applied (D19); `test_f5_a_section_opened_before_another_windows_save_is_not_saved`, `test_f5_a_test_leaves_the_sections_fingerprint_as_it_was`. |
+| F-6 | Low | d | Caps compared kind, address and model, not the preset; `Settings.same_model` now; `test_f6_caps_are_not_recorded_when_the_preset_changed_meanwhile`. |
+| F-7 | Low | c | The brief's lock test, the LazyLlm wiring and the address in the log were untested; `test_f7_both_files_change_under_the_one_lock`, `test_f7_two_windows_at_once_never_leave_a_key_for_another_address`, `test_f7_the_composition_root_wires_the_lazy_llm`, `test_f7_no_log_line_at_the_products_levels_holds_an_address` (D21). |
+| F-8 | Low | d | BL-1523 records `address` (not `base_url`) and the added `get` fields; an upper-case scheme is accepted (`test_origin.py`, `HTTPS://`); temperature is `StrictFloat` (`test_f8_a_temperature_of_true_is_refused`). |
+- Round-1 mutants (`scripts/mutants.py`, on the lines the fix changed; the copy's own `backend/src` checked): 10 tried
+  (the trailing dot, the extra's plain numbers, Keep for two hosts, Keep's header cap, the fingerprint, the red word
+  and its negation, the total wait, the preset in the caps check, the scheme's case), 10 killed.
