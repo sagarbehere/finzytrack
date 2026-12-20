@@ -130,6 +130,21 @@ test.describe('[CAP-ACT-PAGE] rows that arrive in front (S1027, BL-1067)', () =>
     await expect(line).toHaveCount(0)
   })
 
+  // S1029: CI's Linux WebKit ran its own scroll anchoring on top of the table's ("scrollTop 900 → 1277", the row at
+  // the top moved 270 px) though the region computes `overflow-anchor: none`; the table's contents opt out too, so no
+  // engine finds an anchor in them. Must not pass: any element in the region that a browser may anchor to (the base:
+  // the table and its rows computed `auto`).
+  test('the browser never anchors in the region: nothing in it may be a scroll anchor', async ({ page }) => {
+    await openActivity(page, 'count=40&delay=20')
+    await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
+    const anchorable = await region(page).evaluate((el) =>
+      [el, ...el.querySelectorAll('*')]
+        .filter((e) => getComputedStyle(e).overflowAnchor !== 'none')
+        .map((e) => e.tagName.toLowerCase()),
+    )
+    expect(anchorable).toEqual([])
+  })
+
   test('scrolled down, then scrolled back to the top by hand: the line leaves', async ({ page }) => {
     await openActivity(page, 'count=40&delay=20')
     await settled(page)

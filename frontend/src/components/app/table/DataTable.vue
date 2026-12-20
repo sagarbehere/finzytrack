@@ -58,7 +58,9 @@
 //   the read's, B.1.3). **The view does not jump** when pages leave or come back above it: the virtualizer keeps the
 //   block at the top of the view where it was when the first or last block changes (`anchorTo: 'end'`, by block id),
 //   and a block that comes back keeps its measured height. The browser's own scroll anchoring is off on the region
-//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height. **S1023:** a block measured
+//   (`overflow-anchor: none`): WebKit's moved the view a second time by the same height. **S1029:** and on everything in
+//   it: Linux WebKit anchored the region though it computed `none` (CI: the view moved by the new rows' height again),
+//   and by the spec an element that opts out is never chosen as an anchor. **S1023:** a block measured
 //   taller than its estimate never moves the view unless it lies wholly above it, so a list opens at its top, its
 //   first rows in view (`anchor.ts`; before, a list estimated shorter than its region followed its end down).
 //   **S1027 (BL-1067; owner, 2026-12-19: "C"):** a list at its very top (offset 0, no page left above) shows the rows
@@ -1529,7 +1531,7 @@ defineExpose({ selection, activeCell, activateBlock })
         :aria-label="props.label"
         :aria-busy="kind === 'loading' ? 'true' : undefined"
         :tabindex="regionStop ? -1 : undefined"
-        class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2"
+        class="relative min-h-0 flex-1 overflow-auto rounded-xl [overflow-anchor:none] focus-visible:outline-2 [&_*]:[overflow-anchor:none]"
         :class="cardMode ? '' : 'bg-card shadow-card'"
         @blur="regionStop = false"
         @scroll.passive="onScroll"

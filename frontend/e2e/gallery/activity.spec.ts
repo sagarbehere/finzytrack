@@ -652,15 +652,19 @@ test.describe('[CAP-ACT-PAGE] the columns do not collide (S1027, UX-9)', () => {
       })
     const region = page.getByRole('region', { name: 'Changes' })
     const seen: string[] = []
-    // the top of the list, then its end (the rows are drawn only near the view)
-    for (const end of [false, true]) {
-      await region.evaluate((e, toEnd) => {
-        e.scrollTop = toEnd ? e.scrollHeight : 0
-      }, end)
+    // the whole list, half a view at a time (the rows are drawn only near the view; how many fit depends on the font:
+    // on CI's Linux WebKit the middle rows were never drawn by a look at the top and the end only, S1029)
+    for (let step = 0; step < 40; step++) {
       await settled(page)
       const { words, over } = await statusCells()
       expect(over).toEqual([])
       seen.push(...words)
+      const atEnd = await region.evaluate((e) => {
+        const end = e.scrollTop + e.clientHeight >= e.scrollHeight - 1
+        e.scrollTop += e.clientHeight / 2
+        return end
+      })
+      if (atEnd) break
     }
     for (const words of ['Breaks balance', 'Cannot tell whether undone', 'Recorded by a newer Finzytrack'])
       expect(
