@@ -1,0 +1,127 @@
+// [EP-31] [CAP-ACT-PAGE] The view keeps its place when rows arrive in front of a list scrolled down (S1027, BL-1067;
+// owner, 2026-12-19, in session: "C"), in real Chromium and WebKit over the invented Activity server: the row at the
+// top of the view stays within a pixel, the view never moves up, and nothing in the table's scroll region may be a
+// browser scroll anchor (the table keeps the place itself). Apart from `newRows.spec.ts` (S1029; owner, 2026-12-20:
+// "B now") so that file's keyboard proof runs everywhere while the place check waits for BL-1075 in WebKit on Linux.
+// Must not pass: the view moved when scrolled; an element in the region a browser may anchor to.
+import type { Page } from '@playwright/test'
+
+import { fixmeOnLinuxWebkit } from '../fixme'
+import { expect, test } from '../harness/fixtures'
+import { settled } from '../keys'
+import { quietDevClient } from './devClient'
+
+const WS = '0123456789abcdef' // the gallery harness's invented workspace (HARNESS_WORKSPACE)
+
+async function openActivity(page: Page, query: string): Promise<void> {
+  await page.clock.setSystemTime(Date.parse('2026-12-04T10:00:00Z'))
+  await quietDevClient(page)
+  await page.goto(`/dev/gallery/activity/w/${WS}/activity?${query}&theme=light`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible()
+}
+
+/** `n` changes are saved in front of the list and the window hears of the new ledger version. */
+async function arrive(page: Page, n: number): Promise<void> {
+  await page.evaluate((count) => {
+    const w = window as unknown as { __activityServer: { addChanges(n: number): void }; __ledgerNews(): void }
+    w.__activityServer.addChanges(count)
+    w.__ledgerNews()
+  }, n)
+}
+
+const region = (page: Page) => page.getByRole('region', { name: 'Changes' })
+const firstRow = (page: Page) => page.getByRole('grid', { name: 'Changes' }).locator('tbody[id]').first()
+
+/** The region's `scrollTop` sampled over `frames` animation frames: the least and the most it reached. */
+const scrollRange = (page: Page, frames: number) =>
+  page.evaluate(async (n) => {
+    const el = document.querySelector('[role="region"][aria-label="Changes"]')
+    if (el === null) return { least: -1, most: -1 }
+    let least = el.scrollTop
+    let most = el.scrollTop
+    for (let i = 0; i < n; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+      least = Math.min(least, el.scrollTop)
+      most = Math.max(most, el.scrollTop)
+    }
+    return { least, most }
+  }, frames)
+
+test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front (S1027, BL-1067)', () => {
+  test.use({ viewport: { width: 1400, height: 900 } })
+
+  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({
+    page,
+    browserName,
+  }) => {
+    fixmeOnLinuxWebkit(
+      {
+        id: 'BL-1075',
+        due: 'Platform',
+        until: '2026-12-27',
+        reason: 'on the Linux runner the view moves 270 px when rows arrive in front; the trace slice finds why',
+      },
+      browserName,
+    )
+    await openActivity(page, 'count=40&delay=20')
+    await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
+    await settled(page)
+    await region(page).evaluate((e) => {
+      e.scrollTop = 900
+    })
+    await settled(page)
+    // the row at the top of the view (the first one below the sticky header as drawn: its cells stick, the `<thead>`
+    // box itself scrolls away, so its rect would name the first drawn row, six blocks of overscan above the view,
+    // whose staying drawn proves nothing; S1029), and where it is
+    const anchor = await page.evaluate(() => {
+      const el = document.querySelector('[role="region"][aria-label="Changes"]')
+      const head = el?.querySelector('thead th')?.getBoundingClientRect()
+      if (!el || !head) return null
+      const rows = [...el.querySelectorAll('tbody[id]')]
+      const top = rows.find((r) => r.getBoundingClientRect().bottom > head.bottom)
+      if (!top) return null
+      const r = top.getBoundingClientRect()
+      const box = el.getBoundingClientRect()
+      return { id: top.id, top: r.top, inView: r.bottom > box.top && r.top < box.bottom }
+    })
+    expect(anchor).not.toBeNull()
+    expect(anchor?.inView).toBe(true)
+    const before = await region(page).evaluate((e) => e.scrollTop)
+    await arrive(page, 2)
+    const line = page.getByRole('button', { name: /^2 new changes ↑/ })
+    await expect(line).toBeVisible()
+    await settled(page)
+    // the row that was at the top of the view is still where it was
+    const now = await page.evaluate(
+      (id) => document.getElementById(id)?.getBoundingClientRect().top ?? null,
+      anchor?.id ?? '',
+    )
+    expect(now).not.toBeNull()
+    // S1029: on CI's Linux WebKit the row moved by about two rows' height; the message says which way and whether the
+    // engine honours `overflow-anchor` (its own scroll anchoring), to tell "not kept" from "kept twice"
+    const after = await region(page).evaluate((e) => e.scrollTop)
+    const engine = await page.evaluate(
+      () => `${navigator.platform}, overflow-anchor ${String(CSS.supports('overflow-anchor: none'))}`,
+    )
+    expect(
+      Math.abs((now ?? 0) - (anchor?.top ?? 0)),
+      `the row at the top moved ${String(anchor?.top)} → ${String(now)}; scrollTop ${String(before)} → ${String(after)}; ${engine}`,
+    ).toBeLessThanOrEqual(1)
+    expect((await scrollRange(page, 10)).least).toBeGreaterThan(900)
+  })
+
+  // S1029: CI's Linux WebKit ran its own scroll anchoring on top of the table's ("scrollTop 900 → 1277", the row at
+  // the top moved 270 px) though the region computes `overflow-anchor: none`; the table's contents opt out too, so no
+  // engine finds an anchor in them. Must not pass: any element in the region that a browser may anchor to (the base:
+  // the table and its rows computed `auto`).
+  test('the browser never anchors in the region: nothing in it may be a scroll anchor', async ({ page }) => {
+    await openActivity(page, 'count=40&delay=20')
+    await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
+    const anchorable = await region(page).evaluate((el) =>
+      [el, ...el.querySelectorAll('*')]
+        .filter((e) => getComputedStyle(e).overflowAnchor !== 'none')
+        .map((e) => e.tagName.toLowerCase()),
+    )
+    expect(anchorable).toEqual([])
+  })
+})

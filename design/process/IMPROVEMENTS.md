@@ -1290,3 +1290,12 @@ Format:
 - Status: new.
 - Owner approval: tightening (PROCESS.md §9 "Guardrails"); option (B), chosen by the orchestrator, 2026-12-19.
 
+
+## IMP-0144: a test that fails only in WebKit on Linux may wait, in a file of its own, for at most 7 days (S1029, 2026-12-20)
+- Trigger: S1029: two Activity checks failed only in WebKit on the Linux CI runner; two fixes did not settle them and Linux cannot be reproduced on the owner's Mac. Both sat in INV-33-tagged files (never quarantined), and the only fixme marker was unconditional, so a quarantine would have dropped them in every engine or needed an exception to the never-rule.
+- What changed: gate (a loosening, the owner's). `frontend/e2e/fixme.ts` gains `fixmeOnLinuxWebkit({ id, due, until, reason }, browserName)`, a Playwright fixme that holds only where `process.platform` is linux and the engine is WebKit; elsewhere the test runs. `scripts/check_invariants.py` accepts exactly that call: `id` an open row whose milestone is `due`, `until` a date not past and at most 7 days ahead (IMP-0123), the `browserName` fixture as the engine, and never in a file that names an invariant; a file holding it enforces no invariant. Meta-tests hold each refusal and the accepted form (`scripts/tests/test_check_invariants.py`, `FixmeMarkers`). The platform-bound check moves out of an INV-tagged file into a spec of its own; the keyboard proof stays and runs everywhere.
+- PROCESS.md section: §3 step 7 (CI after each landing).
+- Why: a check the Mac cannot reproduce should not hold CI red for every landing while a trace is read, nor be dropped where it still proves something.
+- Expected effect: no red CI from a Linux-WebKit-only failure for more than 7 days; no INV-tagged test ever quarantined. Metric: `fixmeOnLinuxWebkit` markers past their `until` (target 0: the check refuses them).
+- Status: new. First use: BL-1075 (`newRowsPlace.spec.ts`, `statusWrap.spec.ts`).
+- Owner approval: "B now" (2026-12-20, question dialog, on the options S1029's implementer gave: split each test so the keyboard proof keeps running everywhere, and only the Linux-wrong check moves to a non-INV file with a new, tested "Linux WebKit only" fixme form; the gate change approved with it). An earlier answer, "Quarantine + trace (Rec.)", was given on options that missed the INV-33 tags and is replaced by this one.
