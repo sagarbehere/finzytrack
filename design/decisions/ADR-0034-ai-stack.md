@@ -44,3 +44,13 @@ Owner: "Yes, rename to composables everywhere including INV-12. Agreed with the 
 ## References
 
 review:13 §4 (spike result and decisions); review:25 §4.3, §10; ADR-0006, ADR-0033, ADR-0040, ADR-0043; INV-09, INV-13; CAP-AI-MARKDOWN, CAP-AI-PROVIDERS, CAP-AI-FINZYTRACK.
+
+## Implementation note (2026-12-20, S1507): the `[openai]` extra is not installed
+
+Recorded by the implementer at the orchestrator's request (S1507 verifier round 1, F6; a library choice within this
+decision, not a change to it). The main sidecar pins `pydantic-ai-slim[anthropic]` 2.55.0 with `openai` 3.27.0
+directly, not `pydantic-ai-slim[openai,anthropic]`: the `[openai]` extra adds only `openai` and `tiktoken`, and
+`tiktoken` is imported only by Pydantic AI's embeddings and realtime modules (not used), downloads its encoding files
+from the network on first use, and brings `regex` (Apache-2.0 AND CNRI-Python), which is not on the sidecar's licence
+list. The capability is the same: OpenAI-compatible and Anthropic models through Pydantic AI. The SDKs and Pydantic AI
+2.55.0 use `httpx2` 2.18.0 (pinned too), not `httpx`. ARCHITECTURE.md §10 carries the pins; S1507's journal, D1.

@@ -22,8 +22,8 @@ one place only, the request guard that puts it on the wire (S1507 D3).
 (`words`): never the text of the exception that caused it, which may carry the provider's answer or echo the key. It
 has no `__cause__` or `__context__` for the same reason.
 
-**Limits** (`Limits`) are the caller's: `wait` is the longest silence, in seconds, between bytes of the provider's
-answer (hang detection: a long answer that keeps arriving is not cut; §B.3 item 10's "wait per provider call",
+**Limits** (`Limits`) are the caller's: `wait` is the longest silence, in seconds, in either direction (hang detection:
+a long answer that keeps arriving, or a slow steady upload, is not cut; §B.3 item 10's "wait per provider call",
 10-600 s, is the setting AI0a2 adds), `answer_tokens` the longest answer, `steps` the model requests of one turn.
 """
 
@@ -118,7 +118,8 @@ it on a worker thread."""
 @dataclass(frozen=True, slots=True)
 class Limits:
     wait: float
-    """Seconds: the longest silence between bytes of the provider's answer, and the longest wait to connect."""
+    """Seconds: the longest silence in either direction (no byte of the request taken, no byte of the answer come),
+    never a total. `read` asks for its answer whole, so its `wait` must exceed the model's time to answer."""
     answer_tokens: int | None = None
     """The longest answer, in tokens (the provider enforces it); None leaves the provider's default."""
     steps: int = 12
@@ -170,6 +171,8 @@ type FailWhy = Literal[
     "too_many_steps",
     "bad_history",
     "tool_failed",
+    "key_unreadable",
+    "setup_failed",
 ]
 
 
@@ -200,6 +203,10 @@ def words(why: FailWhy) -> str:
             return "This chat cannot be continued. Start a new chat."
         case "tool_failed":
             return "The AI Assistant stopped: a tool failed."
+        case "key_unreadable":
+            return "The AI key could not be read. Check Settings → AI Assistant."
+        case "setup_failed":
+            return "The AI service could not be set up. Nothing was sent."
 
 
 class LlmFailed(Exception):

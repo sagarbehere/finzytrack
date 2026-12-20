@@ -276,7 +276,28 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.platform.adapters.llm:Guard._headers", "httpx2.Headers"): "builds a headers list (memory)",
     ("app.platform.adapters.llm:Guard._headers", "request.url.netloc.decode"): MEMORY,
     ("app.platform.adapters.llm:Guard._headers", "self._key.reveal"): "the key's value, held in memory (`Secret`)",
-    ("app.platform.adapters.llm:Guard.handle_async_request", "anyio.fail_after"): "a cancel scope with a deadline",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "anyio.CancelScope"): "a cancel scope with a deadline",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "anyio.current_time"): "the event loop's clock (memory)",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "with silence"): (
+        "enters and leaves the cancel scope whose deadline the upload's progress moves (memory)"
+    ),
+    ("app.platform.adapters.llm:Guard.handle_async_request", "response.headers.get"): "a header's value (memory)",
+    (
+        "app.platform.adapters.llm:Guard.handle_async_request",
+        "response.headers.get('content-encoding', 'identity').strip",
+    ): MEMORY,
+    (
+        "app.platform.adapters.llm:Guard.handle_async_request",
+        "response.headers.get('content-encoding', 'identity').strip().lower",
+    ): MEMORY,
+    ("app.platform.adapters.llm:Guard.handle_async_request", "httpx2.Headers"): "builds a headers list (memory)",
+    ("app.platform.adapters.llm:Guard.handle_async_request", "response.headers.multi_items"): (
+        "the answer's headers (memory)"
+    ),
+    ("app.platform.adapters.llm:Guard.handle_async_request", "name.lower"): MEMORY,
+    ("app.platform.adapters.llm:_Sending.__aiter__", "self._progress"): (
+        "`Guard.handle_async_request.progress`: moves the cancel scope's deadline (memory)"
+    ),
     ("app.platform.adapters.llm:Guard.handle_async_request", "httpx2.ReadTimeout"): "an exception object (memory)",
     ("app.platform.adapters.llm:_Watched.__aiter__", "self._inner.__aiter__"): (
         "the transport's async byte stream; its reads are awaited (`anext`)"

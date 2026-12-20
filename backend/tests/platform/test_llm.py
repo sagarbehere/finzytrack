@@ -10,12 +10,19 @@ the network (`tests/platform/llm_fakes.py`).
 from __future__ import annotations
 
 import json
+import os
+import socket
+import subprocess
+import sys
 import threading
+import time
+import traceback
 from collections.abc import Awaitable, Callable, Mapping
 from pathlib import Path
-from typing import Any, get_args, override
+from typing import Any, Literal, get_args, override
 
 import anyio
+import anyio.abc
 import httpx2
 import pytest
 from pydantic import BaseModel
@@ -265,10 +272,12 @@ def test_a_redirect_is_not_followed() -> None:
 
 
 def test_a_request_to_another_origin_is_refused_by_the_guard() -> None:
-    from app.platform.adapters.llm import Guard
+    from app.platform.adapters.llm import Guard, check_address
 
     p = provider("openai", answer_reply("openai"))
-    guard = Guard(p.transport(), model("openai"), Secret(KEY_TEXT), LIMITS)
+    origin = check_address(OPENAI_ADDRESS)
+    assert origin is not None
+    guard = Guard(p.transport(), origin, "openai", Secret(KEY_TEXT), LIMITS)
 
     async def main() -> None:
         async with httpx2.AsyncClient(transport=guard) as client:
@@ -388,28 +397,55 @@ def test_a_stream_that_goes_silent_times_out_after_the_wait() -> None:
     assert errors == [{"type": "error", "errorText": words("timed_out")}]
 
 
+class Watched(httpx2.AsyncBaseTransport):
+    """The scripted provider's transport, telling whether its request was left (cancelled) and the transport closed."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
+        self.inner = inner
+        self.left = False
+        self.closed = False
+
+    @override
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        try:
+            return await self.inner.handle_async_request(request)
+        except anyio.get_cancelled_exc_class():
+            self.left = True
+            raise
+
+    @override
+    async def aclose(self) -> None:
+        self.closed = True
+        await self.inner.aclose()
+
+
 @pytest.mark.parametrize("kind", ["openai", "anthropic"])
-def test_cancelling_a_read_on_a_provider_that_never_answers_returns_at_once(kind: Kind) -> None:
+@pytest.mark.parametrize("call", ["read", "converse"])
+def test_cancelling_a_call_on_a_provider_that_never_answers_returns_at_once_and_closes_it(
+    kind: Kind, call: str
+) -> None:
     p = provider(kind, Reply(hang="before"))
+    built: list[Watched] = []
 
-    async def main() -> None:
-        with anyio.move_on_after(0.3) as scope:
-            await read(p, None, None, key, Limits(wait=60))
-        assert scope.cancelled_caught
+    def transport() -> httpx2.AsyncBaseTransport:
+        built.append(Watched(p.transport()))
+        return built[-1]
 
-    anyio.run(main)
-
-
-def test_cancelling_a_turn_returns_at_once() -> None:
-    p = provider("openai", Reply(hang="before"))
     _got, emit = collector()
 
     async def main() -> None:
-        with anyio.move_on_after(0.3) as scope:
-            await llm(p).converse(model("openai"), key, "x", b"", [Text("hi")], [], Limits(wait=60), emit)
+        adapter = PydanticAiLlm(transport=transport)
+        with anyio.fail_after(5), anyio.move_on_after(0.3) as scope:
+            if call == "read":
+                await adapter.read(model(kind), key, "x", [Text("x")], Rows, Limits(wait=60))
+            else:
+                await adapter.converse(model(kind), key, "x", b"", [Text("hi")], [], Limits(wait=60), emit)
         assert scope.cancelled_caught
 
     anyio.run(main)
+    assert len(built) == 1
+    assert built[0].left  # the request in flight was cancelled, not left waiting
+    assert built[0].closed  # and the client closed its transport (its connections) on the way out
 
 
 # --- converse ---
@@ -448,11 +484,8 @@ def test_a_text_turn_streams_v7_parts(kind: Kind) -> None:
     assert "text-start" in t
     assert "text-delta" in t
     assert "text-end" in t
-    assert (
-        t[-3:] == ["finish-step", "finish", "[DONE]"]
-        or t[-4:] == ["finish-step", "message-metadata", "finish", "[DONE]"]
-        or (t[-1] == "[DONE]" and "finish" in t)
-    )
+    assert t[-4:] == ["message-metadata", "finish-step", "finish", "[DONE]"]  # round 1, F5: one exact order
+    assert t.index("text-start") < t.index("text-delta") < t.index("text-end") < t.index("message-metadata")
     text = "".join(str(x["delta"]) for x in parts if isinstance(x, dict) and x["type"] == "text-delta")
     assert text == "Hello there"
     assert result.usage.requests == 1
@@ -609,23 +642,48 @@ def test_an_image_in_the_prompt_to_a_model_that_cannot_read_pictures_is_refused(
 
 
 def test_two_reads_at_once_do_not_share_a_client() -> None:
+    """Round 1, F5: the two reads are in flight together (the first answers only once the second has asked), each
+    through a transport, guard and client of its own, and each answer goes to its own call."""
     p1 = provider("openai", answer_reply("openai"))
-    p2 = provider("anthropic", answer_reply("anthropic"))
-    results: list[Rows] = []
+    p2 = provider("openai", Reply(calls=(Call("final_result", {"rows": []}, "call_2"),)))
+    second_asked = anyio.Event()
+    transports: list[httpx2.AsyncBaseTransport] = []
+
+    async def first(request: httpx2.Request) -> httpx2.Response:
+        await second_asked.wait()
+        return await p1.handle(request)
+
+    async def second(request: httpx2.Request) -> httpx2.Response:
+        second_asked.set()
+        return await p2.handle(request)
+
+    handlers = [first, second]
+
+    def transport() -> httpx2.AsyncBaseTransport:
+        transports.append(httpx2.MockTransport(handlers[len(transports)]))
+        return transports[-1]
+
+    results: dict[str, Rows] = {}
 
     async def main() -> None:
-        async with anyio.create_task_group() as tg:
+        adapter = PydanticAiLlm(transport=transport)
+        with anyio.fail_after(5):
+            async with anyio.create_task_group() as tg:
 
-            async def one(p: Provider) -> None:
-                results.append(await read(p))
+                async def one(name: str, text: str) -> None:
+                    results[name] = await adapter.read(model("openai"), key, "x", [Text(text)], Rows, LIMITS)
 
-            tg.start_soon(one, p1)
-            tg.start_soon(one, p2)
+                tg.start_soon(one, "first", "one")
+                await anyio.sleep(0.05)  # the first is waiting in its handler before the second starts
+                tg.start_soon(one, "second", "two")
 
     anyio.run(main)
-    assert len(results) == 2
-    assert len(p1.seen) == 1
-    assert len(p2.seen) == 1
+    assert len(transports) == 2
+    assert transports[0] is not transports[1]
+    assert results["first"] == Rows.model_validate(ANSWER)
+    assert results["second"] == Rows(rows=[])
+    assert "one" in json.dumps(p1.seen[0].body)
+    assert "two" in json.dumps(p2.seen[0].body)
 
 
 # --- loading ---
@@ -728,3 +786,252 @@ def test_no_log_record_of_any_library_holds_the_key(kind: Kind) -> None:
         root.setLevel(level)
     assert records  # the libraries did log
     assert all(KEY_TEXT not in r for r in records)
+
+
+# --- S1507 round 1 ---
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+@pytest.mark.parametrize("kind", ["openai", "anthropic"])
+def test_a_compressed_answer_is_refused_in_read(kind: Kind, encoding: Literal["gzip", "deflate"]) -> None:
+    """F1/RT-1: the bound counts what is read, so a compressed answer (small on the wire, past the bound decoded) is
+    refused, whatever its size; the request asks for none."""
+    call = (Call("final_result", ANSWER, "call_1"),)
+    p = provider(kind, Reply(calls=call, pad=MAX_ANSWER_BYTES * 4, encoding=encoding))
+    with pytest.raises(LlmFailed) as failed:
+        run(read, p)
+    assert failed.value.why == "bad_answer"
+    assert p.seen[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("encoding", ["gzip", "deflate"])
+@pytest.mark.parametrize("kind", ["openai", "anthropic"])
+def test_a_compressed_stream_is_refused_in_converse(kind: Kind, encoding: Literal["gzip", "deflate"]) -> None:
+    p = provider(kind, Reply(text="a" * (MAX_ANSWER_BYTES * 2), encoding=encoding))
+    got, emit = collector()
+
+    async def main() -> None:
+        with pytest.raises(LlmFailed) as failed:
+            await llm(p).converse(model(kind), key, "x", b"", [Text("hi")], [], LIMITS, emit)
+        assert failed.value.why == "bad_answer"
+
+    anyio.run(main)
+    parts = frames(got)
+    assert {"type": "error", "errorText": words("bad_answer")} in parts
+    assert not [x for x in parts if isinstance(x, dict) and x.get("type") == "text-delta"]  # nothing of it streamed
+    assert p.seen[0].headers["accept-encoding"] == "identity"
+
+
+@pytest.mark.parametrize("kind", ["openai", "anthropic"])
+def test_a_long_answer_that_keeps_arriving_is_not_cut(kind: Kind) -> None:
+    """F3: the wait is the longest silence, never a total: chunks every 0.2 s for well past `wait` are all read."""
+    p = provider(kind, Reply(text="Hello there, " * 8, drip=0.2))
+    got, emit = collector()
+
+    async def main() -> TurnResult:
+        return await llm(p).converse(model(kind), key, "x", b"", [Text("hi")], [], Limits(wait=0.4), emit)
+
+    start = time.monotonic()
+    result = anyio.run(main)
+    assert time.monotonic() - start > 1.0  # the answer took more than twice the wait
+    assert result.usage.requests == 1
+    text = "".join(str(x["delta"]) for x in frames(got) if isinstance(x, dict) and x["type"] == "text-delta")
+    assert text == "Hello there, " * 8
+
+
+def test_a_slow_steady_upload_is_not_cut() -> None:
+    """F2: a server on this computer that takes the request's body slowly but steadily (about 256 KiB every 0.1 s, some
+    3 s for an 8 MB body) and then answers at once: the upload is progress, so a 1 s wait does not cut it. Runs the
+    production transport (round 1, F5). The wait sees progress when the system takes the bytes, so a wait shorter than
+    the time the system's send buffer takes to drain would still cut it (the docstring's stated limit)."""
+    answer = json.dumps(
+        {
+            "id": "c",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {
+                    "index": 0,
+                    "finish_reason": "tool_calls",
+                    "message": {
+                        "role": "assistant",
+                        "content": None,
+                        "tool_calls": [
+                            {
+                                "id": "t",
+                                "type": "function",
+                                "function": {"name": "final_result", "arguments": json.dumps(ANSWER)},
+                            }
+                        ],
+                    },
+                }
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+    ).encode()
+    seen: list[str] = []
+
+    async def serve(stream: anyio.abc.SocketStream) -> None:
+        async with stream:
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += await stream.receive(4096)
+            head, rest = buf.split(b"\r\n\r\n", 1)
+            seen.append(head.decode("latin-1").lower())
+            length = next(
+                int(line.split(b":")[1]) for line in head.split(b"\r\n") if line.lower().startswith(b"content-length")
+            )
+            got = len(rest)
+            while got < length:  # slowly, never silent for long: about 256 KiB, then 0.1 s
+                burst = 0
+                while burst < 256 * 1024 and got + burst < length:
+                    burst += len(await stream.receive(32768))
+                got += burst
+                await anyio.sleep(0.1)
+            await stream.send(
+                b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: %d\r\n\r\n" % len(answer)
+                + answer
+            )
+
+    picture = Image(b"\x89PNG\r\n\x1a\n" + bytes(range(256)) * 24000, "image/png")  # about 8 MB as base64
+
+    async def main() -> Rows:
+        raw = socket.socket()
+        raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 32768)
+        raw.bind(("127.0.0.1", 0))
+        raw.listen(1)
+        port = raw.getsockname()[1]
+        listener = await anyio.abc.SocketListener.from_socket(raw)
+        got: Rows | None = None
+        async with listener, anyio.create_task_group() as tg:
+            tg.start_soon(listener.serve, serve)
+            with anyio.fail_after(30):
+                got = await PydanticAiLlm().read(
+                    model("openai", address=f"http://127.0.0.1:{port}/v1"),
+                    key,
+                    "x",
+                    [Text("x"), picture],
+                    Rows,
+                    Limits(wait=1.0),
+                )
+            tg.cancel_scope.cancel()
+        assert got is not None
+        return got
+
+    start = time.monotonic()
+    got = anyio.run(main)
+    assert got == Rows.model_validate(ANSWER)
+    assert time.monotonic() - start > 2.0  # the upload took twice the wait and more
+    assert "accept-encoding: identity" in seen[0]
+
+
+def test_a_key_source_that_raises_is_key_unreadable_without_its_text() -> None:
+    """F4/RT-2: a `KeySource` that raises (its message holding the key) is one `LlmFailed`, nothing sent."""
+    p = provider("openai", answer_reply("openai"))
+
+    def broken() -> Secret | None:
+        msg = f"cannot read {KEY_TEXT}"
+        raise OSError(msg)
+
+    with pytest.raises(LlmFailed) as failed:
+        run(read, p, None, None, broken)
+    assert failed.value.why == "key_unreadable"
+    assert failed.value.__cause__ is None
+    assert failed.value.__context__ is None
+    assert KEY_TEXT not in str(failed.value)
+    assert KEY_TEXT not in "".join(traceback.format_exception(failed.value))
+    assert p.seen == []
+
+
+@pytest.mark.parametrize("call", ["read", "converse"])
+def test_a_failure_while_building_is_setup_failed_without_its_text(call: str) -> None:
+    def broken() -> httpx2.AsyncBaseTransport:
+        msg = f"cannot build with {KEY_TEXT}"
+        raise RuntimeError(msg)
+
+    _got, emit = collector()
+
+    async def main() -> None:
+        adapter = PydanticAiLlm(transport=broken)
+        if call == "read":
+            await adapter.read(model("openai"), key, "x", [Text("x")], Rows, LIMITS)
+        else:
+            await adapter.converse(model("openai"), key, "x", b"", [Text("hi")], [], LIMITS, emit)
+
+    with pytest.raises(LlmFailed) as failed:
+        anyio.run(main)
+    assert failed.value.why == "setup_failed"
+    assert failed.value.__cause__ is None
+    assert failed.value.__context__ is None
+    assert KEY_TEXT not in "".join(traceback.format_exception(failed.value))
+
+
+@pytest.mark.parametrize(
+    ("found", "allowed"),
+    [
+        (["127.0.0.1"], True),
+        (["::1", "127.0.0.1"], True),
+        (["127.0.0.1", "192.168.1.5"], False),
+        (["203.0.113.7"], False),
+        ([], False),
+        (None, False),
+    ],
+)
+def test_plain_http_to_localhost_only_when_the_name_is_this_computer(
+    found: list[str] | None, allowed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q1: a hosts file may point `localhost` elsewhere: the name is resolved, every address must be loopback."""
+    from app.platform.adapters import llm as adapter
+
+    def lookup(*_: object, **__: object) -> list[tuple[object, ...]]:
+        if found is None:
+            msg = "no such name"
+            raise socket.gaierror(msg)
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (a, 1234)) for a in found]
+
+    monkeypatch.setattr(adapter.socket, "getaddrinfo", lookup)
+    p = provider("openai", answer_reply("openai"))
+    m = model("openai", address="http://localhost:1234/v1")
+    if allowed:
+        assert run(read, p, m) == Rows.model_validate(ANSWER)
+    else:
+        with pytest.raises(LlmFailed) as failed:
+            run(read, p, m)
+        assert failed.value.why == "address_refused"
+        assert p.seen == []
+
+
+def test_the_sdks_debug_switches_log_no_response_header(tmp_path: Path) -> None:
+    """RT-4: with `OPENAI_LOG` and `ANTHROPIC_LOG` at debug (the SDKs then print request and response headers), a
+    provider that echoes the key in a response header leaves it in no output and no log record."""
+    code = (
+        "import json, logging, anyio\n"
+        "from tests.platform.llm_fakes import KEY_TEXT, provider, Reply, Call\n"
+        "from tests.platform.test_llm import read, ANSWER\n"
+        "kept = []\n"
+        "class Keep(logging.Handler):\n"
+        "    def emit(self, record):\n"
+        "        kept.append(record.getMessage() + repr(record.args))\n"
+        "logging.getLogger().addHandler(Keep(level=logging.DEBUG))\n"
+        "logging.getLogger().setLevel(logging.DEBUG)\n"
+        "for kind in ('openai', 'anthropic'):\n"
+        "    echo = {'x-echo': KEY_TEXT}\n"
+        "    p = provider(kind, Reply(status=401, body=b'{}', headers=echo))\n"
+        "    try:\n"
+        "        anyio.run(read, p)\n"
+        "    except Exception:\n"
+        "        pass\n"
+        "print('KEY IN LOG' if any(KEY_TEXT in r for r in kept) else 'clean')\n"
+    )
+    env = {**os.environ, "OPENAI_LOG": "debug", "ANTHROPIC_LOG": "debug"}
+    out = subprocess.run(  # noqa: S603 (fixed argv: this interpreter and a constant)
+        [sys.executable, "-c", code],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+        cwd=Path(__file__).resolve().parents[2],
+    )
+    assert out.stdout.strip() == "clean", out.stdout
+    assert KEY_TEXT not in out.stderr, out.stderr[-2000:]

@@ -11,24 +11,36 @@ client is closed when it ends, however it ends. Two calls share nothing.
 **The request guard** (`Guard`, the one transport every request goes through; S1507 D3, D4) holds what the brief calls
 "the key is never disclosed":
 - one origin: the model's own scheme, host and port, `https`, or plain `http` to a loopback address only (owner, draft
-  3 Q1: "A"); anything else is refused before a byte is sent (`address_refused`; the address is checked once more
-  before the key is read). The client follows no redirect;
+  3 Q1: "A"; `localhost` only when every address it resolves to is loopback, round 1 Q1); anything else is refused
+  before a byte is sent (`address_refused`; the address is checked before the key is read). The client follows no
+  redirect;
 - the headers: the SDKs' own protocol headers from `SENT_HEADERS` only, and the key in the kind's auth header
   (`Authorization: Bearer` for `openai`, `x-api-key` for `anthropic`), set here from the `Secret`, the one place the
   value is revealed; with no key, no auth header. So nothing from the environment reaches the wire: the SDKs' own key
   and header variables (`OPENAI_API_KEY`, `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `ANTHROPIC_AUTH_TOKEN`,
-  `ANTHROPIC_CUSTOM_HEADERS`, ...) and `.netrc` are dropped, and the SDKs get a placeholder key, never ours; the
-  client is built with `trust_env=False`, so no proxy from the environment (a stated limit, BL-1519);
-- the wait (`Limits.wait`): no answer, and later no further byte, within `wait` seconds is `timed_out` (hang
-  detection: a long answer that keeps arriving is not cut); the answer's bytes are bounded by `MAX_ANSWER_BYTES`
-  (`bad_answer` beyond it).
+  `ANTHROPIC_CUSTOM_HEADERS`, ...) and `.netrc` are dropped, and the SDKs get a placeholder key, never ours. No proxy
+  from the environment either (a stated limit, BL-1519): the client is given its own transport (this guard), and
+  `httpx2` mounts the environment's proxies only for a client built without one; `trust_env=False` is a second line;
+- the answer: `accept-encoding: identity` is asked for and an answer that carries a content encoding is refused
+  (`bad_answer`; round 1, F1/RT-1), so the bound `MAX_ANSWER_BYTES` holds on the answer as decoded (counting decoded
+  bytes would mean decoding here, beside the client's own decoders; refusing cannot be bypassed by any encoding). Of
+  the answer's headers only `KEPT_ANSWER_HEADERS` reach the SDKs, whose debug logs print them (RT-4);
+- the wait (`Limits.wait`) is the longest silence in both directions, never a total (round 1, F2): the request's body
+  is handed to the transport in pieces, each piece taken is progress, and so is each byte of the answer; `wait`
+  seconds with neither is `timed_out`. A long answer that keeps arriving, or a slow but steady upload, is not cut.
+  Stated limits: progress is seen when the system takes the bytes, so the last bytes in the system's send buffer
+  drain unseen (a `wait` shorter than that drain cuts a slow upload); `read` asks for one answer, not a stream, so
+  the provider is silent while it writes the whole answer and `read`'s `wait` must exceed the model's time to answer;
+  and there is no overall deadline: a provider that trickles bytes forever is stopped only by the caller's cancel
+  (Read with AI and the chat always offer Cancel; round 1, RT-3).
 
-**Failures** (`LlmFailed`, `_why`): the exception's chain is read for its kind (the guard's own refusals first, then
-timeouts, HTTP statuses, connection failures, an answer that does not validate, the step limit, a tool's exception);
-anything else is `provider_error`. The `LlmFailed` is raised outside the `except` block, so it carries no
-`__context__`: the provider's text (which may echo the key) never travels with it. In `converse` the stream's `error`
-part is `words(why)`, never the exception's text (Pydantic AI's own writer sends `str(error)`). No SDK retry
-(`max_retries=0`, S1507 D5).
+**Failures** (`LlmFailed`, `_why`): anything raised while reading the key or building the client is `key_unreadable`
+or `setup_failed` (round 1, F4/RT-2); for the call itself, the exception's chain is read for its kind (the guard's own
+refusals first, then timeouts, HTTP statuses, connection failures, an answer that does not validate, the step limit, a
+tool's exception); anything else is `provider_error`. The `LlmFailed` is raised outside the `except` block, so it
+carries no `__context__`: the provider's text (which may echo the key) never travels with it. In `converse` the
+stream's `error` part is `words(why)`, never the exception's text (Pydantic AI's own writer sends `str(error)`). No
+SDK retry (`max_retries=0`, S1507 D5).
 
 **`read`** (D6): a model with `tools` gives its answer by a tool call, one without by prompted JSON; one retry when
 the answer does not validate. **`converse`**: tools run one at a time, in the model's order (each a `sequential`
@@ -47,6 +59,7 @@ output.
 from __future__ import annotations
 
 import ipaddress
+import socket
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Final, cast, override
@@ -78,6 +91,7 @@ from app.platform.llm import (
     Emit,
     FailWhy,
     KeySource,
+    Kind,
     Limits,
     LlmFailed,
     Model,
@@ -109,10 +123,30 @@ SENT_HEADERS: Final = frozenset(
 )
 """The only headers of an SDK's request that are sent (with `host`, set from the URL, and the guard's auth header)."""
 
+KEPT_ANSWER_HEADERS: Final = frozenset(
+    {
+        "content-type",
+        "content-length",
+        "content-encoding",
+        "transfer-encoding",
+        "date",
+        "retry-after",
+        "retry-after-ms",
+        "x-request-id",
+        "request-id",
+    }
+)
+"""The only headers of the provider's answer the SDKs see (round 1, RT-4): their debug logs print the answer's headers
+(`OPENAI_LOG`, `ANTHROPIC_LOG`), so a header that echoes the key never reaches them. Rate-limit counts are dropped with
+the rest; nothing here reads them."""
+
 _PLACEHOLDER: Final = "not-the-key"
 """What the SDKs hold as their key: the guard drops their auth header and sets the real one."""
 
 _STREAM_VERSION: Final = 7
+
+_PIECE: Final = 64 * 1024
+"""The request's body is sent in pieces of this size, so the wait measures the upload's silence (F2)."""
 
 # The library's first-run banner (stderr, to a terminal or a coding agent): the sidecar owns its output (D8).
 pydantic_ai.BANNER_ENABLED = False
@@ -154,12 +188,30 @@ def check_address(address: str) -> _Origin | None:
     return _origin(url.scheme, url.host, url.port)
 
 
+def _resolves_to_loopback(origin: _Origin) -> bool:
+    """Plain http to `localhost` only when every address the name resolves to is this computer's (round 1, red team
+    Q1: a hosts file may point the name elsewhere); an IP literal is judged by `_origin`, https needs no check. Run on
+    a worker thread (a name lookup). Stated limit: the connection resolves the name again; a hosts file changed
+    between the two lookups is not seen."""
+    if origin.scheme != "http" or origin.host != "localhost":
+        return True
+    try:
+        found = socket.getaddrinfo(origin.host, origin.port, proto=socket.IPPROTO_TCP)
+    except OSError:
+        return False
+    return bool(found) and all(ipaddress.ip_address(str(info[4][0]).split("%")[0]).is_loopback for info in found)
+
+
 class _Refused(httpx2.TransportError):
     """The guard refused a request: another origin."""
 
 
 class _TooLarge(httpx2.TransportError):
     """The answer passed `MAX_ANSWER_BYTES`."""
+
+
+class _Encoded(httpx2.TransportError):
+    """The answer carries a content encoding though `identity` was asked for: refused (decoded, it is unbounded)."""
 
 
 class _ToolFailed(Exception):
@@ -198,16 +250,36 @@ class _Watched(httpx2.AsyncByteStream):
         await self._inner.aclose()
 
 
+class _Sending(httpx2.AsyncByteStream):
+    """The request's body in pieces of `_PIECE` bytes: the transport takes the next piece only once the last is written,
+    so each piece taken is progress of the upload (S1507 round 1, F2)."""
+
+    def __init__(self, inner: httpx2.AsyncByteStream, progress: Callable[[], None]) -> None:
+        self._inner = inner
+        self._progress = progress
+
+    @override
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        async for chunk in self._inner:
+            for start in range(0, len(chunk), _PIECE):
+                self._progress()
+                yield chunk[start : start + _PIECE]
+        self._progress()
+
+    @override
+    async def aclose(self) -> None:
+        await self._inner.aclose()
+
+
 class Guard(httpx2.AsyncBaseTransport):
     """The request guard (the module's docstring)."""
 
-    def __init__(self, inner: httpx2.AsyncBaseTransport, model: Model, key: Secret | None, limits: Limits) -> None:
-        origin = check_address(model.address)
-        if origin is None:
-            raise LlmFailed("address_refused")
+    def __init__(
+        self, inner: httpx2.AsyncBaseTransport, origin: _Origin, kind: Kind, key: Secret | None, limits: Limits
+    ) -> None:
         self._inner = inner
         self._origin = origin
-        self._kind = model.kind
+        self._kind = kind
         self._key = key
         self._wait = limits.wait
 
@@ -215,6 +287,7 @@ class Guard(httpx2.AsyncBaseTransport):
         kept = [(name, value) for name, value in request.headers.multi_items() if name.lower() in SENT_HEADERS]
         headers = httpx2.Headers(kept)
         headers["host"] = request.url.netloc.decode("ascii")
+        headers["accept-encoding"] = "identity"  # the answer's bound counts what is read (F1): no compressed answer
         if self._key is not None:
             if self._kind == "anthropic":
                 headers["x-api-key"] = self._key.reveal()
@@ -228,18 +301,33 @@ class Guard(httpx2.AsyncBaseTransport):
         if _origin(url.scheme, url.host, url.port) != self._origin:
             msg = "not the model's address"
             raise _Refused(msg, request=request)
-        request.headers = self._headers(request)
-        try:
-            with anyio.fail_after(self._wait):
-                response = await self._inner.handle_async_request(request)
-        except TimeoutError:
-            msg = "no answer within the wait"
-            raise httpx2.ReadTimeout(msg, request=request) from None
-        inner = response.stream
-        if not isinstance(inner, httpx2.AsyncByteStream):  # an async transport answers async bytes; fail closed
-            msg = "not an async answer"
+        body = request.stream
+        if not isinstance(body, httpx2.AsyncByteStream):  # an async client sends async bytes; fail closed
+            msg = "not an async request"
             raise _Refused(msg, request=request)
-        response.stream = _Watched(inner, self._wait, request)
+        request.headers = self._headers(request)
+        silence = anyio.CancelScope(deadline=anyio.current_time() + self._wait)
+
+        def progress() -> None:
+            silence.deadline = anyio.current_time() + self._wait
+
+        request.stream = _Sending(body, progress)
+        response: httpx2.Response | None = None
+        with silence:
+            response = await self._inner.handle_async_request(request)
+        if response is None:  # `wait` seconds passed with no byte sent and no answer
+            msg = "no progress within the wait"
+            raise httpx2.ReadTimeout(msg, request=request)
+        encoding = response.headers.get("content-encoding", "identity").strip().lower()
+        answer = response.stream
+        if encoding != "identity" or not isinstance(answer, httpx2.AsyncByteStream):
+            await response.aclose()
+            msg = "a compressed or unreadable answer"
+            raise _Encoded(msg, request=request)
+        response.headers = httpx2.Headers(
+            [(name, value) for name, value in response.headers.multi_items() if name.lower() in KEPT_ANSWER_HEADERS]
+        )
+        response.stream = _Watched(answer, self._wait, request)
         return response
 
     @override
@@ -275,7 +363,7 @@ def _why(exc: BaseException) -> FailWhy:
     for e in chain:
         if isinstance(e, _Refused):
             return "address_refused"
-        if isinstance(e, _TooLarge):
+        if isinstance(e, (_TooLarge, _Encoded)):
             return "bad_answer"
         if isinstance(e, _ToolFailed):
             return "tool_failed"
@@ -390,12 +478,44 @@ class PydanticAiLlm:
         tools: Sequence[Tool],
         history: bytes = b"",
     ) -> _Built:
-        """On a worker thread: the history (before the key: bytes that do not parse are refused first), the key, the
-        guard, the clients, the model and the agent."""
+        """On a worker thread: the history and the address (both before the key: refused first), the key, then the
+        guard, the clients, the model and the agent. Anything raised while reading the key or building is one
+        `LlmFailed` without its text (round 1, F4/RT-2): a `KeySource` or a library may put the key in its message."""
         messages = _history(history)
         if messages is None:
             raise LlmFailed("bad_history")
-        guard = Guard(self._transport(), model, key(), limits)
+        origin = check_address(model.address)
+        if origin is None or not _resolves_to_loopback(origin):
+            raise LlmFailed("address_refused")
+        why: FailWhy | None = None
+        secret: Secret | None = None
+        try:
+            secret = key()
+        except Exception:  # noqa: BLE001 (raised below as `key_unreadable`, without its text)
+            why = "key_unreadable"
+        if why is not None:
+            raise LlmFailed(why)
+        built: _Built | None = None
+        try:
+            built = self._assemble(model, origin, secret, limits, instructions, output, tools, messages)
+        except Exception:  # noqa: BLE001 (raised below as `setup_failed`, without its text)
+            why = "setup_failed"
+        if built is None:
+            raise LlmFailed(why or "setup_failed")
+        return built
+
+    def _assemble(
+        self,
+        model: Model,
+        origin: _Origin,
+        secret: Secret | None,
+        limits: Limits,
+        instructions: str,
+        output: object,
+        tools: Sequence[Tool],
+        messages: list[ModelMessage],
+    ) -> _Built:
+        guard = Guard(self._transport(), origin, model.kind, secret, limits)
         timeout = httpx2.Timeout(limits.wait)
         client = httpx2.AsyncClient(transport=guard, follow_redirects=False, trust_env=False, timeout=timeout)
         agent_model: AgentModel

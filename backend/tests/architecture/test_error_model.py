@@ -161,6 +161,12 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "as `read`: a failure outside the run's stream (the client's close) becomes `LlmFailed(why)`; the run's own "
         "failures reach `_Stream.on_error`, which streams our words (test_llm.py::test_a_provider_error_mid_turn_*)",
     ),
+    ("app.platform.adapters.llm", "PydanticAiLlm._build", "swallow"): (
+        2,
+        "round 1 (F4/RT-2): the key's read and the client's build each become `LlmFailed` (`key_unreadable`, "
+        "`setup_failed`) raised after the handler, without the text a `KeySource` or a library put in its message "
+        "(test_llm.py::test_a_key_source_that_raises_*, test_a_failure_while_building_*)",
+    ),
     ("app.platform.adapters.llm", "_agent_tool.call", "swallow"): (
         1,
         "a tool's exception ends the turn as `tool_failed`, raised after the handler without its text "

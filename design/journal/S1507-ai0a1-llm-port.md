@@ -176,3 +176,40 @@
 - Population: none claimed. The environment variables tested are the ones the two pinned SDKs read
   (`openai/_client.py`, `anthropic/_client.py`, read in the 3.27.0 and 1.13.0 wheels), plus `HTTPS_PROXY` and `NETRC`;
   the guard's allow list makes the result independent of that list.
+
+## Decisions (fix round 1)
+- D13 (agent; F1/RT-1): the answer's bound holds on the decoded answer by asking for `identity` and refusing any answer
+  that carries a content encoding (`bad_answer`), not by counting decoded bytes: counting would mean decoding inside the
+  guard beside the client's own decoders (gzip, deflate, brotli or zstd when installed, and stacked encodings), and
+  any decoder the guard missed would pass unbounded; a refusal of every encoding has nothing to miss. Cost: answers
+  travel uncompressed (text, small beside the request).
+- D14 (agent; F2): the wait is one cancel scope whose deadline every piece of the upload (the body is handed to the
+  transport in 64 KiB pieces) and every chunk of the answer moves; no total. Stated limits in the adapter's
+  docstring: the system's send buffer drains unseen; `read` is not streamed, so its wait must exceed the model's time
+  to answer (streaming `read` would mean Pydantic AI's streamed structured output, a larger change than this round).
+- D15 (agent; F4/RT-2): `key_unreadable` and `setup_failed` join the failure words.
+- D16 (agent; RT-4): the guard passes only `KEPT_ANSWER_HEADERS` of the answer to the SDKs, rather than pinning their
+  loggers at WARNING: logging is configured only by the composition root (`test_logging_config.py`), and the SDKs set
+  their own level again when they are imported, which is after start (the adapter loads lazily).
+- D17 (agent; Q1): plain http to `localhost` is allowed only when every address the name resolves to is loopback,
+  resolved on the worker thread before the key is read; IP literals are judged as before.
+- S1506's CI fix rides in this range as its own commit (20346a51), recorded in S1506's journal.
+
+## Verifier
+- Round 1, head 84fa6ab4: verifier FAIL (one High); security red team PASS WITH FINDINGS (no High). Fixed in the round-1
+  range; mutants on the changed checks: 9 tried (8 on the checks plus a total-budget mutant of the answer's wait), 9
+  killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 = RT-1 | High | a | The bound counted compressed wire bytes; now `identity` is asked for and an encoded answer is `bad_answer` (D13); `test_a_compressed_answer_is_refused_in_read`, `test_a_compressed_stream_is_refused_in_converse` (gzip and deflate, both kinds). |
+| F2 | Medium | a | The wait was a total over the upload; now the longest silence both ways (D14); `test_a_slow_steady_upload_is_not_cut` (production transport, a slow server on this computer). |
+| F3 | Medium | c | No test that a long answer keeps flowing; `test_a_long_answer_that_keeps_arriving_is_not_cut` (kills a total-budget mutant). |
+| F4 = RT-2 | Medium | a | A raising `KeySource` or build leaked its text; now `key_unreadable` / `setup_failed` without context (D15); `test_a_key_source_that_raises_*`, `test_a_failure_while_building_*`. |
+| RT-4 | Low | c | SDK debug logs printed answer headers; the guard filters them (D16); `test_the_sdks_debug_switches_log_no_response_header`. |
+| Q1 | Low | c | `localhost` trusted unresolved; resolved, all loopback (D17); `test_plain_http_to_localhost_only_when_the_name_is_this_computer`. |
+| F5 | Low | c | Weak tests strengthened (the v7 order exact, two reads proven in flight together on their own transports, cancellation proven to leave the request and close the transport, the production transport run); docstring and BL-1519 corrected on what keeps environment proxies out. |
+| F6 | Low | d | ADR-0034 implementation note (2026-12-20) records D1. |
+| F7 | Low | d | CAP-AI-PROVIDERS' `adrs`, `code`, `tests` filled; `check_capabilities` and `check_generated` green. |
+| F8 | Low | d | Not fixed: the dispatch named "the three doc slips" without saying which, and the verifier's report was not handed to me; to be named and fixed in the next round. |
+| RT-3, Q2, Q3, verifier question | — | — | Recorded for the chat's briefs as BL-1521 (no fix now, as dispatched). |

@@ -7,7 +7,9 @@ it saw (`Seen`: method, URL, headers, JSON body), so the tests check what went o
 
 from __future__ import annotations
 
+import gzip
 import json
+import zlib
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -46,9 +48,13 @@ class Reply:
     body: bytes | None = None
     headers: Mapping[str, str] = field(default_factory=dict[str, str])
     hang: Literal["before", "after_first_chunk"] | None = None
-    pad: int = 0
-    """A plain answer sent as streamed bytes, `pad` spaces after its JSON (a well-formed answer of that size)."""
     """`before`: never answers; `after_first_chunk`: streams one chunk, then nothing more."""
+    pad: int = 0
+    """A plain answer with `pad` spaces after its JSON (a well-formed answer of that size)."""
+    encoding: Literal["gzip", "deflate"] | None = None
+    """The answer compressed, with its `content-encoding` header, whatever the request asked for."""
+    drip: float = 0.0
+    """Seconds between the answer's chunks (a long answer that keeps arriving)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,15 +98,12 @@ class Provider:
             return httpx2.Response(reply.status, content=reply.body or b"{}", headers=dict(reply.headers))
         stream = bool(body.get("stream"))
         name = str(body.get("model", "test-model"))
-        if self.kind == "openai":
-            if stream:
-                return _sse(_openai_chunks(reply, name), reply.hang)
-            if reply.pad:
-                return _padded(_openai_message(reply, name), reply.pad)
-            return httpx2.Response(200, json=_openai_message(reply, name))
         if stream:
-            return _sse(_anthropic_events(reply, name), reply.hang)
-        return httpx2.Response(200, json=_anthropic_message(reply, name))
+            events = _openai_chunks(reply, name) if self.kind == "openai" else _anthropic_events(reply, name)
+            return _answer([e.encode("utf-8") for e in events], "text/event-stream", reply)
+        message = _openai_message(reply, name) if self.kind == "openai" else _anthropic_message(reply, name)
+        text = (json.dumps(message) + " " * reply.pad).encode("utf-8")
+        return _answer([text[i : i + 65536] for i in range(0, len(text), 65536)], "application/json", reply)
 
 
 def provider(kind: Kind, *replies: Reply) -> Provider:
@@ -264,28 +267,30 @@ def _anthropic_events(reply: Reply, name: str) -> list[str]:
 
 
 class _Chunks(httpx2.AsyncByteStream):
-    def __init__(self, chunks: Sequence[str], hang: bool) -> None:
+    def __init__(self, chunks: Sequence[bytes], hang: bool, drip: float) -> None:
         self._chunks = chunks
         self._hang = hang
+        self._drip = drip
 
     @override
     async def __aiter__(self) -> AsyncIterator[bytes]:
         for i, c in enumerate(self._chunks):
-            yield c.encode("utf-8")
+            if self._drip and i:
+                await anyio.sleep(self._drip)
+            yield c
             if self._hang and i == 0:
                 await anyio.sleep_forever()
 
 
-def _padded(message: dict[str, object], pad: int) -> httpx2.Response:
-    body = json.dumps(message) + " " * pad
-    pieces = [body[i : i + 65536] for i in range(0, len(body), 65536)]
-    return httpx2.Response(200, headers={"content-type": "application/json"}, stream=_Chunks(pieces, hang=False))
-
-
-def _sse(chunks: Sequence[str], hang: str | None) -> httpx2.Response:
-    return httpx2.Response(
-        200, headers={"content-type": "text/event-stream"}, stream=_Chunks(chunks, hang == "after_first_chunk")
-    )
+def _answer(chunks: list[bytes], content_type: str, reply: Reply) -> httpx2.Response:
+    """The answer as the network streams it (never a body already read, which would not pass the guard's stream)."""
+    headers = {"content-type": content_type}
+    if reply.encoding is not None:
+        whole = b"".join(chunks)
+        packed = gzip.compress(whole) if reply.encoding == "gzip" else zlib.compress(whole)
+        chunks = [packed[i : i + 65536] for i in range(0, len(packed), 65536)]
+        headers["content-encoding"] = reply.encoding
+    return httpx2.Response(200, headers=headers, stream=_Chunks(chunks, reply.hang == "after_first_chunk", reply.drip))
 
 
 def frames(collected: Sequence[str]) -> list[dict[str, object] | str]:
