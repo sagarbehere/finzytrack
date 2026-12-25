@@ -16,6 +16,7 @@ import pytest
 
 from app.importing.rules.model import RuleInvalid, RuleRead
 from app.importing.rules.store import RuleFile, Unusable, read_rules
+from tests.windows_pending import NO_FIFO
 
 pytestmark = pytest.mark.cap("CAP-IMP-RULES-TABULAR")
 
@@ -77,8 +78,9 @@ def test_a_link_is_not_read_even_to_a_rule_file(tmp_path: Path) -> None:
     assert read_rules(tmp_path) == ()
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
 def test_a_fifo_is_not_read(tmp_path: Path) -> None:
+    if sys.platform == "win32":
+        pytest.skip(NO_FIFO)
     os.mkfifo(rules_dir(tmp_path) / "pipe.yaml")
     assert read_rules(tmp_path) == ()  # listed as no regular file: never opened, so nothing waits
 
@@ -145,11 +147,12 @@ def test_a_file_that_cannot_be_opened_is_unusable(tmp_path: Path) -> None:
         path.chmod(0o600)
 
 
-@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no FIFOs here")
 def test_a_fifo_put_in_place_after_the_listing_is_not_read(tmp_path: Path) -> None:
     """The file is read only when its open handle is a regular file (the listing's look can be raced)."""
     from app.importing.rules import store
 
+    if sys.platform == "win32":
+        pytest.skip(NO_FIFO)
     fifo = rules_dir(tmp_path) / "pipe.yaml"
     os.mkfifo(fifo)
     assert store._bytes(fifo) is None  # pyright: ignore[reportPrivateUsage]
