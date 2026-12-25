@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import asyncio
 import errno
-import json
 import threading
 import time
 from dataclasses import dataclass
@@ -33,7 +32,7 @@ from app.ops.op import Caller, NoInput, query
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
-from app.platform.agent_keys import KEYS_FILE, AgentKeys, Blocked, Created, KeyEntry
+from app.platform.agent_keys import KEYS_FILE, AgentKeys, Blocked, Created, KeyEntry, read_keys
 from app.workspaces.access import Unknown
 from tests.api.support import FakeContainer, FixedAccess, create_app
 from tests.mcp.support import Agent, data_of, error_of
@@ -87,6 +86,7 @@ class Rig:
     folder: Path
     clock: Clock
     writes: list[bytes]
+    finished: list[bytes]
 
     def agent(self, key: str | None, client: str | None = "Tallyfox Desktop") -> Agent:
         app = create_app(lambda: self.container, routers=(), ops=self.runs.registry())
@@ -97,9 +97,20 @@ class Rig:
         assert isinstance(state, tuple), state
         return state
 
-    def entry(self) -> dict[str, Any]:
-        (entry,) = json.loads((self.folder / KEYS_FILE).read_text(encoding="utf-8"))["keys"]
+    def stored(self) -> KeyEntry:
+        """The key as the file holds it, read through the keys store's own read and only while no write is under way:
+        a read that meets a replace is refused on Windows (`PermissionError`, BL-1522), so a test that reads the file
+        must first wait for the write it expects (`after_writes`)."""
+        assert len(self.writes) == len(self.finished), "the keys file is read while a write is under way (BL-1522)"
+        state = read_keys(AppFolder.of(self.folder))
+        assert isinstance(state, tuple), state
+        (entry,) = state
         return entry
+
+    def after_writes(self, count: int) -> KeyEntry:
+        """The key as stored once `count` writes (the create's included) have finished, tried and done or failed."""
+        assert settled(lambda: len(self.finished) >= count), f"{len(self.finished)} of {count} writes finished"
+        return self.stored()
 
 
 def rig(tmp_path: Path, *, agents: bool = True, fails: bool = False, hold: threading.Event | None = None) -> Rig:
@@ -107,22 +118,26 @@ def rig(tmp_path: Path, *, agents: bool = True, fails: bool = False, hold: threa
     folder.mkdir(mode=0o700)
     clock = Clock(datetime(2026, 12, 14, 18, 0, tzinfo=UTC))
     writes: list[bytes] = []
+    finished: list[bytes] = []
     failing = [fails]
 
     def replace(app: AppFolder, name: str, data: bytes) -> None:
         if hold is not None and writes:  # the create's write passes; a later one waits for the test
             assert hold.wait(30)
         writes.append(data)
-        if failing[0] and len(writes) > 1:
-            raise ReplaceFailedError(errno.EIO, replaced=False)
-        replace_app_file(app, name, data)
+        try:
+            if failing[0] and len(writes) > 1:
+                raise ReplaceFailedError(errno.EIO, replaced=False)
+            replace_app_file(app, name, data)
+        finally:
+            finished.append(data)  # the write's finish notice: the file may be read now (BL-1522)
 
     keys = AgentKeys.load(AppFolder.of(folder), clock, replace)
     made = keys.create("Tallyfox", "change")
     assert isinstance(made, Created), made
     runs = Runs()
     container = FakeContainer(FixedAccess(Unknown()), agents=agents, keys=keys)
-    return Rig(keys, made.key, made.entry.id, runs, container, folder, clock, writes)
+    return Rig(keys, made.key, made.entry.id, runs, container, folder, clock, writes, finished)
 
 
 SETTLE_BOUND = 30.0  # seconds: a hang bound on work the call does not wait for, never a time budget
@@ -318,20 +333,32 @@ def test_a_keyed_call_notes_the_day_and_the_claimed_name_and_the_days_first_writ
     assert data_of(r.agent(r.key).call("test_quick")) == {"n": 1}
     (entry,) = r.listed()
     assert (entry.last_used_on, entry.last_seen_as) == (day, "Tallyfox Desktop")
-    assert settled(lambda: r.entry()["last_used_on"] == day)
-    assert r.entry()["last_seen_as"] == "Tallyfox Desktop"
+    stored = r.after_writes(2)  # the create's and this day's
+    assert (stored.last_used_on, stored.last_seen_as) == (day, "Tallyfox Desktop")
     written = len(r.writes)
     for _ in range(3):  # the same day: in memory only
         assert data_of(r.agent(r.key, client="Other").call("test_quick")) == {"n": 1}
     assert len(r.writes) == written
     assert r.listed()[0].last_seen_as == "Other"
-    assert r.entry()["last_seen_as"] == "Tallyfox Desktop"
+    assert r.stored().last_seen_as == "Tallyfox Desktop"
     r.clock.at += timedelta(days=1)  # the next day's first call writes again, with the name seen since
     assert data_of(r.agent(r.key, client=None).call("test_quick")) == {"n": 1}
     after = civil_date(r.clock.at).isoformat()
-    assert settled(lambda: r.entry()["last_used_on"] == after)
-    assert r.entry()["last_seen_as"] == "Other"  # a call that claims no name keeps the one seen before
+    stored = r.after_writes(3)
+    # a call that claims no name keeps the one seen before
+    assert (stored.last_used_on, stored.last_seen_as) == (after, "Other")
     assert r.key not in (r.folder / KEYS_FILE).read_text(encoding="utf-8")
+
+
+def test_the_rig_never_reads_the_keys_file_while_a_write_is_under_way(tmp_path: Path) -> None:
+    """BL-1522's must-not-pass: a read of the keys file that could meet a replace (refused on Windows with
+    `PermissionError`) fails on every platform, so a test that forgets to wait for its write is caught here."""
+    r = rig(tmp_path)
+    r.writes.append(b"")  # a write that has started and not finished
+    with pytest.raises(AssertionError, match="BL-1522"):
+        r.stored()
+    r.finished.append(b"")
+    assert r.stored().id == r.key_id
 
 
 def test_a_keyless_call_notes_no_use(tmp_path: Path) -> None:
@@ -347,10 +374,10 @@ def test_the_call_never_waits_for_the_uses_write(tmp_path: Path) -> None:
     r = rig(tmp_path, hold=hold)
     try:
         assert data_of(r.agent(r.key).call("test_quick")) == {"n": 1}  # answered while the write is held
-        assert r.entry()["last_used_on"] is None
+        assert r.stored().last_used_on is None  # the write waits before it starts: none is under way
     finally:
         hold.set()
-    assert settled(lambda: r.entry()["last_used_on"] is not None)
+    assert r.after_writes(2).last_used_on is not None
 
 
 def test_a_uses_write_still_waiting_for_its_worker_when_the_answer_is_complete_is_made(
@@ -378,9 +405,9 @@ def test_a_uses_write_still_waiting_for_its_worker_when_the_answer_is_complete_i
     r = rig(tmp_path)
     assert data_of(r.agent(r.key).call("test_quick")) == {"n": 1}
     assert not waited_out.is_set(), "the call waited for the uses' write"
-    assert r.entry()["last_used_on"] is None
+    assert r.stored().last_used_on is None
     answered.set()
-    assert settled(lambda: r.entry()["last_used_on"] == civil_date(r.clock.at).isoformat())
+    assert r.after_writes(2).last_used_on == civil_date(r.clock.at).isoformat()
 
 
 def test_a_failed_uses_write_never_fails_the_call_and_changes_nothing(tmp_path: Path) -> None:

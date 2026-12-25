@@ -128,6 +128,15 @@ def read_calls(mirror: str) -> list[Callable[[], object]]:
     return calls
 
 
+def write_whole(path: Path, text: str) -> None:
+    """`text` at `path`, whole or not at all for a reader that waits for the name to appear (BL-1020): written under a
+    temporary name in the same folder, then renamed into place, so the reader never finds the file created but its
+    number not yet written."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text)
+    os.replace(part, path)
+
+
 def sidecar_with_reads(argv: list[str]) -> int:
     """`AS_SIDECAR MIRROR THREADS CONTROL -- <app.main's arguments>`: the read threads, then the sidecar's own main on
     this thread. The threads read while `CONTROL/on` exists; when it is gone they write the count of reads since it
@@ -156,7 +165,7 @@ def sidecar_with_reads(argv: list[str]) -> int:
             while (control / "on").exists():
                 stop.wait(0.005)
             phase += 1
-            (control / f"count-{phase}").write_text(str(sum(done) - start))
+            write_whole(control / f"count-{phase}", str(sum(done) - start))
 
     for i in range(threads):
         threading.Thread(target=read, args=(i,), name=f"measure-read-{i}", daemon=True).start()
