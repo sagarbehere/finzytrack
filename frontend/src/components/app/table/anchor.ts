@@ -10,17 +10,18 @@
 // sizes late (S1030: the virtualizer, judging blocks where the view was when it measured them, moved the view by the
 // growth of rows that grew before a script scrolled: 900 → 1044 → 1235).
 //
+// It never undoes a scroll: a scroll the table has not heard of yet (the region's `scrollTop` is not where it was at
+// the note: the "N new ↑" line, a script, a wheel whose event is still to come) is a new place, and the check notes it
+// and moves nothing. A clamp is no scroll: when the content shrinks under the view (blocks leave), the browser pulls
+// the region's position in to what is left, and the table puts the view back where its row is. The row it notes is
+// always drawn (the table pins it, as it pins the active block), so a change far above the view, such as a page
+// leaving at the top, is measured on the page too.
+//
 // While the virtualizer carries out a scroll command (a key's `scrollToIndex`), the command owns the view: it writes its
 // target again as blocks are measured, and a write of the table's would retire it short of its target
-// (`commandUnderWay`). It never undoes a scroll, but a clamp is no scroll: when the content shrinks under the view (blocks leave), the browser
-// pulls the region's position in to what is left, and the table puts the view back where its row is.
-// A scroll the table has not heard of yet (the region's `scrollTop` is not where it was at
-// the note: a key's `scrollToIndex`, the "N new ↑" line, a script, a wheel whose event is still to come) is a new
-// place, not a moved row: the check notes the new place and moves nothing. S1030's first try at this keeper measured
-// the row against the window: a scroll whose event had not come yet looked like the row moving, and the keeper
-// scrolled back to the old place (End never reached the end of the list, so the next page was never asked for: the 9
-// flows it broke, this slice's journal). The row it notes is always drawn (the table pins it, as it pins the active
-// block), so a change far above the view, such as a page leaving at the top, is measured on the page too.
+// (`commandUnderWay`). When the blocks change meanwhile (a page arrives or leaves within a key's command: the desktop
+// app's local server answers in milliseconds), the command follows its block to its new index (`followCommand`), so the
+// focused row stays in view; why S1030's first try broke 9 flows is this slice's journal (Diagnosis).
 //
 // The view is not kept at the list's very top (`atVeryTop`, S1027, BL-1067; owner, 2026-12-19: "C"): rows that arrive
 // in front show there, the newest the first row seen. A page that comes back in front (one was left above until the
@@ -32,14 +33,48 @@ export const STILL = { anchorTo: 'start' } as const
 /** The virtualizer's `shouldAdjustScrollPositionOnItemSizeChange`: a block's size change never moves the view. */
 export const neverAdjust = (): boolean => false
 
-/** Whether the virtualizer is carrying out one of its scroll commands (`scrollToIndex`, which a key, ⌥J, the "N new ↑"
- * line and focus restore use): from its first write until it has rested on its target, it writes the target again as
- * blocks are measured, and any other write retires the command where it is (End then stops short of the end and the
- * next page is never asked for). The command owns the view meanwhile: the table notes, and keeps nothing. Reads the
- * command the pinned library keeps (`scrollState`, not part of its typed surface: `anchor.test.ts` holds it, so an
- * upgrade that renames it fails there). */
-export const commandUnderWay = (virtualizer: object): boolean =>
-  (virtualizer as { readonly scrollState?: unknown }).scrollState != null
+/** A scroll command the virtualizer is carrying out: the block index it brings into view and how it aligns it (resolved:
+ * `start`, `center` or `end`). Reads the command the pinned library keeps (`scrollState`, not part of its typed surface:
+ * `anchor.test.ts` holds it, so an upgrade that renames it fails there). */
+export interface Command {
+  readonly index: number
+  readonly align: 'start' | 'center' | 'end' | 'auto'
+}
+interface HeldCommand {
+  readonly index?: number | null
+  readonly align?: Command['align']
+}
+const heldCommand = (virtualizer: object): HeldCommand | null =>
+  (virtualizer as { readonly scrollState?: HeldCommand | null }).scrollState ?? null
+
+/** Whether the virtualizer is carrying out one of its scroll commands (`scrollToIndex`, which the keys, ⌥J and the
+ * "N new ↑" line use): from its first write until it has rested on its target, it writes the target again as blocks
+ * are measured, and any other write retires the command where it is (End then stops short of the end and the next
+ * page is never asked for). The command owns the view meanwhile: the table notes, and keeps nothing. */
+export const commandUnderWay = (virtualizer: object): boolean => heldCommand(virtualizer) !== null
+
+/** The command under way, when it brings a block index into view. */
+export function commandOf(virtualizer: object): Command | null {
+  const held = heldCommand(virtualizer)
+  return typeof held?.index === 'number' ? { index: held.index, align: held.align ?? 'auto' } : null
+}
+
+/** What to do with a command under way when the blocks change (S1032 fix round 1): its index named a block of the old
+ * list, and a page that leaves or comes back above, or rows that arrive in front, shift every index, so the library
+ * would bring another block into view (a page further on: the focused row left the view, and End ran on into more
+ * pages). The command follows its block to its new index, aligned as before; when its block left, it is dropped and
+ * the table keeps the place; null when the block is still at its index (nothing to do) or there is no command. */
+export function followCommand(
+  command: Command | null,
+  previous: readonly string[],
+  next: readonly string[],
+): Command | 'drop' | null {
+  if (command === null) return null
+  const block = previous[command.index]
+  if (block === undefined || next[command.index] === block) return null
+  const index = next.indexOf(block)
+  return index < 0 ? 'drop' : { index, align: command.align }
+}
 
 /** The view is at the list's very top: at offset 0 (within a pixel's fraction, a zoomed window) with no page of the
  * list left above the loaded blocks. */

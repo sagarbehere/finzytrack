@@ -59,9 +59,13 @@
 //   mechanism: the virtualizer never moves the view itself (no anchor, no size correction); the table notes the row at
 //   the top of the view at every scroll and, after each redraw and each change of the table's height, scrolls by
 //   however far that row moved in the region's content (pages leaving or coming back above, rows arriving in front, a
-//   block measured or re-estimated above the view, a row that grew in the web font, whenever the browser reports it:
-//   CI's Linux WebKit reported sizes late, S1030). A scroll the table has not heard of yet is a new place and is never
-//   undone; the noted row is always drawn. It replaces S0226's virtualizer anchor, S1023's end rule and S1030's
+//   block measured or re-estimated above the view, a row that grew in the web font, also when the virtualizer learns
+//   the sizes late: CI's Linux WebKit reported them late, S1030). A scroll the table has not heard of yet is a new place
+//   and is never undone; the noted row is always drawn. Two exceptions: while a key's scroll command runs, the command
+//   owns the view, and when blocks change meanwhile (a page arrives or leaves within it) it follows its block to its new
+//   index, so the focused row stays in view rather than the row at the top (fix round 1); and a row above the view that
+//   changes size with no redraw moves the view until the browser reports the table's new size, then the place is put
+//   back. It replaces S0226's virtualizer anchor, S1023's end rule and S1030's
 //   `placeKeeper`. The blocks are handed to the virtualizer for measuring once a redraw is whole (a measurement forced
 //   in the middle of one clamped the scroll position: End lost its place), and an end is asked for at the place the
 //   region is scrolled to, which the virtualizer may not have heard of yet. The browser's own scroll anchoring is off on
@@ -133,11 +137,14 @@ import DataTableBlock, { type CardCells } from './DataTableBlock.vue'
 import {
   arrivedInFront,
   atVeryTop,
+  commandOf,
   commandUnderWay,
+  followCommand,
   neverAdjust,
   placeTarget,
   rowAtTop,
   STILL,
+  type Command,
   type DrawnRow,
   type Place,
 } from './anchor'
@@ -821,10 +828,32 @@ function notePlace(el: HTMLElement, seen = view(el)): void {
       ? null
       : { id: row.id, top: row.top, scrollTop: seen.scrollTop, pageAbove: props.paging?.hasPrevious === true }
 }
-/** After a redraw or a change of the table's height: scrolls by however far the noted row moved, then notes again. */
+// S1032 fix round 1 (verifier F1): a key's command names a block by its index; when the blocks change while it is under
+// way (a page arrives or leaves within it: the local server answers in milliseconds), every index shifts and the
+// library would bring another block into view (the focused row a page off screen; End ran on into more pages). The
+// command follows its block (`followCommand`): read before the redraw, against the old ids; carried out after it,
+// over the new layout.
+let followed: Command | 'drop' | null = null
+watch(
+  () => shown.value.map((b) => b.id),
+  (next, previous) => {
+    followed = followCommand(commandOf(instance), previous, next)
+  },
+  { flush: 'pre' },
+)
+/** After a redraw or a change of the table's height: a command that follows its block goes on from its new index;
+ * else scrolls by however far the noted row moved, then notes again. */
 function keepPlace(): void {
   const el = scroller.value
   if (el === null) return
+  const follow = followed
+  followed = null
+  if (follow === 'drop') instance.cancelScroll()
+  else if (follow !== null) {
+    instance.scrollToIndex(follow.index, { align: follow.align })
+    notePlace(el)
+    return
+  }
   const seen = view(el)
   const target =
     place === null || commandUnderWay(instance)

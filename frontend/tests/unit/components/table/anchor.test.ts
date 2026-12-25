@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest'
 import {
   arrivedInFront,
   atVeryTop,
+  commandOf,
   commandUnderWay,
+  followCommand,
   neverAdjust,
   placeTarget,
   rowAtTop,
@@ -39,6 +41,9 @@ function rig(
   let offset = start
   let report: ((offset: number, isScrolling: boolean) => void) | null = null
   const el = document.createElement('div')
+  // the region's scroll range, as a browser gives it (a command's target is clamped to it)
+  Object.defineProperty(el, 'clientHeight', { get: () => HEIGHT })
+  Object.defineProperty(el, 'scrollHeight', { get: () => state.v.getTotalSize() })
   const state: Rig = { v: null as unknown as Rig['v'], top: () => offset, keys }
   const options = (): VirtualizerOptions<HTMLElement, HTMLElement> => ({
     count: state.keys.length,
@@ -131,13 +136,60 @@ describe("commandUnderWay: the virtualizer's scroll command owns the view (S1032
   it('is under way from a scrollToIndex until the command is dropped, and never without one', () => {
     const r = rig(keys(60), 50, STILL, 0)
     expect(commandUnderWay(r.v)).toBe(false)
-    r.v.scrollToIndex(40)
+    expect(commandOf(r.v)).toBeNull()
+    r.v.scrollToIndex(40, { align: 'start' })
     expect(commandUnderWay(r.v)).toBe(true)
+    expect(commandOf(r.v)).toEqual({ index: 40, align: 'start' })
     r.v.cancelScroll()
     expect(commandUnderWay(r.v)).toBe(false)
     // a script's scroll is no command
     r.scrollTo(300)
     expect(commandUnderWay(r.v)).toBe(false)
+  })
+
+  it("a user's scroll retires the command where it is", () => {
+    const r = rig(keys(60), 50, STILL, 0)
+    r.v.scrollToIndex(40, { align: 'start' })
+    expect(commandUnderWay(r.v)).toBe(true)
+    r.scrollTo(300)
+    expect(commandUnderWay(r.v)).toBe(false)
+  })
+
+  it('the command clears once it has rested on its target', async () => {
+    const r = rig(keys(60), 50, STILL, 0)
+    r.v.scrollToIndex(40, { align: 'start' })
+    expect(r.top()).toBe(2000)
+    for (let frame = 0; frame < 20 && commandUnderWay(r.v); frame++)
+      await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(commandUnderWay(r.v)).toBe(false)
+    expect(r.top()).toBe(2000)
+  })
+})
+
+// S1032 fix round 1 (verifier F1): a command named its block by index; when blocks change while it is under way, it
+// follows its block. Must not pass: a command left on the old index; a block that left kept; a command moved when its
+// block did not.
+describe('followCommand', () => {
+  const pageOf = (from: number) => keys(100, from)
+  it('follows its block to its new index when a page leaves above, comes back above, or rows arrive in front', () => {
+    const before = [...pageOf(0), ...pageOf(100), ...pageOf(200)]
+    // page 1 left, page 4 came: block b199 moved from 199 to 99
+    expect(
+      followCommand({ index: 199, align: 'end' }, before, [...pageOf(100), ...pageOf(200), ...pageOf(300)]),
+    ).toEqual({ index: 99, align: 'end' })
+    // page 0 came back above: b100 moved from 0 to 100
+    expect(followCommand({ index: 0, align: 'start' }, pageOf(100), [...pageOf(0), ...pageOf(100)])).toEqual({
+      index: 100,
+      align: 'start',
+    })
+    expect(followCommand({ index: 1, align: 'auto' }, ['a', 'b'], ['n', 'a', 'b'])).toEqual({ index: 2, align: 'auto' })
+  })
+
+  it('is dropped when its block left; nothing when its block stayed at its index or there is no command', () => {
+    expect(followCommand({ index: 5, align: 'start' }, pageOf(0), pageOf(100))).toBe('drop')
+    // a page added below: the block is where it was
+    expect(followCommand({ index: 99, align: 'end' }, pageOf(0), [...pageOf(0), ...pageOf(100)])).toBeNull()
+    expect(followCommand(null, pageOf(0), pageOf(100))).toBeNull()
   })
 })
 
@@ -200,6 +252,8 @@ describe('the place the table keeps (rowAtTop, placeTarget; S1032, BL-1076)', ()
     expect(placeTarget(at('b', 9100, 9000, true), { id: 'b', top: 4700, bottom: 4830 }, v(6000, true, 6000))).toBe(4600)
     // control: not at the greatest offset, so the region was scrolled
     expect(placeTarget(at('b', 9100, 9000, true), { id: 'b', top: 4700, bottom: 4830 }, v(5900, true, 6000))).toBeNull()
+    // control (verifier F3): at the greatest offset, but the noted place still fits there, so the region was scrolled
+    expect(placeTarget(at('b', 140, 5000), { id: 'b', top: 310, bottom: 440 }, v(6000, false, 6000))).toBeNull()
   })
 
   it('moves nothing when the row is not drawn, or moved less than half a pixel (a rounded write)', () => {
