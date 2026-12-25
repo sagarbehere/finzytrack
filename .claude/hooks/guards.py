@@ -55,7 +55,8 @@ Stated limits (S0139; the guard is a safety net, PROCESS.md §11; written while 
   --remove-section core`): not refused (S0217 verifier V1; the gates' self-defence is frozen, PROCESS.md §9, IMP-0045).
 - The clobber redirect `>|` is not read as a write (S0217 verifier V3), like the shapes the parser cannot see above.
 - Heavy runs (S1000, BL-0626): a heavy command is refused unless the command runs the machine-wide gate
-  (`scripts/heavy_gate.py run -- <command>`, at most two heavy runs at once, each started when the load rule holds).
+  (`scripts/heavy_gate.py run -- <command>`, at most three heavy runs at once, each started when the load rule holds;
+  S1033).
   Heavy is read from the program in command position, behind `VAR=value` prefixes and wrappers (`env`, `nice`,
   `timeout`, `time`, `nohup`, `sudo`, `xargs`; `_unwrap`) and runners (`uv run`, `npx`, `pnpm exec`, `python -m`)
   (`HEAVY_SCRIPTS`, `heavy_run`): pytest with xdist (`-n` other than 0) or over a whole suite (not `--co`,
@@ -534,6 +535,6 @@ def bash_problem(command: str, cwd: Path) -> str | None:
             return f"running {cmd} inside the {name} is refused (it may write); read it from outside"
         if not gated and (what := heavy_run(toks)):
             return (f"{what} is a heavy run: start it through the machine-wide gate, `python3 "
-                    f"<repo>/scripts/heavy_gate.py run -- <command>` (at most two heavy runs at once, each started "
+                    f"<repo>/scripts/heavy_gate.py run -- <command>` (at most three heavy runs at once, each started "
                     f"when the load rule holds; S1000, PROCESS.md §8)")
     return None

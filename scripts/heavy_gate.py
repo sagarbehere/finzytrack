@@ -11,11 +11,14 @@ every checkout and lane, so the number of agents stops mattering:
     python3 scripts/heavy_gate.py load [--max-wait S]                                # the load rule only, no slot
     python3 scripts/heavy_gate.py workers                                            # a slot's worker count
     python3 scripts/heavy_gate.py status                                             # who holds the slots
+    python3 scripts/heavy_gate.py machine-log [--lines N]                            # the machine log's last lines
+    python3 scripts/heavy_gate.py resume                                             # resume paused runs by hand
 
-- **Two slots, machine-wide.** The slots are lease files in one folder outside every repository
-  (`~/.cache/finzytrack/heavy-gate/`): `slot-1.json` and `slot-2.json`, each naming its holder's processes (PID and
-  start time), its label and a token. A claim, a release and every lease change happen under an `fcntl.flock` on the
-  folder's `mutex` file, which the kernel frees when its holder dies, so two acquirers never both take the last slot.
+- **Three slots, machine-wide** (S1033; owner, 2026-12-25: "maybe we go up to 3 heavy lanes instead of 2"; two since
+  S1000). The slots are lease files in one folder outside every repository (`~/.cache/finzytrack/heavy-gate/`):
+  `slot-1.json` to `slot-3.json`, each naming its holder's processes (PID and start time), its label and a token. A
+  claim, a release and every lease change happen under an `fcntl.flock` on the folder's `mutex` file, which the
+  kernel frees when its holder dies, so two acquirers never both take the last slot.
 - **The load rule inside the gate.** A slot is taken only after two readings in a row, `interval` (30 s) apart, show a
   1-minute load below 12 and free memory of at least 30% (macOS `memory_pressure -Q`; Linux `/proc/meminfo`'s
   MemAvailable), and at least a minute after the last start (PROCESS.md: "leave a minute between two heavy suites";
@@ -37,26 +40,60 @@ every checkout and lane, so the number of agents stops mattering:
   own variable: `PYTEST_XDIST_AUTO_NUM_WORKERS` (what pytest-xdist's `-n auto` and `-n logical` become) and
   `VITEST_MAX_WORKERS` (vitest applies it over its command line and config). Playwright's config and
   `run_meta_tests.py` read `FT_HEAVY_WORKERS`; the pre-push hook exports all three from `workers` after its `acquire`.
-  So two held slots together start at most the machine's cores in test workers; without the gate nothing is set and
-  each runner keeps its own default (CI is not gated). A count written on a command line (`pytest -n 12`,
-  `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
+  So the held slots together start at most the machine's cores in test workers (a third each since S1033: 4 of 14);
+  without the gate nothing is set and each runner keeps its own default (CI is not gated). A count written on a
+  command line (`pytest -n 12`, `playwright test --workers 12`) is the caller's and is used as given, except by vitest.
 - **Git's repository-locating variables** (`scripts/git_env.py`, S0229) are cleared at the start, as every gate
   runner clears them: the pre-push hook calls the gate outside its check timer, and a gated command started from a
   linked worktree's hook must not write into another repository.
 - **No time budget** (the owner's rule): the gate waits for as long as it takes. `--max-wait S` only ends the wait
   (exit 75, nothing started) for a caller that cannot wait longer, such as a tool call with its own limit.
 
+- **The machine log** (S1033: the next freeze must leave evidence; the 2026-12-07 freeze and the WindowServer deaths
+  of 2026-12-10 and 12-14 left none that tied them to a cause). The first holder starts a **monitor** (`monitor`, in
+  a session of its own, named in `monitor.json`; one at a time); it ends once no slot is held, and a holder that finds
+  none running starts one again (a `run` gate every ENSURE_S, the check timer while its slot is paused). Every LOG_S
+  (30 s) it appends to `machine.log` in the gate's folder: the 1-minute load, free memory, the kernel's memory
+  pressure level, swap used, the compressor's memory, WindowServer's resident memory and CPU, the system's IOSurface
+  count (`ioclasscount`, no sudo) and the holders' labels and PIDs; and a line for each pause and resume. Bounded:
+  past LOG_MAX_BYTES it becomes `machine.log.1`. No ledger content; the home folder in a label is written `~`.
+- **The watchdog** (in the monitor; S1033). The load rule was checked only when a slot is taken; now free memory is
+  read every WATCH_S (10 s) while a slot is held. Below PAUSE_BELOW (15%) it **pauses** the newest running holder
+  that is not the oldest (SIGSTOP to its work: a `run` lease's command and everything below it; an `acquire --pid`
+  lease's processes below its holder in another process group, which are the pre-push hook's checks, so the hook's
+  shell and check timer keep running), one holder a reading, and records the stopped [PID, start] pairs and the
+  pause's times in the lease. When every reading for `interval` (30 s) shows free memory at the admission level (30%)
+  again, the oldest paused holder resumes (SIGCONT), one an interval. **The oldest live holder never pauses** and is
+  resumed at once when the older ones end, so the runs always progress. While a holder is paused no new run starts.
+  A pause frees no memory by itself: it stops the paused run from growing and from competing, so the older runs end
+  and free theirs (the compressor may also take the stopped run's pages). A lease written by an older copy of this
+  file (no `watch` field) is never paused, since its gate and check timer would not know a pause.
+  Neighbours: a removed lease (a release, or a dead holder's slot freed) first resumes what its pause stopped; the
+  monitor resumes everything when it ends (`resume` does so by hand); a `run` gate that gets SIGTERM, SIGINT or SIGHUP
+  forwards it and resumes its command's processes, so a paused run ends at once; the check timer's stop sends SIGCONT
+  after SIGTERM; the check timer does not count paused time against its hang limit nor in its recorded green times
+  (`paused_since`); a waiting `run` and the check timer say when their run is paused and resumed.
+
 Configuration for tests: `FT_HEAVY_GATE_DIR` names another slot folder; only then are `FT_HEAVY_GATE_READINGS` (a file
 of `load free` lines, one per reading, the last repeated; `x` is unreadable), `FT_HEAVY_GATE_INTERVAL_S`,
-`FT_HEAVY_GATE_SPACING_S`, `FT_HEAVY_GATE_CLAIM_DELAY_S` (a pause inside the claim, to widen a race) and
-`FT_HEAVY_GATE_WORKERS` (the worker count) read, so a test's settings never reach the shared folder.
+`FT_HEAVY_GATE_SPACING_S`, `FT_HEAVY_GATE_CLAIM_DELAY_S` (a pause inside the claim, to widen a race),
+`FT_HEAVY_GATE_WORKERS` (the worker count), `FT_HEAVY_GATE_WATCH_S`, `FT_HEAVY_GATE_LOG_S` and
+`FT_HEAVY_GATE_MONITOR` (`0`: no monitor) read, so a test's settings never reach the shared folder.
 
 Stated limits: the gate is cooperative, not a security boundary (a run that skips it or names another folder is not
 held; the guard hook refuses agents' bare heavy commands, `.claude/hooks/guards.py`). A slot is held while the gate's
 process or its direct command lives (the command starts only once the lease names it); grandchildren whose parents
 both died (stray test workers) are not tracked. Holders are told apart by PID and start time, read in UTC and the C
 locale whatever the caller's TZ or locale.
-Waiters are not queued: when a slot frees, whichever waiter reads next takes it. POSIX only (macOS and Linux);
+Waiters are not queued: when a slot frees, whichever waiter reads next takes it. Copies of this file in other
+checkouts may differ until each merges next: a copy with fewer slots looks only at its own slot files, so the machine
+never holds more than the largest copy's count, and its leases are never paused (S1033). An older copy that frees a
+dead pre-push holder's paused lease does not resume its checks (the kernel's SIGHUP and SIGCONT to an orphaned stopped
+process group ends them once their check timer is gone). The watchdog stops only the
+work it finds when it pauses (two passes); a process that left its parent's tree (a double fork) is not stopped. A
+monitor killed with SIGKILL leaves a pause in place until a holder starts another monitor (within ENSURE_S while the
+paused run's gate or check timer waits) or `resume` is run; one ended by SIGTERM, SIGINT or SIGHUP resumes all.
+POSIX only (macOS and Linux);
 Windows is not supported (no `fcntl`; no agent or hook runs there).
 """
 
@@ -84,10 +121,17 @@ import fcntl  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_env  # noqa: E402
 
-SLOTS = 2
+SLOTS = 3  # S1033 (owner, 2026-12-25): three heavy lanes; was two (S1000)
 MAX_LOAD = 12.0  # the 1-minute load must be below this
 MIN_FREE = 30.0  # free memory, percent, must be at least this
 STEADY = 2  # readings in a row
+# S1033: the watchdog pauses the newest holder below this much free memory (the journal's measurement)
+PAUSE_BELOW = 15.0
+WATCH_S = 10.0  # the watchdog reads free memory this often while a slot is held
+LOG_S = 30.0  # the machine log's line period
+LOG_MAX_BYTES = 1_000_000  # then machine.log becomes machine.log.1 (the one older file kept): about 2 MB in all
+POLL_S = 2.0  # how often a waiting gate looks at its own lease (a pause to report)
+ENSURE_S = 30.0  # how often a holder checks that the monitor runs
 REPORT_EVERY_S = 60.0
 EXIT_STILL_WAITING = 75  # EX_TEMPFAIL: --max-wait passed, nothing started
 DEFAULT_FOLDER = Path.home() / ".cache" / "finzytrack" / "heavy-gate"
@@ -98,7 +142,7 @@ WORKER_VARIABLES = (WORKERS_ENV, "PYTEST_XDIST_AUTO_NUM_WORKERS", "VITEST_MAX_WO
 
 
 def workers(cpus: int | None) -> int:
-    """A slot's share of the machine's cores, at least one: two held slots together start at most the cores."""
+    """A slot's share of the machine's cores, at least one: the held slots together start at most the cores."""
     return max(1, (cpus or 1) // SLOTS)
 
 
@@ -115,6 +159,9 @@ class Config:
     readings: Path | None = None
     claim_delay: float = 0.0
     worker_count: int = workers(os.cpu_count())
+    watch: float = WATCH_S
+    log_every: float = LOG_S
+    monitor: bool = True
 
 
 def config(env: dict[str, str] | os._Environ[str]) -> Config:
@@ -126,7 +173,9 @@ def config(env: dict[str, str] | os._Environ[str]) -> Config:
     return Config(Path(env["FT_HEAVY_GATE_DIR"]), float(env.get("FT_HEAVY_GATE_INTERVAL_S", 30)),
                   float(env.get("FT_HEAVY_GATE_SPACING_S", 60)), Path(readings) if readings else None,
                   float(env.get("FT_HEAVY_GATE_CLAIM_DELAY_S", 0)),
-                  max(1, int(count)) if count else workers(os.cpu_count()))
+                  max(1, int(count)) if count else workers(os.cpu_count()),
+                  float(env.get("FT_HEAVY_GATE_WATCH_S", WATCH_S)), float(env.get("FT_HEAVY_GATE_LOG_S", LOG_S)),
+                  env.get("FT_HEAVY_GATE_MONITOR", "1") != "0")
 
 
 @dataclass(frozen=True)
@@ -203,6 +252,150 @@ def alive(pids: list[list]) -> bool:
     return any(identity(int(pid)) == start for pid, start in pids)
 
 
+@dataclass(frozen=True)
+class Proc:
+    pid: int
+    ppid: int
+    pgid: int
+    stat: str
+    start: str  # as `identity` reads it
+    command: str = ""
+
+
+def process_table() -> dict[int, Proc]:
+    """Every process: parent, process group, state, start time and command line (one `ps`, UTC and the C locale;
+    the start time is five words there, the command line the rest)."""
+    r = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid=", "-o", "stat=", "-o", "lstart=",
+                        "-o", "command="], capture_output=True, text=True, check=False, env=FIXED_ENV)
+    table: dict[int, Proc] = {}
+    for line in r.stdout.splitlines():
+        parts = line.split(None, 9)
+        if len(parts) >= 9 and parts[0].isdigit():
+            table[int(parts[0])] = Proc(int(parts[0]), int(parts[1]), int(parts[2]), parts[3], " ".join(parts[4:9]),
+                                        parts[9] if len(parts) > 9 else "")
+    return table
+
+
+def is_gate(p: Proc) -> bool:
+    """A process running this gate (any copy): never stopped, since it may wait for the gate's lock, and macOS gives
+    a waiting process the lock even while it is stopped, which would stop every gate and the watchdog with it."""
+    return "heavy_gate.py" in p.command
+
+
+def descendants(table: dict[int, Proc], roots: list[int]) -> list[int]:
+    """The roots and every process below them, parents first."""
+    children: dict[int, list[int]] = {}
+    for p in table.values():
+        children.setdefault(p.ppid, []).append(p.pid)
+    seen: list[int] = []
+    todo = [r for r in roots if r in table]
+    while todo:
+        pid = todo.pop(0)
+        if pid in seen:
+            continue
+        seen.append(pid)
+        todo += sorted(children.get(pid, []))
+    return seen
+
+
+def work_roots(data: dict, table: dict[int, Proc]) -> list[int]:
+    """The processes a pause stops, with everything below them (S1033). A `run` lease names its command after the gate
+    itself: the command. An `acquire --pid` lease (the pre-push hook's shell) names only its holder: the processes
+    below it in another process group than the holder's, which are the hook's checks (`gate_timer.py` starts each in
+    a session of its own); the hook's shell and its check timer keep running, so Ctrl-C and the timer still act."""
+    pids = [int(p) for p, _ in data.get("pids", [])]
+    live = [int(p) for p, start in data.get("pids", []) if int(p) in table and table[int(p)].start == start]
+    kind = data.get("kind") or ("run" if len(pids) > 1 else "pid")
+    if kind == "run":
+        return [p for p in live if p != pids[0]]
+    if not pids or pids[0] not in live:
+        return []
+    holder = table[pids[0]]
+    children: dict[int, list[int]] = {}
+    for p in table.values():
+        children.setdefault(p.ppid, []).append(p.pid)
+    roots: list[int] = []
+    todo = list(children.get(holder.pid, []))
+    while todo:
+        pid = todo.pop(0)
+        if table[pid].pgid != holder.pgid:
+            roots.append(pid)
+        else:
+            todo += children.get(pid, [])
+    return sorted(roots)
+
+
+def _signal_each(pids: list[list], sig: int, table: dict[int, Proc] | None = None) -> int:
+    """Send `sig` to each [pid, start] that is still that process; how many got it."""
+    table = process_table() if table is None else table
+    sent = 0
+    for pid, start in pids:
+        p = table.get(int(pid))
+        if p is None or p.start != start or p.stat.startswith("Z"):
+            continue
+        try:
+            os.kill(int(pid), sig)
+            sent += 1
+        except (ProcessLookupError, PermissionError):
+            pass
+    return sent
+
+
+def resume_tree(pid: int) -> None:
+    """SIGCONT to every process below `pid` (a gate stopping its command: a paused command must see the signal)."""
+    table = process_table()
+    for p in descendants(table, [pid])[1:]:
+        try:
+            os.kill(p, signal.SIGCONT)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+
+def _run_text(*cmd: str) -> str:
+    try:
+        return subprocess.run(list(cmd), capture_output=True, text=True, check=False, env=FIXED_ENV,
+                              timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def machine_extras() -> dict[str, str]:
+    """The machine log's fields besides load and free memory (S1033), each "-" when it cannot be read: the kernel's
+    memory pressure level (1 normal, 2 warn, 4 critical), swap used, memory held by the compressor, WindowServer's
+    resident memory and CPU, and the system's IOSurface count (`ioclasscount`, no sudo). Read-only; macOS has them
+    all, Linux swap only."""
+    out = dict.fromkeys(("pressure", "swap", "compressed", "windowserver", "iosurfaces"), "-")
+    if sys.platform != "darwin":
+        try:
+            info = {k: v.split()[0] for k, v in (ln.split(":", 1) for ln in
+                                                Path("/proc/meminfo").read_text().splitlines() if ":" in ln)}
+            out["swap"] = f"{(int(info['SwapTotal']) - int(info['SwapFree'])) // 1024}M"
+        except (OSError, KeyError, ValueError):
+            pass
+        return out
+    out["pressure"] = _run_text("sysctl", "-n", "kern.memorystatus_vm_pressure_level").strip() or "-"
+    if m := re.search(r"used = ([\d.]+)M", _run_text("sysctl", "vm.swapusage")):
+        out["swap"] = f"{float(m.group(1)):.0f}M"
+    vm = _run_text("vm_stat")
+    page, comp = re.search(r"page size of (\d+)", vm), re.search(r"occupied by compressor:\s+(\d+)", vm)
+    if page and comp:
+        out["compressed"] = f"{int(page.group(1)) * int(comp.group(1)) // 2**20}M"
+    for line in _run_text("ps", "-A", "-o", "rss=", "-o", "%cpu=", "-o", "comm=").splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3 and parts[2].endswith("/WindowServer"):
+            out["windowserver"] = f"{int(parts[0]) // 1024}M/{parts[1]}%"
+    if m := re.search(r"IOSurface = (\d+)", _run_text("ioclasscount", "IOSurface")):
+        out["iosurfaces"] = m.group(1)
+    return out
+
+
+def _quiet_label(label: object) -> str:
+    """A label for the machine log: one line, at most 60 characters, the home folder written `~` (INV-23)."""
+    text = " ".join(str(label).split())
+    home = str(Path.home())
+    return (text.replace(home, "~") if home not in ("", "/") else text)[:60]
+
+
 @dataclass
 class Lease:
     slot: int
@@ -226,10 +419,11 @@ class Gate:
     def __init__(self, folder: Path, *, read: Callable[[], Reading] = read_machine,
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time,
                  interval: float = 30.0, spacing: float = 60.0, claim_delay: float = 0.0,
-                 out: IO[str] | None = None) -> None:
+                 out: IO[str] | None = None, start_monitor: Callable[[], None] | None = None) -> None:
         self.folder, self.read, self.sleep, self.clock = folder, read, sleep, clock
         self.interval, self.spacing, self.claim_delay = interval, spacing, claim_delay
         self.out = out if out is not None else sys.stderr
+        self.start_monitor = start_monitor  # S1033: None in a test's in-process gate (no monitor)
 
     def say(self, text: str) -> None:
         print(f"heavy-gate: {text}", file=self.out, flush=True)
@@ -238,8 +432,10 @@ class Gate:
         return self.folder / f"slot-{slot}.json"
 
     @contextmanager
-    def mutex(self) -> Iterator[None]:
-        self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    def mutex(self, create: bool = True) -> Iterator[None]:
+        """The folder's lock. `create=False` (the monitor) never makes the folder: a removed folder ends the monitor."""
+        if create:
+            self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         with open(self.folder / "mutex", "a") as fh:
             fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
             try:
@@ -260,6 +456,13 @@ class Gate:
         tmp.write_text(json.dumps(data))
         os.replace(tmp, self.slot_file(slot))
 
+    def _drop(self, slot: int, data: dict | None) -> None:
+        """Remove a lease, first resuming what a pause stopped in it (S1033): nothing stays stopped once its lease is
+        gone, whoever removes it (a release, or a claimer freeing a dead holder's slot)."""
+        if data and isinstance(data.get("paused"), dict):
+            _signal_each(data["paused"].get("pids", []), signal.SIGCONT)
+        self.slot_file(slot).unlink(missing_ok=True)
+
     def _holders(self) -> dict[int, dict]:
         """The live leases, freeing the dead ones (under the mutex)."""
         held: dict[int, dict] = {}
@@ -268,7 +471,7 @@ class Gate:
             if data is None:
                 continue
             if data.get("unreadable") or not alive(data.get("pids", [])):
-                self.slot_file(slot).unlink(missing_ok=True)
+                self._drop(slot, data)
                 pids = ", ".join(str(p[0]) for p in data.get("pids", [])) or "?"
                 self.say(f"freed slot {slot} of {data.get('label')!r}: its holder is gone (pid {pids})")
                 continue
@@ -277,16 +480,21 @@ class Gate:
 
     def _held_text(self, held: dict[int, dict]) -> str:
         now = self.clock()
-        return "; ".join(f"slot {s} by {d.get('label')!r} (pid {d['pids'][0][0]}, {_ago(now - d.get('since', now))})"
+        return "; ".join(f"slot {s} by {d.get('label')!r} (pid {d['pids'][0][0]}, {_ago(now - d.get('since', now))}"
+                         f"{', paused: ' + d['paused'].get('why', '') if isinstance(d.get('paused'), dict) else ''})"
                          for s, d in sorted(held.items()))
 
-    def claim(self, pids: list[int], label: str) -> tuple[Lease | None, str]:
+    def claim(self, pids: list[int], label: str, kind: str = "pid") -> tuple[Lease | None, str]:
         """One attempt, under the mutex: a lease, or None and why not."""
         with self.mutex():
             held = self._holders()
             free = [s for s in range(1, SLOTS + 1) if s not in held]
             if not free:
-                return None, f"both slots are held: {self._held_text(held)}"
+                return None, f"all {SLOTS} slots are held: {self._held_text(held)}"
+            paused = [s for s, d in held.items() if isinstance(d.get("paused"), dict)]
+            if paused:  # S1033: memory ran short; nothing new starts until the paused run resumes
+                return None, (f"a heavy run is paused for memory ({self._held_text({s: held[s] for s in paused})}); "
+                              f"no new start until it resumes")
             last = self.folder / "last-start"
             try:
                 since_last = self.clock() - float(last.read_text())
@@ -304,9 +512,14 @@ class Gate:
             if any(i is None for _, i in idents):
                 raise SystemExit(f"heavy-gate: the holder process is not running: {pids}")
             lease = Lease(free[0], secrets.token_hex(8), label, idents, self.clock())
-            self._write(lease.slot, {"label": label, "token": lease.token, "pids": idents, "since": lease.since})
+            # `watch`: a lease this gate's watchdog may pause (S1033); an older copy's lease has none and is never
+            # paused, since its gate and check timer would not know a pause
+            self._write(lease.slot, {"label": label, "token": lease.token, "pids": idents, "since": lease.since,
+                                     "kind": kind, "watch": 1, "pauses": []})
             last.write_text(repr(self.clock()))
-            return lease, ""
+        if self.start_monitor is not None:
+            self.start_monitor()
+        return lease, ""
 
     def wait_for_load(self, label: str, max_wait: float | None = None,
                       then: Callable[[], tuple[Lease | None, str]] | None = None) -> tuple[bool, Lease | None]:
@@ -341,8 +554,8 @@ class Gate:
                 return False, None
             self.sleep(self.interval)
 
-    def acquire(self, pids: list[int], label: str, max_wait: float | None = None) -> Lease | None:
-        ok, lease = self.wait_for_load(label, max_wait, lambda: self.claim(pids, label))
+    def acquire(self, pids: list[int], label: str, max_wait: float | None = None, kind: str = "pid") -> Lease | None:
+        ok, lease = self.wait_for_load(label, max_wait, lambda: self.claim(pids, label, kind))
         return lease if ok else None
 
     def shared(self, env_token: str | None) -> Lease | None:
@@ -372,7 +585,7 @@ class Gate:
         with self.mutex():
             data = self._load(lease.slot)
             if data and data.get("token") == lease.token:
-                self.slot_file(lease.slot).unlink(missing_ok=True)
+                self._drop(lease.slot, data)
 
     def release_pid(self, pid: int) -> int:
         """Free the slots whose first holder is this PID (its own, not one it shares); how many."""
@@ -381,15 +594,118 @@ class Gate:
             for slot in range(1, SLOTS + 1):
                 data = self._load(slot)
                 if data and data.get("pids") and int(data["pids"][0][0]) == pid:
-                    self.slot_file(slot).unlink(missing_ok=True)
+                    self._drop(slot, data)
                     freed += 1
         return freed
+
+    def lease_now(self, slot: int, token: str) -> dict | None:
+        """The lease as it is now, read without the mutex (a waiting gate or check timer looking for a pause; the
+        lease is replaced whole, so a read sees one version), or None when it is gone or another holder's."""
+        data = self._load(slot)
+        return data if data and data.get("token") == token else None
+
+    # S1033: the watchdog. It runs in the monitor, under the mutex, once a reading.
+    def _pause(self, slot: int, data: dict, why: str, table: dict[int, Proc]) -> int:
+        """Stop the lease's work (`work_roots` and everything below), twice over so a process started meanwhile is
+        caught; record each [pid, start] in the lease. How many processes were stopped."""
+        stopped: list[list] = []
+        for _ in range(2):
+            for pid in descendants(table, work_roots(data, table)):
+                p = table[pid]
+                if pid == os.getpid() or p.stat.startswith("Z") or is_gate(p) or [pid, p.start] in stopped:
+                    continue
+                try:
+                    os.kill(pid, signal.SIGSTOP)
+                    stopped.append([pid, p.start])
+                except (ProcessLookupError, PermissionError):
+                    pass
+            table = process_table()
+        if stopped:
+            now = self.clock()
+            data["paused"] = {"since": now, "why": why, "pids": stopped}
+            data["pauses"] = [*data.get("pauses", []), [now, None]]
+            self._write(slot, data)
+        return len(stopped)
+
+    def _resume(self, slot: int, data: dict) -> int:
+        record = data.pop("paused", None)
+        sent = _signal_each(record.get("pids", []) if isinstance(record, dict) else [], signal.SIGCONT)
+        pauses = data.get("pauses", [])
+        if pauses and pauses[-1][1] is None:
+            pauses[-1][1] = self.clock()
+        self._write(slot, data)
+        return sent
+
+    def watch(self, held: dict[int, dict], reading: Reading,
+              good_since: float | None) -> tuple[list[str], float | None]:
+        """One watchdog step over the live leases: the events to log and when free memory was first back at the
+        admission level (None when it is not). Below PAUSE_BELOW the newest running holder that is not the oldest is
+        paused, one a reading; the oldest live holder always runs (resumed at once when an older one ended), so the
+        runs always progress. Back at MIN_FREE for `interval` (every reading), the oldest paused holder resumes, one
+        an interval. An unreadable reading changes nothing."""
+        events: list[str] = []
+        now = self.clock()
+        order = sorted(held.items(), key=lambda kv: (float(kv[1].get("since", 0)), kv[0]))
+        if not order:
+            return events, None
+        oldest_slot, oldest = order[0]
+        if isinstance(oldest.get("paused"), dict):
+            n = self._resume(oldest_slot, oldest)
+            events.append(f"RESUME slot {oldest_slot} {_quiet_label(oldest.get('label'))!r}: it is the oldest heavy "
+                          f"run now ({n} processes)")
+        free = reading.free
+        if free is None:
+            return events, None
+        if free < PAUSE_BELOW:
+            table = process_table()
+            for slot, data in reversed(order[1:]):
+                if isinstance(data.get("paused"), dict) or not data.get("watch"):
+                    continue
+                why = f"free memory {free:.0f}% (below {PAUSE_BELOW:.0f}%)"
+                if n := self._pause(slot, data, why, table):
+                    events.append(f"PAUSE slot {slot} {_quiet_label(data.get('label'))!r} (pid {data['pids'][0][0]}): "
+                                  f"{why}; {n} processes stopped")
+                    break
+            return events, None
+        if free < MIN_FREE:
+            return events, None
+        good_since = now if good_since is None else good_since
+        paused = [(s, d) for s, d in order if isinstance(d.get("paused"), dict)]
+        if paused and now - good_since >= self.interval:
+            slot, data = paused[0]
+            took = now - float(data["paused"].get("since", now))
+            n = self._resume(slot, data)
+            events.append(f"RESUME slot {slot} {_quiet_label(data.get('label'))!r}: free memory {free:.0f}% for "
+                          f"{_ago(now - good_since)} (paused {_ago(took)}; {n} processes)")
+            good_since = now  # the next one waits another interval
+        return events, good_since
+
+    def resume_all(self) -> list[str]:
+        """Resume every paused holder now (the monitor ending, or `resume` by hand)."""
+        events = []
+        with self.mutex():
+            for slot, data in sorted(self._holders().items()):
+                if isinstance(data.get("paused"), dict):
+                    n = self._resume(slot, data)
+                    events.append(f"RESUME slot {slot} {_quiet_label(data.get('label'))!r}: by hand or the monitor "
+                                  f"ended ({n} processes)")
+        return events
+
+    def monitor_alive(self) -> bool:
+        try:
+            data = json.loads((self.folder / "monitor.json").read_text())
+            return identity(int(data["pid"])) == data["start"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def status(self) -> str:
         with self.mutex():
             held = self._holders()
         lines = [f"{len(held)} of {SLOTS} heavy-run slots held ({self.folder})"]
         lines += [f"  {t}" for t in self._held_text(held).split("; ") if held]
+        if held:
+            lines.append(f"  machine log: {'written' if self.monitor_alive() else 'NOT written (no monitor)'} "
+                         f"(heavy_gate.py machine-log)")
         return "\n".join(lines)
 
 
@@ -418,7 +734,34 @@ class Stop(Exception):
         self.sig = sig
 
 
-def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int | None = None) -> int:
+def _wait_command(gate: Gate, child: subprocess.Popen[bytes], lease: Lease, label: str, poll: float) -> int:
+    """Wait for the command, saying when the watchdog pauses and resumes it (S1033), and checking about every
+    ENSURE_S that the monitor runs (a killed monitor is started again, and the new one resumes or keeps the pause)."""
+    shown: str | None = None
+    since = 0.0
+    next_ensure = time.monotonic() + ENSURE_S
+    while True:
+        try:
+            return child.wait(timeout=poll)
+        except subprocess.TimeoutExpired:
+            pass
+        data = gate.lease_now(lease.slot, lease.token)
+        record = data.get("paused") if data else None
+        why = record.get("why", "?") if isinstance(record, dict) else None
+        if why is not None and shown is None:
+            since = float(record.get("since", gate.clock()))
+            gate.say(f"{label} is paused for memory: {why}. It resumes when free memory is at least {MIN_FREE:.0f}% "
+                     f"for {gate.interval:g} s; the oldest heavy run never pauses (heavy_gate.py status)")
+        elif why is None and shown is not None:
+            gate.say(f"{label} resumed after a pause of {_ago(gate.clock() - since)}")
+        shown = why
+        if gate.start_monitor is not None and time.monotonic() >= next_ensure:
+            gate.start_monitor()
+            next_ensure = time.monotonic() + ENSURE_S
+
+
+def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: int | None = None,
+         poll: float = POLL_S) -> int:
     child: subprocess.Popen[bytes] | None = None
     got: list[int] = []
 
@@ -430,6 +773,7 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: 
             child.send_signal(sig)
         except ProcessLookupError:
             pass
+        resume_tree(os.getpid())  # S1033: a command the watchdog paused must see the signal now, not at its resume
 
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, on_signal)
@@ -439,7 +783,7 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: 
         if lease is not None:
             gate.say(f"{label} shares slot {lease.slot} of {lease.label!r} (a child of its run)")
         else:
-            lease = gate.acquire([os.getpid()], label, max_wait)
+            lease = gate.acquire([os.getpid()], label, max_wait, kind="run")
             if lease is None:
                 return EXIT_STILL_WAITING
         env = {**os.environ, TOKEN_ENV: lease.env_token, **worker_env(count or workers(os.cpu_count()))}  # S1002
@@ -465,13 +809,162 @@ def _run(gate: Gate, label: str, max_wait: float | None, cmd: list[str], count: 
             os.close(go_w)  # without the byte, the starter ends and runs nothing
         if not held:
             gate.say(f"{label}: stopped, or its slot was lost, before the command started; nothing started")
-        rc = child.wait()
+            rc = child.wait()
+        else:
+            rc = _wait_command(gate, child, lease, label, poll)
         return 128 - rc if rc < 0 else rc
     except Stop as s:
         return 128 + s.sig
     finally:
         if lease is not None:
             gate.release(lease)
+
+
+# S1033: the monitor. The first holder starts it (`spawn_monitor`, after its claim), it ends once no slot is held, and
+# while it runs it writes the machine log and is the watchdog. One at a time: `monitor.json` names it (PID and start
+# time), written under the mutex; a second one started meanwhile sees the first and ends at once.
+MONITOR_LAUNCHER = ("import subprocess, sys; subprocess.Popen(sys.argv[1:], start_new_session=True, cwd='/', "
+                    "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)")
+
+
+def spawn_monitor(gate: Gate, env: dict[str, str] | os._Environ[str] | None = None) -> None:
+    """Start the monitor when none runs: through a launcher that ends at once, so the monitor is no child of the
+    holder (it outlives it, in a session of its own)."""
+    if gate.monitor_alive():
+        return
+    env = {k: v for k, v in (os.environ if env is None else env).items()
+           if k != TOKEN_ENV and k not in WORKER_VARIABLES}
+    try:
+        subprocess.run([sys.executable, "-I", "-c", MONITOR_LAUNCHER, sys.executable, "-I",
+                        str(Path(__file__).resolve()), "monitor"], env=env, check=False, timeout=30,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass  # no machine log and no watchdog for now; the next holder's check starts one
+
+
+def paused_since(env_token: str, since: float, env: dict[str, str] | os._Environ[str] | None = None,
+                 now: float | None = None) -> tuple[float, str | None]:
+    """For the check timer (S1033): how long the slot this token names has been paused since `since` (wall clock),
+    and why it is paused now (None when it runs). (0, None) when the token names no live lease."""
+    m = re.fullmatch(r"(\d+):([0-9a-f]+)", env_token or "")
+    if not m:
+        return 0.0, None
+    data = Gate(config(os.environ if env is None else env).folder).lease_now(int(m.group(1)), m.group(2))
+    if not data:
+        return 0.0, None
+    now = time.time() if now is None else now
+    total = 0.0
+    for start, end in data.get("pauses", []):
+        total += max(0.0, min(now if end is None else float(end), now) - max(float(start), since))
+    record = data.get("paused")
+    return total, (str(record.get("why", "?")) if isinstance(record, dict) else None)
+
+
+def ensure_monitor(env: dict[str, str] | os._Environ[str] | None = None) -> None:
+    """For the check timer (S1033): start a monitor when a paused slot has none (one was killed), so the pause still
+    ends."""
+    cfg = config(os.environ if env is None else env)
+    if cfg.monitor:
+        spawn_monitor(Gate(cfg.folder), env)
+
+
+class MachineLog:
+    """`machine.log` in the gate's folder, never in a repository: one line per LOG_S while a slot is held, and one per
+    watchdog event. Bounded: past LOG_MAX_BYTES it becomes `machine.log.1` (one older file kept). It holds numbers,
+    slot labels (the home folder written `~`) and PIDs, never ledger content."""
+
+    def __init__(self, folder: Path) -> None:
+        self.path, self.old = folder / "machine.log", folder / "machine.log.1"
+
+    def write(self, text: str) -> None:
+        line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {text}\n"
+        try:
+            if self.path.exists() and self.path.stat().st_size > LOG_MAX_BYTES:
+                os.replace(self.path, self.old)
+            with open(self.path, "a") as fh:
+                fh.write(line)
+        except OSError:
+            pass
+
+    def sample(self, reading: Reading, held: dict[int, dict]) -> None:
+        extras = machine_extras()
+        load = "-" if reading.load is None else f"{reading.load:.1f}"
+        free = "-" if reading.free is None else f"{reading.free:.0f}%"
+        holders = ", ".join(f"{_quiet_label(d.get('label'))} pid {d['pids'][0][0] if d.get('pids') else '?'}"
+                            f"{' PAUSED' if isinstance(d.get('paused'), dict) else ''}"
+                            for _, d in sorted(held.items()))
+        self.write(f"load={load} free={free} " + " ".join(f"{k}={v}" for k, v in extras.items())
+                   + f" slots={len(held)}/{SLOTS} holders=[{holders}]")
+
+    def tail(self, lines: int) -> str:
+        text = ""
+        for f in (self.old, self.path):
+            try:
+                text += f.read_text()
+            except OSError:
+                pass
+        return "".join(text.splitlines(keepends=True)[-lines:]) if lines > 0 else ""
+
+
+def monitor(gate: Gate, cfg: Config) -> int:
+    me = os.getpid()
+    marker = gate.folder / "monitor.json"
+    try:
+        with gate.mutex(create=False):
+            if gate.monitor_alive():
+                return 0
+            marker.write_text(json.dumps({"pid": me, "start": identity(me)}))
+    except OSError:
+        return 0
+    stop: list[int] = []
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(sig, lambda s, _f: stop.append(s))
+    log = MachineLog(gate.folder)
+    log.write(f"monitor starts (pid {me}; a line every {cfg.log_every:g} s while a slot is held; the watchdog reads "
+              f"every {cfg.watch:g} s and pauses below {PAUSE_BELOW:.0f}% free memory)")
+    next_watch = next_log = time.monotonic()
+    good_since: float | None = None
+    why_end = "a signal"
+    try:
+        while not stop:
+            if not any(gate.folder.glob("slot-*.json")):
+                with gate.mutex(create=False):
+                    if not gate._holders():  # unregistered under the same lock, so a claimer after it starts another
+                        why_end = "no slot is held"
+                        marker.unlink(missing_ok=True)
+                        return 0
+            now = time.monotonic()
+            if now >= next_watch:
+                next_watch = now + cfg.watch
+                try:
+                    reading = gate.read()
+                    with gate.mutex(create=False):
+                        held = gate._holders()
+                        events, good_since = gate.watch(held, reading, good_since)
+                    for event in events:
+                        log.write(event)
+                    if now >= next_log:
+                        log.sample(reading, held)
+                        next_log = now + cfg.log_every
+                except OSError:
+                    raise
+                except Exception as e:  # noqa: BLE001 (one bad step must not end the watchdog; said in the log)
+                    log.write(f"monitor: this step failed: {type(e).__name__}: {e}")
+            time.sleep(min(1.0, cfg.watch))
+        return 0
+    except OSError:  # the folder is gone (a test's), or unreadable
+        why_end = "its folder is gone"
+        return 0
+    finally:
+        try:
+            for event in gate.resume_all() if gate.folder.is_dir() else []:
+                log.write(event)
+            with gate.mutex(create=False):
+                if marker.exists() and json.loads(marker.read_text()).get("pid") == me:
+                    marker.unlink()
+            log.write(f"monitor ends ({why_end})")
+        except (OSError, ValueError):
+            pass
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -489,16 +982,32 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("load").add_argument("--max-wait", type=float, default=None)
     sub.add_parser("workers")
     sub.add_parser("status")
+    sub.add_parser("machine-log").add_argument("--lines", type=int, default=20)
+    sub.add_parser("resume")
+    sub.add_parser("monitor")  # started by the gate itself (spawn_monitor), not by hand
     args = ap.parse_args(argv)
     git_env.scrub()  # S0229: nothing the gate starts (`ps`, a gated command) sees git's repository-locating variables
     cfg = config(os.environ)
     gate = Gate(cfg.folder, read=file_reader(cfg.readings) if cfg.readings else read_machine,
                 interval=cfg.interval, spacing=cfg.spacing, claim_delay=cfg.claim_delay)
+    if cfg.monitor:
+        gate.start_monitor = lambda: spawn_monitor(gate)
     if args.what == "run":
         cmd = args.cmd[1:] if args.cmd[:1] == ["--"] else args.cmd
         if not cmd:
             ap.error("run needs a command after --")
-        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd, cfg.worker_count)
+        return _run(gate, args.label or " ".join(cmd)[:60], args.max_wait, cmd, cfg.worker_count,
+                    min(POLL_S, cfg.watch))
+    if args.what == "monitor":
+        return monitor(gate, cfg)
+    if args.what == "machine-log":
+        print(MachineLog(cfg.folder).tail(args.lines), end="")
+        return 0
+    if args.what == "resume":
+        for event in gate.resume_all():
+            MachineLog(cfg.folder).write(event)
+            print(event)
+        return 0
     if args.what == "acquire":
         label = args.label or f"pid {args.pid}"
         lease = gate.shared(os.environ.get(TOKEN_ENV))

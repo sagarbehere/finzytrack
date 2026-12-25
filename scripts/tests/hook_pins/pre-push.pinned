@@ -94,17 +94,19 @@ if [[ "$mode" != "docs" && -f frontend/package.json ]]; then
   run "vue-tsc" bash -c "cd frontend && node_modules/.bin/vue-tsc --noEmit"
 fi
 if [[ "$mode" != "mid-slice" ]]; then
-  # S1000 (BL-0626): the heavy part holds one of the machine's two heavy-run slots (scripts/heavy_gate.py), taken when
-  # the load rule holds and outside `run`, whose hang detector would read a long wait as a hang. The lease names this
-  # shell ($$); it is released below, or freed by the next claimer once this shell is gone. A push run inside a gated
-  # command shares that command's slot (FT_HEAVY_SLOT), so it never waits for itself.
+  # S1000 (BL-0626): the heavy part holds one of the machine's heavy-run slots (three since S1033;
+  # scripts/heavy_gate.py), taken when the load rule holds and outside `run`, whose hang detector would read a long
+  # wait as a hang. The lease names this shell ($$); it is released below, or freed by the next claimer once this
+  # shell is gone. A push run inside a gated command shares that command's slot (FT_HEAVY_SLOT), so it never waits
+  # for itself. S1033: when memory runs short, the gate's watchdog may pause the checks (never this shell or the
+  # check timer, which does not count the pause against its hang limit); no new gated run starts meanwhile.
   if ! slot="$(python3 scripts/heavy_gate.py acquire --pid $$ --label "pre-push-$mode")"; then
     echo "pre-push: refused: no heavy-run slot (scripts/heavy_gate.py)" >&2
     exit 1
   fi
   export FT_HEAVY_SLOT="$slot"
   # S1002 (BL-1002): the slot's worker count, in our variable and in each runner's own (pytest-xdist's `-n auto`,
-  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. Two slots together then start
+  # vitest's cap), as `heavy_gate.py run` gives its command; the meta-tests read ours. The slots together then start
   # at most the machine's cores in test workers.
   if ! workers="$(python3 scripts/heavy_gate.py workers)"; then
     echo "pre-push: refused: no heavy-run worker count (scripts/heavy_gate.py)" >&2
