@@ -120,6 +120,7 @@ def measure(shape: str, reader: str = "read") -> dict[str, object]:
     """The rule (module docstring) for `shape`'s sizes, judged by `reader`; stops at the first size that fails."""
     make, sizes = SHAPES[shape]
     read = READERS[reader]
+    seen: list[tuple[int, float, float, float]] = []  # (size, ratio, the reference's own ratio, bound), every try
     for n in sizes:
         small_data, large_data = make(n), make(4 * n)
         tries: list[tuple[float, float]] = []
@@ -133,11 +134,12 @@ def measure(shape: str, reader: str = "read") -> dict[str, object]:
             ratio = costs["large"] / costs["small"]
             allowed = 8 * max(1.0, costs["ref_large"] / costs["ref_small"] / 4)
             tries.append((round(ratio, 2), round(allowed, 2)))
+            seen.append((n, round(ratio, 2), round(costs["ref_large"] / costs["ref_small"], 2), round(allowed, 2)))
             if ratio < allowed:
                 break
         else:
-            return {"shape": shape, "size": n, "tries": tries, "linear": False}
-    return {"shape": shape, "size": sizes[-1], "tries": [], "linear": True}
+            return {"shape": shape, "size": n, "tries": tries, "linear": False, "seen": seen}
+    return {"shape": shape, "size": sizes[-1], "tries": [], "linear": True, "seen": seen}
 
 
 def main(argv: list[str]) -> int:

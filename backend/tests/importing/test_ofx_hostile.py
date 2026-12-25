@@ -154,7 +154,7 @@ def test_every_pass_costs_linear_time(shape: str) -> None:
     if not out["linear"]:
         pytest.fail(
             f"size {out['size']}: four times the input cost more than the bound on every try (ratio, bound): "
-            f"{out['tries']}"
+            f"{out['tries']}; every try (size, ratio, the reference's ratio, bound): {out['seen']}"
         )
 
 
