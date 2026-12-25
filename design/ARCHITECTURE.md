@@ -307,7 +307,9 @@ backend/src/app/
                  range and the formulas, its shared strings walked, then read by xlrd on the bare stream holding
                  only the records the reader needs; S0332, BL-0512),
                  `adapters/compound_file.py` (one stream of an OLE2 compound file, each sector read once),
-                 `rules/model.py` (v0.3's rule format read from its mapping); the parsers are
+                 `rules/model.py` (v0.3's rule format read from its mapping, with `match`), `rules/store.py`
+                 (the RuleStore's read half: `.finzytrack/rules/`; S1509), `rules/choice.py` (the rule that fits
+                 a file), `statement_files.py` (a statement file's type, head check and rows by rule); the parsers are
                  the kernel's (`domain/parse.py`).
                  Planned (ADR-0077, EP-32; BL-0637 A-11; S0339): every finance calculation with one correct
                  answer is a pure domain module here, never in a presentation package: `domain/prices`
@@ -1198,7 +1200,7 @@ The versions below are the newest stable releases published on or before **2026-
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |
 | rapidfuzz | 3.14.6 | matcher text similarity |
-| ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules |
+| ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules; in the main sidecar since S1509 (BL-1500): the rule files read by its safe loader in pure Python (`importing/rules/store.py`); MIT; this version's wheel is pure Python with no `ruamel.yaml.clib` |
 | jsonschema | 4.26.0 | recipe-schema validation, if the validator keeps a JSON-Schema stage; a dev dependency of both environments since S0035 (protocol contract tests) |
 | httpx | 0.28.1 | Http port |
 

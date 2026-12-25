@@ -109,6 +109,8 @@ row is decided in this order:
    Balance cell that does not fit is unreadable with the same reason (the statement check's break; on a balance-only
    row, the row is listed with the Balance cell's own reason). A currency with no
    minor unit, one ISO 4217 does not list, or none at all, checks nothing (A-import IR12 a);
+8c. a payee, narration or memo cell longer than 1,024 characters (`TEXT_LIMIT`): listed at its column
+   (`field_long`), never cut, as the OFX reader lists its long fields (S1500 security red team RS-3; S1509, BL-1500);
 9. otherwise a line: the amount in the file's sign (`statement_amount`) and in the ledger's (`amount`, flipped when
    the rule's `sign` is `flip`; an amount whose side a word names is the ledger's, so in a flipped file's own sign
    it counts the other way: a card's `1,000.00 Cr` payment is +1000.00 and -1000.00 in its statement); the payee,
@@ -171,13 +173,16 @@ __all__ = [
     "DEBIT_AND_CREDIT",
     "DEBIT_SIGN_MIXED",
     "DR_CR_UNKNOWN",
+    "FIELD_LONG",
     "HEADER_ENDS_IN_QUOTE",
     "ROW_WIDTH_WHY",
     "SIGN_CONTRADICTS_COLUMN",
     "SIGN_CONTRADICTS_DR_CR",
     "SKIPPED_READS_AS_LINE",
+    "TEXT_LIMIT",
     "ColumnsNotConfirmed",
     "read_rows",
+    "row_text",
 ]
 
 DEBIT_AND_CREDIT: Final = Unreadable(
@@ -210,6 +215,11 @@ SIGN_CONTRADICTS_DR_CR: Final = Unreadable(
 SKIPPED_READS_AS_LINE: Final = Unreadable(
     "skipped_row_reads_as_line", "The rule skips this row, but it reads as a transaction."
 )
+FIELD_LONG: Final = Unreadable(
+    "field_long", "The payee, narration or memo is longer than 1,024 characters, which no statement line is."
+)
+TEXT_LIMIT: Final = 1024
+"""The longest payee, narration or memo a line takes (step 8c), as the OFX reader's `TEXT_LIMIT`."""
 HEADER_ENDS_IN_QUOTE: Final = Unreadable(
     "header_ends_in_quote",
     "The rule's header lines end inside a quote, so this row may be the rest of a row the header cut off.",
@@ -411,6 +421,11 @@ def _skipped(row: int, source: SourceRow, rule: TabularRule, columns: int, why: 
     return NotTransaction(row, why, raw_line=_text(source, rule))
 
 
+def row_text(source: SourceRow, rule: TabularRule) -> UntrustedText:
+    """A row as the window shows it (`_text`): the rule's header lines for its `match.header` (S1509)."""
+    return _text(source, rule)
+
+
 def _text(source: SourceRow, rule: TabularRule) -> UntrustedText:
     """A cut row's text as the file has it; a row with no text of its own (a sheet's) written back as one CSV row."""
     if source.text is not None:
@@ -487,6 +502,9 @@ def _read_fields(row: int, cells: Sequence[str], rule: TabularRule, listed: _Lis
         return _rejected(row, column, amount, cells, rule)
     if not fits_minor_unit(amount, rule.currency_unit):  # step 8b
         return _rejected(row, column, AMOUNT_MINOR_UNIT, cells, rule)
+    long = next((c for c in (cols.payee, cols.narration, cols.memo) if len(_cell(cells, c)) > TEXT_LIMIT), None)
+    if long is not None:  # step 8c
+        return _rejected(row, long, FIELD_LONG, cells, rule)
     return Line(
         row=row,
         date=when,

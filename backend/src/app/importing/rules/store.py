@@ -1,0 +1,142 @@
+"""The RuleStore's read half (ADR-0027 "one RuleStore"; A-import B.2 "Rules", B.7 I4b part 2 and I11; ADR-0017: rules
+live in the workspace's `.finzytrack/rules/`; S1509, BL-1500): the workspace's tabular rules, read afresh on each call
+(no cache: the folder is the truth, and a rule file the user edits is read at the next call).
+
+**Which files**: the files directly in `.finzytrack/rules/` whose name ends in `.yaml` or `.yml` (in any case), in
+file-name order. Sub-folders are not read (email rules live in `rules/email/`, A-email-import), nor anything that is
+not a regular file: a link (even to a rule file: refuse first, a rule file of the workspace is a file of the workspace),
+a folder, a FIFO. A file is opened without following a link and without waiting (`O_NOFOLLOW`, `O_NONBLOCK` where the
+system has them) and read only when its open handle is a regular file, so a link or a FIFO put in its place after the
+listing is not read. A folder that is missing (a new workspace) or cannot be listed holds no rules.
+
+**Each file** is read whole and parsed as YAML 1.2 by `ruamel.yaml`'s safe loader in pure Python (B.6: the pinned
+version, no C extension): one document, a mapping of keys, no key twice, no tag that builds an object (`!!python/...`
+is refused by the safe loader). Anything else, and any failure of the loader (a deep nesting that exhausts its
+recursion included), makes the file **unreadable**, with a reason that quotes nothing of the file (at most the line the
+loader stopped at): a loader's own message quotes the text around the fault, and rule files may come from a synced or
+shared folder, so they are untrusted (INV-09). Aliases are not expanded by the safe loader (a value used twice is one
+object), so a file of nested aliases costs its own size; the rule's reader takes only texts, numbers, booleans and
+lists of texts, and refuses anything else by its key (`app.importing.rules.model.read_rule`).
+
+**A rule's name** is its `name` key. Two files with one name are both unusable by that name (`duplicate`): which one
+the user means cannot be told, so neither is picked.
+
+Stated limits: no size bound on a rule file (the user's own config; the loader's time and memory grow with it); a rule
+folder that is itself a link is followed (it is the way to the user's folder); a rule file changed during the read is
+read as it stood when it was read, once per call.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final, Literal
+
+from ruamel.yaml import YAML
+
+from app.importing.rules.model import RuleInvalid, RuleRead, read_rule
+
+__all__ = ["RULES", "RuleFile", "Unusable", "read_rules"]
+
+RULES: Final = (".finzytrack", "rules")
+"""The rules folder, inside the workspace folder (ADR-0017)."""
+_SUFFIXES: Final = (".yaml", ".yml")
+_CHUNK: Final = 1 << 16
+
+type UnusableWhy = Literal["not_yaml", "not_one_rule", "unreadable", "duplicate"]
+
+_NOT_YAML: Final = "This rule file is not valid YAML"
+_NOT_ONE_RULE: Final = "This rule file does not hold one rule (one mapping of keys)."
+_UNREADABLE: Final = "This rule file could not be read."
+_DUPLICATE: Final = "Another rule file has the same name, so neither is used by that name."
+
+
+@dataclass(frozen=True, slots=True)
+class Unusable:
+    """A rule file that gives no rule: `why` one word, `message` what to do, quoting nothing of the file."""
+
+    why: UnusableWhy
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleFile:
+    """One rule file: its file name, the rule's `name` when it has one, and what reading it gave."""
+
+    file: str
+    name: str | None
+    read: RuleRead | RuleInvalid | Unusable
+
+
+def read_rules(workspace: Path) -> tuple[RuleFile, ...]:
+    """The tabular rules of the workspace folder `workspace` (module docstring), in file-name order."""
+    folder = workspace.joinpath(*RULES)
+    try:
+        with os.scandir(folder) as entries:
+            names = sorted(
+                (e.name for e in entries if e.name.lower().endswith(_SUFFIXES) and e.is_file(follow_symlinks=False)),
+                key=lambda n: (n.casefold(), n),
+            )
+    except OSError:
+        return ()
+    files = [_one(folder / n, n) for n in names]
+    counts = Counter(f.name for f in files if f.name is not None)
+    return tuple(
+        RuleFile(f.file, f.name, Unusable("duplicate", _DUPLICATE)) if f.name is not None and counts[f.name] > 1 else f
+        for f in files
+    )
+
+
+def _one(path: Path, file: str) -> RuleFile:
+    data = _bytes(path)
+    if data is None:
+        return RuleFile(file, None, Unusable("unreadable", _UNREADABLE))
+    loaded = _load(data)
+    if isinstance(loaded, Unusable):
+        return RuleFile(file, None, loaded)
+    name = loaded.get("name")
+    read = read_rule(loaded)
+    return RuleFile(file, name if isinstance(name, str) and name.strip() else None, read)
+
+
+def _bytes(path: Path) -> bytes | None:
+    """The file's bytes when it is a regular file reached without a link (module docstring); None otherwise."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        pieces: list[bytes] = []
+        while piece := os.read(fd, _CHUNK):
+            pieces.append(piece)
+        return b"".join(pieces)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _load(data: bytes) -> dict[str, object] | Unusable:
+    """The one mapping the file holds (module docstring), or why it holds none."""
+    yaml = YAML(typ="safe", pure=True)
+    try:
+        documents: list[object] = list(yaml.load_all(data))  # pyright: ignore[reportUnknownMemberType]
+    except RecursionError:
+        return Unusable("not_yaml", _NOT_YAML + ".")
+    except Exception as e:  # noqa: BLE001 (any failure of the loader: its message quotes the file, never passed on)
+        mark = getattr(e, "problem_mark", None)
+        line = getattr(mark, "line", None)
+        where = f" (line {line + 1})." if isinstance(line, int) else "."
+        return Unusable("not_yaml", _NOT_YAML + where)
+    if len(documents) != 1 or not isinstance(documents[0], dict):
+        return Unusable("not_one_rule", _NOT_ONE_RULE)
+    mapping: dict[object, object] = documents[0]  # pyright: ignore[reportUnknownVariableType]
+    if not all(isinstance(k, str) for k in mapping):
+        return Unusable("not_one_rule", _NOT_ONE_RULE)
+    return {str(k): v for k, v in mapping.items()}

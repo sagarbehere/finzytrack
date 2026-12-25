@@ -61,23 +61,40 @@ import base64
 import binascii
 import json
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
-from typing import Any, Final, Literal
+from typing import Any, BinaryIO, Final, Literal
 
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
-from app.importing.adapters.ofx import ClosingBalance, OfxStatement, check_head, read_ofx
-from app.importing.core.buckets import Line, UnreadableFile
+from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
+from app.importing.core.buckets import Line, RowOutcome, UnreadableFile
 from app.importing.core.session import SOURCE_NAME
-from app.importing.core.statement import Statement, check_ofx
-from app.importing.reading import AnchorFrom, draft_of, source_facts
+from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
+from app.importing.core.tabular import ColumnsNotConfirmed
+from app.importing.reading import AnchorFrom, SourceKind, draft_of, source_facts
+from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
+from app.importing.rules.model import Sign, TabularRule, for_statement
+from app.importing.rules.store import RuleFile, read_rules
 from app.importing.session_family import FAMILY
+from app.importing.statement_files import (
+    EXTENSIONS,
+    FileKind,
+    Stopped,
+    file_kind,
+    first_line,
+    head_check,
+    header_lines,
+    outcomes,
+)
+from app.mirror import listing
 from app.mirror.files import MirrorUnavailable
 from app.mirror.reader import Reader
 from app.ops.context import OpContext, unavailable
-from app.ops.fields import CivilDate, Money, RequestId, SessionId, Untrusted, request_digest
+from app.ops.fields import MAX_REASON, CivilDate, Money, RequestId, SessionId, Untrusted, request_digest
 from app.ops.op import Caller, NoInput, Op
 from app.ops.paging import Page, PageInput
 from app.platform.errors import (
@@ -85,9 +102,15 @@ from app.platform.errors import (
     AnchorNotOpenDetails,
     AnchorWrongCurrencyDetails,
     AnchorWrongKindDetails,
+    ColumnsNotConfirmedDetails,
+    CurrencyNeededDetails,
     ErrorCode,
     FileUnreadableDetails,
     MirrorUnavailableDetails,
+    RuleInvalidDetails,
+    RuleNoneFitsDetails,
+    RuleSeveralFitDetails,
+    RuleUnknownDetails,
     error,
 )
 from app.platform.file_read import FileUnreadable, read_by_path
@@ -237,8 +260,8 @@ def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
 
 # --- import.parse_file and import.drafts.list (S1500) -----------------------------------------------------------------
 
-EXTENSIONS: Final = frozenset({".ofx", ".qfx"})
-"""The files `import.parse_file` reads (its readers' types; CSV, XLS and XLSX come with the rules, BL-1500)."""
+CURRENCY: Final = r"^[A-Z](?:[A-Z0-9'._-]{0,22}[A-Z0-9])?$"
+"""A currency as Beancount writes one."""
 SEVERAL_STATEMENTS: Final = "This file holds {n} statements. Finzytrack reads a file of one statement for now."
 FIRST_PAGE: Final = 100
 CURSOR_FORMAT: Final = 1
@@ -264,8 +287,28 @@ class ParseFile(BaseModel, frozen=True, extra="forbid"):
         max_length=1024,
         description=(
             "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the "
-            "file's account id."
+            "file's account id or its parsing rule."
         ),
+    )
+    rule: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description=(
+            "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that "
+            "fits the file."
+        ),
+    )
+    currency: str | None = Field(
+        default=None,
+        pattern=CURRENCY,
+        description=(
+            "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its "
+            "account do not tell it."
+        ),
+    )
+    reason: str | None = Field(
+        default=None, max_length=MAX_REASON, description="Why you read this file, kept with the import."
     )
 
 
@@ -275,8 +318,11 @@ class Dates(BaseModel, frozen=True):
 
 
 class NotTransactionRow(BaseModel, frozen=True):
+    """A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509)."""
+
     row: int
     why: Literal["header", "footer", "blank", "no_amount"]
+    through: int | None
 
 
 class RejectedRow(BaseModel, frozen=True):
@@ -337,10 +383,10 @@ class SourceFacts(BaseModel, frozen=True):
 
     source_id: str
     name: Untrusted
-    kind: Literal["ofx"]
+    kind: Literal["ofx", "csv", "xlsx", "xls"]
     rule: Untrusted | None
     anchor_account: Untrusted
-    anchor_from: Literal["detected", "given"]
+    anchor_from: Literal["detected", "given", "rule"]
     currency: str
     dates: Dates | None
     ledger_ends: CivilDate | None
@@ -445,13 +491,19 @@ def _anchor(reader: Reader, statement: OfxStatement, given: str | None) -> tuple
     return holders[0], "detected"
 
 
-def _check_anchor(reader: Reader, account: str, currency: str, lines: list[Line]) -> None:
-    """CAP-IMP-ANCHOR-CHECK (the module's docstring)."""
+def _anchor_facts(reader: Reader, account: str) -> listing.AnchorFacts:
+    """The account's facts: declared (`ACCOUNT_UNKNOWN`), Assets or Liabilities (`ANCHOR_WRONG_KIND`)."""
     facts = _mirror(reader.anchor_facts(account))
     if facts is None:
         raise error(ErrorCode.ACCOUNT_UNKNOWN, AccountUnknownDetails((account,)))
     if facts.kind not in STATEMENT_KINDS:
         raise error(ErrorCode.ANCHOR_WRONG_KIND, AnchorWrongKindDetails(account, facts.kind))
+    return facts
+
+
+def _check_anchor(reader: Reader, account: str, currency: str, lines: list[Line]) -> None:
+    """CAP-IMP-ANCHOR-CHECK (the module's docstring)."""
+    facts = _anchor_facts(reader, account)
     if facts.currencies and currency not in facts.currencies:  # an `open` that lists none takes any (Beancount's)
         raise error(ErrorCode.ANCHOR_WRONG_CURRENCY, AnchorWrongCurrencyDetails(account, currency))
     if not lines:
@@ -481,12 +533,34 @@ def _statement(statement: OfxStatement) -> Statement:
     return check_ofx(statement.outcomes, closing=closing, closing_ledger=None, stated=None, end=statement.end)
 
 
-def _read_statement(path: str) -> tuple[str, str, OfxStatement]:
-    """The file's name, its sha256 and its one statement (`FILE_UNREADABLE` otherwise)."""
+@dataclass(frozen=True, slots=True)
+class _Read:
+    """A statement file read (`_read_file`): what the source keeps and the drafts are made from."""
+
+    name: str
+    sha256: str
+    kind: SourceKind
+    rule: str | None
+    anchor: str
+    anchor_from: AnchorFrom
+    currency: str
+    outcomes: Sequence[RowOutcome]
+    statement: Statement
+
+
+def _read_file(ctx: OpContext, reader: Reader, inp: ParseFile) -> _Read:
+    """The statement file read by its type (`app.importing.statement_files`); `FILE_UNREADABLE` when it cannot be."""
+    path = inp.file.path
     try:
-        with read_by_path(path, EXTENSIONS, head=check_head) as f:
+        with read_by_path(path, EXTENSIONS, head=head_check(path)) as f:
+            kind = file_kind(path, f.file)
             try:
-                statements = read_ofx(f.file).statements
+                if kind == "ofx":
+                    read = _read_ofx(reader, inp, read_ofx(f.file).statements)
+                else:
+                    folder = ctx.ws.folder()
+                    rules = () if folder is None else read_rules(folder)
+                    read = _read_tabular(ctx, reader, inp, _Open(f.file, kind, f.name), rules)
             except UnreadableFile as e:
                 raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
             except OSError:
@@ -496,10 +570,81 @@ def _read_statement(path: str) -> tuple[str, str, OfxStatement]:
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails(e.why, None)) from None
     except UnreadableFile as e:  # refused from its head, before the hash pass (RS-1)
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", e.message)) from None
+    return replace(read, name=name, sha256=sha256)
+
+
+def _read_ofx(reader: Reader, inp: ParseFile, statements: Sequence[OfxStatement]) -> _Read:
+    """An OFX or QFX file's one statement (`FILE_UNREADABLE` for several), its account and its check."""
     if len(statements) != 1:
         reason = SEVERAL_STATEMENTS.format(n=len(statements))
         raise error(ErrorCode.FILE_UNREADABLE, FileUnreadableDetails("unreadable", reason))
-    return name, sha256, statements[0]
+    statement = statements[0]
+    anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
+    lines = [o for o in statement.outcomes if isinstance(o, Line)]
+    _check_anchor(reader, anchor, statement.currency, lines)
+    return _Read(
+        "", "", "ofx", None, anchor, anchor_from, statement.currency, statement.outcomes, _statement(statement)
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _Open:
+    """The open statement file of a tabular read: its bytes, its type and its own name."""
+
+    file: BinaryIO
+    kind: FileKind
+    name: str
+
+
+def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> _Read:
+    """A CSV, XLS or XLSX file read by its rule (the module's docstring); the file is open (`_read_file`)."""
+    rule = _rule(ctx, inp, at, rules)
+    anchor_from: AnchorFrom = "given" if inp.anchor_account is not None else "rule"
+    anchor = inp.anchor_account if inp.anchor_account is not None else rule.default_account
+    if anchor is None:
+        raise error(ErrorCode.ANCHOR_NEEDED)
+    facts = _anchor_facts(reader, anchor)
+    currency = inp.currency or rule.default_currency
+    if currency is None and len(facts.currencies) == 1:
+        currency = facts.currencies[0]
+    if currency is None:
+        raise error(ErrorCode.CURRENCY_NEEDED, CurrencyNeededDetails(anchor))
+    rule = for_statement(replace(rule, default_currency=None) if inp.currency is not None else rule, currency)
+    try:
+        read = outcomes(at.file, at.kind, rule, ctx.stopped)
+    except Stopped:  # the workspace's open ended: nothing read into an import, as a stopped write answers
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    if isinstance(read, ColumnsNotConfirmed):
+        window = ctx.caller.kind == "window"  # the titles quote the file: the window only (T15)
+        titles = tuple(t.text for t in read.titles) if window else ()
+        raise error(
+            ErrorCode.COLUMNS_NOT_CONFIRMED,
+            ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
+        )
+    lines = [o for o in read if isinstance(o, Line)]
+    _check_anchor(reader, anchor, currency, lines)
+    statement = (
+        check_balance_column(read, flip=rule.sign is Sign.FLIP)
+        if rule.columns.balance is not None
+        else no_balance(read)
+    )
+    return _Read("", "", at.kind, rule.name, anchor, anchor_from, currency, read, statement)
+
+
+def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> TabularRule:
+    """The rule named, or the one that fits (`app.importing.rules.choice`); the refusals of B.2."""
+    match choose(rules, name=at.name, header_lines=lambda r: header_lines(at.file, at.kind, r), wanted=inp.rule):
+        case Chosen(rule=rule):
+            return rule
+        case NoneFits():
+            shown = first_line(at.file, at.kind) if ctx.caller.kind == "window" else None  # the file's text (T15)
+            raise error(ErrorCode.RULE_NONE_FITS, RuleNoneFitsDetails(shown))
+        case SeveralFit(rules=names):
+            raise error(ErrorCode.RULE_SEVERAL_FIT, RuleSeveralFitDetails(names))
+        case NamedUnknown(rule=wanted):
+            raise error(ErrorCode.RULE_UNKNOWN, RuleUnknownDetails(wanted))
+        case NamedInvalid(rule=wanted, key=key, why=why):
+            raise error(ErrorCode.RULE_INVALID, RuleInvalidDetails(wanted, key, why))
 
 
 def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
@@ -511,23 +656,23 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     if first is not None:
         return _parsed(first)
     _room(store, owner, inp.session_id)
-    name, sha256, statement = _read_statement(inp.file.path)
-    anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
-    lines = [o for o in statement.outcomes if isinstance(o, Line)]
-    _check_anchor(reader, anchor, statement.currency, lines)
-    ledger_ends = _mirror(reader.last_posting_date(anchor))
+    read = _read_file(ctx, reader, inp)
+    lines = [o for o in read.outcomes if isinstance(o, Line)]
+    ledger_ends = _mirror(reader.last_posting_date(read.anchor))
     source_id = str(uuid.uuid4())
     facts = source_facts(
         source_id=source_id,
-        name=name,
-        anchor=anchor,
-        anchor_from=anchor_from,
-        currency=statement.currency,
-        outcomes=statement.outcomes,
+        name=read.name,
+        kind=read.kind,
+        rule=read.rule,
+        anchor=read.anchor,
+        anchor_from=read.anchor_from,
+        currency=read.currency,
+        outcomes=read.outcomes,
         ledger_ends=ledger_ends,
-        statement=_statement(statement),
+        statement=read.statement,
     )
-    drafts = [draft_of(x, source_id=source_id, anchor=anchor, currency=statement.currency) for x in lines]
+    drafts = [draft_of(x, source_id=source_id, anchor=read.anchor, currency=read.currency) for x in lines]
     session_id = inp.session_id or str(uuid.uuid4())  # never derived from the request id (S0307 RT-8)
 
     def answer(v: View) -> dict[str, Any]:
@@ -540,7 +685,13 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         }
         return {"session_id": v.session_id, "session_revision": v.revision, "source": facts, "drafts_page": page}
 
-    meta = {SOURCE_NAME: name, "path": inp.file.path, "sha256": sha256, "facts": facts}
+    meta = {
+        SOURCE_NAME: read.name,
+        "path": inp.file.path,
+        "sha256": read.sha256,
+        "facts": facts,
+        "reason": inp.reason,
+    }
     step = Step("source_added", answer, source=NewSource(source_id, meta, iter(drafts)), body=body)
     try:
         if inp.session_id is None:
@@ -645,10 +796,11 @@ PARSE_FILE: Final[Op[Any, Any]] = Op(
     version=1,
     scope="ledger",
     summary=(
-        "Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: "
-        "its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with "
-        "import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your "
-        "open import."
+        "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own "
+        "in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read "
+        "the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that "
+        "fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open "
+        "import."
     ),
     input=ParseFile,
     output=Parsed,
@@ -659,6 +811,12 @@ PARSE_FILE: Final[Op[Any, Any]] = Op(
         ErrorCode.ANCHOR_NOT_OPEN,
         ErrorCode.ANCHOR_WRONG_CURRENCY,
         ErrorCode.ACCOUNT_UNKNOWN,
+        ErrorCode.CURRENCY_NEEDED,
+        ErrorCode.RULE_NONE_FITS,
+        ErrorCode.RULE_SEVERAL_FIT,
+        ErrorCode.RULE_UNKNOWN,
+        ErrorCode.RULE_INVALID,
+        ErrorCode.COLUMNS_NOT_CONFIRMED,
         ErrorCode.SESSION_UNKNOWN,
         ErrorCode.SESSION_UNREADABLE,
         ErrorCode.IMPORT_SESSIONS_FULL,

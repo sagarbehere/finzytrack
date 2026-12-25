@@ -386,3 +386,53 @@ def test_a_decimal_comma_rule_without_a_separator_loads_and_a_stated_comma_separ
     assert read(with_(MINIMAL, decimal_separator=",")).warnings == ()
     assert refused(with_(MINIMAL, decimal_separator=",", separator=",")).key == "separator"
     assert read(with_(MINIMAL, decimal_separator=",", separator=";")).warnings == ()
+
+
+# --- which files a rule fits: `match` (A-import IC1, Flow 1 step 2; S1509, BL-1500) -----------------------------------
+
+
+def test_a_rule_without_match_fits_no_file_by_itself() -> None:
+    assert read(MINIMAL).rule.match is None
+
+
+def test_match_takes_a_file_name_pattern_or_a_list_folded_for_any_case() -> None:
+    one = read(with_(MINIMAL, match={"file_name": "HDFC_*.CSV"})).rule.match
+    assert one is not None
+    assert (one.file_names, one.headers) == (frozenset({"hdfc_*.csv"}), frozenset())
+    many = read(with_(MINIMAL, match={"file_name": ["a*.csv", " b?.xls "]})).rule.match
+    assert many is not None
+    assert many.file_names == frozenset({"a*.csv", "b?.xls"})
+
+
+def test_match_header_is_folded_with_each_run_of_spaces_as_one() -> None:
+    rule = read(with_(MINIMAL, skip_lines_start=2, match={"header": ["Account  Statement", "Txn\tDate"]})).rule
+    assert rule.match is not None
+    assert rule.match.headers == frozenset({"account statement", "txn date"})
+
+
+def test_match_header_needs_the_rules_header_lines() -> None:
+    bad = refused(with_(MINIMAL, match={"header": "Account Statement"}))
+    assert bad.key == "match.header"
+    assert "skip_lines_start" in bad.why
+
+
+@pytest.mark.parametrize(
+    ("value", "key"),
+    [
+        ("*.csv", "match"),
+        ({}, "match"),
+        ({"filename": "*.csv"}, "match"),
+        ({"file_name": ""}, "match.file_name"),
+        ({"file_name": []}, "match.file_name"),
+        ({"file_name": [1]}, "match.file_name"),
+        ({"file_name": "*.csv", "header": None}, "match.header"),
+    ],
+)
+def test_a_match_the_format_does_not_allow_is_refused_with_its_key(value: Any, key: str) -> None:
+    assert refused(with_(MINIMAL, skip_lines_start=1, match=value)).key == key
+
+
+def test_an_unknown_match_key_beside_a_known_one_is_a_warning() -> None:
+    result = read(with_(MINIMAL, match={"file_name": "*.csv", "filename": "x"}))
+    assert [w.key for w in result.warnings] == ["match.filename"]
+    assert result.rule.match is not None

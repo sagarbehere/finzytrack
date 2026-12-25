@@ -50,6 +50,13 @@ CATCH_ALL: dict[tuple[str, str, str], tuple[int, str]] = {
         "the open's settling of the trail (S0259): a bug is logged `trail.not_settled {internal}` and settles nothing "
         "more, so what it did not write stays `unknown` (never a guess, INV-22) and the open goes on",
     ),
+    ("app.importing.rules.store", "_load", "swallow"): (
+        1,
+        "the YAML loader on one rule file of the workspace (S1509, BL-1500): ruamel.yaml raises many kinds on a "
+        "damaged or hostile file (a scanner, parser, composer or constructor error, a duplicate key, a codec error), "
+        "so any exception makes that file unusable, its reason quoting nothing of it (the loader's message quotes "
+        "the file); only the loader runs inside the `try` (test_rule_store.py)",
+    ),
     ("app.importing.adapters.old_xls", "_step", "swallow"): (
         1,
         "one call into xlrd on an old XLS's records (S0332, BL-0512): xlrd raises anything on a damaged or hostile "

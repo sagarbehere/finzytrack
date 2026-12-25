@@ -4,10 +4,12 @@ store stores them (JSON objects) and the operations answer them. Pure: the file 
 checked (`app.importing.operations`).
 
 **A source's facts** (`source_facts`): its id, the file's own name (never its path: INV-23; the path and the sha256
-are kept beside the facts in the session's machine-local folder, for Read again, never answered), its kind (`ofx`),
-its rule (none for OFX), its account and where it came from (`detected` from the file's OFX account id, or `given`),
+are kept beside the facts in the session's machine-local folder, for Read again, never answered), its kind (`ofx`,
+`csv`, `xlsx` or `xls`), its rule's name (none for OFX; S1509), its account and where it came from (`detected` from
+the file's OFX account id, `given`, or `rule`, the parsing rule's `default_account`),
 its currency, the lines' first and last dates, where the account's lines end in the ledger (`ledger_ends`, D3), its
-buckets (INV-14: the counts and, for each row that is not a line, its number and reason, quoting nothing of the file:
+buckets (INV-14: the counts and, for each row that is not a line, its number and reason (a run of blank rows as one
+entry, `through` its last row; S1509), quoting nothing of the file:
 `raw_line` reaches the window only, with slice I6's window-only fields) and its statement check
 (`app.importing.core.statement`).
 
@@ -27,12 +29,14 @@ from decimal import Decimal
 from typing import Any, Final, Literal
 
 from app.domain.money import negated, plain
-from app.importing.core.buckets import Line, RowOutcome, tally
+from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, RowOutcome, tally
 from app.importing.core.statement import Statement
 
-__all__ = ["FLAG", "AnchorFrom", "draft_of", "source_facts", "statement_json"]
+__all__ = ["FLAG", "AnchorFrom", "SourceKind", "draft_of", "source_facts", "statement_json"]
 
-type AnchorFrom = Literal["detected", "given"]
+type AnchorFrom = Literal["detected", "given", "rule"]
+"""Where the source's account came from: the file's OFX account id, the caller, or the parsing rule (S1509)."""
+type SourceKind = Literal["ofx", "csv", "xlsx", "xls"]
 
 FLAG: Final = "*"
 """A saved import line's flag unless the user changes it (A-J25)."""
@@ -86,6 +90,8 @@ def source_facts(
     *,
     source_id: str,
     name: str,
+    kind: SourceKind,
+    rule: str | None,
     anchor: str,
     anchor_from: AnchorFrom,
     currency: str,
@@ -99,8 +105,8 @@ def source_facts(
     return {
         "source_id": source_id,
         "name": name,
-        "kind": "ofx",
-        "rule": None,
+        "kind": kind,
+        "rule": rule,
         "anchor_account": anchor,
         "anchor_from": anchor_from,
         "currency": currency,
@@ -111,13 +117,33 @@ def source_facts(
         "buckets": {
             "rows": buckets.rows,
             "lines": buckets.lines,
-            "not_transactions": [{"row": n.row, "why": str(n.why)} for n in buckets.not_transactions],
+            "not_transactions": _not_transactions(buckets.not_transactions),
             "rejected": [
                 {"row": r.row, "column": r.column, "why": r.why, "message": r.message} for r in buckets.rejected
             ],
         },
         "statement": statement_json(statement),
     }
+
+
+def _not_transactions(rows: Sequence[NotTransaction]) -> list[dict[str, Any]]:
+    """The rows that are not transactions, each `{row, why, through}`: a run of consecutive blank rows is one entry
+    from its first row `through` its last (S1509: a sheet's stated range or a file of empty lines makes blank rows for
+    nothing, a million from a few bytes, which listed one by one cost the import a hundred bytes each); any other row
+    is one entry, `through` null."""
+    out: list[dict[str, Any]] = []
+    for n in rows:
+        last = out[-1] if out else None
+        if (
+            n.why is NotTransactionWhy.BLANK
+            and last is not None
+            and last["why"] == NotTransactionWhy.BLANK.value
+            and (last["through"] or last["row"]) == n.row - 1
+        ):
+            last["through"] = n.row
+            continue
+        out.append({"row": n.row, "why": str(n.why), "through": None})
+    return out
 
 
 def draft_of(line: Line, *, source_id: str, anchor: str, currency: str) -> dict[str, Any]:

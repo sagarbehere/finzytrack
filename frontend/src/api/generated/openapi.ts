@@ -539,7 +539,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your open import. */
+        /** Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import. */
         post: operations["import_parse_file"];
         delete?: never;
         options?: never;
@@ -3219,6 +3219,50 @@ export interface components {
             };
         };
         /**
+         * ColumnsNotConfirmedDetails
+         * @description The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
+         *     number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
+         *     the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).
+         */
+        ColumnsNotConfirmedDetails: {
+            /** Proposal */
+            proposal: number | null;
+            /** Rule */
+            rule: string;
+            /** Title Row */
+            title_row: number | null;
+            /** Titles */
+            titles: string[];
+        };
+        /** ColumnsNotConfirmedError */
+        ColumnsNotConfirmedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "COLUMNS_NOT_CONFIRMED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["ColumnsNotConfirmedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
          *     `cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds
@@ -3383,6 +3427,42 @@ export interface components {
             entry: components["schemas"]["AgentKeyView"];
             /** Key */
             key: string;
+        };
+        /**
+         * CurrencyNeededDetails
+         * @description No currency was given, the rule states none and the account's `open` lists not exactly one (S1509).
+         */
+        CurrencyNeededDetails: {
+            /** Account */
+            account: string;
+        };
+        /** CurrencyNeededError */
+        CurrencyNeededError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CURRENCY_NEEDED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["CurrencyNeededDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
         };
         /**
          * CurrentData
@@ -4437,7 +4517,7 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["FileUnreadableError"] | components["schemas"]["ImportSessionsFullError"] | components["schemas"]["AnchorNeededError"] | components["schemas"]["AnchorWrongKindError"] | components["schemas"]["AnchorNotOpenError"] | components["schemas"]["AnchorWrongCurrencyError"] | components["schemas"]["CurrencyNeededError"] | components["schemas"]["RuleNoneFitsError"] | components["schemas"]["RuleSeveralFitError"] | components["schemas"]["RuleUnknownError"] | components["schemas"]["RuleInvalidError"] | components["schemas"]["ColumnsNotConfirmedError"] | components["schemas"]["SourceUnknownError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["SignInsUnavailableError"] | components["schemas"]["SignInNotSavedError"] | components["schemas"]["SignInsFullError"] | components["schemas"]["AiNotSetUpError"] | components["schemas"]["AiFailedError"] | components["schemas"]["ProviderUrlInsecureError"] | components["schemas"]["HeaderNameInvalidError"] | components["schemas"]["AiHeadersFullError"] | components["schemas"]["AiAddressQuestionError"] | components["schemas"]["AiSettingsUnavailableError"] | components["schemas"]["AiSettingsNotSavedError"] | components["schemas"]["AiKeysUnavailableError"] | components["schemas"]["AiKeyNotSavedError"] | components["schemas"]["AiKeyNotMovedError"] | components["schemas"]["SettingsChangedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
         };
         /**
@@ -5664,10 +5744,15 @@ export interface components {
         NotReadyPhase: "WARMING";
         /** @enum {string} */
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
-        /** NotTransactionRow */
+        /**
+         * NotTransactionRow
+         * @description A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509).
+         */
         NotTransactionRow: {
             /** Row */
             row: number;
+            /** Through */
+            through: number | null;
             /**
              * Why
              * @enum {string}
@@ -5859,15 +5944,30 @@ export interface components {
         ParseFile: {
             /**
              * Anchor Account
-             * @description The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id.
+             * @description The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.
              */
             anchor_account?: string | null;
+            /**
+             * Currency
+             * @description The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.
+             */
+            currency?: string | null;
             file: components["schemas"]["FileRef"];
+            /**
+             * Reason
+             * @description Why you read this file, kept with the import.
+             */
+            reason?: string | null;
             /**
              * Request Id
              * @description A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).
              */
             request_id: string;
+            /**
+             * Rule
+             * @description The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.
+             */
+            rule?: string | null;
             /**
              * Session Id
              * @description Your open import to add the file to; leave it out to start a new import.
@@ -7003,6 +7103,155 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * RuleInvalidDetails
+         * @description The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).
+         */
+        RuleInvalidDetails: {
+            /** Key */
+            key: string;
+            /** Rule */
+            rule: string;
+            /** Why */
+            why: string;
+        };
+        /** RuleInvalidError */
+        RuleInvalidError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_INVALID";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleInvalidDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleNoneFitsDetails
+         * @description No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
+         *     is given to the window only (T15: an AI caller gets null), to help the user make a rule.
+         */
+        RuleNoneFitsDetails: {
+            /** First Line */
+            first_line: string | null;
+        };
+        /** RuleNoneFitsError */
+        RuleNoneFitsError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_NONE_FITS";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleNoneFitsDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleSeveralFitDetails
+         * @description More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).
+         */
+        RuleSeveralFitDetails: {
+            /** Rules */
+            rules: string[];
+        };
+        /** RuleSeveralFitError */
+        RuleSeveralFitError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_SEVERAL_FIT";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleSeveralFitDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * RuleUnknownDetails
+         * @description No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509).
+         */
+        RuleUnknownDetails: {
+            /** Rule */
+            rule: string;
+        };
+        /** RuleUnknownError */
+        RuleUnknownError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "invalid";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "RULE_UNKNOWN";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["RuleUnknownDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
          * SchemaColumn
          * @description One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the
          *     sign convention of an amount, null where it has none.
@@ -7453,16 +7702,16 @@ export interface components {
              * Anchor From
              * @enum {string}
              */
-            anchor_from: "detected" | "given";
+            anchor_from: "detected" | "given" | "rule";
             buckets: components["schemas"]["Buckets"];
             /** Currency */
             currency: string;
             dates: components["schemas"]["Dates"] | null;
             /**
              * Kind
-             * @constant
+             * @enum {string}
              */
-            kind: "ofx";
+            kind: "ofx" | "csv" | "xlsx" | "xls";
             /** Ledger Ends */
             ledger_ends: (string & {
                 readonly __ftBrand: 'CivilDate';

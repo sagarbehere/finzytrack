@@ -139,15 +139,20 @@ class WorkspaceLoaded:
     key: WorkspaceKey
     lineage: str | None
     root: str
+    folder: str | None = None
+    """The workspace folder the open loaded, its canonical path (S1509: its `.finzytrack/rules/` are read by Import);
+    None in tests of the record alone."""
 
 
 @dataclass(frozen=True, slots=True)
 class OpenedLedger:
     """What the record's listeners are told with an accepted open (S0205): the ledger's root and lineage the open
-    loaded, so the workspace container's focus check queues its rebuild for exactly that ledger."""
+    loaded, so the workspace container's focus check queues its rebuild for exactly that ledger, and the workspace
+    folder (S1509), whose `.finzytrack/` holds the workspace's rules."""
 
     root: str
     lineage: str | None
+    folder: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

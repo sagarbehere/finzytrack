@@ -285,8 +285,8 @@ def _missing(tmp: Path) -> str:
     return str(tmp / "missing.ofx")
 
 
-def _csv(tmp: Path) -> str:
-    return write(tmp, b"a,b\n", "march.csv")
+def _text(tmp: Path) -> str:
+    return write(tmp, b"a,b\n", "march.txt")  # S1509: CSV is read now; a text file is not a statement type
 
 
 def _folder(tmp: Path) -> str:
@@ -295,7 +295,7 @@ def _folder(tmp: Path) -> str:
 
 @pytest.mark.parametrize(
     ("make", "why"),
-    [(_relative, "not_absolute"), (_missing, "missing"), (_csv, "extension"), (_folder, "extension")],
+    [(_relative, "not_absolute"), (_missing, "missing"), (_text, "extension"), (_folder, "extension")],
 )
 @pytest.mark.error_code("FILE_UNREADABLE")
 def test_a_path_the_port_refuses_is_file_unreadable(

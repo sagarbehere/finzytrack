@@ -5745,6 +5745,121 @@
         "title": "ClosedUnits",
         "type": "object"
       },
+      "ColumnsNotConfirmedDetails": {
+        "description": "The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the\nnumber of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when\nthe proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none).",
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposal"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "title_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title Row"
+          },
+          "titles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Titles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule",
+          "proposal",
+          "title_row",
+          "titles"
+        ],
+        "title": "ColumnsNotConfirmedDetails",
+        "type": "object"
+      },
+      "ColumnsNotConfirmedError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "COLUMNS_NOT_CONFIRMED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/ColumnsNotConfirmedDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "ColumnsNotConfirmedError",
+        "type": "object"
+      },
       "CommodityBalance": {
         "description": "One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,\n`cleared_units` leaves them out, `pending_units` is their difference; `own_units` is what the account holds\nitself, null when it has no sub-account holding postings.",
         "properties": {
@@ -6196,6 +6311,89 @@
           "desktop_config"
         ],
         "title": "CreatedAgentKey",
+        "type": "object"
+      },
+      "CurrencyNeededDetails": {
+        "description": "No currency was given, the rule states none and the account's `open` lists not exactly one (S1509).",
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account"
+        ],
+        "title": "CurrencyNeededDetails",
+        "type": "object"
+      },
+      "CurrencyNeededError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "CURRENCY_NEEDED",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/CurrencyNeededDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "CurrencyNeededError",
         "type": "object"
       },
       "CurrentData": {
@@ -8934,7 +9132,9 @@
                 "CHANGE_RECORDED_BY_NEWER": "#/components/schemas/ChangeRecordedByNewerError",
                 "CHANGE_TOUCHED_LATER": "#/components/schemas/ChangeTouchedLaterError",
                 "CHANGE_TOUCHED_LATER_UNDONE": "#/components/schemas/ChangeTouchedLaterUndoneError",
+                "COLUMNS_NOT_CONFIRMED": "#/components/schemas/ColumnsNotConfirmedError",
                 "CONFIRMATION_CHANGED": "#/components/schemas/ConfirmationChangedError",
+                "CURRENCY_NEEDED": "#/components/schemas/CurrencyNeededError",
                 "CURSOR_MISMATCH": "#/components/schemas/CursorMismatchError",
                 "CURSOR_STALE": "#/components/schemas/CursorStaleError",
                 "DRAFTS_FULL": "#/components/schemas/DraftsFullError",
@@ -8980,6 +9180,10 @@
                 "REQUEST_ID_REUSED": "#/components/schemas/RequestIdReusedError",
                 "REQUEST_TOO_LARGE": "#/components/schemas/RequestTooLargeError",
                 "ROUTE_NOT_FOUND": "#/components/schemas/RouteNotFoundError",
+                "RULE_INVALID": "#/components/schemas/RuleInvalidError",
+                "RULE_NONE_FITS": "#/components/schemas/RuleNoneFitsError",
+                "RULE_SEVERAL_FIT": "#/components/schemas/RuleSeveralFitError",
+                "RULE_UNKNOWN": "#/components/schemas/RuleUnknownError",
                 "SESSION_HELD": "#/components/schemas/SessionHeldError",
                 "SESSION_UNKNOWN": "#/components/schemas/SessionUnknownError",
                 "SESSION_UNREADABLE": "#/components/schemas/SessionUnreadableError",
@@ -9215,6 +9419,24 @@
               },
               {
                 "$ref": "#/components/schemas/AnchorWrongCurrencyError"
+              },
+              {
+                "$ref": "#/components/schemas/CurrencyNeededError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleNoneFitsError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleSeveralFitError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleUnknownError"
+              },
+              {
+                "$ref": "#/components/schemas/RuleInvalidError"
+              },
+              {
+                "$ref": "#/components/schemas/ColumnsNotConfirmedError"
               },
               {
                 "$ref": "#/components/schemas/SourceUnknownError"
@@ -12646,10 +12868,22 @@
         "type": "string"
       },
       "NotTransactionRow": {
+        "description": "A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509).",
         "properties": {
           "row": {
             "title": "Row",
             "type": "integer"
+          },
+          "through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
           },
           "why": {
             "enum": [
@@ -12664,7 +12898,8 @@
         },
         "required": [
           "row",
-          "why"
+          "why",
+          "through"
         ],
         "title": "NotTransactionRow",
         "type": "object"
@@ -13201,17 +13436,57 @@
                 "type": "null"
               }
             ],
-            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id.",
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.",
             "title": "Anchor Account"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z](?:[A-Z0-9'._-]{0,22}[A-Z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.",
+            "title": "Currency"
           },
           "file": {
             "$ref": "#/components/schemas/FileRef"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why you read this file, kept with the import.",
+            "title": "Reason"
           },
           "request_id": {
             "description": "A new UUID, lower case, for each call. Send the same one again only to repeat that very call after a lost answer: its first answer comes back. An id used before for another call is refused (REQUEST_ID_REUSED).",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.",
+            "title": "Rule"
           },
           "session_id": {
             "anyOf": [
@@ -16373,6 +16648,358 @@
         "title": "RouteNotFoundError",
         "type": "object"
       },
+      "RuleInvalidDetails": {
+        "description": "The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509).",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "why": {
+            "title": "Why",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "key",
+          "why"
+        ],
+        "title": "RuleInvalidDetails",
+        "type": "object"
+      },
+      "RuleInvalidError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_INVALID",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleInvalidDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RuleInvalidError",
+        "type": "object"
+      },
+      "RuleNoneFitsDetails": {
+        "description": "No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,\nis given to the window only (T15: an AI caller gets null), to help the user make a rule.",
+        "properties": {
+          "first_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Line"
+          }
+        },
+        "required": [
+          "first_line"
+        ],
+        "title": "RuleNoneFitsDetails",
+        "type": "object"
+      },
+      "RuleNoneFitsError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_NONE_FITS",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleNoneFitsDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RuleNoneFitsError",
+        "type": "object"
+      },
+      "RuleSeveralFitDetails": {
+        "description": "More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`).",
+        "properties": {
+          "rules": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Rules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rules"
+        ],
+        "title": "RuleSeveralFitDetails",
+        "type": "object"
+      },
+      "RuleSeveralFitError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_SEVERAL_FIT",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleSeveralFitDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RuleSeveralFitError",
+        "type": "object"
+      },
+      "RuleUnknownDetails": {
+        "description": "No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509).",
+        "properties": {
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "title": "RuleUnknownDetails",
+        "type": "object"
+      },
+      "RuleUnknownError": {
+        "properties": {
+          "class": {
+            "const": "invalid",
+            "title": "Class",
+            "type": "string"
+          },
+          "code": {
+            "const": "RULE_UNKNOWN",
+            "title": "Code",
+            "type": "string"
+          },
+          "correlation_id": {
+            "title": "Correlation Id",
+            "type": "string"
+          },
+          "data_safe": {
+            "title": "Data Safe",
+            "type": "boolean"
+          },
+          "details": {
+            "$ref": "#/components/schemas/RuleUnknownDetails"
+          },
+          "issues": {
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "next_step": {
+            "title": "Next Step",
+            "type": "string"
+          },
+          "retry_after_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After Ms"
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "class",
+          "message",
+          "data_safe",
+          "next_step",
+          "issues",
+          "retryable",
+          "retry_after_ms",
+          "details",
+          "correlation_id"
+        ],
+        "title": "RuleUnknownError",
+        "type": "object"
+      },
       "SchemaColumn": {
         "description": "One documented column: `format` names how its text reads (`decimal`, `date`, `json-meta`, …); `sign` is the\nsign convention of an amount, null where it has none.",
         "properties": {
@@ -17431,7 +18058,8 @@
           "anchor_from": {
             "enum": [
               "detected",
-              "given"
+              "given",
+              "rule"
             ],
             "title": "Anchor From",
             "type": "string"
@@ -17454,7 +18082,12 @@
             ]
           },
           "kind": {
-            "const": "ofx",
+            "enum": [
+              "ofx",
+              "csv",
+              "xlsx",
+              "xls"
+            ],
             "title": "Kind",
             "type": "string"
           },
@@ -23066,7 +23699,7 @@
             "description": "An error, in the envelope (ARCHITECTURE.md §6)."
           }
         },
-        "summary": "Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your open import.",
+        "summary": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.",
         "x-ft-scope": "ledger",
         "x-ft-writes": "none"
       }

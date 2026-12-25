@@ -2579,3 +2579,19 @@ def test_a_side_word_other_than_dr_or_cr_in_a_csv_amount_is_listed(amount: str) 
     as Dr or Cr would."""
     out = read_csv(f"2026-03-02,{amount},SHOP\n", FLIP_ONE)
     assert [r.why for r in rejected(out).values()] == [AMOUNT_NOT_A_NUMBER.why]
+
+
+TEXT_RULE = {"name": "Text", "columns": {"date": 1, "amount": 2, "payee": 3, "narration": 4, "memo": 5}}
+
+
+@pytest.mark.parametrize("column", [3, 4, 5])
+def test_a_text_field_longer_than_1024_characters_lists_its_row_never_cut(column: int) -> None:
+    """S1509 (BL-1500; the OFX reader's RS-3): a payee, narration or memo over 1,024 characters is listed at its
+    column (`field_long`); 1,024 reads."""
+    cells = ["2026-03-01", "1.00", "p", "n", "m"]
+    fits, long = list(cells), list(cells)
+    fits[column - 1] = "x" * 1024
+    long[column - 1] = "x" * 1025
+    out = read_csv(f"{','.join(fits)}\n{','.join(long)}", TEXT_RULE)
+    assert [line.row for line in lines(out)] == [1]
+    assert (rejected(out)[2].column, rejected(out)[2].why) == (column, "field_long")

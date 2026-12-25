@@ -62,9 +62,10 @@ class SessionRig(Rig):
             finally:
                 con.close()
         self.app_local = tmp / "app"
+        self.workspace = tmp / "workspace"  # the workspace folder: its `.finzytrack/rules/` (S1509)
         checks = Checks(jobs=cast("Any", None), clock=FrozenClock(T0), app_local_data=self.app_local)
         self.container.containers[K] = WorkspaceContainer(
-            K, str(self.folder), self.floors, OpenedLedger(ROOT, "lineage-1"), checks
+            K, str(self.folder), self.floors, OpenedLedger(ROOT, "lineage-1", str(self.workspace)), checks
         )
         self.container.agents = True
 
@@ -99,6 +100,12 @@ class SessionRig(Rig):
 
     def agent(self) -> Agent:
         return Agent(create_app(lambda: self.container, routers=()))
+
+    def rule(self, file: str, text: str) -> None:
+        """A rule file in the workspace's `.finzytrack/rules/` (S1509)."""
+        folder = self.workspace / ".finzytrack" / "rules"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / file).write_text(text, encoding="utf-8")
 
     def files(self) -> dict[str, bytes]:
         """Every file under the sessions folder and its bytes (a call that changes nothing leaves them alike)."""

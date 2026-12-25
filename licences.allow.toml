@@ -80,6 +80,11 @@ version = "2.3.0"
 spdx = "MIT"
 source = "mcp_types-2.3.0.dist-info/licenses/LICENSE (MIT text); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); a runtime dependency since the MCP server (S0232); read 2026-12-04"
 
+[mapping."ruamel.yaml"]
+version = "0.19.1"
+spdx = "MIT"
+source = "ruamel_yaml-0.19.1.dist-info/licenses/LICENSE (MIT text); METADATA License: MIT (pip-licenses reports the classifier name 'MIT License'); the rule files' YAML since S1509 (BL-1500); read 2026-12-25"
+
 [mapping.defusedxml]
 version = "0.7.1"
 spdx = "PSF-2.0"

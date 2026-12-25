@@ -52,6 +52,14 @@ For spreadsheets (A-import slice I2; S0296), as v0.3's XLS rules:
   exactly as the workbook names it. A rule giving both reads the name, as v0.3 did, and warns that the index is not
   read. A CSV file has no sheet: both keys are read and not used.
 
+Which files a rule fits (A-import IC1, Flow 1 step 2; S1509, BL-1500): `match: {file_name, header}`, at least one,
+each a text or a list of texts. `file_name` is a shell pattern (`*`, `?`, `[...]`) on the file's own name, in any case
+(`HDFC_*.csv` fits `hdfc_march.CSV`); `header` is a text found, in any case and with each run of spaces as one,
+inside one of the rule's header lines (its first `skip_lines_start` lines), so it needs `skip_lines_start` of at least
+1. A list fits when one of its items does; when both keys are given, both must fit (`app.importing.rules.choice`). A
+key `match` does not know is a warning and is not read, as at the top level; a `match` left with neither key is
+invalid. A rule with no `match` fits no file by itself: it is chosen by its name.
+
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
 still reads; v0.3 ignored such keys silently. Values are taken as YAML types them: a number written in quotes is text
@@ -73,11 +81,13 @@ __all__ = [
     "Columns",
     "DebitCredit",
     "DrCrValues",
+    "Match",
     "RuleInvalid",
     "RuleRead",
     "RuleWarning",
     "Sign",
     "TabularRule",
+    "folded_line",
     "for_statement",
     "read_rule",
 ]
@@ -140,6 +150,20 @@ class Columns:
 
 
 @dataclass(frozen=True, slots=True)
+class Match:
+    """Which files a rule fits (module docstring): file-name patterns and header texts, each folded for comparing in
+    any case (header texts with each run of spaces as one); either may be empty, never both."""
+
+    file_names: frozenset[str]
+    headers: frozenset[str]
+
+
+def folded_line(text: str) -> str:
+    """A text as `match.header` compares it: each run of spaces one space, trimmed, in any case."""
+    return " ".join(text.split()).casefold()
+
+
+@dataclass(frozen=True, slots=True)
 class TabularRule:
     name: str
     separator: str
@@ -157,6 +181,8 @@ class TabularRule:
     dr_cr_values: DrCrValues | None = None
     sheet: int | str = 0
     """A spreadsheet's sheet: its place from 0, or its name (`sheet_index`, `sheet_name`)."""
+    match: Match | None = None
+    """Which files the rule fits (module docstring); None: it is chosen by its name only."""
 
     @property
     def currency_unit(self) -> int | None:
@@ -217,8 +243,10 @@ _KEYS: Final = frozenset(
         "dr_cr_values",
         "sheet_index",
         "sheet_name",
+        "match",
     }
 )
+_MATCH_KEYS: Final = ("file_name", "header")
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
 _COLUMN_KEYS: Final = (
     "date",
@@ -291,12 +319,13 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     balance_sign = Sign(_choice(data, "balance_sign"))
     if "balance_sign" in data and columns.balance is None:
         warnings.append(RuleWarning("balance_sign", "balance_sign has no effect without a balance column."))
+    skip_start = _count(data, "skip_lines_start")
     return RuleRead(
         TabularRule(
             name=name,
             separator=separator,
             encoding=codecs.lookup(encoding).name,
-            skip_start=_count(data, "skip_lines_start"),
+            skip_start=skip_start,
             skip_end=_count(data, "skip_lines_end"),
             date_format=fmt,
             decimal_mark=decimal_mark,
@@ -308,9 +337,39 @@ def _read(data: Mapping[str, object]) -> RuleRead:
             column_count=_column_count(data, columns),
             dr_cr_values=_dr_cr_values(data, columns),
             sheet=_sheet(data, warnings),
+            match=_match(data, skip_start, warnings),
         ),
         tuple(warnings),
     )
+
+
+def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarning]) -> Match | None:
+    """The rule's `match` (module docstring), or None when the rule has none."""
+    if "match" not in data:
+        return None
+    raw = data["match"]
+    if not isinstance(raw, Mapping):
+        raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
+    keys = cast("Mapping[object, object]", raw)
+    warnings.extend(
+        RuleWarning(f"match.{k}", f"The key '{k}' is not a match key, so it is not read.")
+        for k in keys
+        if k not in _MATCH_KEYS
+    )
+    if not any(k in keys for k in _MATCH_KEYS):
+        raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
+    file_names = _texts(keys["file_name"], "match.file_name") if "file_name" in keys else frozenset[str]()
+    headers = (
+        frozenset(folded_line(t) for t in _texts(keys["header"], "match.header"))
+        if "header" in keys
+        else frozenset[str]()
+    )
+    if headers and skip_start == 0:
+        raise _Invalid(
+            "match.header",
+            "match.header is looked for in the rule's header lines: set skip_lines_start to at least 1.",
+        )
+    return Match(file_names, headers)
 
 
 def _sign(data: Mapping[str, object]) -> Sign:

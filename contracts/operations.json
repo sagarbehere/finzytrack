@@ -5821,8 +5821,51 @@
               }
             ],
             "default": null,
-            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id.",
+            "description": "The statement's account (an Assets or Liabilities account), when Finzytrack cannot find it by the file's account id or its parsing rule.",
             "title": "Anchor Account"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The parsing rule that reads a CSV, XLS or XLSX file, by its name; leave it out to use the one rule that fits the file.",
+            "title": "Rule"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z](?:[A-Z0-9'._-]{0,22}[A-Z0-9])?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its account do not tell it.",
+            "title": "Currency"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Why you read this file, kept with the import.",
+            "title": "Reason"
           }
         },
         "required": [
@@ -6064,6 +6107,7 @@
             "type": "object"
           },
           "NotTransactionRow": {
+            "description": "A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509).",
             "properties": {
               "row": {
                 "title": "Row",
@@ -6078,11 +6122,23 @@
                 ],
                 "title": "Why",
                 "type": "string"
+              },
+              "through": {
+                "anyOf": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Through"
               }
             },
             "required": [
               "row",
-              "why"
+              "why",
+              "through"
             ],
             "title": "NotTransactionRow",
             "type": "object"
@@ -6212,7 +6268,12 @@
                 "x-ft-type": "UntrustedText"
               },
               "kind": {
-                "const": "ofx",
+                "enum": [
+                  "ofx",
+                  "csv",
+                  "xlsx",
+                  "xls"
+                ],
                 "title": "Kind",
                 "type": "string"
               },
@@ -6236,7 +6297,8 @@
               "anchor_from": {
                 "enum": [
                   "detected",
-                  "given"
+                  "given",
+                  "rule"
                 ],
                 "title": "Anchor From",
                 "type": "string"
@@ -6582,18 +6644,24 @@
         "ANCHOR_NOT_OPEN",
         "ANCHOR_WRONG_CURRENCY",
         "ANCHOR_WRONG_KIND",
+        "COLUMNS_NOT_CONFIRMED",
+        "CURRENCY_NEEDED",
         "FILE_UNREADABLE",
         "IMPORT_SESSIONS_FULL",
         "INTERNAL",
         "MIRROR_UNAVAILABLE",
         "REQUEST_ID_REUSED",
+        "RULE_INVALID",
+        "RULE_NONE_FITS",
+        "RULE_SEVERAL_FIT",
+        "RULE_UNKNOWN",
         "SESSION_UNKNOWN",
         "SESSION_UNREADABLE",
         "VALIDATION_FAILED",
         "WORKSPACE_NOT_OPEN",
         "WORKSPACE_UNKNOWN"
       ],
-      "description": "Read a bank or card statement file (OFX or QFX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). Your ledger is not changed. Give session_id to add the file to your open import.\nUse for: read a bank or card statement file into an import, to see its lines and its balance check before saving."
+      "description": "Read a bank or card statement file (OFX, QFX, CSV, XLS or XLSX) by its full path into an import of your own in Finzytrack: its account, every row in a bucket, its closing balance and the first page of its lines (read the rest with import_drafts_list and its source_id). A CSV, XLS or XLSX file is read by the parsing rule that fits it, or the one you name. Your ledger is not changed. Give session_id to add the file to your open import.\nUse for: read a bank or card statement file into an import, to see its lines and its balance check before saving."
     },
     {
       "name": "import.sessions.discard",

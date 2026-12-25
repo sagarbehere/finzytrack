@@ -17,6 +17,7 @@ dependencies = [
     "pydantic==2.14.0",
     "pydantic-ai-slim[anthropic]==2.55.0",
     "pydantic-core==2.50.0",
+    "ruamel-yaml==0.19.1",
     "starlette==1.8.0",
     "structlog==26.1.0",
     "uuid-utils==0.17.1",

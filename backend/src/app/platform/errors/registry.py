@@ -127,6 +127,12 @@ class ErrorCode(StrEnum):
     ANCHOR_WRONG_KIND = "ANCHOR_WRONG_KIND"
     ANCHOR_NOT_OPEN = "ANCHOR_NOT_OPEN"
     ANCHOR_WRONG_CURRENCY = "ANCHOR_WRONG_CURRENCY"
+    CURRENCY_NEEDED = "CURRENCY_NEEDED"
+    RULE_NONE_FITS = "RULE_NONE_FITS"
+    RULE_SEVERAL_FIT = "RULE_SEVERAL_FIT"
+    RULE_UNKNOWN = "RULE_UNKNOWN"
+    RULE_INVALID = "RULE_INVALID"
+    COLUMNS_NOT_CONFIRMED = "COLUMNS_NOT_CONFIRMED"
     SOURCE_UNKNOWN = "SOURCE_UNKNOWN"
     DRAFT_UNKNOWN = "DRAFT_UNKNOWN"
     DRAFT_STALE = "DRAFT_STALE"
@@ -544,6 +550,56 @@ class AnchorNotOpenDetails:
     last: str
     open_date: str | None
     close_date: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class CurrencyNeededDetails:
+    """No currency was given, the rule states none and the account's `open` lists not exactly one (S1509)."""
+
+    account: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleNoneFitsDetails:
+    """No parsing rule's `match` fits the file (S1509; A-import Flow 1 step 2): `first_line`, the file's first line,
+    is given to the window only (T15: an AI caller gets null), to help the user make a rule."""
+
+    first_line: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class RuleSeveralFitDetails:
+    """More than one rule's `match` fits the file: their names, sorted (S1509); the caller names one (`rule`)."""
+
+    rules: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RuleUnknownDetails:
+    """No rule file in the workspace's `.finzytrack/rules/` gives this name (S1509)."""
+
+    rule: str
+
+
+@dataclass(frozen=True, slots=True)
+class RuleInvalidDetails:
+    """The rule named cannot be used: `key` names the key at fault, `why` says what is wrong (S1509)."""
+
+    rule: str
+    key: str
+    why: str
+
+
+@dataclass(frozen=True, slots=True)
+class ColumnsNotConfirmedDetails:
+    """The rule states no `column_count`, so it reads no line (A-import Flow 1 step 2b; S1509): `proposal` is the
+    number of cells to confirm (null: the file has no row to propose from), `title_row` the title row's number when
+    the proposal comes from it, and `titles` its cells, given to the window only (T15: an AI caller gets none)."""
+
+    rule: str
+    proposal: int | None
+    title_row: int | None
+    titles: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1401,7 +1457,10 @@ def specs() -> tuple[ErrorSpec, ...]:
             retryable=False,  # the same path is refused the same way until the file changes
             message="Finzytrack could not read this file.",
             data_safe=True,  # nothing was read into an import and nothing was written beside the file
-            next_step="Check that the full path names a statement file (OFX or QFX) you can open, then try again.",
+            next_step=(
+                "Check that the full path names a statement file (OFX, QFX, CSV, XLS or XLSX) you can open, then try "
+                "again."
+            ),
             details=FileUnreadableDetails,
         ),
         # S1500 (A-import B.2, shared-layer §2.8): the caller holds as many open imports as its bound allows
@@ -1457,6 +1516,66 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Choose the account this statement is for, or add the currency to this account's open first.",
             details=AnchorWrongCurrencyDetails,
             see="accounts_list",
+        ),
+        # S1509 (BL-1500): the statement's currency cannot be told
+        ErrorSpec(
+            ErrorCode.CURRENCY_NEEDED,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="Finzytrack cannot tell the statement's currency.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the statement's currency, or add default_currency to the parsing rule, and read it again.",
+            details=CurrencyNeededDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2, IC1): no parsing rule fits the file
+        ErrorSpec(
+            ErrorCode.RULE_NONE_FITS,
+            ErrorClass.INVALID,
+            retryable=False,  # until a rule fits or one is named
+            message="No parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule that reads this file, or make one, and read it again.",
+            details=RuleNoneFitsDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2): several rules fit; never a guess between them
+        ErrorSpec(
+            ErrorCode.RULE_SEVERAL_FIT,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="More than one parsing rule fits this file.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Name the parsing rule to use and read the file again.",
+            details=RuleSeveralFitDetails,
+        ),
+        # S1509: the rule named is in no rule file of the workspace
+        ErrorSpec(
+            ErrorCode.RULE_UNKNOWN,
+            ErrorClass.INVALID,
+            retryable=False,
+            message="There is no parsing rule with this name.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the rule's name (its name key) and read the file again.",
+            details=RuleUnknownDetails,
+        ),
+        # S1509: the rule named cannot be used as it is written
+        ErrorSpec(
+            ErrorCode.RULE_INVALID,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule file is fixed
+            message="This parsing rule cannot be used as it is written.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Fix the rule's key named in the details, then read the file again.",
+            details=RuleInvalidDetails,
+        ),
+        # S1509 (A-import Flow 1 step 2b): the rule does not yet state the export's number of columns
+        ErrorSpec(
+            ErrorCode.COLUMNS_NOT_CONFIRMED,
+            ErrorClass.INVALID,
+            retryable=False,  # until the rule states its column_count
+            message="The parsing rule does not yet say how many columns this bank's file has.",
+            data_safe=True,  # nothing was read into an import
+            next_step="Check the proposed number of columns, add it to the rule as column_count, and read it again.",
+            details=ColumnsNotConfirmedDetails,
         ),
         # S1500 fix round 1 (V-7): `import.drafts.list` names a source the import does not hold (a wrong id is told
         # apart from a source with no lines)

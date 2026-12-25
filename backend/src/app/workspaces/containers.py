@@ -294,6 +294,11 @@ class WorkspaceContainer:
         there (S0307). None when the container was made without the app's folder (tests of the slot alone)."""
         return None if self.checks is None else self.checks.app_local_data / LOCAL / self.key
 
+    def folder(self) -> Path | None:
+        """The workspace folder this open loaded (its canonical path; S1509: Import reads its `.finzytrack/rules/`);
+        None when the container was made without it (tests of the slot alone)."""
+        return None if self.ledger is None or self.ledger.folder is None else Path(self.ledger.folder)
+
     def secrets(self) -> WorkspaceSecrets | None:
         """This workspace's secrets (S1506; ADR-0021: a workspace reads only its own scope), keyed by this container's
         key, so a call admitted before a switch reads and writes its own workspace's file; None without the app's
