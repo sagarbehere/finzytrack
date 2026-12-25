@@ -20,7 +20,7 @@ import json
 import shutil
 import sqlite3
 import tomllib
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -79,7 +79,7 @@ def workspace(root: Path, ledger: Path, root_file: str) -> Path:
 
 
 @contextmanager
-def publishing(ledger: Path, root_file: str, tmp_path: Path) -> Iterator[str]:
+def publishing(ledger: Path, root_file: str, tmp_path: Path) -> Generator[str]:
     """The path of the mirror generation the ledger's workspace published, with the real engine."""
     with running(workspace(tmp_path, ledger, root_file), tmp_path) as user:
         key = user.current_workspace().key

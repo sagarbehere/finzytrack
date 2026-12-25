@@ -55,8 +55,11 @@ def test_only_postings_at_cost_on_or_before_the_day_in_the_loads_order(tmp_path:
 
 def test_the_day_itself_counts_and_the_day_before_does_not(tmp_path: Path) -> None:
     reader = mirror(tmp_path)
-    assert len(reader.lot_postings(date(2024, 3, 1))) == 2
-    assert len(reader.lot_postings(date(2024, 2, 29))) == 1
+    on_the_day, day_before = reader.lot_postings(date(2024, 3, 1)), reader.lot_postings(date(2024, 2, 29))
+    assert isinstance(on_the_day, tuple)
+    assert isinstance(day_before, tuple)
+    assert len(on_the_day) == 2
+    assert len(day_before) == 1
     assert reader.lot_postings(date(2024, 1, 31)) == ()
 
 
