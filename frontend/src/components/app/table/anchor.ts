@@ -1,34 +1,49 @@
-// How the DataTable's virtualizer keeps the view in place (S0226; S1023, the UX red team's UX-1). Pure (INV-12).
-// - `anchorTo: 'end'`: when the first or last block changes (pages leaving or coming back at either end), the block at
-//   the top of the view keeps its place, found again by its id (A-transactions.md B.1.15 "Pages leaving at the top").
-// - `scrollEndThreshold: -1`: with `anchorTo: 'end'` the virtualizer also follows the end while the view is within this
-//   distance of it, moving the view down by each measured block's growth. A list whose estimate is shorter than its
-//   region is at its end at the top, so it opened hundreds of pixels down with its newest rows out of view. No table
-//   follows its end (no follow on append), and a distance is never below 0, so the view is never at the end by that
-//   test: a block that grows in or below the view moves nothing; one wholly above it still keeps the view in place.
-// - `placeKeeper` (S1030): a block that changes size is judged against where the view was when the browser reported it.
-//   Stated limit (owner, 2026-12-20: "Preload the font (Rec.)"): a size report that the browser itself delivers late,
-//   after a scroll, is still judged where the view is then, so the view can move by the growth of rows that grew
-//   before the scroll; the web font's file is asked for at the app's start (app/fontPreload.ts); rows can still be first
-//   measured in the system font when the file is slow. One mechanism that keeps the place by what the page shows is BL-1076.
-// The pinned library's behaviour under these options is held by `tests/unit/components/table/anchor.test.ts`.
+// How the DataTable keeps the view's place (S1032, BL-1076; it replaces S0226's virtualizer anchor, S1023's end rule
+// and S1030's `placeKeeper`). Pure (INV-12); `DataTable.vue` wires it.
+//
+// One mechanism, by what the page shows: the virtualizer never moves the view itself (`STILL`); the table notes the
+// row at the top of the view (`rowAtTop`) where it is drawn, in the region's content (its top plus the region's
+// `scrollTop`, so a scroll does not move it there), at every scroll and after every check; after each redraw and each
+// change of the table's height it scrolls by however far that row moved (`placeTarget`): rows put in front, pages leaving
+// or coming back above the view, a block measured or re-estimated above it (a density switch), a row that grew in the
+// web font. It reads the drawn page, so it is right whenever the browser reports a size: CI's Linux WebKit reported
+// sizes late (S1030: the virtualizer, judging blocks where the view was when it measured them, moved the view by the
+// growth of rows that grew before a script scrolled: 900 → 1044 → 1235).
+//
+// While the virtualizer carries out a scroll command (a key's `scrollToIndex`), the command owns the view: it writes its
+// target again as blocks are measured, and a write of the table's would retire it short of its target
+// (`commandUnderWay`). It never undoes a scroll, but a clamp is no scroll: when the content shrinks under the view (blocks leave), the browser
+// pulls the region's position in to what is left, and the table puts the view back where its row is.
+// A scroll the table has not heard of yet (the region's `scrollTop` is not where it was at
+// the note: a key's `scrollToIndex`, the "N new ↑" line, a script, a wheel whose event is still to come) is a new
+// place, not a moved row: the check notes the new place and moves nothing. S1030's first try at this keeper measured
+// the row against the window: a scroll whose event had not come yet looked like the row moving, and the keeper
+// scrolled back to the old place (End never reached the end of the list, so the next page was never asked for: the 9
+// flows it broke, this slice's journal). The row it notes is always drawn (the table pins it, as it pins the active
+// block), so a change far above the view, such as a page leaving at the top, is measured on the page too.
+//
+// The view is not kept at the list's very top (`atVeryTop`, S1027, BL-1067; owner, 2026-12-19: "C"): rows that arrive
+// in front show there, the newest the first row seen. A page that comes back in front (one was left above until the
+// change) is kept, as anywhere else (S0226).
 
-/** The virtualizer's anchoring options, spread into its options. */
-export const ANCHOR = { anchorTo: 'end', scrollEndThreshold: -1 } as const
+/** The virtualizer's option that anchors nothing when blocks come or go: its offset stays (the list's start). */
+export const STILL = { anchorTo: 'start' } as const
 
-// S1027 (BL-1067; owner, 2026-12-19, in session: "C"): a list at its very top shows the rows that arrive in front. At
-// offset 0 with no page left above the view (`atVeryTop`), the virtualizer anchors to its start (`anchorFor(true)`):
-// rows put in front are drawn above the old first row and the view stays at 0, so the newest is the first row seen.
-// Anywhere else it keeps `ANCHOR`: the top block keeps its place (a list scrolled down, or one whose first page left
-// at the top and comes back, S0226), and the table counts what came in front (`arrivedInFront`) for its "N new … ↑"
-// line. Both options read the view's place at the moment the blocks change, before the virtualizer lays them out.
+/** The virtualizer's `shouldAdjustScrollPositionOnItemSizeChange`: a block's size change never moves the view. */
+export const neverAdjust = (): boolean => false
+
+/** Whether the virtualizer is carrying out one of its scroll commands (`scrollToIndex`, which a key, ⌥J, the "N new ↑"
+ * line and focus restore use): from its first write until it has rested on its target, it writes the target again as
+ * blocks are measured, and any other write retires the command where it is (End then stops short of the end and the
+ * next page is never asked for). The command owns the view meanwhile: the table notes, and keeps nothing. Reads the
+ * command the pinned library keeps (`scrollState`, not part of its typed surface: `anchor.test.ts` holds it, so an
+ * upgrade that renames it fails there). */
+export const commandUnderWay = (virtualizer: object): boolean =>
+  (virtualizer as { readonly scrollState?: unknown }).scrollState != null
 
 /** The view is at the list's very top: at offset 0 (within a pixel's fraction, a zoomed window) with no page of the
  * list left above the loaded blocks. */
 export const atVeryTop = (scrollTop: number, pageAbove: boolean): boolean => scrollTop < 1 && !pageAbove
-
-/** The anchoring options for a view at its very top or not. */
-export const anchorFor = (top: boolean) => (top ? ({ anchorTo: 'start', scrollEndThreshold: -1 } as const) : ANCHOR)
 
 /** How many blocks came in front of the old first block: the blocks of `next` (the new ids, in order) before the first
  * of `previous` that `previous` did not hold (a block moved up by a new order is not new); 0 when the old first block
@@ -42,51 +57,45 @@ export function arrivedInFront(previous: readonly string[], next: readonly strin
   return next.slice(0, at).filter((id) => !held.has(id)).length
 }
 
-// S1030 (BL-1075): when a drawn block changes size above the view's top, the content under it moves, and the virtualizer
-// moves the view by the change to keep what it shows. Whether the block was above the view must be judged where the view
-// was when the browser laid the change out (and reported it), not where it is when the virtualizer gets round to it:
-// the virtualizer measures a frame later (`useAnimationFrameWithResizeObserver`), and a scroll in between (a script, a
-// fling) put the view past blocks whose change it never saw. On CI's Linux WebKit the web font arrived just before a
-// script scrolled the Activity list to 900: every row grew where the view was at 0 (nothing moved), the virtualizer
-// measured them with the view at 900, and moved the view by their growth (900 → 1107, then 1277 with two new rows in
-// front). The rule itself is the library's: a first measurement moves the view when the block starts above the view's
-// top, a re-measurement when it lies wholly above it (and the view is not moving up).
-
-/** What the keeper needs of the virtualizer (structural, so the rule needs no instance). */
-export interface MeasuredSizes {
-  readonly itemSizeCache: ReadonlyMap<unknown, number>
-  readonly elementsCache: ReadonlyMap<unknown, object>
-  readonly scrollOffset: number | null
-  readonly scrollDirection: 'forward' | 'backward' | null
+/** A drawn block, its top and bottom in the region's content (from the region's top edge, plus its `scrollTop`). */
+export interface DrawnRow {
+  readonly id: string
+  readonly top: number
+  readonly bottom: number
 }
 
-/** A block as the virtualizer passes it to `shouldAdjust`. */
-export interface MeasuredBlock {
-  readonly key: unknown
-  readonly start: number
-  readonly end: number
+/** The place the table keeps: the row at the top of the view, its top in the content, and where the region was
+ * scrolled (`scrollTop`) and whether a page was left above the loaded blocks when it was noted. */
+export interface Place {
+  readonly id: string
+  readonly top: number
+  readonly scrollTop: number
+  readonly pageAbove: boolean
 }
 
-/** Where the view was when the browser last reported each drawn element's size (`seen`, from a ResizeObserver of the
- * page's own, called as the browser reports), and the virtualizer's `shouldAdjustScrollPositionOnItemSizeChange`, which
- * judges a measured block against that place, or against the view now when the browser has reported nothing yet (a
- * block measured as it is drawn). A record is used once. */
-export function placeKeeper() {
-  const seenAt = new WeakMap<object, number>()
-  return {
-    /** The browser reports `element`'s size while the view's top is at `offset`. */
-    seen(element: object, offset: number): void {
-      seenAt.set(element, offset)
-    },
-    /** Whether a block whose size changed by `delta` moves the view to keep what it shows. */
-    shouldAdjust: (block: MeasuredBlock, _delta: number, sizes: MeasuredSizes): boolean => {
-      const element = sizes.elementsCache.get(block.key)
-      const at = element === undefined ? undefined : seenAt.get(element)
-      if (element !== undefined) seenAt.delete(element)
-      const offset = at ?? sizes.scrollOffset ?? 0
-      return sizes.itemSizeCache.has(block.key)
-        ? block.end <= offset && sizes.scrollDirection !== 'backward'
-        : block.start < offset
-    },
-  }
+/** The row at the top of the view: the drawn block that holds the view's top edge (`viewTop`, in the content: under
+ * the sticky header), or null when none does (the rows there are not drawn yet). */
+export function rowAtTop(rows: readonly DrawnRow[], viewTop: number): DrawnRow | null {
+  return rows.find((r) => r.top <= viewTop + 0.5 && r.bottom > viewTop) ?? null
+}
+
+/** Where to scroll to keep `place` (the region's new `scrollTop`), or null to leave the view where it is. The row
+ * (`row`, where it is drawn now; undefined when it is not) moved by its new top less its noted one, and the view moves
+ * with it from where it was at the note. Null when the region was scrolled since the note (a new place, never undone),
+ * except when the browser only clamped it, the content having shrunk under the place (the noted place is past the
+ * region's greatest `scrollTop`, `max`, and the region is at that greatest one); null when the row is not drawn, when
+ * the view is at the list's very top (rows that arrive there show: `pageAbove` now or at the note keeps it), and for a
+ * move under half a pixel (a rounded write). */
+export function placeTarget(
+  place: Place,
+  row: DrawnRow | undefined,
+  view: { readonly scrollTop: number; readonly max: number; readonly pageAbove: boolean },
+): number | null {
+  if (row === undefined) return null
+  const scrolled = Math.round(view.scrollTop - place.scrollTop) !== 0
+  const clamped = Math.round(place.scrollTop - view.max) > 0 && Math.round(view.max - view.scrollTop) === 0
+  if (scrolled && !clamped) return null
+  if (atVeryTop(place.scrollTop, view.pageAbove || place.pageAbove)) return null
+  const target = place.scrollTop + row.top - place.top
+  return Math.round(target - view.scrollTop) === 0 ? null : target
 }
