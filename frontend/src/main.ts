@@ -15,7 +15,8 @@ import { installFoundations, installShellApp } from './app/install'
 import { isApplePlatform } from './platform/os'
 import { shellToken } from './platform/shellToken'
 
-// S1030 (BL-1075): the web font's file is fetched now, so rows are first laid out in it (app/fontPreload.ts)
+// S1030 (BL-1075): the web font's file is asked for now; rows can still be first laid out in the system font when
+// the file is slow (app/fontPreload.ts)
 preloadFont()
 
 // The app's foundations (S0166): one error sink, one API layer, one bounded QueryClient, the notices (S0207); for the

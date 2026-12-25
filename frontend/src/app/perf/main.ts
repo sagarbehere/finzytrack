@@ -26,7 +26,8 @@ import { installPlatform } from '../shell/platform'
 import PerfPage from './PerfPage.vue'
 import { burn, closeKeyTask, firstBlockDrawn, noteAnswer, startRecord } from './record'
 
-// S1030 (BL-1075): the web font's file is fetched now, so rows are first laid out in it (app/fontPreload.ts)
+// S1030 (BL-1075): the web font's file is asked for now; rows can still be first laid out in the system font when
+// the file is slow (app/fontPreload.ts)
 preloadFont()
 
 const params = new URLSearchParams(window.location.search)

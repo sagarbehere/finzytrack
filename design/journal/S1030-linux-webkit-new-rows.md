@@ -62,3 +62,19 @@ Sources: the trace, screenshots and video CI kept for the failed `newRows.spec.t
   - **What the evidence says about it (pushback, for the owner):** on this dev server the font's fetch already begins before the app's first drawing without the call (in the page: fetch at 360 ms and 518 ms, first drawing at 512 ms and 919 ms, Chromium and WebKit), because the face's CSS comes with main.ts either way; and in CI's trace the font file was fetched about 0.5 s before the rows were first checked. So the call cannot be shown to make the font arrive earlier here, and the growth CI's rows showed after the scroll may not be the font's after all (Diagnosis 2 inferred it from the local deltas, which match to the pixel, but the trace does not show when the face was applied on that runner). The call is kept as the owner chose (cheap, one fetch); the e2e test does not assert "before the first drawing", which would pass without it. The marker-removal CI run decides; BL-1076 is the clean fix if it is red. (agent)
   - `placeKeeper`'s limit is stated in `anchor.ts` and A-transactions.md B.1.15; the table-owned keeper is BL-1076, due only if Linux WebKit still jumps (the saved patch and the 9 flows it broke are on the row). (agent)
   - The proof: both `fixmeOnLinuxWebkit` markers are removed. The helper stays, as IMP-0144's mechanism for the next Linux-WebKit-only failure, with `@public` on its two exports so knip accepts them unused (removing it would also remove `check_invariants.py`'s rule and its meta-tests, which the next quarantine would need back). The orchestrator's CI run on the hand-off decides; if Linux WebKit is red, the markers come back and the quarantine stands until 2026-12-27. (agent)
+
+## Verifier, round 2 (narrow, fix range 9be75926..2a6c3bcd)
+- Head 2a6c3bcd: **PASS WITH FINDINGS**, no High, no false outcome (Light: no further round). CI on 2a6c3bcd (frontend job): 792 passed, 21 skipped, none failed or flaky. Against 9be75926 (788 passed, 23 skipped) the skips fell by exactly the two markers and the passes rose by 4 (the two un-quarantined checks and fontPreload.spec in two engines): both checks passed first time in WebKit on Linux. knip and the invariant check's quarantine rule pass with the `@public` helper.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | c | Fixed (test only): "a load that fails is quiet" passed with the `.catch` removed (`vi.fn` settles what it returns, and the test caught the promise itself). It now uses a plain function and listens for `unhandledRejection`; it fails on that mutant, checked. |
+| F-2 | Low | c | Fixed (test only): nothing held that `main.ts` and `perf/main.ts` call `preloadFont()`. `fontPreload.test.ts` now checks both for the top-level call; it fails with the call removed from `main.ts`, checked. |
+| F-3 | Low | d | Fixed (docs only): `anchor.ts`, A-transactions B.1.15 and both `main.ts` comments said the font is preloaded "so rows are first measured at their final size", against this slice's own evidence (`font-display: swap`, nothing waits for the font). Each now says the file is asked for at the start and rows can still be first measured in the system font when the file is slow. |
+| F-4 | Low | d | Fixed (docs only): BL-1075 said in the present tense that the checks are quarantined; it now says they were, until S1030 removed the markers. |
+
+- Lands at the verifier's head's child; BL-1075 done (the proof run: CI on 2a6c3bcd green with both markers off). BL-1076 stays open, due only if Linux WebKit jumps again. (orchestrator)
+
+## Retro
+- What worked: the trace CI kept (S1029) turned a fourth guess on this mechanism into a diagnosis reproduced to the pixel.
+- Cheaper gate: a test of "X is quiet" must fail when the quieting line is removed; the verifier's mutant found it in one run. Writing the must-not-pass mutant by hand at hand-off (PROCESS.md §3 step 4) would have caught F-1 and F-2 before the verifier.

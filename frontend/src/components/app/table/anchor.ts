@@ -9,8 +9,8 @@
 // - `placeKeeper` (S1030): a block that changes size is judged against where the view was when the browser reported it.
 //   Stated limit (owner, 2026-12-20: "Preload the font (Rec.)"): a size report that the browser itself delivers late,
 //   after a scroll, is still judged where the view is then, so the view can move by the growth of rows that grew
-//   before the scroll; the web font is loaded at the start (app/fontPreload.ts) so rows are first measured at their final
-//   size. One mechanism that keeps the place by what the page shows is BL-1076.
+//   before the scroll; the web font's file is asked for at the app's start (app/fontPreload.ts); rows can still be first
+//   measured in the system font when the file is slow. One mechanism that keeps the place by what the page shows is BL-1076.
 // The pinned library's behaviour under these options is held by `tests/unit/components/table/anchor.test.ts`.
 
 /** The virtualizer's anchoring options, spread into its options. */
