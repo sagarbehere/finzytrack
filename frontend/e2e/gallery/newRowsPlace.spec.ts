@@ -7,6 +7,7 @@
 // arrived; an element in the region a browser may anchor to.
 import type { Page } from '@playwright/test'
 
+import { fixmeOnLinuxWebkit } from '../fixme'
 import { expect, test } from '../harness/fixtures'
 import { settled } from '../keys'
 import { quietDevClient } from './devClient'
@@ -64,7 +65,19 @@ const scrollRange = (page: Page, frames: number) =>
 test.describe('[CAP-ACT-PAGE] the view keeps its place when rows arrive in front (S1027, BL-1067)', () => {
   test.use({ viewport: { width: 1400, height: 900 } })
 
-  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({ page }) => {
+  test('scrolled down: the row at the top of the view stays where it was when two changes arrive', async ({
+    page,
+    browserName,
+  }) => {
+    fixmeOnLinuxWebkit(
+      {
+        id: 'BL-1075',
+        due: 'Platform',
+        until: '2027-01-01',
+        reason: 'late size reports on the Linux runner (CI on 62ffeb8d: 900 → 1044 → 1235); BL-1076 fixes it',
+      },
+      browserName,
+    )
     await openActivity(page, 'count=40&delay=20')
     await expect(firstRow(page)).toHaveAttribute('id', /-b-c0$/)
     await settled(page)

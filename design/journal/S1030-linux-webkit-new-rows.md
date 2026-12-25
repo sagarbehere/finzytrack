@@ -78,3 +78,7 @@ Sources: the trace, screenshots and video CI kept for the failed `newRows.spec.t
 ## Retro
 - What worked: the trace CI kept (S1029) turned a fourth guess on this mechanism into a diagnosis reproduced to the pixel.
 - Cheaper gate: a test of "X is quiet" must fail when the quieting line is removed; the verifier's mutant found it in one run. Writing the must-not-pass mutant by hand at hand-off (PROCESS.md §3 step 4) would have caught F-1 and F-2 before the verifier.
+
+## After landing: CI on 62ffeb8d red (2026-12-25)
+- The place check failed in WebKit on Linux ("180.67 → 159.67; scrollTop 1044 → 1235"): the stated late-report limit (round 1 F-2; the verifier's model gave 900 → 1044 → 1235), so 2a6c3bcd's green run was a pass of a flaky check, and the font preload does not cover it. The Status walk passed. As agreed in fix round 2, the marker came back on the place check (until 2027-01-01, at most 7 days, IMP-0123) and BL-1075 is in-progress again. Owner, 2026-12-25, in session: "1. A." (build BL-1076 now, as S1032 after S1031). (orchestrator)
+- Retro, added: one green run of a check that failed by timing is not proof; the proof run should have repeated the check (Playwright `--repeat-each`) on the Linux runner before the markers came off.
