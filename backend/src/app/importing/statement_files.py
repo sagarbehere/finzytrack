@@ -158,7 +158,10 @@ def outcomes(
     return out
 
 
-_PROBE: Final = read_rule({"name": "first line", "columns": {"date": 1, "amount": 2}})
+def _probe() -> TabularRule | None:
+    """The rule a spreadsheet's first row is read with for `first_line`: its first sheet, nothing skipped."""
+    read = read_rule({"name": "first line", "columns": {"date": 1, "amount": 2}})
+    return None if isinstance(read, RuleInvalid) else read.rule
 
 
 def first_line(file: BinaryIO, kind: FileKind) -> str | None:
@@ -169,14 +172,14 @@ def first_line(file: BinaryIO, kind: FileKind) -> str | None:
         text = head.decode("utf-8", errors="replace").removeprefix("\ufeff")
         line = text.splitlines()[0] if text.splitlines() else ""
     else:
-        if isinstance(_PROBE, RuleInvalid):  # pragma: no cover (a fixed, valid rule)
+        probe = _probe()
+        if probe is None:  # pragma: no cover (a fixed, valid rule)
             return None
         try:
-            rows = _open(file, kind, _PROBE.rule)(1, 0)
-            first = next(iter(rows), None)
+            first = next(iter(_open(file, kind, probe)(1, 0)), None)
         except (UnreadableFile, ValueError):
             return None
-        line = "" if first is None else row_text(first, _PROBE.rule).text
+        line = "" if first is None else row_text(first, probe).text
     if not line.strip():
         return None
     return line if len(line) <= FIRST_LINE_LIMIT else line[:FIRST_LINE_LIMIT] + CUT_SHORT

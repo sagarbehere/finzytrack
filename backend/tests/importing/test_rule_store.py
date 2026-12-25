@@ -153,3 +153,15 @@ def test_a_fifo_put_in_place_after_the_listing_is_not_read(tmp_path: Path) -> No
     fifo = rules_dir(tmp_path) / "pipe.yaml"
     os.mkfifo(fifo)
     assert store._bytes(fifo) is None  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="links need a privilege on Windows")
+def test_a_link_put_in_place_after_the_listing_is_not_read(tmp_path: Path) -> None:
+    """The open follows no final link (`O_NOFOLLOW`), so a link swapped in after the listing's look is not read."""
+    from app.importing.rules import store
+
+    outside = tmp_path / "outside.yaml"
+    outside.write_text(RULE.format(name=MARK))
+    link = rules_dir(tmp_path) / "linked.yaml"
+    os.symlink(outside, link)
+    assert store._bytes(link) is None  # pyright: ignore[reportPrivateUsage]

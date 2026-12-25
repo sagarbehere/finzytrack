@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import os
 import stat
+import sys
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -104,14 +105,20 @@ def _one(path: Path, file: str) -> RuleFile:
 
 def _bytes(path: Path) -> bytes | None:
     """The file's bytes when it is a regular file reached without a link (module docstring); None otherwise."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     try:
-        fd = os.open(path, flags)
+        # read only; no final link followed; a FIFO never holds the open (Windows has neither flag). The flags are
+        # written in place: the write scan reads them (tests/integrity/test_workspace_open.py)
+        fd = os.open(
+            path,
+            os.O_RDONLY | os.O_BINARY if sys.platform == "win32" else os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+        )
     except OSError:
         return None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             return None
+        if sys.platform != "win32":
+            os.set_blocking(fd, True)  # O_NONBLOCK only kept a FIFO from holding the open (as `file_read`)
         pieces: list[bytes] = []
         while piece := os.read(fd, _CHUNK):
             pieces.append(piece)

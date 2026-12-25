@@ -13442,7 +13442,8 @@
           "currency": {
             "anyOf": [
               {
-                "pattern": "^[A-Z](?:[A-Z0-9'._-]{0,22}[A-Z0-9])?$",
+                "maxLength": 24,
+                "minLength": 1,
                 "type": "string"
               },
               {

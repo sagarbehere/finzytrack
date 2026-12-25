@@ -260,8 +260,6 @@ def _session_queue(_caller: Caller, inp: SessionCall) -> tuple[str, ...]:
 
 # --- import.parse_file and import.drafts.list (S1500) -----------------------------------------------------------------
 
-CURRENCY: Final = r"^[A-Z](?:[A-Z0-9'._-]{0,22}[A-Z0-9])?$"
-"""A currency as Beancount writes one."""
 SEVERAL_STATEMENTS: Final = "This file holds {n} statements. Finzytrack reads a file of one statement for now."
 FIRST_PAGE: Final = 100
 CURSOR_FORMAT: Final = 1
@@ -301,7 +299,8 @@ class ParseFile(BaseModel, frozen=True, extra="forbid"):
     )
     currency: str | None = Field(
         default=None,
-        pattern=CURRENCY,
+        min_length=1,
+        max_length=24,
         description=(
             "The statement's currency (such as EUR) for a CSV, XLS or XLSX file, when its parsing rule and its "
             "account do not tell it."
