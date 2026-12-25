@@ -13,7 +13,7 @@
 - Family history: BL-0521's guard needed S0304's fix rounds 2 and 3 (load and workers widening the bound) and verifier round 4 (the independent reference); so this slice does not widen the bound again, it finds the cause first. The others have no fix-round history (BL-1522 is BL-1508's neighbour: S1001/S1501 fixed the lost write, not the read).
 - Acceptance tests: `test_every_pass_costs_linear_time` with no shape quarantined, plus a must-not-pass that a quadratic reader fails the guard; `test_measure_health_writes_a_count_whole_or_not_at_all` (new); BL-1021: per the diagnosis below; `test_the_rig_never_reads_the_keys_file_while_a_write_is_under_way` (new) and the keyed-call tests reading through `read_keys` after the write's finish.
 - Expected doc impact: the four rows (in-progress at hand-off; BL-1522 only in this journal, its row is lane/import's); no user docs, no ADR.
-- Neighbours: (1) every way in: the linear-time guard is the one helper `_linear` for all 15 shapes; the count file has one writer (`report`) and one reader (`reads_phase`); the keys file is read by the rig's `stored` only. (2) shared: `_linear` runs in whatever process the suite gives it (sequential, xdist workers, Windows); the keys rig is shared by every test in `test_keys_gate.py`. (3) silent: the other 13 shapes stay as they were.
+- Neighbours: (1) every way in: the linear-time guard is the one helper `_linear` for all 14 shapes; the count file has one writer (`report`) and one reader (`reads_phase`); the keys file is read by the rig's `stored` only. (2) shared: `_linear` runs in whatever process the suite gives it (sequential, xdist workers, Windows); the keys rig is shared by every test in `test_keys_gate.py`. (3) silent: the shapes with no tags behave as before (all 14 now run in a fresh process against the nested reference, whose per-tag code does not run for them).
 - Open questions: none at the brief.
 
 ## Diagnosis
@@ -43,10 +43,25 @@ So the connection reached a listener that closed it, under 1-minute loads of 19-
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
-  - the linear-time rule (`tests/importing/linear_time.py` `measure`, run per shape in its own process) → `test_the_linear_time_guard_fails_a_quadratic_pass` (a quadratic pass fails on every try); the 15 shapes run with none quarantined.
+  - the linear-time rule (`tests/importing/linear_time.py` `measure`, run per shape in its own process) → `test_the_linear_time_guard_fails_a_quadratic_pass` (a quadratic pass fails on every try); the 14 shapes run with none quarantined.
   - `measure_health.write_whole` (the count is seen whole or not at all) → `test_measure_health_writes_a_count_whole_or_not_at_all` (fails on 62ffeb8d's script, run with `PYTHONPATH` set to that tree, `app.__file__` in the tree).
   - the keys rig's `stored()` (no read while a write is under way) → `test_the_rig_never_reads_the_keys_file_while_a_write_is_under_way`.
   - `e2ePorts.test.ts` `answer` (a failed ask names its server's state) → "[BL-1021] ... must not pass: a server that has ended is asked ...".
 - Self-mutation (tooling, optional; run anyway, `scripts/mutants.py`, plan in the session scratchpad, every run importing the copy's own `app`): 4 tried, 4 killed (count written in place; the in-flight check dropped; the bound widened to 20; the chosen reader ignored). The `finished` notice moved before the write was not seeded: on POSIX it changes nothing a test can see deterministically (the Windows refusal is what it would let back).
-- Population: the 15 shapes of `SHAPES` (moved whole from the test file, none added or dropped); all 15 run.
+- Population: the 14 shapes of `SHAPES` (moved whole from the test file, none added or dropped); all 14 run.
 - Base: the new BL-1020 test fails on 62ffeb8d's script; the BL-0521, BL-1522 and BL-1021 changes are to tests and their own rigs, so their must-not-pass is shown by the mutants and the tests above, not by the base.
+
+## Verifier
+- Round 1, head 718aebb5: **PASS WITH FINDINGS** (Light, tooling; one round). None of the four fixes broken: quadratic readers on both deep shapes fail, the real reader plus a quadratic term fails on both; the in-place count write is killed; a non-waiting `after_writes` fails 3 tests, a forgotten one is refused by `stored()` 5 of 5; BL-1021's reasoning holds, and its new error text carries no ledger data (INV-23).
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F-1 | Low | d | Fixed (docs only): the journal counted 15 shapes and said "the other 13 stay as they were"; `SHAPES` has 14, and all 14 now run in a fresh process. |
+
+- Stated limit (verifier, not a finding): the ratio-8 rule misses a weak quadratic term (a 1/16-rate depth-quadratic copy passes `deep-nesting` at 8.6-8.8 against about 8.2-8.8); the old flat reference had the same rule.
+- Not a finding, filed: `measure_health.py`'s `reads_phase` waits for a count file with no time limit (older than this slice): BL-1077.
+- Lands at the verifier's head's grandchild (34332dfb, an S1030 record, between). BL-0521 and BL-1020 done; BL-1021 stays open for its next sighting, which the new report will name; BL-1522 is closed on lane/import at its next merge of `next`. (orchestrator)
+
+## Retro
+- What worked: refusing to widen the bound a third time; timing in a fresh process plus a reference with the file's shape answers both sighting groups without hiding a quadratic pass (the verifier's mutants).
+- Cheaper gate: a quarantine date written only in a skip reason is enforced by nothing (BL-0521 ran 5 days past it); `check_invariants.py` checks dates only for `fixmeOnLinuxWebkit`. A dated skip in Python tests should be checked the same way (BL-1078).
