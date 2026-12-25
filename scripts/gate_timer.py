@@ -7,6 +7,11 @@ in this clone: once it has passed MIN_SAMPLES times, a run that takes over K tim
 last N green runs), and at least FLOOR_S seconds, is stopped as hung and fails. A check with less history has no
 limit here. Slowness alone never fails a check, and a check that did not finish never passes.
 
+Time the heavy-run gate's watchdog held a check paused (S1033, `scripts/heavy_gate.py`; read from the slot the hook
+holds, `FT_HEAVY_SLOT`) is not the check's: it is added to the limit, a check paused now is never stopped as hung, the
+recorded green time leaves it out, and the pause and its end are said. A stop sends SIGCONT after SIGTERM, so a
+paused check acts on it at once.
+
 A check whose time grows with its input (the pushed range, the changed files, the new lock entries) is marked
 `--size-dependent` by its caller and has no history limit: its history mixes input sizes, so a long push would be
 stopped as hung (S0034 verifier round 2 F1). It is still timed and reported, and the caller's backstop still applies.
@@ -71,6 +76,7 @@ class Outcome:
     seconds: float
     output: str = ""
     message: str = ""
+    paused: float = 0.0  # S1033: seconds of `seconds` the heavy-run gate's watchdog held the check paused
 
     @property
     def passed(self) -> bool:
@@ -163,6 +169,8 @@ def stop_group(proc: subprocess.Popen) -> None:
         for sig in (signal.SIGTERM, signal.SIGKILL):
             try:
                 os.killpg(proc.pid, sig)
+                if sig == signal.SIGTERM:  # S1033: a check the heavy-run watchdog paused acts on it now
+                    os.killpg(proc.pid, signal.SIGCONT)
             except (ProcessLookupError, PermissionError):
                 pass
             try:
@@ -176,11 +184,77 @@ def stop_group(proc: subprocess.Popen) -> None:
         raise KeyboardInterrupt(f"signal {held[0]}")
 
 
-def run_check(cmd: list[str], cwd: Path, timeout: float | None, capture: bool) -> Outcome:
-    """Run one check in its own process group, stopped after `timeout` seconds. A check that could not start,
-    exited non-zero, died from a signal or was stopped did not pass."""
+POLL_S = 2.0  # while a heavy-run slot is held: how often the wait looks for a pause
+
+
+def _wait(proc: subprocess.Popen, timeout: float | None, pauses, say, got: list[float]) -> int:
+    """`proc.wait(timeout)`, except that time the heavy-run gate's watchdog held the check paused does not count, a
+    paused check is never stopped as hung, and a pause and its end are said (S1033). `pauses(t0)` gives the seconds
+    paused since the wall time t0 and why it is paused now (None when it runs); `got` receives the paused seconds."""
+    if pauses is None:
+        return proc.wait(timeout=timeout)
+    start, t0 = time.monotonic(), time.time()
+    shown: str | None = None
+    while True:
+        try:
+            paused, why = pauses(t0)
+        except Exception:  # noqa: BLE001 (an unreadable lease: no pause known, the limit as before)
+            paused, why = 0.0, None
+        got[:] = [paused]
+        if why is not None and shown is None:
+            say(f"paused by the heavy-run gate: {why}; its hang limit does not count the pause")
+        elif why is None and shown is not None:
+            say("resumed")
+        shown = why
+        left = None if timeout is None else timeout + paused - (time.monotonic() - start)
+        if left is not None and left <= 0 and why is None:
+            raise subprocess.TimeoutExpired(proc.args, timeout or 0)
+        step = POLL_S if left is None or why is not None else min(POLL_S, left)
+        try:
+            return proc.wait(timeout=max(step, 0.01))
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def heavy_slot_pauses(env=None):
+    """The pause reader for a check run under a heavy-run slot (`FT_HEAVY_SLOT`, the pre-push hook's), or None."""
+    env = os.environ if env is None else env
+    token = env.get("FT_HEAVY_SLOT")
+    if not token:
+        return None
+    try:
+        import importlib.util  # noqa: PLC0415
+
+        spec = importlib.util.spec_from_file_location("_gate_timer_heavy_gate",
+                                                      Path(__file__).with_name("heavy_gate.py"))
+        assert spec and spec.loader
+        module = sys.modules.get(spec.name) or importlib.util.module_from_spec(spec)
+        if spec.name not in sys.modules:
+            sys.modules[spec.name] = module  # its dataclasses look their module up there
+            spec.loader.exec_module(module)
+    except BaseException:  # noqa: BLE001 (no gate here, e.g. Windows: no pause is known, the limit as before)
+        sys.modules.pop("_gate_timer_heavy_gate", None)
+        return None
+    checked = [time.monotonic()]
+
+    def pauses(t0: float) -> tuple[float, str | None]:
+        seconds, why = module.paused_since(token, t0, env)
+        if why is not None and time.monotonic() - checked[0] >= module.ENSURE_S:  # a killed monitor: start another
+            checked[0] = time.monotonic()
+            module.ensure_monitor(env)
+        return seconds, why
+
+    return pauses
+
+
+def run_check(cmd: list[str], cwd: Path, timeout: float | None, capture: bool, pauses=None,
+              say=lambda _text: None) -> Outcome:
+    """Run one check in its own process group, stopped after `timeout` seconds (not counting time the heavy-run
+    gate's watchdog held it paused, with `pauses`; S1033). A check that could not start, exited non-zero, died from a
+    signal or was stopped did not pass."""
     out = tempfile.TemporaryFile() if capture else None  # a file, not a pipe: a leftover grandchild cannot block
     start = time.monotonic()
+    got: list[float] = [0.0]
     try:
         _Held.signals = held = []  # a stop signal from here until the check is held waits (BL-0098)
         try:
@@ -198,18 +272,18 @@ def run_check(cmd: list[str], cwd: Path, timeout: float | None, capture: bool) -
             _Held.signals = None  # from here a stop signal raises inside this try, which stops the check
             if held:
                 raise KeyboardInterrupt(f"signal {held[0]}")
-            rc = proc.wait(timeout=timeout)
+            rc = _wait(proc, timeout, pauses, say, got)
         except subprocess.TimeoutExpired:
             if _Held.signals is None:  # hold before the stop starts (the class docstring)
                 _Held.signals = []
             stop_group(proc)
-            return Outcome("hung", time.monotonic() - start, _read(out))
+            return Outcome("hung", time.monotonic() - start, _read(out), paused=got[0])
         except BaseException:
             if _Held.signals is None:  # hold before the stop starts (the class docstring)
                 _Held.signals = []
             stop_group(proc)  # interrupted (Ctrl-C, SIGTERM): never leave the check running
             raise
-        return Outcome("passed" if rc == 0 else "failed", time.monotonic() - start, _read(out))
+        return Outcome("passed" if rc == 0 else "failed", time.monotonic() - start, _read(out), paused=got[0])
     finally:
         _Held.signals = None
         if out is not None:
@@ -238,16 +312,17 @@ def timed(repo: Path, hook: str, label: str, cmd: list[str], capture: bool, dead
     u, lim = usual(history, key), None if size_dependent else limit(history, key)
     remaining = None if deadline is None else max(deadline - time.monotonic(), 0.0)
     by_backstop = remaining is not None and (lim is None or remaining < lim)
-    outcome = run_check(cmd, repo, remaining if by_backstop else lim, capture)
+    outcome = run_check(cmd, repo, remaining if by_backstop else lim, capture, heavy_slot_pauses(),
+                        lambda text: print(f"{hook}: {label}: {text}", file=sys.stderr, flush=True))
     if outcome.status == "hung":
         if by_backstop:
             message = f"{label}: did not finish before the backstop; hung?"
         else:
             message = (f"{label}: took over {K}x its usual {u:.1f} s (stopped after {lim:.0f} s); hung? If it is only "
                        f"slower now, delete {history_file} and run again")
-        outcome = Outcome("hung", outcome.seconds, outcome.output, message)
-    if outcome.passed:
-        save_json(history_file, record(load_json(history_file), key, outcome.seconds))
+        outcome = Outcome("hung", outcome.seconds, outcome.output, message, outcome.paused)
+    if outcome.passed:  # S1033: a pause is not the check's time
+        save_json(history_file, record(load_json(history_file), key, outcome.seconds - outcome.paused))
     if log and folder is not None:
         log_run(folder / f"last-run-{hook}.json", label, u, outcome, size_dependent)
     return outcome
@@ -267,7 +342,8 @@ def log_run(path: Path, label: str, usual_s: float | None, outcome: Outcome, siz
         log = {"run": run_id(), "checks": []}
     log["at"] = now
     log["checks"].append({"label": label, "seconds": round(outcome.seconds, 3), "usual": usual_s,
-                          "status": outcome.status, "size_dependent": size_dependent})
+                          "status": outcome.status, "size_dependent": size_dependent,
+                          "paused": round(outcome.paused, 3)})
     save_json(path, log)
 
 
@@ -290,6 +366,8 @@ def report(repo: Path, hook: str) -> str:
         note = f"usual {u:.1f} s" if isinstance(u, (int, float)) else "no usual yet"
         if c.get("size_dependent") is True:
             note += "; no hang limit, its time grows with its input"
+        if isinstance(c.get("paused"), (int, float)) and c["paused"] > 0:
+            note += f"; {c['paused']:.0f} s of it paused for memory"
         status = "" if c.get("status") == "passed" else f"  {str(c.get('status')).upper()}"
         lines.append(f"  {seconds:7.1f} s  ({note}){status}  {c.get('label', '')}")
     note = f"usual {total_usual:.1f} s, over the checks with a usual time" if any_usual else "no usual yet"
