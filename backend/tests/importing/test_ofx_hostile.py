@@ -13,6 +13,7 @@ import json
 import re
 import subprocess
 import sys
+import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -145,7 +146,9 @@ def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    return json.loads(done.stdout)
+    out = json.loads(done.stdout)
+    warnings.warn(f"BL-0521 diagnostic {shape} {reader}: {out['seen']}", stacklevel=1)
+    return out
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
