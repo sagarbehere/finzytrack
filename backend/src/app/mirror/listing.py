@@ -48,9 +48,11 @@ import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
+from datetime import date
 from decimal import Decimal
 from typing import Final, Literal, cast
 
+from app.domain.investments.lots import AtCost
 from app.domain.money import PLAIN_NOTATION
 from app.domain.text import UntrustedText
 from app.mirror.files import NotAMirrorError, require_table
@@ -81,6 +83,7 @@ __all__ = [
     "balance_page",
     "balances_after",
     "in_subtree",
+    "lot_postings",
     "passed_assertions",
     "posting_amounts",
     "transaction_count",
@@ -973,6 +976,56 @@ def _account_beyond(con: sqlite3.Connection, row: AccountRow, *, ahead: bool) ->
     key = f"substr(name, 1, {NAME_KEY_CHARS})"
     sql = f"SELECT 1 FROM {_NAMES} WHERE ({key}, row) {'>' if ahead else '<'} (?, ?) LIMIT 1"  # noqa: S608 (fixed fragments, every value bound)
     return bool(_run(con, sql, (row.key, row.row)))
+
+
+# -- the lots of a day (I-investments D1, S3000) -----------------------------------------------------------------------
+
+_LOT_POSTINGS: Final = (
+    "SELECT account, currency, amount, cost_amount, cost_currency, cost_date, cost_label FROM m_postings"
+    " WHERE cost_currency IS NOT NULL AND transaction_date <= ?"
+    " AND (? IS NULL OR currency = ?) AND (? IS NULL OR account = ?) ORDER BY posting_id"
+)
+_ISO_DAY: Final = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+
+def lot_postings(con: sqlite3.Connection, day: date, commodity: str | None, account: str | None) -> tuple[AtCost, ...]:
+    """S3000 (I-investments D1, B.3, [T5]): the booked postings held at cost (a cost after booking: the engine writes
+    the cost's currency exactly then, `rows.posting_rows`) whose transaction is dated on or before `day`, in the load's
+    order (`posting_id`), which `app.domain.investments.lots.lots_of` folds into the lots of that day. `commodity` and
+    `account` narrow them, each compared exactly (an account is never a subtree here). Each number is the mirror's
+    plain notation and each date an ISO day, or the file is `NotAMirrorError`."""
+    c, a = commodity, account
+    out: list[AtCost] = []
+    for acct, code, units, cost, currency, acquired, label in _run(con, _LOT_POSTINGS, (day.isoformat(), c, c, a, a)):
+        out.append(
+            AtCost(
+                _text(acct),
+                _text(code),
+                _amount(units),
+                None if cost is None else _amount(cost),
+                _text(currency),
+                None if acquired is None else _day(acquired),
+                _opt_text(label),
+            )
+        )
+    return tuple(out)
+
+
+def _amount(value: object) -> str:
+    text = _text(value)
+    if _AMOUNT.fullmatch(text) is None:
+        raise _bad(text)
+    return text
+
+
+def _day(value: object) -> date:
+    text = _text(value)
+    if _ISO_DAY.fullmatch(text) is None:
+        raise _bad(text)
+    try:
+        return date.fromisoformat(text)
+    except ValueError as e:
+        raise _bad(text) from e
 
 
 # -- the kinds of a row's values ---------------------------------------------------------------------------------------

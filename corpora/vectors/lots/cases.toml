@@ -1,0 +1,16 @@
+# Lots oracle days (S3000; I-investments D1, [T5]; INV-02): for each ledger, the days whose lots are checked.
+# scripts/oracle/gen_lots_vectors.py loads each ledger with Beancount's own loader and asks bean-query for every
+# account's inventory at the end of each day (`SELECT account, sum(position) WHERE date <= <day> GROUP BY account`),
+# keeping the positions held at cost: lots.json beside this file. The backend's real-engine test
+# (backend/tests/investments/test_lots_oracle.py) reads the same days from the product's mirror and compares.
+# The days include one before any lot, a day of several buys, the day of a sale (the cut is "on or before"), the day
+# a lot is emptied, the day it is bought again, and a day after the last change.
+
+[[ledger]]
+file = "methods.beancount"
+days = ["2024-01-01", "2024-02-01", "2024-02-29", "2024-03-02", "2024-03-03", "2024-03-04", "2024-03-05",
+        "2024-04-01", "2025-06-30"]
+
+[[ledger]]
+file = "default-fifo.beancount"
+days = ["2023-01-09", "2023-01-10", "2023-12-09", "2023-12-10", "2024-01-10", "2024-06-30"]

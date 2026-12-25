@@ -26,8 +26,10 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from datetime import date
 from typing import Final, LiteralString, TypeGuard
 
+from app.domain.investments.lots import AtCost
 from app.domain.text import UntrustedText
 from app.mirror import listing
 from app.mirror.files import (
@@ -168,6 +170,13 @@ class Reader:
         """Which of `names` are `account` or below it (`listing.in_subtree`, the transaction filter's subtree test;
         S0250)."""
         return self._read(lambda m: listing.in_subtree(m.con, account, names))
+
+    def lot_postings(
+        self, day: date, commodity: str | None = None, account: str | None = None
+    ) -> tuple[AtCost, ...] | MirrorUnavailable:
+        """The booked postings at cost on or before `day`, in the load's order (`listing.lot_postings`), which
+        `app.domain.investments.lots.lots_of` folds into that day's lots (S3000; I-investments D1, [T5])."""
+        return self._read(lambda m: listing.lot_postings(m.con, day, commodity, account))
 
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""

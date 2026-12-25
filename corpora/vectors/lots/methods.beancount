@@ -1,0 +1,133 @@
+; Lots oracle (S3000; I-investments D1, [T5]): invented holdings at one broker, one account per booking method
+; Beancount 3.2.3 knows (STRICT, STRICT_WITH_SIZE, FIFO, LIFO, HIFO, NONE, AVERAGE), so every method's reductions are
+; summed against Beancount's own inventory at each day of cases.toml. Synthetic data only (INV-23).
+option "title" "Lots oracle: booking methods"
+option "operating_currency" "USD"
+
+2024-01-01 commodity USD
+2024-01-01 open Assets:Broker:Cash USD,EUR
+2024-01-01 open Assets:Broker:Strict          ST  "STRICT"
+2024-01-01 open Assets:Broker:StrictSize      SZ  "STRICT_WITH_SIZE"
+2024-01-01 open Assets:Broker:Fifo            FI  "FIFO"
+2024-01-01 open Assets:Broker:Lifo            LI  "LIFO"
+2024-01-01 open Assets:Broker:Hifo            HI  "HIFO"
+2024-01-01 open Assets:Broker:None            NO  "NONE"
+2024-01-01 open Assets:Broker:Average         AV  "AVERAGE"
+2024-01-01 open Assets:Broker:Moved           FI  "FIFO"
+2024-01-01 open Assets:Broker:Euro            EU  "FIFO"
+2024-01-01 open Income:Gains                  USD,EUR
+2024-01-01 open Equity:Opening                USD,EUR
+
+2024-01-02 * "Money in"
+  Assets:Broker:Cash        100000.00 USD
+  Assets:Broker:Cash         10000.00 EUR
+  Equity:Opening
+
+; STRICT: lots told apart by label and by date; a sale names its lot.
+2024-02-01 * "Buy ST, labelled"
+  Assets:Broker:Strict      10 ST {20.00 USD, "first"}
+  Assets:Broker:Cash
+2024-02-01 * "Buy ST again the same day, same cost, no label"
+  Assets:Broker:Strict      10 ST {20.00 USD}
+  Assets:Broker:Cash
+2024-02-01 * "Buy ST once more: merges with the unlabelled lot, the cost written with another scale"
+  Assets:Broker:Strict       5 ST {20.0 USD}
+  Assets:Broker:Cash
+2024-03-01 * "Sell the labelled ST lot in part"
+  Assets:Broker:Strict      -4 ST {"first"} @ 25.00 USD
+  Assets:Broker:Cash       100.00 USD
+  Income:Gains
+
+; STRICT_WITH_SIZE: a sale that names no lot takes the one of exactly its size.
+2024-02-02 * "Buy SZ"
+  Assets:Broker:StrictSize   7 SZ {11.00 USD}
+  Assets:Broker:Cash
+2024-02-03 * "Buy SZ"
+  Assets:Broker:StrictSize   3 SZ {12.00 USD}
+  Assets:Broker:Cash
+2024-03-02 * "Sell SZ of the size of one lot"
+  Assets:Broker:StrictSize  -3 SZ {} @ 13.00 USD
+  Assets:Broker:Cash        39.00 USD
+  Income:Gains
+
+; FIFO: a sale over three lots; a lot emptied and bought again written with another scale.
+2024-02-04 * "Buy FI"
+  Assets:Broker:Fifo        10.0 FI {5.00 USD}
+  Assets:Broker:Cash
+2024-02-05 * "Buy FI"
+  Assets:Broker:Fifo        0.312 FI {6.125 USD}
+  Assets:Broker:Cash
+2024-02-06 * "Buy FI"
+  Assets:Broker:Fifo        20 FI {7 USD}
+  Assets:Broker:Cash
+2024-03-03 * "Sell FI over the oldest lots"
+  Assets:Broker:Fifo       -15.312 FI {} @ 8.00 USD
+  Assets:Broker:Cash       122.496 USD
+  Income:Gains
+2024-03-04 * "Sell the rest of FI"
+  Assets:Broker:Fifo       -15 FI {} @ 8.00 USD
+  Assets:Broker:Cash       120.00 USD
+  Income:Gains
+2024-03-05 * "Buy FI again at the first lot's cost, other notation"
+  Assets:Broker:Fifo         4 FI {7.0 USD, 2024-02-06}
+  Assets:Broker:Cash
+
+; LIFO and HIFO: the newest and the dearest lot go first.
+2024-02-07 * "Buy LI"
+  Assets:Broker:Lifo         5 LI {10.00 USD}
+  Assets:Broker:Cash
+2024-02-08 * "Buy LI"
+  Assets:Broker:Lifo         5 LI {9.00 USD}
+  Assets:Broker:Cash
+2024-03-06 * "Sell LI"
+  Assets:Broker:Lifo        -7 LI {} @ 11.00 USD
+  Assets:Broker:Cash        77.00 USD
+  Income:Gains
+2024-02-09 * "Buy HI"
+  Assets:Broker:Hifo         5 HI {10.00 USD}
+  Assets:Broker:Cash
+2024-02-10 * "Buy HI"
+  Assets:Broker:Hifo         5 HI {14.00 USD}
+  Assets:Broker:Cash
+2024-02-11 * "Buy HI"
+  Assets:Broker:Hifo         5 HI {12.00 USD}
+  Assets:Broker:Cash
+2024-03-07 * "Sell HI"
+  Assets:Broker:Hifo        -8 HI {} @ 15.00 USD
+  Assets:Broker:Cash       120.00 USD
+  Income:Gains
+
+; NONE: a sale at its own cost leaves a negative lot beside the bought ones.
+2024-02-12 * "Buy NO"
+  Assets:Broker:None        10 NO {5.00 USD}
+  Assets:Broker:Cash
+2024-03-08 * "Sell NO at a cost of its own"
+  Assets:Broker:None        -3 NO {6.00 USD} @ 6.00 USD
+  Assets:Broker:Cash        18.00 USD
+
+; AVERAGE: Beancount books the buys and refuses the sale ("AVERAGE method is not supported").
+2024-02-13 * "Buy AV"
+  Assets:Broker:Average      4 AV {10.00 USD}
+  Assets:Broker:Cash
+2024-02-14 * "Buy AV"
+  Assets:Broker:Average      6 AV {15.00 USD}
+  Assets:Broker:Cash
+2024-03-09 * "Sell AV"
+  Assets:Broker:Average     -2 AV {} @ 16.00 USD
+  Assets:Broker:Cash        32.00 USD
+  Income:Gains
+
+; A lot moved to another account keeps its cost and date; a pending move counts as Beancount counts it.
+2024-04-01 ! "Move part of the FI lot to another account"
+  Assets:Broker:Fifo        -1 FI {7.0 USD, 2024-02-06}
+  Assets:Broker:Moved        1 FI {7.0 USD, 2024-02-06}
+
+; A cost in another currency, written as a total.
+2024-04-02 * "Buy EU"
+  Assets:Broker:Euro         3 EU {{31.50 EUR}}
+  Assets:Broker:Cash       -31.50 EUR
+
+; After any build day: never in today's lots.
+2099-01-04 * "Buy FI far ahead"
+  Assets:Broker:Fifo         1 FI {9.00 USD}
+  Assets:Broker:Cash

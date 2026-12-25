@@ -83,6 +83,12 @@ GENERATORS: dict[str, tuple[list[str], list[str]]] = {
         [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_balances_vectors.py", "--stdout"],
         ["scripts/oracle/gen_balances_vectors.py", "corpora/vectors/balances/", "engine/uv.lock"],
     ),
+    # The lots oracle (S3000; I-investments D1, [T5]; INV-02): Beancount's own inventory per account at the end of
+    # each day, which the lots folded from the mirror must equal (backend/tests/investments/test_lots_oracle.py).
+    "corpora/vectors/lots/lots.json": (
+        [str(ENGINE_PYTHON), "-I", "scripts/oracle/gen_lots_vectors.py", "--stdout"],
+        ["scripts/oracle/gen_lots_vectors.py", "corpora/vectors/lots/", "engine/uv.lock"],
+    ),
     "design/generated/statecharts/engine-supervision.md": (
         [str(BACKEND_PYTHON), "-I", "backend/scripts/gen_statecharts.py", "--stdout"],
         ["backend/src/app/platform/engine_supervision.py", "backend/scripts/gen_statecharts.py"],

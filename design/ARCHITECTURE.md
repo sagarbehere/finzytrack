@@ -308,7 +308,10 @@ backend/src/app/
                  BL-0652, BL-0655-BL-0658), `domain/institution` (the institution resolver, BL-0659), each
                  defined by `specs/verticals/I-investments.md` B.2a; the balance functions (BL-0638), the
                  reconciliation cores (BL-0639) and the budget arithmetic (BL-0640) likewise; compositions
-                 (net worth, allocation, what counts as income) are defaults built from them
+                 (net worth, allocation, what counts as income) are defaults built from them.
+                 Built (S3000): `domain/investments/lots.py`, the lots of a day (Beancount's inventory
+                 replayed exactly over the booked postings at cost the mirror reads on or before it,
+                 `mirror/listing.lot_postings`; I-investments D1, [T5])
   recipes/       SLICE. Validator (strict, located issues), step DAG interpreter, memo, ledger step,
                  transforms, compute functions, viz registry + viz-input adapters, BQL steps,
                  ad-hoc query (Analyze). Planned by the B-core design (`specs/verticals/B-dashboards-core.md`
