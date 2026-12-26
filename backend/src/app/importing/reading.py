@@ -16,15 +16,16 @@ of one kind as one entry `{row, through, ...}`, `SourceRows`; S1509 RT-2), quoti
 **A draft** (one per line, in the file's order; "The Draft"): its id, its source, its row, date, payee, narration,
 memo and reference as read (untrusted text, INV-09), **the anchor posting** (the statement's account, the line's amount
 in the ledger's sign, the currency: read-only), **one other posting** with no account and the opposite amount (the
-category, still to give: `status.needs` is `category`), no tags or links, the `*` flag (A-J25). The matcher (I5) and the
-edits (I6) add the rest of the contract's fields.
+category, still to give: `status.needs` is `category`), no tags or links, the `*` flag (A-J25), its import key
+elements (`keys`, I5) and its match when the matcher found one (`status.match`, I5; a possible duplicate needs
+review). The edits (I6) add the rest of the contract's fields.
 """
 
 from __future__ import annotations
 
 import uuid
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
@@ -222,9 +223,23 @@ def source_facts(
     }
 
 
-def draft_of(line: Line, *, source_id: str, anchor: str, currency: str) -> dict[str, Any]:
-    """One line's draft (the module's docstring); a fresh id, never reused in its session (the store's contract)."""
+def draft_of(
+    line: Line,
+    *,
+    source_id: str,
+    anchor: str,
+    currency: str,
+    keys: Sequence[str] = (),
+    match: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """One line's draft (the module's docstring); a fresh id, never reused in its session (the store's contract).
+    `keys` are the line's import key elements and `match` its `status.match` (the matcher's, I5;
+    `app.importing.matching`): a possible duplicate needs review."""
     memo = _text(line.memo)
+    status: dict[str, Any] = {
+        "needs": ["category", "review"] if match and match["kind"] == "possible" else ["category"]
+    }
+    status["match"] = None if match is None else dict(match)
     return {
         "draft_id": str(uuid.uuid4()),
         "source_id": source_id,
@@ -241,5 +256,6 @@ def draft_of(line: Line, *, source_id: str, anchor: str, currency: str) -> dict[
         "tags": [],
         "links": [],
         "flag": FLAG,
-        "status": {"needs": ["category"]},
+        "keys": list(keys),
+        "status": status,
     }

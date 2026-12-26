@@ -65,6 +65,7 @@ __all__ = [
     "Docs",
     "HeldAt",
     "Holding",
+    "MatchRow",
     "Off",
     "PostingAmount",
     "PostingRow",
@@ -81,6 +82,7 @@ __all__ = [
     "balance_page",
     "balances_after",
     "in_subtree",
+    "match_candidates",
     "passed_assertions",
     "posting_amounts",
     "transaction_count",
@@ -1144,3 +1146,60 @@ def last_posting_date(con: sqlite3.Connection, account: str) -> str | None:
     require_table(con, "m_postings")
     rows = _run(con, "SELECT MAX(transaction_date) FROM m_postings WHERE account = ?", (account,))
     return _opt_text(rows[0][0]) if rows else None
+
+
+@dataclass(frozen=True, slots=True)
+class MatchRow:
+    """A posting the import matcher may match a statement line with (`match_candidates`): its transaction's id and
+    content hash (the Draft's `target`), date, payee and narration, its amount as written, its own metadata and its
+    transaction's (JSON text, or None), and whether another leg, on another account, carries an `import-key`."""
+
+    transaction_id: str
+    content_hash: str
+    date: str
+    payee: UntrustedText | None
+    narration: UntrustedText
+    amount: str
+    posting_meta: str | None
+    transaction_meta: str | None
+    other_leg_keyed: bool
+
+
+_MATCH_SQL: Final = (
+    "WITH c AS (SELECT posting_id, transaction_id, transaction_content_hash, transaction_date, transaction_payee,"
+    " transaction_narration, amount, posting_metadata_json, transaction_metadata_json, transaction_ordinal"
+    " FROM m_postings WHERE account = ? AND currency = ? AND transaction_date >= ? AND transaction_date <= ?"
+    " AND transaction_flag IS NOT 'P'),"
+    " k AS (SELECT DISTINCT q.transaction_ordinal AS o FROM m_postings q"
+    " WHERE q.transaction_ordinal IN (SELECT transaction_ordinal FROM c) AND q.account <> ?"
+    " AND q.posting_metadata_json IS NOT NULL AND json_valid(q.posting_metadata_json)"
+    " AND json_type(q.posting_metadata_json, '$.\"import-key\"') = 'text')"
+    " SELECT transaction_id, transaction_content_hash, transaction_date, transaction_payee, transaction_narration,"
+    " amount, posting_metadata_json, transaction_metadata_json, transaction_ordinal IN (SELECT o FROM k)"
+    " FROM c ORDER BY transaction_date, posting_id"
+)
+
+
+def match_candidates(con: sqlite3.Connection, account: str, currency: str, first: str, last: str) -> list[MatchRow]:
+    """The postings on exactly `account` in `currency` dated `first` through `last` (ISO dates), by any writer (L4-05),
+    in date order: the import matcher's ledger side (A-import B.2 "Matching"; S1510). Beancount's padding (flag `P`,
+    which no file holds) is left out. One read of the postings, and one of the legs of the transactions it found."""
+    require_table(con, "m_postings")
+    out: list[MatchRow] = []
+    for tid, digest, day, payee, narration, amount, pmeta, tmeta, keyed in _run(
+        con, _MATCH_SQL, (account, currency, first, last, account)
+    ):
+        out.append(
+            MatchRow(
+                _text(tid),
+                _text(digest),
+                _text(day),
+                _opt_untrusted(payee),
+                UntrustedText(_opt_text(narration) or ""),
+                _text(amount),
+                _opt_text(pmeta),
+                _opt_text(tmeta),
+                bool(keyed),
+            )
+        )
+    return out

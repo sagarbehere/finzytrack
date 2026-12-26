@@ -72,18 +72,21 @@ import json
 import uuid
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
-from typing import Any, BinaryIO, Final, Literal
+from typing import Any, BinaryIO, Final, Literal, cast
 
 from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
+from app.domain.match import WIDE_WINDOW_DAYS, Thresholds, match
+from app.domain.match import Stopped as MatchStopped
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
 from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import SOURCE_NAME
 from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
 from app.importing.core.tabular import ColumnsNotConfirmed
+from app.importing.matching import candidates, line_items, line_keys, session_items, status_fields, taken_targets
 from app.importing.reading import AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
 from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
 from app.importing.rules.model import Sign, TabularRule, for_statement
@@ -457,8 +460,41 @@ class OtherPosting(BaseModel, frozen=True):
     currency: str
 
 
+class MatchTarget(BaseModel, frozen=True):
+    """A ledger transaction as a draft names it (B-J25): its id and content hash."""
+
+    id: Untrusted
+    content_hash: str
+
+
+class MatchEntry(BaseModel, frozen=True):
+    """What a line matched (A-import B.2 "The Draft"): a ledger transaction (`target`) or an earlier line of this
+    import (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are
+    (a whole percent)."""
+
+    target: MatchTarget | None
+    draft_id: str | None
+    date: CivilDate
+    payee: Untrusted
+    amount: Money
+    account: Untrusted
+    days_apart: int
+    payee_likeness: int
+
+
+class DraftMatch(BaseModel, frozen=True):
+    """The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a
+    possible duplicate: needs review) or `transfer_counterpart` (the other half of a transfer already in your ledger);
+    `exact` and `transfer_counterpart` are left out by default."""
+
+    kind: Literal["exact", "possible", "transfer_counterpart"]
+    against: Literal["ledger", "session"]
+    matches: list[MatchEntry]
+
+
 class DraftStatus(BaseModel, frozen=True):
     needs: list[Literal["category", "review"]]
+    match: DraftMatch | None
 
 
 class Draft(BaseModel, frozen=True):
@@ -477,6 +513,7 @@ class Draft(BaseModel, frozen=True):
     tags: list[Untrusted]
     links: list[Untrusted]
     flag: str
+    keys: list[Untrusted] = Field(description="The import key elements the line is saved with (I5, I7).")
     status: DraftStatus
 
 
@@ -597,6 +634,9 @@ class _Read:
     currency: str
     rows: SourceRows
     statement: Statement
+    payee_mapped: bool = True
+    """Whether the reader maps a payee (a rule's `payee` column; OFX's NAME): the `h:` key's description (T19)."""
+    thresholds: Thresholds = Thresholds()  # noqa: RUF009 (frozen)
 
 
 def _read_file(ctx: OpContext, reader: Reader, inp: ParseFile) -> _Read:
@@ -677,7 +717,19 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
         if rule.columns.balance is not None
         else no_balance(read.kept)
     )
-    return _Read("", "", at.kind, rule.name, anchor, anchor_from, currency, read, statement)
+    return _Read(
+        "",
+        "",
+        at.kind,
+        rule.name,
+        anchor,
+        anchor_from,
+        currency,
+        read,
+        statement,
+        payee_mapped=rule.columns.payee is not None,
+        thresholds=rule.thresholds,
+    )
 
 
 def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> TabularRule:
@@ -725,11 +777,13 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         ledger_ends=ledger_ends,
         statement=read.statement,
     )
+    keys = line_keys(lines, read.currency, payee_mapped=read.payee_mapped)
+    matches = _matches(ctx, reader, store, owner, inp.session_id, read, keys)
     first_page: list[dict[str, Any]] = []
 
     def drafts() -> Iterator[dict[str, Any]]:  # made as the store writes them: never all held (S1509 RT-2)
-        for x in lines:
-            draft = draft_of(x, source_id=source_id, anchor=read.anchor, currency=read.currency)
+        for x, k, m in zip(lines, keys, matches, strict=True):
+            draft = draft_of(x, source_id=source_id, anchor=read.anchor, currency=read.currency, keys=k, match=m)
             if len(first_page) < FIRST_PAGE:
                 first_page.append(draft)
             yield draft
@@ -762,6 +816,77 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     return _parsed(out)
+
+
+def _matches(
+    ctx: OpContext,
+    reader: Reader,
+    store: SessionStore,
+    owner: PlanCaller,
+    session_id: str | None,
+    read: _Read,
+    keys: Sequence[tuple[str, ...]],
+) -> list[dict[str, Any] | None]:
+    """Each line's `status.match` (A-import B.2 "Matching"; I5 part 1, S1510): against the ledger's postings on the
+    anchor account, read from the call's one generation, then against the earlier lines of this import on the same
+    account and currency (T1). Read and decided before the store writes anything, so a fault or a stop stages
+    nothing (`MIRROR_UNAVAILABLE {busy}` for a stop, as the reader's)."""
+    lines = read.rows.lines
+    if not lines:
+        return []
+    if ctx.stopped():
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy"))
+    first = min(x.date for x in lines) - timedelta(days=WIDE_WINDOW_DAYS)
+    last = max(x.date for x in lines) + timedelta(days=WIDE_WINDOW_DAYS)
+    earlier = _earlier(store, owner, session_id, read.anchor, read.currency)
+    rows = _mirror(reader.match_candidates(read.anchor, read.currency, first.isoformat(), last.isoformat()))
+    ledger = candidates(rows, read.anchor, read.currency, taken_targets(earlier))
+    session, items = session_items(earlier)
+    try:
+        found = match(
+            line_items(lines, keys, read.currency),
+            [c for _row, c in ledger],
+            session=items,
+            thresholds=read.thresholds,
+            mode="import",
+            stopped=ctx.stopped,
+        )
+    except MatchStopped:
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    return [status_fields(f, anchor=read.anchor, ledger=ledger, session=session, items=items) for f in found]
+
+
+def _earlier(
+    store: SessionStore, owner: PlanCaller, session_id: str | None, anchor: str, currency: str
+) -> list[dict[str, Any]]:
+    """The drafts of the import's earlier sources on `anchor` in `currency`, in the order they were added (T1)."""
+    if session_id is None:
+        return []
+    try:
+        held = store.view(owner, session_id)
+    except Unreadable:
+        raise error(ErrorCode.SESSION_UNREADABLE) from None
+    if isinstance(held, Unknown):  # pragma: no cover (`_room` refused it before the file was read)
+        raise error(ErrorCode.SESSION_UNKNOWN)
+    out: list[dict[str, Any]] = []
+    for src in held.sources:
+        facts: Any = src.meta.get("facts")
+        if not isinstance(facts, dict):  # pragma: no cover (every source a parse adds states its facts)
+            continue
+        held_facts = cast("dict[str, Any]", facts)
+        if held_facts.get("anchor_account") != anchor or held_facts.get("currency") != currency:
+            continue
+        start = 0
+        while start < src.drafts:
+            try:
+                got = store.page(owner, session_id, src.source_id, start, FIRST_PAGE)
+            except Unreadable:
+                raise error(ErrorCode.SESSION_UNREADABLE) from None
+            if not got:  # pragma: no cover (the store answered short of the count it holds)
+                raise error(ErrorCode.SESSION_UNREADABLE)
+            out.extend(got)
+            start += len(got)
+    return out
 
 
 def _room(store: SessionStore, owner: PlanCaller, session_id: str | None) -> None:

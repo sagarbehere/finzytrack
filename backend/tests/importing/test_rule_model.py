@@ -483,3 +483,43 @@ def test_match_bounds_its_texts() -> None:
         "match.header"
     )
     assert refused(with_(MINIMAL, match={"file_name": "x" * 257})).key == "match.file_name"
+
+
+# --- the matcher's keys (A-import B.2 "Matching", I5; JA-16, JB-18; S1510) --------------------------------------------
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+def test_the_matchers_keys_default_to_three_days_and_eighty_percent() -> None:
+    rule = read(MINIMAL).rule
+    assert (rule.thresholds.window_days, rule.thresholds.payee_alike) == (3, 80)
+    assert read(MINIMAL).warnings == ()
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize(("window", "alike"), [(0, 0), (7, 91), (30, 100)])
+def test_the_matchers_keys_are_read(window: int, alike: int) -> None:
+    result = read(with_(MINIMAL, match_window_days=window, payee_alike=alike))
+    assert (result.rule.thresholds.window_days, result.rule.thresholds.payee_alike) == (window, alike)
+    assert result.warnings == ()
+
+
+@pytest.mark.cap("CAP-IMP-DEDUPE")
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("match_window_days", -1),
+        ("match_window_days", 31),
+        ("match_window_days", "3"),
+        ("match_window_days", 3.0),
+        ("match_window_days", True),
+        ("match_window_days", None),
+        ("payee_alike", -1),
+        ("payee_alike", 101),
+        ("payee_alike", 0.8),
+        ("payee_alike", False),
+    ],
+)
+def test_a_matcher_key_out_of_range_or_not_a_whole_number_is_refused(key: str, value: object) -> None:
+    bad = refused(with_(MINIMAL, **{key: value}))
+    assert bad.key == key
+    assert "whole number" in bad.why

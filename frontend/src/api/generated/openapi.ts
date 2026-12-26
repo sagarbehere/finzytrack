@@ -3619,6 +3619,13 @@ export interface components {
             draft_id: string;
             /** Flag */
             flag: string;
+            /**
+             * Keys
+             * @description The import key elements the line is saved with (I5, I7).
+             */
+            keys: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            })[];
             /** Links */
             links: (string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -3706,6 +3713,26 @@ export interface components {
             retry_after_ms: number | null;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * DraftMatch
+         * @description The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a
+         *     possible duplicate: needs review) or `transfer_counterpart` (the other half of a transfer already in your ledger);
+         *     `exact` and `transfer_counterpart` are left out by default.
+         */
+        DraftMatch: {
+            /**
+             * Against
+             * @enum {string}
+             */
+            against: "ledger" | "session";
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "exact" | "possible" | "transfer_counterpart";
+            /** Matches */
+            matches: components["schemas"]["MatchEntry"][];
         };
         /** DraftNewerError */
         DraftNewerError: {
@@ -3830,6 +3857,7 @@ export interface components {
         };
         /** DraftStatus */
         DraftStatus: {
+            match: components["schemas"]["DraftMatch"] | null;
             /** Needs */
             needs: ("category" | "review")[];
         };
@@ -5322,6 +5350,49 @@ export interface components {
             marked: number;
             /** Not Marked */
             not_marked: number;
+        };
+        /**
+         * MatchEntry
+         * @description What a line matched (A-import B.2 "The Draft"): a ledger transaction (`target`) or an earlier line of this
+         *     import (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are
+         *     (a whole percent).
+         */
+        MatchEntry: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Days Apart */
+            days_apart: number;
+            /** Draft Id */
+            draft_id: string | null;
+            /** Payee */
+            payee: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Payee Likeness */
+            payee_likeness: number;
+            target: components["schemas"]["MatchTarget"] | null;
+        };
+        /**
+         * MatchTarget
+         * @description A ledger transaction as a draft names it (B-J25): its id and content hash.
+         */
+        MatchTarget: {
+            /** Content Hash */
+            content_hash: string;
+            /** Id */
+            id: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** @enum {string} */
         May: "read" | "change";

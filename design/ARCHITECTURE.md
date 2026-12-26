@@ -1199,7 +1199,7 @@ The versions below are the newest stable releases published on or before **2026-
 | defusedxml | 0.7.1 | since S0296: every XLSX part is parsed with its `iterparse`, no DTD allowed (A-import T9) |
 | pdfplumber | 0.11.10 | LLM-reader text extraction |
 | scikit-learn | 1.9.1 | categorizer (with numpy 2.5.x and scipy 1.18.1 via the lock) |
-| rapidfuzz | 3.14.6 | matcher text similarity |
+| rapidfuzz | 3.14.6 | matcher text similarity; in the main sidecar since S1510 (A-import I5: the payee likeness in `domain/match.py`); MIT (its wheel's metadata), uploaded 2026-08-30, with wheels for every OS the sidecar ships on |
 | ruamel.yaml | 0.19.1 | round-trip YAML for settings and rules; in the main sidecar since S1509 (BL-1500): the rule files read by its safe loader in pure Python (`importing/rules/store.py`); MIT; this version's wheel is pure Python with no `ruamel.yaml.clib` |
 | jsonschema | 4.26.0 | recipe-schema validation, if the validator keeps a JSON-Schema stage; a dev dependency of both environments since S0035 (protocol contract tests) |
 | httpx | 0.28.1 | Http port |

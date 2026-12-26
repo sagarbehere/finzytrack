@@ -5604,6 +5604,15 @@
                 "title": "Flag",
                 "type": "string"
               },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
               "status": {
                 "$ref": "#/$defs/DraftStatus"
               }
@@ -5622,9 +5631,46 @@
               "tags",
               "links",
               "flag",
+              "keys",
               "status"
             ],
             "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a\npossible duplicate: needs review) or `transfer_counterpart` (the other half of a transfer already in your ledger);\n`exact` and `transfer_counterpart` are left out by default.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "exact",
+                  "possible",
+                  "transfer_counterpart"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "matches": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Matches",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "against",
+              "matches"
+            ],
+            "title": "DraftMatch",
             "type": "object"
           },
           "DraftStatus": {
@@ -5639,12 +5685,109 @@
                 },
                 "title": "Needs",
                 "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "needs"
+              "needs",
+              "match"
             ],
             "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "What a line matched (A-import B.2 \"The Draft\"): a ledger transaction (`target`) or an earlier line of this\nimport (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are\n(a whole percent).",
+            "properties": {
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
             "type": "object"
           },
           "OtherPosting": {
@@ -6075,6 +6218,15 @@
                 "title": "Flag",
                 "type": "string"
               },
+              "keys": {
+                "description": "The import key elements the line is saved with (I5, I7).",
+                "items": {
+                  "type": "string",
+                  "x-ft-type": "UntrustedText"
+                },
+                "title": "Keys",
+                "type": "array"
+              },
               "status": {
                 "$ref": "#/$defs/DraftStatus"
               }
@@ -6093,9 +6245,46 @@
               "tags",
               "links",
               "flag",
+              "keys",
               "status"
             ],
             "title": "Draft",
+            "type": "object"
+          },
+          "DraftMatch": {
+            "description": "The line's match (`app.domain.match`; I5): `exact` (already in your ledger, or in this import), `possible` (a\npossible duplicate: needs review) or `transfer_counterpart` (the other half of a transfer already in your ledger);\n`exact` and `transfer_counterpart` are left out by default.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "exact",
+                  "possible",
+                  "transfer_counterpart"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "against": {
+                "enum": [
+                  "ledger",
+                  "session"
+                ],
+                "title": "Against",
+                "type": "string"
+              },
+              "matches": {
+                "items": {
+                  "$ref": "#/$defs/MatchEntry"
+                },
+                "title": "Matches",
+                "type": "array"
+              }
+            },
+            "required": [
+              "kind",
+              "against",
+              "matches"
+            ],
+            "title": "DraftMatch",
             "type": "object"
           },
           "DraftStatus": {
@@ -6110,12 +6299,109 @@
                 },
                 "title": "Needs",
                 "type": "array"
+              },
+              "match": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DraftMatch"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
-              "needs"
+              "needs",
+              "match"
             ],
             "title": "DraftStatus",
+            "type": "object"
+          },
+          "MatchEntry": {
+            "description": "What a line matched (A-import B.2 \"The Draft\"): a ledger transaction (`target`) or an earlier line of this\nimport (`draft_id`), with its date, payee, amount and account, how many days apart and how alike the payees are\n(a whole percent).",
+            "properties": {
+              "target": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/MatchTarget"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "draft_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Draft Id"
+              },
+              "date": {
+                "title": "Date",
+                "type": "string",
+                "x-ft-type": "CivilDate"
+              },
+              "payee": {
+                "title": "Payee",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "amount": {
+                "title": "Amount",
+                "type": "string",
+                "x-ft-type": "Money"
+              },
+              "account": {
+                "title": "Account",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "days_apart": {
+                "title": "Days Apart",
+                "type": "integer"
+              },
+              "payee_likeness": {
+                "title": "Payee Likeness",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "target",
+              "draft_id",
+              "date",
+              "payee",
+              "amount",
+              "account",
+              "days_apart",
+              "payee_likeness"
+            ],
+            "title": "MatchEntry",
+            "type": "object"
+          },
+          "MatchTarget": {
+            "description": "A ledger transaction as a draft names it (B-J25): its id and content hash.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string",
+                "x-ft-type": "UntrustedText"
+              },
+              "content_hash": {
+                "title": "Content Hash",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "content_hash"
+            ],
+            "title": "MatchTarget",
             "type": "object"
           },
           "NotCheckedRow": {
