@@ -336,6 +336,7 @@ PACKAGE_READS = (
     "design/specs/mirror/surface.toml",  # engine tests/mirror/test_surface.py; backend tests/query/test_query_ops.py
     # and backend/scripts/gen_query_surface.py (S0228)
     "design/demo", "design/s0027-case-probe",  # backend test_gen_demo_script.py: these must not exist
+    "design/specs/verticals/b-dashboards-core.md",  # backend tests/recipes/test_codes.py: B.3's codes (S2500)
 )
 # The root-level documents a docs push may change: a closed list, each read by no package test or tool (S0172 round 1,
 # F1; owner, 2026-11-29: "Narrow the rule (Recommended)"). Markdown anywhere else runs everything: engine tests walk the

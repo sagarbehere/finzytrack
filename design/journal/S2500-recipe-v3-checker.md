@@ -71,6 +71,7 @@
 - **Union labels at their places** (V2-L2): pydantic's branch label is dropped right after a step's index and after a parameter's `default` or `options`, even when the data has a key of that name (a step's key `"sql step"` is placed on the step).
 - **The overlap note's words** (V2-L3): it now counts the placed widgets not compared with every other one, including the one where the bound was met, and says that. Rejected for now: an O(n log n) sweep that removes the note (an interval structure for one warning per widget is more code than the bound's honest note; with at most 700 widgets fully compared, no real dashboard reaches the note).
 - **The timing tests** cannot flake on a slow interpreter start: the time is measured inside the child, and the child's limit is three times the plain child's whole time plus 21 times its check.
+- **B-core is now a document a package check reads** (`scripts/check_push.py` `PACKAGE_READS`, and its inventory in `test_push_gate.py`): `test_codes.py` reads B.3's code list, so a docs-only push that changes B-core runs the package checks (a tightening).
 - **Filed, not fixed here** (older than S2500, every tool): BL-2501 (an extra MCP argument's name comes back bare in `VALIDATION_FAILED`'s `issues[].path`, RT-L1) and BL-2502 (an HTTP body of invalid UTF-8, or with a whole number over 4,300 digits, answered 500, RT-L2).
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
