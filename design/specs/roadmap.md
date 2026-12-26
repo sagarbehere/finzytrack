@@ -27,7 +27,7 @@ The current state, per phase and lane. Its history, as §1 was written up to 202
 | Lane B (dashboards; S2500-S2999) | B-core and B-boards (designed; S0335, S1007): Year and Month summaries first, Budgets last; **Dashboards part 2 and Budgets** (designed, draft 6, mock-up 5; S1034, `verticals/B-dashboards-part2.md`): the six other seeds about 17.5-21.75 agent days, Budgets about 25.25-32 (B-core's budget slices included) | Not started | Its first slice after Θ1, from `next` |
 | Investments (S3000-S3499) | I-investments (designed, mock-up v11 accepted; S0339, S1003) | Not started | LP1 and the parts that need nothing, when the load allows |
 | Later lanes | the Assistant, Settings (S-K's K3a and K3b, BL-0518, BL-0526; Θ2 before it), Workspaces at parity | Designed (S1026, 2026-12-19): **Settings and the AI Assistant** (`verticals/L-assistant.md`, draft 6, mock-up 2 accepted): 67-92 agent days, 69-95 with A-import's I13c and I13e; its provider (AI0a1, AI0a2, AI0b) is lane/import's EM11 and its Read with AI on Import runs there; the chat's lane is the owner's deferred Q2. **Workspaces** (`verticals/L-workspaces.md`, draft 5, mock-up 2 accepted): 30.25-39 agent days, 16 slices, after M-IMP | Each lane when a checkout is free (L-assistant's Q2, deferred by the owner) |
-| Platform | the shell supervisor, headless mode (BL-0519), safe markdown, logging, security hardening, tooling, flakes (BL-0517, BL-1005, BL-1014, BL-1020, BL-1021) | Scheduled when a lane or a user needs it | Next's flakes in one batch (IMP-0120) |
+| Platform | the shell supervisor, headless mode (BL-0519), safe markdown, logging, security hardening, tooling, flakes (BL-0517, BL-1005, BL-1014, BL-1020, BL-1021). **Designed** (S1036, 2026-12-26; `specs/platform-shell.md`, draft 2, mock-up 2; the owner's answers to its seven questions, all as recommended): 14 slices, about 19.25-25.5 agent days, plus 3.5-5 at release (HL3, installers); rows BL-1110 to BL-1123 | Scheduled when a lane or a user needs it; order: HL1, BT1, SPK with SH1b-1 and SH1b-2, SH2 with SH3 and SH3w, SH5, SH4, LG1a and LG1b, HL2, then the exit's HL3, installers, hardening and OFF (`platform-shell.md` §7) | Next's flakes in one batch (IMP-0120); HL1 (BL-1118) when a checkout is free |
 
 **Process now (2026-12-18):** the process rewrite is approved (IMP-0134 to IMP-0138); P1 landed in S1017, P2-P9 are BL-1022 to BL-1027. Until the nightly CI runs (BL-1024 and the owner's schedule on `main`), the orchestrator runs CI after each landing (IMP-0111). Lanes merge `next` weekly (IMP-0135, in force with P2).
 
@@ -37,7 +37,7 @@ The current state, per phase and lane. Its history, as §1 was written up to 202
 3. The owner: the macOS acceptance run, the UX red team decision for S-U2's screens, and the pace gate's choice after BL-1025.
 4. The lanes: finish their slices in flight; merge `next` once Θ1 lands.
 
-**User docs per vertical** (owner, 2026-12-12; IMP-0122): the docs-structure pass, then the first docs slice (Activity, review, Undo and AI apps): BL-1061.
+**User docs per vertical** (owner, 2026-12-12; IMP-0122): the docs-structure pass, then the first docs slice (Activity, review, Undo and AI apps): BL-1061. **The structure is designed** (S1036, 2026-12-26; `specs/user-docs.md`, the owner's picks, no "What's new" page): the skeleton slice (BL-1124) comes first; the vertical docs slices are BL-1061 (Activity, Undo, AI apps), EM16, BC22, BU7, AS16, WS11 and the five filed by S1036 (BL-1125 Transactions, BL-1126 Import (files), BL-1127 Accounts and Reconcile, BL-1128 Investments, BL-1129 Platform and shell).
 
 **Pace gate:** re-project at the first weekly lane merge after the retro tally (BL-1025) lands (Phase S's data is in its exit record), and again at lane A's A3.
 
@@ -95,6 +95,7 @@ The current state, per phase and lane. Its history, as §1 was written up to 202
 - headless mode and its security (old step 12, BL-0359's questions);
 - safe markdown (old step 13, before any rendered AI or notes text);
 - logger and diagnostics (old step 9).
+- **Designed by S1036** (2026-12-26; `design/specs/platform-shell.md`): the shell is SPK, SH1b-1, SH1b-2, SH2, SH3, SH3w, SH4 and SH5 (Reveal and the dialogs stay L-Workspaces' WS0, after SH1b-1); headless is HL1 (AI apps first; owner: "A: AI apps first (Rec.)") then HL2 (the browser, a session cookie; "A: Session cookie (Rec.)") and HL3 (BL-0362); safe markdown is L-Assistant's AS2, the CSP stays with SH1b-1 and HL2; logging is LG1a and LG1b; BT1 and the offline flow OFF ("A: One test (Rec.)"); the window loads from Tauri's protocol after a spike ("D: Tauri's protocol (Rec.)"; ADR-0040 amendment of 2026-12-26); the startup migration gate is cut ("A: Cut it (Rec.)"; ADR-0019 amendment of 2026-12-26).
 
 **Next actions:**
 1. ~~Defer, in one batch citing ADR-0072, the capability and backlog rows beyond parity.~~ Done in S0215 (2026-12-03): 13 capability rows deferred and the Query screen's 5 rows cut; 6 backlog rows `post-v0.4`; the process and ADR amendments of ADR-0072 and ADR-0073 (`design/journal/S0215-replan-records.md`).
