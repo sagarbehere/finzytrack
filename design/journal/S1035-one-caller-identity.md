@@ -72,3 +72,10 @@
 - **lane/dashboards:** `tests/mcp/test_encoder.py` only.
 
 ## Retro
+
+## Landing
+- Verifier round 1 at e89a686a: PASS WITH FINDINGS (F1-F3 Low, (c)/(d)); no (a) or (b), so no data-safety red team (PROCESS.md §3 Full row, hardening). The cross-build run (sessions written by the base build, read by head) and a 30-trial read/write race were clean. The Lows were fixed with tests and docs only (cceecd4e; mutant M13 now killed; the guard refuses the four blind shapes), so no fresh round. Rebased onto next a1bf9558 (S1033) without conflict. BL-1037 done; lane/accounts may now merge next (each lane's changes listed above). (orchestrator)
+
+## Retro
+- What worked: copying the trail's "newer, never damaged" envelope rule instead of inventing one; the verifier's cross-build run proved old sessions read with the real old writer, not edited fixtures.
+- Cheaper gate: a guard over a literal must be tested against the shapes a merge resolution would reach for (an alias, a union, an enum), not only the shapes in the tree today.
