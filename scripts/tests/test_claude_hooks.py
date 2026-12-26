@@ -419,6 +419,7 @@ class StopHookSignals(unittest.TestCase):
         shutil.copy(HOOKS / "stop_checks.py", self.repo / ".claude/hooks/stop_checks.py")
         shutil.copy(SCRIPTS / "gate_timer.py", self.repo / "scripts/gate_timer.py")
         shutil.copy(SCRIPTS / "git_env.py", self.repo / "scripts/git_env.py")
+        shutil.copy(SCRIPTS / "machine_clock.py", self.repo / "scripts/machine_clock.py")  # S1033: the timer reads it
         self.pids = base / "pids"
         # stands in for the meta-test runner: it starts a worker and both run long
         (self.repo / "scripts/run_meta_tests.py").write_text(
