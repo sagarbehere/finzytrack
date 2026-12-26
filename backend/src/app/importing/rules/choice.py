@@ -4,7 +4,9 @@ name, and a way to read a rule's header lines from the file.
 
 - **The rule the caller names** (`wanted`, a rule's `name`): that rule (`Chosen`); no file names it (`NamedUnknown`);
   it is not valid, or two files give that name (`NamedInvalid`, the key and why).
-- **Otherwise, the rule that fits**: among the usable rules (valid, their name given by one file), those whose `match`
+- **Otherwise, the rule that fits**: among the valid rules, those whose `match` fits; when a name two files give fits
+  (a sync program's conflict copy), that name's refusal (`NamedInvalid`, key `name`: remove one copy), never "no rule
+  fits" (S1509 verifier F9); else among the usable rules (valid, their name given by one file), those whose `match`
   fits the file (`app.importing.rules.model`, "Which files a rule fits"): its `file_name` patterns on the file's name
   (in any case), its `header` texts in one of its header lines (read by that rule: its encoding, separator and sheet;
   a rule that cannot read them, its encoding wrong or its sheet missing, does not fit). One fits: `Chosen`. None:
@@ -23,7 +25,7 @@ from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
 from app.importing.rules.model import RuleInvalid, RuleRead, TabularRule, folded_line
-from app.importing.rules.store import RuleFile, Unusable
+from app.importing.rules.store import DUPLICATE, RuleFile, Unusable
 
 __all__ = ["Chosen", "HeaderLines", "NamedInvalid", "NamedUnknown", "NoneFits", "SeveralFit", "choose", "fits"]
 
@@ -83,21 +85,24 @@ def choose(files: Sequence[RuleFile], *, name: str, header_lines: HeaderLines, w
     """The rule that reads the file (the module docstring)."""
     if wanted is not None:
         return _named(files, wanted)
-    usable = [f for f in files if isinstance(f.read, RuleRead)]
-    fitting = sorted(
-        (f.read.rule.name for f in usable if isinstance(f.read, RuleRead) and fits(f.read.rule, name, header_lines)),
-    )
-    if not fitting:
+    fitting = [f for f in files if isinstance(f.read, RuleRead) and fits(f.read.rule, name, header_lines)]
+    twice = sorted({f.name for f in fitting if f.duplicate and f.name is not None})
+    if twice:  # a name two files give fits: the truth, never "no rule fits" (S1509 verifier F9)
+        return NamedInvalid(twice[0], "name", DUPLICATE)
+    names = sorted(f.read.rule.name for f in fitting if isinstance(f.read, RuleRead))
+    if not names:
         return NoneFits()
-    if len(fitting) > 1:
-        return SeveralFit(tuple(fitting))
-    return next(Chosen(f.read.rule) for f in usable if isinstance(f.read, RuleRead) and f.read.rule.name == fitting[0])
+    if len(names) > 1:
+        return SeveralFit(tuple(names))
+    return next(Chosen(f.read.rule) for f in fitting if isinstance(f.read, RuleRead))
 
 
 def _named(files: Sequence[RuleFile], wanted: str) -> Choice:
     named = [f for f in files if f.name == wanted]
     if not named:
         return NamedUnknown(wanted)
+    if len(named) > 1:
+        return NamedInvalid(wanted, "name", DUPLICATE)
     read = named[0].read
     match read:
         case RuleRead():

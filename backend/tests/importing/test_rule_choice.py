@@ -23,7 +23,7 @@ from app.importing.rules.choice import (
     fits,
 )
 from app.importing.rules.model import RuleInvalid, RuleRead, TabularRule, read_rule
-from app.importing.rules.store import RuleFile, Unusable
+from app.importing.rules.store import DUPLICATE, RuleFile, Unusable
 
 pytestmark = pytest.mark.cap("CAP-IMP-RULES-TABULAR")
 
@@ -116,7 +116,8 @@ def test_several_fit_names_them_sorted_and_picks_none() -> None:
 def test_an_unusable_or_invalid_file_never_fits() -> None:
     files = [
         RuleFile("bad.yaml", "Bad", RuleInvalid("columns.date", "The rule needs the date column.")),
-        RuleFile("dup.yaml", "Dup", Unusable("duplicate", "Another rule file has the same name.")),
+        RuleFile("x.yaml", None, Unusable("not_yaml", "This rule file is not valid YAML.")),
+        *[RuleFile(f, "Dup", RuleRead(rule("Dup", match={"file_name": "*.xls"}), ()), duplicate=True) for f in "ab"],
         file_of(rule("Good", match={"file_name": "*.csv"})),
     ]
     chosen = choose(files, name="x.csv", header_lines=no_header, wanted=None)
@@ -136,11 +137,26 @@ def test_a_name_no_file_gives_is_unknown() -> None:
 def test_an_invalid_or_duplicate_rule_named_is_invalid_with_its_key() -> None:
     files = [
         RuleFile("bad.yaml", "Bad", RuleInvalid("columns.date", "The rule needs the date column.")),
-        RuleFile("dup.yaml", "Dup", Unusable("duplicate", "Another rule file has the same name.")),
+        *[RuleFile(f, "Dup", RuleRead(rule("Dup"), ()), duplicate=True) for f in ("a.yaml", "b.yaml")],
     ]
     assert choose(files, name="x.csv", header_lines=no_header, wanted="Bad") == NamedInvalid(
         "Bad", "columns.date", "The rule needs the date column."
     )
-    assert choose(files, name="x.csv", header_lines=no_header, wanted="Dup") == NamedInvalid(
-        "Dup", "name", "Another rule file has the same name."
+    assert choose(files, name="x.csv", header_lines=no_header, wanted="Dup") == NamedInvalid("Dup", "name", DUPLICATE)
+
+
+def test_a_name_two_files_give_that_fits_is_named_never_none_fits() -> None:
+    """S1509 verifier F9: a sync program's conflict copy of the one rule that fits."""
+    copies = [
+        RuleFile(f, "Bank", RuleRead(rule("Bank", match={"file_name": "bank*.csv"}), ()), duplicate=True)
+        for f in ("bank.yaml", "bank copy.yaml")
+    ]
+    plain = rule("Other", match={"file_name": "*.csv"})
+    other = file_of(plain)
+    assert choose(copies, name="bank1.csv", header_lines=no_header, wanted=None) == NamedInvalid(
+        "Bank", "name", DUPLICATE
     )
+    assert choose([*copies, other], name="bank1.csv", header_lines=no_header, wanted=None) == NamedInvalid(
+        "Bank", "name", DUPLICATE
+    )
+    assert choose([*copies, other], name="z.csv", header_lines=no_header, wanted=None) == Chosen(plain)

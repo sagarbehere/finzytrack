@@ -18,12 +18,16 @@ shared folder, so they are untrusted (INV-09). Aliases are not expanded by the s
 object), so a file of nested aliases costs its own size; the rule's reader takes only texts, numbers, booleans and
 lists of texts, and refuses anything else by its key (`app.importing.rules.model.read_rule`).
 
-**A rule's name** is its `name` key. Two files with one name are both unusable by that name (`duplicate`): which one
-the user means cannot be told, so neither is picked.
+**A rule's name** is its `name` key. Two files with one name are both marked `duplicate` and neither is used: which
+one the user means cannot be told (a sync program's conflict copy is the common cause), so the choice answers that
+name's refusal with what to do (`DUPLICATE`), never "no rule fits" (S1509 verifier F9).
 
-Stated limits: no size bound on a rule file (the user's own config; the loader's time and memory grow with it); a rule
-folder that is itself a link is followed (it is the way to the user's folder); a rule file changed during the read is
-read as it stood when it was read, once per call.
+**At most 64 KiB a file** (`MAX_RULE_BYTES`; S1509 RT-4): a rule is a few hundred bytes, and the pure-Python loader
+costs about 4 s a megabyte on every call; a larger file is unusable (`too_large`), read no further than the bound and
+one chunk.
+
+Stated limits: a rules folder that is itself a link is followed (it is the way to the user's folder); a rule file
+changed during the read is read as it stood when it was read, once per call.
 """
 
 from __future__ import annotations
@@ -40,19 +44,26 @@ from ruamel.yaml import YAML
 
 from app.importing.rules.model import RuleInvalid, RuleRead, read_rule
 
-__all__ = ["RULES", "RuleFile", "Unusable", "read_rules"]
+__all__ = ["DUPLICATE", "MAX_RULE_BYTES", "RULES", "RuleFile", "Unusable", "read_rules"]
 
 RULES: Final = (".finzytrack", "rules")
 """The rules folder, inside the workspace folder (ADR-0017)."""
 _SUFFIXES: Final = (".yaml", ".yml")
 _CHUNK: Final = 1 << 16
 
-type UnusableWhy = Literal["not_yaml", "not_one_rule", "unreadable", "duplicate"]
+type UnusableWhy = Literal["not_yaml", "not_one_rule", "unreadable", "too_large"]
+
+MAX_RULE_BYTES: Final = 64 * 1024
+"""The largest rule file read (S1509 RT-4): a rule is a few hundred bytes; the YAML loader costs about 4 s a MB, on
+every call."""
 
 _NOT_YAML: Final = "This rule file is not valid YAML"
 _NOT_ONE_RULE: Final = "This rule file does not hold one rule (one mapping of keys)."
 _UNREADABLE: Final = "This rule file could not be read."
-_DUPLICATE: Final = "Another rule file has the same name, so neither is used by that name."
+_TOO_LARGE: Final = "This rule file is larger than 64 KiB, which no rule is."
+DUPLICATE: Final = (
+    "Two rule files have this name (one may be a copy a sync program made), so neither is used. Remove one of them."
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,11 +76,13 @@ class Unusable:
 
 @dataclass(frozen=True, slots=True)
 class RuleFile:
-    """One rule file: its file name, the rule's `name` when it has one, and what reading it gave."""
+    """One rule file: its file name, the rule's `name` when it has one, what reading it gave, and whether another file
+    gives the same name (`duplicate`: neither is used, F9)."""
 
     file: str
     name: str | None
     read: RuleRead | RuleInvalid | Unusable
+    duplicate: bool = False
 
 
 def read_rules(workspace: Path) -> tuple[RuleFile, ...]:
@@ -86,7 +99,7 @@ def read_rules(workspace: Path) -> tuple[RuleFile, ...]:
     files = [_one(folder / n, n) for n in names]
     counts = Counter(f.name for f in files if f.name is not None)
     return tuple(
-        RuleFile(f.file, f.name, Unusable("duplicate", _DUPLICATE)) if f.name is not None and counts[f.name] > 1 else f
+        RuleFile(f.file, f.name, f.read, duplicate=True) if f.name is not None and counts[f.name] > 1 else f
         for f in files
     )
 
@@ -95,6 +108,8 @@ def _one(path: Path, file: str) -> RuleFile:
     data = _bytes(path)
     if data is None:
         return RuleFile(file, None, Unusable("unreadable", _UNREADABLE))
+    if len(data) > MAX_RULE_BYTES:
+        return RuleFile(file, None, Unusable("too_large", _TOO_LARGE))
     loaded = _load(data)
     if isinstance(loaded, Unusable):
         return RuleFile(file, None, loaded)
@@ -120,8 +135,10 @@ def _bytes(path: Path) -> bytes | None:
         if sys.platform != "win32":
             os.set_blocking(fd, True)  # O_NONBLOCK only kept a FIFO from holding the open (as `file_read`)
         pieces: list[bytes] = []
-        while piece := os.read(fd, _CHUNK):
+        size = 0
+        while size <= MAX_RULE_BYTES and (piece := os.read(fd, _CHUNK)):  # at most the bound and one chunk (RT-4)
             pieces.append(piece)
+            size += len(piece)
         return b"".join(pieces)
     except OSError:
         return None

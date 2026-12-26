@@ -3,12 +3,21 @@
 (`app.platform.sessions`) with Import's family (`app.importing.core.session`). There is no take-over (owner,
 2026-12-12: "One rule, no take-over (Recommended)").
 
-- **`import.parse_file`** (stage; slice I4b part 1, S1500: OFX and QFX; CSV, XLS and XLSX by rule come with BL-1500):
-  the statement named by its full path (T6), read through the one read-by-path port (`app.platform.file_read`;
-  `FILE_UNREADABLE {why}`) and the OFX reader (`app.importing.adapters.ofx`; a file it refuses is `FILE_UNREADABLE
-  {why: unreadable, reason}`). **Its account** (the anchor): the one given (`anchor_account`), else the one whose
-  `open` holds the statement's OFX account id among its `ofx-bank-id` ids (ADR-0026; CAP-IMP-OFX-DETECT), else
-  `ANCHOR_NEEDED` (none, or two accounts holding the id). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
+- **`import.parse_file`** (stage; slice I4b, S1500: OFX and QFX; S1509: CSV, XLS and XLSX by rule): the statement
+  named by its full path (T6), read through the one read-by-path port (`app.platform.file_read`; `FILE_UNREADABLE
+  {why}`, its head checked by type, `app.importing.statement_files`) and its type's reader (a file a reader refuses is
+  `FILE_UNREADABLE {why: unreadable, reason}`). **An OFX or QFX file's account** (the anchor): the one given
+  (`anchor_account`), else the one whose `open` holds the statement's OFX account id among its `ofx-bank-id` ids
+  (ADR-0026; CAP-IMP-OFX-DETECT), else `ANCHOR_NEEDED` (none, or two accounts holding the id). **A CSV, XLS or XLSX
+  file** is read by a rule of the workspace's `.finzytrack/rules/` (`app.importing.rules.store`): the one named
+  (`rule`; `RULE_UNKNOWN`, `RULE_INVALID`), else the one whose `match` fits (`app.importing.rules.choice`; none
+  `RULE_NONE_FITS`, its `first_line` to the window only, several `RULE_SEVERAL_FIT`, a name two files give
+  `RULE_INVALID`); a rule without `column_count` is `COLUMNS_NOT_CONFIRMED` (its titles to the window only). Its
+  account is the one given, else the rule's `default_account` (`ANCHOR_NEEDED`); its currency the one given
+  (`currency`), else the rule's, else the account's one `open` currency (`CURRENCY_NEEDED`), read with
+  `for_statement`; its rows taken as read (`reading.SourceRows`), its statement check the Balance column's
+  (`check_balance_column`, the rule's sign as its flip) or `none`; the stop check runs before each rule's header lines
+  and every 1,024 rows (`MIRROR_UNAVAILABLE {busy}`). **The anchor check** (CAP-IMP-ANCHOR-CHECK): a declared
   account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`; F8), open on every
   line's date, its `open` and `close` days included as Beancount allows (`ANCHOR_NOT_OPEN`). The mirror is read at one
   generation for the whole call. **The source** (`app.importing.reading`): its facts (the file's name, never its path,
@@ -61,7 +70,7 @@ import base64
 import binascii
 import json
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal
@@ -71,11 +80,11 @@ from pydantic import BaseModel, Field
 
 from app.domain.accounts import STATEMENT_KINDS
 from app.importing.adapters.ofx import ClosingBalance, OfxStatement, read_ofx
-from app.importing.core.buckets import Line, RowOutcome, UnreadableFile
+from app.importing.core.buckets import Line, UnreadableFile
 from app.importing.core.session import SOURCE_NAME
 from app.importing.core.statement import Statement, check_balance_column, check_ofx, no_balance
 from app.importing.core.tabular import ColumnsNotConfirmed
-from app.importing.reading import AnchorFrom, SourceKind, draft_of, source_facts
+from app.importing.reading import AnchorFrom, SourceKind, SourceRows, draft_of, source_facts, source_rows
 from app.importing.rules.choice import Chosen, NamedInvalid, NamedUnknown, NoneFits, SeveralFit, choose
 from app.importing.rules.model import Sign, TabularRule, for_statement
 from app.importing.rules.store import RuleFile, read_rules
@@ -83,11 +92,11 @@ from app.importing.session_family import FAMILY
 from app.importing.statement_files import (
     EXTENSIONS,
     FileKind,
+    Headers,
     Stopped,
     file_kind,
     first_line,
     head_check,
-    header_lines,
     outcomes,
 )
 from app.mirror import listing
@@ -317,22 +326,30 @@ class Dates(BaseModel, frozen=True):
 
 
 class NotTransactionRow(BaseModel, frozen=True):
-    """A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509)."""
+    """A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one
+    row `row`; S1509 RT-2)."""
 
     row: int
-    why: Literal["header", "footer", "blank", "no_amount"]
     through: int | None
+    why: Literal["header", "footer", "blank", "no_amount"]
 
 
 class RejectedRow(BaseModel, frozen=True):
+    """A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`
+    through `through` (null: the one row `row`; S1509 RT-2)."""
+
     row: int
+    through: int | None
     column: int
     why: str
     message: str
 
 
 class Buckets(BaseModel, frozen=True):
-    """Every row of the file in one bucket (INV-14): `rows = lines + not_transactions + rejected`."""
+    """Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and
+    `rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A
+    run of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).
+    """
 
     rows: int
     lines: int
@@ -543,7 +560,7 @@ class _Read:
     anchor: str
     anchor_from: AnchorFrom
     currency: str
-    outcomes: Sequence[RowOutcome]
+    rows: SourceRows
     statement: Statement
 
 
@@ -581,9 +598,8 @@ def _read_ofx(reader: Reader, inp: ParseFile, statements: Sequence[OfxStatement]
     anchor, anchor_from = _anchor(reader, statement, inp.anchor_account)
     lines = [o for o in statement.outcomes if isinstance(o, Line)]
     _check_anchor(reader, anchor, statement.currency, lines)
-    return _Read(
-        "", "", "ofx", None, anchor, anchor_from, statement.currency, statement.outcomes, _statement(statement)
-    )
+    rows = source_rows(statement.outcomes)
+    return _Read("", "", "ofx", None, anchor, anchor_from, statement.currency, rows, _statement(statement))
 
 
 @dataclass(frozen=True, slots=True)
@@ -620,19 +636,22 @@ def _read_tabular(ctx: OpContext, reader: Reader, inp: ParseFile, at: _Open, rul
             ErrorCode.COLUMNS_NOT_CONFIRMED,
             ColumnsNotConfirmedDetails(rule.name, read.proposal, read.title_row, titles),
         )
-    lines = [o for o in read if isinstance(o, Line)]
-    _check_anchor(reader, anchor, currency, lines)
+    _check_anchor(reader, anchor, currency, read.lines)
     statement = (
-        check_balance_column(read, flip=rule.sign is Sign.FLIP)
+        check_balance_column(read.kept, flip=rule.sign is Sign.FLIP)
         if rule.columns.balance is not None
-        else no_balance(read)
+        else no_balance(read.kept)
     )
     return _Read("", "", at.kind, rule.name, anchor, anchor_from, currency, read, statement)
 
 
 def _rule(ctx: OpContext, inp: ParseFile, at: _Open, rules: Sequence[RuleFile]) -> TabularRule:
     """The rule named, or the one that fits (`app.importing.rules.choice`); the refusals of B.2."""
-    match choose(rules, name=at.name, header_lines=lambda r: header_lines(at.file, at.kind, r), wanted=inp.rule):
+    try:
+        choice = choose(rules, name=at.name, header_lines=Headers(at.file, at.kind, ctx.stopped), wanted=inp.rule)
+    except Stopped:  # the workspace's open ended while the rules were tried: nothing read into an import
+        raise error(ErrorCode.MIRROR_UNAVAILABLE, MirrorUnavailableDetails("busy")) from None
+    match choice:
         case Chosen(rule=rule):
             return rule
         case NoneFits():
@@ -656,7 +675,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         return _parsed(first)
     _room(store, owner, inp.session_id)
     read = _read_file(ctx, reader, inp)
-    lines = [o for o in read.outcomes if isinstance(o, Line)]
+    lines = read.rows.lines
     ledger_ends = _mirror(reader.last_posting_date(read.anchor))
     source_id = str(uuid.uuid4())
     facts = source_facts(
@@ -667,20 +686,28 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         anchor=read.anchor,
         anchor_from=read.anchor_from,
         currency=read.currency,
-        outcomes=read.outcomes,
+        rows=read.rows,
         ledger_ends=ledger_ends,
         statement=read.statement,
     )
-    drafts = [draft_of(x, source_id=source_id, anchor=read.anchor, currency=read.currency) for x in lines]
+    first_page: list[dict[str, Any]] = []
+
+    def drafts() -> Iterator[dict[str, Any]]:  # made as the store writes them: never all held (S1509 RT-2)
+        for x in lines:
+            draft = draft_of(x, source_id=source_id, anchor=read.anchor, currency=read.currency)
+            if len(first_page) < FIRST_PAGE:
+                first_page.append(draft)
+            yield draft
+
     session_id = inp.session_id or str(uuid.uuid4())  # never derived from the request id (S0307 RT-8)
 
     def answer(v: View) -> dict[str, Any]:
-        more = len(drafts) > FIRST_PAGE
+        more = len(lines) > FIRST_PAGE
         page = {
-            "items": drafts[:FIRST_PAGE],
+            "items": first_page,
             "next_cursor": _cursor(v.session_id, source_id, source_id, FIRST_PAGE) if more else None,
             "prev_cursor": None,
-            "total": len(drafts),
+            "total": len(lines),
         }
         return {"session_id": v.session_id, "session_revision": v.revision, "source": facts, "drafts_page": page}
 
@@ -691,7 +718,7 @@ def _parse(ctx: OpContext, inp: ParseFile) -> Parsed:
         "facts": facts,
         "reason": inp.reason,
     }
-    step = Step("source_added", answer, source=NewSource(source_id, meta, iter(drafts)), body=body)
+    step = Step("source_added", answer, source=NewSource(source_id, meta, drafts()), body=body)
     try:
         if inp.session_id is None:
             out = store.create(owner, session_id, inp.request_id, step, stop=ctx.stopped)

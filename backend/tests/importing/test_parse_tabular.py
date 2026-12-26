@@ -13,14 +13,16 @@ lines as drafts; a refused file stages nothing; a stop while the rows are read a
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import pytest
 
 from app.importing import statement_files
+from app.importing.rules.model import TabularRule
+from app.importing.statement_files import FileKind
 from tests.api.support import body
 from tests.importing import old_xls_files
 from tests.importing.session_support import SessionRig, uid
@@ -40,10 +42,11 @@ ACCOUNTS = [
     ("Assets:Bank:Checking", "Assets", "2026-01-01", None),
     ("Assets:Bank:Dollars", "Assets", "2026-01-01", None),
     ("Assets:Bank:Multi", "Assets", "2026-01-01", None),
+    ("Assets:Bank:Yen", "Assets", "2026-01-01", None),
     ("Expenses:Food", "Expenses", "2026-01-01", None),
     ("Equity:Opening", "Equity", "2026-01-01", None),
 ]
-CURRENCIES = {"Assets:Bank:Dollars": ["USD"], "Assets:Bank:Multi": ["USD", "EUR"]}
+CURRENCIES = {"Assets:Bank:Dollars": ["USD"], "Assets:Bank:Multi": ["USD", "EUR"], "Assets:Bank:Yen": ["JPY"]}
 LEDGER = [T("2026-03-01", "Opening", "", (P("Assets:Bank:Checking", "1000.00"), P("Equity:Opening", "-1000.00")))]
 
 TITLE = "Date,Description,Debit,Credit,Balance"
@@ -127,9 +130,8 @@ def test_a_csv_file_is_read_by_the_rule_that_fits_its_name(rig: SessionRig, tmp_
         "rows": 6,
         "lines": 3,
         "not_transactions": [
-            {"row": 1, "why": "header", "through": None},
-            {"row": 2, "why": "header", "through": None},
-            {"row": 6, "why": "blank", "through": None},
+            {"row": 1, "through": 2, "why": "header"},  # a run of one kind is one entry (S1509 RT-2)
+            {"row": 6, "through": None, "why": "blank"},
         ],
         "rejected": [],
     }
@@ -437,3 +439,131 @@ def test_a_flipped_rules_balance_column_is_checked_in_the_files_sign(rig: Sessio
     statement = source["statement"]
     assert (statement["closing"], statement["closing_ledger_sign"], statement["breaks"]) == ("115.00", "-115.00", [])
     assert source["buckets"]["lines"] == 2
+
+
+# --- S1509 fix round 1 ----------------------------------------------------------------------------------------------
+
+
+def test_v2_blank_runs_mid_body_keep_inv14_on_the_wire(rig: SessionRig, tmp_path: Path) -> None:
+    """Verifier F1: two separate runs of blank rows are two entries; every row is counted once on the wire."""
+    rig.rule("bank.yaml", CSV_RULE)
+    csv = CSV.replace("05/03/2026", "\n\n\n05/03/2026").replace("06/03/2026", "\n06/03/2026")
+    b = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, csv)}})["source"]["buckets"]
+    assert b["not_transactions"] == [
+        {"row": 1, "through": 2, "why": "header"},
+        {"row": 4, "through": 6, "why": "blank"},
+        {"row": 8, "through": None, "why": "blank"},
+        {"row": 10, "through": None, "why": "blank"},
+    ]
+    covered = sum((e["through"] or e["row"]) - e["row"] + 1 for e in [*b["not_transactions"], *b["rejected"]])
+    assert b["rows"] == b["lines"] + covered == 10
+
+
+@pytest.mark.parametrize(
+    ("more", "account"),
+    [({"currency": "JPY"}, "Assets:Bank:Checking"), ({}, "Assets:Bank:Yen")],
+)
+def test_v7_the_currency_read_is_the_one_the_minor_unit_check_reads(
+    rig: SessionRig, tmp_path: Path, more: dict[str, Any], account: str
+) -> None:
+    """Verifier F2: the given currency, or the account's one `open` currency, is the one the minor-unit check reads
+    (`for_statement`; S1503): JPY has no decimals, so `12.50` is no amount of yen and is listed, never a draft."""
+    rig.rule("bank.yaml", CSV_RULE.replace("default_currency: EUR\n", ""))
+    data = rig.ok(
+        "import.parse_file",
+        {"request_id": uid(), "anchor_account": account, "file": {"path": write(tmp_path, CSV)}, **more},
+    )
+    assert data["source"]["currency"] == "JPY"
+    assert data["source"]["buckets"]["lines"] == 2  # 2400.00 and 3.00 hold no yen fraction
+    assert [(r["row"], r["through"], r["why"]) for r in data["source"]["buckets"]["rejected"]] == [
+        (3, None, "amount_minor_unit")
+    ]
+
+
+def test_a_stop_while_the_rows_are_read_answers_busy(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verifier F5: the reader's own stop check (every `STOP_EVERY` rows) answers `MIRROR_UNAVAILABLE {busy}` and
+    stages nothing, the workspace still open."""
+    from app.importing import operations
+
+    real = operations.outcomes
+    monkeypatch.setattr(statement_files, "STOP_EVERY", 1)
+
+    def stopping(file: BinaryIO, kind: FileKind, rule: TabularRule, _stopped: Callable[[], bool]) -> Any:
+        return real(file, kind, rule, lambda: True)
+
+    monkeypatch.setattr(operations, "outcomes", stopping)
+    rig.rule("bank.yaml", CSV_RULE)
+    assert code(parse(rig, write(tmp_path, CSV))) == ("MIRROR_UNAVAILABLE", {"reason": "busy"})
+    assert rig.files() == {}
+
+
+def test_a_stop_while_the_rules_are_tried_answers_busy(
+    rig: SessionRig, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RT-3: the choice checks the stop before each rule's header lines."""
+    from app.importing import operations
+
+    real = operations.Headers
+
+    def stopping(file: BinaryIO, kind: FileKind, _stopped: Callable[[], bool]) -> Any:
+        return real(file, kind, lambda: True)
+
+    monkeypatch.setattr(operations, "Headers", stopping)
+    rig.rule("bank.yaml", CSV_RULE.replace("match: {file_name: 'bank_*.csv'}", "match: {header: 'account 0042'}"))
+    assert code(parse(rig, write(tmp_path, CSV))) == ("MIRROR_UNAVAILABLE", {"reason": "busy"})
+
+
+@pytest.mark.error_code("RULE_INVALID")
+def test_two_rule_files_with_one_name_that_fit_are_named_with_what_to_do(rig: SessionRig, tmp_path: Path) -> None:
+    """Verifier F9: a sync program's conflict copy (two files, one name, both fitting) is never "no rule fits"."""
+    rig.rule("bank.yaml", CSV_RULE)
+    rig.rule("bank (conflicted copy).yaml", CSV_RULE)
+    error = body(parse(rig, write(tmp_path, CSV)))["error"]
+    assert (error["code"], error["details"]["rule"], error["details"]["key"]) == (
+        "RULE_INVALID",
+        "Test Bank CSV",
+        "name",
+    )
+    assert "Remove one" in error["details"]["why"]
+    out = error_of(agent_parse(rig, write(tmp_path, CSV)))
+    assert (out["code"], out["details"]["key"]) == ("RULE_INVALID", {"untrusted": "name"})
+
+
+def test_a_header_text_is_looked_for_in_the_rules_own_header_lines_only(rig: SessionRig, tmp_path: Path) -> None:
+    """RT-3: the header lines are read once and shared, each rule seeing only its first `skip_lines_start`."""
+    common = "default_account: Assets:Bank:Checking\ndefault_currency: EUR\ncolumn_count: 5\n"
+    rig.rule(
+        "one.yaml",
+        RULE.format(name="One", more=common + "match: {header: Description}").replace(
+            "skip_lines_start: 2", "skip_lines_start: 1"
+        ),
+    )
+    assert code(parse(rig, write(tmp_path, CSV)))[0] == "RULE_NONE_FITS"  # the title row is its second line
+    rig.rule("two.yaml", RULE.format(name="Two", more=common + "match: {header: Description}"))
+    data = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, CSV)}})
+    assert data["source"]["rule"] == "Two"
+
+
+def test_a_header_text_past_the_first_1024_characters_of_a_line_is_not_read(rig: SessionRig, tmp_path: Path) -> None:
+    common = "default_account: Assets:Bank:Checking\ndefault_currency: EUR\ncolumn_count: 5\n"
+    rig.rule("one.yaml", RULE.format(name="One", more=common + "match: {header: needle}"))
+    far = CSV.replace("Statement of account 0042", "x" * 1024 + "needle")
+    assert code(parse(rig, write(tmp_path, far)))[0] == "RULE_NONE_FITS"
+    near = CSV.replace("Statement of account 0042", "x" * 1018 + "needle")
+    assert (
+        rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, near)}})["source"]["rule"]
+        == "One"
+    )
+
+
+def test_a_stated_opening_balance_row_reaches_the_statement_check(rig: SessionRig, tmp_path: Path) -> None:
+    """A balance-only row before the first line is the stated opening (S0282), kept as the rows are taken (S1509
+    `SourceRows.kept`), so the first line is checked against it rather than the opening worked out from it."""
+    rig.rule("bank.yaml", CSV_RULE)
+    csv = CSV.replace(f"{TITLE}\n", f"{TITLE}\n03/03/2026,OPENING BALANCE,,,1000.00\n")
+    statement = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, csv)}})["source"][
+        "statement"
+    ]
+    assert (statement["opening"], statement["not_checked"], statement["breaks"]) == ("1000.00", [], [])

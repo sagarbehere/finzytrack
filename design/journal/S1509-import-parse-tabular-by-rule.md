@@ -70,3 +70,54 @@
 After the first gate pass's fixes (the changed lines only, IMP-0096): **4 tried, 4 killed** (the rule file's open following a final link, with its new test `test_a_link_put_in_place_after_the_listing_is_not_read`; a non-regular handle read; the first line uncut; a spreadsheet's first line dropped).
 
 **Gates** (at the reported head; see the hand-off report).
+
+## Verifier and red team, round 1 (at e4a2615a)
+
+Verifier: PASS WITH FINDINGS; F9 is class (a), so a fix round under the Full rules. Security red team: no High, 3 Medium, 4 Low.
+
+| ID | Class / severity | Finding | Handling (fix round 1) |
+|---|---|---|---|
+| RT-1 | (e) Medium | `encoding: undefined` (UnicodeError), `"\0"` (ValueError), `"\ud800"` (UnicodeEncodeError) escaped `read_rule`: one 60-byte rule file made every tabular import INTERNAL | fixed: `except (LookupError, ValueError)`; tests in the model, store and hostile files; a hypothesis property over every key (`read_rule` answers a rule or a refusal); the red team's `fuzz_rule.py` clean over every key and all 121 codecs; every codec also read at the reader (`outcomes`, `Headers`) with no escape |
+| RT-2 | (e) Medium | memory: 2 MB of `x` lines took 1.28 GB, a 48 MB answer, 192 MB of session files; unpaged lists; only blank runs collapsed; a 32 MB line with an emoji about 204 MB | fixed for files of one repeated shape (runs of any kind are one entry, both lists; rows taken as read, no list of outcomes; drafts made as the store writes them; CSV lines bounded at 131,072 characters); **the alternating-kinds case stays open pending the owner (BL-1528, options there)**; measured numbers below |
+| RT-3 | (e) Medium | the choice had no stop check; each `match.header` rule reopened the workbook (100 rules × 280 KB XLSX: 25.8 s; 5,000 header texts × 5 MB CSV: 26 s) | fixed: header lines read once per CSV encoding or sheet and shared (`Headers`), at most 64 lines × 1,024 characters; `match` keys at most 16 texts × 256 characters; the stop check before each rule |
+| RT-4 / F4 | (e) Medium | no rule-file size bound (1 MB: 4.3 s, 5 MB: 75.8 s, every call); the stated limit's premise wrong | fixed: 64 KiB, read through the open handle no further than the bound and one chunk; `too_large`; the stated limit removed |
+| RT-5 | Low | a planted rule that fits every file decides the account and sign silently | BL-1526 |
+| RT-6 | Low (policy) | an AI caller can parse any CSV or spreadsheet a rule fits | BL-1527, for the owner |
+| RT-7 | Low | bidi overrides and formula/DDE cells | BL-1525 widened |
+| F1 | (c) | no test killed the blank-run adjacency mutant | `test_v2_blank_runs_mid_body_keep_inv14_on_the_wire` |
+| F2 | (c) money | the given and the account's currency feeding the minor-unit check untested (JPY) | `test_v7_the_currency_read_is_the_one_the_minor_unit_check_reads` (both) |
+| F3 | (c) | the boot's canonical folder to the container untested | `test_S1509_the_opened_container_is_told_the_workspaces_canonical_folder` |
+| F5 | (c) | the reader's stop check untested; WORKSPACE_NOT_OPEN accepted as a pass | `test_a_stop_while_the_rows_are_read_answers_busy` (`MIRROR_UNAVAILABLE {busy}` only) |
+| F6 | (d) | the `Buckets` docstring and B.2's bucket paragraph stated the old shape | both corrected to the as-built rule |
+| F7 | (d) | CAP-IMP-ANCHOR-CHECK and CAP-RECON-IMPORT-CHECK notes stale, tests missing | updated, `test_parse_tabular.py` added |
+| F8 | (d) | `operations.py`'s module docstring lacked the tabular path | written |
+| F9 | (a) Low | two files of one name that both fit answered RULE_NONE_FITS ("make one") | fixed: duplicates kept (`RuleFile.duplicate`), a fitting duplicated name is `RULE_INVALID {rule, key: name}` with "Remove one of them"; tests in choice and parse |
+
+## Decisions, fix round 1
+
+- **Runs of every kind, not only blank** (RT-2): an entry `{row, through, why}` (and `column`, `message` for a rejected run) covers consecutive rows of one kind; INV-14's count stays exact (`rows = lines + the rows each entry covers`). Lossless: every row is still named by its entry.
+- **No cap on the listing in this round**: the owner's "I'd rather not keep any such limits" (B.2) makes a cap on listed rows the owner's call; BL-1528 carries the measured cost of the remaining case (alternating kinds) and the options.
+- **The CSV line bound reuses the XLSX row's** (131,072 characters, an accepted reader rule): a body line past it refuses the file naming its line (before, such a line was refused only when one cell passed the CSV cell limit, and otherwise held whole); a cut line past it keeps its first 131,072 characters and has no cells, so the data-row shape check no longer reads it (stated in B.2: such a line's payee would be listed as `field_long` anyway).
+- **Header lines are shared by encoding or sheet and read through a neutral rule** (RT-3): a sheet's header row is written with `,` whatever the rule's separator; the extent pass of a sheet stays (once per sheet named), since the table's first row and column come from it.
+- **Duplicates are kept with their rules** (F9) so the choice can tell the truth; `RULE_INVALID` with key `name` rather than a new code (the existing refusal names the rule and what to do; an AI caller gets the name wrapped as untrusted text).
+- **Drafts are made as the store writes them** (the first page kept for the answer), so a source of many lines never holds every draft dict (`lines_ok 100000`: 312 → 161 MB peak).
+
+**Measured** (the red team's harness, one process per experiment, capped at 3.5 GB; before at e4a2615a + RT-1, after at this round):
+
+| Experiment | Before: peak RSS / answer / session | After |
+|---|---|---|
+| 1,000,000 `x` lines (2 MB CSV) | 1,286 MB / 47.9 MB / 191.6 MB | 109 MB / 1 KB / 4 KB |
+| 1,000,000 `x,1.00,P` rows (9 MB) | 1,663 MB / 110.9 MB / 443.6 MB | 117 MB / 1 KB / 4 KB |
+| 100,000 `x,1.00,P` rows | 269 MB / 11.0 MB / 44.0 MB | 106 MB / 1 KB / 4 KB |
+| 100,000 good lines | 312 MB / 40 KB / 39.6 MB | 161 MB / 40 KB / 39.6 MB (drafts) |
+| XLSX of 100,000 `x` rows | 239 MB / 4.7 MB / 18.8 MB | 133 MB / 1 KB / 4 KB |
+| XLSX of 1,000,000 `x` rows | 1,309 MB / 47.9 MB / 191.6 MB | 334 MB / 1 KB / 4 KB (34 s) |
+| one 32 MB line, an emoji, as body | 341 MB, refused | 172 MB, refused naming its line |
+| one 32 MB line as a header line | (held whole) | 172 MB, read, cut short |
+| 1,000,000 alternating `x`/`1` rows | (as `x` lines or worse) | **1,778 MB / 77.9 MB / 311.6 MB; 2,215 MB and 174.8 MB through MCP (BL-1528)** |
+| 100 `match.header` rules × 280 KB XLSX | 25.8 s (red team) | 0.7 s |
+| 100 `match.header` rules × 5 MB CSV | | 0.23 s |
+| 100 rules × a 4.7 KB XLSX stating A1:C1048576 | | 0.23 s |
+| 16 header texts × 64 lines | (5,000 texts: 26 s) | 0.19 s |
+
+**Mutants, fix round 1** (every changed check, plus the verifier's four; each in a copy of the tree with `app.__file__` asserted inside it): **19 tried, 18 killed, 1 survived** (`reading-balance-row-dropped`: no operation test read a stated opening balance row); the test `test_a_stated_opening_balance_row_reaches_the_statement_check` added, and that mutant rerun: **1 tried, 1 killed.** Killed: the encoding's ValueError; the `match` bound; the rule-file size bound; duplicates unmarked; F9's fitting duplicate; a named duplicate; the run adjacency (F1); the run's kind; the shared header lines' stop, own-lines slice and width; the reader's stop (F5); the CSV body line bound; a line held whole (`tracemalloc` test); the given currency (F2); `for_statement` dropped (F2); the choice's stop uncaught; the boot's folder (F3).

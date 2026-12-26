@@ -58,7 +58,8 @@ each a text or a list of texts. `file_name` is a shell pattern (`*`, `?`, `[...]
 inside one of the rule's header lines (its first `skip_lines_start` lines), so it needs `skip_lines_start` of at least
 1. A list fits when one of its items does; when both keys are given, both must fit (`app.importing.rules.choice`). A
 key `match` does not know is a warning and is not read, as at the top level; a `match` left with neither key is
-invalid. A rule with no `match` fits no file by itself: it is chosen by its name.
+invalid. Each key takes at most 16 texts of at most 256 characters (S1509 RT-3: every rule's `match` is tried on every
+call). A rule with no `match` fits no file by itself: it is chosen by its name.
 
 A value of the wrong type or out of range makes the rule invalid, naming the key (`RuleInvalid`). A key the format
 does not know is a warning and is not read (CAP-IMP-RULES-TABULAR: "typo warnings first"), so a rule with a typo
@@ -247,6 +248,8 @@ _KEYS: Final = frozenset(
     }
 )
 _MATCH_KEYS: Final = ("file_name", "header")
+MATCH_TEXTS: Final = 16
+MATCH_TEXT: Final = 256
 _NUMBER_MARKS: Final = frozenset("'\N{RIGHT SINGLE QUOTATION MARK}")
 _COLUMN_KEYS: Final = (
     "date",
@@ -290,7 +293,7 @@ def _read(data: Mapping[str, object]) -> RuleRead:
     encoding = _text(data, "encoding", "utf-8")
     try:
         "a".encode(encoding)
-    except LookupError:
+    except (LookupError, ValueError):  # unknown; `undefined` refuses every text; a NUL or a lone surrogate (S1509 RT-1)
         raise _Invalid("encoding", "This is not a text encoding Finzytrack knows.") from None
     fmt = date_format(_text(data, "date_format", "%Y-%m-%d"))
     if isinstance(fmt, Unreadable):
@@ -358,12 +361,8 @@ def _match(data: Mapping[str, object], skip_start: int, warnings: list[RuleWarni
     )
     if not any(k in keys for k in _MATCH_KEYS):
         raise _Invalid("match", "match needs file_name, header or both, each a text or a list of texts.")
-    file_names = _texts(keys["file_name"], "match.file_name") if "file_name" in keys else frozenset[str]()
-    headers = (
-        frozenset(folded_line(t) for t in _texts(keys["header"], "match.header"))
-        if "header" in keys
-        else frozenset[str]()
-    )
+    file_names = _match_texts(keys, "file_name")
+    headers = frozenset(folded_line(t) for t in _match_texts(keys, "header"))
     if headers and skip_start == 0:
         raise _Invalid(
             "match.header",
@@ -434,6 +433,19 @@ def _columns(data: Mapping[str, object], warnings: list[RuleWarning]) -> Columns
         balance=numbers["balance"],
         dr_cr=dr_cr,
     )
+
+
+def _match_texts(keys: Mapping[object, object], key: str) -> frozenset[str]:
+    """`match.<key>`'s texts: at most `MATCH_TEXTS`, each at most `MATCH_TEXT` characters (S1509 RT-3: the choice reads
+    every rule on every call, so a rule's texts bound its cost)."""
+    if key not in keys:
+        return frozenset()
+    texts = _texts(keys[key], f"match.{key}")
+    if len(texts) > MATCH_TEXTS or any(len(t) > MATCH_TEXT for t in texts):
+        raise _Invalid(
+            f"match.{key}", f"match.{key} takes at most {MATCH_TEXTS} texts of at most {MATCH_TEXT} characters each."
+        )
+    return texts
 
 
 def _dr_cr_values(data: Mapping[str, object], columns: Columns) -> DrCrValues | None:

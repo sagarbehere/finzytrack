@@ -4145,7 +4145,7 @@
         "type": "object"
       },
       "Buckets": {
-        "description": "Every row of the file in one bucket (INV-14): `rows = lines + not_transactions + rejected`.",
+        "description": "Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and\n`rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A\nrun of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).",
         "properties": {
           "lines": {
             "title": "Lines",
@@ -12868,7 +12868,7 @@
         "type": "string"
       },
       "NotTransactionRow": {
-        "description": "A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509).",
+        "description": "A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one\nrow `row`; S1509 RT-2).",
         "properties": {
           "row": {
             "title": "Row",
@@ -12898,8 +12898,8 @@
         },
         "required": [
           "row",
-          "why",
-          "through"
+          "through",
+          "why"
         ],
         "title": "NotTransactionRow",
         "type": "object"
@@ -16323,6 +16323,7 @@
         "type": "string"
       },
       "RejectedRow": {
+        "description": "A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`\nthrough `through` (null: the one row `row`; S1509 RT-2).",
         "properties": {
           "column": {
             "title": "Column",
@@ -16336,6 +16337,17 @@
             "title": "Row",
             "type": "integer"
           },
+          "through": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Through"
+          },
           "why": {
             "title": "Why",
             "type": "string"
@@ -16343,6 +16355,7 @@
         },
         "required": [
           "row",
+          "through",
           "column",
           "why",
           "message"

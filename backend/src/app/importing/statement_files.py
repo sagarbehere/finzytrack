@@ -11,15 +11,25 @@ security red team RS-1): a file not of its type is refused from its first bytes,
 `.xlsx` whose bytes are neither a zip archive nor an OLE2 file (`NOT_A_SPREADSHEET`: a web page or a text file saved
 under a spreadsheet's name), and a `.csv` whose bytes are one of them (`WORKBOOK_AS_CSV`). A CSV file's text is checked
 by its rule's reader as it reads (strict decoding: the first byte that is not text in the rule's encoding refuses the
-file), which streams the file in O(1) memory.
+file).
 
-**The rows** (`read_rows`): the CSV reader (`csv_rows.open_csv`, the file read afresh from its start on each pass) or
-the spreadsheet reader (`open_spreadsheet`) through the tabular reader (`tabular.read_rows`); the outcomes listed, with
-the caller's stop check every `STOP_EVERY` rows. `header_lines` gives a rule's header lines for its `match.header`
-(None when the rule cannot read them: its encoding or sheet wrong); `first_line` gives the file's first line for the
-window when no rule fits (`RULE_NONE_FITS`, T15): a CSV file's first line read as UTF-8 (a byte that is not is shown
-as the replacement character), a spreadsheet's first sheet's first row written as one CSV row; at most
-`FIRST_LINE_LIMIT` characters, then ` [cut short]`.
+**The rows** (`outcomes`): the CSV reader (`csv_rows.open_csv`, the file read afresh from its start on each pass) or
+the spreadsheet reader (`open_spreadsheet`) through the tabular reader (`tabular.read_rows`); each outcome taken as it
+is read (`reading.SourceRows`: the lines, the balance rows and the bucket entries, runs of one kind as one entry;
+S1509 RT-2), with the caller's stop check every `STOP_EVERY` rows. **What it holds** (measured, S1509 fix round 1):
+the CSV reader holds one line (at most `csv_rows.LINE_LIMIT` characters) and the rule's footer lines; the XLSX reader
+one row and the workbook's shared strings and formats; the old XLS reader the file and xlrd's book; then the lines
+(their drafts follow) and one entry per run of rows that are not lines.
+
+**The choice's cost** (`Headers`; S1509 RT-3): a rule's `match.header` is looked for in the file's first header lines,
+read once per CSV encoding, or per sheet, the rules name (a sheet's rows through one pass over the sheet for its
+extent), shared by every rule that reads the same: at most `HEADER_LINES` lines of `HEADER_WIDTH` characters each, a
+CSV line as the file has it, a sheet's row cell by cell written as one CSV row with `,`; None when they cannot be read
+in that encoding or from that sheet. The caller's stop check runs before each rule's.
+
+`first_line` gives the file's first line for the window when no rule fits (`RULE_NONE_FITS`, T15): a CSV file's
+first line read as UTF-8 (a byte that is not is shown as the replacement character), a spreadsheet's first sheet's
+first row written as one CSV row; at most `FIRST_LINE_LIMIT` characters, then ` [cut short]`.
 """
 
 from __future__ import annotations
@@ -30,25 +40,27 @@ from typing import BinaryIO, Final
 from app.importing.adapters.compound_file import SIGNATURE
 from app.importing.adapters.ofx import check_head
 from app.importing.adapters.spreadsheet import NOT_A_SPREADSHEET, open_spreadsheet
-from app.importing.core.buckets import CUT_SHORT, RowOutcome, UnreadableFile
+from app.importing.core.buckets import CUT_SHORT, UnreadableFile
 from app.importing.core.csv_rows import open_csv
 from app.importing.core.rows import OpenRows, Part
 from app.importing.core.tabular import ColumnsNotConfirmed, read_rows, row_text
-from app.importing.reading import SourceKind
+from app.importing.reading import SourceKind, SourceRows
 from app.importing.rules.model import RuleInvalid, TabularRule, read_rule
 
 __all__ = [
     "EXTENSIONS",
     "FIRST_LINE_LIMIT",
+    "HEADER_LINES",
+    "HEADER_WIDTH",
     "OFX_EXTENSIONS",
     "STOP_EVERY",
     "WORKBOOK_AS_CSV",
     "FileKind",
+    "Headers",
     "Stopped",
     "file_kind",
     "first_line",
     "head_check",
-    "header_lines",
     "outcomes",
 ]
 
@@ -63,6 +75,10 @@ WORKBOOK_AS_CSV: Final = (
     "The file is a spreadsheet saved under a .csv name. Give it its .xlsx or .xls name, or download the bank's CSV."
 )
 FIRST_LINE_LIMIT: Final = 1024
+HEADER_LINES: Final = 64
+"""The most header lines a rule's `match.header` is looked for in (S1509 RT-3)."""
+HEADER_WIDTH: Final = 1024
+"""The characters of each header line `match.header` reads (S1509 RT-3)."""
 STOP_EVERY: Final = 1024
 _ZIP: Final = b"PK\x03\x04"
 _CHUNK: Final = 1 << 20
@@ -129,38 +145,66 @@ def _open(file: BinaryIO, kind: FileKind, rule: TabularRule) -> OpenRows:
     return open_spreadsheet(file, rule)
 
 
-def header_lines(file: BinaryIO, kind: FileKind, rule: TabularRule) -> list[str] | None:
-    """`rule`'s header lines of the file, as the window shows them (module docstring), or None."""
-    try:
-        lines: list[str] = []
-        for source in _open(file, kind, rule)(rule.skip_start, 0):
-            if source.part is not Part.HEADER:
-                break
-            lines.append(row_text(source, rule).text)
-    except (UnreadableFile, ValueError):  # the rule cannot read this file's header: it does not fit
-        return None
-    return lines
+class Headers:
+    """The header lines a rule's `match.header` is looked for in (module docstring, "The choice's cost"): read once per
+    CSV encoding or per sheet the rules name, shared by every rule that reads the same, at most `HEADER_LINES` lines of
+    at most `HEADER_WIDTH` characters each; the caller's stop check before each rule (`Stopped`)."""
+
+    def __init__(self, file: BinaryIO, kind: FileKind, stopped: Callable[[], bool]) -> None:
+        self._file = file
+        self._kind: FileKind = kind
+        self._stopped = stopped
+        self._read: dict[str | int, list[str] | None] = {}
+
+    def __call__(self, rule: TabularRule) -> list[str] | None:
+        """`rule`'s header lines (its first `skip_lines_start`, at most `HEADER_LINES`), or None when they cannot be
+        read in its encoding or from its sheet."""
+        if self._stopped():
+            raise Stopped
+        key = rule.encoding if self._kind == "csv" else rule.sheet
+        if key not in self._read:
+            self._read[key] = self._lines(key)
+        lines = self._read[key]
+        return None if lines is None else lines[: min(rule.skip_start, HEADER_LINES)]
+
+    def _lines(self, key: str | int) -> list[str] | None:
+        probe = _probe(encoding=key) if isinstance(key, str) and self._kind == "csv" else _probe(sheet=key)
+        if probe is None:
+            return None
+        try:
+            lines: list[str] = []
+            for source in _open(self._file, self._kind, probe)(HEADER_LINES, 0):
+                if source.part is not Part.HEADER:
+                    break
+                lines.append(row_text(source, probe).text[:HEADER_WIDTH])
+        except (UnreadableFile, ValueError):  # not text in this encoding, no such sheet: no rule reading it fits
+            return None
+        return lines
 
 
 def outcomes(
     file: BinaryIO, kind: FileKind, rule: TabularRule, stopped: Callable[[], bool]
-) -> list[RowOutcome] | ColumnsNotConfirmed:
-    """Every row's outcome by `rule`, or the proposal when the rule states no column count; raises `UnreadableFile`
-    for a file the reader refuses and `Stopped` when `stopped()` says so."""
+) -> SourceRows | ColumnsNotConfirmed:
+    """Every row's outcome by `rule`, taken as they are read (`SourceRows`: no list of every outcome), or the proposal
+    when the rule states no column count; raises `UnreadableFile` for a file the reader refuses and `Stopped` when
+    `stopped()` says so."""
     read = read_rows(_open(file, kind, rule), rule)
     if isinstance(read, ColumnsNotConfirmed):
         return read
-    out: list[RowOutcome] = []
+    taken = SourceRows()
     for n, outcome in enumerate(read, 1):
         if n % STOP_EVERY == 0 and stopped():
             raise Stopped
-        out.append(outcome)
-    return out
+        taken.add(outcome)
+    return taken
 
 
-def _probe() -> TabularRule | None:
-    """The rule a spreadsheet's first row is read with for `first_line`: its first sheet, nothing skipped."""
-    read = read_rule({"name": "first line", "columns": {"date": 1, "amount": 2}})
+def _probe(*, encoding: str = "utf-8", sheet: str | int = 0) -> TabularRule | None:
+    """A rule that reads a file's lines as they are, for its header lines and first line: the given encoding or sheet,
+    nothing else of a bank's."""
+    spec: dict[str, object] = {"name": "probe", "encoding": encoding, "columns": {"date": 1, "amount": 2}}
+    spec["sheet_name" if isinstance(sheet, str) else "sheet_index"] = sheet
+    read = read_rule(spec)
     return None if isinstance(read, RuleInvalid) else read.rule
 
 

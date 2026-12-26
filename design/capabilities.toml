@@ -1788,7 +1788,7 @@ id = "CAP-IMP-ANCHOR-CHECK"
 area = "Import"
 capability = "The source account must be an open Assets/Liabilities account over the lines' dates (v0.3 shows only a CSV/XLS hint)"
 v04 = "change"
-v04_note = "validated for every source (review:12 L4-10) **S1500 (A-import I4b part 1):** checked for OFX and QFX sources in `import.parse_file`: a declared account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`), open from its `open` day through its `close` day over every line's date (`ANCHOR_NOT_OPEN`); CSV and XLS sources with the rules (BL-1500)."
+v04_note = "validated for every source (review:12 L4-10) **S1500 (A-import I4b part 1):** checked for OFX and QFX sources in `import.parse_file`: a declared account (`ACCOUNT_UNKNOWN`), Assets or Liabilities by its canonical kind (`ANCHOR_WRONG_KIND`), open from its `open` day through its `close` day over every line's date (`ANCHOR_NOT_OPEN`); CSV and XLS sources with the rules (BL-1500). **S1509:** tabular sources take the same checks, their account given or the rule's `default_account` (`anchor_from: rule`), their currency given, the rule's or the account's one `open` currency (`CURRENCY_NEEDED`)."
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1799,7 +1799,7 @@ demo = "no"
 backlog = ["L4-10"]
 adrs = []
 code = ["backend/src/app/importing/operations.py"]
-tests = ["backend/tests/importing/test_parse_file.py"]
+tests = ["backend/tests/importing/test_parse_file.py", "backend/tests/importing/test_parse_tabular.py"]
 
 [[capability]]
 id = "CAP-IMP-FX-PENDING"
@@ -1860,7 +1860,7 @@ id = "CAP-RECON-IMPORT-CHECK"
 area = "Reconciliation"
 capability = "During import, opening balance + lines = closing balance is checked, and a `balance` assertion is offered (as_of + 1, last fully closed day, not while unsettled pending entries exist)"
 v04 = "new"
-v04_note = "(review:12 §2) The check half is built with the Import vertical (A-import job 3, slice I4; sources: a rule's Balance column and OFX's balance; nothing written); offering and recording the assertion at Register is deferred (owner, 2026-12-09, Q8; BL-0486) **S1500 (A-import I4b part 1):** the check is `app.importing.core.statement` (a Balance column's day groups in the file's own sign, the wrong-way-round pattern, the ledger-sign closing; OFX's closing at the last fully closed day only when the file proves it, owner 2026-12-12); OFX sources carry it in `import.parse_file`; the Balance column's wiring comes with the rules (BL-1500)."
+v04_note = "(review:12 §2) The check half is built with the Import vertical (A-import job 3, slice I4; sources: a rule's Balance column and OFX's balance; nothing written); offering and recording the assertion at Register is deferred (owner, 2026-12-09, Q8; BL-0486) **S1500 (A-import I4b part 1):** the check is `app.importing.core.statement` (a Balance column's day groups in the file's own sign, the wrong-way-round pattern, the ledger-sign closing; OFX's closing at the last fully closed day only when the file proves it, owner 2026-12-12); OFX sources carry it in `import.parse_file`; the Balance column's wiring comes with the rules (BL-1500). **S1509:** wired: a rule mapping a Balance column gives its source `check_balance_column` (the rule's sign as its flip), else `none`."
 status = "partial"
 milestone = "L-A"
 release_blocking = "yes"
@@ -1871,7 +1871,7 @@ demo = "yes: reconciliation-assertions"
 backlog = ["L4-04", "L4.M7", "BL-0486"]
 adrs = []
 code = ["backend/src/app/importing/core/statement.py"]
-tests = ["backend/tests/importing/test_statement.py"]
+tests = ["backend/tests/importing/test_statement.py", "backend/tests/importing/test_parse_tabular.py"]
 
 [[capability]]
 id = "CAP-RECON-AUTO-ACCEPT"

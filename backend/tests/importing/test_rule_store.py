@@ -133,8 +133,8 @@ def test_two_files_with_one_name_are_both_unusable(tmp_path: Path) -> None:
     put(tmp_path, "two.yaml", RULE.format(name="Bank"))
     put(tmp_path, "three.yaml", RULE.format(name="Other"))
     files = read_rules(tmp_path)
-    assert [f.read.why for f in files if isinstance(f.read, Unusable)] == ["duplicate", "duplicate"]
-    assert [f.name for f in files if isinstance(f.read, RuleRead)] == ["Other"]
+    assert [(f.file, f.duplicate) for f in files] == [("one.yaml", True), ("three.yaml", False), ("two.yaml", True)]
+    assert all(isinstance(f.read, RuleRead) for f in files)  # each kept, so the choice can say which name (F9)
 
 
 @pytest.mark.skipif(sys.platform == "win32" or getattr(os, "geteuid", lambda: 0)() == 0, reason="file modes")
@@ -168,3 +168,24 @@ def test_a_link_put_in_place_after_the_listing_is_not_read(tmp_path: Path) -> No
     link = rules_dir(tmp_path) / "linked.yaml"
     os.symlink(outside, link)
     assert store._bytes(link) is None  # pyright: ignore[reportPrivateUsage]
+
+
+def test_a_rule_file_over_64_kib_is_unusable_quoting_nothing(tmp_path: Path) -> None:
+    """S1509 RT-4: the loader costs about 4 s a megabyte on every call; a rule is a few hundred bytes."""
+    put(tmp_path, "big.yaml", RULE.format(name="Big") + "# " + MARK * ((64 * 1024) // len(MARK)) + "\n")
+    assert unusable(tmp_path).why == "too_large"
+
+
+def test_a_rule_file_of_exactly_64_kib_reads(tmp_path: Path) -> None:
+    text = RULE.format(name="Edge")
+    put(tmp_path, "edge.yaml", text + "#" * (64 * 1024 - len(text) - 1) + "\n")
+    assert isinstance(one(tmp_path).read, RuleRead)
+
+
+@pytest.mark.parametrize("encoding", ["undefined", '"\\0"', '"\\ud800"'])
+def test_a_rule_whose_encoding_python_refuses_is_invalid_never_raised(tmp_path: Path, encoding: str) -> None:
+    """S1509 RT-1: one such 60-byte file made every tabular import answer INTERNAL."""
+    put(tmp_path, "enc.yaml", RULE.format(name="Enc") + f"encoding: {encoding}\n")
+    f = one(tmp_path)
+    assert isinstance(f.read, RuleInvalid)
+    assert f.read.key == "encoding"

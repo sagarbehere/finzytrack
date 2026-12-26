@@ -8,8 +8,8 @@ are kept beside the facts in the session's machine-local folder, for Read again,
 `csv`, `xlsx` or `xls`), its rule's name (none for OFX; S1509), its account and where it came from (`detected` from
 the file's OFX account id, `given`, or `rule`, the parsing rule's `default_account`),
 its currency, the lines' first and last dates, where the account's lines end in the ledger (`ledger_ends`, D3), its
-buckets (INV-14: the counts and, for each row that is not a line, its number and reason (a run of blank rows as one
-entry, `through` its last row; S1509), quoting nothing of the file:
+buckets (INV-14: the counts and, for the rows that are not lines, entries of their numbers and reason, a run of rows
+of one kind as one entry `{row, through, ...}`, `SourceRows`; S1509 RT-2), quoting nothing of the file:
 `raw_line` reaches the window only, with slice I6's window-only fields) and its statement check
 (`app.importing.core.statement`).
 
@@ -23,16 +23,25 @@ edits (I6) add the rest of the contract's fields.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 from typing import Any, Final, Literal
 
 from app.domain.money import negated, plain
-from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, RowOutcome, tally
+from app.importing.core.buckets import Line, NotTransaction, NotTransactionWhy, Rejected, RowOutcome
 from app.importing.core.statement import Statement
 
-__all__ = ["FLAG", "AnchorFrom", "SourceKind", "draft_of", "source_facts", "statement_json"]
+__all__ = [
+    "FLAG",
+    "AnchorFrom",
+    "SourceKind",
+    "SourceRows",
+    "draft_of",
+    "source_facts",
+    "source_rows",
+    "statement_json",
+]
 
 type AnchorFrom = Literal["detected", "given", "rule"]
 """Where the source's account came from: the file's OFX account id, the caller, or the parsing rule (S1509)."""
@@ -86,6 +95,60 @@ def statement_json(s: Statement) -> dict[str, Any]:
     }
 
 
+class SourceRows:
+    """A source's outcomes taken one at a time, in row order (S1509 security red team RT-2: no list of every outcome):
+    the lines (each a draft), the rows the statement check reads (`kept`: the lines and the balance-only rows, in the
+    file's order) and the bucket entries. **A run of consecutive rows of one kind is one entry**, `{row, through, why}`
+    (`through` its last row, null for a run of one): a run of not-transaction rows of one `why`, or of rejected rows of
+    one column, `why` and message. So a file of one repeated shape (a sheet's stated range of blank rows, a file of
+    `x` lines) costs a few entries, however many rows; `rows` counts every row (INV-14: `rows = lines + every row each
+    entry covers`). Raises `ValueError` when the rows are not 1, 2, 3, ... in order (a row dropped or counted twice)."""
+
+    def __init__(self) -> None:
+        self.rows = 0
+        self.lines: list[Line] = []
+        self.kept: list[RowOutcome] = []
+        self.not_transactions: list[dict[str, Any]] = []
+        self.rejected: list[dict[str, Any]] = []
+
+    def add(self, outcome: RowOutcome) -> None:
+        self.rows += 1
+        if outcome.row != self.rows:
+            msg = f"row {outcome.row} where row {self.rows} was expected: a row was dropped or counted twice"
+            raise ValueError(msg)
+        match outcome:
+            case Line():
+                self.lines.append(outcome)
+                self.kept.append(outcome)
+            case NotTransaction():
+                if outcome.why is NotTransactionWhy.NO_AMOUNT and outcome.balance is not None:
+                    self.kept.append(outcome)  # an opening or closing balance line: the statement check reads it
+                _entry(self.not_transactions, outcome.row, {"why": str(outcome.why)})
+            case Rejected():
+                _entry(
+                    self.rejected,
+                    outcome.row,
+                    {"column": outcome.column, "why": outcome.why, "message": outcome.message},
+                )
+
+
+def _entry(entries: list[dict[str, Any]], row: int, kind: dict[str, Any]) -> None:
+    """Row `row` of `kind` into `entries`: the last entry's run when it is of that kind and ends on the row before."""
+    last = entries[-1] if entries else None
+    if last is not None and (last["through"] or last["row"]) == row - 1 and all(last[k] == v for k, v in kind.items()):
+        last["through"] = row
+        return
+    entries.append({"row": row, "through": None, **kind})
+
+
+def source_rows(outcomes: Iterable[RowOutcome]) -> SourceRows:
+    """`outcomes` taken into a `SourceRows`."""
+    taken = SourceRows()
+    for outcome in outcomes:
+        taken.add(outcome)
+    return taken
+
+
 def source_facts(
     *,
     source_id: str,
@@ -95,13 +158,12 @@ def source_facts(
     anchor: str,
     anchor_from: AnchorFrom,
     currency: str,
-    outcomes: Sequence[RowOutcome],
+    rows: SourceRows,
     ledger_ends: str | None,
     statement: Statement,
 ) -> dict[str, Any]:
     """A source's facts (the module's docstring)."""
-    buckets = tally(outcomes)
-    lines = [o for o in outcomes if isinstance(o, Line)]
+    lines = rows.lines
     return {
         "source_id": source_id,
         "name": name,
@@ -115,35 +177,13 @@ def source_facts(
         else {"first": min(x.date for x in lines).isoformat(), "last": max(x.date for x in lines).isoformat()},
         "ledger_ends": ledger_ends,
         "buckets": {
-            "rows": buckets.rows,
-            "lines": buckets.lines,
-            "not_transactions": _not_transactions(buckets.not_transactions),
-            "rejected": [
-                {"row": r.row, "column": r.column, "why": r.why, "message": r.message} for r in buckets.rejected
-            ],
+            "rows": rows.rows,
+            "lines": len(lines),
+            "not_transactions": rows.not_transactions,
+            "rejected": rows.rejected,
         },
         "statement": statement_json(statement),
     }
-
-
-def _not_transactions(rows: Sequence[NotTransaction]) -> list[dict[str, Any]]:
-    """The rows that are not transactions, each `{row, why, through}`: a run of consecutive blank rows is one entry
-    from its first row `through` its last (S1509: a sheet's stated range or a file of empty lines makes blank rows for
-    nothing, a million from a few bytes, which listed one by one cost the import a hundred bytes each); any other row
-    is one entry, `through` null."""
-    out: list[dict[str, Any]] = []
-    for n in rows:
-        last = out[-1] if out else None
-        if (
-            n.why is NotTransactionWhy.BLANK
-            and last is not None
-            and last["why"] == NotTransactionWhy.BLANK.value
-            and (last["through"] or last["row"]) == n.row - 1
-        ):
-            last["through"] = n.row
-            continue
-        out.append({"row": n.row, "why": str(n.why), "through": None})
-    return out
 
 
 def draft_of(line: Line, *, source_id: str, anchor: str, currency: str) -> dict[str, Any]:

@@ -11,6 +11,8 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from app.importing.rules.model import Columns, DebitCredit, DrCrValues, RuleInvalid, RuleRead, Sign, read_rule
 from tests.importing import sheets, statements
@@ -436,3 +438,42 @@ def test_an_unknown_match_key_beside_a_known_one_is_a_warning() -> None:
     result = read(with_(MINIMAL, match={"file_name": "*.csv", "filename": "x"}))
     assert [w.key for w in result.warnings] == ["match.filename"]
     assert result.rule.match is not None
+
+
+@pytest.mark.parametrize("encoding", ["undefined", "\0", "\ud800", "nope", "rot_13"])
+def test_an_encoding_python_cannot_read_text_in_is_refused_never_raised(encoding: str) -> None:
+    """S1509 security red team RT-1: `undefined` refuses every text (UnicodeError), a NUL is a ValueError and a lone
+    surrogate a UnicodeEncodeError; each escaped `read_rule`, so one rule file failed every tabular import."""
+    assert refused(with_(MINIMAL, encoding=encoding)).key == "encoding"
+
+
+_VALUES = st.recursive(
+    st.none() | st.booleans() | st.integers() | st.floats() | st.text(max_size=12),
+    lambda inner: st.lists(inner, max_size=3) | st.dictionaries(st.text(max_size=8), inner, max_size=3),
+    max_leaves=8,
+)
+_KEYS = [
+    "name", "separator", "encoding", "skip_lines_start", "skip_lines_end", "date_format", "decimal_separator",
+    "columns", "default_account", "default_currency", "negate_amounts", "sign", "balance_sign", "column_count",
+    "dr_cr_values", "sheet_index", "sheet_name", "match",
+]  # fmt: skip
+
+
+@given(
+    st.dictionaries(st.sampled_from(_KEYS), _VALUES, max_size=6),
+    st.dictionaries(st.sampled_from(["date", "amount", "amount_debit", "payee", "balance", "dr_cr"]), _VALUES),
+)
+@settings(max_examples=400, deadline=None)
+def test_any_value_of_any_key_reads_or_is_refused_never_raised(more: dict[str, Any], columns: dict[str, Any]) -> None:
+    """S1509 RT-1: a rule file's mapping is untrusted, so `read_rule` answers a rule or a refusal for every value."""
+    base: dict[str, Any] = {**MINIMAL, "columns": {"date": 1, "amount": 2, **columns}, "skip_lines_start": 1}
+    assert isinstance(read_rule({**base, **more}), RuleRead | RuleInvalid)
+
+
+def test_match_bounds_its_texts() -> None:
+    """S1509 RT-3: at most 16 texts of at most 256 characters each, so a rule's choice costs a bounded time."""
+    assert read(with_(MINIMAL, skip_lines_start=1, match={"header": ["h"] * 16})).rule.match is not None
+    assert refused(with_(MINIMAL, skip_lines_start=1, match={"header": [f"h{i}" for i in range(17)]})).key == (
+        "match.header"
+    )
+    assert refused(with_(MINIMAL, match={"file_name": "x" * 257})).key == "match.file_name"

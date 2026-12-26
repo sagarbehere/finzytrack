@@ -109,7 +109,7 @@ def test_bytes_that_are_not_text_in_the_encoding_make_the_file_unreadable(data: 
 
 def test_a_cell_beyond_the_csv_limit_makes_the_file_unreadable() -> None:
     """B.3: a quote never closed swallows the rest of the file into one cell; the reader stops at the limit."""
-    with pytest.raises(UnreadableFile, match="far too long"):
+    with pytest.raises(UnreadableFile, match=r"far too long|131,072 characters"):  # a line past the limit (S1509)
         rows(b'2026-03-02,"' + b"x" * 200_000 + b"\n2026-03-03,1.00\n")
 
 
@@ -381,7 +381,7 @@ def test_a_cut_lines_text_is_kept_up_to_the_cell_limit_and_marked_cut_short() ->
     many = ",".join(["x"] * (limit // 2 + 10))  # small cells, past the limit in all
     out = read(f"{many}\n{'y' * 300_000}\n{'z' * limit}\n2026-03-02,-1.00\n".encode(), skip_start=3)
     assert out[0].text == many[:limit] + " [cut short]"
-    assert out[0].cells is not None
+    assert out[0].cells is None  # S1509 RT-2: a line past the limit is never held whole, so it is not read as cells
     assert out[1] == SourceRow(HEADER, None, "y" * limit + " [cut short]")
     assert out[2].text == "z" * limit
     assert out[3] == SourceRow(BODY, ["2026-03-02", "-1.00"])
@@ -437,3 +437,60 @@ def test_no_csv_is_read_without_the_rules_separator_check() -> None:
         if re.search(r"\bcsv\.(reader|DictReader)\(", path.read_text(encoding="utf-8"))
     )
     assert readers == ["app/importing/core/csv_rows.py"]
+
+
+# --- a line past the limit (S1509 security red team RT-2) ----------------------------------------------------------
+
+
+def test_a_body_line_past_the_limit_refuses_the_file_naming_its_line() -> None:
+    """A line of more than 131,072 characters is never held whole (a 32 MB line held four bytes a character): read
+    as a body row, it refuses the file."""
+    with pytest.raises(UnreadableFile, match="line 2 holds more than 131,072 characters"):
+        rows(b"2026-03-01,1.00\n" + "\U0001f600".encode() + b"a" * 200_000 + b"\n2026-03-03,1.00\n", chunk=7)
+
+
+def test_a_cut_line_past_the_limit_keeps_its_first_characters_and_no_cells() -> None:
+    long = "\U0001f600" + "a" * 200_000
+    out = read((long + "\r\n2026-03-01,1.00\r\n").encode(), chunk=5, skip_start=1)
+    assert out[0].cells is None
+    assert out[0].text == (long[:131_072] + " [cut short]")
+    assert [s.cells for s in out[1:]] == [["2026-03-01", "1.00"], []]
+
+
+@pytest.mark.parametrize("chunk", [1, 2, 3, 7])
+def test_a_crlf_split_by_any_read_is_one_line_break(chunk: int) -> None:
+    out = read(b"a,1\r\nb,2\rc,3\nd,4\r\n", chunk=chunk)
+    assert [s.cells for s in out] == [["a", "1"], ["b", "2"], ["c", "3"], ["d", "4"], []]
+
+
+def test_a_line_of_exactly_the_limit_is_read_whole() -> None:
+    cell = "a" * (131_072 - 2)
+    assert rows(f"x,{cell}\r\n".encode()) == [["x", cell], []]
+
+
+def test_a_crlf_split_by_the_readers_own_read_is_one_line_break() -> None:
+    """The text is read a block of characters at a time: a CR that ends one read and an LF that starts the next are
+    one break, never an extra empty line."""
+    from app.importing.core import csv_rows as module
+
+    size = module._READ  # pyright: ignore[reportPrivateUsage]
+    first = "a," + "b" * (size - 3)  # the CR is the read's last character
+    out = read(f"{first}\r\nc,d\r\n".encode())
+    assert [s.cells for s in out] == [["a", "b" * (size - 3)], ["c", "d"], []]
+
+
+def test_a_line_past_the_limit_is_never_held_whole() -> None:
+    """RT-2: a 16 MB line costs the reader its first 131,072 characters, never the line."""
+    import tracemalloc
+
+    data = b"head\n" + b"a" * (16 * 1024 * 1024) + b"\n"
+    chunks = [data[i : i + 65_536] for i in range(0, len(data), 65_536)]
+    tracemalloc.start()
+    try:
+        out = list(csv_rows(chunks, rule_for(), 2, 0))
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert out[1].text is not None
+    assert out[1].text.endswith(" [cut short]")
+    assert peak < 4 * 1024 * 1024

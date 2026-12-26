@@ -2585,7 +2585,9 @@ export interface components {
         };
         /**
          * Buckets
-         * @description Every row of the file in one bucket (INV-14): `rows = lines + not_transactions + rejected`.
+         * @description Every row of the file in one bucket (INV-14): `rows` = `lines` + the rows each `not_transactions` and
+         *     `rejected` entry covers (an entry covers `row` through `through`, or the one row `row` when `through` is null). A
+         *     run of consecutive rows of one kind is one entry, so a file of one repeated shape costs a few entries (S1509 RT-2).
          */
         Buckets: {
             /** Lines */
@@ -5746,7 +5748,8 @@ export interface components {
         NotSavedReason: "hard_linked" | "locked" | "not_a_file" | "permission" | "io_error" | "in_use" | "cloud_unavailable" | "read_back" | "name_not_utf8" | "linked_folder" | "no_drive_id" | "no_folder_id" | "engine_stopped" | "case_twins" | "folder_appeared" | "app_folder_missing" | "outside_folder" | "link_in_copy" | "copy_folder_moved" | "copy_folder_missing" | "unsafe_app_folder";
         /**
          * NotTransactionRow
-         * @description A row that holds no transaction; a run of consecutive blank rows is one, from `row` through `through` (S1509).
+         * @description A run of consecutive rows that hold no transaction, of one `why`: rows `row` through `through` (null: the one
+         *     row `row`; S1509 RT-2).
          */
         NotTransactionRow: {
             /** Row */
@@ -6965,7 +6968,11 @@ export interface components {
         };
         /** @enum {string} */
         Refused: "not_applied" | "not_settled" | "newer" | "an_undo" | "undone" | "newer_after" | "cannot_tell";
-        /** RejectedRow */
+        /**
+         * RejectedRow
+         * @description A run of consecutive rows that could not be read, each at the same column for the same reason: rows `row`
+         *     through `through` (null: the one row `row`; S1509 RT-2).
+         */
         RejectedRow: {
             /** Column */
             column: number;
@@ -6973,6 +6980,8 @@ export interface components {
             message: string;
             /** Row */
             row: number;
+            /** Through */
+            through: number | null;
             /** Why */
             why: string;
         };

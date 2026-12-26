@@ -341,7 +341,13 @@ def test_a_payee_longer_than_its_bound_is_a_listed_row(rig: SessionRig, tmp_path
     data = ofx(trn("-1.00", "N" * 100_000, "20260304", "F-9"), *LINES)
     source = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data)}})["source"]
     assert source["buckets"]["rejected"] == [
-        {"row": 1, "column": 5, "why": "ofx_field_long", "message": source["buckets"]["rejected"][0]["message"]}
+        {
+            "row": 1,
+            "through": None,
+            "column": 5,
+            "why": "ofx_field_long",
+            "message": source["buckets"]["rejected"][0]["message"],
+        }
     ]
     assert "N" * 1025 not in str(source)
 

@@ -244,3 +244,32 @@ def test_the_head_check_refuses_a_file_not_of_its_type_from_its_first_bytes(
     else:
         head_check(name)(file)
     assert file.tell() == 0  # the reader reads from the file's start
+
+
+# --- S1509 fix round 1 (security red team RT-1, RT-2) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("encoding", ["undefined", '"\\0"', '"\\ud800"'])
+def test_a_rule_whose_encoding_python_refuses_beside_a_good_one_changes_nothing(
+    rig: SessionRig, tmp_path: Path, encoding: str
+) -> None:
+    """RT-1: one 60-byte rule file of this shape made every tabular import answer INTERNAL."""
+    rig.rule("poison.yaml", f"name: Poison\ncolumns: {{date: 1, amount: 2}}\nencoding: {encoding}\n")
+    data = parsed(rig, write(tmp_path, b"2026-03-01,1.00,SHOP\n", "march.csv"))
+    assert data["source"]["rule"] == "CSV"
+
+
+@pytest.mark.parametrize(("line", "bucket"), [(b"x\n", "not_transactions"), (b"1\n", "rejected")])
+def test_a_file_of_one_repeated_shape_costs_one_entry(
+    rig: SessionRig, tmp_path: Path, line: bytes, bucket: str
+) -> None:
+    """RT-2: 200,000 rows of one shape (no amount; one cell where the rule says three) are one entry each, so the
+    answer and the import stay small whatever the file's length; the rows are all counted."""
+    r = rig.post("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, line * 200_000, "r.csv")}})
+    buckets = body(r)["data"]["source"]["buckets"]
+    assert buckets["rows"] == 200_001
+    assert (buckets[bucket][0]["row"], buckets[bucket][0]["through"]) == (1, 200_000)
+    assert buckets["not_transactions"][-1] == {"row": 200_001, "through": None, "why": "blank"}  # the empty last line
+    assert len(buckets["not_transactions"]) + len(buckets["rejected"]) == 2
+    assert len(r.content) < 10_000
+    assert sum(len(v) for v in rig.files().values()) < 100_000
