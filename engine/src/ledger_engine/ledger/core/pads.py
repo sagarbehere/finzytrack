@@ -25,8 +25,9 @@ from __future__ import annotations
 import datetime
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
-from ledger_engine.kernel import values
+from ledger_engine.kernel import place, values
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import source_edit as se
 
@@ -74,10 +75,8 @@ def inserted_lines(after: Mapping[str, str], splices: Mapping[str, Sequence[se.S
 def _place(meta: object) -> Place | None:
     if not isinstance(meta, Mapping):
         return None
-    filename, lineno = meta.get("filename"), meta.get("lineno")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    if isinstance(filename, str) and isinstance(lineno, int):
-        return filename, lineno
-    return None
+    at = place.Place.of(cast("place.Meta", meta))  # Beancount's own place (`kernel.place`, S1019)
+    return None if at is None else (at.path, at.line)
 
 
 def plan_fills(entries: Iterable[port.Directive], inserted: frozenset[Place]) -> tuple[Fill, ...]:

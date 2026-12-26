@@ -84,7 +84,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Final, cast
 
-from ledger_engine.kernel import grammar
+from ledger_engine.kernel import grammar, place
 from ledger_engine.ledger import beancount_port as port
 from ledger_engine.ledger.core import entry_keys
 from ledger_engine.ledger.core import semantic_diff as sd
@@ -353,8 +353,8 @@ def find(
             return parsed
         for e in parsed.order:
             if isinstance(e, cls) and e.account == account and entry_keys.digest(entry_keys.entry_key(e)) == digest:
-                lineno = e.meta.get("lineno")
-                placed = type(lineno) is int and parsed.entries.get(lineno) is e
+                lineno = place.lineno(e.meta)  # Beancount's own line (`kernel.place`, S1019)
+                placed = lineno is not None and parsed.entries.get(lineno) is e
                 found.append((path, e, placed))
     if not found:
         return se.Refusal(se.Reason.TARGET_CHANGED, None, f"no {keyword} of the account has that key")
@@ -363,7 +363,7 @@ def find(
     path, entry, placed = found[0]
     if not placed:
         return se.Refusal(se.Reason.NOT_EDITABLE, path, f"the {keyword}'s line is not its own: a lineno key claims it")
-    return se.Target(path, cast("int", entry.meta["lineno"]), entry.date, keyword), entry
+    return se.Target(path, cast("int", place.lineno(entry.meta)), entry.date, keyword), entry
 
 
 # ---- the entry's text, token by token ------------------------------------------------------------------------------
