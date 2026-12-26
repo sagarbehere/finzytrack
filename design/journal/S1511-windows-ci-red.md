@@ -30,5 +30,13 @@
 - Population: the guard's inventory is every collected id of both suites (`pytest --collect-only -q`): backend 14,092 tests, 11 over 1,000 before, 0 after (longest 829); engine 13,968 tests (with the new wiring test), 0 over 1,000 (longest 612).
 
 ## Verifier
+- Round 1, head 11e1fc25 (rebased onto 6a3e244b as 596de0c2 for landing, ahead of S1510's unverified hand-off; the orchestrator): PASS WITH FINDINGS. Both diagnoses confirmed against the job log and `file_read._not_local`; no other tracked file or test string names a Windows device expecting success; collected ids base vs head differ only by the 7 new guard tests, the 14 renamed ids map one to one; the guard refuses at collection in one process and under xdist (exit 4, no INTERNALERROR); 6 of 7 wiring mutants killed.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| F1 | Low | (c) | The worker short-circuit (`workerinput` early return) is not pinned: with it removed, xdist 3.8.0 still ends the run with exit 4 and no INTERNALERROR. Dropped (orchestrator): no wrong outcome either way; the branch keeps the refusal in one place (the controller) whatever a later xdist does with a worker's UsageError, and pinning it would test xdist, not us. |
+
+- Open: the Windows pass of the two failing tests is proven by lane/import's next CI run.
 
 ## Retro
+- Two Windows-only failures, both test-side: a reserved device name used as a fixture's file name, and pytest ids carrying a 140 KB parameter. The guard stops the second kind from landing again; the first is held by the port's own refusal tests. For briefs: a hostile-input test names its files plainly, never after the input.
