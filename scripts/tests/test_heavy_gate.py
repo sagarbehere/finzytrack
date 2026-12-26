@@ -107,7 +107,7 @@ class Rig(unittest.TestCase):
                 self.reads = 0
                 self.buf = io.StringIO()
                 super().__init__(test.folder, read=self.read, sleep=self.sleep, clock=lambda: self.now,
-                                 interval=interval, spacing=spacing, out=self.buf)
+                                 interval=interval, spacing=spacing, out=self.buf, monotonic=lambda: self.now)
 
             def read(self) -> hg.Reading:
                 r = readings[min(self.reads, len(readings) - 1)]
@@ -845,6 +845,98 @@ class Watchdog(Rig):
         wait_until(lambda: not running(tool), "the gated tool finished")
         wait_until(free, "the gate's lock is free again")
 
+    def test_a_failure_after_the_first_pass_leaves_its_processes_recorded(self) -> None:
+        """Fix round 1, F2 (the verifier's R1): the second pass's `ps` fails (a fork refused in a squeeze) after the
+        first pass's SIGSTOP. The first pass was recorded before it stopped anything, so every resume path finds it."""
+        self.take("a")
+        b = self.take("b")
+        real, calls = hg.process_table, [0]
+
+        def flaky() -> dict[int, hg.Proc]:
+            calls[0] += 1
+            if calls[0] == 2:
+                raise BlockingIOError(35, "Resource temporarily unavailable")
+            return real()
+
+        with mock.patch.object(hg, "process_table", flaky), self.assertRaises(OSError):
+            self.step(10)
+        self.assertTrue(stopped(b.pid))
+        lease = json.loads((self.folder / f"slot-{self.leases_by_label['b'].slot}.json").read_text())
+        self.assertIn(b.pid, [p for p, _ in lease["paused"]["pids"]])
+        self.g.resume_all()
+        self.assertFalse(stopped(b.pid), "a stopped process no resume path knew")
+
+    def test_a_failed_record_stops_nothing(self) -> None:
+        """Record first, act second: when the record cannot be written, nothing is stopped."""
+        self.take("a")
+        b = self.take("b")
+        with mock.patch.object(self.g, "_write", side_effect=OSError(28, "No space left on device")), \
+                self.assertRaises(OSError):
+            self.step(10)
+        self.assertFalse(stopped(b.pid))
+
+    def test_the_second_pass_stops_what_started_meanwhile(self) -> None:
+        """Fix round 1, F5 (the verifier's m2): a process the run starts between the first pass and the second is
+        stopped by the second."""
+        self.take("a")
+        b = self.take("b")
+        late = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.work["late"] = late
+        real, calls = hg.process_table, [0]
+
+        def with_late_child() -> dict[int, hg.Proc]:
+            calls[0] += 1
+            table = real()
+            if calls[0] < 2:
+                table.pop(late.pid, None)  # not started yet at the first pass
+            else:  # started meanwhile, below the paused command
+                p = table[late.pid]
+                table[late.pid] = hg.Proc(p.pid, b.pid, p.pgid, p.stat, p.start, p.command)
+            return table
+
+        with mock.patch.object(hg, "process_table", with_late_child):
+            self.step(10)
+        self.assertTrue(stopped(b.pid))
+        self.assertTrue(stopped(late.pid), "the second pass did not stop a process started meanwhile")
+        self.g.release(self.leases_by_label["b"])
+        self.assertFalse(stopped(late.pid))
+
+    def test_an_older_copys_free_of_a_paused_lease_is_resumed_from_the_ledger(self) -> None:
+        """Fix round 1, F3: an older copy of the gate frees a dead holder's paused lease by deleting it, without
+        resuming its checks (in sessions of their own, no kernel SIGCONT reaches them). The ledger keeps the pause,
+        and `reconcile` (each watchdog step, and before the monitor ends) resumes it."""
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        self.assertTrue(stopped(b.pid))
+        (self.folder / f"slot-{self.leases_by_label['b'].slot}.json").unlink()  # the older copy's free
+        self.assertTrue(stopped(b.pid))
+        with self.g.mutex():
+            events = self.g.reconcile()
+        self.assertFalse(stopped(b.pid))
+        self.assertIn("its lease is gone", events[0])
+        self.assertFalse((self.folder / "paused.json").exists())
+
+    def test_a_wall_clock_moved_back_does_not_hold_a_pause(self) -> None:
+        """Fix round 1, F6 (the verifier's R3): the resume interval is on the monotonic clock."""
+        wall, mono = [1000.0], [500.0]
+        g = hg.Gate(self.folder, clock=lambda: wall[0], monotonic=lambda: mono[0], interval=30.0, spacing=0.0,
+                    out=io.StringIO())
+        self.take("a")
+        b = self.take("b")
+
+        def step(free: float, good: float | None) -> tuple[list[str], float | None]:
+            with g.mutex():
+                return g.watch(g._holders(), hg.Reading(1.0, free, None), good)
+
+        step(10, None)
+        self.assertTrue(stopped(b.pid))
+        _, good = step(80, None)
+        wall[0] -= 3600  # the wall clock moves back an hour
+        mono[0] += 30
+        step(80, good)
+        self.assertFalse(stopped(b.pid), "a wall clock moved back held the pause")
+
     def test_a_release_resumes_what_a_pause_stopped(self) -> None:
         self.take("a")
         b = self.take("b")
@@ -939,10 +1031,10 @@ class TheMonitor(Rig):
         self.set_readings("1 10\n")
         wait_until(lambda: stopped(cmd_b), "the newest run was paused")
         self.assertFalse(stopped(cmd_a))
-        self.assertIn("PAUSE slot", self.log())
+        wait_until(lambda: "PAUSE slot" in self.log(), "the pause is in the log")  # written after the lock
         self.set_readings("1 80\n")
         wait_until(lambda: not stopped(cmd_b), "the run resumed")
-        self.assertIn("RESUME slot", self.log())
+        wait_until(lambda: "RESUME slot" in self.log(), "the resume is in the log")
         stop_b.touch()
         stop_a.touch()
         self.assertEqual(b.wait(timeout=BACKSTOP_S), 0)
@@ -966,6 +1058,47 @@ class TheMonitor(Rig):
                 self.assertEqual([x["label"] for x in self.leases()], ["a"])
                 stop_a.touch()
                 a.wait(timeout=BACKSTOP_S)
+
+    def test_the_monitor_resumes_a_recorded_pause_whose_lease_is_gone(self) -> None:
+        """Fix round 1, F3: a pause in the ledger whose lease is gone (an older copy freed it) is resumed by the
+        monitor's next step."""
+        a, stop_a = self.hold("a")
+        orphan = subprocess.Popen(["sleep", "60"], start_new_session=True)
+        self.addCleanup(lambda: (os.kill(orphan.pid, signal.SIGCONT), orphan.kill(), orphan.wait()))
+        os.kill(orphan.pid, signal.SIGSTOP)
+        wait_until(lambda: stopped(orphan.pid), "stopped")
+        with open(self.folder / "mutex", "a") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            (self.folder / "paused.json").write_text(json.dumps({"3:0123abcd": [[orphan.pid,
+                                                                                hg.identity(orphan.pid)]]}))
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        wait_until(lambda: not stopped(orphan.pid), "the monitor resumed the orphaned pause")
+        wait_until(lambda: "its lease is gone" in self.log(), "the resume is in the log")
+        stop_a.touch()
+        a.wait(timeout=BACKSTOP_S)
+
+    def test_a_monitor_killed_outright_is_replaced_and_the_pause_still_ends(self) -> None:
+        """Fix round 1, F5 (the verifier's m3): a monitor killed with SIGKILL (no clean end) is started again by the
+        paused run's gate, and the new one resumes the run when memory is back."""
+        self.env["FT_HEAVY_GATE_ENSURE_S"] = "0.5"
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        first = self.monitor_pid()
+        assert first is not None
+        os.kill(first, signal.SIGKILL)
+        wait_until(lambda: not running(first), "the monitor died")
+        self.assertTrue(stopped(cmd_b))  # SIGKILL: no clean end resumed it
+        wait_until(lambda: self.monitor_pid() not in (None, first) and running(self.monitor_pid() or 0),
+                   "a new monitor started")
+        self.set_readings("1 80\n")
+        wait_until(lambda: not stopped(cmd_b), "the new monitor resumed the run")
+        stop_a.touch()
+        stop_b.touch()
+        a.wait(timeout=BACKSTOP_S)
+        b.wait(timeout=BACKSTOP_S)
 
     def test_a_killed_monitor_leaves_nothing_stopped(self) -> None:
         a, stop_a = self.hold("a")
@@ -1037,7 +1170,7 @@ class TheCheckTimer(unittest.TestCase):
     def test_the_pause_is_read_from_the_slots_lease(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            now = time.time()
+            now = time.monotonic()  # fix round 1 (F6): pauses are on the monotonic clock
             (folder / "slot-2.json").write_text(json.dumps(
                 {"label": "pre-push-full", "token": "abcd", "pids": [], "since": now - 100, "kind": "pid",
                  "watch": 1, "pauses": [[now - 50, None]], "paused": {"since": now - 50, "why": "low", "pids": []}}))
@@ -1048,6 +1181,20 @@ class TheCheckTimer(unittest.TestCase):
             self.assertAlmostEqual(seconds, 50, delta=2)
             self.assertEqual(why, "low")
             self.assertIsNone(self.gt.heavy_slot_pauses({"FT_HEAVY_GATE_DIR": tmp}))
+
+    def test_a_check_under_a_paused_slot_runs_past_its_limit(self) -> None:
+        """End to end through the slot's lease: the paused time since the check started (on the monotonic clock,
+        the clock of its limit; F6) is added to its limit. The lease holds an open span and no `paused` record, so
+        only the arithmetic keeps the check running, not "paused now"."""
+        with tempfile.TemporaryDirectory() as tmp:
+            now = time.monotonic()
+            (Path(tmp) / "slot-1.json").write_text(json.dumps(
+                {"label": "pre-push-full", "token": "abcd", "pids": [], "since": 0, "kind": "pid", "watch": 1,
+                 "pauses": [[now, None]]}))
+            pauses = self.gt.heavy_slot_pauses({"FT_HEAVY_SLOT": "1:abcd", "FT_HEAVY_GATE_DIR": tmp})
+            with mock.patch.object(self.gt, "POLL_S", 0.05):
+                out = self.gt.run_check(["sleep", "1"], REPO, 0.3, True, pauses)
+            self.assertEqual(out.status, "passed")
 
     def test_the_recorded_time_leaves_the_pause_out(self) -> None:
         gt = self.gt
@@ -1060,8 +1207,8 @@ class TheCheckTimer(unittest.TestCase):
     def test_stopping_a_paused_check_sends_it_the_stop_at_once(self) -> None:
         """Ctrl-C or SIGTERM to the hook while its check is paused: the check gets SIGTERM and SIGCONT, so its own
         SIGTERM handler runs (a stopped process runs no handler, and would be killed by SIGKILL, GRACE_S later)."""
-        code = "import signal, sys, time\nsignal.signal(signal.SIGTERM, lambda *_: sys.exit(7))\nprint(1, flush=True)\n" \
-               "time.sleep(60)"
+        code = ("import signal, sys, time\nsignal.signal(signal.SIGTERM, lambda *_: sys.exit(7))\n"
+                "print(1, flush=True)\ntime.sleep(60)")
         proc = subprocess.Popen([PY, "-c", code], start_new_session=True, stdout=subprocess.PIPE, text=True)
         assert proc.stdout is not None
         proc.stdout.readline()  # its handler is in place
