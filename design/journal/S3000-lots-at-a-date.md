@@ -62,3 +62,6 @@
 ## Golden changes
 
 ## Retro
+- Landing (orchestrator, 2026-12-26): verifier round 1 at ead4cff7, PASS WITH FINDINGS (F-1, F-2 Low; its 300-ledger fuzzer and the excluded ledgers matched Beancount at every date); finance red team, one run at ead4cff7, no High (Finding 1 Medium, a false text-equality claim; Finding 2 Low, a stated limit). Fix round 1 (cd811eef) changed tests and docs only, so no fresh round (PROCESS.md §3: a fix that changes only tests or docs needs none). Lands at the verifier's head's grandchild (cd811eef, then this commit).
+- What worked: weighting by PROCESS.md's rule instead of the slice table's label turned a "Light" D1 into a Full slice with an oracle; the red team's realistic `{{total}}` lots found the one claim the oracle could not see.
+- Cheaper gate: the design's slice table (B.10) called D1 Light and said D1-D3 need nothing; both were false against the code, found only when the lane started (BL-3001). A design's Order and weight columns should be checked against the code by the commit slice's verifier, not first by the implementer.
