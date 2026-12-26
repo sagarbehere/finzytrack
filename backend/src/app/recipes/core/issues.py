@@ -31,6 +31,7 @@ __all__ = [
     "CodeSpec",
     "Issue",
     "Severity",
+    "cut",
     "holes",
     "issue",
     "pointer",
@@ -132,8 +133,8 @@ def specs() -> tuple[CodeSpec, ...]:
         CodeSpec(
             Code.OVERLAP_NOT_CHECKED,
             "note",
-            "Finzytrack did not check whether the places of the last {count} widgets overlap: the dashboard has too"
-            " many widgets to compare them all.",
+            "Finzytrack did not compare the places of {count} widgets with every other widget's place: the dashboard"
+            " has too many widgets to compare them all.",
             "Check those places by eye, or split the dashboard.",
         ),
     )
@@ -174,12 +175,34 @@ def issue(code: Code, path: str, *, suggestion: str | None = None, **args: ArgVa
     if holes(spec.template) != frozenset(args):
         msg = f"{code}: args {sorted(args)} do not fill the holes {sorted(holes(spec.template))}"
         raise ValueError(msg)
-    return Issue(spec.severity, code, dict(args), path, suggestion=suggestion)
+    return Issue(
+        spec.severity,
+        code,
+        {k: cut(v) if isinstance(v, str) else v for k, v in args.items()},
+        path,
+        suggestion=suggestion,
+    )
 
 
 _ESCAPE: Final = re.compile(r"[~/]")
 
 
+MAX_ECHO: Final = 120
+"""The most characters of the recipe's own text an issue repeats in one value (a title, a key, a step id, a name):
+longer ones are cut, with an ellipsis, so an answer's size never multiplies a long text by its issues (S2500 fix
+round 2, RT-H2 / V2-F3)."""
+MAX_PART: Final = 64
+"""The most characters of one part of an issue's place: a longer key is cut, with an ellipsis (RT-H2). Such a place is
+no exact pointer; the window and the AI still see which object holds it."""
+
+
+def cut(text: str, limit: int = MAX_ECHO) -> str:
+    """`text`, or its first `limit - 1` characters and an ellipsis."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def pointer(*parts: str | int) -> str:
-    """The JSON Pointer (RFC 6901) of `parts`: "" for the whole document."""
-    return "".join("/" + _ESCAPE.sub(lambda m: "~0" if m.group() == "~" else "~1", str(p)) for p in parts)
+    """The JSON Pointer (RFC 6901) of `parts`, each part cut to `MAX_PART`: "" for the whole document."""
+    return "".join(
+        "/" + _ESCAPE.sub(lambda m: "~0" if m.group() == "~" else "~1", cut(str(p), MAX_PART)) for p in parts
+    )

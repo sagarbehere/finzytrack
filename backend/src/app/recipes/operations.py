@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Final, Literal, Self
 
-from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, Field, StrictInt, StrictStr, model_validator
 
 from app.ops.context import OpContext
 from app.ops.fields import Untrusted
@@ -40,7 +40,7 @@ class ValidateInput(BaseModel, frozen=True, extra="forbid"):
     one."""
 
     text: StrictStr | None = None
-    document: dict[str, JsonValue] | None = None
+    document: dict[str, Any] | None = None  # any JSON: the MCP server reads a fraction as a Decimal (RT-M1)
 
     @model_validator(mode="after")
     def _exactly_one(self) -> Self:

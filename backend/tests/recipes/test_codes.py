@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
+from pathlib import Path
 
 import pytest
 
@@ -19,46 +20,25 @@ from tests.recipes.support import month, text_of
 
 pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
 
-B3_CODES = frozenset(
-    [
-        "JSON_SYNTAX",
-        "FORMAT_NEWER",
-        "FORMAT_TOO_OLD",
-        "UPGRADED",
-        "UNKNOWN_KEY",
-        "MISSING_KEY",
-        "BAD_VALUE",
-        "DUPLICATE_ID",
-        "UNKNOWN_REF",
-        "CYCLE",
-        "UNKNOWN_NAME",
-        "DROPPED",
-        "DEPRECATED",
-        "BAD_ARG",
-        "SHAPE",
-        "NOT_ADDITIVE",
-        "MARKUP",
-        "URL_IN_OPTION",
-        "SQL_REFUSED",
-        "SQL_ERROR",
-        "BQL_REFUSED",
-        "BQL_UNCHECKED",
-        "AREA_OVERLAP",
-        "NOT_SHOWN",
-        "FLOAT_MONEY",
-        "COMPAT_NAME",
-        "COMPAT_BOOL",
-        "NO_CURRENCY",
-        "RECIPE_TOO_LARGE",
-    ]
-)
-INTERIM = frozenset({"FORMAT_NOT_YET_READ"})  # BL-2500: until BC3a
-ADDED = frozenset({"OVERLAP_NOT_CHECKED"})  # S2500 fix round 1 (V1-F2): the overlap check's bound, said
+SPEC = Path(__file__).resolve().parents[3] / "design/specs/verticals/B-dashboards-core.md"
+
+
+def b3_codes() -> frozenset[str]:
+    """The codes B.3's "An issue" paragraph lists (read from the spec, so the test follows it, not the code)."""
+    text = SPEC.read_text(encoding="utf-8")
+    start = text.index("**An issue:**")
+    paragraph = text[start : text.index("\n", start)]
+    listed = paragraph[paragraph.index("Codes (closed registry") :]
+    return frozenset(re.findall(r"`([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+|[A-Z]{4,})`", listed))
+
+
+INTERIM = frozenset({"FORMAT_NOT_YET_READ"})  # BL-2500: until BC3a (named in B.3's "Bounded answers" as BL-2500's)
 
 
 def test_every_code_is_b3s_or_the_named_interim_one_and_has_its_words() -> None:
     assert [spec.code for spec in specs()] == list(Code)  # one entry per code, in order
-    assert {c.value for c in Code} <= B3_CODES | INTERIM | ADDED
+    assert {"JSON_SYNTAX", "OVERLAP_NOT_CHECKED", "RECIPE_TOO_LARGE"} <= b3_codes()  # the reading finds the list
+    assert {c.value for c in Code} <= b3_codes() | INTERIM
     for spec in specs():
         assert spec.template.strip()
         assert spec.next_step.rstrip().endswith(".")

@@ -299,7 +299,8 @@ class _Checker:
     def overlaps(self, placed: Sequence[tuple[int, str | None, Area]]) -> None:
         """One warning per widget whose place overlaps another's, naming the first such widget it meets (so at most
         one issue per widget, never one per pair; S2500 V1-F2). The pairs compared are at most `MAX_PAIR_CHECKS`;
-        past that the widgets not yet compared get one note, `OVERLAP_NOT_CHECKED`, with their count."""
+        past that one note, `OVERLAP_NOT_CHECKED`, counts the placed widgets not compared with every other one (the
+        widget where the bound was met included; V2-L3)."""
         named: dict[int, str] = {}
         checks = 0
         for a, (i, title, area) in enumerate(placed):

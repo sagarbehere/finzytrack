@@ -13,13 +13,18 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
+from app.recipes.core.issues import MAX_ECHO
 from app.recipes.usecases.check import (
+    DEPTH_RULE,
     MAX_DEPTH,
+    MAX_ISSUE_BYTES,
+    MAX_ISSUES,
     MAX_RECIPE_BYTES,
     FormatNewer,
     RecipeTooLarge,
@@ -175,8 +180,10 @@ print(time.perf_counter() - start)
 """
 
 
-def _seconds(text: str, limit: float) -> float:
-    """How long `check_text(text)` takes in a child process; stopped at `limit` seconds, it counts as forever."""
+def _seconds(text: str, limit: float) -> tuple[float, float]:
+    """How long `check_text(text)` takes in a child process (timed inside it, so the interpreter's start is not
+    counted), and the child's whole time; a child stopped at `limit` seconds counts as forever."""
+    start = time.perf_counter()
     try:
         done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
             [sys.executable, "-c", CHILD],
@@ -188,8 +195,8 @@ def _seconds(text: str, limit: float) -> float:
             cwd=Path(__file__).resolve().parents[2],
         )
     except subprocess.TimeoutExpired:
-        return float("inf")
-    return float(done.stdout.strip())
+        return float("inf"), float("inf")
+    return float(done.stdout.strip()), time.perf_counter() - start
 
 
 def _braces(n: int) -> str:
@@ -213,13 +220,17 @@ def _long_key(n: int) -> str:
 def test_V1_F1_a_hostile_text_at_the_cap_takes_about_as_long_as_a_plain_one(hostile: Callable[[int], str]) -> None:
     """Linear scans (V1-F1): a text at the size cap built to make a scan quadratic takes at most 20 times as long as a
     plain text of the same size (a lazy token scan took about 12 minutes there). Relative, never a fixed budget: both
-    are timed in the same way, and the hostile one is stopped at 20 times the plain one."""
+    are timed inside their child, so an interpreter slow to start under load decides nothing."""
     n = MAX_RECIPE_BYTES - 200
     plain = '{"schemaVersion": 3, "description": "' + "a" * n + '"}'
-    base = max(_seconds(plain, 600), 0.01)
+    base, wall = _seconds(plain, 600)
+    base = max(base, 0.01)
     text = hostile(n)
     assert len(text.encode()) <= MAX_RECIPE_BYTES
-    assert _seconds(text, 21 * base) <= 20 * base
+    # the child is stopped well past the bound: its start under load (the plain child's whole time, three times over)
+    # never decides the outcome; the check's own time does (S2500 fix round 2: no flake under load)
+    spent, _ = _seconds(text, 3 * wall + 21 * base)
+    assert spent <= 20 * base
 
 
 def test_V1_F5_a_lone_surrogate_in_a_key_is_an_issue_at_the_object_holding_it() -> None:
@@ -228,3 +239,84 @@ def test_V1_F5_a_lone_surrogate_in_a_key_is_an_issue_at_the_object_holding_it() 
     assert (one.code.value, one.path, one.widget) == ("BAD_VALUE", "/widgets/0/visualization", None)
     (two,) = check_text('{"schemaVersion": 3, "x": {"k\\udfff": 1}}').issues
     assert (two.code.value, two.path) == ("BAD_VALUE", "/x")
+
+
+def test_RT_L3_a_whole_number_past_pythons_digit_limit_is_too_large_not_too_deep() -> None:
+    text = text_of(month()).replace('"columns": 12', '"columns": ' + "1" * 5000)
+    (one,) = check_text(text).issues
+    assert (one.code.value, dict(one.args)["reason"]) == ("JSON_SYNTAX", "it holds a number too large to read")
+
+
+def test_V2_F1_a_key_of_over_4300_ascii_digits_is_an_unknown_key_never_internal() -> None:
+    for at in ("", "/layout", "/widgets/0", "/widgets/0/steps/0"):
+        doc = changed(at, "9" * 5000, 1)
+        for checked in (check_text(text_of(doc)), check_value(doc)):
+            (one,) = checked.issues
+            assert (one.code.value, one.path) == ("UNKNOWN_KEY", at + "/" + "9" * 63 + "…")
+
+
+def test_V2_errors_come_first_when_the_list_is_capped() -> None:
+    doc = month()
+    doc["steps"] = [{"id": "shared", "kind": "sql", "sql": "SELECT 1"}]
+    hidden = [
+        {"id": f"h{i}", "title": f"H{i}", "visualization": {"type": "kpi"}, "output": "shared"} for i in range(1100)
+    ]
+    bad = {"id": "bad", "title": "Bad", "area": "0 / 1 / 2 / 2", "visualization": {"type": "kpi"}, "output": "shared"}
+    doc["widgets"] = [doc["widgets"][0], *hidden, bad]
+    checked = check_text(text_of(doc))
+    assert checked.total == 1101
+    assert len(checked.issues) == MAX_ISSUES
+    first = checked.issues[0]
+    assert (first.severity, first.code.value, first.path) == ("error", "BAD_VALUE", "/widgets/1101/area")
+    assert first.line is not None  # placed in the text, as every listed issue is
+
+
+def test_RT_H2_echoed_texts_are_cut_and_repeated_issues_collapse() -> None:
+    doc = month()
+    doc["widgets"][0]["title"] = "T" * 500 + "{{x}}" * 2000
+    doc["widgets"][0]["steps"][0]["inputs"] = ["n" * 500]
+    issues = check_text(text_of(doc)).issues
+    assert [i.code.value for i in issues] == ["BAD_VALUE", "UNKNOWN_REF"]  # 2,000 identical token issues: one
+    for one in issues:
+        assert one.widget is not None
+        assert len(one.widget) == MAX_ECHO
+        assert one.widget.endswith("…")
+    assert dict(issues[1].args)["name"] == "n" * (MAX_ECHO - 1) + "…"
+
+
+def test_V2_L2_a_steps_key_named_as_a_union_branch_is_placed_on_the_step() -> None:
+    doc = changed("/widgets/0/steps/0", "sql step", 1)
+    (one,) = check_value(doc).issues
+    assert (one.code.value, one.path) == ("UNKNOWN_KEY", "/widgets/0/steps/0/sql step")
+
+
+def test_the_depth_rules_words_name_the_depth() -> None:
+    assert f" {MAX_DEPTH} " in DEPTH_RULE
+
+
+def test_RT_H1_a_document_nested_past_the_limit_is_told_by_the_depth_rule() -> None:
+    deep: dict[str, object] = {}
+    node = deep
+    for _ in range(3_000):
+        child: dict[str, object] = {}
+        node["a"] = child
+        node = child
+    (one,) = check_value({"schemaVersion": 3, "x": deep}).issues
+    assert (one.code.value, dict(one.args)) == ("BAD_VALUE", {"rule": DEPTH_RULE})
+
+
+def test_RT_H2_the_listed_issues_stop_at_their_byte_budget() -> None:
+    doc = month()
+    node: dict[str, object] = {}
+    args: dict[str, object] = {"a": node}
+    for i in range(55):  # each issue's place: 57 parts of 64 characters, about 3.7 KB
+        child: dict[str, object] = {}
+        node[f"{i}" + "k" * 100] = child
+        node = child
+    node["v"] = [f"{{{{params.p{i}}}}}" for i in range(2_000)]
+    doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": args}]
+    checked = check_value(doc)
+    assert checked.total == 2_000
+    assert 50 < len(checked.issues) < MAX_ISSUES
+    listed = sum(len(i.path) + len(i.template) + sum(len(str(v)) for v in i.args.values()) for i in checked.issues)
+    assert listed <= MAX_ISSUE_BYTES

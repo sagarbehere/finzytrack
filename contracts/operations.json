@@ -3287,9 +3287,6 @@
         "idempotent": true
       },
       "input": {
-        "$defs": {
-          "JsonValue": {}
-        },
         "additionalProperties": false,
         "description": "The recipe to check: its `text` (JSON, as written in the editor) or its `document` (a JSON object); exactly\none.",
         "properties": {
@@ -3308,9 +3305,7 @@
           "document": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "$ref": "#/$defs/JsonValue"
-                },
+                "additionalProperties": true,
                 "type": "object"
               },
               {

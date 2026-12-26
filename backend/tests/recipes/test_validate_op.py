@@ -203,3 +203,33 @@ def test_V1_F2_an_answer_lists_at_most_1000_issues_and_counts_them_all(rig: Rig)
 def test_an_ai_caller_is_refused_a_newer_format_with_the_registrys_words(rig: Rig) -> None:
     refusal = error_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": {"schemaVersion": 7}}))
     assert refusal["code"] == "FORMAT_NEWER"
+
+
+@pytest.mark.parametrize("number", ["1.5", "1E2", "-0.0", "3.0", "2.5e-3"])
+def test_RT_M1_an_ai_caller_may_send_fractions_and_exponents(rig: Rig, number: str) -> None:
+    """The MCP server reads a fraction or an exponent as a `Decimal`; the document is checked as the text form reads it
+    (a float), never refused as a whole."""
+    doc = month()
+    doc["params"][0]["min"] = 0
+    message = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "dashboards_validate", "arguments": {"workspace": K, "document": doc}},
+    }
+    raw = json.dumps(message).replace('"min": 0', '"min": ' + number).encode()
+    sent = rig.agent().post(raw)
+    assert sent.status_code == 200
+    answer = json.loads(sent.content)
+    data = answer["result"]["structuredContent"]
+    assert data["issues"] == []
+    assert json.loads(data["document"]["untrusted"])["params"][0]["min"] == float(number)
+
+
+def test_RT_M1_a_column_count_written_as_a_fraction_is_one_issue_in_both_forms(rig: Rig) -> None:
+    doc = month()
+    doc["layout"]["columns"] = 12.0
+    by_text = body(rig.post({"text": text_of(doc)}))["data"]["issues"]
+    by_ai = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))["issues"]
+    assert [(i["code"], i["path"]) for i in by_text] == [("BAD_VALUE", "/layout/columns")]
+    assert [(i["code"], i["path"]["untrusted"]) for i in by_ai] == [("BAD_VALUE", "/layout/columns")]

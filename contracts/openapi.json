@@ -8608,7 +8608,6 @@
         "title": "JobCancelledProblem",
         "type": "object"
       },
-      "JsonValue": {},
       "KeepAction": {
         "additionalProperties": false,
         "description": "Reverses a delete of the same rows (Keep, R2-D15).",
@@ -17084,9 +17083,7 @@
           "document": {
             "anyOf": [
               {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/JsonValue"
-                },
+                "additionalProperties": true,
                 "type": "object"
               },
               {

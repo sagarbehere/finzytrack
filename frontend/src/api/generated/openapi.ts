@@ -3919,7 +3919,6 @@ export interface components {
             /** Retryable */
             retryable: boolean;
         };
-        JsonValue: unknown;
         /**
          * KeepAction
          * @description Reverses a delete of the same rows (Keep, R2-D15).
@@ -7037,7 +7036,7 @@ export interface components {
         ValidateInput: {
             /** Document */
             document?: {
-                [key: string]: components["schemas"]["JsonValue"];
+                [key: string]: unknown;
             } | null;
             /** Text */
             text?: string | null;
