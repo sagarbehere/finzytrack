@@ -14,6 +14,7 @@ from typing import Annotated, Any
 
 import pytest
 from fastapi import APIRouter, Depends, Request, WebSocket
+from fastapi.routing import APIRoute
 from starlette.responses import PlainTextResponse
 
 from app.api import export_openapi
@@ -317,12 +318,9 @@ def test_s1038_the_products_hand_routes_are_the_named_ones_and_only_the_listed_o
     """The hand routes go (health and boot stay; the quit, the switch and the switcher's list until BL-1133): every
     hand route of the product is on `HAND_ROUTES`, and only `WRITING_HAND_ROUTES` (the switch's open, BL-1133) declares
     a write."""
-    served = {
-        (method, route.path)
-        for router in product_routers()
-        for route in router.routes
-        for method in getattr(route, "methods", set())
-    }
+    routes = [route for router in product_routers() for route in router.routes]
+    assert all(isinstance(route, APIRoute) for route in routes)
+    served = {(m, route.path) for route in routes if isinstance(route, APIRoute) for m in route.methods or ()}
     listed = {(method, path) for method, path, _why in HAND_ROUTES}
     assert len(listed) == len(HAND_ROUTES)
     assert served == listed

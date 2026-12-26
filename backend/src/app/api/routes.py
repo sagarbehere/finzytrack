@@ -113,7 +113,8 @@ def route_scope_problems(app: FastAPI, ops: Registry) -> list[str]:
 
 def _hand_write(ctx: RouteContext, ops: Registry) -> list[str]:
     """S1038: a route that declares a write is the route of an operation of `ops` (the module's docstring)."""
-    writes = (ctx.openapi_extra or {}).get("x-ft-writes")
+    extra: dict[str, object] = ctx.openapi_extra or {}
+    writes = extra.get("x-ft-writes")
     if writes in (None, "none"):
         return []
     route = ctx.original_route
