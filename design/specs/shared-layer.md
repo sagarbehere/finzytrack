@@ -41,7 +41,7 @@ Line counts come from `wc -l`. "Reusable" means the shared layer builds on it un
 
 | What | Where | Verdict |
 |---|---|---|
-| Caller gate: `Host`, `X-FT-Token`, 1 MiB body limit, outermost | `api/callers.py` | Reusable. It gains the agent token, admitted on `POST /mcp` only (§4.2). |
+| Caller gate: `Host`, `X-FT-Token`, 1 MiB body limit, outside the edge (only S1038's `NoStore` header wraps it) | `api/callers.py` | Reusable. It gains the agent token, admitted on `POST /mcp` only (§4.2). |
 | Envelope, route-scope check, offline OpenAPI export, contract rules, `GatedRoute` | `api/envelope.py`, `routes.py`, `contract.py`, `workspace.py` | Reusable |
 | **Read routes** `GET /api/w/{ws}/ledger/errors` and `/version` | `api/ledger.py` (147 lines), `api/version.py` | **Not a template.** Each hand-codes about 80 lines of edge: gate re-ask, thread, same-open check, unavailable mapping, encoding. The dispatcher (§2.3) does this once, and both become operations. **Done in S0228:** both are operations (`ledger.errors`, `workspace.version`; `app.status.operations`) run by the dispatcher (`app.ops.dispatcher`); the two route files are deleted. |
 | App lifecycle routes: boot, switch, quit, workspaces, health | `api/*.py` | Kept as routes; they are not domain operations |

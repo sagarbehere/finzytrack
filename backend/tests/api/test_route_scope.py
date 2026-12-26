@@ -556,3 +556,19 @@ def test_s1038_f3_a_route_with_a_listed_and_an_unlisted_method_that_writes_is_re
     with pytest.raises(RouteScopeError) as e:
         _build(planted)
     assert "POST PUT /api/workspaces/{key}/open: a route that writes is a registry operation" in str(e.value)
+
+
+@pytest.mark.inv("INV-28")
+def test_r2_f3_a_same_named_operation_of_another_registry_is_a_hand_route() -> None:
+    """@regression-guard (verifier round 2, R2-F3: mutant V5, `op is registered` -> `op.name == registered.name`,
+    survived the slice's tests; passes on b5d5fc78). The routes another registry made for an operation of the same
+    name (a copy with another summary) are not this registry's operation's routes: an operation is known by identity."""
+    import dataclasses
+
+    from app.api.ops_routes import ops_routers
+    from app.ops.registry import Registry
+
+    twin = dataclasses.replace(REGISTRY.get("agents.allow"), summary="a twin")
+    with pytest.raises(RouteScopeError) as e:
+        _product_with(*ops_routers(Registry((twin,))))
+    assert "POST /api/ops/agents.allow: a hand route not on HAND_ROUTES" in str(e.value)
