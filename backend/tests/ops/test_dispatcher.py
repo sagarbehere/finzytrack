@@ -35,8 +35,9 @@ from app.ops.dispatcher import (
     http_json,
     level_allows,
 )
-from app.ops.op import Caller, NoInput, Op, query
+from app.ops.op import NoInput, Op, query
 from app.ops.registry import Registry
+from app.platform.callers import Caller
 from app.platform.errors import (
     AgentReadOnlyDetails,
     ErrorCode,

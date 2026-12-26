@@ -26,8 +26,8 @@ from app.content.demo import Size, anchor_from_iso, default_fragments, generate
 from app.domain.errors import DomainError
 from app.main import REGISTRY
 from app.ops.dispatcher import Answered, Dispatcher
-from app.ops.op import Caller
 from app.platform.adapters.app_folder import AppFolder
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode
 from app.platform.observability import Event, EventSink
 from tests.workspaces.test_diff_hunks import nl_lines, unified

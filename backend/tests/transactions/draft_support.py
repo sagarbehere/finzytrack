@@ -7,8 +7,8 @@ import uuid
 from pathlib import Path
 from typing import Any, override
 
+from app.platform.callers import Caller
 from app.platform.clock import FrozenClock
-from app.platform.plans import PlanCaller
 from app.platform.sessions import SessionStore
 from app.transactions.drafts import FAMILY, FOLDER
 from tests.importing.session_support import T0, SessionRig
@@ -73,4 +73,4 @@ class DraftRig(SessionRig):
         return error_of(self.agent_call(agent, tool, **args))
 
 
-__all__ = ["TARGET", "WS", "DraftRig", "PlanCaller", "step", "uid"]
+__all__ = ["TARGET", "WS", "Caller", "DraftRig", "step", "uid"]

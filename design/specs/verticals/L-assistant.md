@@ -907,7 +907,7 @@ Drawn nowhere yet, text only (additions, not changes): the address-change questi
 ### B.1 What exists, and what this design adds
 
 **Exists on `next`:** the operations registry and `Dispatcher.call` with `Caller(kind: window | agent | assistant,
-client, conversation, key)` (`app/ops/op.py:59`; the kind `assistant` is declared and never used); `PlanCaller.same`
+client, conversation, key)` (`app/platform/callers.py` since S1035; the kind `assistant` is declared and never used); `Caller.same`
 (kind, key, conversation) and the proposer rule; the plan store's two quota classes (window; AI callers, "an agent and
 the assistant together", `platform/plans.py:338`); `changes.apply` with the AI callers' wait (`agent_wait`, 25 s);
 the trail, Activity with "Who: AI Assistant" reserved (S-U2), Undo (`useUndo`, `UndoHost`); the MCP server's
@@ -977,7 +977,7 @@ read from `app.env` on a worker thread before the run, never on the event loop (
    `Dispatcher.call(name, ws, input, caller=Caller(kind="assistant", client=None, conversation=<chat id>, key=None))`;
    the answer's untrusted texts are wrapped by `app.ops.untrusted` (moved from `app.mcp.encoding`; only `Wrapping` and
    `error_fields` move, T30). **The registry refuses an assistant caller without a conversation** (T-Q6: else every chat
-   would be one caller under `PlanCaller.same`), as it refuses an agent without a key.
+   would be one caller under `Caller.same`), as it refuses an agent without a key.
 2. **Window-only fields and kind branches** (T31): the kernel does not strip window-only fields by itself; each
    operation decides by `caller.kind` (`changes/operations.py:553`, `importing/core/buckets.py:12`,
    `platform/sessions.py:347`, `plans.py:576`, `applies.py:544`), some testing `kind == "agent"`. AS1a lists every such

@@ -330,7 +330,8 @@ Copy key; Done never disabled.
 - Activity's words follow the amended conventions §1: the key's name, the AI-app icon, "(connected AI app)" at first
   mention.
 - **As built (K1c, S1006):** `Caller.key` and `PlanCaller.key` (the admitted key's id; the MCP route sets `client` to
-  the key's name, the app's claim going only to "last seen as"); identity is `PlanCaller.same` (kind, key,
+  the key's name, the app's claim going only to "last seen as"); identity is `PlanCaller.same` (since S1035 the one
+  `app.platform.callers.Caller.same`) (kind, key,
   conversation), used by `may_apply` (an AI app without a key never applies), the dispatcher's answer book, the
   session store (owner, reads, repeats, the count: `count_key` is `(kind, key)`; an owner is written as four items and
   one of three, written before, still reads), Import's `read_only`, `changes.list`'s `key` filter (either party,

@@ -27,7 +27,7 @@ from hypothesis import strategies as st
 
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles, marker_name, outcome_name, pending_name
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller
 from app.platform.trail import (
     OutcomeRecord,
     ScannedChange,
@@ -181,7 +181,7 @@ def test_s0317_a_change_a_person_undid_no_longer_holds_the_run() -> None:
     assert trimmed([fact(1), look(2), fact(3), fact(4), undo], policy(changes=2), SESSION) == (cid(1), cid(2), cid(3))
 
 
-AGENT = PlanCaller("agent", "Claude Desktop")
+AGENT = Caller("agent", "Claude Desktop")
 NOT_SAVED = OutcomeRecord(cid(1), AT, "not_applied", "LEDGER_EXTERNALLY_CHANGED")
 
 
@@ -202,7 +202,7 @@ NOT_SAVED = OutcomeRecord(cid(1), AT, "not_applied", "LEDGER_EXTERNALLY_CHANGED"
             id="agent, unknown",
         ),
         pytest.param(
-            ScannedChange(cid(1), pending(seq=4, applier=PlanCaller("assistant")), None, False), True, id="assistant"
+            ScannedChange(cid(1), pending(seq=4, applier=Caller("assistant")), None, False), True, id="assistant"
         ),
         pytest.param(ScannedChange(cid(1), pending(seq=4, applier=AGENT), None, True), False, id="reviewed"),
         pytest.param(ScannedChange(cid(1), pending(seq=4, applier=AGENT), NOT_SAVED, False), False, id="not saved"),
@@ -226,13 +226,13 @@ def test_s0317_what_waits_for_a_look(change: ScannedChange, waits: bool) -> None
 @pytest.mark.parametrize(
     ("applier", "status", "clears"),
     [
-        (PlanCaller("window"), "applied", (cid(9),)),
-        (PlanCaller("window"), "unknown", ()),
-        (PlanCaller("window"), "not_applied", ()),
+        (Caller("window"), "applied", (cid(9),)),
+        (Caller("window"), "unknown", ()),
+        (Caller("window"), "not_applied", ()),
         (AGENT, "applied", ()),
     ],
 )
-def test_s0317_only_the_windows_applied_undo_clears(applier: PlanCaller, status: str, clears: tuple[str, ...]) -> None:
+def test_s0317_only_the_windows_applied_undo_clears(applier: Caller, status: str, clears: tuple[str, ...]) -> None:
     undo = pending(seq=4, applier=applier, undoes=(cid(9),), breaks_reconciled=())
     outcome = OutcomeRecord(cid(1), AT, status, None)  # type: ignore[arg-type]
     assert trim_facts(ScannedChange(cid(1), undo, outcome, True)).clears == clears

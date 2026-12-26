@@ -74,9 +74,10 @@ from app.ops.encoding import chunked_json
 from app.ops.envelope import Envelope, Meta
 from app.ops.fields import request_digest
 from app.ops.gate import served
-from app.ops.op import Caller, Kind, Op
+from app.ops.op import Kind, Op
 from app.ops.registry import Registry
 from app.platform.agent_keys import May
+from app.platform.callers import Caller
 from app.platform.errors import AgentReadOnlyDetails, ErrorCode, MirrorUnavailableDetails, error
 from app.platform.ids import Ids
 from app.platform.observability import EventSink, bound_context
@@ -242,9 +243,8 @@ class Dispatcher:
         request = inp.model_dump(include={"request_id"}).get("request_id")  # every registered stage has one
         if not isinstance(request, str):  # pragma: no cover (a test's unchecked registry): run as any call
             return await self.offload(partial(self._run_and_finish, op, admitted, ctx, inp, rid, encode))
-        caller = ctx.caller
-        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10)
-        key = (caller.kind, caller.key or "", caller.conversation or "", op.name, request)
+        # S1006: the caller's identity (kind, key, conversation), never its name (design S-K §10; one `identity`, S1035)
+        key = (*ctx.caller.identity(), op.name, request)
         work = partial(self.offload, partial(self._envelope, op, admitted, ctx, inp, rid))
         try:
             body = await self.offload(partial(request_digest, inp))  # a sha256 of the input: a worker thread's

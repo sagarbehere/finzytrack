@@ -11,8 +11,9 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app.platform.callers import Caller
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewError, PreviewOld, PreviewPosting, PreviewSplice
-from app.platform.plans import Binding, PlanCaller, PlanId, PlannedFile, WritePlan, new_plan
+from app.platform.plans import Binding, PlanId, PlannedFile, WritePlan, new_plan
 from app.platform.trail import MAX_RECORD_BYTES, MAX_SEQ, PendingRecord, encode_pending
 from app.workspaces import records
 
@@ -58,7 +59,7 @@ def plan(entries: tuple[PreviewEntry, ...] | None, errors: tuple[PreviewError, .
         made_at=T0,
         binding=Binding(
             op="transactions.add@1",
-            proposer=PlanCaller("agent", "Claude", "c1"),
+            proposer=Caller("agent", "Claude", "c1"),
             summary="Rename an account.",
             net_effect=(PreviewDelta("Expenses:Food", "JPY", "1"),),
             entries=entries,
@@ -88,7 +89,7 @@ def test_a_kept_list_never_makes_the_apply_s_record_pass_its_bound() -> None:
     """What the owner's rule needs: at the bound, the record the apply writes (another applier with a long claimed
     name and thread, every error acknowledged, a real change id, time, journal tag and place) still fits."""
     p = at_the_bound(0)
-    applier = PlanCaller("window", "x" * 4000, "y" * 4000)
+    applier = Caller("window", "x" * 4000, "y" * 4000)
     written = records.pending_record(
         p,
         change_id=CID,
