@@ -13,7 +13,6 @@ import json
 import re
 import subprocess
 import sys
-import warnings
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -146,9 +145,7 @@ def _measured(shape: str, reader: str = "read") -> dict[str, Any]:
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    out = json.loads(done.stdout)
-    warnings.warn(f"BL-0521 diagnostic {shape} {reader}: {out['seen']}", stacklevel=1)
-    return out
+    return json.loads(done.stdout)
 
 
 @pytest.mark.parametrize("shape", sorted(SHAPES))
@@ -162,11 +159,15 @@ def test_every_pass_costs_linear_time(shape: str) -> None:
 
 
 def test_the_linear_time_guard_fails_a_quadratic_pass() -> None:
-    """BL-0521's must-not-pass: measured in its own process, a pass that looks back over the whole input at every tag
-    is still caught, on the shape whose quarantine this lifted."""
-    out = _measured("unclosed-aggregates", "quadratic")
-    assert out["linear"] is False, out
-    assert all(ratio >= bound for ratio, bound in out["tries"]), out
+    """BL-0521's must-not-pass: a pass that looks back over the whole input at every tag, measured in three processes
+    of its own on the shape whose quarantine S1031 lifted, is failed by the rule in at least two of them. The guard is
+    probabilistic per run (`linear_time`'s docstring; owner, 2026-12-26: "Test states odds (Rec.)"): one noisy try
+    among six can pass a quadratic, so one run of three may."""
+    outs = [_measured("unclosed-aggregates", "quadratic") for _ in range(3)]
+    caught = [out for out in outs if not out["linear"]]
+    assert len(caught) >= 2, outs
+    for out in caught:
+        assert all(ratio >= bound for ratio, bound in out["tries"]), out
 
 
 # --- what a reader of bank statements refuses first --------------------------------------------------------------
