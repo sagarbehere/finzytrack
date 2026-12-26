@@ -1430,7 +1430,7 @@
         "description": "The user's choice: allow outside AI agents, or not.",
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -1559,7 +1559,7 @@
         "description": "The key, and any of its name, level and changes per hour.",
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -1758,7 +1758,7 @@
         "description": "The new key's name, level and changes per hour.",
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2064,7 +2064,7 @@
         "description": "The key to revoke or remove.",
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2218,7 +2218,7 @@
         "description": "The key to revoke or remove.",
         "properties": {
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"

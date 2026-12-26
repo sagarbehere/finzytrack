@@ -1326,7 +1326,7 @@ export interface components {
             per_hour?: components["schemas"]["PerHour"] | null;
             /**
              * Request Id
-             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
              */
             request_id: string;
         };
@@ -1367,7 +1367,7 @@ export interface components {
             id: components["schemas"]["KeyId"];
             /**
              * Request Id
-             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
              */
             request_id: string;
         };
@@ -1726,7 +1726,7 @@ export interface components {
             allowed: boolean;
             /**
              * Request Id
-             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
              */
             request_id: string;
         };
@@ -5095,7 +5095,7 @@ export interface components {
             per_hour: components["schemas"]["PerHour"];
             /**
              * Request Id
-             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.
+             * @description A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.
              */
             request_id: string;
         };

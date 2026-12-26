@@ -1350,7 +1350,7 @@
             ]
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -1441,7 +1441,7 @@
             "$ref": "#/components/schemas/KeyId"
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -2298,7 +2298,7 @@
             "type": "boolean"
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"
@@ -11307,7 +11307,7 @@
             "default": 60
           },
           "request_id": {
-            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again, with whatever it now asks: the same id with another body is not refused.",
             "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
             "title": "Request Id",
             "type": "string"

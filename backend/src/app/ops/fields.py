@@ -95,11 +95,12 @@ RerunRequestId = Annotated[
         pattern=REQUEST_ID_PATTERN,
         description=(
             "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same "
-            "id runs again."
+            "id runs again, with whatever it now asks: the same id with another body is not refused."
         ),
     ),
 ]
-"""The `request_id` of an app stage (the module's docstring): a repeat runs again."""
+"""The `request_id` of an app stage (the module's docstring): a repeat runs again, a changed body included (no book
+holds the first body to compare: S1038's stated limit, until L-workspaces WS1's app answer book)."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
 

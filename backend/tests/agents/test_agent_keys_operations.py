@@ -396,3 +396,32 @@ def test_s1038_a_key_id_never_appears_in_a_url(folder: Path) -> None:
     assert len(paths) == 5
     for path in paths:
         assert "{" not in path, path
+
+
+# -- S1038 fix round 1 (verifier F2, red team I-1): every answer is never cached, its refusals included ----------------
+
+
+def test_s1038_every_refusal_is_never_cached_either(folder: Path) -> None:
+    """A refusal is the state of now too: a 422, a 404, a 409, a GET on a stage, an unknown operation and a
+    refused caller each say `Cache-Control: no-store`, as the answer that passes does."""
+    _, c = rig(folder)
+    created = create(c)
+    assert created.headers["cache-control"] == "no-store"
+    answers = {
+        "VALIDATION_FAILED": op(c, "create", name="", may="change"),
+        "AGENT_KEY_UNKNOWN": op(c, "revoke", "ZZZZZZZZZZZ"),
+        "AGENT_KEY_NAME_TAKEN": create(c),
+        "a GET on a stage": c.get(OPS + ".create"),
+        "an unknown operation": c.request("POST", "/api/ops/agents.keys.nothing", json={}),
+        "a refused caller": c.request("POST", OPS + ".create", json={}, headers={TOKEN_HEADER: AGENT_TOKEN}),
+    }
+    statuses = {what: r.status_code for what, r in answers.items()}
+    assert statuses == {
+        "VALIDATION_FAILED": 422,
+        "AGENT_KEY_UNKNOWN": 404,
+        "AGENT_KEY_NAME_TAKEN": 409,
+        "a GET on a stage": 404,  # ROUTE_NOT_FOUND: the method is part of the route
+        "an unknown operation": 404,
+        "a refused caller": 403,
+    }
+    assert {what: r.headers.get("cache-control") for what, r in answers.items()} == dict.fromkeys(answers, "no-store")

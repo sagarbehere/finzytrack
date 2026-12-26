@@ -11,10 +11,11 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
 - a query declared `transport="post"`, a `propose` and a `stage` are `POST` with the input as the JSON body and
   `x-ft-writes: none`, a window-only stage that declares a config write `x-ft-writes: config` (S1038); `changes.apply`
   is the one `x-ft-writes: ledger` (`Op.writes`);
-- every answer is `Cache-Control: no-store` (S1038: an operation answers the state of now, and the AI apps' key is
-  told once; before S1038 only the key route said so);
-- each route's class carries its operation (`RegistryRoute.op`), which the route-scope check asks to tell a registry
-  operation from a hand route (`app.api.routes`, S1038);
+- every answer, a refusal included, is `Cache-Control: no-store` (S1038: an operation answers the state of now, and
+  the AI apps' key is told once; before S1038 only the key route said so): `app.api.no_store`, around the whole app;
+- each route's class carries its operation (`RegistryRoute.op`) and its endpoint is the one made for that operation
+  (`endpoint_op`), which the route-scope check asks, with the path and the method, to tell a registry operation from a
+  hand route (`app.api.routes`, S1038; fix round 1: a class's word alone is not trusted);
 - the declared answer is the envelope of the operation's output, and the error envelope for every other status;
 - the handler hands the call to the `Dispatcher` (`app.ops.dispatcher`), which runs it on a worker thread and returns
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.
@@ -38,6 +39,7 @@ logged there, as the owner's app would answer it (S0230, the architecture read's
 from __future__ import annotations
 
 import inspect
+import weakref
 from collections.abc import Callable, Coroutine, Sequence
 from typing import Annotated, Any, override
 
@@ -56,7 +58,7 @@ from app.ops.registry import Registry
 from app.platform.callers import WINDOW
 from app.workspaces.access import WorkspaceKey
 
-__all__ = ["RegistryRoute", "op_path", "ops_routers"]
+__all__ = ["RegistryRoute", "endpoint_op", "op_path", "ops_routers"]
 
 
 class RegistryRoute(APIRoute):
@@ -94,6 +96,15 @@ def ops_routers(registry: Registry, *, strict: bool = False) -> tuple[APIRouter,
 
 type Endpoint = Callable[..., Coroutine[Any, Any, Response]]
 
+_MADE: weakref.WeakKeyDictionary[Callable[..., Any], Op[Any, Any]] = weakref.WeakKeyDictionary()
+"""Each endpoint `_endpoint` made, with the operation it was made for (S1038 fix round 1)."""
+
+
+def endpoint_op(endpoint: Callable[..., Any]) -> Op[Any, Any] | None:
+    """The operation whose dispatcher endpoint `endpoint` is (`_endpoint` made it for that operation), else None: the
+    route-scope check asks it, so a route class that names an operation over another handler is not the operation's."""
+    return _MADE.get(endpoint)
+
 
 def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint:
     async def endpoint(request: Request, **params: Any) -> Response:
@@ -107,7 +118,7 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
             WINDOW,
             request_id=ctx.request_id,
         )
-        return Response(answered.body, media_type="application/json", headers={"Cache-Control": "no-store"})
+        return Response(answered.body, media_type="application/json")  # no-store: `app.api.no_store`
 
     parameters = [inspect.Parameter("request", inspect.Parameter.KEYWORD_ONLY, annotation=Request)]
     if op.scope != "app":
@@ -123,6 +134,7 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
         )
     endpoint.__signature__ = inspect.Signature(parameters, return_annotation=Response)
     endpoint.__name__ = op.mcp_name
+    _MADE[endpoint] = op
     return endpoint
 
 

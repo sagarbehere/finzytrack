@@ -16,6 +16,7 @@ from typing import Annotated, Any
 import httpx
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.responses import StreamingResponse
+from fastapi.routing import APIRoute, iter_route_contexts
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException
 
@@ -23,7 +24,7 @@ from app.api import create_app as product_create_app
 from app.api.callers import TOKEN_HEADER, Callers
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
-from app.api.routes import declare
+from app.api.routes import HAND_ROUTE_KEYS, declare
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
@@ -52,6 +53,21 @@ CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
 (`tests.mcp.support.Agent`) sends the agent token to `POST /mcp` (S0232)."""
 
 
+def hand_routes_of(routers: Sequence[APIRouter]) -> frozenset[tuple[str, str]]:
+    """The product's hand routes (`HAND_ROUTE_KEYS`) and every API route of `routers` by method and path: the list a
+    test app that serves probe routes of its own names (S1038 fix round 1: `create_app` refuses an unlisted one)."""
+    probe = FastAPI()
+    for router in routers:
+        probe.include_router(router)
+    served = {
+        (method, ctx.path)
+        for ctx in iter_route_contexts(probe.routes)
+        if isinstance(ctx.original_route, APIRoute)
+        for method in ctx.methods or ()
+    }
+    return HAND_ROUTE_KEYS | served
+
+
 def create_app(
     container_factory: Any,
     routers: Sequence[APIRouter] | None = None,
@@ -63,7 +79,8 @@ def create_app(
     the product's operations (`app.main.REGISTRY`, S0228) unless `ops` names others, with a strict dispatcher: an
     operation's undeclared error code fails the test (shared-layer §2.1). `fresh_agents` (S0248): an agent's ledger
     read checks the ledger on disk first, as the product does; off here, since these apps' workspaces have no engine
-    to ask (`tests/mcp/test_freshness.py` turns it on, `tests/test_main.py` runs the product's)."""
+    to ask (`tests/mcp/test_freshness.py` turns it on, `tests/test_main.py` runs the product's). Routers of the test's
+    own are listed as hand routes (`hand_routes_of`); the product's list holds the rest."""
     return product_create_app(
         container_factory,
         routers,
@@ -71,6 +88,7 @@ def create_app(
         ops=REGISTRY if ops is None else ops,
         strict_ops=True,
         fresh_agents=fresh_agents,
+        hand_routes=HAND_ROUTE_KEYS if routers is None else hand_routes_of(routers),
     )
 
 

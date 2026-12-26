@@ -143,3 +143,15 @@ def test_s1038_every_answer_is_never_cached() -> None:
     c = client(app_of(container))
     assert c.get(GET).headers["cache-control"] == "no-store"
     assert c.request("POST", URL, json=choice(True)).headers["cache-control"] == "no-store"
+
+
+@pytest.mark.error_code("AGENT_SWITCH_NOT_SAVED")
+def test_s1038_a_refused_switch_is_never_cached_either() -> None:
+    """Verifier F2: the failed write's 503 and a bad body's 422 say `no-store` as the answer that passes does."""
+    container = FakeContainer(FixedAccess(Unknown()), switch_fails=True)
+    c = client(app_of(container), raise_app_exceptions=False)
+    failed = c.request("POST", URL, json=choice(True))
+    bad = c.request("POST", URL, json=choice("yes"))
+    assert (failed.status_code, bad.status_code) == (503, 422)
+    assert failed.headers.get("cache-control") == "no-store"
+    assert bad.headers.get("cache-control") == "no-store"
