@@ -7889,6 +7889,7 @@ export interface components {
             closing_ledger_sign: (string & {
                 readonly __ftBrand: 'Money';
             }) | null;
+            counts: components["schemas"]["StatementCounts"];
             /**
              * Kind
              * @enum {string}
@@ -7912,8 +7913,35 @@ export interface components {
             sign_reversed: boolean;
             /** Stated Time */
             stated_time: string | null;
+            unlisted: components["schemas"]["StatementUnlisted"];
             /** Zones Differ */
             zones_differ: boolean | null;
+        };
+        /**
+         * StatementCounts
+         * @description Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance
+         *     cell's reason) and every row not checked by its reason, listed or not (BL-1528).
+         */
+        StatementCounts: {
+            /** Breaks */
+            breaks: {
+                [key: string]: number;
+            };
+            /** Not Checked */
+            not_checked: {
+                [key: string]: number;
+            };
+        };
+        /**
+         * StatementUnlisted
+         * @description The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,
+         *     BL-1528: "Same cap (Rec.)"; I4c's paged list replaces the cap).
+         */
+        StatementUnlisted: {
+            /** Breaks */
+            breaks: number;
+            /** Not Checked */
+            not_checked: number;
         };
         /**
          * StepAnswer

@@ -509,6 +509,7 @@ def test_a_line_past_the_limit_is_never_held_whole() -> None:
     st.sampled_from(["\n", "\r\n", ""]),
 )
 @example('a"x', [1], False, ",", "\n")  # a quote mid-cell, right after a cut, is text
+@example('a,"b', [2], False, ",", "\n")  # a quote right after a cut that follows a separator opens a cell
 @example('"a"', [3], False, ",", "")  # a quote that ends the file's last line closes its cell
 @settings(max_examples=500, deadline=None)
 def test_the_streamed_quote_state_is_the_whole_lines(
@@ -532,3 +533,23 @@ def test_a_header_line_past_the_limit_that_opens_a_quote_lists_the_next_row() ->
     data = ("Statement\n" + "x" * 140_000 + ',"memo that spans\n' + 'two lines",2026-03-01,5.00\n').encode()
     out = read(data, chunk=4096, skip_start=2)
     assert [s.quote_open for s in out[:2]] == [False, True]
+
+
+def test_only_a_header_lines_quotes_are_followed_from_the_headers_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """S1509 fix round 3, verifier P-1: a body or footer line past the limit is never scanned (a body line refuses
+    the file, a footer's quote state is unused); a header line is scanned once, from the state the header reached."""
+    from app.importing.core import csv_rows as module
+
+    started: list[bool] = []
+    real = module._QuoteScan.__init__  # pyright: ignore[reportPrivateUsage]
+
+    def counting(self: object, separator: str, *, quoted: bool) -> None:
+        started.append(quoted)
+        real(self, separator, quoted=quoted)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(module._QuoteScan, "__init__", counting)  # pyright: ignore[reportPrivateUsage]
+    long = "x" * 140_000
+    data = f'"open\n{long}\n2026-03-01,1.00\n{long}\n'.encode()
+    out = read(data, chunk=8192, skip_start=2, skip_end=2)
+    assert started == [True]  # the second header line, from inside the first line's open quote
+    assert [s.part for s in out] == [HEADER, HEADER, BODY, FOOTER, FOOTER]

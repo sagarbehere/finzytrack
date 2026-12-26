@@ -391,6 +391,22 @@ class NotCheckedRow(BaseModel, frozen=True):
     why: Literal["opening", "after_last_balance"]
 
 
+class StatementCounts(BaseModel, frozen=True):
+    """Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance
+    cell's reason) and every row not checked by its reason, listed or not (BL-1528)."""
+
+    breaks: dict[str, int]
+    not_checked: dict[str, int]
+
+
+class StatementUnlisted(BaseModel, frozen=True):
+    """The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,
+    BL-1528: "Same cap (Rec.)"; I4c's paged list replaces the cap)."""
+
+    breaks: int
+    not_checked: int
+
+
 class StatementCheck(BaseModel, frozen=True):
     """The statement check (A-import B.2; `app.importing.core.statement`): `kind` says what it checked against."""
 
@@ -403,6 +419,8 @@ class StatementCheck(BaseModel, frozen=True):
     checked_rows: int
     breaks: list[StatementBreak]
     not_checked: list[NotCheckedRow]
+    counts: StatementCounts
+    unlisted: StatementUnlisted
     sign_reversed: bool
     closed_day: bool | None
     lines_on_day: int | None

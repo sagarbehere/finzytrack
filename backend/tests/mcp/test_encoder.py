@@ -313,6 +313,8 @@ def test_every_agents_answer_conforms_to_its_tools_output_schema(rig: Rig, tmp_p
             "checked_rows": 0,
             "breaks": [],
             "not_checked": [],
+            "counts": {"breaks": {}, "not_checked": {}},
+            "unlisted": {"breaks": 0, "not_checked": 0},
             "sign_reversed": False,
             "closed_day": True,
             "lines_on_day": 0,

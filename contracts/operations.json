@@ -6579,6 +6579,12 @@
                 "title": "Not Checked",
                 "type": "array"
               },
+              "counts": {
+                "$ref": "#/$defs/StatementCounts"
+              },
+              "unlisted": {
+                "$ref": "#/$defs/StatementUnlisted"
+              },
               "sign_reversed": {
                 "title": "Sign Reversed",
                 "type": "boolean"
@@ -6649,6 +6655,8 @@
               "checked_rows",
               "breaks",
               "not_checked",
+              "counts",
+              "unlisted",
               "sign_reversed",
               "closed_day",
               "lines_on_day",
@@ -6657,6 +6665,50 @@
               "zones_differ"
             ],
             "title": "StatementCheck",
+            "type": "object"
+          },
+          "StatementCounts": {
+            "description": "Every break counted by its kind (`differs`: the balance and the lines disagree; else an unreadable balance\ncell's reason) and every row not checked by its reason, listed or not (BL-1528).",
+            "properties": {
+              "breaks": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Breaks",
+                "type": "object"
+              },
+              "not_checked": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Not Checked",
+                "type": "object"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementCounts",
+            "type": "object"
+          },
+          "StatementUnlisted": {
+            "description": "The breaks and the rows not checked past the first 1,000 of each, counted and not listed (owner, 2026-12-26,\nBL-1528: \"Same cap (Rec.)\"; I4c's paged list replaces the cap).",
+            "properties": {
+              "breaks": {
+                "title": "Breaks",
+                "type": "integer"
+              },
+              "not_checked": {
+                "title": "Not Checked",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "breaks",
+              "not_checked"
+            ],
+            "title": "StatementUnlisted",
             "type": "object"
           },
           "Unlisted": {

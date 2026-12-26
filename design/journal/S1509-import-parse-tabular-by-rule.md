@@ -153,3 +153,38 @@ PASS WITH FINDINGS, no High; F-1 and F-2 are class (a) regressions from fix roun
 | XLSX of 1,000,000 rows | 334 MB / 1 KB / 4 KB | 335 MB / 1.1 KB / 4.2 KB |
 
 **Mutants, fix round 2** (this round's changed lines): 11 tried, 9 killed, 2 survived (`scan-pending-at-end`: the property always fed a line break; `scan-opens-anywhere`: a quote right after a cut mid-cell); the property now runs with no break and with CRLF, and two pinned examples; both rerun: **2 tried, 2 killed.** Killed: the header read pulling the next row (F-1); the separator ignored in the key and in the probe; a long header line's quote state from its head (F-2); the scan's escape; the scan not fed after the line turns long; the cap loosened; the unlisted rows uncounted; the counts dropped.
+
+## Verifier round 3 (at 49f94fe7)
+
+PASS WITH FINDINGS: the cap, the quote scanner and the separator hold. **The owner's decision, 2026-12-26** (question dialog): the orchestrator corrected its earlier false premise ("every other shape is now bounded": a CSV of balance-only rows whose balances never chain gives one `statement.breaks` entry a row, and `not_checked` grows one a line after the last stated balance) and asked whether to apply the same rule to these two lists. The owner (verbatim): **"Same cap (Rec.)"**.
+
+| ID | Class / severity | Finding | Handling (fix round 3) |
+|---|---|---|---|
+| F-1 | (e) Medium | `statement.breaks` and `statement.not_checked` unbounded (1M balance-only rows: 2.76 GB window, 3.29 GB MCP, 93/221 MB answers, 374 MB session) | the owner's cap: at most 1,000 listed each, `statement.counts` (by kind) and `statement.unlisted`; the check runs over every row; measured below |
+| P-1 | (e) Low | the quote scanner ran on every long line from both states (32 MB: 3-4.6 s; about 100 s a GB) | only a header line is scanned, from the state the header reached (`_Wanted`, set by `_rows` before each header line) |
+| T-1 | (c) Low | the cap test's session bound could not fail (uncapped: 911 KB) | 20,000 rows: capped 608 KB, uncapped 6.1 MB (measured); bound 1 MB |
+| D-1 | (d) Low | B.2's bucket paragraph lacked `counts`/`unlisted`; its equation false past the cap | corrected |
+| D-2 | (d) Low | the RT-3 sentence said "per sheet" | "per sheet and separator" |
+
+## Decisions, fix round 3
+
+- **The statement cap is applied where the check is written out** (`reading.statement_json`), not inside the check (`core/statement.py`, Full finance code reviewed by the finance red team): the check still sees every row, so its verdicts (`sign_reversed`, the closing, each break's numbers) are unchanged; only the listing is capped, as the owner's option says. Its own objects stay in memory for the call (about 150 bytes a break).
+- **`differs`** names a break where the stated balance and the lines disagree; a break at an unreadable balance cell counts under its own reason.
+- **The scanner finds the next opening quote in one call** (P-1): in a cell, `find(separator + '"')` instead of stopping at each separator; a separator that ends a piece starts the next piece's cell. A header line of 32 MB of separators now scans in 0.22 s (3.27 s at round 2); one of `",` pairs (a quote at every cell) still costs 2.3 s, one Python step per quote: stated (a header line only, at most the rule's `skip_lines_start`).
+
+**Measured, fix round 3** (the verifier's harness `s1509-v3/rt`, capped at 3.5 GB; peak memory / answer / session):
+
+| Experiment | Round 2 (verifier's numbers) | Round 3 |
+|---|---|---|
+| 1M balance-only rows that never chain (16 MB), window | 2.76 GB / 93 MB / 374 MB | 978 MB / 92 KB / 366 KB (18.8 s) |
+| same, MCP | 3.29 GB / 221 MB / 374 MB | 980 MB / 217 KB / 366 KB |
+| 200k balance-only rows, window | | 282 MB / 92 KB / 366 KB |
+| 1 stated balance, then 1M lines (16 MB), window | | 822 MB / 78 KB / 387 MB (the 1M drafts) |
+| same, MCP | | 825 MB / 185 KB / 387 MB |
+| a 32 MB header line of separators | 3.27 s | 0.22 s |
+| a 32 MB header line of `",` | 4.21 s | 2.29 s |
+| a 32 MB body line | 0.18-0.8 s, refused | 0.2 s, refused (never scanned) |
+
+What stays: the check's own objects for the call (each balance row kept, each break, about 1 KB a row in all: 978 MB for 1M rows), as each line of a file of 1M lines costs its draft; no answer or session grows with them.
+
+**Mutants, fix round 3** (the changed lines): **8 tried, 8 killed** (every long line scanned; the header's state not passed; the body not cleared; breaks and rows not checked uncapped; their unlisted counts zero; counts over the listed only), then the scanner's new branch: **2 tried, 2 killed** (a separator ending a piece taken as never or always starting a cell; pinned example `a,"b` cut after the separator).

@@ -146,6 +146,10 @@ def test_a_csv_file_is_read_by_the_rule_that_fits_its_name(rig: SessionRig, tmp_
     )
     assert (statement["lines_sum"], statement["breaks"], statement["sign_reversed"]) == ("2384.50", [], False)
     assert statement["not_checked"] == [{"row": 3, "why": "opening"}]
+    assert (statement["counts"], statement["unlisted"]) == (
+        {"breaks": {}, "not_checked": {"opening": 1}},
+        {"breaks": 0, "not_checked": 0},
+    )
     page = data["drafts_page"]
     assert [(d["row"], d["date"], d["payee"], d["anchor"]["amount"]) for d in page["items"]] == [
         (3, "2026-03-04", "CORNER BAKERY", "-12.50"),
@@ -613,24 +617,25 @@ def test_a_bucket_lists_at_most_1000_entries_and_counts_every_row(rig: SessionRi
     """The owner, 2026-12-26 (BL-1528): "Cap now, page later (Rec.)": rows that alternate kinds make no run, so each
     bucket lists its first 1,000 entries and counts the rest by reason; INV-14's count stays exact."""
     rig.rule("bank.yaml", CSV_RULE)
-    data = "".join("x\n" if i % 2 == 0 else "1\n" for i in range(3_000)).encode()
+    data = "".join("x\n" if i % 2 == 0 else "1\n" for i in range(20_000)).encode()
     path = write(tmp_path, data)
     if who == "window":
         b = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": path}})["source"]["buckets"]
     else:
         b = data_of(agent_parse(rig, path))["source"]["buckets"]
     assert (len(b["not_transactions"]), len(b["rejected"])) == (1_000, 1_000)
-    # rows 3-3000 alternate `x` (no amount) and `1` (one cell): 1,499 each; the header's two rows are one entry
-    assert b["unlisted"] == {"not_transactions": 501, "rejected": 499}
+    # rows 3-20000 alternate `x` (no amount) and `1` (one cell): 9,999 each; the header's two rows are one entry
+    assert b["unlisted"] == {"not_transactions": 9_001, "rejected": 8_999}
     assert b["counts"] == {
-        "not_transactions": {"blank": 1, "header": 2, "no_amount": 1_499},
-        "rejected": {"row_width": 1_499},
+        "not_transactions": {"blank": 1, "header": 2, "no_amount": 9_999},
+        "rejected": {"row_width": 9_999},
     }
     counted = sum(b["counts"]["not_transactions"].values()) + sum(b["counts"]["rejected"].values())
-    assert b["rows"] == b["lines"] + counted == 3_001
+    assert b["rows"] == b["lines"] + counted == 20_001
     listed = sum((e["through"] or e["row"]) - e["row"] + 1 for e in b["not_transactions"])
     assert listed + b["unlisted"]["not_transactions"] == sum(b["counts"]["not_transactions"].values())
-    assert sum(len(v) for v in rig.files().values()) < 1_000_000  # the import keeps no more than it lists
+    # the import keeps no more than it lists: capped about 608 KB, uncapped 6.1 MB (T-1)
+    assert sum(len(v) for v in rig.files().values()) < 1_000_000
 
 
 def test_a_sheets_header_line_is_written_with_the_rules_own_separator(rig: SessionRig, tmp_path: Path) -> None:
@@ -644,3 +649,41 @@ def test_a_sheets_header_line_is_written_with_the_rules_own_separator(rig: Sessi
         "import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, xlsx(Sheet("S", rows)), "m.xlsx")}}
     )
     assert data["source"]["rule"] == "Semi"
+
+
+# --- S1509 fix round 3 (verifier round 3, F-1; the owner, 2026-12-26: "Same cap (Rec.)") ------------------------
+
+
+BALANCE_ONLY_RULE = (
+    "name: Bal\ncolumns: {date: 1, amount: 2, payee: 3, balance: 4}\ncolumn_count: 4\n"
+    "default_account: Assets:Bank:Checking\ndefault_currency: EUR\nmatch: {file_name: 'bal*.csv'}\n"
+)
+
+
+@pytest.mark.parametrize("who", ["window", "agent"])
+def test_the_statement_lists_at_most_1000_breaks_and_counts_every_one(
+    rig: SessionRig, tmp_path: Path, who: str
+) -> None:
+    """Balance-only rows whose balances never chain give a break each: the first 1,000 listed, all counted."""
+    rig.rule("bal.yaml", BALANCE_ONLY_RULE)
+    data = b"".join(b"2026-03-01,,P,%d\n" % (i % 2) for i in range(3_000))
+    path = write(tmp_path, data, "bal.csv")
+    if who == "window":
+        statement = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": path}})["source"]["statement"]
+    else:
+        statement = data_of(agent_parse(rig, path))["source"]["statement"]
+    assert len(statement["breaks"]) == 1_000
+    assert statement["counts"]["breaks"] == {"differs": 2_999}
+    assert statement["unlisted"]["breaks"] == 1_999
+    assert sum(len(v) for v in rig.files().values()) < 2_000_000
+
+
+def test_the_statement_lists_at_most_1000_rows_not_checked(rig: SessionRig, tmp_path: Path) -> None:
+    rig.rule("bal.yaml", BALANCE_ONLY_RULE)
+    data = b"2026-03-01,1,P,1\n" + b"2026-03-01,1,P,\n" * 3_000
+    statement = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data, "bal.csv")}})[
+        "source"
+    ]["statement"]
+    assert len(statement["not_checked"]) == 1_000
+    assert statement["counts"]["not_checked"] == {"after_last_balance": 3_000, "opening": 1}
+    assert statement["unlisted"]["not_checked"] == 2_001

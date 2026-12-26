@@ -64,8 +64,18 @@ def _day(value: date | None) -> str | None:
     return None if value is None else value.isoformat()
 
 
+MAX_ENTRIES: Final = 1000
+"""The most entries a bucket lists (owner, 2026-12-26, BL-1528: "Cap now, page later (Rec.)"): the rest are counted,
+by reason, and not listed until I4c's row file and paged list replace the cap without loss."""
+
+
 def statement_json(s: Statement) -> dict[str, Any]:
-    """The statement check as a source keeps and answers it (exact decimal text, ISO dates)."""
+    """The statement check as a source keeps and answers it (exact decimal text, ISO dates). Its `breaks` and
+    `not_checked` list at most `MAX_ENTRIES` each (the owner, 2026-12-26, BL-1528: "Same cap (Rec.)"): each counted
+    in full by reason (`counts`; a break that is arithmetic counts as `differs`, one of an unreadable cell by its
+    reason) with the rows past the cap in `unlisted`; the check itself runs over every row."""
+    breaks = Counter("differs" if b.reason is None else b.reason.why for b in s.breaks)
+    not_checked = Counter(n.why for n in s.not_checked)
     return {
         "kind": s.source,
         "opening": _money(s.opening),
@@ -84,9 +94,14 @@ def statement_json(s: Statement) -> dict[str, Any]:
                 "why": None if b.reason is None else b.reason.why,
                 "message": None if b.reason is None else b.reason.message,
             }
-            for b in s.breaks
+            for b in s.breaks[:MAX_ENTRIES]
         ],
-        "not_checked": [{"row": n.row, "why": n.why} for n in s.not_checked],
+        "not_checked": [{"row": n.row, "why": n.why} for n in s.not_checked[:MAX_ENTRIES]],
+        "counts": {"breaks": dict(sorted(breaks.items())), "not_checked": dict(sorted(not_checked.items()))},
+        "unlisted": {
+            "breaks": max(0, len(s.breaks) - MAX_ENTRIES),
+            "not_checked": max(0, len(s.not_checked) - MAX_ENTRIES),
+        },
         "sign_reversed": s.sign_reversed,
         "closed_day": s.closed_day,
         "lines_on_day": s.lines_on_day,
@@ -94,11 +109,6 @@ def statement_json(s: Statement) -> dict[str, Any]:
         "stated_time": None if s.stated_time is None else s.stated_time.isoformat(),
         "zones_differ": s.zones_differ,
     }
-
-
-MAX_ENTRIES: Final = 1000
-"""The most entries a bucket lists (owner, 2026-12-26, BL-1528: "Cap now, page later (Rec.)"): the rest are counted,
-by reason, and not listed until I4c's row file and paged list replace the cap without loss."""
 
 
 class Bucket:

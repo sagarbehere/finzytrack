@@ -101,22 +101,27 @@ def _decoded(
 ) -> Iterator[SourceRow]:
     text = io.TextIOWrapper(io.BufferedReader(_Chunks(chunks)), encoding=encoding, errors="strict", newline="")
     try:
-        yield from _rows(_lines(text, separator), separator, skip_start, skip_end)
+        wanted = _Wanted()
+        yield from _rows(_lines(text, separator, wanted), separator, skip_start, skip_end, wanted)
     except UnicodeDecodeError:
         msg = "The file is not text in the rule's encoding."
         raise UnreadableFile(msg) from None
 
 
-def _rows(lines: Iterator[_Line], separator: str, skip_start: int, skip_end: int) -> Iterator[SourceRow]:
+def _rows(
+    lines: Iterator[_Line], separator: str, skip_start: int, skip_end: int, wanted: _Wanted
+) -> Iterator[SourceRow]:
     header = 0
     quoted = False
     while header < skip_start:
+        wanted.quoted = quoted  # a header line past the limit has its quotes followed from this state
         line = next(lines, None)
         if line is None:
             return  # the file ended inside the header
         header += 1
-        quoted = line.quote_open[quoted] if isinstance(line, _Long) else _quote_open(quoted, line, separator)
+        quoted = bool(line.quote_open) if isinstance(line, _Long) else _quote_open(quoted, line, separator)
         yield _cut(Part.HEADER, line, separator, quoted)
+    wanted.quoted = None  # body and footer lines: their quote state is never read (fix round 3, P-1)
     held: deque[_Line] = deque()
 
     def body() -> Iterator[str]:
@@ -153,14 +158,26 @@ def _rows(lines: Iterator[_Line], separator: str, skip_start: int, skip_end: int
 @dataclass(frozen=True, slots=True)
 class _Long:
     """A physical line longer than `LINE_LIMIT` characters: its first `RAW_LIMIT`, no line break (S1509 RT-2), and
-    whether a quoted cell is open at its end, read over the whole line as it streamed by (`quote_open[quoted]` from a
-    state that is `quoted` at its start; S1509 fix round 2, verifier F-2: the header's boundary check)."""
+    for a header line, whether a quoted cell is open at its end, read over the whole line as it streamed by from the
+    state the header reached before it (S1509 fix round 2, verifier F-2: the header's boundary check); None for any
+    other line (fix round 3, P-1)."""
 
     head: str
-    quote_open: tuple[bool, bool]
+    quote_open: bool | None
 
 
 type _Line = str | _Long
+
+
+class _Wanted:
+    """Whether a long line's quotes are followed, and from which state (`quoted`; None: not followed): `_rows` sets it
+    before it takes each header line, so only a header line is scanned, from the state the header has reached (S1509
+    fix round 3, verifier P-1: scanning every long line from both states cost about 100 s a gigabyte)."""
+
+    __slots__ = ("quoted",)
+
+    def __init__(self) -> None:
+        self.quoted: bool | None = None
 
 
 class _QuoteScan:
@@ -192,12 +209,12 @@ class _QuoteScan:
                 self._pending, at = True, close + 1
             elif self._at_start and text[at] == '"':
                 self._quoted, self._at_start, at = True, False, at + 1
-            else:
-                separator = text.find(self._separator, at)
-                if separator < 0:
-                    self._at_start = False
+            else:  # the next quote that opens a cell: one right after a separator (one find, not one per separator)
+                opening = text.find(self._separator + '"', at)
+                if opening < 0:
+                    self._at_start = text.endswith(self._separator)  # the next piece's first character starts a cell
                     return
-                self._at_start, at = True, separator + 1
+                self._quoted, self._at_start, at = True, False, opening + len(self._separator) + 1
 
     def open(self) -> bool:
         """Whether a quoted cell is still open after the text fed (a pending quote closed it)."""
@@ -223,63 +240,65 @@ def _segments(text: io.TextIOWrapper) -> Iterator[tuple[str, bool]]:
         yield carry, True
 
 
-def _lines(text: io.TextIOWrapper, separator: str) -> Iterator[_Line]:
+def _lines(text: io.TextIOWrapper, separator: str, wanted: _Wanted) -> Iterator[_Line]:
     """The text's physical lines, each with its line break, the first without a byte order mark, then the empty last
     line (`""`, which no other line is: each holds a line break or, the last, a character) when the text ends with a
     line break; a file that is a byte order mark alone has no line. A line longer than `LINE_LIMIT` characters is a
-    `_Long` holding its first `RAW_LIMIT` and its quote state at its end; the rest is read (its quotes followed) and
-    let go, so a line costs at most the limit (S1509 RT-2: a 32 MB line was held whole, four bytes a character after
-    one emoji)."""
+    `_Long` holding its first `RAW_LIMIT` and, for a header line (`wanted`), its quote state at its end; the rest is
+    read (a header line's quotes followed) and let go, so a line costs at most the limit (S1509 RT-2: a 32 MB line was
+    held whole, four bytes a character after one emoji)."""
     pieces: list[str] = []
     size = 0
-    scans: tuple[_QuoteScan, _QuoteScan] | None = None
+    long = False
+    scan: _QuoteScan | None = None
     head = ""
     first = True
     broken = False
     for read, ends in _segments(text):
         piece = read.removeprefix("\ufeff") if first else read
         first = False
-        if scans is None:
+        if not long:
             pieces.append(piece)
             size += len(piece)
             if size > LINE_LIMIT + 2:  # past the limit whatever its break (at most two characters)
                 joined = "".join(pieces)
-                head, scans = joined[:RAW_LIMIT], _scans(separator, joined)
+                head, scan, long = joined[:RAW_LIMIT], _scan(separator, wanted, joined), True
                 pieces.clear()
-        else:
-            for scan in scans:
-                scan.feed(piece)
+        elif scan is not None:
+            scan.feed(piece)
         if not ends:
             continue
-        if scans is not None:
-            yield _Long(head, (scans[0].open(), scans[1].open()))
+        if long:
+            yield _Long(head, None if scan is None else scan.open())
         else:
-            yield _whole("".join(pieces), separator)
+            yield _whole("".join(pieces), separator, wanted)
         pieces.clear()
         size = 0
-        scans = None
+        long, scan = False, None
         broken = True
-    if scans is not None:
-        yield _Long(head, (scans[0].open(), scans[1].open()))
+    if long:
+        yield _Long(head, None if scan is None else scan.open())
     elif line := "".join(pieces):
-        yield _whole(line, separator)
+        yield _whole(line, separator, wanted)
     elif broken:
         yield ""
 
 
-def _scans(separator: str, text: str) -> tuple[_QuoteScan, _QuoteScan]:
-    scans = (_QuoteScan(separator, quoted=False), _QuoteScan(separator, quoted=True))
-    for scan in scans:
-        scan.feed(text)
-    return scans
+def _scan(separator: str, wanted: _Wanted, text: str) -> _QuoteScan | None:
+    """A scan of a header line's quotes from the state the header reached, fed `text`; None for any other line."""
+    if wanted.quoted is None:
+        return None
+    scan = _QuoteScan(separator, quoted=wanted.quoted)
+    scan.feed(text)
+    return scan
 
 
-def _whole(line: str, separator: str) -> _Line:
+def _whole(line: str, separator: str, wanted: _Wanted) -> _Line:
     """A line read whole: itself, or a `_Long` when it passes the limit by a character or two."""
     if len(line.removesuffix("\n").removesuffix("\r")) <= LINE_LIMIT:
         return line
-    scans = _scans(separator, line)
-    return _Long(line[:RAW_LIMIT], (scans[0].open(), scans[1].open()))
+    scan = _scan(separator, wanted, line)
+    return _Long(line[:RAW_LIMIT], None if scan is None else scan.open())
 
 
 def _quote_open(quoted: bool, line: str, separator: str) -> bool:
