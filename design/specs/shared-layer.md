@@ -229,6 +229,7 @@ backend/src/app/
   - `status` is one of `queued | pending | applied | not_applied | unknown`.
   - `link` is the change's stable address `<ui origin>/w/<ws>/activity/<change_id>` (D9, ADR-0018), so an agent can say "Applied 40 transactions. Review or undo: <link>".
   - The UI origin is the one the sidecar is told at start: `--ui-origin` from the dev launcher (S-L), or the sidecar's own origin once it serves the bundle (BL-0324).
+  - **On the desktop after S1036** (ADR-0040 amendment of 2026-12-26): the window loads from Tauri's protocol, which has no `http` origin `--ui-origin` accepts, so the desktop's form of the link (or `null` there) is decided in SH1b-1 (BL-1111); in headless mode in a browser the sidecar's own origin serves the bundle (BL-0324), as above.
   - Bringing the packaged desktop window to the front from that link **waits** for the shell (BL-0095).
 - **A repeat apply of a used plan** answers the same `{change_id, status}`, read from the trail, never a blind "succeeded" (T1). An agent polls `changes.get {change_id}` until the status settles.
   - Within a session, a `change_id` with no record yet is `queued`; the dispatcher keeps the in-flight ids in memory.

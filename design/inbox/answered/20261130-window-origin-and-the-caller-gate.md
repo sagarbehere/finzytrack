@@ -26,3 +26,6 @@ Review history: the caller gate is new (S0194 round 1: verifier PASS WITH FINDIN
 ## Answer (owner, verbatim, with date)
 "Let's go with option 1" (owner, 2026-11-30, in session; after asking whether option 1 still allows automated full-app runs with Playwright, and what the token is for)
 Confirmed to the orchestrator: "Yes, option 1" (owner, 2026-11-30).
+
+## Reopened (2026-12-26, S1036)
+The Platform and shell design (`design/specs/platform-shell.md` §0 Q1, §1.2) found three facts this question did not know: with option 1 the window gets no CSP from `tauri.conf.json` (F1), loses the page's stored settings at each launch while the port is picked fresh (F2), and needs a "remote" Tauri capability (F3). Owner, 2026-12-26, question dialog: "D: Tauri's protocol (Rec.)": option 2 of this question (the page from the shell's own protocol, the sidecar answering the preflight for exactly the app's origin), after a half-day spike; option 1 with a stable port if the spike fails. Recorded in ADR-0040's amendment of 2026-12-26.
