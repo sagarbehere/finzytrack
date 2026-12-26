@@ -687,3 +687,30 @@ def test_the_statement_lists_at_most_1000_rows_not_checked(rig: SessionRig, tmp_
     assert len(statement["not_checked"]) == 1_000
     assert statement["counts"]["not_checked"] == {"after_last_balance": 3_000, "opening": 1}
     assert statement["unlisted"]["not_checked"] == 2_001
+
+
+# --- S1509 verifier round 4 -----------------------------------------------------------------------------------------
+
+
+def test_a_break_at_an_unreadable_balance_cell_counts_under_its_reason(rig: SessionRig, tmp_path: Path) -> None:
+    """V4-1: a break at an unreadable balance cell (`1e5`: scientific notation is no amount) counts under its own
+    reason, never as `differs`; the break where the balance and the lines disagree counts as `differs`."""
+    rig.rule("bal.yaml", BALANCE_ONLY_RULE)
+    data = b"2026-03-01,1,P,1\n" + b"2026-03-02,1,P,1e5\n" * 1_200 + b"2026-03-03,1,P,5\n"
+    statement = rig.ok("import.parse_file", {"request_id": uid(), "file": {"path": write(tmp_path, data, "bal.csv")}})[
+        "source"
+    ]["statement"]
+    counts = statement["counts"]["breaks"]
+    assert counts.get("differs") == 1
+    assert sum(v for k, v in counts.items() if k != "differs") == 1_200
+    assert len(statement["breaks"]) == 1_000
+    assert statement["unlisted"]["breaks"] == 201
+
+
+def test_an_agent_gets_at_most_1000_rows_not_checked(rig: SessionRig, tmp_path: Path) -> None:
+    rig.rule("bal.yaml", BALANCE_ONLY_RULE)
+    data = b"2026-03-01,1,P,1\n" + b"2026-03-01,1,P,\n" * 3_000
+    statement = data_of(agent_parse(rig, write(tmp_path, data, "bal.csv")))["source"]["statement"]
+    assert len(statement["not_checked"]) == 1_000
+    assert statement["counts"]["not_checked"] == {"after_last_balance": 3_000, "opening": 1}
+    assert statement["unlisted"]["not_checked"] == 2_001

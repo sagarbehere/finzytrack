@@ -188,3 +188,17 @@ PASS WITH FINDINGS: the cap, the quote scanner and the separator hold. **The own
 What stays: the check's own objects for the call (each balance row kept, each break, about 1 KB a row in all: 978 MB for 1M rows), as each line of a file of 1M lines costs its draft; no answer or session grows with them.
 
 **Mutants, fix round 3** (the changed lines): **8 tried, 8 killed** (every long line scanned; the header's state not passed; the body not cleared; breaks and rows not checked uncapped; their unlisted counts zero; counts over the listed only), then the scanner's new branch: **2 tried, 2 killed** (a separator ending a piece taken as never or always starting a cell; pinned example `a,"b` cut after the separator).
+
+## Verifier round 4 (at 91e40b96)
+
+PASS WITH FINDINGS: two Lows, no High and no (a)/(b). The statement cap is differential-identical to 49f94fe7 on 300 cases; the quote scanner byte-identical on 200,000 files.
+
+| ID | Class / severity | Finding | Handling |
+|---|---|---|---|
+| V4-1 | (c) Low | no test keyed `statement.counts.breaks` by an unreadable cell's reason; the mutant `Counter("differs" for b in s.breaks)` survived | the verifier's test, made exact (`test_a_break_at_an_unreadable_balance_cell_counts_under_its_reason`: 1,200 breaks under the cell's reason, 1 `differs`, 201 unlisted); the mutant rerun: killed; plus the agent path of the `not_checked` cap |
+| V4-2 | (d) Low | B.2 "The statement check" omitted `not_checked`, `counts` and `unlisted` | corrected |
+
+## Retro
+
+- What worked: the red team's and verifier's harnesses (one process per experiment, a memory cap) turned each memory finding into before/after numbers, and the owner's choices (the cap) were asked with those numbers; differential checks against the previous head caught nothing new in round 4.
+- Cheaper gate: a population check would have found the unbounded lists at the hand-off: every list the answer returns (buckets, breaks, not checked) should have had a size test against a file of a million rows of one hostile shape, instead of finding them one by one over three rounds. For the owner's batch: none.
