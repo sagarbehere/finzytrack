@@ -18,6 +18,8 @@ deeper than `MAX_DEPTH` stops at stage 1, before any stage walks it.
 from __future__ import annotations
 
 import json
+import math
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Final, cast
@@ -31,13 +33,26 @@ from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.references import references
 from app.recipes.format import v3
 
-__all__ = ["MAX_DEPTH", "MAX_RECIPE_BYTES", "Checked", "FormatNewer", "RecipeTooLarge", "check_text", "check_value"]
+__all__ = [
+    "MAX_DEPTH",
+    "MAX_ISSUES",
+    "MAX_RECIPE_BYTES",
+    "Checked",
+    "FormatNewer",
+    "RecipeTooLarge",
+    "check_text",
+    "check_value",
+]
 
 MAX_RECIPE_BYTES: Final = 512 * 1024
 """The largest recipe read: 0.3.0's largest shipped dashboard (the widget gallery) is 44.7 KB (S2500's journal)."""
 MAX_DEPTH: Final = 64
 """The deepest nesting read: a dashboard's deepest key in 0.3.0's seeds is under 10 levels down."""
 CURRENT: Final = 3
+MAX_ISSUES: Final = 1000
+"""The most issues an answer lists, the first in the list's order (errors first); `Checked.total` counts them all (the
+owner's rule for long lists, "Cap now, page later", 2026-12-26; S2500 V1-F2)."""
+_SURROGATE: Final = re.compile("[\ud800-\udfff]")
 
 
 class RecipeTooLarge(Exception):
@@ -58,22 +73,32 @@ class Checked:
 
     issues: tuple[Issue, ...]
     document: dict[str, Any] | None
+    total: int = 0
+    """How many issues the recipe has; `issues` lists at most `MAX_ISSUES` of them."""
 
 
 def check_text(text: str) -> Checked:
     """Checks a recipe's text (the editor's): issues carry their line and column in it."""
-    if len(text.encode("utf-8")) > MAX_RECIPE_BYTES:
+    if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
+    if (bad := _SURROGATE.search(text)) is not None:
+        line = text.count("\n", 0, bad.start()) + 1
+        column = bad.start() - (text.rfind("\n", 0, bad.start()) + 1) + 1
+        found = issue(Code.BAD_VALUE, "", rule=SURROGATE_RULE)
+        return Checked((_placed(found, line=line, column=column),), None, 1)
     try:
         # A recipe's JSON numbers are settings (grid, bounds, chart options), never money, which travels as Money text
         # (ADR-0038); the document comes back with them as the caller wrote them (S2500's journal).
-        value = json.loads(text, parse_constant=_no_constant, parse_float=float)  # not money: a recipe's settings
+        value = json.loads(text, parse_constant=_no_constant, parse_float=_finite)
     except json.JSONDecodeError as e:
         found = issue(Code.JSON_SYNTAX, "", line=e.lineno, column=e.colno, reason=_lower(e.msg))
-        return Checked((_placed(found, line=e.lineno, column=e.colno),), None)
+        return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1)
+    except NotFinite:
+        found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason="it holds a number too large to read")
+        return Checked((_placed(found, line=1, column=1),), None, 1)
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
-        return Checked((_placed(found, line=1, column=1),), None)
+        return Checked((_placed(found, line=1, column=1),), None, 1)
     return _check(value, places(text), with_lines=True)
 
 
@@ -83,10 +108,24 @@ def check_value(value: object) -> Checked:
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except (RecursionError, ValueError):
         found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
-        return Checked((found,), None)
-    if len(text.encode("utf-8")) > MAX_RECIPE_BYTES:
+        return Checked((found,), None, 1)
+    if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     return _check(value, places(text), with_lines=False)
+
+
+SURROGATE_RULE: Final = "it holds a character that is not valid Unicode (a lone surrogate)"
+
+
+class NotFinite(ValueError):
+    """A JSON number too large for a float (`1e400`): refused, never read as infinity (S2500 V1-F6)."""
+
+
+def _finite(text: str) -> float:
+    number = float(text)  # not money: a recipe's settings (S2500's journal)
+    if not math.isfinite(number):
+        raise NotFinite(text)
+    return number
 
 
 def _no_constant(name: str) -> object:
@@ -99,12 +138,17 @@ def _lower(text: str) -> str:
 
 
 def _check(value: object, where: Places, *, with_lines: bool) -> Checked:
-    first = _version(value)
-    if first is not None:
-        return Checked((_locate(first, value, where, with_lines=with_lines),), None)
     if _depth(value) > MAX_DEPTH:
         found = issue(Code.BAD_VALUE, "", rule=f"a dashboard is nested at most {MAX_DEPTH} levels deep")
-        return Checked((found,), None)
+        return Checked((found,), None, 1)
+    bad = _surrogate_at(value)
+    if bad is not None:
+        found = issue(Code.BAD_VALUE, pointer(*bad), rule=SURROGATE_RULE)
+        place = where.at(found.path) if with_lines else None  # no widget title: it may be the text at fault
+        return Checked((_placed(found, line=place[0] if place else None, column=place[1] if place else None),), None, 1)
+    first = _version(value)
+    if first is not None:
+        return Checked((_locate(first, value, where, with_lines=with_lines),), None, 1)
     doc = cast("dict[str, Any]", value)
     shape = _shape(doc)
     # one issue per place from stage 2 (a value no branch of a union takes fails each branch), every one from stage 3
@@ -116,7 +160,7 @@ def _check(value: object, where: Places, *, with_lines: bool) -> Checked:
         (_locate(one, doc, where, with_lines=with_lines) for one in found),
         key=lambda one: (SEVERITIES.index(one.severity), where.order(one.path)),
     )
-    return Checked(tuple(ordered), None if shape else doc)
+    return Checked(tuple(ordered[:MAX_ISSUES]), None if shape else doc, len(ordered))
 
 
 def _version(value: object) -> Issue | None:
@@ -135,6 +179,24 @@ def _version(value: object) -> Issue | None:
         return issue(Code.FORMAT_NOT_YET_READ, "/schemaVersion")  # BL-2500: the upgrader (BC3a) replaces this
     if version > CURRENT:
         raise FormatNewer(version)
+    return None
+
+
+def _surrogate_at(value: object) -> list[str | int] | None:
+    """The place of the first text (a key or a value) holding a lone surrogate, which no answer can carry: for a key,
+    the object holding it, so the place itself never holds one (S2500 V1-F5)."""
+    stack: list[tuple[list[str | int], object]] = [([], value)]
+    while stack:
+        parts, node = stack.pop()
+        if isinstance(node, str) and _SURROGATE.search(node):
+            return parts
+        if isinstance(node, dict):
+            items = cast("dict[str, object]", node).items()
+            if any(_SURROGATE.search(key) for key, _ in items):
+                return parts
+            stack.extend(([*parts, key], child) for key, child in items)
+        elif isinstance(node, list):
+            stack.extend(([*parts, i], child) for i, child in enumerate(cast("list[object]", node)))
     return None
 
 
@@ -320,7 +382,7 @@ def _locate(found: Issue, doc: object, where: Places, *, with_lines: bool) -> Is
     """The issue with its widget's title and step's id from its path (when stage 3 did not name them) and, for text,
     its line and column (an unknown key's at the key)."""
     widget, step = found.widget, found.step
-    parts = [int(p) if p.isdigit() else p.replace("~1", "/").replace("~0", "~") for p in found.path.split("/")[1:]]
+    parts = [_part(p) for p in found.path.split("/")[1:]]
     if widget is None and len(parts) >= 2 and parts[0] == "widgets" and isinstance(parts[1], int):
         title = _get(doc, ["widgets", parts[1], "title"])
         widget = title if isinstance(title, str) else None
@@ -340,6 +402,13 @@ def _locate(found: Issue, doc: object, where: Places, *, with_lines: bool) -> Is
         column=place[1] if place else None,
         suggestion=found.suggestion,
     )
+
+
+def _part(text: str) -> str | int:
+    """A JSON Pointer's part: an index only when its digits are ASCII (`int("²")` fails; V1-F5)."""
+    if text.isascii() and text.isdigit():
+        return int(text)
+    return text.replace("~1", "/").replace("~0", "~")
 
 
 def _get(doc: object, parts: Sequence[str | int]) -> object:

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any
+from typing import Any, cast
 
 from app.recipes.usecases.check import Checked, check_text, check_value
 
@@ -97,3 +97,20 @@ def errors(doc: object) -> list[tuple[str, str]]:
 def both(doc: object) -> tuple[Checked, Checked]:
     """`doc` checked as text and as a value."""
     return check_text(text_of(doc)), check_value(doc)
+
+
+DROP = object()
+"""Removes the key (`changed`)."""
+
+
+def changed(at: str, key: str, value: object) -> dict[str, Any]:
+    """`month()` with `key` of the object at `at` (a JSON Pointer) set to `value`, or removed for `DROP`."""
+    doc = month()
+    node: Any = doc
+    for part in at.split("/")[1:]:
+        node = cast("list[Any]", node)[int(part)] if isinstance(node, list) else cast("dict[str, Any]", node)[part]
+    if value is DROP:
+        del node[key]
+    else:
+        node[key] = value
+    return doc

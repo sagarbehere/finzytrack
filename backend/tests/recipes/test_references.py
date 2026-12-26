@@ -14,7 +14,8 @@ from typing import Any
 
 import pytest
 
-from app.recipes.core.references import AUTO, Area, parse_area
+from app.recipes.core import references as refs
+from app.recipes.core.references import AUTO, GRAMMAR, Area, parse_area
 from app.recipes.usecases.check import check_text
 from tests.recipes.support import LEDGER_STEP, errors, found, month, text_of
 
@@ -96,6 +97,15 @@ def test_step_order_is_free_and_a_cycle_is_an_error_once() -> None:
     assert found(doc) == []
     doc["widgets"][0]["steps"] += [step("x", "y"), step("y", "x")]
     assert errors(doc) == [("CYCLE", "/widgets/0/steps/3/inputs")]
+
+
+def test_V1_F3_one_cycle_per_scope_named_once_and_bounded() -> None:
+    doc = month()
+    ring = [step(f"s{i}", f"s{(i + 1) % 3000}") for i in range(3000)]
+    doc["widgets"][0]["steps"] += [*ring, step("x", "y"), step("y", "x")]
+    (one,) = check_text(text_of(doc)).issues
+    assert one.code.value == "CYCLE"
+    assert dict(one.args)["steps"] == " → ".join(f"s{i}" for i in range(10)) + " → … (3000 steps)"
 
 
 def test_a_step_reading_itself_is_a_cycle() -> None:
@@ -223,16 +233,20 @@ def test_a_description_is_an_authors_note_and_is_not_read_for_tokens() -> None:
         ("1 / 3 / span 2 / span 4", Area((1, 3), (3, 7))),
         ("span 2 / span 3 / 4 / 7", Area((2, 4), (4, 7))),
         ("span 2 / 1 / span 1 / 5", Area(AUTO, (1, 5))),
-        ("1 / 1 / 2", None),
-        ("1 / 1 / 2 / auto", None),
-        ("0 / 1 / 2 / 3", None),
-        ("-1 / 1 / 2 / 3", None),
-        ("2 / 1 / 1 / 3", None),
-        ("1 / span 3 / 2 / 2", None),
-        ("1 / 1 / 2 / span 0", None),
+        ("1 / 1 / 2", GRAMMAR),
+        ("1 / 1 / 2 / auto", GRAMMAR),
+        ("-1 / 1 / 2 / 3", GRAMMAR),
+        ("1 / 1 / 2 / \uff15", GRAMMAR),  # a full-width digit is not a grid line
+        ("0 / 1 / 2 / 3", "grid lines and spans start at 1"),
+        ("1 / 1 / 2 / span 0", "grid lines and spans start at 1"),
+        ("2 / 1 / 1 / 3", "an end line must come after its start line"),
+        ("1 / span 3 / 2 / 2", "a span before an end line cannot reach back past line 1"),
+        ("1 / 1 / 2 / 1" + "0" * 5000, "a grid line or a span has at most 9 digits"),  # V1-F5: never int() on it
+        ("1 / 1 / 2 / span 1234567890", "a grid line or a span has at most 9 digits"),
+        ("1 / 1 / 2 / 999999999", Area((1, 2), (1, 999999999))),
     ],
 )
-def test_areas_grammar(text: str, expected: Area | None) -> None:
+def test_areas_grammar_and_its_reasons(text: str, expected: Area | str) -> None:
     assert parse_area(text) == expected
 
 
@@ -255,9 +269,29 @@ def test_overlapping_areas_warn_on_both_widgets_and_touching_ones_do_not() -> No
     assert [(i.severity, i.code.value, i.path, dict(i.args)) for i in issues] == [
         ("warning", "AREA_OVERLAP", "/widgets/0/area", {"other": "Over"}),
         ("warning", "AREA_OVERLAP", "/widgets/1/area", {"other": "Over"}),
-        ("warning", "AREA_OVERLAP", "/widgets/2/area", {"other": "Total Income"}),
-        ("warning", "AREA_OVERLAP", "/widgets/2/area", {"other": "Next"}),
+        ("warning", "AREA_OVERLAP", "/widgets/2/area", {"other": "Total Income"}),  # one per widget, never per pair
     ]
+
+
+def test_V1_F2_overlaps_give_one_issue_per_widget_not_per_pair() -> None:
+    doc = month()
+    doc["widgets"] = [widget(f"w{i}", "1 / 1 / 2 / 2") for i in range(300)]  # 300 on one place: 44,850 pairs
+    issues = check_text(text_of(doc)).issues
+    assert [i.code.value for i in issues] == ["AREA_OVERLAP"] * 300
+    assert {dict(i.args)["other"] for i in issues[1:]} == {"W0"}
+
+
+def test_V1_F2_the_overlap_check_stops_at_its_bound_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(refs, "MAX_PAIR_CHECKS", 10)
+    doc = month()
+    doc["widgets"] = [widget(f"w{i}", f"{i + 1} / 1 / {i + 2} / 2") for i in range(8)]  # 28 pairs, none overlap
+    (one,) = check_text(text_of(doc)).issues
+    assert (one.severity, one.code.value, one.path, dict(one.args)) == (
+        "note",
+        "OVERLAP_NOT_CHECKED",
+        "/widgets/1",
+        {"count": 7},
+    )
 
 
 def test_a_widget_without_an_area_is_a_note_and_still_checked() -> None:

@@ -2485,7 +2485,7 @@ export interface components {
          * @description The issue codes this slice gives (B.3's list; later stages add theirs).
          * @enum {string}
          */
-        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN";
+        Code: "JSON_SYNTAX" | "FORMAT_TOO_OLD" | "FORMAT_NOT_YET_READ" | "UNKNOWN_KEY" | "MISSING_KEY" | "BAD_VALUE" | "DUPLICATE_ID" | "UNKNOWN_REF" | "CYCLE" | "AREA_OVERLAP" | "NOT_SHOWN" | "OVERLAP_NOT_CHECKED";
         /**
          * CommodityBalance
          * @description One commodity of an account's figure, with all its sub-accounts: `units` counts pending (`!`) transactions,
@@ -7044,16 +7044,18 @@ export interface components {
         };
         /**
          * ValidateOutput
-         * @description The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document
-         *     when its shape is right (`null` when it is not, or did not parse).
+         * @description The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,
+         *     as JSON text, when its shape is right (`null` when it is not, or did not parse).
          */
         ValidateOutput: {
             /** Document */
-            document: {
-                [key: string]: unknown;
-            } | null;
+            document: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
             /** Issues */
             issues: components["schemas"]["RecipeIssue"][];
+            /** Issues Total */
+            issues_total: number;
         };
         /** ValidationFailedError */
         ValidationFailedError: {

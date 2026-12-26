@@ -33,6 +33,8 @@ def near_miss(key: str, allowed: Iterable[str]) -> str | None:
     best: list[str] = []
     best_distance = limit + 1
     for candidate in allowed:
+        if abs(len(key) - len(candidate)) > limit:
+            continue  # the distance is at least the difference in length: linear in a long key (S2500 V1-F1)
         d = distance(key, candidate)
         if d < best_distance:
             best, best_distance = [candidate], d

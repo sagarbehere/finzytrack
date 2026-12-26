@@ -7,13 +7,20 @@ takes the recipe as `text` (the editor's, so issues carry line and column) or as
 stored dashboard, comes with the store (BC4; BL-2500).
 
 **Untrusted text** (B.3, [RR-F14]; shared-layer §4.4): an issue carries its code's template and the template's values,
-never a sentence composed with recipe text, and every text an AI gets from the recipe is marked: `args` and `document`
-as `x-ft-untrusted-cells` (each text inside wrapped; a value of ours among them, such as a suggested key, is wrapped
-too), `path`, `widget` and `step` as `UntrustedText`. `suggestion` is a key of our own models.
+never a sentence composed with recipe text, and every text an AI gets from the recipe is marked: `args` as
+`x-ft-untrusted-cells` (each value inside wrapped; a value of ours among them, such as a suggested key, is wrapped too;
+its keys are the template's hole names, ours), `path`, `widget` and `step` as `UntrustedText`. `suggestion` is a key of
+our own models. **The document is one untrusted text** (ADR-0038's B-core amendment: "to AI callers a recipe document
+is one untrusted text"): the version 3 document written as JSON, so its keys reach an AI wrapped with its values (a
+mark on an object wraps only its values; S2500 V1-F4).
+
+**Bounded answers** (S2500 V1-F2): at most `MAX_ISSUES` issues, the first in the list's order, and `issues_total`, the
+count of all of them (the owner's "Cap now, page later", 2026-12-26).
 """
 
 from __future__ import annotations
 
+import json
 from typing import Annotated, Any, Final, Literal, Self
 
 from pydantic import BaseModel, Field, JsonValue, StrictInt, StrictStr, model_validator
@@ -61,11 +68,14 @@ class RecipeIssue(BaseModel, frozen=True):
 
 
 class ValidateOutput(BaseModel, frozen=True):
-    """The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document
-    when its shape is right (`null` when it is not, or did not parse)."""
+    """The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,
+    as JSON text, when its shape is right (`null` when it is not, or did not parse)."""
 
     issues: list[RecipeIssue]
-    document: Annotated[dict[str, Any] | None, Field(json_schema_extra={"x-ft-untrusted-cells": True})]
+    issues_total: int
+    """How many issues the recipe has: `issues` lists at most 1,000 of them, errors first."""
+    document: Untrusted | None
+    """The version 3 document, written as JSON text."""
 
 
 def _issue(found: Issue) -> RecipeIssue:
@@ -91,7 +101,8 @@ def validate(ctx: OpContext, inp: ValidateInput) -> ValidateOutput:
         raise error(ErrorCode.RECIPE_TOO_LARGE) from None
     except FormatNewer:
         raise error(ErrorCode.FORMAT_NEWER) from None
-    return ValidateOutput(issues=[_issue(one) for one in checked.issues], document=checked.document)
+    document = None if checked.document is None else json.dumps(checked.document, ensure_ascii=False)
+    return ValidateOutput(issues=[_issue(one) for one in checked.issues], issues_total=checked.total, document=document)
 
 
 VALIDATE = Op(

@@ -53,11 +53,12 @@ B3_CODES = frozenset(
     ]
 )
 INTERIM = frozenset({"FORMAT_NOT_YET_READ"})  # BL-2500: until BC3a
+ADDED = frozenset({"OVERLAP_NOT_CHECKED"})  # S2500 fix round 1 (V1-F2): the overlap check's bound, said
 
 
 def test_every_code_is_b3s_or_the_named_interim_one_and_has_its_words() -> None:
     assert [spec.code for spec in specs()] == list(Code)  # one entry per code, in order
-    assert {c.value for c in Code} <= B3_CODES | INTERIM
+    assert {c.value for c in Code} <= B3_CODES | INTERIM | ADDED
     for spec in specs():
         assert spec.template.strip()
         assert spec.next_step.rstrip().endswith(".")

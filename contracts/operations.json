@@ -3339,7 +3339,8 @@
               "UNKNOWN_REF",
               "CYCLE",
               "AREA_OVERLAP",
-              "NOT_SHOWN"
+              "NOT_SHOWN",
+              "OVERLAP_NOT_CHECKED"
             ],
             "title": "Code",
             "type": "string"
@@ -3457,7 +3458,7 @@
             "type": "object"
           }
         },
-        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document\nwhen its shape is right (`null` when it is not, or did not parse).",
+        "description": "The issues, errors first, then warnings, then notes, each in the document's order; and the version 3 document,\nas JSON text, when its shape is right (`null` when it is not, or did not parse).",
         "properties": {
           "issues": {
             "items": {
@@ -3466,22 +3467,26 @@
             "title": "Issues",
             "type": "array"
           },
+          "issues_total": {
+            "title": "Issues Total",
+            "type": "integer"
+          },
           "document": {
             "anyOf": [
               {
-                "additionalProperties": true,
-                "type": "object"
+                "type": "string",
+                "x-ft-type": "UntrustedText"
               },
               {
                 "type": "null"
               }
             ],
-            "title": "Document",
-            "x-ft-untrusted-cells": true
+            "title": "Document"
           }
         },
         "required": [
           "issues",
+          "issues_total",
           "document"
         ],
         "title": "ValidateOutput",

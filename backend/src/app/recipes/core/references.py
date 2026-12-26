@@ -29,10 +29,12 @@ from typing import Final, cast
 
 from app.recipes.core.issues import Code, Issue, issue, pointer
 
-__all__ = ["AUTO", "Area", "parse_area", "references"]
+__all__ = ["AUTO", "MAX_CYCLE_NAMES", "MAX_PAIR_CHECKS", "Area", "parse_area", "references"]
 
 STEP_KINDS: Final = frozenset({"sql", "bql", "ledger", "fn"})
-TOKEN: Final = re.compile(r"\{\{(.*?)\}\}")
+TOKEN: Final = re.compile(r"\{\{([^{}]*)\}\}")
+"""A token: `{{`, text without a brace, `}}`. No brace inside keeps the scan linear: each place that starts `{{` is
+tried in constant steps (a lazy `.*?` tried every later place, quadratic on `{{{{…` with no `}}`; S2500 V1-F1)."""
 _PARAM_TOKEN: Final = re.compile(r"^params\.([^:]+)(?::.+)?$")
 _PERIOD_TOKENS: Final = frozenset({"period.from", "period.to"})
 
@@ -52,36 +54,46 @@ class Area:
     col: tuple[int, int]
 
 
-_SPAN: Final = re.compile(r"^span ([1-9][0-9]*)$")
-_LINE: Final = re.compile(r"^[1-9][0-9]*$")
+MAX_LINE_DIGITS: Final = 9
+"""A grid line or a span has at most 9 digits (below a billion): read by `int` only within that, never a long text
+(Python refuses an `int` of over 4,300 digits; S2500 V1-F5)."""
+_SPAN: Final = re.compile(r"^span ([0-9]+)$")
+_LINE: Final = re.compile(r"^[0-9]+$")
+GRAMMAR: Final = 'a place is "row-start / col-start / row-end / col-end", each a whole number or "span n"'
 
 
-def parse_area(text: str) -> Area | None:
-    """`area`'s grammar (the module's docstring), or None when the text does not follow it or an end comes before its
-    start."""
+def parse_area(text: str) -> Area | str:
+    """`area`'s grammar (the module's docstring): the place, or the rule it breaks, in our words."""
     parts = [p.strip() for p in text.split("/")]
     if len(parts) != 4:
-        return None
+        return GRAMMAR
     sides: list[tuple[str, int]] = []
     for part in parts:
-        if _LINE.match(part):
-            sides.append(("line", int(part)))
-        elif m := _SPAN.match(part):
-            sides.append(("span", int(m.group(1))))
-        else:
-            return None
+        m = _SPAN.match(part)
+        digits = m.group(1) if m else part if _LINE.match(part) else None
+        if digits is None:
+            return GRAMMAR
+        if len(digits) > MAX_LINE_DIGITS:
+            return f"a grid line or a span has at most {MAX_LINE_DIGITS} digits"
+        if int(digits) == 0:
+            return "grid lines and spans start at 1"
+        sides.append(("span" if m else "line", int(digits)))
     row, col = _axis(sides[0], sides[2]), _axis(sides[1], sides[3])
-    return None if row is None or col is None else Area(row, col)
+    if isinstance(row, str):
+        return row
+    if isinstance(col, str):
+        return col
+    return Area(row, col)
 
 
-def _axis(start: tuple[str, int], end: tuple[str, int]) -> tuple[int, int] | None:
+def _axis(start: tuple[str, int], end: tuple[str, int]) -> tuple[int, int] | str:
     match start, end:
         case ("line", s), ("line", e):
-            return (s, e) if e > s else None
+            return (s, e) if e > s else "an end line must come after its start line"
         case ("line", s), ("span", n):
             return (s, s + n)
         case ("span", n), ("line", e):
-            return (e - n, e) if e - n >= 1 else None
+            return (e - n, e) if e - n >= 1 else "a span before an end line cannot reach back past line 1"
         case _:
             return AUTO
 
@@ -220,39 +232,12 @@ class _Checker:
             for key in ("args", "ledger"):
                 for parts, text in _texts(step.get(key), (*at, i, key)):
                     self.tokens(text, parts, scope, widget, sid, allowed=frozenset(), args=True)
-        self.cycles(graph, where, at, widget)
-
-    def cycles(
-        self, graph: Mapping[str, Sequence[str]], where: Mapping[str, int], at: Parts, widget: str | None
-    ) -> None:
-        """Every cycle of the steps in `graph` (an edge to a step outside it is a shared step: never in a cycle here),
-        reported once, at its first step in file order."""
-        state: dict[str, int] = {}  # 1 on the path, 2 done
-        for start in graph:
-            if state.get(start):
-                continue
-            path: list[str] = []
-            stack: list[tuple[str, Iterator[str]]] = [(start, iter(graph[start]))]
-            state[start] = 1
-            path.append(start)
-            while stack:
-                node, edges = stack[-1]
-                nxt = next(edges, None)
-                if nxt is None:
-                    state[node] = 2
-                    path.pop()
-                    stack.pop()
-                elif nxt in graph and state.get(nxt) == 1:
-                    ring = path[path.index(nxt) :]
-                    first = min(ring, key=lambda s: where[s])
-                    names = " → ".join([*ring, nxt])
-                    self.add(
-                        issue(Code.CYCLE, pointer(*at, where[first], "inputs"), steps=names), widget=widget, step=first
-                    )
-                elif nxt in graph and not state.get(nxt):
-                    state[nxt] = 1
-                    path.append(nxt)
-                    stack.append((nxt, iter(graph[nxt])))
+        ring = _cycle(graph)
+        if ring is not None:
+            first = min(ring, key=lambda s: where[s])
+            shown = [*ring[:MAX_CYCLE_NAMES], ring[0]] if len(ring) <= MAX_CYCLE_NAMES else ring[:MAX_CYCLE_NAMES]
+            names = " → ".join(shown) + ("" if len(ring) <= MAX_CYCLE_NAMES else f" → … ({len(ring)} steps)")
+            self.add(issue(Code.CYCLE, pointer(*at, where[first], "inputs"), steps=names), widget=widget, step=first)
 
     # -- tokens --------------------------------------------------------------------------------------------------------
 
@@ -300,9 +285,8 @@ class _Checker:
             if text is None:
                 continue  # stage 2's
             area = parse_area(text)
-            if area is None:
-                rule = 'a place is "row-start / col-start / row-end / col-end", each a whole number or "span n"'
-                self.add(issue(Code.BAD_VALUE, pointer("widgets", i, "area"), rule=rule), widget=title)
+            if isinstance(area, str):
+                self.add(issue(Code.BAD_VALUE, pointer("widgets", i, "area"), rule=area), widget=title)
                 continue
             counted = isinstance(columns, int) and not isinstance(columns, bool)
             if counted and area.col != AUTO and area.col[1] > cast("int", columns) + 1:
@@ -310,11 +294,66 @@ class _Checker:
                 self.add(issue(Code.BAD_VALUE, pointer("widgets", i, "area"), rule=rule), widget=title)
                 continue
             placed.append((i, title, area))
+        self.overlaps(placed)
+
+    def overlaps(self, placed: Sequence[tuple[int, str | None, Area]]) -> None:
+        """One warning per widget whose place overlaps another's, naming the first such widget it meets (so at most
+        one issue per widget, never one per pair; S2500 V1-F2). The pairs compared are at most `MAX_PAIR_CHECKS`;
+        past that the widgets not yet compared get one note, `OVERLAP_NOT_CHECKED`, with their count."""
+        named: dict[int, str] = {}
+        checks = 0
         for a, (i, title, area) in enumerate(placed):
             for j, other, area2 in placed[a + 1 :]:
+                checks += 1
+                if checks > MAX_PAIR_CHECKS:
+                    left = len(placed) - a
+                    self.add(issue(Code.OVERLAP_NOT_CHECKED, pointer("widgets", i), count=left), widget=title)
+                    self.name_overlaps(named, placed)
+                    return
                 if _overlap(area, area2):
-                    self.add(issue(Code.AREA_OVERLAP, pointer("widgets", i, "area"), other=other or ""), widget=title)
-                    self.add(issue(Code.AREA_OVERLAP, pointer("widgets", j, "area"), other=title or ""), widget=other)
+                    named.setdefault(i, other or "")
+                    named.setdefault(j, title or "")
+        self.name_overlaps(named, placed)
+
+    def name_overlaps(self, named: Mapping[int, str], placed: Sequence[tuple[int, str | None, Area]]) -> None:
+        for i, title, _ in placed:
+            if i in named:
+                self.add(issue(Code.AREA_OVERLAP, pointer("widgets", i, "area"), other=named[i]), widget=title)
+
+
+MAX_PAIR_CHECKS: Final = 250_000
+"""The most pairs of widgets compared for overlaps: every pair of 700 widgets, about a quarter second (S2500 V1-F2;
+0.3.0's largest dashboard has under 50)."""
+MAX_CYCLE_NAMES: Final = 10
+"""A cycle's issue names at most its first 10 steps, then their count (S2500 V1-F3)."""
+
+
+def _cycle(graph: Mapping[str, Sequence[str]]) -> list[str] | None:
+    """One cycle of `graph`'s steps (an edge to a step outside it is a shared step, never in a cycle here), or None:
+    a depth-first walk that stops at the first edge back onto its path, linear in the steps and edges."""
+    state: dict[str, int] = {}  # 1 on the path, 2 done
+    for start in graph:
+        if state.get(start):
+            continue
+        path: list[str] = [start]
+        on_path: dict[str, int] = {start: 0}
+        stack: list[tuple[str, Iterator[str]]] = [(start, iter(graph[start]))]
+        state[start] = 1
+        while stack:
+            node, edges = stack[-1]
+            nxt = next(edges, None)
+            if nxt is None:
+                state[node] = 2
+                del on_path[path.pop()]
+                stack.pop()
+            elif nxt in graph and state.get(nxt) == 1:
+                return path[on_path[nxt] :]
+            elif nxt in graph and not state.get(nxt):
+                state[nxt] = 1
+                on_path[nxt] = len(path)
+                path.append(nxt)
+                stack.append((nxt, iter(graph[nxt])))
+    return None
 
 
 def _overlap(a: Area, b: Area) -> bool:

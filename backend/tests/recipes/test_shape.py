@@ -8,13 +8,13 @@ near-miss in it is an error, never a warning"). Each refusal sits beside what mu
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
 import pytest
 
 from app.recipes.core.nearmiss import distance, near_miss
 from app.recipes.usecases.check import check_text
-from tests.recipes.support import LEDGER_STEP, both, errors, found, month, text_of
+from tests.recipes.support import DROP, LEDGER_STEP, both, changed, errors, found, month, text_of
 
 pytestmark = [pytest.mark.cap("CAP-DASH-SCHEMA"), pytest.mark.cap("CAP-DASH-VALIDATION")]
 
@@ -50,23 +50,6 @@ def test_a_widget_may_draw_a_shared_step_with_no_steps_of_its_own() -> None:
     del doc["widgets"][0]["steps"]
     doc["widgets"][0]["output"] = "main"
     assert found(doc) == []
-
-
-DROP = object()
-"""Removes the key (`changed`)."""
-
-
-def changed(at: str, key: str, value: object) -> dict[str, Any]:
-    """`month()` with `key` of the object at `at` (a JSON Pointer) set to `value`, or removed for `DROP`."""
-    doc = month()
-    node: Any = doc
-    for part in at.split("/")[1:]:
-        node = cast("list[Any]", node)[int(part)] if isinstance(node, list) else cast("dict[str, Any]", node)[part]
-    if value is DROP:
-        del node[key]
-    else:
-        node[key] = value
-    return doc
 
 
 S0 = "/widgets/0/steps/0"
@@ -174,6 +157,9 @@ def test_F18_typ_is_suggested_as_type_on_a_parameter() -> None:
         ("emptyTxt", ["emptyText"], "emptyText"),  # longer: distance 1
         ("emptTxt", ["emptyText"], "emptyText"),  # longer: distance 2
         ("emTxt", ["emptyText"], None),  # longer: distance 4
+        ("abcd", ["abxy"], None),  # four letters at distance 2: too far (V1-F8: the limit's edge, `<= 4`)
+        ("abcde", ["abxye"], "abxye"),  # five letters at distance 2: near
+        ("k" * 100_000, ["key"], None),  # a long key is never compared letter by letter (linear)
         ("colr", ["color", "colx"], None),  # a tie at the closest distance: no guess
         ("cols", ["color", "col"], "col"),  # the single closest wins
     ],

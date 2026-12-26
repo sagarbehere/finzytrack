@@ -59,6 +59,7 @@ class Code(StrEnum):
     CYCLE = "CYCLE"
     AREA_OVERLAP = "AREA_OVERLAP"
     NOT_SHOWN = "NOT_SHOWN"
+    OVERLAP_NOT_CHECKED = "OVERLAP_NOT_CHECKED"
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +127,14 @@ def specs() -> tuple[CodeSpec, ...]:
             "note",
             'This widget has no place on the grid ("area"), so it is not shown.',
             'Give it an "area" to show it.',
+        ),
+        # S2500 fix round 1 (V1-F2): the overlap check's bound, said where it stopped (not in B.3's list)
+        CodeSpec(
+            Code.OVERLAP_NOT_CHECKED,
+            "note",
+            "Finzytrack did not check whether the places of the last {count} widgets overlap: the dashboard has too"
+            " many widgets to compare them all.",
+            "Check those places by eye, or split the dashboard.",
         ),
     )
 

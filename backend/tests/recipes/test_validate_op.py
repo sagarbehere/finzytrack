@@ -10,18 +10,19 @@ published mirror at all, so any read of it would answer `MIRROR_UNAVAILABLE`.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from app.recipes.usecases.check import MAX_RECIPE_BYTES
+from app.recipes.usecases.check import MAX_ISSUES, MAX_RECIPE_BYTES
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
 from tests.mcp.support import Agent, data_of, error_of
 from tests.ops.test_dispatcher import Everyone
-from tests.recipes.support import month, text_of
+from tests.recipes.support import changed, month, text_of
 
 pytestmark = [pytest.mark.op("dashboards.validate"), pytest.mark.cap("CAP-DASH-VALIDATION")]
 
@@ -65,7 +66,9 @@ def test_validate_opens_no_mirror_and_answers_no_ledger_version(rig: Rig) -> Non
         r = rig.post(payload)
         assert r.status_code == 200, r.text
         answer = body(r)
-        assert answer["data"] == {"issues": [], "document": month()}
+        assert answer["data"]["issues"] == []
+        assert answer["data"]["issues_total"] == 0
+        assert json.loads(answer["data"]["document"]) == month()
         assert answer["meta"]["ledger_version"] is None
     assert rig.pins == 0
 
@@ -133,9 +136,68 @@ def test_an_ai_caller_gets_recipe_text_wrapped(rig: Rig) -> None:
     assert one["args"] == {"name": {"untrusted": HOSTILE}, "what": {"untrusted": "step"}}
     assert one["widget"] == {"untrusted": HOSTILE}
     assert one["path"] == {"untrusted": "/widgets/0/output"}
-    assert data["document"]["widgets"][0]["title"] == {"untrusted": HOSTILE}
-    assert data["document"]["schemaVersion"] == 3  # a number carries no words
+    assert set(data["document"]) == {"untrusted"}  # the document is one untrusted text (ADR-0038's B-core amendment)
+    assert json.loads(data["document"]["untrusted"])["widgets"][0]["title"] == HOSTILE
     assert rig.pins == 0
+
+
+def test_V1_F4_a_hostile_key_in_the_document_reaches_an_ai_only_inside_the_wrapped_text(rig: Rig) -> None:
+    doc = month()
+    doc["widgets"][0]["visualization"][HOSTILE] = 1  # a visualization takes any key at stage 2 (BC2's)
+    doc["widgets"][0]["steps"][0]["columns"] = {HOSTILE: "money:currency"}
+    doc["params"][0]["default"] = {"$gen": "currentYear", HOSTILE: 1}
+    data = data_of(rig.agent().call("dashboards_validate", {"workspace": K, "document": doc}))
+    assert data["issues"] == []
+    assert set(data["document"]) == {"untrusted"}
+    assert json.loads(data["document"]["untrusted"]) == doc
+    outside = json.dumps({k: v for k, v in data.items() if k != "document"}, ensure_ascii=False)
+    assert HOSTILE not in outside
+
+
+@pytest.mark.parametrize(
+    ("at", "key", "value", "code", "path"),
+    [
+        ("/widgets/0", "area", "1 / 1 / 2 / 1" + "0" * 5000, "BAD_VALUE", "/widgets/0/area"),
+        ("", "\u00b2", 1, "UNKNOWN_KEY", "/\u00b2"),
+        ("/widgets/0", "title", "a\ud800b", "BAD_VALUE", "/widgets/0/title"),
+        ("/widgets/0/visualization", "k\udfff", 1, "BAD_VALUE", "/widgets/0/visualization"),
+    ],
+    ids=["a 5000-digit grid line", "a key of a non-ASCII digit", "a lone surrogate in a value", "one in a key"],
+)
+def test_V1_F5_hostile_input_is_an_issue_never_internal(
+    rig: Rig, at: str, key: str, value: object, code: str, path: str
+) -> None:
+    doc = changed(at, key, value)
+    raw = json.dumps({"document": doc}).encode()  # ASCII escapes, so a lone surrogate travels as JSON allows
+    r = client(create_app(lambda: rig.container), raise_app_exceptions=False).request(
+        "POST", URL, content=raw, headers={"content-type": "application/json"}
+    )
+    assert r.status_code == 200, r.text[:300]
+    assert [(i["code"], i["path"]) for i in body(r)["data"]["issues"]][:1] == [(code, path)]
+
+
+def test_V1_F5_a_lone_surrogate_in_the_text_is_an_issue_for_the_window_and_an_ai(rig: Rig) -> None:
+    raw = b'{"text": "{\\"schemaVersion\\": 3, \\"title\\": \\"\\ud800\\"}"}'
+    for content in (raw, b'{"text": "\\ud800"}'):
+        r = client(create_app(lambda: rig.container), raise_app_exceptions=False).request(
+            "POST", URL, content=content, headers={"content-type": "application/json"}
+        )
+        assert r.status_code in (200, 422), r.text[:300]  # an issue, or the body refused by the edge: never 500
+        if r.status_code == 200:
+            assert [i["code"] for i in body(r)["data"]["issues"]] in (["BAD_VALUE"], ["JSON_SYNTAX"])
+    call = {"name": "dashboards_validate", "arguments": {"workspace": K, "text": "\ud800"}}
+    sent = rig.agent().post(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}).encode())
+    assert sent.status_code == 200
+    assert "INTERNAL" not in sent.text  # the MCP server refuses the message as an invalid request, before any tool
+
+
+def test_V1_F2_an_answer_lists_at_most_1000_issues_and_counts_them_all(rig: Rig) -> None:
+    doc = month()
+    doc.update({f"extra{i}": i for i in range(2500)})
+    data = body(rig.post({"document": doc}))["data"]
+    assert len(data["issues"]) == MAX_ISSUES
+    assert data["issues_total"] == 2500
+    assert data["issues"][0]["path"] == "/extra0"
 
 
 def test_an_ai_caller_is_refused_a_newer_format_with_the_registrys_words(rig: Rig) -> None:
