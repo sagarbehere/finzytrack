@@ -127,7 +127,11 @@ def test_the_password_field_is_write_only_text_in_the_schema() -> None:
 
 @pytest.mark.parametrize(
     ("password", "where"),
-    [("p" * 1025, "/password"), ("pw-with\na-line-break", "/password"), ("", "/password")],
+    [
+        pytest.param("p" * 1025, "/password", id="1025-chars-/password"),
+        ("pw-with\na-line-break", "/password"),
+        ("", "/password"),
+    ],
 )
 def test_a_refused_value_is_never_echoed(rig: Rig, password: str, where: str) -> None:
     r = rig.post("secrets.set", set_payload(password))

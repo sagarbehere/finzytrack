@@ -156,8 +156,9 @@ def test_a_formula_like_cell_is_plain_untrusted_text_to_an_agent(rig: SessionRig
 
 
 def test_a_nul_in_a_cell_is_carried_as_text_never_a_fault(rig: SessionRig, tmp_path: Path) -> None:
-    """The CSV reader takes a NUL as a character of its cell (S0282); what a save writes of it is I7's (BL-1525)."""
-    items = parsed(rig, write(tmp_path, b"2026-03-01,1.00,AB\x00C\n", "nul.csv"))["drafts_page"]["items"]
+    """The CSV reader takes a NUL as a character of its cell (S0282); what a save writes of it is I7's (BL-1525). The
+    file is not named `nul.csv`: on Windows that names the NUL device, refused `not_local` (S1511)."""
+    items = parsed(rig, write(tmp_path, b"2026-03-01,1.00,AB\x00C\n", "nul-in-a-cell.csv"))["drafts_page"]["items"]
     assert items[0]["payee"] == "AB\x00C"
 
 
@@ -194,7 +195,7 @@ def test_a_long_first_line_is_cut_short(rig: SessionRig, tmp_path: Path) -> None
     "text",
     [
         f"name: !!python/object/apply:os.system ['{MARK}']\n",
-        "a: " + "[" * 20000 + "\n",
+        pytest.param("a: " + "[" * 20000 + "\n", id="20000-nested-lists"),
         f"name: Evil\ncolumns: [{MARK}\n",
     ],
 )

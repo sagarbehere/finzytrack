@@ -99,7 +99,8 @@ def test_an_invalid_rule_is_listed_with_its_key(tmp_path: Path) -> None:
         (f"name: x\ncolumns: [{MARK}\n", "not_yaml"),  # a syntax error: the loader's message quotes the line
         (f"name: {MARK}\nname: again\n", "not_yaml"),  # a key twice
         (f"name: !!python/object/apply:os.system ['{MARK}']\n", "not_yaml"),  # an object tag
-        ("a: " + "[" * 20000 + "\n", "not_yaml"),  # nesting deep enough to exhaust the loader's recursion
+        # nesting deep enough to exhaust the loader's recursion
+        pytest.param("a: " + "[" * 20000 + "\n", "not_yaml", id="20000-nested-lists-not_yaml"),
         (f"- {MARK}\n", "not_one_rule"),  # a list, not a mapping
         (f"name: a\n---\nname: {MARK}\n", "not_one_rule"),  # two documents
         ("? [1]\n: x\n", "not_one_rule"),  # a key that is not text

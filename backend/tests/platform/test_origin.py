@@ -61,7 +61,7 @@ def test_a_usable_address_has_its_origin(address: str, expected: Origin) -> None
         "//api.example.net/v1",
         "api.example.net",
         "",
-        "https://" + "a" * 2050,
+        pytest.param("https://" + "a" * 2050, id="https-host-of-2050-chars"),
         "https://-bad.example/v1",
         "https://a..b.example/v1",
         # round 1 (RT1): a host ending in a dot is a name the resolver looks up, never this computer's literal

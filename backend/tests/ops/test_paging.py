@@ -132,7 +132,7 @@ def b64(value: list[Any] | dict[str, Any]) -> str:
         "é",
         encode_cursor(CURSOR)[:-3],
         encode_cursor(CURSOR) + "AAAA",
-        "A" * (MAX_CURSOR_CHARS + 1),
+        pytest.param("A" * (MAX_CURSOR_CHARS + 1), id="one-char-over-MAX_CURSOR_CHARS"),
         b64([1, "transactions.list", DIGEST, 7, [], 1]),  # format 1 (S0228): its generation is a number only
         b64([3, "transactions.list", DIGEST, G7, "next", [], 1]),  # another format
         b64([1, "transactions.list", DIGEST, G7, "next", [], 1]),  # format 2's shape labelled 1 (self-mutation)

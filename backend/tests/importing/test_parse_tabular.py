@@ -584,7 +584,13 @@ def statement_of(n: int, footer: str) -> str:
 
 
 @pytest.mark.parametrize("n", [10, 62, 63, 100])
-@pytest.mark.parametrize("footer", ['"Closing balance 1,234', "Closing " + "z" * 140_000])
+@pytest.mark.parametrize(
+    "footer",
+    [
+        pytest.param('"Closing balance 1,234', id="unclosed-quote"),
+        pytest.param("Closing " + "z" * 140_000, id="line-past-the-limit"),
+    ],
+)
 def test_a_footer_the_rule_reads_leniently_never_hides_its_header(
     rig: SessionRig, tmp_path: Path, n: int, footer: str
 ) -> None:

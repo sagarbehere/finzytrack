@@ -240,7 +240,9 @@ def test_the_key_is_saved_for_the_address_and_never_shown_back(rig: Rig) -> None
 
 
 @pytest.mark.error_code("VALIDATION_FAILED")
-@pytest.mark.parametrize("bad", ["has space\n", " lead", "tab\there", "é-not-ascii", "", "k" * 1025])
+@pytest.mark.parametrize(
+    "bad", ["has space\n", " lead", "tab\there", "é-not-ascii", "", pytest.param("k" * 1025, id="1025-chars")]
+)
 def test_a_key_that_cannot_be_sent_is_refused_and_never_echoed(rig: Rig, bad: str) -> None:
     rig.setup()
     r = rig.call("ai.provider.key.set", key_payload(bad))
