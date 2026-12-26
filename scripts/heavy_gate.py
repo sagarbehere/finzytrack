@@ -63,11 +63,15 @@ every checkout and lane, so the number of agents stops mattering:
   lease's processes below its holder in another process group, which are the pre-push hook's checks, so the hook's
   shell and check timer keep running), one holder a reading. Record first, act second (fix round 1): each of its two
   passes writes the [PID, start] pairs to the lease and to the pause ledger (`paused.json`) before it sends any
-  SIGSTOP, so a failure or a kill midway never leaves a stopped process that no resume path knows. Its spans (a
-  pause, the resume interval) are on the monotonic clock, which every process on the machine shares; a wall clock
+  SIGSTOP, so a failure or a kill midway never leaves a stopped process that no resume path knows; a pass that
+  stops nothing takes its record back, so no run is told it is paused when it is not (fix round 2). Ledger entries
+  in the wrong shape are skipped and logged, and a ledger that cannot be read whole never stops a resume. Its spans (a
+  pause, the resume interval) are on the machine-wide clock (`machine_clock.py`: the kernel's uptime clock, the
+  same in every process and interpreter, which `time.monotonic()` is not under Apple's Python 3.9); a wall clock
   moved back or ahead changes none. When every reading for `interval` (30 s) shows free memory at the admission
-  level (30%) again, the oldest paused holder resumes (SIGCONT), one an interval. **The oldest live holder never pauses** and is
-  resumed at once when the older ones end, so the runs always progress. While a holder is paused no new run starts.
+  level (30%) again, the oldest paused holder resumes (SIGCONT), one an interval. **The oldest live holder never
+  pauses** and is resumed at once when the older ones end, so the runs always progress. While a holder is paused no
+  new run starts.
   A pause frees no memory by itself: it stops the paused run from growing and from competing, so the older runs end
   and free theirs (the compressor may also take the stopped run's pages). A lease written by an older copy of this
   file (no `watch` field) is never paused, since its gate and check timer would not know a pause.
@@ -132,6 +136,7 @@ import fcntl  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import git_env  # noqa: E402
+import machine_clock  # noqa: E402
 
 SLOTS = 3  # S1033 (owner, 2026-12-25): three heavy lanes; was two (S1000)
 MAX_LOAD = 12.0  # the 1-minute load must be below this
@@ -339,11 +344,25 @@ def work_roots(data: dict, table: dict[int, Proc]) -> list[int]:
     return sorted(roots)
 
 
-def _signal_each(pids: list[list], sig: int, table: dict[int, Proc] | None = None) -> int:
-    """Send `sig` to each [pid, start] that is still that process; how many got it."""
+def pairs(value: object) -> tuple[list[tuple[int, str]], int]:
+    """The well-formed [pid, start] pairs in a record read from a file, and how many entries were not one (S1033 fix
+    round 2, V2-2): a damaged ledger or lease must not stop a resume."""
+    good: list[tuple[int, str]] = []
+    bad = 0
+    for item in value if isinstance(value, list) else []:
+        if (isinstance(item, (list, tuple)) and len(item) == 2 and isinstance(item[0], int)
+                and not isinstance(item[0], bool) and item[0] > 0 and isinstance(item[1], str)):
+            good.append((item[0], item[1]))
+        else:
+            bad += 1
+    return good, bad + (0 if isinstance(value, list) else 1)
+
+
+def _signal_each(pids: object, sig: int, table: dict[int, Proc] | None = None) -> int:
+    """Send `sig` to each well-formed [pid, start] that is still that process; how many got it."""
     table = process_table() if table is None else table
     sent = 0
-    for pid, start in pids:
+    for pid, start in pairs(pids)[0]:
         p = table.get(int(pid))
         if p is None or p.start != start or p.stat.startswith("Z"):
             continue
@@ -434,11 +453,12 @@ class Gate:
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.time,
                  interval: float = 30.0, spacing: float = 60.0, claim_delay: float = 0.0,
                  out: IO[str] | None = None, start_monitor: Callable[[], None] | None = None,
-                 monotonic: Callable[[], float] = time.monotonic) -> None:
+                 monotonic: Callable[[], float] = machine_clock.now) -> None:
         self.folder, self.read, self.sleep, self.clock = folder, read, sleep, clock
-        # S1033 fix round 1 (F6): the watchdog's spans (a pause, the resume interval) on the system's monotonic
-        # clock, which every process on the machine shares (seconds since boot); a wall clock moved back or ahead
-        # changes no pause
+        # S1033 fix rounds 1 and 2 (F6, V2-1): the watchdog's spans (a pause, the resume interval) on the machine-wide
+        # clock (`machine_clock.py`: the kernel's uptime clock, the same in every process and interpreter; not
+        # `time.monotonic()`, which Apple's Python 3.9 keeps per process); a wall clock moved back or ahead changes no
+        # pause
         self.monotonic = monotonic
         self.interval, self.spacing, self.claim_delay = interval, spacing, claim_delay
         self.out = out if out is not None else sys.stderr
@@ -508,18 +528,28 @@ class Gate:
         if ledger.pop(key, None) is not None:
             self._ledger_save(ledger)
 
+    def reconcile_safely(self) -> list[str]:
+        """`reconcile`, whose failure is an event, never an exception (V2-2): a damaged ledger must not stop
+        `resume_all`'s lease resumes or the monitor's step."""
+        try:
+            return self.reconcile()
+        except Exception as e:  # noqa: BLE001
+            return [f"the pause ledger could not be read whole: {type(e).__name__}: {e}"]
+
     def reconcile(self) -> list[str]:
         """Resume every pause in the ledger whose lease is gone or no longer paused (under the mutex)."""
         events = []
         ledger = self._ledger()
         for key, pids in list(ledger.items()):
-            slot, _, token = key.partition(":")
-            data = self._load(int(slot)) if slot.isdigit() else None
+            slot, _, token = str(key).partition(":")
+            data = self._load(int(slot)) if slot.isdigit() and 1 <= int(slot) <= SLOTS else None
             if data and data.get("token") == token and isinstance(data.get("paused"), dict):
                 continue
-            n = _signal_each(pids if isinstance(pids, list) else [], signal.SIGCONT)
+            n = _signal_each(pids, signal.SIGCONT)
+            bad = pairs(pids)[1]
             del ledger[key]
-            events.append(f"RESUME slot {slot}: its lease is gone or no longer paused ({n} processes)")
+            events.append(f"RESUME slot {slot}: its lease is gone or no longer paused ({n} processes"
+                          f"{f'; {bad} malformed entries skipped' if bad else ''})")
         if events:
             self._ledger_save(ledger)
         return events
@@ -695,10 +725,21 @@ class Gate:
                     stopped += 1
                 except (ProcessLookupError, PermissionError):
                     pass
+            if not stopped:  # V2-3: a pass that stopped nothing takes back what it recorded (no phantom pause)
+                record["pids"] = [pp for pp in record["pids"] if pp not in new]
+                ledger = self._ledger()
+                if record["pids"]:
+                    ledger[key] = record["pids"]
+                else:
+                    data.pop("paused", None)
+                    data["pauses"] = data.get("pauses", [])[:-1]
+                    ledger.pop(key, None)
+                self._ledger_save(ledger)
+                self._write(slot, data)
             return stopped
 
         first = one_pass(table)
-        if not record["pids"]:
+        if not first:
             return 0
         return first + one_pass(process_table())
 
@@ -760,7 +801,7 @@ class Gate:
         """Resume every paused holder now (the monitor ending, or `resume` by hand), and every pause in the ledger."""
         events = []
         with self.mutex():
-            events += self.reconcile()
+            events += self.reconcile_safely()
             for slot, data in sorted(self._holders().items()):
                 if isinstance(data.get("paused"), dict):
                     n = self._resume(slot, data)
@@ -827,11 +868,11 @@ def _wait_command(gate: Gate, child: subprocess.Popen[bytes], lease: Lease, labe
         record = data.get("paused") if data else None
         why = record.get("why", "?") if isinstance(record, dict) else None
         if why is not None and shown is None and rc is None:
-            since = float(record.get("since_mono", time.monotonic()))
+            since = float(record.get("since_mono", machine_clock.now()))
             gate.say(f"{label} is paused for memory: {why}. It resumes when free memory is at least {MIN_FREE:.0f}% "
                      f"for {gate.interval:g} s; the oldest heavy run never pauses (heavy_gate.py status)")
         elif why is None and shown is not None:
-            gate.say(f"{label} resumed after a pause of {_ago(time.monotonic() - since)}")
+            gate.say(f"{label} resumed after a pause of {_ago(machine_clock.now() - since)}")
         shown = why
         if rc is not None:  # read once more after the end, so a resume just before it is still said
             return rc
@@ -925,7 +966,7 @@ def spawn_monitor(gate: Gate, env: dict[str, str] | os._Environ[str] | None = No
 def paused_since(env_token: str, since: float, env: dict[str, str] | os._Environ[str] | None = None,
                  now: float | None = None) -> tuple[float, str | None]:
     """For the check timer (S1033): how long the slot this token names has been paused since `since` (the
-    monotonic clock, which the processes of one machine share; fix round 1, F6), and why it is paused now (None when
+    machine-wide clock, `machine_clock.py`; fix rounds 1 and 2), and why it is paused now (None when
     it runs). (0, None) when the token names no live lease."""
     m = re.fullmatch(r"(\d+):([0-9a-f]+)", env_token or "")
     if not m:
@@ -933,7 +974,7 @@ def paused_since(env_token: str, since: float, env: dict[str, str] | os._Environ
     data = Gate(config(os.environ if env is None else env).folder).lease_now(int(m.group(1)), m.group(2))
     if not data:
         return 0.0, None
-    now = time.monotonic() if now is None else now
+    now = machine_clock.now() if now is None else now
     total = 0.0
     for start, end in data.get("pauses", []):
         total += max(0.0, min(now if end is None else float(end), now) - max(float(start), since))
@@ -1010,7 +1051,7 @@ def monitor(gate: Gate, cfg: Config) -> int:
         while not stop:
             if not any(gate.folder.glob("slot-*.json")):
                 with gate.mutex(create=False):
-                    for event in gate.reconcile():  # an older copy's free of a paused lease: resume it first
+                    for event in gate.reconcile_safely():  # an older copy's free of a paused lease: resume it first
                         log.write(event)
                     if not gate._holders():  # unregistered under the same lock, so a claimer after it starts another
                         why_end = "no slot is held"
@@ -1023,7 +1064,7 @@ def monitor(gate: Gate, cfg: Config) -> int:
                     reading = gate.read()
                     with gate.mutex(create=False):
                         held = gate._holders()
-                        events = gate.reconcile()
+                        events = gate.reconcile_safely()
                         more, good_since = gate.watch(held, reading, good_since)
                         events += more
                     for event in events:

@@ -917,6 +917,46 @@ class Watchdog(Rig):
         self.assertIn("its lease is gone", events[0])
         self.assertFalse((self.folder / "paused.json").exists())
 
+    def test_a_malformed_ledger_entry_does_not_stop_a_resume(self) -> None:
+        """Fix round 2, V2-2 (the verifier's X3): a ledger entry of valid JSON in the wrong shape is skipped and
+        said; `resume` still resumes the paused run and exits 0, and the monitor's reconcile does not raise."""
+        self.take("a")
+        b = self.take("b")
+        self.step(10)
+        self.assertTrue(stopped(b.pid))
+        ledger = json.loads((self.folder / "paused.json").read_text())
+        ledger.update({"7:dead": [4242], "2:x": "y", "1:y": [[1, 2], ["a", "b"], [True, "z"]]})
+        (self.folder / "paused.json").write_text(json.dumps(ledger))
+        with self.g.mutex():
+            events = self.g.reconcile_safely()
+        self.assertTrue(any("malformed entries skipped" in e for e in events), events)
+        r = self.gate("resume")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(stopped(b.pid), "a malformed ledger entry kept the run stopped")
+
+    def test_a_pass_that_stops_nothing_leaves_no_pause(self) -> None:
+        """Fix round 2, V2-3 (the verifier's X2): every SIGSTOP of the pass fails (not allowed, or the processes ended
+        meanwhile). Nothing is marked paused, nothing is in the ledger, and a claim is not refused for a pause."""
+        self.take("a")
+        b = self.take("b")
+        real_kill = os.kill
+
+        def refuse_stop(pid: int, sig: int) -> None:
+            if sig == signal.SIGSTOP:
+                raise PermissionError(1, "Operation not permitted")
+            real_kill(pid, sig)
+
+        with mock.patch.object(hg.os, "kill", refuse_stop):
+            events, _ = self.step(10)
+        self.assertEqual(events, [])
+        self.assertFalse(stopped(b.pid))
+        for lease in self.leases():
+            self.assertNotIn("paused", lease)
+            self.assertEqual(lease.get("pauses"), [])
+        self.assertFalse((self.folder / "paused.json").exists())
+        lease, why = self.g.claim([os.getpid()], "c")
+        self.assertIsNotNone(lease, why)
+
     def test_a_wall_clock_moved_back_does_not_hold_a_pause(self) -> None:
         """Fix round 1, F6 (the verifier's R3): the resume interval is on the monotonic clock."""
         wall, mono = [1000.0], [500.0]
@@ -1077,6 +1117,27 @@ class TheMonitor(Rig):
         stop_a.touch()
         a.wait(timeout=BACKSTOP_S)
 
+    def test_a_malformed_ledger_entry_does_not_stop_the_watchdog(self) -> None:
+        """Fix round 2, V2-2: with a malformed ledger entry beside a real pause, the monitor's step still resumes the
+        paused run when memory is back."""
+        a, stop_a = self.hold("a")
+        b, stop_b = self.hold("b")
+        cmd_b = next(x for x in self.leases() if x["label"] == "b")["pids"][1][0]
+        self.set_readings("1 10\n")
+        wait_until(lambda: stopped(cmd_b), "the newest run was paused")
+        with open(self.folder / "mutex", "a") as fh:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+            ledger = json.loads((self.folder / "paused.json").read_text())
+            (self.folder / "paused.json").write_text(json.dumps({**ledger, "7:dead": [4242]}))
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+        self.set_readings("1 80\n")
+        wait_until(lambda: not stopped(cmd_b), "the watchdog resumed the run despite the malformed entry")
+        wait_until(lambda: "malformed entries skipped" in self.log(), "the malformed entry is in the log")
+        stop_a.touch()
+        stop_b.touch()
+        a.wait(timeout=BACKSTOP_S)
+        b.wait(timeout=BACKSTOP_S)
+
     def test_a_monitor_killed_outright_is_replaced_and_the_pause_still_ends(self) -> None:
         """Fix round 1, F5 (the verifier's m3): a monitor killed with SIGKILL (no clean end) is started again by the
         paused run's gate, and the new one resumes the run when memory is back."""
@@ -1116,6 +1177,39 @@ class TheMonitor(Rig):
         stop_b.touch()
         a.wait(timeout=BACKSTOP_S)
         b.wait(timeout=BACKSTOP_S)
+
+
+class TheMonitorsEndReason(Rig):
+    def test_a_failed_step_is_logged_and_the_monitor_goes_on(self) -> None:
+        """Fix round 2: an OSError in a step, with the folder still there, is a log line, not the end; the end
+        reason is the true one ("no slot is held"), not "its folder is gone"."""
+        self.folder.mkdir(parents=True)
+        holder = subprocess.Popen(["sleep", "60"])
+        self.addCleanup(lambda: (holder.kill(), holder.wait()))
+        (self.folder / "slot-1.json").write_text(json.dumps(
+            {"label": "a", "token": "ab", "pids": [[holder.pid, hg.identity(holder.pid)]], "since": 0, "kind": "pid",
+             "watch": 1, "pauses": []}))
+        calls = [0]
+
+        def read() -> hg.Reading:
+            calls[0] += 1
+            if calls[0] == 1:
+                raise OSError(5, "Input/output error")
+            (self.folder / "slot-1.json").unlink(missing_ok=True)  # the holder is done
+            return hg.Reading(1.0, 80.0, None)
+
+        gate = hg.Gate(self.folder, read=read, out=io.StringIO())
+        cfg = hg.Config(self.folder, interval=0.05, watch=0.05, log_every=0.05)
+        handlers = {s: signal.getsignal(s) for s in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)}
+        try:
+            self.assertEqual(hg.monitor(gate, cfg), 0)
+        finally:
+            for s, h in handlers.items():
+                signal.signal(s, h)
+        log = hg.MachineLog(self.folder).tail(50)
+        self.assertIn("monitor: this step failed: OSError", log)
+        self.assertIn("monitor ends (no slot is held)", log)
+        self.assertNotIn("its folder is gone", log)
 
 
 class TheMachineLogFile(unittest.TestCase):
@@ -1170,7 +1264,7 @@ class TheCheckTimer(unittest.TestCase):
     def test_the_pause_is_read_from_the_slots_lease(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            now = time.monotonic()  # fix round 1 (F6): pauses are on the monotonic clock
+            now = hg.machine_clock.now()  # fix rounds 1 and 2: pauses are on the machine-wide clock
             (folder / "slot-2.json").write_text(json.dumps(
                 {"label": "pre-push-full", "token": "abcd", "pids": [], "since": now - 100, "kind": "pid",
                  "watch": 1, "pauses": [[now - 50, None]], "paused": {"since": now - 50, "why": "low", "pids": []}}))
@@ -1187,7 +1281,7 @@ class TheCheckTimer(unittest.TestCase):
         the clock of its limit; F6) is added to its limit. The lease holds an open span and no `paused` record, so
         only the arithmetic keeps the check running, not "paused now"."""
         with tempfile.TemporaryDirectory() as tmp:
-            now = time.monotonic()
+            now = hg.machine_clock.now()
             (Path(tmp) / "slot-1.json").write_text(json.dumps(
                 {"label": "pre-push-full", "token": "abcd", "pids": [], "since": 0, "kind": "pid", "watch": 1,
                  "pauses": [[now, None]]}))
@@ -1195,6 +1289,51 @@ class TheCheckTimer(unittest.TestCase):
             with mock.patch.object(self.gt, "POLL_S", 0.05):
                 out = self.gt.run_check(["sleep", "1"], REPO, 0.3, True, pauses)
             self.assertEqual(out.status, "passed")
+
+    def test_the_machine_clock_reads_alike_in_two_interpreters(self) -> None:
+        """Fix round 2, V2-1 (the verifier's X1): the clock the monitor writes spans on and the check timer reads
+        them on is the same in Apple's /usr/bin/python3 (whose `time.monotonic()` starts near zero in each process)
+        and this interpreter."""
+        other = Path("/usr/bin/python3")
+        if not other.exists():
+            self.skipTest("no /usr/bin/python3 on this machine (a second interpreter to compare with)")
+        clock = str(REPO / "scripts/machine_clock.py")
+        a = float(subprocess.run([str(other), clock], capture_output=True, text=True, check=True).stdout)
+        b = float(subprocess.run([PY, clock], capture_output=True, text=True, check=True).stdout)
+        self.assertLess(abs(a - b), 1.0, (a, b))
+        self.assertGreater(a, 1.0)  # seconds since boot, not since the process started
+
+    def test_an_ended_pause_written_by_another_process_extends_the_limit(self) -> None:
+        """Fix round 2, V2-4: the realistic case. While the check runs, another process (the monitor; here under
+        /usr/bin/python3 where it exists) opens a pause span and closes it 1.6 s later. The check (2 s) runs past
+        its limit (1 s) by less than the pause, so it passes; without the pause it is stopped as hung."""
+        writer = "/usr/bin/python3" if Path("/usr/bin/python3").exists() else PY
+        with tempfile.TemporaryDirectory() as tmp:
+            lease = Path(tmp) / "slot-1.json"
+            base = {"label": "pre-push-full", "token": "abcd", "pids": [], "since": 0, "kind": "pid", "watch": 1}
+            lease.write_text(json.dumps({**base, "pauses": []}))
+            code = ("import json, os, sys, time\n"
+                    f"sys.path.insert(0, {str(REPO / 'scripts')!r})\n"
+                    "import machine_clock\n"
+                    f"base = {base!r}\n"
+                    "def put(pauses):\n"
+                    f"    tmp = {str(lease)!r} + '.tmp'\n"
+                    "    open(tmp, 'w').write(json.dumps(dict(base, pauses=pauses)))\n"
+                    f"    os.replace(tmp, {str(lease)!r})\n"
+                    "time.sleep(0.2)\n"
+                    "start = machine_clock.now()\n"
+                    "put([[start, None]])\n"
+                    "time.sleep(1.6)\n"
+                    "put([[start, machine_clock.now()]])\n")
+            monitor = subprocess.Popen([writer, "-c", code])
+            try:
+                pauses = self.gt.heavy_slot_pauses({"FT_HEAVY_SLOT": "1:abcd", "FT_HEAVY_GATE_DIR": tmp})
+                with mock.patch.object(self.gt, "POLL_S", 0.05):
+                    out = self.gt.run_check(["sleep", "2"], REPO, 1.0, True, pauses)
+            finally:
+                monitor.wait(timeout=BACKSTOP_S)
+            self.assertEqual(out.status, "passed")
+            self.assertGreater(out.paused, 1.4)
 
     def test_the_recorded_time_leaves_the_pause_out(self) -> None:
         gt = self.gt
