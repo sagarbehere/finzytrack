@@ -2,7 +2,8 @@
 
 `python -m tests.ledger.scaling <case> <folder> [--keys real|quadratic]` (cwd `engine/`) builds the case's small and
 large inputs in `folder`, times them and prints one JSON line: `{"case", "tries": [[small s, large s, ratio], ...],
-"linear", "peak": [small bytes, large bytes] | null}`. The tests start one such process per case:
+"linear", "peak": [small bytes, large bytes] | null, "tick", "window"}` (the CPU clock's step and the window, in
+seconds). The tests start one such process per case:
 
 - `txn.add`, `txn.batch` (`test_error_cost.py`, S1022's rule): one transaction of k postings, each drawing its own
   error, previewed; four times the postings (200, 800) under 8 times the time (linear about 4, quadratic 16) and under
@@ -16,19 +17,26 @@ on `next`, S1509's on `lane/import`) one large measured about 0.12 s, four times
 (ratio 9.6-9.9 against 8). The preview grows linearly here (36-47 us a posting from 100 to 3,200 postings, both
 producers), so the outlier was the machine's, not the preview's. The deletes test had the same weakness (one run of
 each size, small about 20 ms, in the test process), with more headroom (ratio about 10 against 40) and no sighting.
-So every case now (1) runs in a fresh process, never one a long suite has grown; (2) times each call and keeps the
-fastest of those made in at least 0.1 s (two at least), since a pause only adds time; (3) takes the best of three such
-costs, small and large interleaved, so a load that comes and goes falls on both; (4) measures again on a failed
-comparison, up to six tries, failing only if every try fails (the rule S1031 gave BL-0521). The bounds are
-unchanged. No reference pass widens them: BL-0521's reference answered a cost that grew with the input's shape on
-some machines, and these cases showed none, so there is nothing for one to absorb (the S1037 journal).
+So every case now (1) runs in a fresh process, never one a long suite has grown; (2) costs each size in CPU time
+(`time.process_time`; each case's calls run on one thread): the mean per call over calls made until at least 0.2 s of
+CPU time is spent (two calls at least, and 25 of the clock's ticks, so a coarse clock is off by about 4% at most). Load
+on the machine delays the process but adds no CPU time to its calls. Wall time could not do this: S1037's first round
+kept the fastest call by the wall clock, and under 42 busy processes on this 14-core machine no 33 ms large call ran
+without a preemption while some 8.6 ms small calls did, so the ratio rose to 9.6-15 on a linear preview; (3) takes the
+best of three such costs, small and large interleaved, so what load does to CPU time itself (cold caches, a slower core)
+falls on both; (4) measures again on a failed comparison, up to six tries, failing only if every try fails (the rule
+S1031 gave BL-0521). The bounds are unchanged, and `test_error_cost.py` pins them to S1022's and B.2.8's values. No
+reference pass widens them: BL-0521's reference answered a cost that grew with the input's shape on some machines; these
+cases grow linearly and CPU time leaves the machine's load out, so there is nothing for one to absorb (the S1037
+journal).
 
 `--keys quadratic` is the rule's own must-not-pass, on the preview cases: the error keys made as before S1022 (an
 error's entry read and serialised again, here for every 4th error, `_quadratic_digests`), the regression the preview
 test was written against, at a quarter of its strength (ratio 11-16 here; at full strength 16, but 25 s a run).
 **The rule catches it in most runs, not in every run**, as BL-0521's must-not-pass (owner, 2026-12-26: "Test states
 odds (Rec.)"): one try under the bound is enough to call a case linear, so the must-not-pass measures in up to three
-processes and requires two caught; the odds measured are in the S1037 journal.
+processes and requires two caught; the odds measured are in the S1037 journal. It guards a bound below its own ratio
+only (11-16): a bound loosened to 11 would still pass it, which is why the bounds are pinned.
 """
 
 from __future__ import annotations
@@ -167,17 +175,39 @@ def _quadratic_digests(errors: rows.ErrorRows) -> list[str]:
     return out
 
 
-def _cost(call: Call) -> float:
-    """The fastest of the calls made until 0.1 s has passed, and of at least two: a pause of the process only adds
-    time, so the fastest call is one no pause fell on (a single call that a pause made longer than 0.1 s would
-    otherwise stand for the size alone); every call here takes milliseconds, far above the clock's resolution."""
-    fastest, calls, started = float("inf"), 0, time.perf_counter()
-    while time.perf_counter() - started < 0.1 or calls < 2:
-        begun = time.perf_counter()
+Clock = Callable[[], float]
+
+
+def _tick(clock: Clock = time.process_time) -> float:
+    """The CPU clock's step: the largest of three observed changes of `clock`. A microsecond or less on
+    macOS and Linux (`clock_gettime`); on Windows `GetProcessTimes` reports 100 ns units but moves in scheduler ticks
+    (about 15.6 ms), longer than the small preview's call (the S1037 journal)."""
+    steps: list[float] = []
+    for _ in range(3):
+        start = clock()
+        while (now := clock()) == start:
+            pass
+        steps.append(now - start)
+    return max(steps)
+
+
+def _window(tick: float) -> float:
+    """The CPU time each size's cost is taken over: 0.2 s, and at least 25 of the clock's steps (`_cost`)."""
+    return max(0.2, 25 * tick)
+
+
+def _cost(call: Call, window: float, clock: Clock = time.process_time) -> float:
+    """The CPU time per call, over calls made until `window` seconds of CPU time are spent (two at least). CPU time,
+    never wall time: a pause or a preemption of the process adds wall time but no CPU time, so a loaded machine
+    cannot make a large call look slower than a small one (wall time could: S1037's verifier saw no 33 ms call
+    escape preemption under 42 busy processes, while 8.6 ms calls did). Summed over a window, never per call: the
+    clock moves in steps (`_tick`), so the window's two readings put its CPU time within one step of the truth, and
+    with `window` at least 25 steps the mean is off by one step in 24 at most, about 4%, on any OS (`_window`)."""
+    calls, started = 0, clock()
+    while (spent := clock() - started) < window or calls < 2:
         call()
-        fastest = min(fastest, time.perf_counter() - begun)
         calls += 1
-    return fastest
+    return spent / calls
 
 
 def _peak(call: Call) -> int:
@@ -199,20 +229,22 @@ def measure(case: str, folder: Path) -> dict[str, object]:
     small, large = c.build(folder / "small", c.small), c.build(folder / "large", c.large)
     small()  # warm: the first call's imports and caches are no size's cost
     large()
+    tick = _tick()
+    window = _window(tick)
     tries: list[tuple[float, float, float]] = []
     linear = False
     for _ in range(6):
         best = {"small": float("inf"), "large": float("inf")}
         for _ in range(3):
-            best["small"] = min(best["small"], _cost(small))
-            best["large"] = min(best["large"], _cost(large))
+            best["small"] = min(best["small"], _cost(small, window))
+            best["large"] = min(best["large"], _cost(large, window))
         ratio = best["large"] / best["small"]
         tries.append((round(best["small"], 5), round(best["large"], 5), round(ratio, 2)))
         if ratio < c.bound:
             linear = True
             break
     peak = None if c.peak_bound is None else [_peak(small), _peak(large)]
-    return {"case": case, "tries": tries, "linear": linear, "peak": peak}
+    return {"case": case, "tries": tries, "linear": linear, "peak": peak, "tick": tick, "window": window}
 
 
 ENGINE = Path(__file__).resolve().parents[2]
