@@ -165,7 +165,7 @@ class EmptyListing:
 
 
 class FakeSwitch:
-    """`app.api.container.AgentSwitchPort` over a `FakeContainer`'s `agents`: a failed write leaves agents off."""
+    """`app.ops.ports.AgentSwitchPort` over a `FakeContainer`'s `agents`: a failed write leaves agents off."""
 
     def __init__(self, container: FakeContainer) -> None:
         self.container = container
@@ -183,8 +183,8 @@ class FakeSwitch:
 
 @dataclass
 class FakeKeys:
-    """`app.api.container.AgentKeysPort`'s agent half (S0331): admits `AGENT_KEY` only, as a key named "Tests" that may
-    change, and records each use (`uses`); the window's key routes take a real `AgentKeys` (`FakeContainer.keys`)."""
+    """`app.ops.ports.AgentKeysPort`'s agent half (S0331): admits `AGENT_KEY` only, as a key named "Tests" that may
+    change, and records each use (`uses`); the key operations' tests take a real `AgentKeys` (`FakeContainer.keys`)."""
 
     uses: list[tuple[str, str | None]] = field(default_factory=lambda: [])
     checked: list[str] = field(default_factory=lambda: [])
@@ -244,7 +244,7 @@ class FakeContainer:
 
     @property
     def agent_keys(self) -> Any:
-        """The AI app keys (S0323, `app.api.agent_keys`): the store a test put in `keys`."""
+        """The AI app keys (S0323; `app.agents.operations` since S1038): the store a test put in `keys`."""
         return self.keys
 
     def agents_allowed(self) -> bool:
@@ -259,7 +259,7 @@ class FakeContainer:
 
     @property
     def agent_switch(self) -> FakeSwitch:
-        """The switch's port over `agents` (S0248, `app.api.agents`)."""
+        """The switch's port over `agents` (S0248; `app.agents.operations` since S1038)."""
         return FakeSwitch(self)
 
     def workspace(self, key: str, /) -> Any:
@@ -286,7 +286,9 @@ class Counted(BaseModel):
 
 
 def probe_router(calls: list[str]) -> APIRouter:
-    """`GET /api/w/{ws}/probe` and `POST /api/w/{ws}/save`: each records that it ran."""
+    """`GET /api/w/{ws}/probe` and `POST /api/w/{ws}/save`: each records that it ran. Hand routes declare no write
+    (S1038, BL-1036: a route that writes is a registry operation), so the POST probes declare `none`; they probe the
+    gate, which runs for every workspace route whatever it declares."""
     router = workspace_router()
 
     @router.get("/probe", openapi_extra=declare("ledger"))
@@ -294,17 +296,17 @@ def probe_router(calls: list[str]) -> APIRouter:
         calls.append(f"probe {ws}")
         return ok(request, Probe(ws=ws))
 
-    @router.post("/save", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/save", openapi_extra=declare("ledger"))
     async def save(request: Request, ws: Annotated[WorkspaceKey, Depends(open_workspace)]) -> Envelope[Probe]:
         calls.append(f"save {ws}")
         return ok(request, Probe(ws=ws))
 
-    @router.post("/body", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/body", openapi_extra=declare("ledger"))
     async def with_body(request: Request, payload: Counted) -> Envelope[Counted]:
         calls.append("body")
         return ok(request, payload)
 
-    @router.post("/plain", openapi_extra=declare("ledger", writes="ledger"))
+    @router.post("/plain", openapi_extra=declare("ledger"))
     async def plain(request: Request) -> Envelope[Counted]:
         """Takes no workspace parameter: the router's gate must still run."""
         calls.append("plain")

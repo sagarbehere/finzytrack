@@ -1,11 +1,13 @@
-// "Allow AI agents" for the Settings page (S0248, BL-0392; shared-layer §4.2): `GET /api/app/agents` through Vue Query,
-// and a press that turns it on or off with `POST /api/app/agents` (sent once; a second press waits for the first). The
+// "Allow AI agents" for the Settings page (S0248, BL-0392; shared-layer §4.2): `agents.get` through Vue Query, and a
+// press that turns it on or off with `agents.allow` (S1038: the window's operations; sent once with its request id, a
+// second press waits for the first). The
 // box follows the server's answer: a refusal (AGENT_SWITCH_NOT_SAVED: agents are off) goes to the app's error path and
 // the switch is read again, so the box never shows a state the server does not hold.
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, type ComputedRef } from 'vue'
 
 import { readQuery, useApi } from '../../api/client'
+import { newRequestId } from '../../api/requestId'
 import { useErrors } from '../errors'
 import { agentsView, type AgentsView } from './view'
 
@@ -20,12 +22,12 @@ export function useAgents(): UseAgents {
   const api = useApi()
   const client = useQueryClient()
   const errors = useErrors()
-  const read = readQuery(api, '/api/app/agents', {})
+  const read = readQuery(api, '/api/ops/agents.get', {})
   // The read is never aborted: a page left at once (⌘, then ⌘1) would otherwise cancel it mid-flight, a failed
   // request for nothing; it is one small answer, and the cache keeps it.
   const query = useQuery({
     queryKey: read.queryKey,
-    queryFn: async () => (await api.get('/api/app/agents', {})).data,
+    queryFn: async () => (await api.get('/api/ops/agents.get', {})).data,
     meta: { errors: 'state' },
   })
   const pressing = ref(false)
@@ -34,7 +36,7 @@ export function useAgents(): UseAgents {
     if (pressing.value) return
     pressing.value = true
     try {
-      const answer = await api.post('/api/app/agents', {}, { allowed: on })
+      const answer = await api.post('/api/ops/agents.allow', {}, { request_id: newRequestId(), allowed: on })
       client.setQueryData(read.queryKey, answer.data)
     } catch (thrown) {
       errors.present(thrown)

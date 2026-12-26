@@ -98,7 +98,9 @@ CASES: dict[str, Callable[[Path], Case]] = {
 }
 """Each stage's case on a fresh rig: its payload but the `request_id`."""
 
-STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage"]
+STAGES = [op.name for op in REGISTRY.ops if op.kind == "stage" and op.scope != "app"]
+"""Every workspace stage: the answer book is the open workspace's (`app.workspaces.answers`). An app stage has none yet
+(S1038; L-workspaces WS1 builds it), so its repeat runs again: `test_an_app_stage_says_a_repeat_runs_again`."""
 LISTED = [
     "changes.mark_reviewed",
     "changes.set_aside_damaged",
@@ -136,3 +138,20 @@ def test_a_repeated_request_id_answers_the_first_answer_and_changes_nothing(name
     assert case.effects() == after_first
     fresh = case.post({**payload, "request_id": uid()})  # the case's own check: a fresh call answers otherwise
     assert fresh.status_code != 200 or body(fresh)["data"] != body(first)["data"]
+
+
+def test_an_app_stage_says_a_repeat_runs_again() -> None:
+    """S1038: the app's stages (the AI apps' switch and keys) are outside any answer book; their `request_id` tells a
+    caller so, and none declares `REQUEST_ID_REUSED`, which only the book raises."""
+    app_stages = [op for op in REGISTRY.ops if op.kind == "stage" and op.scope == "app"]
+    assert sorted(op.name for op in app_stages) == [
+        "agents.allow",
+        "agents.keys.change",
+        "agents.keys.create",
+        "agents.keys.remove",
+        "agents.keys.revoke",
+    ]
+    for op in app_stages:
+        field = op.input.model_json_schema()["properties"]["request_id"]
+        assert "runs again" in field["description"], op.name
+        assert "REQUEST_ID_REUSED" not in op.errors, op.name

@@ -1617,7 +1617,8 @@ def specs() -> tuple[ErrorSpec, ...]:
             next_step="Try again. If it keeps failing, check that Finzytrack's app data folder can be written.",
             details=None,
         ),
-        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key routes
+        # S0323 (BL-0518, K1a; `design/specs/verticals/S-K-ai-app-keys.md` §3): the window's AI app key operations
+        # (routes until S1038)
         ErrorSpec(
             ErrorCode.AGENT_KEYS_UNAVAILABLE,
             ErrorClass.UNAVAILABLE,

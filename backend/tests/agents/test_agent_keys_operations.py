@@ -1,4 +1,5 @@
-"""The AI app keys' routes: `/api/app/agents/keys…`, the window's only (S0323, BL-0518 K1a).
+"""The AI app keys' operations, the window's only: `agents.keys.list`, `.create`, `.change`, `.revoke`, `.remove`
+(S0323, BL-0518 K1a, as routes; S1038, BL-1036: window-only registry operations, the key's id in the body).
 
 Spec: `design/specs/verticals/S-K-ai-app-keys.md` §3 ("The answer carries the key once (`Cache-Control: no-store`);
 never logged, never in a URL"; the 51st key's words; the three cases; "Not saved: … is blocked until Finzytrack
@@ -12,6 +13,7 @@ from __future__ import annotations
 import errno
 import json
 import sys
+import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -28,7 +30,22 @@ from tests.api.support import AGENT_TOKEN, FakeContainer, FixedAccess, body, cli
 
 pytestmark = [pytest.mark.cap("CAP-MCP-KEYS")]
 
-URL = "/api/app/agents/keys"
+OPS = "/api/ops/agents.keys"
+URL = OPS + ".list"
+
+
+def rid() -> str:
+    return str(uuid.uuid4())
+
+
+def op(c: Any, verb: str, key_id: str | None = None, **fields: Any) -> Any:
+    """`agents.keys.<verb>` with a new request id; `key_id` the key's `id`."""
+    payload: dict[str, Any] = {"request_id": rid(), **fields}
+    if key_id is not None:
+        payload["id"] = key_id
+    return c.request("POST", f"{OPS}.{verb}", json=payload)
+
+
 CLOCK = FrozenClock(datetime(2026, 12, 13, 10, 0, tzinfo=UTC))
 
 
@@ -51,13 +68,15 @@ def rig(folder: Path, fails: bool = False) -> tuple[FakeContainer, Any]:
 
 
 def create(c: Any, name: str = "Tallyfox", may: str = "change", **more: Any) -> Any:
-    return c.request("POST", URL, json={"name": name, "may": may, **more})
+    return op(c, "create", name=name, may=may, **more)
 
 
 def code(r: Any) -> str:
     return body(r)["error"]["code"]
 
 
+@pytest.mark.op("agents.keys.create")
+@pytest.mark.op("agents.keys.list")
 def test_create_answers_the_key_once_with_no_store_and_the_desktop_config_holding_it(folder: Path) -> None:
     container, c = rig(folder)
     r = create(c)
@@ -89,22 +108,25 @@ def test_the_list_is_empty_with_no_file(folder: Path) -> None:
     assert body(c.get(URL))["data"] == {"state": "ok", "keys": []}
 
 
+@pytest.mark.op("agents.keys.change")
+@pytest.mark.op("agents.keys.revoke")
+@pytest.mark.op("agents.keys.remove")
 def test_change_revoke_and_remove(folder: Path) -> None:
     _, c = rig(folder)
     key_id = body(create(c, per_hour=5))["data"]["entry"]["id"]
-    r = c.request("POST", f"{URL}/{key_id}", json={"name": "Ledgerbot", "may": "read", "per_hour": 7})
+    r = op(c, "change", key_id, name="Ledgerbot", may="read", per_hour=7)
     assert r.status_code == 200
     entry = body(r)["data"]["entry"]
     assert (entry["name"], entry["may"], entry["per_hour"]) == ("Ledgerbot", "read", 7)
-    r = c.request("POST", f"{URL}/{key_id}/remove")
+    r = op(c, "remove", key_id)
     assert r.status_code == 409
     assert code(r) == "AGENT_KEY_NOT_REVOKED"
-    r = c.request("POST", f"{URL}/{key_id}/revoke")
+    r = op(c, "revoke", key_id)
     assert body(r)["data"]["entry"]["revoked_at"] == CLOCK.at.isoformat()
-    r = c.request("POST", f"{URL}/{key_id}", json={"name": "Again"})
+    r = op(c, "change", key_id, name="Again")
     assert r.status_code == 409
     assert code(r) == "AGENT_KEY_REVOKED"
-    r = c.request("POST", f"{URL}/{key_id}/remove")
+    r = op(c, "remove", key_id)
     assert body(r)["data"] == {"entry": None}
     assert body(c.get(URL))["data"]["keys"] == []
 
@@ -112,9 +134,9 @@ def test_change_revoke_and_remove(folder: Path) -> None:
 @pytest.mark.error_code("AGENT_KEY_UNKNOWN")
 def test_an_unknown_id_is_not_found(folder: Path) -> None:
     _, c = rig(folder)
-    for path in (f"{URL}/ZZZZZZZZZZZ", f"{URL}/ZZZZZZZZZZZ/revoke", f"{URL}/ZZZZZZZZZZZ/remove"):
-        r = c.request("POST", path, json={"name": "X"} if path.endswith("Z") else None)
-        assert r.status_code == 404, path
+    for verb in ("change", "revoke", "remove"):
+        r = op(c, verb, "ZZZZZZZZZZZ", **({"name": "X"} if verb == "change" else {}))
+        assert r.status_code == 404, verb
         assert code(r) == "AGENT_KEY_UNKNOWN"
 
 
@@ -122,8 +144,8 @@ def test_an_unknown_id_is_not_found(folder: Path) -> None:
 def test_a_revoked_key_cannot_be_revoked_again(folder: Path) -> None:
     _, c = rig(folder)
     key_id = body(create(c))["data"]["entry"]["id"]
-    c.request("POST", f"{URL}/{key_id}/revoke")
-    r = c.request("POST", f"{URL}/{key_id}/revoke")
+    op(c, "revoke", key_id)
+    r = op(c, "revoke", key_id)
     assert code(r) == "AGENT_KEY_REVOKED"
 
 
@@ -131,7 +153,7 @@ def test_a_revoked_key_cannot_be_revoked_again(folder: Path) -> None:
 def test_an_active_key_is_not_removed(folder: Path) -> None:
     _, c = rig(folder)
     key_id = body(create(c))["data"]["entry"]["id"]
-    assert code(c.request("POST", f"{URL}/{key_id}/remove")) == "AGENT_KEY_NOT_REVOKED"
+    assert code(op(c, "remove", key_id)) == "AGENT_KEY_NOT_REVOKED"
     assert len(body(c.get(URL))["data"]["keys"]) == 1
 
 
@@ -190,7 +212,7 @@ def test_a_revoke_whose_write_failed_blocks_the_key_and_says_the_revoke_was_not_
     _, ok = rig(folder)
     key_id = body(create(ok))["data"]["entry"]["id"]
     container, c = rig(folder, fails=True)
-    r = c.request("POST", f"{URL}/{key_id}/revoke")
+    r = op(c, "revoke", key_id)
     assert r.status_code == 503
     error = body(r)["error"]
     assert error["code"] == "AGENT_KEY_REVOKE_NOT_SAVED"
@@ -214,7 +236,7 @@ def test_a_change_whose_write_failed_blocks_the_key_and_says_so(folder: Path) ->
     _, ok = rig(folder)
     key_id = body(create(ok))["data"]["entry"]["id"]
     container, c = rig(folder, fails=True)
-    r = c.request("POST", f"{URL}/{key_id}", json={"may": "read"})
+    r = op(c, "change", key_id, may="read")
     assert r.status_code == 503
     error = body(r)["error"]
     assert error["code"] == "AGENT_KEY_BLOCKED"
@@ -244,7 +266,7 @@ def test_a_change_whose_write_failed_blocks_the_key_and_says_so(folder: Path) ->
 )
 def test_a_bad_create_is_refused_before_the_store_and_writes_nothing(folder: Path, payload: dict[str, Any]) -> None:
     _, c = rig(folder)
-    r = c.request("POST", URL, json=payload)
+    r = c.request("POST", OPS + ".create", json={"request_id": rid(), **payload})
     assert r.status_code == 422
     assert code(r) == "VALIDATION_FAILED"
     assert not (folder / KEYS_FILE).exists()
@@ -269,7 +291,7 @@ def test_a_bad_change_is_refused_before_the_store_and_writes_nothing(folder: Pat
     _, c = rig(folder)
     key_id = body(create(c))["data"]["entry"]["id"]
     before = (folder / KEYS_FILE).read_bytes()
-    r = c.request("POST", f"{URL}/{key_id}", json=payload)
+    r = c.request("POST", OPS + ".change", json={"request_id": rid(), "id": key_id, **payload})
     assert r.status_code == 422, r.text
     assert code(r) == "VALIDATION_FAILED"
     assert (folder / KEYS_FILE).read_bytes() == before
@@ -280,7 +302,7 @@ def test_an_empty_change_answers_the_key_and_writes_nothing(folder: Path) -> Non
     _, ok = rig(folder)
     made = body(create(ok))["data"]["entry"]
     container, c = rig(folder, fails=True)
-    r = c.request("POST", f"{URL}/{made['id']}", json={})
+    r = op(c, "change", made["id"])
     assert r.status_code == 200, r.text
     assert body(r)["data"]["entry"] == made
     assert not container.keys.blocked(made["id"])
@@ -302,38 +324,75 @@ def test_a_key_file_others_may_write_is_said_and_refuses_every_change(folder: Pa
     assert path.read_bytes() == json.dumps({"format": 1, "keys": []}).encode()
 
 
-def test_a_path_id_not_of_the_keys_form_is_refused(folder: Path) -> None:
+@pytest.mark.parametrize("verb", ["change", "revoke", "remove"])
+@pytest.mark.parametrize("key_id", ["short", "AAAAAAAAAA/", 11, None], ids=["short", "a slash", "a number", "null"])
+def test_an_id_not_of_the_keys_form_is_refused(folder: Path, verb: str, key_id: object) -> None:
     _, c = rig(folder)
-    r = c.request("POST", f"{URL}/short/revoke")
+    r = c.request("POST", f"{OPS}.{verb}", json={"request_id": rid(), "id": key_id})
     assert r.status_code == 422
     assert code(r) == "VALIDATION_FAILED"
+    assert not (folder / KEYS_FILE).exists()
 
 
 @pytest.mark.parametrize(
     ("method", "path"),
     [
         ("GET", URL),
-        ("POST", URL),
-        ("POST", URL + "/AAAAAAAAAAA"),
-        ("POST", URL + "/AAAAAAAAAAA/revoke"),
-        ("POST", URL + "/AAAAAAAAAAA/remove"),
+        ("POST", OPS + ".create"),
+        ("POST", OPS + ".change"),
+        ("POST", OPS + ".revoke"),
+        ("POST", OPS + ".remove"),
     ],
 )
-def test_the_agent_token_reaches_no_key_route(folder: Path, method: str, path: str) -> None:
+def test_the_agent_token_reaches_no_key_operation(folder: Path, method: str, path: str) -> None:
+    from app.api.contract import export_openapi
+    from app.main import REGISTRY
+
+    assert method.lower() in export_openapi(REGISTRY)["paths"][path]  # the window's operation is served there
     _, c = rig(folder)
-    r = c.request(method, path, json={"name": "Tallyfox", "may": "change"}, headers={TOKEN_HEADER: AGENT_TOKEN})
+    payload = {"request_id": rid(), "id": "AAAAAAAAAAA", "name": "Tallyfox", "may": "change"}
+    r = c.request(method, path, json=payload, headers={TOKEN_HEADER: AGENT_TOKEN})
     assert r.status_code == 403
     assert code(r) == "CALLER_NOT_ALLOWED"
     assert not (folder / KEYS_FILE).exists()
 
 
-def test_the_key_routes_are_app_routes_that_write_app_config() -> None:
+def test_the_key_operations_are_app_operations_that_write_app_config() -> None:
     from app.api.contract import export_openapi
     from app.main import REGISTRY
 
     paths = export_openapi(REGISTRY)["paths"]
     assert paths[URL]["get"]["x-ft-scope"] == "app"
     assert paths[URL]["get"]["x-ft-writes"] == "none"
-    for path in (URL, URL + "/{key_id}", URL + "/{key_id}/revoke", URL + "/{key_id}/remove"):
-        assert paths[path]["post"]["x-ft-scope"] == "app"
-        assert paths[path]["post"]["x-ft-writes"] == "config"
+    for verb in ("create", "change", "revoke", "remove"):
+        assert paths[f"{OPS}.{verb}"]["post"]["x-ft-scope"] == "app"
+        assert paths[f"{OPS}.{verb}"]["post"]["x-ft-writes"] == "config"
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("GET", "/api/app/agents/keys"),
+        ("POST", "/api/app/agents/keys"),
+        ("POST", "/api/app/agents/keys/AAAAAAAAAAA"),
+        ("POST", "/api/app/agents/keys/AAAAAAAAAAA/revoke"),
+        ("POST", "/api/app/agents/keys/AAAAAAAAAAA/remove"),
+    ],
+)
+def test_s1038_the_old_key_routes_are_gone(folder: Path, method: str, path: str) -> None:
+    _, c = rig(folder)
+    r = c.request(method, path, json={"name": "Tallyfox", "may": "change"})
+    assert r.status_code == 404
+    assert code(r) == "ROUTE_NOT_FOUND"
+    assert not (folder / KEYS_FILE).exists()
+
+
+def test_s1038_a_key_id_never_appears_in_a_url(folder: Path) -> None:
+    """INV-23: the id travels in the body now; no key operation's path takes a parameter."""
+    from app.api.contract import export_openapi
+    from app.main import REGISTRY
+
+    paths = [p for p in export_openapi(REGISTRY)["paths"] if p.startswith(OPS)]
+    assert len(paths) == 5
+    for path in paths:
+        assert "{" not in path, path

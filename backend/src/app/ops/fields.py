@@ -13,7 +13,10 @@ brands; INV-06, INV-07, INV-09; S0231).
   zero (Beancount books `-0.00` as `0.00`, so the written amount would not be the booked one). The engine's
   `txn_add` holds the same rules (it is the authority; this check gives the caller its refusal at the field).
 - `RequestId`, `SessionId` (S0307): a stage call's request id and a staged session's id, lower-case UUIDs;
-  `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3).
+  `request_digest`, the digest of a stage call's input kept with its answer (fix round 3, RT2-3). `RerunRequestId`
+  (S1038): an app stage's request id, of the same form, whose words say a repeat runs again (an app stage has no
+  answer book yet; L-workspaces WS1 builds one). `lane/import`'s S1506 has the same name and form for its window-only
+  stages outside the answer book, so the lanes meet at its merge.
 - `Untrusted`: ledger text (a payee, a narration, an account name, a metadata value): data, never markup (INV-09).
 - `MAX_REASON` (S1021): the longest `reason` a propose takes (the caller's words, bound into the plan's hash and kept
   in the activity trail; trail text, not ledger text, so the owner's Q3 of 2026-12-10, which removed the caps on
@@ -42,6 +45,7 @@ __all__ = [
     "CivilDateInput",
     "Money",
     "RequestId",
+    "RerunRequestId",
     "SessionId",
     "Untrusted",
     "request_digest",
@@ -85,6 +89,17 @@ RequestId = Annotated[
 ]
 """A stage call's `request_id` (shared-layer §2.8, B-J13; S0307): a repeat answers the first result. Lower case, so
 it names one answer file whatever the caller's spelling would have been."""
+RerunRequestId = Annotated[
+    str,
+    Field(
+        pattern=REQUEST_ID_PATTERN,
+        description=(
+            "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same "
+            "id runs again."
+        ),
+    ),
+]
+"""The `request_id` of an app stage (the module's docstring): a repeat runs again."""
 SessionId = Annotated[str, Field(pattern=REQUEST_ID_PATTERN)]
 """A staged session's id (a lower-case UUID the store made; S0307)."""
 

@@ -277,10 +277,13 @@ finzytrack agents remove <name>
 (Finzytrack is stopped): it edits `agent_keys.json` under the lock. Held: "Finzytrack is running. Use Settings, AI apps
 (in the app, or in your browser on a server), or stop Finzytrack first."
 
-While the app runs, keys change only through the window's routes `/api/app/agents/keys…` (shell token only). **Routes,
-not registry operations** (reviewer's Q-b): the precedent is `POST /api/app/agents`; the registry's kinds (query,
-propose, stage, apply) model the ledger and its plans, a key write is an app-file write with no plan, and config writes
-wait for their own lane (shared-layer §3.3), so an operation would bend a kind for no gain.
+While the app runs, keys change only through the window's operations `agents.keys.*` (shell token only).
+~~Routes, not registry operations~~ (reviewer's Q-b) **amended by S1038** (BL-1036; the G2 broad review's R-14; owner,
+2026-12-18, OQ-1 B: "every durable action is a registry operation, marked window-only or AI-allowed"): the key writes
+and the switch are **window-only registry operations** (`agents.keys.list`, `.create`, `.change`, `.revoke`,
+`.remove`; `agents.get`, `agents.allow`), app-scope stages declared `writes="config"` and `agents=False`, so no AI
+app and not the assistant can call them; still no plan and no Undo (a revoke's Undo would re-arm a key, which is why
+OQ-1's option C was not taken). The routes `/api/app/agents…` are gone.
 
 ## 9. Settings → AI apps (mock-up: `assets/S-K-ai-app-keys/mockup.html`)
 

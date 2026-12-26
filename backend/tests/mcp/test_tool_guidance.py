@@ -274,7 +274,16 @@ def test_the_population_every_agent_visible_operation_of_the_registry() -> None:
     assert len(offered) == 30
     assert all(op.use_for for op in offered)
     hidden = [op.mcp_name for op in REGISTRY.ops if not op.agents]
-    assert hidden == ["changes_mark_reviewed"]
+    assert hidden == [  # S1038: the AI apps' switch and keys, the window's alone
+        "changes_mark_reviewed",
+        "agents_get",
+        "agents_allow",
+        "agents_keys_list",
+        "agents_keys_create",
+        "agents_keys_change",
+        "agents_keys_revoke",
+        "agents_keys_remove",
+    ]
 
 
 def test_a_tools_description_is_its_summary_then_its_jobs_then_what_it_is_not_for() -> None:

@@ -1314,8 +1314,11 @@
       },
       "AgentKeyChange": {
         "additionalProperties": false,
-        "description": "Any of the key's name, level and changes per hour.",
+        "description": "The key, and any of its name, level and changes per hour.",
         "properties": {
+          "id": {
+            "$ref": "#/components/schemas/KeyId"
+          },
           "may": {
             "anyOf": [
               {
@@ -1345,8 +1348,18 @@
                 "type": "null"
               }
             ]
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
+        "required": [
+          "request_id",
+          "id"
+        ],
         "title": "AgentKeyChange",
         "type": "object"
       },
@@ -1418,6 +1431,27 @@
           "correlation_id"
         ],
         "title": "AgentKeyNameTakenError",
+        "type": "object"
+      },
+      "AgentKeyNamed": {
+        "additionalProperties": false,
+        "description": "The key to revoke or remove.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/KeyId"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "id"
+        ],
+        "title": "AgentKeyNamed",
         "type": "object"
       },
       "AgentKeyNotRevokedError": {
@@ -2262,9 +2296,16 @@
           "allowed": {
             "title": "Allowed",
             "type": "boolean"
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
         "required": [
+          "request_id",
           "allowed"
         ],
         "title": "AgentsChoice",
@@ -9682,6 +9723,10 @@
         "title": "KeptCopy",
         "type": "object"
       },
+      "KeyId": {
+        "pattern": "^[A-Za-z0-9_-]{11}$",
+        "type": "string"
+      },
       "KeyName": {
         "type": "string"
       },
@@ -11260,9 +11305,16 @@
           "per_hour": {
             "$ref": "#/components/schemas/PerHour",
             "default": 60
+          },
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
           }
         },
         "required": [
+          "request_id",
           "name",
           "may"
         ],
@@ -19621,278 +19673,6 @@
   },
   "openapi": "3.1.0",
   "paths": {
-    "/api/app/agents": {
-      "get": {
-        "operationId": "agents_api_app_agents_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentsData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Agents",
-        "x-ft-scope": "app",
-        "x-ft-writes": "none"
-      },
-      "post": {
-        "operationId": "turn_api_app_agents_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentsChoice"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentsData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Turn",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys": {
-      "get": {
-        "operationId": "agent_keys_api_app_agents_keys_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_AgentKeysData_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Agent Keys",
-        "x-ft-scope": "app",
-        "x-ft-writes": "none"
-      },
-      "post": {
-        "operationId": "create_agent_key_api_app_agents_keys_post",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/NewAgentKey"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_CreatedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Create Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}": {
-      "post": {
-        "operationId": "change_agent_key_api_app_agents_keys__key_id__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentKeyChange"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Change Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}/remove": {
-      "post": {
-        "operationId": "remove_agent_key_api_app_agents_keys__key_id__remove_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Remove Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
-    "/api/app/agents/keys/{key_id}/revoke": {
-      "post": {
-        "operationId": "revoke_agent_key_api_app_agents_keys__key_id__revoke_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "key_id",
-            "required": true,
-            "schema": {
-              "pattern": "^[A-Za-z0-9_-]{11}$",
-              "title": "Key Id",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            },
-            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
-          }
-        },
-        "summary": "Revoke Agent Key",
-        "x-ft-scope": "app",
-        "x-ft-writes": "config"
-      }
-    },
     "/api/app/quiesce": {
       "get": {
         "operationId": "quit_state_api_app_quiesce_get",
@@ -20019,6 +19799,266 @@
         "summary": "Boot",
         "x-ft-scope": "app",
         "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/agents.allow": {
+      "post": {
+        "operationId": "agents_allow",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentsChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Allow AI apps to connect, or stop allowing them. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.get": {
+      "get": {
+        "operationId": "agents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentsData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Whether AI apps may connect, and Claude Desktop's setup for this install. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/agents.keys.change": {
+      "post": {
+        "operationId": "agents_keys_change",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Rename an AI app's key, or change its level or its changes per hour. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.create": {
+      "post": {
+        "operationId": "agents_keys_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewAgentKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_CreatedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Make an AI app's key; the answer carries it once. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.list": {
+      "get": {
+        "operationId": "agents_keys_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_AgentKeysData_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "The AI app keys, or why the list cannot be read. Never a key or its fingerprint. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "none"
+      }
+    },
+    "/api/ops/agents.keys.remove": {
+      "post": {
+        "operationId": "agents_keys_remove",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Remove a revoked AI app's key from the list. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
+      }
+    },
+    "/api/ops/agents.keys.revoke": {
+      "post": {
+        "operationId": "agents_keys_revoke",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentKeyNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Envelope_ChangedAgentKey_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error, in the envelope (ARCHITECTURE.md §6)."
+          }
+        },
+        "summary": "Revoke an AI app's key: it stops working at once. The window's alone.",
+        "x-ft-scope": "app",
+        "x-ft-writes": "config"
       }
     },
     "/api/ops/guide.get": {

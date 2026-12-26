@@ -3327,7 +3327,9 @@ def test_S0248_claude_desktops_bridge_reaches_the_running_app_sees_an_outside_ed
         assert "workspaces_current" in str(cast("dict[str, object]", init["result"])["instructions"])
         off = bridge.tool("workspaces_current", {})
         assert tool_error_code(off) == "AGENT_ACCESS_OFF"  # off by default: the window has not turned it on
-        status, answer = post(port, "/api/app/agents", {"allowed": True})
+        status, answer = post(  # S1038: the window's `agents.allow` operation
+            port, "/api/ops/agents.allow", {"request_id": "5f0c3e9a-6d1b-4c1e-9a43-0b1f8f6a2c11", "allowed": True}
+        )
         assert status == 200, answer
         tools = cast("list[dict[str, object]]", cast("dict[str, object]", bridge.ask("tools/list")["result"])["tools"])
         assert "query_sql" in {t["name"] for t in tools}

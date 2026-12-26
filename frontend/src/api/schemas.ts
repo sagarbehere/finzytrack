@@ -32,9 +32,9 @@ export type AccountBalance = Schemas['AccountBalance']
  * detail says (S0337: the Accounts page's marker). */
 export type AccountMark = Schemas['AccountMark']
 export type CommodityMark = Schemas['CommodityMark']
-/** The answer of `GET /api/app/agents` and of its POST: "Allow AI agents" and Claude Desktop's config (S0248). */
+/** The answer of `agents.get` and of `agents.allow`: "Allow AI agents" and Claude Desktop's config (S0248; S1038). */
 export type AgentsData = Schemas['AgentsData']
-/** The body of `POST /api/app/agents/keys` and its answer: a new AI app key, told once (S0323, BL-0518). */
+/** The body of `agents.keys.create` and its answer: a new AI app key, told once (S0323, BL-0518; S1038). */
 export type NewAgentKey = Schemas['NewAgentKey']
 export type CreatedAgentKey = Schemas['CreatedAgentKey']
 /** A row of `GET /api/w/{ws}/ops/changes.list` (S0240, S0251; S0252: the Activity page): a change, or an outside row. */

@@ -332,7 +332,8 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
     """Since S0238 the product's registry serves `changes.apply`, the one apply, beside queries and one propose; since
     S0240 round 3 one stage, `changes.set_aside_damaged`; since S0254 a second, `changes.mark_reviewed`, which no agent
     is offered; since S0267 a second propose, `changes.propose_undo`; since S0307 Import's session stages; since S2000 a
-    propose, `reconcile.propose_check`; since S1012 the Transactions drafts' stages."""
+    propose, `reconcile.propose_check`; since S1012 the Transactions drafts' stages; since S1038 the AI apps' switch and
+    keys, the window's alone."""
     assert all(op.kind in ("query", "propose", "stage", "apply") for op in REGISTRY.ops)
     assert [op.name for op in REGISTRY.ops if op.kind == "stage"] == [
         "transactions.drafts.stage",  # S1012
@@ -340,6 +341,11 @@ def test_ops_registry_holds_one_apply_and_its_proposes() -> None:
         "changes.set_aside_damaged",
         "changes.mark_reviewed",
         "import.sessions.discard",
+        "agents.allow",  # S1038
+        "agents.keys.create",
+        "agents.keys.change",
+        "agents.keys.revoke",
+        "agents.keys.remove",
     ]
     assert [op.name for op in REGISTRY.ops if op.kind == "propose"] == [
         "transactions.add",

@@ -107,6 +107,7 @@ from uvicorn.server import logger as uvicorn_log
 
 from app.accounts import checks, reconcile
 from app.accounts import operations as accounts
+from app.agents import operations as agents
 from app.api import create_app
 from app.api.callers import CALLER_KEY, Callers, valid_token
 from app.boot.core import assess_app
@@ -258,6 +259,7 @@ REGISTRY = Registry(
     + reconcile.OPERATIONS
     + checks.OPERATIONS
     + guide.OPERATIONS
+    + agents.OPERATIONS
 )
 """Every operation the product serves (S0228; shared-layer §2.2): one explicit tuple of each slice's declarations,
 checked once at import (`app.ops.registry`). A slice adds its `OPERATIONS` here."""

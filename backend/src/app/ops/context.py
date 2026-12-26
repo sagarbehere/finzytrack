@@ -15,6 +15,9 @@ and the answer's `ledger_version` is that generation's. A publish meanwhile chan
 `unavailable`): the dispatcher logs its reason (never SQLite's text or a path, INV-23) and answers
 `MIRROR_UNAVAILABLE {busy | gone}` after asking the gate again; nothing is rebuilt for it (ADR-0015).
 
+**The app's ports** (`app`, S1038, BL-1036): an app operation's files and services (the AI apps' switch and keys, Claude
+Desktop's config; `app.ops.ports.AppPorts`), the dispatcher's host itself; a workspace operation has no use for them.
+
 Not here yet (shared-layer §2.1 lists them; each joins with its first operation): `jobs`, `plans`, `clock`, `ids` and
 the trail port (the propose and apply path, S-W1, BL-0013).
 """
@@ -26,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.mirror.files import MirrorUnavailable
+from app.ops.ports import AppPorts
 from app.platform.callers import Caller
 from app.workspaces.access import Current as CurrentWorkspace
 from app.workspaces.containers import PinnedRead, WorkspaceContainer
@@ -66,6 +70,8 @@ class OpContext:
     caller: Caller
     ws_container: WorkspaceContainer | None
     current: Callable[[], CurrentWorkspace]
+    app: AppPorts
+    """The app's ports (the module's docstring)."""
     on_started: Callable[[], None] = field(default=lambda: None)
     stopped: Callable[[], bool] = field(default=lambda: False)
     """The run's stop check (S0307, T7): true once the workspace's open it was admitted in has ended."""

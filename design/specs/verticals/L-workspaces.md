@@ -602,7 +602,8 @@ polled through `workspaces.jobs` (re-read T5).
 | `workspaces.get` | query (workspace) | — | folder, settings folder, documents folder (from the ledger's option; `inside: bool`), kind, test copy of | — (T25: was `workspaces.settings`) |
 | `secrets.list` | query (workspace) | — | per sign-in: state (saved, needed), rules using it; never a value | — |
 
-`secrets.set` and `secrets.clear` are EM0's, unchanged. The switch's own routes stay as built, with one change: its
+`secrets.set` and `secrets.clear` are EM0's, unchanged. The switch's own routes stay as built (**until BL-1133**, Θ2
+P1's part 2, makes them operations: OQ-1 B, S1038; this design's slices then build on the operations), with one change: its
 open (`POST /api/workspaces/{key}/open`, and the boot's open of the last opened) runs the demo's build check and
 replacement before opening a `kind: demo` row (T14; WS7; re-read T7).
 

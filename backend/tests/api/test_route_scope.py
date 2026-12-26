@@ -19,7 +19,14 @@ from starlette.responses import PlainTextResponse
 from app.api import export_openapi
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
-from app.api.routes import RouteScopeError, declare, product_routers, route_scope_problems
+from app.api.routes import (
+    HAND_ROUTES,
+    WRITING_HAND_ROUTES,
+    RouteScopeError,
+    declare,
+    product_routers,
+    route_scope_problems,
+)
 from app.api.workspace import GatedRoute, open_workspace, workspace_router
 from app.main import REGISTRY
 from app.workspaces.access import NotOpen, Unknown, WorkspaceKey
@@ -46,7 +53,7 @@ def _router(prefix: str = "", **kw: Any) -> APIRouter:
 @pytest.mark.inv("INV-28")
 def test_the_product_app_passes() -> None:
     container = FakeContainer(FixedAccess(Unknown()))
-    assert route_scope_problems(create_app(lambda: container)) == []
+    assert route_scope_problems(create_app(lambda: container), REGISTRY) == []
     assert [r for router in product_routers() for r in router.routes]  # the product has routes to check
 
 
@@ -156,7 +163,7 @@ def test_a_dependency_listed_before_the_gate_cannot_be_built() -> None:
         effects.append("wrote")
 
     r = APIRouter(prefix="/api/w/{ws}", dependencies=[Depends(write_something), Depends(open_workspace)])
-    r.add_api_route("/x", _handler, methods=["POST"], openapi_extra=declare("ledger", writes="ledger"))
+    r.add_api_route("/x", _handler, methods=["POST"], openapi_extra=declare("ledger"))
     with pytest.raises(RouteScopeError, match="GatedRoute"):
         _build(r)
     assert effects == []
@@ -175,7 +182,7 @@ def test_on_a_workspace_router_no_dependency_runs_for_a_refused_request() -> Non
         "/x",
         _handler,
         methods=["POST"],
-        openapi_extra=declare("ledger", writes="ledger"),
+        openapi_extra=declare("ledger"),
         dependencies=[Depends(write_something)],
     )
     container = FakeContainer(FixedAccess(NotOpen(open_workspace=WorkspaceKey("b"), switching=False)))
@@ -241,3 +248,102 @@ def test_a_gated_route_outside_the_workspace_prefix_is_refused() -> None:
     outer.include_router(_ws_route("/x", declare("ledger")))
     with pytest.raises(RouteScopeError):
         _build(outer)
+
+
+# -- S1038 (BL-1036, Θ2 P1; R-14's guard): a route that writes is a registry operation --------------------------------
+
+
+@pytest.mark.inv("INV-28")
+@pytest.mark.parametrize(
+    ("router", "where"),
+    [
+        pytest.param(
+            lambda: _app_route("/api/app/x", declare("app", writes="config"), method="POST"),
+            "POST /api/app/x",
+            id="an app route that writes config",
+        ),
+        pytest.param(
+            lambda: _ws_route("/x", declare("config", writes="config"), method="POST"),
+            "POST /api/w/{ws}/x",
+            id="a workspace route that writes config",
+        ),
+        pytest.param(
+            lambda: _ws_route("/x", declare("ledger", writes="ledger"), method="POST"),
+            "POST /api/w/{ws}/x",
+            id="a workspace route that writes a ledger",
+        ),
+        pytest.param(
+            lambda: _app_route("/api/workspaces/{key}/open", declare("app", writes="config"), method="PUT"),
+            "PUT /api/workspaces/{key}/open",
+            id="a listed path with another method",
+        ),
+    ],
+)
+def test_s1038_a_hand_route_that_writes_refuses_to_build_the_app(router: Any, where: str) -> None:
+    """OQ-1 B: every durable action is a registry operation, where the registry's caller rules hold (`agents`); a hand
+    route declaring a write is refused, whatever its scope."""
+    with pytest.raises(RouteScopeError) as e:
+        _build(router())
+    assert f"{where}: a route that writes is a registry operation" in str(e.value)
+
+
+@pytest.mark.inv("INV-28")
+def test_s1038_a_hand_route_that_writes_nothing_still_builds() -> None:
+    _build(_app_route("/api/app/x", declare("app"), method="POST"))
+
+
+@pytest.mark.inv("INV-28")
+def test_s1038_a_registry_operation_that_writes_config_builds_and_is_declared_so() -> None:
+    paths = export_openapi(REGISTRY)["paths"]
+    assert paths["/api/ops/agents.allow"]["post"]["x-ft-writes"] == "config"
+    container = FakeContainer(FixedAccess(Unknown()))
+    assert route_scope_problems(create_app(lambda: container), REGISTRY) == []
+
+
+@pytest.mark.inv("INV-28")
+def test_s1038_a_hand_route_at_an_operations_path_is_not_taken_for_the_operation() -> None:
+    """The registry's word, not the path's: an app built with no operations and a hand route at an operation's path
+    that writes is refused."""
+    from app.ops.registry import Registry
+
+    container = FakeContainer(FixedAccess(Unknown()))
+    planted = _app_route("/api/ops/agents.allow", declare("app", writes="config"), method="POST")
+    app = create_app(lambda: container, routers=(health_router(),), ops=Registry(()))
+    app.include_router(planted)
+    assert any("a route that writes is a registry operation" in p for p in route_scope_problems(app, Registry(())))
+
+
+def test_s1038_the_products_hand_routes_are_the_named_ones_and_only_the_listed_ones_write() -> None:
+    """The hand routes go (health and boot stay; the quit, the switch and the switcher's list until BL-1133): every
+    hand route of the product is on `HAND_ROUTES`, and only `WRITING_HAND_ROUTES` (the switch's open, BL-1133) declares
+    a write."""
+    served = {
+        (method, route.path)
+        for router in product_routers()
+        for route in router.routes
+        for method in getattr(route, "methods", set())
+    }
+    listed = {(method, path) for method, path, _why in HAND_ROUTES}
+    assert len(listed) == len(HAND_ROUTES)
+    assert served == listed
+    assert set(WRITING_HAND_ROUTES) <= listed
+    assert set(WRITING_HAND_ROUTES) == {("POST", "/api/workspaces/{key}/open")}
+    assert not any(path.startswith("/api/app/agents") for _, path, _why in HAND_ROUTES)
+
+
+@pytest.mark.inv("INV-28")
+def test_s1038_an_operations_route_from_another_registry_is_a_hand_route_here() -> None:
+    """The route's operation must be one of the registry the app serves (by identity), not any `RegistryRoute`: an
+    operation's route included from another registry is refused when it writes."""
+    from app.api.ops_routes import ops_routers
+    from app.ops.registry import Registry
+
+    container = FakeContainer(FixedAccess(Unknown()))
+    app = create_app(lambda: container, routers=(health_router(),), ops=Registry(()))
+    for router in ops_routers(REGISTRY):
+        app.include_router(router)
+    problems = route_scope_problems(app, Registry(()))
+    assert any(
+        p.startswith("POST /api/ops/agents.allow: a route that writes is a registry operation") for p in problems
+    )
+    assert route_scope_problems(app, REGISTRY) == []

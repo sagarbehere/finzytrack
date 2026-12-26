@@ -1412,6 +1412,942 @@
       "description": "List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account.\nUse for: find an account's exact name, its type, and when it was opened or closed.\nNot for: see what an account holds or owes on a date, or what it earned or spent over a period (use accounts_balances)."
     },
     {
+      "name": "agents.allow",
+      "mcp_name": "agents_allow",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/agents.allow",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The user's choice: allow outside AI agents, or not.",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "request_id",
+          "allowed"
+        ],
+        "title": "AgentsChoice",
+        "type": "object"
+      },
+      "output": {
+        "description": "The switch in force, and Claude Desktop's config for this install (JSON text, to paste in its config file).",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "desktop_config": {
+            "title": "Desktop Config",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "desktop_config"
+        ],
+        "title": "AgentsData",
+        "type": "object"
+      },
+      "errors": [
+        "AGENT_SWITCH_NOT_SAVED",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Allow AI apps to connect, or stop allowing them. The window's alone."
+    },
+    {
+      "name": "agents.get",
+      "mcp_name": "agents_get",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/agents.get",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "description": "The switch in force, and Claude Desktop's config for this install (JSON text, to paste in its config file).",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "desktop_config": {
+            "title": "Desktop Config",
+            "type": "string"
+          }
+        },
+        "required": [
+          "allowed",
+          "desktop_config"
+        ],
+        "title": "AgentsData",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Whether AI apps may connect, and Claude Desktop's setup for this install. The window's alone."
+    },
+    {
+      "name": "agents.keys.change",
+      "mcp_name": "agents_keys_change",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/agents.keys.change",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "KeyId": {
+            "pattern": "^[A-Za-z0-9_-]{11}$",
+            "type": "string"
+          },
+          "KeyName": {
+            "type": "string"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          },
+          "PerHour": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The key, and any of its name, level and changes per hour.",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/KeyId"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/KeyName"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "may": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/May"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "per_hour": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/PerHour"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "request_id",
+          "id"
+        ],
+        "title": "AgentKeyChange",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AgentKeyView": {
+            "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "may": {
+                "$ref": "#/$defs/May"
+              },
+              "per_hour": {
+                "title": "Per Hour",
+                "type": "integer"
+              },
+              "created_at": {
+                "title": "Created At",
+                "type": "string"
+              },
+              "last_used_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Used On"
+              },
+              "last_seen_as": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Seen As"
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revoked At"
+              },
+              "blocked": {
+                "title": "Blocked",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "may",
+              "per_hour",
+              "created_at",
+              "last_used_on",
+              "last_seen_as",
+              "revoked_at",
+              "blocked"
+            ],
+            "title": "AgentKeyView",
+            "type": "object"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The key as the list holds it now; None after a remove.",
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AgentKeyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "ChangedAgentKey",
+        "type": "object"
+      },
+      "errors": [
+        "AGENT_KEYS_UNAVAILABLE",
+        "AGENT_KEY_BLOCKED",
+        "AGENT_KEY_NAME_TAKEN",
+        "AGENT_KEY_REVOKED",
+        "AGENT_KEY_UNKNOWN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Rename an AI app's key, or change its level or its changes per hour. The window's alone."
+    },
+    {
+      "name": "agents.keys.create",
+      "mcp_name": "agents_keys_create",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/agents.keys.create",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "KeyName": {
+            "type": "string"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          },
+          "PerHour": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The new key's name, level and changes per hour.",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/$defs/KeyName"
+          },
+          "may": {
+            "$ref": "#/$defs/May"
+          },
+          "per_hour": {
+            "$ref": "#/$defs/PerHour",
+            "default": 60
+          }
+        },
+        "required": [
+          "request_id",
+          "name",
+          "may"
+        ],
+        "title": "NewAgentKey",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AgentKeyView": {
+            "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "may": {
+                "$ref": "#/$defs/May"
+              },
+              "per_hour": {
+                "title": "Per Hour",
+                "type": "integer"
+              },
+              "created_at": {
+                "title": "Created At",
+                "type": "string"
+              },
+              "last_used_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Used On"
+              },
+              "last_seen_as": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Seen As"
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revoked At"
+              },
+              "blocked": {
+                "title": "Blocked",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "may",
+              "per_hour",
+              "created_at",
+              "last_used_on",
+              "last_seen_as",
+              "revoked_at",
+              "blocked"
+            ],
+            "title": "AgentKeyView",
+            "type": "object"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The new key, told once: `key` and the config holding it are kept nowhere.",
+        "properties": {
+          "entry": {
+            "$ref": "#/$defs/AgentKeyView"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "desktop_config": {
+            "title": "Desktop Config",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry",
+          "key",
+          "desktop_config"
+        ],
+        "title": "CreatedAgentKey",
+        "type": "object"
+      },
+      "errors": [
+        "AGENT_KEYS_FULL",
+        "AGENT_KEYS_NOT_SAVED",
+        "AGENT_KEYS_UNAVAILABLE",
+        "AGENT_KEY_NAME_TAKEN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Make an AI app's key; the answer carries it once. The window's alone."
+    },
+    {
+      "name": "agents.keys.list",
+      "mcp_name": "agents_keys_list",
+      "version": 1,
+      "kind": "query",
+      "scope": "app",
+      "method": "GET",
+      "path": "/api/ops/agents.keys.list",
+      "agents": false,
+      "hints": {
+        "read_only": true,
+        "destructive": false,
+        "idempotent": true
+      },
+      "input": {
+        "additionalProperties": false,
+        "description": "The input of an operation that takes none (besides the workspace in its address).",
+        "properties": {},
+        "title": "NoInput",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AgentKeyView": {
+            "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "may": {
+                "$ref": "#/$defs/May"
+              },
+              "per_hour": {
+                "title": "Per Hour",
+                "type": "integer"
+              },
+              "created_at": {
+                "title": "Created At",
+                "type": "string"
+              },
+              "last_used_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Used On"
+              },
+              "last_seen_as": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Seen As"
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revoked At"
+              },
+              "blocked": {
+                "title": "Blocked",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "may",
+              "per_hour",
+              "created_at",
+              "last_used_on",
+              "last_seen_as",
+              "revoked_at",
+              "blocked"
+            ],
+            "title": "AgentKeyView",
+            "type": "object"
+          },
+          "ListState": {
+            "enum": [
+              "ok",
+              "damaged",
+              "newer",
+              "unreadable",
+              "shared"
+            ],
+            "type": "string"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The list (`state` \"ok\"), or why there is none (then `keys` is empty and every change is refused).",
+        "properties": {
+          "state": {
+            "$ref": "#/$defs/ListState"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/$defs/AgentKeyView"
+            },
+            "title": "Keys",
+            "type": "array"
+          }
+        },
+        "required": [
+          "state",
+          "keys"
+        ],
+        "title": "AgentKeysData",
+        "type": "object"
+      },
+      "errors": [
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "The AI app keys, or why the list cannot be read. Never a key or its fingerprint. The window's alone."
+    },
+    {
+      "name": "agents.keys.remove",
+      "mcp_name": "agents_keys_remove",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/agents.keys.remove",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "KeyId": {
+            "pattern": "^[A-Za-z0-9_-]{11}$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The key to revoke or remove.",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/KeyId"
+          }
+        },
+        "required": [
+          "request_id",
+          "id"
+        ],
+        "title": "AgentKeyNamed",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AgentKeyView": {
+            "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "may": {
+                "$ref": "#/$defs/May"
+              },
+              "per_hour": {
+                "title": "Per Hour",
+                "type": "integer"
+              },
+              "created_at": {
+                "title": "Created At",
+                "type": "string"
+              },
+              "last_used_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Used On"
+              },
+              "last_seen_as": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Seen As"
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revoked At"
+              },
+              "blocked": {
+                "title": "Blocked",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "may",
+              "per_hour",
+              "created_at",
+              "last_used_on",
+              "last_seen_as",
+              "revoked_at",
+              "blocked"
+            ],
+            "title": "AgentKeyView",
+            "type": "object"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The key as the list holds it now; None after a remove.",
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AgentKeyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "ChangedAgentKey",
+        "type": "object"
+      },
+      "errors": [
+        "AGENT_KEYS_NOT_SAVED",
+        "AGENT_KEYS_UNAVAILABLE",
+        "AGENT_KEY_NOT_REVOKED",
+        "AGENT_KEY_UNKNOWN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Remove a revoked AI app's key from the list. The window's alone."
+    },
+    {
+      "name": "agents.keys.revoke",
+      "mcp_name": "agents_keys_revoke",
+      "version": 1,
+      "kind": "stage",
+      "scope": "app",
+      "method": "POST",
+      "path": "/api/ops/agents.keys.revoke",
+      "agents": false,
+      "hints": {
+        "read_only": false,
+        "destructive": true,
+        "idempotent": true
+      },
+      "input": {
+        "$defs": {
+          "KeyId": {
+            "pattern": "^[A-Za-z0-9_-]{11}$",
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "description": "The key to revoke or remove.",
+        "properties": {
+          "request_id": {
+            "description": "A new UUID, lower case, for each call. Nothing of the call is kept, so a call sent again with the same id runs again.",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/KeyId"
+          }
+        },
+        "required": [
+          "request_id",
+          "id"
+        ],
+        "title": "AgentKeyNamed",
+        "type": "object"
+      },
+      "output": {
+        "$defs": {
+          "AgentKeyView": {
+            "description": "One AI app's key as the window shows it: never the key, never its fingerprint.",
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "may": {
+                "$ref": "#/$defs/May"
+              },
+              "per_hour": {
+                "title": "Per Hour",
+                "type": "integer"
+              },
+              "created_at": {
+                "title": "Created At",
+                "type": "string"
+              },
+              "last_used_on": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Used On"
+              },
+              "last_seen_as": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Last Seen As"
+              },
+              "revoked_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Revoked At"
+              },
+              "blocked": {
+                "title": "Blocked",
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "may",
+              "per_hour",
+              "created_at",
+              "last_used_on",
+              "last_seen_as",
+              "revoked_at",
+              "blocked"
+            ],
+            "title": "AgentKeyView",
+            "type": "object"
+          },
+          "May": {
+            "enum": [
+              "read",
+              "change"
+            ],
+            "type": "string"
+          }
+        },
+        "description": "The key as the list holds it now; None after a remove.",
+        "properties": {
+          "entry": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/AgentKeyView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "title": "ChangedAgentKey",
+        "type": "object"
+      },
+      "errors": [
+        "AGENT_KEYS_UNAVAILABLE",
+        "AGENT_KEY_REVOKED",
+        "AGENT_KEY_REVOKE_NOT_SAVED",
+        "AGENT_KEY_UNKNOWN",
+        "INTERNAL",
+        "VALIDATION_FAILED"
+      ],
+      "description": "Revoke an AI app's key: it stops working at once. The window's alone."
+    },
+    {
       "name": "changes.apply",
       "mcp_name": "changes_apply",
       "version": 1,

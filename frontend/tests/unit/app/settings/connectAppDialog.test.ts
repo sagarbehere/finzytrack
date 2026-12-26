@@ -190,3 +190,16 @@ describe('[CAP-MCP-KEYS] Cancel takes the shell path (V-2)', () => {
     expect(document.body.textContent).toContain(KEY)
   })
 })
+
+describe('[CAP-MCP-KEYS] Create calls the window-only operation (S1038, BL-1036)', () => {
+  it('posts agents.keys.create once, with a new request id per press', async () => {
+    const { posts } = await rig(() => Promise.resolve(ANSWER))
+    await fillAndCreate()
+    expect(posts.length).toBe(1)
+    const [path, params, body] = posts[0] as [string, unknown, Record<string, unknown>]
+    expect(path).toBe('/api/ops/agents.keys.create')
+    expect(params).toEqual({})
+    expect(body).toMatchObject({ name: 'Tallyfox', may: 'read' })
+    expect(body.request_id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
+  })
+})

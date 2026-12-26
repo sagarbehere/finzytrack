@@ -9,7 +9,12 @@ One route per registered operation (`app.ops.registry.Registry`), and no other w
   an unknown parameter there is ignored, as every hand-written route ignores one (S0228 verifier V3). `ledger.errors`
   refuses one since S0228, where its hand-written route ignored it: an intended change;
 - a query declared `transport="post"`, a `propose` and a `stage` are `POST` with the input as the JSON body and
-  `x-ft-writes: none`; `changes.apply` (S-W1) will be the one `x-ft-writes: ledger`;
+  `x-ft-writes: none`, a window-only stage that declares a config write `x-ft-writes: config` (S1038); `changes.apply`
+  is the one `x-ft-writes: ledger` (`Op.writes`);
+- every answer is `Cache-Control: no-store` (S1038: an operation answers the state of now, and the AI apps' key is
+  told once; before S1038 only the key route said so);
+- each route's class carries its operation (`RegistryRoute.op`), which the route-scope check asks to tell a registry
+  operation from a hand route (`app.api.routes`, S1038);
 - the declared answer is the envelope of the operation's output, and the error envelope for every other status;
 - the handler hands the call to the `Dispatcher` (`app.ops.dispatcher`), which runs it on a worker thread and returns
   the envelope's bytes encoded there (BL-0126), so FastAPI encodes nothing on the event loop.
@@ -51,7 +56,14 @@ from app.ops.registry import Registry
 from app.platform.callers import WINDOW
 from app.workspaces.access import WorkspaceKey
 
-__all__ = ["op_path", "ops_routers"]
+__all__ = ["RegistryRoute", "op_path", "ops_routers"]
+
+
+class RegistryRoute(APIRoute):
+    """The route of a registered operation (`op`): what `_op_route` makes for each, so the route-scope check knows it
+    (S1038)."""
+
+    op: Op[Any, Any] | None = None
 
 
 def op_path(op: Op[Any, Any]) -> str:
@@ -95,7 +107,7 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
             WINDOW,
             request_id=ctx.request_id,
         )
-        return Response(answered.body, media_type="application/json")
+        return Response(answered.body, media_type="application/json", headers={"Cache-Control": "no-store"})
 
     parameters = [inspect.Parameter("request", inspect.Parameter.KEYWORD_ONLY, annotation=Request)]
     if op.scope != "app":
@@ -119,9 +131,9 @@ type Handler = Callable[[Request], Coroutine[Any, Any, Response]]
 
 def _op_route(op: Op[Any, Any], base: type[APIRoute]) -> type[APIRoute]:
     """The route class of `op`: `base` (`GatedRoute` for a workspace operation: the gate still runs first) whose
-    validation issues point at the field (the module's docstring, BL-0387)."""
+    validation issues point at the field (the module's docstring, BL-0387), a `RegistryRoute` naming `op` (S1038)."""
 
-    class OpRoute(base):  # a route class chosen per scope
+    class OpRoute(RegistryRoute, base):  # a route class chosen per scope (RegistryRoute first: base may be APIRoute)
         @override
         def get_route_handler(self) -> Handler:
             handler = super().get_route_handler()
@@ -134,6 +146,7 @@ def _op_route(op: Op[Any, Any], base: type[APIRoute]) -> type[APIRoute]:
 
             return at_the_field
 
+    OpRoute.op = op
     return OpRoute
 
 

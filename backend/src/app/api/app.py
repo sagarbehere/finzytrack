@@ -79,7 +79,7 @@ def create_app(
     app.add_middleware(Edge, container_factory=container_factory)
     # Added last, so it is the outermost of ours: it runs before the edge reads anything (S0194, BL-0115)
     app.add_middleware(CallerGate, callers=callers)
-    problems = route_scope_problems(app)
+    problems = route_scope_problems(app, ops)
     if problems:
         raise RouteScopeError("\n".join(problems))
     return app
