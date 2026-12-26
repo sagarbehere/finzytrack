@@ -15,6 +15,7 @@ option "operating_currency" "USD"
 2024-01-01 open Assets:Broker:Average         AV  "AVERAGE"
 2024-01-01 open Assets:Broker:Moved           FI  "FIFO"
 2024-01-01 open Assets:Broker:Euro            EU  "FIFO"
+2024-01-01 open Assets:Broker:Total           ETH "FIFO"
 2024-01-01 open Income:Gains                  USD,EUR
 2024-01-01 open Equity:Opening                USD,EUR
 
@@ -126,6 +127,12 @@ option "operating_currency" "USD"
 2024-04-02 * "Buy EU"
   Assets:Broker:Euro         3 EU {{31.50 EUR}}
   Assets:Broker:Cash       -31.50 EUR
+
+; A cost written as a total over fractional units: the cost per unit does not end, so units x cost per unit runs past
+; 28 digits (Beancount keeps the cost per unit to 28; its total, convert.get_cost, rounds to 28 again).
+2024-04-03 * "Buy ETH for a total"
+  Assets:Broker:Total        7 ETH {{1000.01 USD}}
+  Assets:Broker:Cash     -1000.01 USD
 
 ; After any build day: never in today's lots.
 2099-01-04 * "Buy FI far ahead"

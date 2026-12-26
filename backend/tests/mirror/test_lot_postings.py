@@ -24,7 +24,8 @@ ROWS: tuple[tuple[object, ...], ...] = (
     (2, "2024-02-01", "Assets:Broker:Cash", "-3800.00", "USD", None, None, None, None),
     (4, "2024-03-02", "Assets:Broker:VTI", "2.5", "VTI", "200", "USD", "2024-03-02", "lot-a"),
     (5, "2024-03-02", "Assets:Broker:Cash", "-500", "USD", None, None, None, None),
-    (6, "2099-01-01", "Assets:Broker:VOO", "1", "VOO", "400.00", "USD", "2099-01-01", None),
+    (8, "2099-01-01", "Assets:Broker:VOO", "1", "VOO", "400.00", "USD", "2099-01-01", None),
+    (7, "2024-03-02", "Assets:Broker:X", "3", "X", None, "USD", "2024-03-02", None),  # a cost with no number
 )
 
 
@@ -50,6 +51,7 @@ def test_only_postings_at_cost_on_or_before_the_day_in_the_loads_order(tmp_path:
         AtCost("Assets:Broker:VOO", "VOO", "10", "380.00", "USD", date(2024, 2, 1), None),
         AtCost("Assets:Broker:VOO", "VOO", "-4", "380.00", "USD", date(2024, 2, 1), None),
         AtCost("Assets:Broker:VTI", "VTI", "2.5", "200", "USD", date(2024, 3, 2), "lot-a"),
+        AtCost("Assets:Broker:X", "X", "3", None, "USD", date(2024, 3, 2), None),
     )
 
 
@@ -66,7 +68,7 @@ def test_the_day_itself_counts_and_the_day_before_does_not(tmp_path: Path) -> No
 def test_a_day_after_every_posting_reads_them_all(tmp_path: Path) -> None:
     got = mirror(tmp_path).lot_postings(date(2100, 1, 1))
     assert isinstance(got, tuple)
-    assert [p.units for p in got] == ["10", "-4", "2.5", "1"]
+    assert [p.units for p in got] == ["10", "-4", "2.5", "3", "1"]
 
 
 def test_one_commodity_or_one_account(tmp_path: Path) -> None:

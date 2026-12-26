@@ -1,7 +1,7 @@
 # S3000: lots at a date (I-investments D1)
 
 ## Brief
-- Goal: Beancount's booked lots of every account at the end of any day, read from the mirror's booked postings in one SQL read and folded in exact `Decimal` in a domain module, never by the engine per request ([T5]). The atom later reads (D2's `investments.get`, the details panel's Lots) only present.
+- Goal (as corrected in fix round 1, red team finding 1: units and cost per unit equal Beancount's; the total cost is their exact product, equal to the `lots` table and to bean-query only to bean-query's 28 significant digits): Beancount's booked lots of every account at the end of any day, read from the mirror's booked postings in one SQL read and folded in exact `Decimal` in a domain module, never by the engine per request ([T5]). The atom later reads (D2's `investments.get`, the details panel's Lots) only present.
 - Vertical design: `design/specs/verticals/I-investments.md` B.3 "Lots at a date", B.2 `investments.get` ("lots at the day"), B.2a (atoms live in `app/domain`), B.10 row D1, B.10a [T5].
 - Implements: ADR-0024 (Beancount is the oracle), ADR-0025 (lots from the booked inventory as of a date), ADR-0031 (every booking method Beancount books), ADR-0077 (domain calculations in their domain; EP-32).
 - Capabilities: CAP-INV-LOTS-WIDGET (the atom only; the panel is U2's, the read D2's).
@@ -15,13 +15,13 @@
 - Acceptance tests (new): `backend/tests/domain/test_lots.py` (the fold, pure), `backend/tests/mirror/test_lot_postings.py` (the read and its day cut), `backend/tests/investments/test_lots_oracle.py` (real engine: equals the mirror's `lots` table today on every ledger of the oracle corpora, and bean-query at past days), `scripts/oracle/gen_lots_vectors.py` writing `corpora/vectors/lots/lots.json` (checked by `scripts/check_generated.py`).
 - Expected doc impact: I-investments B.10's D1 row (weight, what was built), B.3's line (the fold's home), ARCHITECTURE's `domain/investments` line, CAP-INV-LOTS-WIDGET's code and tests, backlog rows BL-3000 and BL-3001. No user docs (no screen).
 - Neighbours (a new read):
-  - after an internal error: a mirror row not of its column's kind (an amount not in the plain notation, a missing account) is `NotAMirrorError`, so the read answers `MirrorUnavailable("not_a_mirror")`, never a lot built from it (test: `test_a_bad_amount_is_not_a_mirror`); a sum that cannot be exact raises (`decimal.Inexact` in the exact context), never a rounded lot (test: `test_an_inexact_sum_raises`).
+  - after an internal error: a mirror row not of its column's kind (an amount not in the plain notation, a missing account) is `NotAMirrorError`, so the read answers `MirrorUnavailable("not_a_mirror")`, never a lot built from it (test: `test_a_bad_amount_is_not_a_mirror`); no lot is ever rounded: every sum and product runs in a context of `decimal.MAX_PREC` digits, and the engine refuses a mirror whose numbers pass 64 digits (`InexactError`), so no such input reaches the read (tests: `test_a_sum_beyond_28_digits_is_never_rounded`, `test_the_units_keep_their_scale_and_the_total_is_exact`; corrected in fix round 1, verifier F-1).
   - stale or racing: the read runs on one connection to the generation the caller pinned (`Reader._read`), so a rebuild publishing meanwhile is not mixed in; nothing is cached (INV-10).
   - keyboard only: no UI.
   - (1) ways in: `Reader.lot_postings(day, commodity=, account=)` then `app.domain.investments.lots.lots_of`; no operation calls it yet (D2's `investments.get` will). (2) shares: `app.mirror.listing._run` (fixed SQL text, values bound; a constant, so `test_one_query_runner.py` needs no new site); the mirror's `m_postings` (its cost columns as the engine writes them, `rows.posting_rows`). (3) silent: nothing is written, logged or cached.
 - Keyboard-only flow (INV-33): none (no UI).
 - Dependencies added: none.
-- **Carried finding owned: [T5]** (High): "Lots at a date by one SQL aggregation of booked postings, never the engine per request". Must-not-pass: lots at a date that differ from the mirror's `lots` today or bean-query at a past date on any corpus file → `test_lots_today_equal_the_mirrors_lots_table` and `test_lots_at_past_days_equal_bean_query`.
+- **Carried finding owned: [T5]** (High): "Lots at a date by one SQL aggregation of booked postings, never the engine per request". Must-not-pass: lots at a date that differ from the mirror's `lots` today or bean-query at a past date on any corpus file (the total against bean-query to its 28 significant digits, fix round 1) → `test_lots_today_equal_the_mirrors_lots_table` and `test_lots_at_past_days_equal_bean_query`.
 - Open questions: none for the owner. Two plan fixes filed as rows (Decisions).
 
 ## Decisions
@@ -32,13 +32,13 @@
 
 ## Hand-off (PROCESS.md §3 step 4; ADR-0057)
 - Checks that accept, tag or refuse, each with its must-not-pass test:
-  - the day cut (`listing._LOT_POSTINGS`, `transaction_date <= ?`): a posting dated the day counts, the day after does not → `test_the_day_itself_counts_and_the_day_before_does_not`; a lot of a future-dated buy in today's lots → `test_lots_today_equal_the_mirrors_lots_table` (methods.beancount's 2099 buy; the table holds 13 lots).
+  - the day cut (`listing._LOT_POSTINGS`, `transaction_date <= ?`): a posting dated the day counts, the day after does not → `test_the_day_itself_counts_and_the_day_before_does_not`; a lot of a future-dated buy in today's lots → `test_lots_today_equal_the_mirrors_lots_table` (methods.beancount's 2099 buy; the table holds 13 lots; 14 since fix round 1's total-cost lot).
   - only postings held at cost (`cost_currency IS NOT NULL`, the engine's mark of a booked `Cost`): a cash posting read as a lot → `test_only_postings_at_cost_on_or_before_the_day_in_the_loads_order`.
   - the load's order (`ORDER BY posting_id`), on which the notation of a merged or re-opened lot depends → the same test (rows inserted out of order) and `test_a_cost_is_compared_as_a_number_and_the_lot_takes_the_newest_notation`.
   - the exact filters (`commodity`, `account`, never a subtree) → `test_one_commodity_or_one_account`.
   - the mirror's shapes refused (`_amount`, `_day`, `_text`): an amount in another notation, a cost in exponent form, a date not an ISO day, a missing account → `test_a_bad_amount_is_not_a_mirror`, `test_a_bad_cost_or_date_is_not_a_mirror` (answered `MirrorUnavailable("not_a_mirror")`).
   - the fold (`lots_of`): one lot per account, commodity, cost by value, cost currency, date and label → `test_lots_are_told_apart_by_cost_date_label_currency_commodity_and_account`, `test_a_cost_is_compared_as_a_number_and_the_lot_takes_the_newest_notation`; an emptied lot removed and restarted in the new notation → `test_a_lot_emptied_is_gone_and_starts_again_in_the_new_postings_notation`, `test_a_lot_sold_to_zero_is_not_listed`; a zero posting makes no lot → `test_a_zero_posting_on_no_lot_makes_none`; a negative lot kept (NONE) → `test_a_negative_lot_stays_beside_the_bought_one`; exact sums and products beyond 28 digits → `test_a_sum_beyond_28_digits_is_never_rounded`, `test_the_units_keep_their_scale_and_the_total_is_exact`; a non-finite or non-decimal number refused → `test_a_number_that_is_not_finite_is_refused`, `test_text_that_is_no_number_is_refused`; the `lots` table's order → `test_the_order_is_the_mirrors_lots_table_order`.
-  - [T5]'s must-not-pass (carried, High): `test_lots_today_equal_the_mirrors_lots_table` (every ledger of the population, text equality, scale included) and `test_lots_at_past_days_equal_bean_query` (15 days on the lots corpus against bean-query's `sum(position)`).
+  - [T5]'s must-not-pass (carried, High): `test_lots_today_equal_the_mirrors_lots_table` (every ledger of the population, text equality, scale included; against bean-query the total to its 28 significant digits since fix round 1) and `test_lots_at_past_days_equal_bean_query` (15 days on the lots corpus against bean-query's `sum(position)`).
 - Self-mutation (`scripts/mutants.py`, plan in the session scratchpad; each run in a fresh copy, `PYTHONPATH` set to the copy's `backend/src` and checked by the command before pytest): 17 tried, 17 killed, 0 survived, on the day cut (2), the cost filter, the load order, the two filters, the amount shape, and in the fold the emptied lot, the updated notation, the zero posting, label, date and currency in the key, the cost compared as text, the sum and the product in Python's default context, and the finite check.
 - Population:
   - **Ledgers** (the "every corpus file" of [T5]), built from what the corpora hold, not by name: every `.beancount` file at the top of an oracle corpus (`corpora/vectors/lots` 2, `totals` 4), every folder ledger there (`balances` 3), and every parity case whose `cases.toml` says it loads (8 of 12; the 4 encrypted ones are refused by ADR-0059 and read by nothing). 17 in, 4 out. Not in: `corpora/ledgers/write` (byte cases for the write path, many deliberately broken) and `corpora/ledgers/oracle/nasty` (the legacy harness's), each a stated limit. Pinned by `test_the_population_is_every_oracle_ledger`.
@@ -47,6 +47,17 @@
 - Run as old code: the new tests fail at the base e0ab774d, run in a `git archive` copy of it with this slice's tests and corpus added and `PYTHONPATH` its `backend/src` (`app.__file__` inside the copy): `ModuleNotFoundError: No module named 'app.domain.investments'` for all three files.
 
 ## Verifier
+- Round 1, head ead4cff7: PASS WITH FINDINGS (verifier); the finance red team found no High (every lot matched bean-query across the booking methods, splits, transfers, notations and include order; the verifier's 300-ledger fuzzer found 0 differences). Fixed in fix round 1, tests and docs only, no product logic changed, so no fresh round.
+
+| ID | Severity | Class | Disposition |
+|---|---|---|---|
+| RT-1 | Medium | d | The brief, B.2 and the oracle's docstring claimed the total equals bean-query as text; past 28 significant digits (a `{{total}}` over fractional units) bean-query's `convert.get_cost` rounds and ours is exact (INV-06). Rule stated in the brief, B.2, B.3, `lots.py`'s docstring and the oracle's docstring; `7 ETH {{1000.01 USD}}` added to the corpus and the oracle compares totals to 28 digits (`as_bean_query`), the coverage test pins such a lot. |
+| RT-2 | Low | d | A running sum past 28 digits keeps a lot Beancount's 28-digit inventory drops (the engine's `lots` the same): stated as a limit below and in B.3. |
+| RT-note | — | d | Units in an account with no cost (a pad, a sale without cost) are in no lot: BL-3001 now says D2's units per account come from plain sums, never from the lots. |
+| F-1 | Low | d | The brief named `test_an_inexact_sum_raises`, which does not exist; corrected (no lot is ever rounded; the engine refuses past 64 digits). |
+| F-2 | Low | c | Mutant `cost_amount IS NOT NULL` survived; a cost with no number added to `test_only_postings_at_cost_on_or_before_the_day_in_the_loads_order`; the mutant is now killed (1 tried, 1 killed). |
+
+**Stated limits** (fix round 1): (1) the total cost is exact; it equals bean-query's only to 28 significant digits, so a consumer that matches a lot by its total (Correct cost's `{date, label?, total}`, BI2) uses this exact total, never a rounded or displayed one. (2) A running sum past 28 significant digits keeps a lot that Beancount's inventory, adding in 28 digits, would drop or show differently; the engine's `lots` table does the same.
 
 ## Golden changes
 

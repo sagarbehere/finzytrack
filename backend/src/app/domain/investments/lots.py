@@ -14,7 +14,13 @@ are made:
 - **an updated lot takes the cost as the newest posting wrote it** (`{20.00 USD}` then `{20.0 USD}`: `20.0`);
 - a zero posting on no lot makes none;
 - a lot may be negative (booking NONE: a sale at a cost of its own);
-- the total cost is units x cost per unit; none when the cost has no number.
+- the total cost is units x cost per unit, exact; none when the cost has no number. Beancount's own total
+  (`convert.get_cost`) rounds to 28 significant digits, so past them (a cost written as a total over fractional
+  units, `7 ETH {{1000.01 USD}}`) the two agree only to those digits; a consumer that matches a lot by its total
+  (Correct cost's `{date, label?, total}`) uses this exact total, never a rounded display.
+
+Stated limit: a running sum past 28 significant digits keeps a lot that Beancount's inventory, adding in 28 digits,
+would drop; the engine's `lots` table does the same.
 
 Nothing here books: the postings come in booked by Beancount (which lot a FIFO sale reduced, a STRICT sale's lot, a
 refused AVERAGE sale's emptied transaction), so the fold is the same for every booking method. Every addition and
