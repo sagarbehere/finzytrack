@@ -14,8 +14,9 @@ our own models. **The document is one untrusted text** (ADR-0038's B-core amendm
 is one untrusted text"): the version 3 document written as JSON, so its keys reach an AI wrapped with its values (a
 mark on an object wraps only its values; S2500 V1-F4).
 
-**Bounded answers** (S2500 V1-F2): at most `MAX_ISSUES` issues, the first in the list's order, and `issues_total`, the
-count of all of them (the owner's "Cap now, page later", 2026-12-26).
+**Bounded answers** (S2500 V1-F2, fix rounds 2 and 3): at most `MAX_ISSUES` issues and `MAX_ISSUE_BYTES` of them as
+this answer writes them, the first in the list's order, and `issues_total`, the count of all of them (the owner's "Cap
+now, page later", 2026-12-26); a recipe over one of the format's count limits gets `TOO_MANY` issues only (B-core B.1).
 """
 
 from __future__ import annotations
@@ -73,7 +74,7 @@ class ValidateOutput(BaseModel, frozen=True):
 
     issues: list[RecipeIssue]
     issues_total: int
-    """How many issues the recipe has: `issues` lists at most 1,000 of them, errors first."""
+    """How many issues the recipe has: `issues` lists at most 1,000 of them and 256 KiB, errors first."""
     document: Untrusted | None
     """The version 3 document, written as JSON text."""
 

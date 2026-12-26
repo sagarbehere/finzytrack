@@ -11,8 +11,17 @@
 The issues come errors first, then warnings, then notes, each level in the document's order; an issue's `line` and
 `column` are given when the caller sent text. The answer's `document` is the version 3 document when stage 2 passed.
 Nothing here reads a workspace, a mirror or a clock (F19: `dashboards.validate` opens no mirror). Each call is bounded:
-the text (or the value written as compact JSON) is at most `MAX_RECIPE_BYTES` (`RecipeTooLarge`), and a value nested
-deeper than `MAX_DEPTH` stops at stage 1, before any stage walks it.
+the text (or the value written as compact JSON) is at most `MAX_RECIPE_BYTES` (`RecipeTooLarge`), a value nested
+deeper than `MAX_DEPTH` stops at stage 1, before any stage walks it, and a document over one of the format's count
+limits (`app.recipes.core.limits`) stops there too, before the shape check, with one issue per place over its limit
+(S2500 fix round 3; the owner, 2026-12-26, "Count limits (Rec.)").
+
+**No more issues kept than can be listed** (S2500 fix round 3, RT2-H2): stage 2 reads the document a part at a time
+(the dashboard, each parameter, each shared step, each widget, each of its parameters and steps), so pydantic's errors
+for one part are all that is held at once; each issue, as it is found, goes to `_Listing`, which counts it and keeps
+only the first `MAX_ISSUES` in the list's order. Repeated issues are one: a union's branches failing at one place
+(stage 2), a token repeated in one text (stage 3, by the recipe's own words, never their cut echo, V3-F3). An issue's
+place is kept as the recipe's own parts (`Issue.at`), so the order and the line are found from the uncut key (V3-F5).
 """
 
 from __future__ import annotations
@@ -20,23 +29,26 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Final, cast
+from typing import Annotated, Any, Final, cast
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pydantic_core import ErrorDetails
 
-from app.recipes.core.issues import SEVERITIES, Code, Issue, cut, issue, pointer
-from app.recipes.core.locate import Places, parts_of, places
+from app.recipes.core.issues import SEVERITIES, Code, Issue, Parts, cut, issue
+from app.recipes.core.limits import over_limits
+from app.recipes.core.locate import Places, places
 from app.recipes.core.nearmiss import near_miss
 from app.recipes.core.references import references
+from app.recipes.core.walk import texts
 from app.recipes.format import v3
 
 __all__ = [
     "MAX_DEPTH",
     "MAX_ISSUES",
+    "MAX_ISSUE_BYTES",
     "MAX_RECIPE_BYTES",
     "Checked",
     "FormatNewer",
@@ -83,22 +95,22 @@ def check_text(text: str) -> Checked:
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
     if (bad := _SURROGATE.search(text)) is not None:
-        line = text.count("\n", 0, bad.start()) + 1
-        column = bad.start() - (text.rfind("\n", 0, bad.start()) + 1) + 1
-        found = issue(Code.BAD_VALUE, "", rule=SURROGATE_RULE)
+        line, column = _line_column(text, bad.start())
+        found = issue(Code.BAD_VALUE, (), rule=SURROGATE_RULE)
         return Checked((_placed(found, line=line, column=column),), None, 1)
     try:
         # A recipe's JSON numbers are settings (grid, bounds, chart options), never money, which travels as Money text
         # (ADR-0038); the document comes back with them as the caller wrote them (S2500's journal).
         value = json.loads(text, parse_constant=_no_constant, parse_float=_finite, parse_int=_whole)
     except json.JSONDecodeError as e:
-        found = issue(Code.JSON_SYNTAX, "", line=e.lineno, column=e.colno, reason=_lower(e.msg))
+        found = issue(Code.JSON_SYNTAX, (), line=e.lineno, column=e.colno, reason=_lower(e.msg))
         return Checked((_placed(found, line=e.lineno, column=e.colno),), None, 1)
     except NotFinite:
-        found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason=TOO_LARGE)
-        return Checked((_placed(found, line=1, column=1),), None, 1)
+        line, column = _line_column(text, _too_large_at(text))
+        found = issue(Code.JSON_SYNTAX, (), line=line, column=column, reason=TOO_LARGE)
+        return Checked((_placed(found, line=line, column=column),), None, 1)
     except (RecursionError, ValueError):
-        found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
+        found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
         return Checked((_placed(found, line=1, column=1),), None, 1)
     return _check(value, text)
 
@@ -107,14 +119,14 @@ def check_value(value: object) -> Checked:
     """Checks a parsed recipe (an AI's object): issues carry their JSON Pointer, no line. A number the caller's JSON
     reader gave as a `Decimal` (the MCP server reads fractions so, RT-M1) is read as the text form reads it."""
     if _depth(value) > MAX_DEPTH:
-        return Checked((issue(Code.BAD_VALUE, "", rule=DEPTH_RULE),), None, 1)
+        return Checked((issue(Code.BAD_VALUE, (), rule=DEPTH_RULE),), None, 1)
     try:
         value = _plain(value)
         text = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except NotFinite:
-        return Checked((issue(Code.JSON_SYNTAX, "", line=1, column=1, reason=TOO_LARGE),), None, 1)
+        return Checked((issue(Code.JSON_SYNTAX, (), line=1, column=1, reason=TOO_LARGE),), None, 1)
     except (RecursionError, ValueError):
-        found = issue(Code.JSON_SYNTAX, "", line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
+        found = issue(Code.JSON_SYNTAX, (), line=1, column=1, reason="it is nested too deeply or holds NaN or Infinity")
         return Checked((found,), None, 1)
     if len(text.encode("utf-8", "surrogatepass")) > MAX_RECIPE_BYTES:
         raise RecipeTooLarge
@@ -138,8 +150,11 @@ DEPTH_RULE: Final = "a dashboard is nested at most 64 levels deep"  # MAX_DEPTH 
 MAX_WHOLE_DIGITS: Final = 4300
 """Python's own limit on reading a whole number's digits; a longer one is a number too large (S2500 RT-L3)."""
 MAX_ISSUE_BYTES: Final = 256 * 1024
-"""The most bytes of issues an answer lists, counted as their texts' lengths: with `MAX_ISSUES` and every echoed text
-cut (`issues.cut`), an answer stays within a small multiple of the recipe's size (S2500 fix round 2, RT-H2)."""
+"""The most bytes of the answer's `issues` list, as the HTTP answer writes it (JSON, UTF-8, each text escaped: a control
+character is six bytes; S2500 fix round 3, RT2-M1, V3-F4): with `MAX_ISSUES` and every echoed text cut (`issues.cut`),
+an answer stays within a small multiple of the recipe's size (S2500 fix round 2, RT-H2)."""
+_NUMBER_OR_TEXT: Final = re.compile(r'"(?:[^"\\]|\\.)*"|-?[0-9][0-9.eE+-]*')
+"""A JSON text or number token: texts are passed over whole, so a number is never looked for inside one."""
 
 
 class NotFinite(ValueError):
@@ -168,56 +183,107 @@ def _lower(text: str) -> str:
     return text[:1].lower() + text[1:]
 
 
+def _line_column(text: str, at: int) -> tuple[int, int]:
+    return text.count("\n", 0, at) + 1, at - (text.rfind("\n", 0, at) + 1) + 1
+
+
+def _too_large_at(text: str) -> int:
+    """Where the first number too large to read starts in `text` (which `json.loads` read up to it; RT2-L3)."""
+    for token in _NUMBER_OR_TEXT.finditer(text):
+        number = token.group()
+        if number[0] == '"':
+            continue
+        try:
+            if any(c in number for c in ".eE"):
+                _finite(number)
+            else:
+                _whole(number)
+        except ValueError:  # NotFinite among them
+            return token.start()
+    return 0
+
+
 def _check(value: object, text: str | None) -> Checked:
     """Stages 1-3 over a parsed value; `text`, when the caller sent text, places the listed issues in it. The depth is
-    judged before anything walks the value (RT-H1)."""
+    judged before anything walks the value (RT-H1), the count limits before the shape (fix round 3)."""
+    listing = _Listing(value)
     if _depth(value) > MAX_DEPTH:
-        return _done([issue(Code.BAD_VALUE, "", rule=DEPTH_RULE)], None, text, None)
+        listing.add(issue(Code.BAD_VALUE, (), rule=DEPTH_RULE))
+        return _done(listing, None, text, None)
     bad = _surrogate_at(value)
     if bad is not None:  # no widget title: it may be the text at fault
-        return _done([issue(Code.BAD_VALUE, pointer(*bad), rule=SURROGATE_RULE)], None, text, None)
+        listing.add(issue(Code.BAD_VALUE, bad, rule=SURROGATE_RULE))
+        return _done(listing, None, text, None)
     first = _version(value)
     if first is not None:
-        return _done([first], value, text, None)
+        listing.add(first)
+        return _done(listing, value, text, None)
     doc = cast("dict[str, Any]", value)
-    shape = _shape(doc)
-    # one issue per place from stage 2 (a value no branch of a union takes fails each branch); repeated identical
-    # issues of stage 3 (a token written a thousand times in one title) collapse to one (RT-H2)
-    unique: dict[tuple[Code, str], Issue] = {}
-    for one in shape:
-        unique.setdefault((one.code, one.path), one)
-    seen: set[tuple[Code, str, tuple[tuple[str, str | int], ...]]] = set()
-    found = list(unique.values())
-    for one in references(doc):
-        key = (one.code, one.path, tuple(sorted(one.args.items())))
-        if key not in seen:
-            seen.add(key)
-            found.append(one)
-    order = _Order(doc)
-    found.sort(key=lambda one: (SEVERITIES.index(one.severity), order.of(one.path)))
-    return _done(found, doc, text, None if shape else doc)
+    over = over_limits(doc)
+    if over:
+        for one in over:
+            listing.add(one)
+        return _done(listing, doc, text, None)
+    shaped = _shape(doc, listing.add)
+    references(doc, listing.add)
+    return _done(listing, doc, text, doc if shaped else None)
 
 
-def _done(found: list[Issue], doc: object, text: str | None, document: dict[str, Any] | None) -> Checked:
+class _Listing:
+    """The issues found, counted, and the first `MAX_ISSUES` of them in the list's order (errors first, then warnings,
+    then notes, each in the document's order, then as found) kept; the rest are counted, never kept (RT2-H2)."""
+
+    def __init__(self, doc: object) -> None:
+        self.order = _Order(doc)
+        self.kept: list[tuple[tuple[int, tuple[int, ...], int], Issue]] = []
+        self.total = 0
+
+    def add(self, one: Issue) -> None:
+        self.total += 1
+        self.kept.append(((SEVERITIES.index(one.severity), self.order.of(one.at), self.total), one))
+        if len(self.kept) >= 2 * MAX_ISSUES:
+            self._trim()
+
+    def _trim(self) -> None:
+        self.kept.sort(key=lambda entry: entry[0])
+        del self.kept[MAX_ISSUES:]
+
+    def first(self) -> list[Issue]:
+        self._trim()
+        return [one for _, one in self.kept]
+
+
+def _done(listing: _Listing, doc: object, text: str | None, document: dict[str, Any] | None) -> Checked:
     """The answer: the first issues within `MAX_ISSUES` and `MAX_ISSUE_BYTES`, each with its widget and step named
     (cut), and, for text, its line and column, found in one pass for the listed ones only (RT-H1)."""
-    listed: list[Issue] = []
-    size = 0
-    for one in found:
-        named = _named(one, doc)
-        size += _size(named)
-        if len(listed) == MAX_ISSUES or (listed and size > MAX_ISSUE_BYTES):
-            break
-        listed.append(named)
+    listed = [_named(one, doc) for one in listing.first()]
     if text is not None:
-        where = places(text, (one.path for one in listed))
+        where = places(text, (one.at for one in listed))
         listed = [_placed_in(one, where) for one in listed]
-    return Checked(tuple(listed), document, len(found))
+    size = 2  # the list's brackets
+    for n, one in enumerate(listed):
+        size += _size(one) + (1 if n else 0)
+        if size > MAX_ISSUE_BYTES:
+            listed = listed[:n]
+            break
+    return Checked(tuple(listed), document, listing.total)
 
 
 def _size(one: Issue) -> int:
-    texts = [one.path, one.widget or "", one.step or "", one.template, *map(str, one.args.values())]
-    return 64 + sum(len(t) for t in texts)
+    """The bytes `one` takes in the HTTP answer: its fields in the operation's order, written as JSON (UTF-8)."""
+    wire = {
+        "severity": one.severity,
+        "code": one.code.value,
+        "template": one.template,
+        "args": dict(one.args),
+        "path": one.path,
+        "widget": one.widget,
+        "step": one.step,
+        "line": one.line,
+        "column": one.column,
+        "suggestion": one.suggestion,
+    }
+    return len(json.dumps(wire, ensure_ascii=False, separators=(",", ":")).encode())
 
 
 class _Order:
@@ -228,11 +294,11 @@ class _Order:
         self.doc = doc
         self.indexes: dict[int, dict[str, int]] = {}
 
-    def of(self, path: str) -> tuple[int, ...]:
+    def of(self, at: Parts) -> tuple[int, ...]:
         rank: list[int] = []
         node: object = self.doc
-        for part in parts_of(path):
-            if isinstance(node, dict):
+        for part in at:
+            if isinstance(node, dict) and isinstance(part, str):
                 obj = cast("dict[str, object]", node)
                 index = self.indexes.get(id(obj))
                 if index is None:  # built once per object: never once per issue (S2500 fix round 2)
@@ -242,9 +308,9 @@ class _Order:
                     break
                 rank.append(index[part])
                 node = obj[part]
-            elif isinstance(node, list) and _is_index(part) and int(part) < len(cast("list[object]", node)):
-                rank.append(int(part))
-                node = cast("list[object]", node)[int(part)]
+            elif isinstance(node, list) and isinstance(part, int) and 0 <= part < len(cast("list[object]", node)):
+                rank.append(part)
+                node = cast("list[object]", node)[part]
             else:
                 rank.append(1 << 30)
                 break
@@ -254,37 +320,28 @@ class _Order:
 def _version(value: object) -> Issue | None:
     """Stage 1's version rule: an issue that stops the check, None to go on, or `FormatNewer`."""
     if not isinstance(value, dict):
-        return issue(Code.BAD_VALUE, "", rule="a dashboard is a JSON object")
+        return issue(Code.BAD_VALUE, (), rule="a dashboard is a JSON object")
     doc = cast("dict[str, object]", value)
     if "schemaVersion" not in doc:
-        return issue(Code.MISSING_KEY, "/schemaVersion", key="schemaVersion")
+        return issue(Code.MISSING_KEY, ("schemaVersion",), key="schemaVersion")
     version = doc["schemaVersion"]
     if not isinstance(version, int) or isinstance(version, bool) or version < 1:
-        return issue(Code.BAD_VALUE, "/schemaVersion", rule="the format is a whole number: 3 for this version")
+        return issue(Code.BAD_VALUE, ("schemaVersion",), rule="the format is a whole number: 3 for this version")
     if version == 1:
-        return issue(Code.FORMAT_TOO_OLD, "/schemaVersion")
+        return issue(Code.FORMAT_TOO_OLD, ("schemaVersion",))
     if version == 2:
-        return issue(Code.FORMAT_NOT_YET_READ, "/schemaVersion")  # BL-2500: the upgrader (BC3a) replaces this
+        return issue(Code.FORMAT_NOT_YET_READ, ("schemaVersion",))  # BL-2500: the upgrader (BC3a) replaces this
     if version > CURRENT:
         raise FormatNewer(version)
     return None
 
 
-def _surrogate_at(value: object) -> list[str | int] | None:
+def _surrogate_at(value: object) -> Parts | None:
     """The place of the first text (a key or a value) holding a lone surrogate, which no answer can carry: for a key,
-    the object holding it, so the place itself never holds one (S2500 V1-F5)."""
-    stack: list[tuple[list[str | int], object]] = [([], value)]
-    while stack:
-        parts, node = stack.pop()
-        if isinstance(node, str) and _SURROGATE.search(node):
-            return parts
-        if isinstance(node, dict):
-            items = cast("dict[str, object]", node).items()
-            if any(_SURROGATE.search(key) for key, _ in items):
-                return parts
-            stack.extend(([*parts, key], child) for key, child in items)
-        elif isinstance(node, list):
-            stack.extend(([*parts, i], child) for i, child in enumerate(cast("list[object]", node)))
+    the object holding it, so the place itself never holds one (S2500 V1-F5); one live place for the walk (V3-F2)."""
+    for place, text, _ in texts(value, keys=True):
+        if _SURROGATE.search(text):
+            return tuple(place)
     return None
 
 
@@ -348,12 +405,70 @@ def _step_model(kind: object) -> type[BaseModel] | None:
             return None
 
 
-def _shape(doc: dict[str, Any]) -> list[Issue]:
-    try:
-        v3.Dashboard.model_validate(doc)
-    except ValidationError as e:
-        return [_from_pydantic(error, doc) for error in e.errors(include_url=False, include_input=False)]
-    return []
+class _DashboardPart(v3.Dashboard, frozen=True):
+    """The dashboard without its parameters', shared steps' and widgets' insides, each read on its own (`_shape`)."""
+
+    params: list[Any] | None = None
+    steps: list[Any] | None = None
+    widgets: Annotated[list[Any], Field(min_length=1)]
+
+
+class _WidgetPart(v3.Widget, frozen=True):
+    """A widget without its parameters' and steps' insides."""
+
+    params: list[Any] | None = None
+    steps: list[Any] | None = None
+
+
+class _OneStep(BaseModel, extra="forbid", strict=True, frozen=True):
+    """One step of either list, read through the models' union (its place: `step`, dropped from each error)."""
+
+    step: v3.Step
+
+
+def _shape(doc: dict[str, Any], add: Callable[[Issue], None]) -> bool:
+    """Stage 2, a part at a time (the module's docstring): whether the document has the right shape."""
+    reader = _Reader(doc, add)
+    reader.read(_DashboardPart, doc, ())
+    for key, model in (("params", v3.Param), ("steps", None)):
+        for i, item in _items(doc.get(key)):
+            reader.read(model, item, (key, i))
+    for i, widget in _items(doc.get("widgets")):
+        reader.read(_WidgetPart, widget, ("widgets", i))
+        if isinstance(widget, dict):
+            for key, model in (("params", v3.WidgetParam), ("steps", None)):
+                for j, item in _items(cast("dict[str, object]", widget).get(key)):
+                    reader.read(model, item, ("widgets", i, key, j))
+    return reader.shaped
+
+
+def _items(value: object) -> list[tuple[int, object]]:
+    return list(enumerate(cast("list[object]", value))) if isinstance(value, list) else []
+
+
+class _Reader:
+    def __init__(self, doc: dict[str, Any], add: Callable[[Issue], None]) -> None:
+        self.doc = doc
+        self.add = add
+        self.shaped = True
+
+    def read(self, model: type[BaseModel] | None, value: object, at: Parts) -> None:
+        """`value` (at `at`) read by `model`, or as a step when None; each error an issue, a union's branches failing
+        at one place one issue."""
+        try:
+            if model is None:
+                _OneStep.model_validate({"step": value})
+            else:
+                model.model_validate(value)
+        except ValidationError as e:
+            self.shaped = False
+            last: tuple[Code, Parts] | None = None
+            for error in e.errors(include_url=False, include_input=False):
+                loc = error["loc"][1:] if model is None else error["loc"]
+                one = _from_pydantic(error, (*at, *loc), self.doc)
+                if (one.code, one.at) != last:
+                    self.add(one)
+                last = (one.code, one.at)
 
 
 UNION_TAGS: Final = frozenset({"sql step", "bql step", "ledger step", "fn step", "gen", "value", "list"})
@@ -408,24 +523,24 @@ def _keys(model: type[BaseModel]) -> list[str]:
     return [field.alias or name for name, field in model.model_fields.items()]
 
 
-def _from_pydantic(error: ErrorDetails, doc: dict[str, Any]) -> Issue:
+def _from_pydantic(error: ErrorDetails, loc: Sequence[int | str], doc: dict[str, Any]) -> Issue:
     kind = error["type"]
     if kind == "extra_forbidden":
-        parts = _walk(error["loc"], doc, keep_last=True)
+        parts = _walk(loc, doc, keep_last=True)
         key = str(parts[-1])
         model = _model_at(parts[:-1], doc)
         suggestion = near_miss(key, _keys(model)) if model is not None else None
-        return issue(Code.UNKNOWN_KEY, pointer(*parts), key=key, suggestion=suggestion)
+        return issue(Code.UNKNOWN_KEY, tuple(parts), key=key, suggestion=suggestion)
     if kind == "missing":
-        parts = _walk(error["loc"], doc, keep_last=True)
-        return issue(Code.MISSING_KEY, pointer(*parts), key=str(parts[-1]))
-    parts = _walk(error["loc"], doc, keep_last=False)
+        parts = _walk(loc, doc, keep_last=True)
+        return issue(Code.MISSING_KEY, tuple(parts), key=str(parts[-1]))
+    parts = _walk(loc, doc, keep_last=False)
     if kind == "step_kind":
         step = _at(parts, doc)
         if isinstance(step, dict) and "kind" not in step:
-            return issue(Code.MISSING_KEY, pointer(*parts, "kind"), key="kind")
-        return issue(Code.BAD_VALUE, pointer(*parts, "kind"), rule=error["msg"])
-    return issue(Code.BAD_VALUE, pointer(*parts), rule=_rule(error, parts))
+            return issue(Code.MISSING_KEY, (*parts, "kind"), key="kind")
+        return issue(Code.BAD_VALUE, (*parts, "kind"), rule=error["msg"])
+    return issue(Code.BAD_VALUE, tuple(parts), rule=_rule(error, parts))
 
 
 def _plain_rule(kind: str) -> str | None:
@@ -473,7 +588,7 @@ def _placed(found: Issue, *, line: int | None, column: int | None) -> Issue:
         found.severity,
         found.code,
         found.args,
-        found.path,
+        found.at,
         widget=found.widget,
         step=found.step,
         line=line,
@@ -486,7 +601,7 @@ def _named(found: Issue, doc: object) -> Issue:
     """The issue with its widget's title and its step's id from its place, when stage 3 did not name them; every
     echoed text cut (`issues.cut`, RT-H2)."""
     widget, step = found.widget, found.step
-    parts = [_part(p) for p in parts_of(found.path)]
+    parts = list(found.at)
     if widget is None and len(parts) >= 2 and parts[0] == "widgets" and isinstance(parts[1], int):
         title = _get(doc, ["widgets", parts[1], "title"])
         widget = title if isinstance(title, str) else None
@@ -498,7 +613,7 @@ def _named(found: Issue, doc: object) -> Issue:
         found.severity,
         found.code,
         found.args,
-        found.path,
+        found.at,
         widget=None if widget is None else cut(widget),
         step=None if step is None else cut(step),
         line=found.line,
@@ -511,18 +626,8 @@ def _placed_in(found: Issue, where: Places) -> Issue:
     """The issue with its line and column in the text (an unknown key's at the key); a syntax error keeps its own."""
     if found.line is not None:
         return found
-    place = where.at(found.path, key=found.code == Code.UNKNOWN_KEY)
+    place = where.at(found.at, key=found.code == Code.UNKNOWN_KEY)
     return _placed(found, line=place[0] if place else None, column=place[1] if place else None)
-
-
-def _is_index(part: str) -> bool:
-    """A list index: ASCII digits (`int("²")` fails, V1-F5), at most 9 of them (`int` refuses 4,300, V2-F1)."""
-    return part.isascii() and part.isdigit() and len(part) <= 9
-
-
-def _part(text: str) -> str | int:
-    """A JSON Pointer's part, already unescaped: an index when it is one (`_is_index`), else a key."""
-    return int(text) if _is_index(text) else text
 
 
 def _get(doc: object, parts: Sequence[str | int]) -> object:

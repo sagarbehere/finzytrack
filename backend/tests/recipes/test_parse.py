@@ -14,18 +14,21 @@ import json
 import subprocess
 import sys
 import time
+import tracemalloc
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
-from app.recipes.core.issues import MAX_ECHO
+from app.recipes.core.issues import Code, issue
+from app.recipes.core.references import references
+from app.recipes.operations import ValidateOutput, _issue  # pyright: ignore[reportPrivateUsage]
+from app.recipes.usecases import check
 from app.recipes.usecases.check import (
     DEPTH_RULE,
     MAX_DEPTH,
-    MAX_ISSUE_BYTES,
-    MAX_ISSUES,
     MAX_RECIPE_BYTES,
+    Checked,
     FormatNewer,
     RecipeTooLarge,
     check_text,
@@ -34,6 +37,18 @@ from app.recipes.usecases.check import (
 from tests.recipes.support import changed, month, text_of
 
 pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
+
+MAX_ISSUES = 1000
+MAX_ISSUE_BYTES = 256 * 1024
+MAX_ECHO = 120
+"""B.3's "Bounded answers", written out: the spec's numbers, never read from the code (S2500 V3-F6)."""
+
+
+def sent_bytes(checked: Checked) -> int:
+    """The bytes of the answer's `issues` as the HTTP answer writes them (the operation's own model)."""
+    out = ValidateOutput(issues=[_issue(o) for o in checked.issues], issues_total=checked.total, document=None)
+    whole = out.model_dump_json().encode()
+    return len(whole) - len(ValidateOutput(issues=[], issues_total=checked.total, document=None).model_dump_json()) + 2
 
 
 def test_json_that_does_not_parse_says_where() -> None:
@@ -255,28 +270,31 @@ def test_V2_F1_a_key_of_over_4300_ascii_digits_is_an_unknown_key_never_internal(
             assert (one.code.value, one.path) == ("UNKNOWN_KEY", at + "/" + "9" * 63 + "…")
 
 
-def test_V2_errors_come_first_when_the_list_is_capped() -> None:
+def test_V2_errors_come_first_when_the_list_is_capped(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With at most 200 widgets (B.1's count limits) no dashboard has over 1,000 warnings and notes, so the cap is
+    lowered here to show its order: an error last in the file is listed before 199 notes."""
+    monkeypatch.setattr(check, "MAX_ISSUES", 50)
     doc = month()
     doc["steps"] = [{"id": "shared", "kind": "sql", "sql": "SELECT 1"}]
     hidden = [
-        {"id": f"h{i}", "title": f"H{i}", "visualization": {"type": "kpi"}, "output": "shared"} for i in range(1100)
+        {"id": f"h{i}", "title": f"H{i}", "visualization": {"type": "kpi"}, "output": "shared"} for i in range(198)
     ]
     bad = {"id": "bad", "title": "Bad", "area": "0 / 1 / 2 / 2", "visualization": {"type": "kpi"}, "output": "shared"}
     doc["widgets"] = [doc["widgets"][0], *hidden, bad]
     checked = check_text(text_of(doc))
-    assert checked.total == 1101
-    assert len(checked.issues) == MAX_ISSUES
+    assert checked.total == 199
+    assert len(checked.issues) == 50
     first = checked.issues[0]
-    assert (first.severity, first.code.value, first.path) == ("error", "BAD_VALUE", "/widgets/1101/area")
+    assert (first.severity, first.code.value, first.path) == ("error", "BAD_VALUE", "/widgets/199/area")
     assert first.line is not None  # placed in the text, as every listed issue is
 
 
 def test_RT_H2_echoed_texts_are_cut_and_repeated_issues_collapse() -> None:
     doc = month()
-    doc["widgets"][0]["title"] = "T" * 500 + "{{x}}" * 2000
+    doc["widgets"][0]["title"] = "T" * 500 + "{{x}}" * 50
     doc["widgets"][0]["steps"][0]["inputs"] = ["n" * 500]
     issues = check_text(text_of(doc)).issues
-    assert [i.code.value for i in issues] == ["BAD_VALUE", "UNKNOWN_REF"]  # 2,000 identical token issues: one
+    assert [i.code.value for i in issues] == ["BAD_VALUE", "UNKNOWN_REF"]  # 50 identical token issues: one
     for one in issues:
         assert one.widget is not None
         assert len(one.widget) == MAX_ECHO
@@ -318,5 +336,100 @@ def test_RT_H2_the_listed_issues_stop_at_their_byte_budget() -> None:
     checked = check_value(doc)
     assert checked.total == 2_000
     assert 50 < len(checked.issues) < MAX_ISSUES
-    listed = sum(len(i.path) + len(i.template) + sum(len(str(v)) for v in i.args.values()) for i in checked.issues)
-    assert listed <= MAX_ISSUE_BYTES
+    assert MAX_ISSUE_BYTES - 8_000 < sent_bytes(checked) <= MAX_ISSUE_BYTES  # the budget is spent, never passed
+
+
+@pytest.mark.parametrize("char", ["\x01", '"', "\U0001f600"], ids=["control", "quote", "emoji"])
+def test_V3_F4_the_listed_issues_are_at_most_256_KiB_as_sent(char: str) -> None:
+    """Counted in the bytes the answer writes (JSON escapes, UTF-8), never in characters: a control character is
+    written as six bytes, an emoji as four."""
+    doc = month()
+    node: dict[str, object] = {}
+    args: dict[str, object] = {"a": node}
+    for i in range(54):
+        child: dict[str, object] = {}
+        node[char * 62 + f"{i:02d}"] = child
+        node = child
+    node["v"] = [f"{{{{params.p{i}}}}}" for i in range(3_000)]
+    doc["widgets"][0]["title"] = char * 200
+    doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": args}]
+    for checked in (check_text(json.dumps(doc, separators=(",", ":"))), check_value(doc)):
+        assert checked.total == 3_000
+        assert 0 < len(checked.issues) < MAX_ISSUES
+        assert MAX_ISSUE_BYTES - 40_000 < sent_bytes(checked) <= MAX_ISSUE_BYTES
+
+
+def test_V3_F3_distinct_issues_are_counted_apart_even_when_their_echoes_are_cut_alike() -> None:
+    """B.3: "repeated identical issues (code, place and values) are one": identical in the recipe, not in the cut
+    echo. Two different keys or names sharing their first 64 or 120 characters are two mistakes."""
+    doc = month()
+    doc["a" * 70 + "1"] = 0
+    doc["a" * 70 + "2"] = 0
+    for checked in (check_text(text_of(doc)), check_value(doc)):
+        assert checked.total == 2
+        assert [i.code.value for i in checked.issues] == ["UNKNOWN_KEY", "UNKNOWN_KEY"]
+    doc = month()
+    doc["widgets"][0]["title"] = (
+        "{{params." + "p" * 130 + "A}} {{params." + "p" * 130 + "B}} {{params." + "p" * 130 + "A}}"
+    )
+    for checked in (check_text(text_of(doc)), check_value(doc)):
+        assert checked.total == 2  # the repeated A is one; A and B are two
+
+
+def test_V3_F5_a_long_key_keeps_its_place_in_the_order_and_in_the_text() -> None:
+    doc = {"schemaVersion": 3, "b" * 70: 0, "a": 0}
+    doc.update({k: v for k, v in month().items() if k != "schemaVersion"})
+    text = text_of(doc)
+    checked = check_text(text)
+    assert [i.path for i in checked.issues] == ["/" + "b" * 63 + "…", "/a"]  # the file's order
+    long = checked.issues[0]
+    assert (long.line, long.column) == (3, 3)  # at its own key, never at its parent's start
+    assert [i.path for i in check_value(doc).issues] == ["/" + "b" * 63 + "…", "/a"]
+
+
+def test_RT2_L3_a_number_too_large_is_placed_at_the_number() -> None:
+    for number in ("1e400", "-1e400", "9" * 5000):
+        text = '{\n  "schemaVersion": 3,\n  "s": "1e400 in a text",\n  "x": [1, ' + number + "]\n}"
+        (one,) = check_text(text).issues
+        assert (one.code.value, one.line, one.column) == ("JSON_SYNTAX", 4, 12)
+        assert dict(one.args) == {"line": 4, "column": 12, "reason": "it holds a number too large to read"}
+
+
+def test_RT2_H2_issues_beyond_the_listed_ones_are_counted_never_kept() -> None:
+    """Every stage hands its issues to the listing as found; it keeps at most twice the listed number at any time."""
+    listing = check._Listing({})  # pyright: ignore[reportPrivateUsage] - the bound under test
+    held = 0
+    for n in range(10_000):
+        listing.add(issue(Code.BAD_VALUE, ("x", n), rule="r"))
+        held = max(held, len(listing.kept))
+    assert listing.total == 10_000
+    assert held < 2 * MAX_ISSUES
+    assert [one.at for one in listing.first()] == [("x", n) for n in range(MAX_ISSUES)]
+
+
+def _deep_flat(n: int) -> object:
+    value: object = ["a"] * n
+    for _ in range(54):
+        value = [value]
+    return value
+
+
+def test_V3_F2_the_walks_hold_one_place_not_one_per_value() -> None:
+    """The surrogate walk and stage 3's walk of a step's `args` hold one place at a time, never a copy per value
+    (at d7e0ea30 each pushed every sibling with its own copy of a 56-part place: 72 MB here, now under 0.1 MB)."""
+    doc = month()
+    doc["widgets"][0]["steps"].append({"id": "f", "kind": "fn", "fn": "f", "inputs": ["main"], "args": {}})
+    doc["widgets"][0]["steps"][1]["args"]["a"] = _deep_flat(100_000)
+    found: list[object] = []
+    tracemalloc.start()
+    try:
+        assert check._surrogate_at(doc) is None  # pyright: ignore[reportPrivateUsage] - the walk under test
+        walked = tracemalloc.get_traced_memory()[1]
+        tracemalloc.reset_peak()
+        references(doc, found.append)
+        staged = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert found == []
+    assert walked < 2_000_000
+    assert staged < 2_000_000

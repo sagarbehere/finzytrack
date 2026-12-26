@@ -10,6 +10,7 @@ must pass (EP-29).
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import Any
 
 import pytest
@@ -101,11 +102,11 @@ def test_step_order_is_free_and_a_cycle_is_an_error_once() -> None:
 
 def test_V1_F3_one_cycle_per_scope_named_once_and_bounded() -> None:
     doc = month()
-    ring = [step(f"s{i}", f"s{(i + 1) % 3000}") for i in range(3000)]
-    doc["widgets"][0]["steps"] += [*ring, step("x", "y"), step("y", "x")]
+    ring = [step(f"s{i}", f"s{(i + 1) % 180}") for i in range(180)]  # shared steps: at most 200 (B.1)
+    doc["steps"] = [*ring, step("x", "y"), step("y", "x")]
     (one,) = check_text(text_of(doc)).issues
     assert one.code.value == "CYCLE"
-    assert dict(one.args)["steps"] == " → ".join(f"s{i}" for i in range(10)) + " → … (3000 steps)"
+    assert dict(one.args)["steps"] == " → ".join(f"s{i}" for i in range(10)) + " → … (180 steps)"
 
 
 def test_a_step_reading_itself_is_a_cycle() -> None:
@@ -275,23 +276,10 @@ def test_overlapping_areas_warn_on_both_widgets_and_touching_ones_do_not() -> No
 
 def test_V1_F2_overlaps_give_one_issue_per_widget_not_per_pair() -> None:
     doc = month()
-    doc["widgets"] = [widget(f"w{i}", "1 / 1 / 2 / 2") for i in range(300)]  # 300 on one place: 44,850 pairs
+    doc["widgets"] = [widget(f"w{i}", "1 / 1 / 2 / 2") for i in range(200)]  # 200 on one place: 19,900 pairs
     issues = check_text(text_of(doc)).issues
-    assert [i.code.value for i in issues] == ["AREA_OVERLAP"] * 300
+    assert [i.code.value for i in issues] == ["AREA_OVERLAP"] * 200
     assert {dict(i.args)["other"] for i in issues[1:]} == {"W0"}
-
-
-def test_V1_F2_the_overlap_check_stops_at_its_bound_and_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(refs, "MAX_PAIR_CHECKS", 10)
-    doc = month()
-    doc["widgets"] = [widget(f"w{i}", f"{i + 1} / 1 / {i + 2} / 2") for i in range(8)]  # 28 pairs, none overlap
-    (one,) = check_text(text_of(doc)).issues
-    assert (one.severity, one.code.value, one.path, dict(one.args)) == (
-        "note",
-        "OVERLAP_NOT_CHECKED",
-        "/widgets/1",
-        {"count": 7},
-    )
 
 
 def test_a_widget_without_an_area_is_a_note_and_still_checked() -> None:
@@ -299,3 +287,25 @@ def test_a_widget_without_an_area_is_a_note_and_still_checked() -> None:
     doc["widgets"].append(widget("hidden", None))
     (one,) = check_text(text_of(doc)).issues
     assert (one.severity, one.code.value, one.path, one.widget) == ("note", "NOT_SHOWN", "/widgets/1", "Hidden")
+
+
+def test_V3_F1_a_texts_place_is_built_once_whatever_its_issues(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stage 3 builds a text's place once, at its first issue, never once per token or per issue (V3-F1)."""
+    built: list[tuple[str | int, ...]] = []
+    real = refs._place  # pyright: ignore[reportPrivateUsage] - the builder under test
+
+    def counting(start: tuple[str | int, ...], inner: Sequence[str | int]) -> Callable[[], tuple[str | int, ...]]:
+        make = real(start, inner)
+
+        def where() -> tuple[str | int, ...]:
+            built.append(make())
+            return built[-1]
+
+        return where
+
+    monkeypatch.setattr(refs, "_place", counting)
+    doc = month()
+    doc["widgets"][0]["title"] = "".join(f"{{{{params.p{i}}}}}" for i in range(50))
+    checked = check_text(text_of(doc))
+    assert checked.total == 50
+    assert built == [("widgets", 0, "title")]

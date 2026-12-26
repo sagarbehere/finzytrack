@@ -1,18 +1,28 @@
-"""What one `dashboards.validate` call may cost, whatever the recipe (S2500 fix round 2; the owner, 2026-12-26: "Fix at
-the root (Rec.)", for the security red team's RT-H1 and RT-H2 and the verifier's V2-F2 and V2-F3).
+"""What one `dashboards.validate` call may cost, whatever the recipe (S2500 fix rounds 2 and 3; the owner, 2026-12-26:
+"Fix at the root (Rec.)", then "Count limits (Rec.)", for the security red team's RT-H1, RT-H2, RT2-H1 and RT2-H2 and
+the verifier's V2-F2, V2-F3, V3-F1 and V3-F2).
 
-Spec: B-core B.3 and B.11 as amended by S2500 (at most 1,000 issues and `MAX_ISSUE_BYTES` of them, `issues_total`, each
-echoed text cut) and the owner's answer: "the depth check runs first, line/column is computed only for the ≤1,000
-listed issues (no pointer per value), every echoed text (widget, step, path, other) is cut to a short length, repeated
-identical issues collapse to one, and the answer has a byte budget too".
+Spec: B-core B.1's count limits and B.3's "Bounded answers" (at most 1,000 issues and 256 KiB of them as written,
+`issues_total`, each echoed text cut) and the owner's answers: "the depth check runs first, line/column is computed only
+for the ≤1,000 listed issues (no pointer per value), every echoed text (widget, step, path, other) is cut to a short
+length, repeated identical issues collapse to one, and the answer has a byte budget too"; "A recipe over a limit is
+refused before the shape check, with one issue naming the count. … Also: the code registry as a lookup table, each
+widget's scope looked up instead of copied, and the byte budget counting bytes written (RT2-M1). test_bounds gets a
+realistic baseline and these shapes."
 
-Every hostile shape of both repro sets (the red team's and the verifier's), sized near the recipe cap, runs in a child
-process of its own and is held to the cost of a plain recipe of about the same size, never to a fixed time:
-- **the answer** (over HTTP, and as the MCP server writes it: wrapped, twice) is at most 4 times the recipe's bytes
-  plus 4 times the issues' byte budget;
-- **the peak memory** of the child is at most 4 times a plain recipe's child's;
-- **the time** is at most 100 times a plain recipe's (a hang detector: shapes with many issues cost about 30 µs per
-  issue, linear; the scans alone are held to 20 times by `test_parse.py`'s V1-F1 test).
+Every hostile shape of the repro sets (the red team's two runs and the verifier's rounds 2 and 3), sized near the recipe
+cap, runs in a child process of its own and is held to the cost of **a plain recipe of about the same size whose parse
+has the same structure** (a step's `args` holding a flat list of numbers: one small value per two bytes, as the hostile
+shapes have; red team run 2's `plain_ints_shallow`), never to a fixed time:
+- **the answer** (over HTTP, and as the MCP server writes it: the wrapped data and its JSON text) is at most 4 times the
+  recipe's bytes plus 4 times the issues' byte budget;
+- **the peak memory** of the child is at most 4 times the plain recipe's child's, and the Python memory the calls hold
+  at their peak (`tracemalloc`, the same under any load) at most 3 times the plain recipe's (S2500 fix round 3:
+  measured at most 1.6 times for one call and 2.1 for four, a list of empty lists, whose parse alone makes an object per
+  value; at the base d7e0ea30 the shapes of RT2-H1, RT2-H2 and V3-F1 held 3.6 to 11 times);
+- **the time** is at most 100 times the plain recipe's (a hang detector; the scans alone are held to 20 times by
+  `test_parse.py`'s V1-F1 test).
+Four calls at once in one process (the server's worker threads) are held to four plain calls at once.
 """
 
 from __future__ import annotations
@@ -27,38 +37,54 @@ from typing import Any
 
 import pytest
 
-from app.recipes.usecases.check import MAX_ISSUE_BYTES, MAX_RECIPE_BYTES
+from tests.windows_pending import NO_RUSAGE_RECIPE
 
 pytestmark = pytest.mark.cap("CAP-DASH-VALIDATION")
 
+MAX_RECIPE_BYTES = 512 * 1024
+MAX_ISSUE_BYTES = 256 * 1024
+"""B.3's numbers, written out (never read from the code; S2500 V3-F6)."""
 CAP = MAX_RECIPE_BYTES - 4000
 BACKEND = Path(__file__).resolve().parents[2]
 
 CHILD = """
-import json, resource, sys, time
-from app.mcp.encoding import Wrapping
+import json, resource, sys, threading, time, tracemalloc
+from app.mcp.encoding import Wrapping, _json, json_pieces
 from app.ops.encoding import plain
 from app.recipes.operations import ValidateOutput, _issue
 from app.recipes.usecases.check import check_text, check_value
+calls = int(sys.argv[1])
 text = sys.stdin.read()
-start = time.perf_counter()
-checked = check_text(text)
-spent = time.perf_counter() - start
 try:
     value = json.loads(text)
 except (ValueError, RecursionError):
     value = None
-if isinstance(value, dict):
-    start = time.perf_counter()
-    check_value(value)
-    spent = max(spent, time.perf_counter() - start)
+spent = 0.0
+checked = None
+def one():
+    global checked
+    got = check_text(text)
+    if isinstance(value, dict):
+        check_value(value)
+    checked = got
+tracemalloc.start()
+start = time.perf_counter()
+threads = [threading.Thread(target=one) for _ in range(calls)]
+for t in threads:
+    t.start()
+for t in threads:
+    t.join()
+spent = time.perf_counter() - start
+traced = tracemalloc.get_traced_memory()[1]
+tracemalloc.stop()
 document = None if checked.document is None else json.dumps(checked.document, ensure_ascii=False)
 out = ValidateOutput(issues=[_issue(o) for o in checked.issues], issues_total=checked.total, document=document)
 http = len(out.model_dump_json().encode())
-wrapped = json.dumps(Wrapping.of(ValidateOutput).wrap(plain(out)), ensure_ascii=False).encode()
-mcp = 2 * len(wrapped)  # structuredContent and the text block hold the same JSON
-print(json.dumps({"spent": spent, "rss": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, "http": http,
-                  "mcp": mcp, "listed": len(checked.issues), "total": checked.total}))
+structured = _json(plain(out), Wrapping.of(ValidateOutput).plan)
+mcp = len(structured) + len(json_pieces(structured.decode()))  # structuredContent and its text block
+rss = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+print(json.dumps({"spent": spent, "rss": rss, "traced": traced, "http": http, "mcp": mcp,
+                  "listed": len(checked.issues), "total": checked.total}))
 """
 
 
@@ -83,7 +109,28 @@ def _base(**over: Any) -> dict[str, Any]:
 
 
 def _compact(doc: object) -> str:
-    return json.dumps(doc, separators=(",", ":"))
+    return json.dumps(doc, separators=(",", ":"), ensure_ascii=False)
+
+
+def _fn_args(args: object) -> str:
+    return _compact(
+        _base(widgets=[{**_base()["widgets"][0], "steps": [{"id": "s", "kind": "fn", "fn": "f", "args": args}]}])
+    )
+
+
+HEAD = '{"schemaVersion":3,"id":"d","title":"T","layout":{"columns":12},'
+WIDGET = '{"id":"w","title":"W","area":"1/1/2/2","visualization":{"type":"kpi"}'
+
+
+# -- the plain recipe --------------------------------------------------------------------------------------------------
+
+
+def _plain_ints() -> str:
+    """A valid recipe: a step's `args` holding a flat list of zeros, near the cap."""
+    return _fn_args({"a": [0] * (CAP // 2)})
+
+
+# -- round 2's shapes --------------------------------------------------------------------------------------------------
 
 
 def _long_key_over_values() -> str:
@@ -142,9 +189,7 @@ def _many_unknown_keys() -> str:
 
 def _deep_lists_of_tokens() -> str:
     deep = json.loads("[" * 58 + '"{{x}}"' + "]" * 58)
-    doc = _base()
-    doc["widgets"][0]["steps"] = [{"id": "s", "kind": "fn", "fn": "f", "args": {"a": [deep] * 3_000}}]
-    return _compact(doc)
+    return _fn_args({"a": [deep] * 3_000})
 
 
 def _deep_long_keys() -> str:
@@ -163,9 +208,7 @@ def _deep_places_of_distinct_issues() -> str:
     for i in range(55):
         node[f"{i}" + "k" * 100] = node = {}
     node["v"] = [f"{{{{params.p{i}}}}}" for i in range(2_000)]
-    return _compact(
-        _base(widgets=[{**_base()["widgets"][0], "steps": [{"id": "s", "kind": "fn", "fn": "f", "args": args}]}])
-    )
+    return _fn_args(args)
 
 
 def _numbers_past_the_depth() -> str:
@@ -197,6 +240,262 @@ def _escaped_long_key() -> str:
     return '{"schemaVersion":3,"' + "\\u0041" * 80_000 + '":1}'
 
 
+# -- round 3's shapes: the verifier's (V3-F1, V3-F2, V3-F3, V3-F4) -----------------------------------------------------
+
+
+def _deep_path(levels: int = 56) -> tuple[dict[str, Any], dict[str, Any]]:
+    node: dict[str, Any] = {}
+    args: dict[str, Any] = {"a": node}
+    for i in range(levels):
+        key = f"{i:02d}" + "k" * 63
+        node[key] = {}
+        node = node[key]
+    return args, node
+
+
+def _deep_path_many_tokens() -> str:
+    args, node = _deep_path()
+    node["v"] = "{{x}}" * ((CAP - len(_fn_args(args)) - 100) // 5)
+    return _fn_args(args)
+
+
+def _deep_path_many_distinct_unknown_params() -> str:
+    args, node = _deep_path()
+    size = len(_fn_args(args))
+    tokens: list[str] = []
+    while size < CAP - 200:
+        tokens.append(f"{{{{params.p{len(tokens)}}}}}")
+        size += len(tokens[-1])
+    node["v"] = "".join(tokens)
+    return _fn_args(args)
+
+
+def _deep_path_strings_of_50_distinct_tokens() -> str:
+    """Within the tokens limit: many texts near the depth limit, each with 50 distinct unknown parameters."""
+    args, node = _deep_path(54)
+    one = "".join(f"{{{{params.p{i}}}}}" for i in range(50))
+    node["v"] = [one] * ((CAP - len(_fn_args(args))) // (len(one) + 3))
+    return _fn_args(args)
+
+
+def _deep_list_of_zeros() -> str:
+    return HEAD + '"widgets":[],"x":' + "[" * 61 + "0," * ((CAP - 400) // 2) + "0" + "]" * 61 + "}"
+
+
+def _deep_list_of_strings_in_args() -> str:
+    inner = "[" * 55 + ",".join(['""'] * ((CAP - 1000) // 3)) + "]" * 55
+    return _fn_args({"a": 0}).replace('"args":{"a":0}', '"args":{"a":' + inner + "}")
+
+
+def _many_long_unknown_keys_same_prefix() -> str:
+    doc = _base()
+    doc.update({"z" * 70 + f"{i:07d}": 0 for i in range((CAP - 500) // 84)})
+    return _compact(doc)
+
+
+def _wide_many_widgets_each_many_tokens() -> str:
+    widgets: list[dict[str, Any]] = []
+    size = 0
+    while size < CAP - 2000:
+        w = {
+            "id": f"w{len(widgets)}",
+            "title": f"{{{{params.q{len(widgets)}}}}}" * 20,
+            "area": "1/1/2/2",
+            "output": "s",
+            "visualization": {"type": "kpi"},
+        }
+        size += len(_compact(w)) + 1
+        widgets.append(w)
+    return _compact(_base(widgets=widgets, steps=[{"id": "s", "kind": "sql", "sql": "x"}]))
+
+
+def _many_cycles() -> str:
+    steps: list[dict[str, Any]] = []
+    while len(_compact(steps)) < CAP - 1000 and len(steps) < 20_000:
+        steps.append({"id": f"a{len(steps)}", "kind": "sql", "sql": "x", "inputs": [f"a{len(steps)}"]})
+    return _compact(_base(steps=steps))
+
+
+def _control_chars_unknown_keys() -> str:
+    doc = _base()
+    doc.update({("\u0001" * 120) + f"{i:06d}": 0 for i in range((CAP - 500) // (6 * 130 + 4))})
+    return json.dumps(doc, separators=(",", ":"))
+
+
+def _emoji_unknown_keys() -> str:
+    doc = _base()
+    doc.update({("\U0001f600" * 120) + f"{i:06d}": 0 for i in range((CAP - 500) // (4 * 126 + 4))})
+    return _compact(doc)
+
+
+# -- round 3's shapes: the red team's second run (RT2-H1, RT2-H2, RT2-M1, RT2-L1) --------------------------------------
+
+
+def _scope_widgets_x(key: str, unit: str, share: float = 0.5) -> str:
+    budget = CAP - 300
+    items: list[str] = []
+    used = 0
+    while used < budget * (1 - share):
+        items.append(unit % format(len(items), "x"))
+        used += len(items[-1]) + 1
+    widgets = ",".join(["{}"] * (int(budget * share) // 3))
+    return HEAD + f'"{key}":[' + ",".join(items) + '],"widgets":[' + widgets + "]}"
+
+
+def _scope_widgets_x_shared_steps() -> str:
+    return _scope_widgets_x("steps", '{"id":"%s"}')
+
+
+def _scope_widgets_x_params() -> str:
+    return _scope_widgets_x("params", '{"name":"%s"}')
+
+
+def _widgets_empty_objects() -> str:
+    return HEAD + '"widgets":[' + "{}," * ((CAP - 200) // 3) + "{}]}"
+
+
+def _widgets_zeros() -> str:
+    return HEAD + '"widgets":[' + "0," * ((CAP - 200) // 2) + "0]}"
+
+
+def _steps_empty_objects() -> str:
+    return HEAD + '"widgets":[' + WIDGET + ',"output":"s"}],"steps":[' + "{}," * ((CAP - 300) // 3) + "{}]}"
+
+
+def _params_empty_objects() -> str:
+    steps = '"steps":[{"id":"s","kind":"sql","sql":"x"}]}'
+    return HEAD + '"widgets":[' + WIDGET + "," + steps + '],"params":[' + "{}," * ((CAP - 300) // 3) + "{}]}"
+
+
+def _widget_params_empty_objects() -> str:
+    steps = '"steps":[{"id":"s","kind":"sql","sql":"x"}]'
+    return HEAD + '"widgets":[' + WIDGET + "," + steps + ',"params":[' + "{}," * ((CAP - 300) // 3) + "{}]}]}"
+
+
+def _deep_flat_ints() -> str:
+    widgets = '"widgets":[' + WIDGET + ',"output":"s"}],"steps":[{"id":"s","kind":"sql","sql":"x"}],"x":'
+    return HEAD + widgets + "[" * 61 + "0," * ((CAP - 200) // 2) + "0" + "]" * 61 + "}"
+
+
+def _deep_flat_ints_in_viz() -> str:
+    head = HEAD + '"steps":[{"id":"s","kind":"sql","sql":"x"}],"widgets":[{"id":"w","title":"W","area":"1/1/2/2",'
+    return (
+        head
+        + '"output":"s","visualization":{"type":"kpi","x":'
+        + "[" * 58
+        + "0," * ((CAP - 300) // 2)
+        + "0"
+        + "]" * 58
+        + "}}]}"
+    )
+
+
+def _deep_flat_strings_in_args() -> str:
+    head = HEAD + '"widgets":[' + WIDGET + ',"steps":[{"id":"s","kind":"fn","fn":"f","args":{"a":'
+    return head + "[" * 56 + '"a",' * ((CAP - 300) // 4) + '"a"' + "]" * 56 + "}}]}]}"
+
+
+def _deep_flat_empty_lists() -> str:
+    head = HEAD + '"steps":[{"id":"s","kind":"sql","sql":"x"}],"widgets":[{"id":"w","title":"W","area":"1/1/2/2",'
+    return (
+        head
+        + '"output":"s","visualization":{"type":"kpi","x":'
+        + "[" * 57
+        + "[]," * ((CAP - 300) // 3)
+        + "[]"
+        + "]" * 57
+        + "}}]}"
+    )
+
+
+def _ctrl_echo_small_recipe() -> str:
+    """A small recipe (about 10 KB) whose many issues each echo a widget title and a step id of control characters."""
+    doc = _base()
+    doc["widgets"][0]["title"] = "\u0001" * 120
+    doc["widgets"][0]["steps"] = [{"id": "\u0001" * 120, "kind": "sql", "sql": "x", "inputs": [""] * 3000}]
+    return json.dumps(doc, separators=(",", ":"))
+
+
+def _ctrl_echo_within_the_limits() -> str:
+    """As above within the count limits: 50 steps of 50 empty inputs, each issue echoing a widget title and a step id
+    of 120 control characters (a step id is cut to 120 characters, each written as six bytes)."""
+    doc = _base()
+    doc["widgets"][0]["title"] = "\u0001" * 120
+    doc["widgets"][0]["steps"] = [
+        {"id": "\u0001" * 118 + f"{j:02d}", "kind": "sql", "sql": "x", "inputs": [""] * 50} for j in range(50)
+    ]
+    return json.dumps(doc, separators=(",", ":"))
+
+
+def _max_answer_bytes() -> str:
+    """Stage 3's issues only (so the document is echoed too), each echoing a title of control characters, and a
+    visualization text of quotes filling the rest of the cap."""
+    doc = _base(steps=[{"id": "s", "kind": "sql", "sql": "x"}])
+    doc["widgets"][0]["title"] = "\u0001" * 120
+    doc["widgets"][0]["steps"][0]["inputs"] = ["x"] * 50
+    rest = CAP - len(json.dumps(doc, separators=(",", ":")).encode()) - 20
+    doc["widgets"][0]["visualization"]["q"] = '"' * (rest // 2)
+    return json.dumps(doc, separators=(",", ":"))
+
+
+# -- round 3's shapes: the densest recipes within the count limits -----------------------------------------------------
+
+
+def _limits_filled_with_bad_inputs() -> str:
+    """200 widgets of 50 steps, each step with 50 inputs that are not text: stage 2's densest errors, up to the cap."""
+    step = '{"id":"s%d","kind":"sql","sql":"x","inputs":[' + ",".join(["0"] * 50) + "]}"
+    widgets: list[str] = []
+    size = len(HEAD) + 20
+    while size < CAP - 4000 and len(widgets) < 200:
+        steps = ",".join(step % j for j in range(50))
+        one = WIDGET.replace('"id":"w"', f'"id":"w{len(widgets)}"') + ',"steps":[' + steps + "]}"
+        if size + len(one) > CAP:
+            break
+        widgets.append(one)
+        size += len(one) + 1
+    return HEAD + '"widgets":[' + ",".join(widgets) + "]}"
+
+
+def _limits_filled_with_unknown_keys() -> str:
+    """Every widget and step at 100 keys, the extra ones unknown, up to the cap."""
+    extra = ",".join(f'"x{i}":0' for i in range(94))
+    mine = ",".join(f'"x{i}":0' for i in range(90))
+    step = '{"id":"s%d","kind":"sql","sql":"x",' + extra + "}"
+    widgets: list[str] = []
+    size = len(HEAD) + 20
+    while len(widgets) < 200:
+        steps = ",".join(step % j for j in range(50))
+        one = WIDGET.replace('"id":"w"', f'"id":"w{len(widgets)}"') + ',"steps":[' + steps + "]," + mine + "}"
+        if size + len(one) > CAP:
+            break
+        widgets.append(one)
+        size += len(one) + 1
+    return HEAD + '"widgets":[' + ",".join(widgets) + "]}"
+
+
+def _limits_filled_with_options() -> str:
+    """100 parameters of 200 empty options each (two missing keys an option), up to the cap."""
+    param = '{"name":"p%d","type":"select","options":[' + ",".join(["{}"] * 200) + "]}"
+    params: list[str] = []
+    while len(params) < 100 and (len(params) + 1) * (len(param) + 1) < CAP - 400:
+        params.append(param % len(params))
+    steps = '"steps":[{"id":"s","kind":"sql","sql":"x"}]}'
+    return HEAD + '"widgets":[' + WIDGET + "," + steps + '],"params":[' + ",".join(params) + "]}"
+
+
+def _a_cycle_of_200_shared_steps_of_50_inputs() -> str:
+    steps = [
+        {"id": f"s{i}", "kind": "sql", "sql": "x", "inputs": [f"s{(i + k + 1) % 200}" for k in range(50)]}
+        for i in range(200)
+    ]
+    widgets = [
+        {"id": f"w{i}", "title": "{{params.p}}", "area": "1/1/2/2", "output": "s0", "visualization": {"type": "kpi"}}
+        for i in range(200)
+    ]
+    params = [{"name": f"p{i}" if i else "p", "type": "number"} for i in range(100)]
+    return _compact(_base(steps=steps, widgets=widgets, params=params))
+
+
 SHAPES: dict[str, Callable[[], str]] = {
     "a long key over many values (RT-H1, V2-F2)": _long_key_over_values,
     "a long key over bad tokens (RT-H1)": _long_key_over_bad_tokens,
@@ -215,12 +514,42 @@ SHAPES: dict[str, Callable[[], str]] = {
     "a dense graph (RT)": _dense_graph,
     "bad steps (RT)": _bad_steps,
     "an escaped long key (RT)": _escaped_long_key,
+    "a deep path and many tokens (V3-F1)": _deep_path_many_tokens,
+    "a deep path and many distinct parameters (V3-F1)": _deep_path_many_distinct_unknown_params,
+    "a deep path and texts of 50 distinct parameters (V3-F1)": _deep_path_strings_of_50_distinct_tokens,
+    "a deep list of zeros (V3-F2)": _deep_list_of_zeros,
+    "a deep list of strings in args (V3-F2)": _deep_list_of_strings_in_args,
+    "long unknown keys of one prefix (V3-F3)": _many_long_unknown_keys_same_prefix,
+    "many widgets of many tokens (V3)": _wide_many_widgets_each_many_tokens,
+    "many cycles (V3)": _many_cycles,
+    "unknown keys of control characters (V3-F4)": _control_chars_unknown_keys,
+    "unknown keys of emoji (V3-F4)": _emoji_unknown_keys,
+    "widgets times shared steps (RT2-H1)": _scope_widgets_x_shared_steps,
+    "widgets times parameters (RT2-H1)": _scope_widgets_x_params,
+    "empty widgets (RT2-H2)": _widgets_empty_objects,
+    "widgets of zeros (RT2-H2)": _widgets_zeros,
+    "empty steps (RT2-H2)": _steps_empty_objects,
+    "empty parameters (RT2-H2)": _params_empty_objects,
+    "empty widget parameters (RT2-H2)": _widget_params_empty_objects,
+    "a deep flat list of numbers (RT2-L1)": _deep_flat_ints,
+    "a deep flat list in a visualization (RT2-L1)": _deep_flat_ints_in_viz,
+    "a deep flat list of strings in args (RT2-L1)": _deep_flat_strings_in_args,
+    "a deep flat list of empty lists (RT2-L1)": _deep_flat_empty_lists,
+    "a small recipe echoing control characters (RT2-M1)": _ctrl_echo_small_recipe,
+    "a small recipe echoing control characters, within the limits (RT2-M1)": _ctrl_echo_within_the_limits,
+    "the largest answer (RT2-M1)": _max_answer_bytes,
+    "the limits filled with bad inputs": _limits_filled_with_bad_inputs,
+    "the limits filled with unknown keys": _limits_filled_with_unknown_keys,
+    "the limits filled with empty options": _limits_filled_with_options,
+    "a cycle of 200 shared steps under 200 widgets": _a_cycle_of_200_shared_steps_of_50_inputs,
 }
 
 
-def _run(text: str, limit: float) -> dict[str, float]:
+def _run(text: str, limit: float, calls: int = 1) -> dict[str, float]:
+    if sys.platform == "win32":
+        pytest.skip(NO_RUSAGE_RECIPE)
     done = subprocess.run(  # noqa: S603 - this interpreter and a fixed script
-        [sys.executable, "-c", CHILD],
+        [sys.executable, "-c", CHILD, str(calls)],
         input=text,
         capture_output=True,
         text=True,
@@ -233,18 +562,35 @@ def _run(text: str, limit: float) -> dict[str, float]:
 
 
 @cache
-def _plain() -> dict[str, float]:
-    return _run(_compact(_base(description="x" * CAP)), 600)
+def _plain(calls: int = 1) -> dict[str, float]:
+    return _run(_plain_ints(), 600, calls)
 
 
-@pytest.mark.parametrize("build", list(SHAPES.values()), ids=list(SHAPES))
-def test_RT_H1_H2_one_call_costs_about_what_a_plain_recipe_of_its_size_does(build: Callable[[], str]) -> None:
-    text = build()
-    size = len(text.encode())
-    assert size <= MAX_RECIPE_BYTES
-    plain = _plain()
-    got = _run(text, 600)  # a hang is stopped here; the bound below is relative
+def _within(got: dict[str, float], plain: dict[str, float], size: int) -> None:
     assert got["http"] <= 4 * size + 4 * MAX_ISSUE_BYTES, got
     assert got["mcp"] <= 4 * (4 * size + 4 * MAX_ISSUE_BYTES), got
     assert got["rss"] <= 4 * plain["rss"], (got, plain)
+    assert got["traced"] <= 3 * plain["traced"], (got, plain)
     assert got["spent"] <= 100 * max(plain["spent"], 0.01), (got, plain)
+
+
+@pytest.mark.parametrize("build", list(SHAPES.values()), ids=list(SHAPES))
+def test_one_call_costs_about_what_a_plain_recipe_of_its_size_does(build: Callable[[], str]) -> None:
+    text = build()
+    size = len(text.encode())
+    assert size <= MAX_RECIPE_BYTES
+    _within(_run(text, 600), _plain(), size)  # a hang is stopped at 600 s; the bounds are relative
+
+
+def test_the_plain_recipe_is_read_with_no_issue() -> None:
+    assert _plain()["total"] == 0
+
+
+@pytest.mark.parametrize(
+    "build",
+    [_limits_filled_with_bad_inputs, _deep_path_strings_of_50_distinct_tokens],
+    ids=["the limits filled with bad inputs", "a deep path and texts of 50 distinct parameters"],
+)
+def test_four_calls_at_once_cost_about_what_four_plain_calls_do(build: Callable[[], str]) -> None:
+    text = build()
+    _within(_run(text, 600, calls=4), _plain(4), len(text.encode()))

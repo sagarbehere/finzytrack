@@ -1,10 +1,11 @@
 """A recipe's located issues and the closed registry of their codes (B-core B.3; F14; S2500).
 
 **An issue** names its place and says what is wrong: `severity` (error: the widget, or the dashboard, does not run and a
-save is refused; warning: it runs and saves; note: the editor only), `code` (a key of `CODES`), `args` (the values of
-its template's named holes), `path` (a JSON Pointer into the document; the AI's place, never shown on screen,
-[UX-D24]), and, where known, `widget` (the widget's title), `step` (the step's id), `line` and `column` (in the text the
-caller sent) and `suggestion` (a key of our own models, for a near-miss).
+save is refused; warning: it runs and saves; note: the editor only), `code` (a key of the registry), `args` (the values
+of its template's named holes), `at` (its place: the keys and list indexes from the document's root as the recipe has
+them, never cut, so the order and the line are found from it), `path` (`at` as a JSON Pointer, each part cut; the AI's
+place, never shown on screen, [UX-D24]), and, where known, `widget` (the widget's title), `step` (the step's id), `line`
+and `column` (in the text the caller sent) and `suggestion` (a key of our own models, for a near-miss).
 
 **Words and untrusted text** (B.3, [RR-F14]): an issue never carries a composed sentence. Each code's words are a
 template with named holes, and `args` holds the values; the window composes the sentence and an AI gets the template and
@@ -13,7 +14,8 @@ wraps every text of `args` as untrusted, `app.recipes.operations`). The place ("
 prefix from `widget` and `step`, never part of a template.
 
 The registry is closed: a code is added with the slice that first gives it, its template's holes equal to the `args`
-every producer passes (`tests/recipes/test_codes.py`).
+every producer passes (`tests/recipes/test_codes.py`). `spec_for` looks a code up in constant time and builds no table
+per call (S2500 fix round 3, RT2-H2: it ran once per issue).
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ __all__ = [
     "Code",
     "CodeSpec",
     "Issue",
+    "Parts",
     "Severity",
     "cut",
     "holes",
@@ -41,6 +44,8 @@ __all__ = [
 
 type Severity = Literal["error", "warning", "note"]
 type ArgValue = str | int
+type Parts = tuple[str | int, ...]
+"""A place in a document: its keys and list indexes from the root."""
 
 SEVERITIES: Final = ("error", "warning", "note")
 """The levels, most severe first: the issue list's order."""
@@ -60,7 +65,7 @@ class Code(StrEnum):
     CYCLE = "CYCLE"
     AREA_OVERLAP = "AREA_OVERLAP"
     NOT_SHOWN = "NOT_SHOWN"
-    OVERLAP_NOT_CHECKED = "OVERLAP_NOT_CHECKED"
+    TOO_MANY = "TOO_MANY"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,75 +79,72 @@ class CodeSpec:
 
 
 def specs() -> tuple[CodeSpec, ...]:
-    """The registry, built on each call (INV-11: no module-level container)."""
-    return (
-        CodeSpec(
-            Code.JSON_SYNTAX,
-            "error",
-            "The file is not valid JSON: line {line}, column {column}: {reason}.",
-            "Correct the text at that place.",
-        ),
-        CodeSpec(
-            Code.FORMAT_TOO_OLD,
-            "error",
-            "This dashboard was written for Finzytrack 0.1.",
-            "Open it once in Finzytrack 0.2 or 0.3 to update it, or ask AI Assistant to rewrite it.",
-        ),
-        # BL-2500: interim, until the version 2 upgrader (B-core BC3a) reads such a file; its words are B-core's BC4
-        # row's (S1007). Nothing is released before BC3a.
-        CodeSpec(
-            Code.FORMAT_NOT_YET_READ,
-            "error",
-            "This file was written for Finzytrack 0.2 or 0.3; it opens once this version can read it.",
-            "Wait for the version that reads it, or rewrite it in the current format.",
-        ),
-        CodeSpec(
-            Code.UNKNOWN_KEY,
-            "error",
-            '"{key}" is not a setting here.',
-            "Remove it, or use the suggested name.",
-        ),
-        CodeSpec(Code.MISSING_KEY, "error", '"{key}" is missing.', "Add it."),
-        CodeSpec(Code.BAD_VALUE, "error", "This value is not allowed here: {rule}.", "Change the value."),
-        CodeSpec(Code.DUPLICATE_ID, "error", '"{id}" is used more than once.', "Give each one its own name."),
-        CodeSpec(
-            Code.UNKNOWN_REF,
-            "error",
-            '"{name}" names no {what} here.',
-            "Use the name of one that exists here.",
-        ),
-        CodeSpec(
-            Code.CYCLE,
-            "error",
-            "These steps read each other in a circle: {steps}.",
-            "Make one of them read from another step.",
-        ),
-        CodeSpec(
-            Code.AREA_OVERLAP,
-            "warning",
-            'This widget\'s place on the grid overlaps "{other}".',
-            "Move one of them.",
-        ),
-        CodeSpec(
-            Code.NOT_SHOWN,
-            "note",
-            'This widget has no place on the grid ("area"), so it is not shown.',
-            'Give it an "area" to show it.',
-        ),
-        # S2500 fix round 1 (V1-F2): the overlap check's bound, said where it stopped (not in B.3's list)
-        CodeSpec(
-            Code.OVERLAP_NOT_CHECKED,
-            "note",
-            "Finzytrack did not compare the places of {count} widgets with every other widget's place: the dashboard"
-            " has too many widgets to compare them all.",
-            "Check those places by eye, or split the dashboard.",
-        ),
-    )
+    """The registry, in the codes' order."""
+    return tuple(spec_for(code) for code in Code)
 
 
 def spec_for(code: Code) -> CodeSpec:
-    """`code`'s words."""
-    return next(spec for spec in specs() if spec.code == code)
+    """`code`'s words (INV-11: no module-level table; a `match` is the lookup)."""
+    match code:
+        case Code.JSON_SYNTAX:
+            return CodeSpec(
+                code,
+                "error",
+                "The file is not valid JSON: line {line}, column {column}: {reason}.",
+                "Correct the text at that place.",
+            )
+        case Code.FORMAT_TOO_OLD:
+            return CodeSpec(
+                code,
+                "error",
+                "This dashboard was written for Finzytrack 0.1.",
+                "Open it once in Finzytrack 0.2 or 0.3 to update it, or ask AI Assistant to rewrite it.",
+            )
+        case Code.FORMAT_NOT_YET_READ:
+            # BL-2500: interim, until the version 2 upgrader (B-core BC3a) reads such a file; its words are B-core's
+            # BC4 row's (S1007). Nothing is released before BC3a.
+            return CodeSpec(
+                code,
+                "error",
+                "This file was written for Finzytrack 0.2 or 0.3; it opens once this version can read it.",
+                "Wait for the version that reads it, or rewrite it in the current format.",
+            )
+        case Code.UNKNOWN_KEY:
+            return CodeSpec(code, "error", '"{key}" is not a setting here.', "Remove it, or use the suggested name.")
+        case Code.MISSING_KEY:
+            return CodeSpec(code, "error", '"{key}" is missing.', "Add it.")
+        case Code.BAD_VALUE:
+            return CodeSpec(code, "error", "This value is not allowed here: {rule}.", "Change the value.")
+        case Code.DUPLICATE_ID:
+            return CodeSpec(code, "error", '"{id}" is used more than once.', "Give each one its own name.")
+        case Code.UNKNOWN_REF:
+            return CodeSpec(code, "error", '"{name}" names no {what} here.', "Use the name of one that exists here.")
+        case Code.CYCLE:
+            return CodeSpec(
+                code,
+                "error",
+                "These steps read each other in a circle: {steps}.",
+                "Make one of them read from another step.",
+            )
+        case Code.AREA_OVERLAP:
+            return CodeSpec(
+                code, "warning", 'This widget\'s place on the grid overlaps "{other}".', "Move one of them."
+            )
+        case Code.NOT_SHOWN:
+            return CodeSpec(
+                code,
+                "note",
+                'This widget has no place on the grid ("area"), so it is not shown.',
+                'Give it an "area" to show it.',
+            )
+        case Code.TOO_MANY:
+            # S2500 fix round 3: B.1's count limits (the owner, 2026-12-26, "Count limits (Rec.)")
+            return CodeSpec(
+                code,
+                "error",
+                "There are {count} {what} here; a dashboard allows at most {limit}.",
+                "Remove some, or split the dashboard into two.",
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -152,7 +154,7 @@ class Issue:
     severity: Severity
     code: Code
     args: Mapping[str, ArgValue]
-    path: str
+    at: Parts
     widget: str | None = None
     step: str | None = None
     line: int | None = None
@@ -163,14 +165,19 @@ class Issue:
     def template(self) -> str:
         return spec_for(self.code).template
 
+    @property
+    def path(self) -> str:
+        """`at` as a JSON Pointer, each part cut (`pointer`)."""
+        return pointer(*self.at)
+
 
 def holes(template: str) -> frozenset[str]:
     """The named holes of a template (`{name}`)."""
     return frozenset(name for _, name, _, _ in string.Formatter().parse(template) if name)
 
 
-def issue(code: Code, path: str, *, suggestion: str | None = None, **args: ArgValue) -> Issue:
-    """An issue of `code` at `path`, with its registry severity; `args` must fill exactly the template's holes."""
+def issue(code: Code, at: Parts, *, suggestion: str | None = None, **args: ArgValue) -> Issue:
+    """An issue of `code` at `at`, with its registry severity; `args` must fill exactly the template's holes."""
     spec = spec_for(code)
     if holes(spec.template) != frozenset(args):
         msg = f"{code}: args {sorted(args)} do not fill the holes {sorted(holes(spec.template))}"
@@ -179,7 +186,7 @@ def issue(code: Code, path: str, *, suggestion: str | None = None, **args: ArgVa
         spec.severity,
         code,
         {k: cut(v) if isinstance(v, str) else v for k, v in args.items()},
-        path,
+        at,
         suggestion=suggestion,
     )
 

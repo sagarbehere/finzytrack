@@ -3335,7 +3335,7 @@
               "CYCLE",
               "AREA_OVERLAP",
               "NOT_SHOWN",
-              "OVERLAP_NOT_CHECKED"
+              "TOO_MANY"
             ],
             "title": "Code",
             "type": "string"

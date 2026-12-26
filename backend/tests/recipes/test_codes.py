@@ -37,7 +37,7 @@ INTERIM = frozenset({"FORMAT_NOT_YET_READ"})  # BL-2500: until BC3a (named in B.
 
 def test_every_code_is_b3s_or_the_named_interim_one_and_has_its_words() -> None:
     assert [spec.code for spec in specs()] == list(Code)  # one entry per code, in order
-    assert {"JSON_SYNTAX", "OVERLAP_NOT_CHECKED", "RECIPE_TOO_LARGE"} <= b3_codes()  # the reading finds the list
+    assert {"JSON_SYNTAX", "TOO_MANY", "RECIPE_TOO_LARGE"} <= b3_codes()  # the reading finds the list
     assert {c.value for c in Code} <= b3_codes() | INTERIM
     for spec in specs():
         assert spec.template.strip()
@@ -47,11 +47,11 @@ def test_every_code_is_b3s_or_the_named_interim_one_and_has_its_words() -> None:
 
 def test_an_issue_must_fill_exactly_its_templates_holes() -> None:
     assert holes('"{key}" is missing.') == {"key"}
-    issue(Code.MISSING_KEY, "/x", key="x")
+    issue(Code.MISSING_KEY, ("x",), key="x")
     with pytest.raises(ValueError, match="holes"):
-        issue(Code.MISSING_KEY, "/x")
+        issue(Code.MISSING_KEY, ("x",))
     with pytest.raises(ValueError, match="holes"):
-        issue(Code.MISSING_KEY, "/x", key="x", extra="y")
+        issue(Code.MISSING_KEY, ("x",), key="x", extra="y")
 
 
 def test_an_issue_carries_its_template_and_args_never_a_composed_message() -> None:

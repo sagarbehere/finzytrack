@@ -18,18 +18,28 @@ shape error in one widget never hides a reference error in another ("each stage 
   metadata hint hold none. The tokens of links, colours and `emptyText` live in a visualization's keys (BC2's stage 4).
 - **The grid**: `area` is `row-start / col-start / row-end / col-end`, each a positive integer or `span n`, inside
   `layout.columns`; two widgets whose places overlap get a warning each; a widget with no `area` is not shown (a note).
+
+**Bounded** (S2500 fix round 3, RT2-H1, V3-F1, V3-F2; the owner's "Count limits (Rec.)", 2026-12-26): the format's
+count limits (`app.recipes.core.limits`) hold before this stage runs, so every pair of places is compared; a widget's
+scope looks a name up in its own steps or parameters, then the dashboard's, never copying them; a text holds at most
+`MAX_TOKENS` tokens (one more is one `TOO_MANY` issue, and its tokens are not judged one by one), its repeated issues
+are one, and its place is built only when it has an issue; the texts of a step's `args` and `ledger` spec are walked
+with one live place (`app.recipes.core.walk`). Issues go to the caller's `add` as they are found: nothing here keeps
+them.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Final, cast
 
-from app.recipes.core.issues import Code, Issue, issue, pointer
+from app.recipes.core.issues import Code, Issue, Parts, issue
+from app.recipes.core.limits import MAX_TOKENS
+from app.recipes.core.walk import texts
 
-__all__ = ["AUTO", "MAX_CYCLE_NAMES", "MAX_PAIR_CHECKS", "Area", "parse_area", "references"]
+__all__ = ["AUTO", "MAX_CYCLE_NAMES", "Area", "parse_area", "references"]
 
 STEP_KINDS: Final = frozenset({"sql", "bql", "ledger", "fn"})
 TOKEN: Final = re.compile(r"\{\{([^{}]*)\}\}")
@@ -39,7 +49,7 @@ _PARAM_TOKEN: Final = re.compile(r"^params\.([^:]+)(?::.+)?$")
 _PERIOD_TOKENS: Final = frozenset({"period.from", "period.to"})
 
 type Json = object
-type Parts = tuple[str | int, ...]
+type Add = Callable[[Issue], None]
 
 
 AUTO: Final = (0, 0)
@@ -98,13 +108,22 @@ def _axis(start: tuple[str, int], end: tuple[str, int]) -> tuple[int, int] | str
             return AUTO
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class _Scope:
-    """What a widget or the dashboard can name."""
+    """What a widget or the dashboard can name: its own steps and parameters, then the dashboard's (looked up, never
+    copied into one set per widget: RT2-H1)."""
 
-    steps: frozenset[str]
-    params: frozenset[str]
+    own_steps: frozenset[str]
+    own_params: frozenset[str]
     has_period: bool
+    shared_steps: frozenset[str] = frozenset()
+    dash_params: frozenset[str] = frozenset()
+
+    def has_step(self, name: str) -> bool:
+        return name in self.own_steps or name in self.shared_steps
+
+    def has_param(self, name: str) -> bool:
+        return name in self.own_params or name in self.dash_params
 
 
 def _dicts(value: Json) -> Iterator[tuple[int, dict[str, Json]]]:
@@ -130,20 +149,14 @@ def _strs(value: Json) -> list[tuple[int, str]]:
 
 
 class _Checker:
-    def __init__(self, doc: Mapping[str, Json]) -> None:
+    def __init__(self, doc: Mapping[str, Json], add: Add) -> None:
         self.doc = doc
-        self.out: list[Issue] = []
+        self.sink = add
 
     def add(self, found: Issue, *, widget: str | None = None, step: str | None = None) -> None:
-        self.out.append(
+        self.sink(
             Issue(
-                found.severity,
-                found.code,
-                found.args,
-                found.path,
-                widget=widget,
-                step=step,
-                suggestion=found.suggestion,
+                found.severity, found.code, found.args, found.at, widget=widget, step=step, suggestion=found.suggestion
             )
         )
 
@@ -156,7 +169,7 @@ class _Checker:
             if name is None:
                 continue
             if name in seen:
-                self.add(issue(Code.DUPLICATE_ID, pointer(*at, i, "name"), id=name), widget=widget)
+                self.add(issue(Code.DUPLICATE_ID, (*at, i, "name"), id=name), widget=widget)
             seen.add(name)
         return frozenset(seen)
 
@@ -166,31 +179,31 @@ class _Checker:
         for i, param in _dicts(params):
             for key in ("minParam", "maxParam"):
                 name = _str(param.get(key))
-                if name is not None and name not in scope.params:
-                    self.add(issue(Code.UNKNOWN_REF, pointer(*at, i, key), name=name, what="parameter"), widget=widget)
+                if name is not None and not scope.has_param(name):
+                    self.add(issue(Code.UNKNOWN_REF, (*at, i, key), name=name, what="parameter"), widget=widget)
             show = _obj(param.get("showWhen"))
             if show is not None:
                 name = _str(show.get("param"))
-                if name is not None and name not in scope.params:
-                    path = pointer(*at, i, "showWhen", "param")
+                if name is not None and not scope.has_param(name):
+                    path = (*at, i, "showWhen", "param")
                     self.add(issue(Code.UNKNOWN_REF, path, name=name, what="parameter"), widget=widget)
             name = _str(param.get("name"))
             inherits = dashboard_params is not None and param.get("inherits") is True
             if inherits and name is not None and name not in (dashboard_params or ()):
-                path = pointer(*at, i, "inherits")
+                path = (*at, i, "inherits")
                 self.add(issue(Code.UNKNOWN_REF, path, name=name, what="dashboard parameter"), widget=widget)
             self.no_tokens(param.get("label"), (*at, i, "label"), widget)
             for j, option in _dicts(param.get("options")):
                 self.no_tokens(option.get("label"), (*at, i, "options", j, "label"), widget)
 
-    def check_period(self, period: Json, at: Parts, params: frozenset[str], widget: str | None) -> bool:
+    def check_period(self, period: Json, at: Parts, scope: _Scope, widget: str | None) -> bool:
         named = _obj(period)
         if named is None:
             return False
         for key, value in named.items():
             name = _str(value)
-            if name is not None and name not in params:
-                self.add(issue(Code.UNKNOWN_REF, pointer(*at, key), name=name, what="parameter"), widget=widget)
+            if name is not None and not scope.has_param(name):
+                self.add(issue(Code.UNKNOWN_REF, (*at, key), name=name, what="parameter"), widget=widget)
         return True
 
     # -- steps ---------------------------------------------------------------------------------------------------------
@@ -203,7 +216,7 @@ class _Checker:
             if sid is None:
                 continue
             if sid in seen or sid in taken:
-                self.add(issue(Code.DUPLICATE_ID, pointer(*at, i, "id"), id=sid), widget=widget, step=sid)
+                self.add(issue(Code.DUPLICATE_ID, (*at, i, "id"), id=sid), widget=widget, step=sid)
             seen.add(sid)
             ids.append((i, sid))
         return ids
@@ -216,8 +229,8 @@ class _Checker:
             kind = step.get("kind")
             reads: list[str] = []
             for j, name in _strs(step.get("inputs")):
-                if name not in scope.steps:
-                    path = pointer(*at, i, "inputs", j)
+                if not scope.has_step(name):
+                    path = (*at, i, "inputs", j)
                     self.add(issue(Code.UNKNOWN_REF, path, name=name, what="step"), widget=widget, step=sid)
                 else:
                     reads.append(name)
@@ -228,16 +241,17 @@ class _Checker:
                 text = _str(step.get(key))
                 if kind == key and text is not None and "{{" in text:
                     rule = "SQL and BQL take :name for a parameter, never a {{…}} token"
-                    self.add(issue(Code.BAD_VALUE, pointer(*at, i, key), rule=rule), widget=widget, step=sid)
+                    self.add(issue(Code.BAD_VALUE, (*at, i, key), rule=rule), widget=widget, step=sid)
             for key in ("args", "ledger"):
-                for parts, text in _texts(step.get(key), (*at, i, key)):
-                    self.tokens(text, parts, scope, widget, sid, allowed=frozenset(), args=True)
+                start: Parts = (*at, i, key)
+                for inner, text, _ in texts(step.get(key)):
+                    self.tokens(text, _place(start, inner), scope, widget, sid, allowed=frozenset(), args=True)
         ring = _cycle(graph)
         if ring is not None:
             first = min(ring, key=lambda s: where[s])
             shown = [*ring[:MAX_CYCLE_NAMES], ring[0]] if len(ring) <= MAX_CYCLE_NAMES else ring[:MAX_CYCLE_NAMES]
             names = " → ".join(shown) + ("" if len(ring) <= MAX_CYCLE_NAMES else f" → … ({len(ring)} steps)")
-            self.add(issue(Code.CYCLE, pointer(*at, where[first], "inputs"), steps=names), widget=widget, step=first)
+            self.add(issue(Code.CYCLE, (*at, where[first], "inputs"), steps=names), widget=widget, step=first)
 
     # -- tokens --------------------------------------------------------------------------------------------------------
 
@@ -245,12 +259,12 @@ class _Checker:
         text = _str(value)
         if text is not None and TOKEN.search(text):
             rule = "this text is shown as written and holds no {{…}} token"
-            self.add(issue(Code.BAD_VALUE, pointer(*at), rule=rule), widget=widget)
+            self.add(issue(Code.BAD_VALUE, at, rule=rule), widget=widget)
 
     def tokens(
         self,
         text: str,
-        at: Parts,
+        where: Callable[[], Parts],
         scope: _Scope,
         widget: str | None,
         step: str | None,
@@ -258,17 +272,27 @@ class _Checker:
         allowed: frozenset[str],
         args: bool = False,
     ) -> None:
+        """The issues of `text`'s tokens: each distinct one once, its place (`where`) built once, when the first is
+        found (V3-F1); over `MAX_TOKENS`, one `TOO_MANY` issue and no token judged."""
+        if "{{" not in text:
+            return
+        count = sum(1 for _ in TOKEN.finditer(text))
+        if count > MAX_TOKENS:
+            found = issue(Code.TOO_MANY, where(), count=count, limit=MAX_TOKENS, what="{{…}} tokens")
+            self.add(found, widget=widget, step=step)
+            return
+        at: Parts | None = None
+        seen: set[str | tuple[str]] = set()  # by the recipe's own name, never its cut echo (V3-F3)
         for match in TOKEN.finditer(text):
-            inner = match.group(1).strip()
-            rule = _token_rule(inner, scope, allowed, args=args)
-            if rule is None:
+            rule = _token_rule(match.group(1).strip(), scope, allowed, args=args)
+            if rule is None or rule in seen:
                 continue
+            seen.add(rule)
+            at = where() if at is None else at
             if isinstance(rule, tuple):
-                self.add(
-                    issue(Code.UNKNOWN_REF, pointer(*at), name=rule[0], what="parameter"), widget=widget, step=step
-                )
+                self.add(issue(Code.UNKNOWN_REF, at, name=rule[0], what="parameter"), widget=widget, step=step)
             else:
-                self.add(issue(Code.BAD_VALUE, pointer(*at), rule=rule), widget=widget, step=step)
+                self.add(issue(Code.BAD_VALUE, at, rule=rule), widget=widget, step=step)
 
     # -- the grid ------------------------------------------------------------------------------------------------------
 
@@ -279,38 +303,30 @@ class _Checker:
         for i, widget in _dicts(widgets):
             title = _str(widget.get("title"))
             if "area" not in widget:
-                self.add(issue(Code.NOT_SHOWN, pointer("widgets", i)), widget=title)
+                self.add(issue(Code.NOT_SHOWN, ("widgets", i)), widget=title)
                 continue
             text = _str(widget.get("area"))
             if text is None:
                 continue  # stage 2's
             area = parse_area(text)
             if isinstance(area, str):
-                self.add(issue(Code.BAD_VALUE, pointer("widgets", i, "area"), rule=area), widget=title)
+                self.add(issue(Code.BAD_VALUE, ("widgets", i, "area"), rule=area), widget=title)
                 continue
             counted = isinstance(columns, int) and not isinstance(columns, bool)
             if counted and area.col != AUTO and area.col[1] > cast("int", columns) + 1:
                 rule = f"the place must lie inside the grid's {columns} columns"
-                self.add(issue(Code.BAD_VALUE, pointer("widgets", i, "area"), rule=rule), widget=title)
+                self.add(issue(Code.BAD_VALUE, ("widgets", i, "area"), rule=rule), widget=title)
                 continue
             placed.append((i, title, area))
         self.overlaps(placed)
 
     def overlaps(self, placed: Sequence[tuple[int, str | None, Area]]) -> None:
         """One warning per widget whose place overlaps another's, naming the first such widget it meets (so at most
-        one issue per widget, never one per pair; S2500 V1-F2). The pairs compared are at most `MAX_PAIR_CHECKS`;
-        past that one note, `OVERLAP_NOT_CHECKED`, counts the placed widgets not compared with every other one (the
-        widget where the bound was met included; V2-L3)."""
+        one issue per widget, never one per pair; S2500 V1-F2). Every pair is compared: within the count limits, at
+        most 200 widgets, so 19,900 pairs (S2500 fix round 3)."""
         named: dict[int, str] = {}
-        checks = 0
         for a, (i, title, area) in enumerate(placed):
             for j, other, area2 in placed[a + 1 :]:
-                checks += 1
-                if checks > MAX_PAIR_CHECKS:
-                    left = len(placed) - a
-                    self.add(issue(Code.OVERLAP_NOT_CHECKED, pointer("widgets", i), count=left), widget=title)
-                    self.name_overlaps(named, placed)
-                    return
                 if _overlap(area, area2):
                     named.setdefault(i, other or "")
                     named.setdefault(j, title or "")
@@ -319,12 +335,9 @@ class _Checker:
     def name_overlaps(self, named: Mapping[int, str], placed: Sequence[tuple[int, str | None, Area]]) -> None:
         for i, title, _ in placed:
             if i in named:
-                self.add(issue(Code.AREA_OVERLAP, pointer("widgets", i, "area"), other=named[i]), widget=title)
+                self.add(issue(Code.AREA_OVERLAP, ("widgets", i, "area"), other=named[i]), widget=title)
 
 
-MAX_PAIR_CHECKS: Final = 250_000
-"""The most pairs of widgets compared for overlaps: every pair of 700 widgets, about a quarter second (S2500 V1-F2;
-0.3.0's largest dashboard has under 50)."""
 MAX_CYCLE_NAMES: Final = 10
 """A cycle's issue names at most its first 10 steps, then their count (S2500 V1-F3)."""
 
@@ -367,7 +380,7 @@ def _token_rule(inner: str, scope: _Scope, allowed: frozenset[str], *, args: boo
     """None when the token may stand here; a parameter's name it names but that is not in scope; else the rule."""
     if m := _PARAM_TOKEN.match(inner):
         name = m.group(1)
-        return None if name in scope.params else (name,)
+        return None if scope.has_param(name) else (name,)
     if inner in _PERIOD_TOKENS:
         return None if scope.has_period else 'a "{{period.…}}" token needs a period ("period") here'
     if inner in allowed:
@@ -384,24 +397,18 @@ def _token_rule(inner: str, scope: _Scope, allowed: frozenset[str], *, args: boo
     return "this is not a token Finzytrack knows"
 
 
-def _texts(value: Json, at: Parts) -> Iterator[tuple[Parts, str]]:
-    """Every string inside `value`, with its place (iterative: the depth is bounded before this stage)."""
-    stack: list[tuple[Parts, Json]] = [(at, value)]
-    while stack:
-        parts, node = stack.pop()
-        if isinstance(node, str):
-            yield parts, node
-        elif isinstance(node, dict):
-            stack.extend(((*parts, k), v) for k, v in reversed(list(cast("dict[str, Json]", node).items())))
-        elif isinstance(node, list):
-            stack.extend(((*parts, i), v) for i, v in reversed(list(enumerate(cast("list[Json]", node)))))
+def _place(start: Parts, inner: Sequence[str | int]) -> Callable[[], Parts]:
+    """The place of a text `inner` (the walk's live place) below `start`, built only when asked, which `tokens` does
+    at most once, before the walk moves on (V3-F1, V3-F2)."""
+    return lambda: (*start, *inner)
 
 
-def references(doc: Mapping[str, Json]) -> list[Issue]:
-    """Stage 3's issues for a parsed version 3 document (the module's docstring)."""
-    check = _Checker(doc)
+def references(doc: Mapping[str, Json], add: Add) -> None:
+    """Stage 3's issues for a parsed version 3 document within the count limits, each given to `add` (the module's
+    docstring)."""
+    check = _Checker(doc, add)
     dash_params = check.param_names(doc.get("params"), ("params",), None)
-    dash_period = check.check_period(doc.get("period"), ("period",), dash_params, None)
+    dash_period = check.check_period(doc.get("period"), ("period",), _Scope(frozenset(), dash_params, False), None)
     shared = check.step_ids(doc.get("steps"), ("steps",), frozenset(), None)
     shared_ids = frozenset(sid for _, sid in shared)
     dash_scope = _Scope(shared_ids, dash_params, dash_period)
@@ -418,25 +425,23 @@ def references(doc: Mapping[str, Json]) -> list[Issue]:
         wid = _str(widget.get("id"))
         if wid is not None:
             if wid in seen:
-                check.add(issue(Code.DUPLICATE_ID, pointer("widgets", i, "id"), id=wid), widget=title)
+                check.add(issue(Code.DUPLICATE_ID, ("widgets", i, "id"), id=wid), widget=title)
             seen.add(wid)
         at: Parts = ("widgets", i)
         own_params = check.param_names(widget.get("params"), (*at, "params"), title)
-        params = own_params | dash_params
+        params = _Scope(frozenset(), own_params, False, dash_params=dash_params)
         has_period = check.check_period(widget.get("period"), (*at, "period"), params, title) or dash_period
         own = check.step_ids(widget.get("steps"), (*at, "steps"), shared_ids, title)
-        scope = _Scope(frozenset(sid for _, sid in own) | shared_ids, params, has_period)
+        scope = _Scope(frozenset(sid for _, sid in own), own_params, has_period, shared_ids, dash_params)
         check.check_params(widget.get("params"), (*at, "params"), scope, title, dash_params)
         check.check_steps(widget.get("steps"), (*at, "steps"), scope, title)
         output = _str(widget.get("output"))
         has_steps = isinstance(widget.get("steps"), list) and bool(widget.get("steps"))
-        if output is not None and output not in scope.steps:
-            check.add(issue(Code.UNKNOWN_REF, pointer(*at, "output"), name=output, what="step"), widget=title)
+        if output is not None and not scope.has_step(output):
+            check.add(issue(Code.UNKNOWN_REF, (*at, "output"), name=output, what="step"), widget=title)
         elif output is None and not has_steps and "output" not in widget:
-            check.add(issue(Code.MISSING_KEY, pointer(*at, "output"), key="output"), widget=title)
-        if (text := _str(widget.get("title"))) is not None:
-            check.tokens(text, (*at, "title"), scope, title, None, allowed=frozenset())
-        if (text := _str(widget.get("helpText"))) is not None:
-            check.tokens(text, (*at, "helpText"), scope, title, None, allowed=frozenset({"lines.negated"}))
+            check.add(issue(Code.MISSING_KEY, (*at, "output"), key="output"), widget=title)
+        for key, allowed in (("title", frozenset[str]()), ("helpText", frozenset({"lines.negated"}))):
+            if (text := _str(widget.get(key))) is not None:
+                check.tokens(text, _place((*at, key), ()), scope, title, None, allowed=allowed)
     check.grid(widgets)
-    return check.out

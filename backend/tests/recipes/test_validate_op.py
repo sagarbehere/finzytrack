@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from app.recipes.usecases.check import MAX_ISSUES, MAX_RECIPE_BYTES
+from app.recipes.usecases.check import MAX_RECIPE_BYTES
 from app.workspaces.access import Open, WorkspaceKey
 from app.workspaces.containers import GenerationFloors, WorkspaceContainer
 from tests.api.support import FakeContainer, FixedAccess, body, client, create_app
@@ -193,11 +193,23 @@ def test_V1_F5_a_lone_surrogate_in_the_text_is_an_issue_for_the_window_and_an_ai
 
 def test_V1_F2_an_answer_lists_at_most_1000_issues_and_counts_them_all(rig: Rig) -> None:
     doc = month()
-    doc.update({f"extra{i}": i for i in range(2500)})
+    doc["steps"] = [{"id": "shared", "kind": "sql", "sql": "SELECT 1"}]
+    extra = {f"x{i}": i for i in range(12)}
+    doc["widgets"] = [
+        {
+            "id": f"w{n}",
+            "title": "W",
+            "area": f"{n + 1} / 1 / {n + 2} / 2",
+            "visualization": {"type": "kpi"},
+            "output": "shared",
+            **extra,
+        }
+        for n in range(200)
+    ]
     data = body(rig.post({"document": doc}))["data"]
-    assert len(data["issues"]) == MAX_ISSUES
-    assert data["issues_total"] == 2500
-    assert data["issues"][0]["path"] == "/extra0"
+    assert len(data["issues"]) == 1000
+    assert data["issues_total"] == 2400
+    assert data["issues"][0]["path"] == "/widgets/0/x0"
 
 
 def test_an_ai_caller_is_refused_a_newer_format_with_the_registrys_words(rig: Rig) -> None:
