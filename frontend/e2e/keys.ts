@@ -1,7 +1,7 @@
 // The shortcut key the page under test uses (INV-33): ⌘ where the page sees an Apple system, Ctrl elsewhere. The
 // projects emulate different systems (Desktop Chrome a Windows user agent, Desktop Safari a Mac's), so a flow asks the
 // page, as the app itself does (src/platform/os.ts), and presses that key, never the host's.
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 
 export interface Keys {
   /** The modifier to press: `Meta` or `Control`. */
@@ -138,6 +138,25 @@ export function activityRead(page: Page, options: { catalog?: boolean } = {}): P
     // `catalog: false`, since Activity then reads them only if that read had not ended
     ...(options.catalog === false ? [] : [finished((url) => url.includes('/ops/accounts.list'))]),
   ])
+}
+
+/** The reads a page starts (lane/accounts' merge of `next`, 2026-12-26): call it before the key that opens the page,
+ * then call what it returns once the page is drawn, which stops collecting and waits until each read started since has
+ * answered or failed. A flow that leaves Accounts at once waits for its reads, as for Activity's (S0252): at the merge,
+ * the shell's ⌘1-⌘8 flow failed in 4 of 7 Chromium runs with Accounts' three reads (`accounts.list`,
+ * `accounts.balances`, `reconcile.status`) cancelled and recorded with the Accounts URL at both start and failure, so
+ * the harness's left-page rule (S0279) did not accept them. Which of them a visit starts depends on what is cached, so
+ * the reads are collected, never named. */
+export function readsOf(page: Page): () => Promise<unknown> {
+  const started: Request[] = []
+  const seen = (r: Request) => {
+    if (r.url().includes('/ops/')) started.push(r)
+  }
+  page.on('request', seen)
+  return () => {
+    page.off('request', seen)
+    return Promise.all(started.map((r) => r.response()))
+  }
 }
 
 /** Presses Tab until the focused element is named `name` (its `aria-label`, else its text), at most `most` times, and

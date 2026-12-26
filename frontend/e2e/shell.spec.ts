@@ -7,7 +7,7 @@
 import type { Locator, Page } from '@playwright/test'
 
 import { checkA11y, expect, test } from './harness/fixtures'
-import { activityRead, settled, shortcutKeys, type Keys } from './keys'
+import { activityRead, readsOf, settled, shortcutKeys, type Keys } from './keys'
 
 /** The accessible name of the focused element, or its text, so the focus order reads as the user hears it. */
 async function focusedName(page: Page): Promise<string> {
@@ -117,11 +117,14 @@ test.describe('[INV-33] [CAP-UI-NAV] [CAP-UI-HISTORY-BUTTONS] [CAP-UI-SIDEBAR-RE
       // S0252: Activity's first reads answer before the next page (leaving at once would abort them)
       // S0329: Accounts (⌘4) read the accounts Activity's field shares
       const read = path === '/activity' ? activityRead(page, { catalog: false }) : null
+      // lane/accounts' merge of next: Accounts' own reads answer before the next page, as Activity's
+      const accountsReads = path === '/accounts' ? readsOf(page) : null
       await page.keyboard.press(`${mod}+${key}`)
       await expect(page).toHaveURL(new RegExp(`${path}$`))
       await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
       await expect(page).toHaveTitle(`${title} - Finzytrack`)
       await read
+      await accountsReads?.()
     }
     await page.keyboard.press(`${mod}+[`)
     await expect(page).toHaveURL(/\/assistant$/)
