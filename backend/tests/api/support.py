@@ -24,7 +24,7 @@ from app.api import create_app as product_create_app
 from app.api.callers import TOKEN_HEADER, Callers
 from app.api.envelope import Envelope, ok
 from app.api.health import health_router
-from app.api.routes import HAND_ROUTE_KEYS, declare
+from app.api.routes import declare, hand_route_keys
 from app.api.workspace import open_workspace, workspace_router
 from app.boot.core import BootState, Recovering
 from app.boot.switching import SwitchView
@@ -54,18 +54,18 @@ CALLERS = Callers.loopback(PORT, TOKEN, AGENT_TOKEN)
 
 
 def hand_routes_of(routers: Sequence[APIRouter]) -> frozenset[tuple[str, str]]:
-    """The product's hand routes (`HAND_ROUTE_KEYS`) and every API route of `routers` by method and path: the list a
+    """The product's hand routes (`hand_route_keys()`) and every API route of `routers` by method and path: the list a
     test app that serves probe routes of its own names (S1038 fix round 1: `create_app` refuses an unlisted one)."""
     probe = FastAPI()
     for router in routers:
         probe.include_router(router)
     served = {
-        (method, ctx.path)
+        (method, ctx.path or "")
         for ctx in iter_route_contexts(probe.routes)
         if isinstance(ctx.original_route, APIRoute)
         for method in ctx.methods or ()
     }
-    return HAND_ROUTE_KEYS | served
+    return hand_route_keys() | served
 
 
 def create_app(
@@ -88,7 +88,7 @@ def create_app(
         ops=REGISTRY if ops is None else ops,
         strict_ops=True,
         fresh_agents=fresh_agents,
-        hand_routes=HAND_ROUTE_KEYS if routers is None else hand_routes_of(routers),
+        hand_routes=None if routers is None else hand_routes_of(routers),
     )
 
 

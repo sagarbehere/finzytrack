@@ -534,6 +534,13 @@ def test_s1038_a_config_scope_stage_declares_request_id_reused_too() -> None:
     """@regression-guard (S1038 fix round 1, the verifier's F3: mutant M9 read the exemption as "not a ledger stage";
     passes on 22a8e19c). A workspace stage of the `config` scope has the open workspace's answer book as a `ledger`
     one does, so it declares `REQUEST_ID_REUSED`; only an app stage is exempt."""
-    plain = {"name": "area.verb", "version": 1, "summary": "s", "input": Staged, "output": Out, "run": run}
+    plain: dict[str, Any] = {
+        "name": "area.verb",
+        "version": 1,
+        "summary": "s",
+        "input": Staged,
+        "output": Out,
+        "run": run,
+    }
     assert "a stage declares REQUEST_ID_REUSED" in problems(stage(scope="config", errors=(), **plain))
     assert registry_problems((stage(scope="config", errors=(ErrorCode.REQUEST_ID_REUSED,), **plain),)) == []

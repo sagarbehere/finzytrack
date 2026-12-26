@@ -26,7 +26,7 @@ from app.api.errors import Edge, error_envelope_model, on_domain_error, on_http_
 from app.api.mcp_route import mcp_router
 from app.api.no_store import NoStore
 from app.api.ops_routes import ops_routers
-from app.api.routes import HAND_ROUTE_KEYS, MethodPath, RouteScopeError, product_routers, route_scope_problems
+from app.api.routes import MethodPath, RouteScopeError, product_routers, route_scope_problems
 from app.domain.errors import DomainError
 from app.ops.registry import Registry
 
@@ -49,7 +49,7 @@ def create_app(
     ops: Registry,
     strict_ops: bool = False,
     fresh_agents: bool = True,
-    hand_routes: Collection[MethodPath] = HAND_ROUTE_KEYS,
+    hand_routes: Collection[MethodPath] | None = None,
 ) -> FastAPI:
     """`callers` has no default: an app is never built without saying who may call it (S0194, `app.api.callers`).
     `ops` neither: every operation of the registry is served at its generated route (S0228, `app.api.ops_routes`), and

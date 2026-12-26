@@ -49,6 +49,10 @@ REVIEWED: dict[tuple[str, str], str] = {
     ("app.api.callers:CallerGate.__call__.replay", "body.pop"): "hands on a body message already read (memory)",
     ("app.api.callers:_declared_length", "values[0].isdigit"): MEMORY,
     ("app.api.callers:_read_body", "messages.append"): MEMORY,
+    # S1038 fix round 1: `NoStore` rewrites the answer's start message's headers, in memory
+    ("app.api.no_store:NoStore.__call__.no_store", "message.get"): "a dict read of an ASGI message",
+    ("app.api.no_store:NoStore.__call__.no_store", "bytes(k).lower"): MEMORY,
+    ("app.api.no_store:NoStore.__call__.no_store", "headers.append"): MEMORY,
     ("app.api.callers:_read_body", "message.get"): "a dict read of an ASGI message",
     ("app.api.callers:_refuse", "JSONResponse"): "Starlette renders the body to bytes in memory",
     ("app.api.boot:boot_router.boot", "container.boot.state"): (

@@ -23,11 +23,11 @@ from app.api.envelope import Envelope, ok
 from app.api.health import health_router
 from app.api.ops_routes import RegistryRoute
 from app.api.routes import (
-    HAND_ROUTE_KEYS,
     HAND_ROUTES,
     WRITING_HAND_ROUTES,
     RouteScopeError,
     declare,
+    hand_route_keys,
     product_routers,
     route_scope_problems,
 )
@@ -341,7 +341,7 @@ def test_s1038_the_products_hand_routes_are_the_named_ones_and_only_the_listed_o
     }
     listed = {(method, path) for method, path, _why in HAND_ROUTES}
     assert len(listed) == len(HAND_ROUTES)
-    assert served == listed == set(HAND_ROUTE_KEYS)
+    assert served == listed == hand_route_keys()
     assert ("POST", "/mcp") in listed
     assert set(WRITING_HAND_ROUTES) <= listed
     assert set(WRITING_HAND_ROUTES) == {("POST", "/api/workspaces/{key}/open")}
@@ -377,7 +377,7 @@ def _two_methods(path: str, extra: dict[str, Any]) -> APIRouter:
 
 
 def _product_with(*planted: APIRouter) -> Any:
-    """The product's app (its own list of hand routes, `HAND_ROUTE_KEYS`) with `planted` routes added."""
+    """The product's app (its own list of hand routes, `hand_route_keys()`) with `planted` routes added."""
     container = FakeContainer(FixedAccess(Unknown()))
     return product_create_app(lambda: container, (*product_routers(), *planted), callers=CALLERS, ops=REGISTRY)
 
@@ -420,16 +420,16 @@ def test_s1038_f1_route_scope_problems_holds_the_whole_app_to_the_list_it_is_giv
 
     probe = _app_route("/api/app/x", declare("app"), method="POST")
     app = create_app(lambda: FakeContainer(FixedAccess(Unknown())), routers=(health_router(), probe))
-    assert route_scope_problems(app, REGISTRY, HAND_ROUTE_KEYS | {("POST", "/api/app/x")}) == []
+    assert route_scope_problems(app, REGISTRY, hand_route_keys() | {("POST", "/api/app/x")}) == []
     assert any(p.startswith("POST /api/app/x: a hand route not on") for p in route_scope_problems(app, REGISTRY))
-    no_mcp = HAND_ROUTE_KEYS - {("POST", "/mcp")}
+    no_mcp = hand_route_keys() - {("POST", "/mcp")}
     assert any(p.startswith("POST /mcp: a hand route not on") for p in route_scope_problems(app, REGISTRY, no_mcp))
     other = create_app(lambda: FakeContainer(FixedAccess(Unknown())), routers=(health_router(),), ops=Registry(()))
     for router in ops_routers(REGISTRY):
         other.include_router(router)
     assert any(
         p.startswith("GET /api/ops/agents.get: a hand route not on")
-        for p in route_scope_problems(other, Registry(()), HAND_ROUTE_KEYS)
+        for p in route_scope_problems(other, Registry(()), hand_route_keys())
     )
 
 
@@ -449,6 +449,15 @@ async def _post_handler(request: Request) -> Envelope[Counted]:
     return ok(request, Counted(n=2))
 
 
+def _closing_over(op: Any) -> Any:
+    """A hand-written handler whose closure holds the operation under the dispatcher endpoint's own name, `op`."""
+
+    async def handler(request: Request) -> Envelope[Counted]:
+        return ok(request, Counted(n=len(op.name)))
+
+    return handler
+
+
 @pytest.mark.inv("INV-28")
 @pytest.mark.parametrize(
     ("router", "where"),
@@ -466,6 +475,11 @@ async def _post_handler(request: Request) -> Envelope[Counted]:
             lambda: _borrowed("/api/ops/agents.allow", ["POST"], _post_handler),
             "POST /api/ops/agents.allow",
             id="at its path and method with another handler",
+        ),
+        pytest.param(
+            lambda: _borrowed("/api/ops/agents.allow", ["POST"], _closing_over(REGISTRY.get("agents.allow"))),
+            "POST /api/ops/agents.allow",
+            id="with a handler that holds the operation as op",
         ),
     ],
 )

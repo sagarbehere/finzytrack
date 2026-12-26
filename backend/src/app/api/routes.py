@@ -20,8 +20,8 @@
   is the dispatcher's endpoint made for that operation (`endpoint_op`); a route class that borrows an operation at
   another path, method or handler is a hand route (fix round 1, the red team's L-1);
 - **every hand route is on the named list** (fix round 1, the verifier's F1; the brief): a route that is not an
-  operation's, by method and path, is refused unless it is on `hand_routes` (the product's `HAND_ROUTE_KEYS` unless the
-  caller names another list: tests serving probe routes name theirs), so a new hand route, writing or not, is a
+  operation's, by method and path, is refused unless it is on `hand_routes` (the product's, `hand_route_keys()`, unless
+  the caller names another list: tests serving probe routes name theirs), so a new hand route, writing or not, is a
   reviewed change of `HAND_ROUTES`. The check walks the whole built app, so `POST /mcp`, which `create_app` adds
   itself, is held to it too.
 
@@ -58,11 +58,11 @@ from app.ops.registry import Registry
 
 __all__ = [
     "HAND_ROUTES",
-    "HAND_ROUTE_KEYS",
     "WRITING_HAND_ROUTES",
     "MethodPath",
     "RouteScopeError",
     "declare",
+    "hand_route_keys",
     "product_routers",
     "route_scope_problems",
 ]
@@ -85,11 +85,14 @@ HAND_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
 """Every hand route the product serves (the module's docstring): its method, its path and why it is not an
 operation."""
 
-HAND_ROUTE_KEYS: Final[frozenset[MethodPath]] = frozenset((method, path) for method, path, _why in HAND_ROUTES)
-"""`HAND_ROUTES` by method and path: the list `route_scope_problems` and `create_app` hold the product to."""
 
 WRITING_HAND_ROUTES: Final[frozenset[MethodPath]] = frozenset({("POST", "/api/workspaces/{key}/open")})
 """The hand routes that may declare a write until BL-1133 makes them operations (the module's docstring)."""
+
+
+def hand_route_keys() -> frozenset[MethodPath]:
+    """`HAND_ROUTES` by method and path: the list `route_scope_problems` and `create_app` hold the product to."""
+    return frozenset((method, path) for method, path, _why in HAND_ROUTES)
 
 
 class RouteScopeError(ValueError):
@@ -113,13 +116,12 @@ def _gated(dependant: Dependant) -> bool:
     return any(d.call is open_workspace or _gated(d) for d in dependant.dependencies)
 
 
-def route_scope_problems(
-    app: FastAPI, ops: Registry, hand_routes: Collection[MethodPath] = HAND_ROUTE_KEYS
-) -> list[str]:
+def route_scope_problems(app: FastAPI, ops: Registry, hand_routes: Collection[MethodPath] | None = None) -> list[str]:
     """Every route as the app serves it: an included router's routes with its prefix and dependencies (FastAPI
     includes routers lazily, so `app.routes` alone does not show them; `iter_route_contexts` is how its own OpenAPI
     generator walks them). `ops`: the registry the app serves, whose operations' routes alone may write;
-    `hand_routes`: the hand routes it may serve besides them (the product's unless named)."""
+    `hand_routes`: the hand routes it may serve besides them (the product's, `hand_route_keys()`, unless named)."""
+    listed = hand_route_keys() if hand_routes is None else hand_routes
     out: list[str] = []
     for ctx in iter_route_contexts(app.routes):
         if not isinstance(ctx.original_route, APIRoute):
@@ -127,7 +129,7 @@ def route_scope_problems(
             continue
         out.extend(_problems(ctx))
         if not _is_operation(ctx, ops):
-            out.extend(_hand_route(ctx, hand_routes))
+            out.extend(_hand_route(ctx, listed))
     return out
 
 

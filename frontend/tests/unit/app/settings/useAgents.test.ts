@@ -21,7 +21,7 @@ afterEach(() => {
 
 async function rig(
   post: (body: Record<string, unknown>) => Promise<unknown> = (body) =>
-    Promise.resolve({ data: { ...SWITCH, allowed: body.allowed } }),
+    Promise.resolve({ data: { ...SWITCH, allowed: body['allowed'] } }),
 ) {
   const gets: unknown[][] = []
   const posts: unknown[][] = []

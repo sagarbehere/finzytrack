@@ -39,7 +39,6 @@ logged there, as the owner's app would answer it (S0230, the architecture read's
 from __future__ import annotations
 
 import inspect
-import weakref
 from collections.abc import Callable, Coroutine, Sequence
 from typing import Annotated, Any, override
 
@@ -96,14 +95,21 @@ def ops_routers(registry: Registry, *, strict: bool = False) -> tuple[APIRouter,
 
 type Endpoint = Callable[..., Coroutine[Any, Any, Response]]
 
-_MADE: weakref.WeakKeyDictionary[Callable[..., Any], Op[Any, Any]] = weakref.WeakKeyDictionary()
-"""Each endpoint `_endpoint` made, with the operation it was made for (S1038 fix round 1)."""
-
 
 def endpoint_op(endpoint: Callable[..., Any]) -> Op[Any, Any] | None:
-    """The operation whose dispatcher endpoint `endpoint` is (`_endpoint` made it for that operation), else None: the
-    route-scope check asks it, so a route class that names an operation over another handler is not the operation's."""
-    return _MADE.get(endpoint)
+    """The operation whose dispatcher endpoint `endpoint` is, else None: the route-scope check asks it, so a route class
+    that names an operation over another handler is not the operation's (S1038 fix round 1, the red team's L-1).
+
+    An endpoint `_endpoint` made runs `_endpoint`'s own inner code object (by identity, so a hand-written handler with
+    the same text is not one), and its closure holds the operation it was made for. Read from the function itself, so
+    no module keeps a record of what was made (INV-11)."""
+    code: object = getattr(endpoint, "__code__", None)
+    if not any(code is const for const in _endpoint.__code__.co_consts):
+        return None
+    cells: tuple[Any, ...] = getattr(endpoint, "__closure__", None) or ()
+    names: tuple[str, ...] = getattr(code, "co_freevars", ())
+    held = dict(zip(names, (cell.cell_contents for cell in cells), strict=True)).get("op")
+    return held if isinstance(held, Op) else None
 
 
 def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint:
@@ -134,7 +140,6 @@ def _endpoint(registry: Registry, op: Op[Any, Any], *, strict: bool) -> Endpoint
         )
     endpoint.__signature__ = inspect.Signature(parameters, return_annotation=Response)
     endpoint.__name__ = op.mcp_name
-    _MADE[endpoint] = op
     return endpoint
 
 
