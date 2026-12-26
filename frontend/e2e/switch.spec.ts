@@ -86,7 +86,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.ASSESSING, S.ASSESSING], presses)
     await serve(page, 'POST', '**/api/switch/stay', [S.STAYED], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const status = page.getByRole('main').getByRole('status')
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Checking Business…')
     await expect(page).toHaveTitle('Checking Business…')
@@ -95,7 +95,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     const { mod } = await shortcutKeys(page)
     await page.keyboard.press(`${mod}+3`)
     await page.keyboard.press(`${mod}+o`)
-    await expect(page).toHaveURL(/\/accounts$/)
+    await expect(page).toHaveURL(/\/assistant$/)
     await expect(nav(page).getByRole('link')).toHaveCount(0)
     await page.keyboard.press('?')
     const list = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
@@ -116,7 +116,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
     await serve(page, 'GET', '**/api/switch', [S.RECOVERING_QUEUED, S.RECOVERING_QUEUED], presses)
     await serve(page, 'POST', '**/api/switch/cancel', [S.CANCELLED], presses)
     await serve(page, 'POST', '**/api/workspaces/aaaaaaaaaaaaaaaa/open', [S.ASSESSING], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await expect(page.getByRole('main').getByRole('status')).toContainText('Waiting for: Saving…')
     await expect(focused(page)).toHaveText('Cancel')
     await bothThemes(page)
@@ -143,7 +143,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
   }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.NEEDS_USER], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const alert = page.getByRole('main').getByRole('alert')
     const words = S.NEEDS_USER.end?.workspace?.problem
     await expect(alert.getByRole('heading', { level: 1 })).toHaveText(words?.message ?? 'missing')
@@ -165,7 +165,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
   }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.BROKEN], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const alert = page.getByRole('main').getByRole('alert')
     await expect(alert.getByRole('heading', { level: 1 })).toHaveText('Something went wrong inside Finzytrack.')
     await expect(alert).toContainText('The switch did not finish. Quit Finzytrack and open it again.')
@@ -182,7 +182,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the switch screens, keyboard only', () =
   }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.OPENED_KEPT], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await expect(nav(page).getByRole('link')).toHaveCount(9)
     await expect(nav(page)).toContainText('Business')
     await expect(page.getByRole('status').filter({ hasText: S.OPENED_KEPT.end?.acted?.text ?? 'missing' })).toHaveCount(
@@ -200,7 +200,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2), keyboard only',
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.BLOCKED], presses)
     await serve(page, 'POST', '**/api/workspaces/bbbbbbbbbbbbbbbb/open', [CHANGED], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const alert = page.getByRole('main').getByRole('alert').first()
     await expect(focused(page)).toHaveRole('heading')
     await expect(page.getByRole('list', { name: 'Files' })).toContainText('2026.bean.kept-s1-j7')
@@ -244,7 +244,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2), keyboard only',
   test("a refused action's outcome is a focused strip in the server's words", async ({ page }) => {
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/switch', [S.BLOCKED_REFUSED], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const acted = S.BLOCKED_REFUSED.end?.acted
     await expect(focused(page)).toContainText(acted?.text ?? 'missing')
     await expect(focused(page)).toContainText(acted?.cause ?? 'missing')
@@ -258,7 +258,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the blocked screen (B2), keyboard only',
     await serve(page, 'GET', '**/api/boot', [bootAnswers.RECOVERY_BLOCKED], presses)
     await serve(page, 'GET', '**/api/switch', [S.IDLE, S.ASSESSING], presses)
     await serve(page, 'POST', '**/api/workspaces/aaaaaaaaaaaaaaaa/open', [S.ASSESSING], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const choices = page.getByRole('list', { name: 'What to do' }).getByRole('button')
     // S0196 (BL-0333): Open another workspace is the last choice at boot
     await expect(choices).toHaveText(['1Retry', '2Keep the files as they are now', '3Open another workspace'])
@@ -277,7 +277,7 @@ test.describe('[CAP-WS-SWITCH] [INV-33] the quit screen (C2), keyboard only', ()
     const presses: Press[] = []
     await serve(page, 'GET', '**/api/app/quiesce', [Q.FINISHING_SAVE], presses)
     await serve(page, 'POST', '**/api/app/quiesce/anyway', [Q.ANYWAY_CHANGED, Q.DONE], presses)
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     const status = page.getByRole('main').getByRole('status')
     await expect(status.getByRole('heading', { level: 1 })).toHaveText('Finishing your last change…')
     await expect(status.getByRole('button')).toHaveCount(0)
@@ -324,7 +324,7 @@ test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
     request,
     run,
   }) => {
-    await page.goto('/accounts')
+    await page.goto('/assistant')
     await expect(nav(page).getByRole('link')).toHaveCount(9)
     const boot = (await (await request.get(`${run.backend}/api/boot`)).json()) as { data: BootData }
     const key = boot.data.workspace?.key
@@ -367,7 +367,7 @@ test.describe('[CAP-WS-SWITCH] a real switch through the sidecar', () => {
     )
     expect(seen.at(-1)?.target?.key).toBe(key)
     await expect(nav(page).getByRole('link')).toHaveCount(9)
-    await expect(focused(page)).toHaveText('Accounts') // the page's heading (the Keyboard board; V6)
+    await expect(focused(page)).toHaveText('AI Assistant') // the page's heading (the Keyboard board; V6)
     await expect(page.getByRole('button', { name: /^Workspace: workspace/ })).toBeVisible()
     await checkA11y(page)
   })

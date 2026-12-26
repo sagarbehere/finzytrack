@@ -31,9 +31,10 @@ from typing import Any, cast
 
 import pytest
 
+from app.accounts import checks
 from app.changes import undo
 from app.domain.errors import DomainError
-from app.platform.engine import PreviewDelta, PreviewError, PreviewSplice
+from app.platform.engine import PreviewDelta, PreviewError, PreviewPad, PreviewSplice
 from app.platform.engine_jobs.preview import NotPrepared
 from app.platform.engine_jobs.queue import JobSpec
 from app.platform.engine_jobs.save import NotDone, Saved
@@ -44,6 +45,7 @@ from app.platform.errors import (
     EncryptedFileDetails,
     ErrorCode,
     MirrorUnavailableDetails,
+    PadNotOfferedDetails,
     UnpromotedDetails,
     error,
 )
@@ -206,6 +208,7 @@ class Rig:
             "net_effect": [],
             "entries": None,
             "later": [],
+            "pads": [],  # protocol v7 (S2000)
         }
         return {**out, **kw}
 
@@ -662,15 +665,28 @@ def test_a_real_workspace_with_an_unpromoted_mutator_is_refused_by_default(rig: 
 
 @pytest.mark.inv("INV-13")
 @pytest.mark.inv("INV-01")
-def test_s0281_exactly_txn_add_and_data_undo_are_promoted() -> None:
-    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)"): the owner
-    promoted `txn.add` and `data.undo` for real ledgers, and nothing else. Each is the product's own mutator id, the
-    one its plans carry as `mutator` (the engine's producers by the same ids: `test_writes_end_to_end.py`,
-    `test_the_shipped_engine_has_no_producer`). Must not pass: a third id, one missing, or a misspelled id the guard
-    would never match (a promotion that promotes nothing)."""
+def test_s2001_exactly_txn_add_data_undo_and_balance_add_are_promoted() -> None:
+    """S0281 (W2e, BL-0454; ADR-0014 as amended on 2026-12-03; owner, 2026-12-09: "Promote (Recommended)") promoted
+    `txn.add` and `data.undo`; S2001 (owner, 2026-12-17: "Clear balance.add now (Recommended)") promoted `balance.add`,
+    and nothing else. Each is the product's own mutator id, the one its plans carry as `mutator` (the engine's
+    producers by the same ids: `test_writes_end_to_end.py`, `test_the_shipped_engine_has_no_producer`). Must not pass:
+    a fourth id, one missing, or a misspelled id the guard would never match (a promotion that promotes nothing)."""
     promoted = writes.PROMOTED
-    assert promoted == frozenset({"txn.add", "data.undo"})
-    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR})
+    assert promoted == frozenset({"txn.add", "data.undo", "balance.add"})
+    assert promoted == frozenset({add.MUTATOR, undo.MUTATOR, checks.MUTATOR})
+
+
+@pytest.mark.inv("INV-01")
+@pytest.mark.parametrize("mutator", ["account.edit", "txn.batch", "balance.edit", "balance.delete", MUTATOR])
+def test_s2001_every_other_mutator_is_still_refused_on_a_real_workspace(mutator: str) -> None:
+    """S2001: the owner cleared `balance.add` only; the engine's other shipped producers (`account.edit`, `txn.batch`),
+    the check's edit and delete (AC4b, not built) and the test producer stay refused on a workspace with no test-copy
+    mark. Must not pass: promotion by prefix (`balance.`), or every mutator let through."""
+    real = WriteTarget("k1", "/L/main.bean", "lin1", Path("/L"), Path("/L"), None)
+    out = promotion_refusal(make_plan(mutator=mutator), real)
+    assert out is not None
+    assert out.code == ErrorCode.UNPROMOTED_MUTATOR_ON_REAL_LEDGER
+    assert promotion_refusal(make_plan(mutator=checks.MUTATOR), real) is None
 
 
 def test_the_guard_comes_before_the_acknowledgements(rig: Rig) -> None:
@@ -1209,6 +1225,60 @@ def test_a_guard_that_cannot_tell_keeps_no_plan(rig: Rig) -> None:
     assert not isinstance(rig.plans.find(W1, PlanId("plan-1")), WritePlan)
 
 
+# -- S2000: a propose's own advice on what the plan's pads fill (`advise`, protocol v7) ------------------------------
+
+FILL = {
+    "pad_date": "2024-01-31",
+    "account": "Assets:Cash",
+    "source": "Equity:Adj",
+    "amount": "20.00",
+    "commodity": "USD",
+    "check_account": "Assets:Cash",
+    "check_date": "2024-03-10",
+    "new_pad": True,
+    "new_check": False,
+}
+ADVICE = PreviewError("c" * 64, "PadFillsMore", "The pad also adds +20.00 USD", None, None, advice=True)
+
+
+def test_the_advice_is_asked_with_the_pads_and_bound_as_a_new_error(rig: Rig) -> None:
+    """`advise` is asked with the engine's fills (protocol v7); its advice follows the engine's new errors in the kept
+    plan (its key bound in the hash, its text kept for the trail, verifier W4/X5) and in `Previewed`."""
+    asked: list[tuple[PreviewPad, ...]] = []
+
+    def advise(pads: tuple[PreviewPad, ...]) -> tuple[PreviewError, ...]:
+        asked.append(pads)
+        return (ADVICE,)
+
+    rig.engine.scripted["preview"].append(rig.answer(new_errors=(KEY_A,), pads=[FILL]))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, advise=advise)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    kept = out.value
+    assert isinstance(kept, Previewed), kept
+    assert [[(p.account, p.amount, p.commodity, p.new_pad, p.new_check) for p in a] for a in asked] == [
+        [("Assets:Cash", "20.00", "USD", True, False)]
+    ]
+    assert [e.key for e in kept.new_errors] == [KEY_A, ADVICE.key]
+    stored = rig.plans.find(W1, kept.plan_id)
+    assert isinstance(stored, WritePlan)
+    assert stored.new_error_keys == (KEY_A, ADVICE.key)
+    assert [e.key for e in stored.new_errors] == [KEY_A, ADVICE.key]  # the trail's texts (W4)
+
+
+def test_an_advise_refusal_keeps_no_plan(rig: Rig) -> None:
+    """Verifier X5: a pad that would fill a security refuses the preview with the hook's error; nothing is kept."""
+    refused = error(ErrorCode.PAD_NOT_OFFERED, PadNotOfferedDetails("pads_security"))
+    rig.engine.scripted["preview"].append(rig.answer(pads=[FILL]))
+    ticket = submit_preview(rig.services, rig.target, rig.generation, MUTATOR, {"edits": []}, advise=lambda _p: refused)
+    assert isinstance(ticket, JobTicket), ticket
+    out = ticket.wait(DEADLINE)
+    assert isinstance(out, Done), out
+    assert code_of(out.value) == "PAD_NOT_OFFERED"
+    assert len(rig.plans) == 0
+
+
 def test_a_plan_made_with_no_guard_is_not_checked(rig: Rig) -> None:
     """The S0117 confirm's tools plan with no guard: the list is None ("not checked"), never an empty "breaks none"."""
     p = rig.preview(rig.answer(new_errors=(KEY_A,)))
@@ -1228,14 +1298,13 @@ def test_the_kept_plan_keeps_every_field_the_propose_bound(
     (S0268's `keeps_list`; the lane/engine merge's trap: `Binding`'s defaults let a rebuild drop `undoes` silently)."""
     from datetime import UTC, datetime
 
-    from app.platform.plans import Binding, PlanCaller, SourceFile, UndoneFacts
+    from app.platform.callers import Caller
+    from app.platform.plans import Binding, SourceFile, UndoneFacts
 
-    facts = UndoneFacts(
-        "c-1", datetime(2026, 12, 8, tzinfo=UTC), PlanCaller("agent", "a", None), PlanCaller("window"), "s"
-    )
+    facts = UndoneFacts("c-1", datetime(2026, 12, 8, tzinfo=UTC), Caller("agent", "a", None), Caller("window"), "s")
     given = Binding(
         op="changes.propose_undo@1",
-        proposer=PlanCaller("agent", "a", "t"),
+        proposer=Caller("agent", "a", "t"),
         reason="why",
         summary="Undo 1 change.",
         source_files=(SourceFile("/S/x.csv", "f" * 64),),

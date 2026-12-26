@@ -83,7 +83,7 @@ from datetime import datetime
 
 from app.changes.undone import Undone, undone_of
 from app.domain.accounts import KINDS, AccountKind
-from app.platform.plans import CallerKind
+from app.platform.callers import CallerKind
 from app.workspaces.applies import Listed, Summary
 
 __all__ = [

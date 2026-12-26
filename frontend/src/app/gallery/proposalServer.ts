@@ -185,6 +185,7 @@ function specimenProposal(kind: ProposalCase, n = 1): Proposal {
     message: 'Balance failed for Liabilities:Card: expected -1240.00 EUR != accumulated -1310.00 EUR',
     account: 'Liabilities:Card',
     date: '2026-12-01',
+    advice: false,
   }
   switch (kind) {
     case 'plain':
@@ -217,6 +218,7 @@ function specimenProposal(kind: ProposalCase, n = 1): Proposal {
             message: 'Account Expenses:Food:Groceries is not open on 2026-12-02',
             account: 'Expenses:Food:Groceries',
             date: '2026-12-02',
+            advice: false,
           },
         ],
         ack_required: true,

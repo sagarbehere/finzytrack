@@ -35,7 +35,8 @@ every applied change set is recorded; ADR-0017: machine-local; INV-13, INV-22).
   (`proposer`, `applier`): the AI app's key id (`agent_keys.ID_PATTERN`), or null; only an `agent` may hold one, and
   `client` is then the key's name at the change. A format 1-2 caller reads with `key` None and the name the app
   claimed (design §11: "Undo recent changes" cannot find them). A format-2 build reads a format-3 record as `Newer`
-  (its envelope is format 2's);
+  (its envelope is format 2's). Since S1035 a caller of every format is read, and format 3's written, by the one
+  caller codec the session store shares (`app.platform.callers.caller_json`, `caller_of`; the bytes unchanged);
 - a format above the newest this build reads: **`Newer`** when the record holds the envelope every format keeps
   (the file's own `kind`, its `change_id`, an `at` with an instant in UTC, and for a pending record a `seq` as format
   1's), whatever else it holds; else `Unreadable`. The envelope, the size bound (`MAX_RECORD_BYTES`) and the pair's
@@ -99,10 +100,10 @@ from typing import Final, Literal, Protocol, cast
 from app.domain.accounts import KINDS as ACCOUNT_KINDS
 from app.domain.accounts import AccountKind
 from app.domain.money import PLAIN_NOTATION
-from app.platform.agent_keys import ID_PATTERN
+from app.platform.callers import BadCaller, Caller, caller_json, caller_of
 from app.platform.engine import OLD_FIELDS as ENGINE_OLD_FIELDS
 from app.platform.engine import PreviewDelta, PreviewEntry, PreviewPosting, PreviewSplice
-from app.platform.plans import BrokenBalance, CallerKind, PlanCaller, SourceFile
+from app.platform.plans import BrokenBalance, SourceFile
 
 __all__ = [
     "CHANGE_ID",
@@ -159,9 +160,10 @@ MAX_RECORD_BYTES: Final = 32 * 1024 * 1024
 """The largest record written or read (about 1 KB per entry, shared-layer §3.2: a 1000-entry import is about 1 MB). A
 larger pending record refuses the apply (`TRAIL_UNAVAILABLE`, nothing saved): a stated limit."""
 
-type Settled = Literal["applied", "not_applied", "unknown"]
+Settled = Literal["applied", "not_applied", "unknown"]
+"""What an outcome record says of its change (a plain alias: `app.workspaces.applies.Status` is built on it)."""
 SETTLED: Final[frozenset[str]] = frozenset({"applied", "not_applied", "unknown"})
-KINDS: Final[frozenset[str]] = frozenset({"window", "agent", "assistant"})
+"""`Settled`'s values (written out for the globals check; `tests/architecture/test_one_caller.py` holds them equal)."""
 
 # S0238 round 1 (SF2), simplified in round 2 (R2-1, F5: a second Beancount grammar refused records Finzytrack writes
 # from valid ledgers): the sidecar judges no Beancount syntax here. A flag and a commodity are read as text with no
@@ -308,8 +310,8 @@ class PendingRecord:
     at: datetime
     workspace: str
     lineage: str
-    proposer: PlanCaller
-    applier: PlanCaller
+    proposer: Caller
+    applier: Caller
     reason: str | None
     summary: str
     op: str
@@ -616,10 +618,6 @@ def _encode(value: Mapping[str, object]) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("ascii")
 
 
-def _caller(c: PlanCaller) -> dict[str, object]:
-    return {"kind": c.kind, "client": c.client, "conversation": c.conversation, "key": c.key}
-
-
 def _posting(p: PreviewPosting) -> dict[str, object]:
     return {"account": p.account, "amount": p.amount, "commodity": p.commodity}
 
@@ -668,8 +666,8 @@ def encode_pending(r: PendingRecord) -> bytes:
             "at": r.at.isoformat(),
             "workspace": r.workspace,
             "lineage": r.lineage,
-            "proposer": _caller(r.proposer),
-            "applier": _caller(r.applier),
+            "proposer": caller_json(r.proposer),
+            "applier": caller_json(r.applier),
             "reason": r.reason,
             "summary": r.summary,
             "op": r.op,
@@ -805,8 +803,8 @@ def _id(v: object) -> str:
 
 
 CALLER: Final = frozenset({"kind", "client", "conversation"})
-CALLER_3: Final = frozenset({"kind", "client", "conversation", "key"})
-"""S1006 (K1c): format 3's caller adds `key`, the AI app's key id (`agent_keys.ID_PATTERN`), null for any other."""
+"""A format 1-2 caller's members; format 3's is the caller codec's (`app.platform.callers.caller_of`), which adds
+`key` (S1006, K1c): the AI app's key id (`agent_keys.ID_PATTERN`), null for any other."""
 SPLICE: Final = frozenset({"start", "end", "old", "new", "at"})
 FILE: Final = frozenset({"path", "pre_sha", "post_sha", "splices"})
 POSTING: Final = frozenset({"account", "amount", "commodity"})
@@ -886,16 +884,13 @@ PENDING_2: Final = frozenset(
 OUTCOME: Final = frozenset({"format", "kind", "change_id", "at", "status", "code"})
 
 
-def _caller_of(v: object, fmt: int) -> PlanCaller:
-    """A caller: formats 1 and 2 hold no key (`key` None, the name as the app claimed it); format 3's `key` is null or,
-    for an AI app (`agent`) only, a key id."""
-    o = _obj(v, CALLER_3 if fmt >= 3 else CALLER)
-    kind = _str(o["kind"])
-    if kind not in KINDS:
-        raise _Bad
-    key = _opt_shaped(o["key"], ID_PATTERN) if fmt >= 3 else None
-    _check(key is None or kind == "agent")
-    return PlanCaller(cast("CallerKind", kind), _opt_str(o["client"]), _opt_str(o["conversation"]), key)
+def _caller_of(v: object, fmt: int) -> Caller:
+    """A caller, read by the one caller codec (`caller_of`, S1035): format 3's as written; formats 1 and 2 hold no key
+    (`key` None, the name as the app claimed it)."""
+    try:
+        return caller_of(v if fmt >= 3 else {**_obj(v, CALLER), "key": None})
+    except BadCaller:
+        raise _Bad from None
 
 
 def _splice_of(v: object) -> PreviewSplice:

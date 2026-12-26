@@ -8,7 +8,9 @@
 //   changed or removed entry's `key_digest` is not one the draft holds (an added entry is a row of the draft, so it is
 //   on screen), or the plan does not list its entries (`entries: null`), which cannot be checked.
 // The reasons are for the dialog's why-lines, in its order. A broken balance is also one of the plan's new errors (its
-// `BalanceError`, S0239), so "errors" counts the new errors that are not a broken balance's.
+// `BalanceError`, S0239), so "errors" counts the new errors that are not a broken balance's. Finzytrack's own advice
+// (S2000: a new error marked `advice`, which adds no error to the ledger) is counted apart as "advice"; it is
+// acknowledged like the errors (its key is in `otherErrors`).
 import type { Proposal } from '../../api/schemas'
 
 /** What the window shows, as the caller's draft knows it (lane A supplies it, A-transactions B.1.10). */
@@ -24,6 +26,8 @@ export type ReviewReason =
   | { readonly kind: 'breaks'; readonly count: number }
   /** It adds `count` new ledger errors besides the broken balances' own. */
   | { readonly kind: 'errors'; readonly count: number }
+  /** Finzytrack has `count` pieces of advice on it (S2000). */
+  | { readonly kind: 'advice'; readonly count: number }
   /** It changes rows not on screen: `unseen` of its `total` entries, when the plan lists them (else null). */
   | { readonly kind: 'offscreen'; readonly total: number | null; readonly unseen: number | null }
 
@@ -40,12 +44,19 @@ export function otherErrors<P extends Pick<Proposal, 'new_errors' | 'breaks_reco
 }
 
 /** The one count of what a press accepts, which the why-lines, ChangeView and the button all say (fix round 1, verifier
- * V1): each broken balance once (its `BalanceError` is not counted again), and each other new error; a plan that says
- * `ack_required` but lists no error and breaks nothing has one unnamed error. */
-export function warningsOf(p: Warned): { readonly breaks: number; readonly errors: number } {
+ * V1): each broken balance once (its `BalanceError` is not counted again), each other new ledger error, and each piece
+ * of Finzytrack's advice (S2000); a plan that says `ack_required` but lists nothing and breaks nothing has one unnamed
+ * error. */
+export function warningsOf(p: Warned): {
+  readonly breaks: number
+  readonly errors: number
+  readonly advice: number
+} {
   const breaks = p.breaks_reconciled.length
-  const others = otherErrors(p).length
-  return { breaks, errors: others > 0 ? others : p.ack_required && breaks === 0 ? 1 : 0 }
+  const others = otherErrors(p)
+  const advice = others.filter((e) => e.advice).length
+  const errors = others.length - advice
+  return { breaks, errors: others.length > 0 ? errors : p.ack_required && breaks === 0 ? 1 : 0, advice }
 }
 
 export function decideSave(p: Facts, screen: ScreenFacts): Decision {
@@ -53,6 +64,7 @@ export function decideSave(p: Facts, screen: ScreenFacts): Decision {
   const warned = warningsOf(p)
   if (warned.breaks > 0) reasons.push({ kind: 'breaks', count: warned.breaks })
   if (warned.errors > 0) reasons.push({ kind: 'errors', count: warned.errors })
+  if (warned.advice > 0) reasons.push({ kind: 'advice', count: warned.advice })
   if (p.entries === null) reasons.push({ kind: 'offscreen', total: null, unseen: null })
   else {
     const unseen = p.entries.filter((e) => e.change !== 'added' && !screen.heldKeys.has(e.key_digest)).length
@@ -72,5 +84,6 @@ export function decideUndo(p: Warned): Decision {
   const warned = warningsOf(p)
   if (warned.breaks > 0) reasons.push({ kind: 'breaks', count: warned.breaks })
   if (warned.errors > 0) reasons.push({ kind: 'errors', count: warned.errors })
+  if (warned.advice > 0) reasons.push({ kind: 'advice', count: warned.advice })
   return reasons.length === 0 ? { kind: 'direct' } : { kind: 'review', reasons }
 }

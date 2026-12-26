@@ -13,7 +13,8 @@ from typing import Any
 
 import pytest
 
-from app.platform.plans import PlanCaller, PlanPolicy
+from app.platform.callers import Caller
+from app.platform.plans import PlanPolicy
 from app.platform.staged import bound_for
 from app.transactions.drafts import (
     CHART,
@@ -71,8 +72,8 @@ def test_the_chart_rows() -> None:
 
 def test_the_family_is_declared_once_with_its_bounds_and_folder() -> None:
     assert FOLDER == "transactions-drafts"
-    assert bound_for(FAMILY.name, PlanCaller("window")) == 1  # shared-layer §2.8: one kept draft per workspace
-    assert bound_for(FAMILY.name, PlanCaller("agent", "A", None, "AbCdEfGh-_1")) == 1  # one staged draft per AI app
+    assert bound_for(FAMILY.name, Caller("window")) == 1  # shared-layer §2.8: one kept draft per workspace
+    assert bound_for(FAMILY.name, Caller("agent", "A", None, "AbCdEfGh-_1")) == 1  # one staged draft per AI app
     assert FAMILY.idle == PlanPolicy().ttl  # B.2.2 "Release": an AI's draft goes after the plan store's TTL
 
 

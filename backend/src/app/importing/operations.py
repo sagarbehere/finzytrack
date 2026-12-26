@@ -34,7 +34,8 @@ from app.importing.core.session import SOURCE_NAME
 from app.importing.session_family import FAMILY
 from app.ops.context import OpContext
 from app.ops.fields import RequestId, SessionId, Untrusted, request_digest
-from app.ops.op import Caller, NoInput, Op
+from app.ops.op import NoInput, Op
+from app.platform.callers import Caller
 from app.platform.errors import ErrorCode, error
 from app.platform.sessions import (
     Answered,
@@ -104,7 +105,7 @@ def _info(v: View | Damaged, viewer: Caller) -> SessionInfo:
             read_only=False,
             damaged=True,
         )
-    mine = v.owner.same(viewer.as_plan())  # S1006: the key, never the name (design S-K §10)
+    mine = v.owner.same(viewer)  # S1006: the key, never the name (design S-K §10)
     return SessionInfo(
         session_id=v.session_id,
         state=v.state,
@@ -129,13 +130,13 @@ def _store(ctx: OpContext) -> SessionStore:
 
 def _list(ctx: OpContext, _inp: NoInput) -> SessionList:
     ctx.read()  # the answer's ledger_version
-    return SessionList(sessions=[_info(v, ctx.caller) for v in _store(ctx).views(ctx.caller.as_plan())])
+    return SessionList(sessions=[_info(v, ctx.caller) for v in _store(ctx).views(ctx.caller)])
 
 
 def _get(ctx: OpContext, inp: SessionRef) -> SessionInfo:
     ctx.read()
     try:
-        v = _store(ctx).view(ctx.caller.as_plan(), inp.session_id)
+        v = _store(ctx).view(ctx.caller, inp.session_id)
     except Unreadable:
         raise error(ErrorCode.SESSION_UNREADABLE) from None
     if isinstance(v, Unknown):
@@ -150,7 +151,7 @@ def _discarded(_v: View) -> dict[str, Any]:
 def _discard(ctx: OpContext, inp: SessionCall) -> Discarded:
     ctx.read()
     store = _store(ctx)
-    owner = ctx.caller.as_plan()
+    owner = ctx.caller
     try:
         step = Step(event="discarded", answer=_discarded, body=request_digest(inp))
         out = store.discard(owner, inp.session_id, inp.request_id, step)

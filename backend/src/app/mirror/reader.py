@@ -23,12 +23,15 @@ rebuild uses it since S0087, the open since S0088 (BL-0152), and the focus check
 
 from __future__ import annotations
 
+import json
 import sqlite3
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Final, LiteralString, TypeGuard
 
+from app.domain import booking
 from app.domain.investments.lots import AtCost
 from app.domain.text import UntrustedText
 from app.mirror import listing
@@ -43,7 +46,19 @@ from app.mirror.files import (
     open_mirror,
     require_table,
 )
-from app.mirror.listing import AccountRow, Assertion, Holding, PostingAmount, Sort, Step, TxnFilter, TxnPage
+from app.mirror.listing import (
+    AccountDetail,
+    AccountRow,
+    Assertion,
+    DirectiveList,
+    Holding,
+    Listed,
+    PostingAmount,
+    Sort,
+    Step,
+    TxnFilter,
+    TxnPage,
+)
 
 __all__ = ["LedgerError", "LedgerErrors", "MirrorInfo", "Reader"]
 
@@ -52,6 +67,10 @@ ERRORS_SQL: Final[LiteralString] = (
     "SELECT id, source_file, line_number, message, error_type FROM m_ledger_errors ORDER BY id LIMIT ?"
 )
 MAX_LIMIT: Final = 2**63 - 1  # SQLite's largest integer: a larger limit cannot be bound
+BOOKING_OPTION_SQL: Final[LiteralString] = "SELECT value_json FROM m_ledger_options WHERE key = 'booking_method'"
+BOOKING_ENUM: Final = "Booking."
+"""How the build writes Beancount's `Booking` in an option row: Python's text of the enum member, `"Booking.FIFO"`
+(`ledger_engine.mirror.core.rows.json_value`; the mirror surface's `ledger_options.value_json`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,11 +157,24 @@ class Reader:
         )
 
     def list_accounts(
-        self, step: Step | None, limit: int
-    ) -> tuple[tuple[AccountRow, ...], bool, bool] | MirrorUnavailable:
-        """A page of the declared accounts and their undeclared parents, in one name order (`listing.accounts_page`;
-        S0243)."""
-        return self._read(lambda m: listing.accounts_page(m.con, step, limit))
+        self, step: Step | None, limit: int, text: str | None = None
+    ) -> tuple[tuple[AccountRow, ...], bool, bool, dict[str, Listed]] | MirrorUnavailable:
+        """A page of the declared accounts and their undeclared parents, in one name order, only those `text` finds
+        when it is given (`listing.accounts_page`; S0243, S0325), with each row's currencies, last line and bank ids
+        (`listing.listed`), read on one connection to this one file."""
+
+        def read(m: OpenMirror) -> tuple[tuple[AccountRow, ...], bool, bool, dict[str, Listed]]:
+            rows, before, after = listing.accounts_page(m.con, step, limit, text)
+            return rows, before, after, listing.listed(m.con, rows)
+
+        return self._read(read)
+
+    def account_detail(
+        self, name: str, steps: Mapping[DirectiveList, Step | None], limit: int
+    ) -> AccountDetail | MirrorUnavailable | None:
+        """Everything `accounts.get` answers about the account `name` (`listing.account_detail`; S0325), read on one
+        connection to this one file; None when the ledger has no such name."""
+        return self._read(lambda m: listing.account_detail(m.con, name, steps, limit))
 
     def balance_page(
         self, step: Step | None, limit: int, end: str, start: str | None
@@ -150,6 +182,25 @@ class Reader:
         """A page of `accounts.list`'s names with the running sums `accounts.balances` computes it from, at the end of
         `end` and before `start` (`listing.balance_page`; S0324), read on one connection to this one file."""
         return self._read(lambda m: listing.balance_page(m.con, step, limit, end, start))
+
+    def mark_page(
+        self, step: Step | None, limit: int, *, account: str | None, subtree: bool, cut: str | None, end: str | None
+    ) -> listing.MarkPage | MirrorUnavailable | None:
+        """A page of the accounts with balance checks, with what `reconcile.status` makes their marks from
+        (`listing.mark_page`; S0328), read on one connection to this one file; None when `account` names no account
+        of the ledger."""
+        return self._read(
+            lambda m: listing.mark_page(m.con, step, limit, account=account, subtree=subtree, cut=cut, end=end)
+        )
+
+    def check_facts(self, account: str, codes: Sequence[str], date: str) -> listing.CheckFacts | MirrorUnavailable:
+        """What a new balance check of `codes` on `account` dated `date` is checked against (`listing.check_facts`;
+        S2000), read on one connection to this one file."""
+        return self._read(lambda m: listing.check_facts(m.con, account, codes, date))
+
+    def currency_marks(self, codes: Sequence[str]) -> dict[str, bool] | MirrorUnavailable:
+        """The mirror's `is_currency` mark of each of `codes` it has a row for (`listing.currency_marks`; S2000)."""
+        return self._read(lambda m: listing.currency_marks(m.con, codes))
 
     def referenced(
         self, refs: Sequence[tuple[str, str]]
@@ -181,6 +232,12 @@ class Reader:
     def passed_assertions(self, candidates: Sequence[Assertion]) -> frozenset[Assertion] | MirrorUnavailable:
         """Which of `candidates` stand in this generation and passed its load (`listing.passed_assertions`; S0239)."""
         return self._read(lambda m: listing.passed_assertions(m.con, candidates))
+
+    def booking_method(self) -> str | MirrorUnavailable:
+        """The ledger's `option "booking_method"` as Beancount loaded it (its default, STRICT, when the ledger sets
+        none): the name of one of `app.domain.booking.METHODS` (S0327). A row missing, repeated or of another form is
+        not the build's (`MirrorUnavailable`), never a guessed default."""
+        return self._read(lambda m: _booking_method(m.con))
 
     def _read[T](self, read: Callable[[OpenMirror], T]) -> T | MirrorUnavailable:
         mirror = open_mirror(self._path)
@@ -232,3 +289,18 @@ def _errors(con: sqlite3.Connection, limit: int) -> LedgerErrors:
             )
         )
     return LedgerErrors(int(total), tuple(errors))
+
+
+def _booking_method(con: sqlite3.Connection) -> str:
+    require_table(con, "m_ledger_options")
+    rows = con.execute(BOOKING_OPTION_SQL).fetchall()
+    try:
+        ((text,),) = rows
+        value = json.loads(text, parse_float=Decimal) if _text(text) else None  # a number is refused below
+    except ValueError:  # not one row, or not JSON (TODO(BL-0590): JSON nested too deeply raises RecursionError)
+        value = None
+    name = value.removeprefix(BOOKING_ENUM) if isinstance(value, str) and value.startswith(BOOKING_ENUM) else ""
+    if booking.method_named(name) is None:
+        msg = f"ledger_options' booking_method is not one of Beancount's methods ({len(rows)} rows)"
+        raise NotAMirrorError(msg)
+    return name

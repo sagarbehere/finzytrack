@@ -311,6 +311,7 @@ def test_every_problem_is_listed_at_once() -> None:
 def test_the_products_registry_holds_the_shared_layers_first_operations() -> None:
     assert sorted(o.name for o in REGISTRY.ops) == [
         "accounts.balances",
+        "accounts.get",
         "accounts.list",
         "changes.apply",
         "changes.get",
@@ -323,8 +324,11 @@ def test_the_products_registry_holds_the_shared_layers_first_operations() -> Non
         "import.sessions.get",
         "import.sessions.list",
         "ledger.errors",
+        "metadata.vocabulary",
         "query.schema",
         "query.sql",
+        "reconcile.propose_check",
+        "reconcile.status",
         "transactions.add",
         "transactions.drafts.discard",  # S1012
         "transactions.drafts.get",  # S1012

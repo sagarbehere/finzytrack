@@ -23,7 +23,7 @@ import pytest
 
 from app.importing.session_family import FAMILY as IMPORT
 from app.platform.adapters import session_files as files
-from app.platform.plans import PlanCaller
+from app.platform.callers import Caller
 from app.platform.sessions import (
     ANSWERS,
     EDITS,
@@ -41,13 +41,13 @@ from app.transactions.drafts import FAMILY, TARGET
 
 pytestmark = [pytest.mark.inv("INV-22"), pytest.mark.inv("INV-10")]
 
-WINDOW = PlanCaller("window")
+WINDOW = Caller("window")
 KEY_A = "AbCdEfGh-_1"
 KEY_B = "ZyXwVuTs012"
-AGENT = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_A)
-AGENT_OTHER_THREAD = PlanCaller("agent", "Claude Desktop", "conv-2", KEY_A)
-RENAMED = PlanCaller("agent", "Ledger helper", "conv-1", KEY_A)
-OTHER = PlanCaller("agent", "Claude Desktop", "conv-1", KEY_B)
+AGENT = Caller("agent", "Claude Desktop", "conv-1", KEY_A)
+AGENT_OTHER_THREAD = Caller("agent", "Claude Desktop", "conv-2", KEY_A)
+RENAMED = Caller("agent", "Ledger helper", "conv-1", KEY_A)
+OTHER = Caller("agent", "Claude Desktop", "conv-1", KEY_B)
 T0 = datetime(2026, 12, 18, 9, 0, tzinfo=UTC)
 
 
@@ -81,7 +81,7 @@ def staged(n: int) -> Step:
     return Step("staged", answer, edits=((TARGET, {"n": n}),), body=f"b{n}")
 
 
-def make(store: SessionStore, owner: PlanCaller, n: int = 1) -> str:
+def make(store: SessionStore, owner: Caller, n: int = 1) -> str:
     sid = uid()
     assert isinstance(store.create(owner, sid, uid(), staged(n)), Answered)
     return sid
@@ -100,7 +100,7 @@ def test_the_owner_reads_every_edit_in_order(store: SessionStore) -> None:
 
 
 @pytest.mark.parametrize("viewer", [AGENT_OTHER_THREAD, OTHER, WINDOW])
-def test_another_caller_is_told_nothing(store: SessionStore, viewer: PlanCaller) -> None:
+def test_another_caller_is_told_nothing(store: SessionStore, viewer: Caller) -> None:
     """Must not pass: the window reading an AI's draft log (a draft is read by its owner only), another conversation of
     the same app, another app under the same name."""
     sid = make(store, AGENT)

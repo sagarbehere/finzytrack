@@ -47,15 +47,26 @@ Owner: "I accept your recommendations for the four questions in the design/inbox
 
 Owner: "I accept your recommendations for the four questions in the design/inbox/" (2026-10-25, in session). Covers `design/inbox/answered/20261025-merge-leftover-directives.md`.
 - **Merge keeps A's `open` (and `close`)**, so A remains an empty account that can be closed or deleted later; this keeps merge distinct from delete with reassign.
-- **Merge drops A's `custom "budget"` directives**, listed in the preview; they are not moved to B.
+- **Merge drops A's `custom "budget"` directives**, listed in the preview; they are not moved to B. (Replaced by the amendment of 2026-12-25: A's budget entries stay; A's budget ends on the merge day.)
 - A's own `balance` and `pad` directives are dropped, as the preview rules above already say.
 
 ## Amendment (2026-12-12): a merge offers to move the budget and to close the source; a rename moves an account's folder only on request
 
 The Accounts design v2 (`design/specs/verticals/A-accounts.md`, Reviews, MR3-28, MR4-14, MR4-15: UX-review findings applied by the orchestrator), accepted with its mock-up by the owner, 2026-12-12: "Yes, the boards look rigt to me now. Go ahead with the commits." (S0309).
-- **A merge offers to move the source's budget to the target**, ticked when the target has none ("Also move its budget … to <target>"); when the target has one, it offers "Add its budget to the target's", unticked. Left unticked, the source's budget is dropped and listed in the preview, as before. Budgets are lane B's: the move is a budget write in the same change.
+- **A merge offers to move the source's budget to the target**, ticked when the target has none ("Also move its budget … to <target>"); when the target has one, it offers "Add its budget to the target's", unticked. Left unticked, the source's budget is dropped and listed in the preview, as before. Budgets are lane B's: the move is a budget write in the same change. (How each choice is written: the amendment of 2026-12-25.)
 - **A merge offers "Also close <source>"**, unticked; without it the source stays open and empty, as the amendment above says.
 - **A rename moves documents found in an account-named folder only when the user ticks "Also move the folder"**; otherwise they stay where they are, and the preview says which move and which stay.
+
+## Amendment (2026-12-25): a merge ends the source's budget on the merge day; no budget entry is rewritten or deleted
+
+The Dashboards part 2 and Budgets design (`design/specs/verticals/B-dashboards-part2.md` B.2 item 1 and B.3; committed by S1034). Owner, 2026-12-20, in question dialogs on its technical re-reads: "Keep Accounts' choices (Rec.)" (Move, Add, Drop, as the amendment of 2026-12-12 offers them), then, when the re-read showed that a token rewrite would move A's whole budget history to B, "Move from merge date". Owner, 2026-12-25, in session, asked "(A) End it on the merge day … or (B) Delete A's budget entries, as ADR-0049 says today?" for Drop, after the recommendation of (A) with its downside (Budget: History shows A's past months with nothing spent, as Move does): "A".
+- **The merge's budget write inserts only**, per currency of A's budget in effect on **the merge day** (the day the merge is saved), in the routed insert file, inside the merge's one plan (one change, one Undo), each inserted entry listed in the preview. Budgets' producer writes it (the design's BU5c); `account.merge`'s producer calls it.
+- **Move** (ticked when B has no budget in that currency on the merge day): A's budget ends on the merge day (an end entry, `custom "budget" A "none" 0 <CCY>`) and continues on B from that day with A's interval and amount; `goal` and `counts` copied from A's entry.
+- **Add** (unticked; offered only when B's budget in effect on the merge day has the same interval and currency, and B is not an ancestor of A): A's budget ends on the merge day, and B gets one new entry dated that day with B's amount plus A's, B's `goal` and `counts` copied.
+- **Drop** (both unticked): A's budget ends on the merge day; nothing continues on B. This replaces the amendment of 2026-10-25's "Merge drops A's `custom "budget"` directives".
+- **History is unchanged:** A's and B's earlier budget entries, their metadata and every other byte stay as written. A stated limit: the merge moves A's past postings to B, so on Budget: History A's past months show nothing spent and B's show the moved spending, each against its own past budgets.
+- **Delete with reassign is unchanged:** A is deleted, so its budget entries go with it.
+- **Rejected:** moving A's budget entries to B with the merge's token rewrite (it would rewrite the account on every past entry, so A's whole budget history would move to B, and it cannot rewrite an account written as quoted text); deleting A's budget entries on Drop (the 2026-10-25 rule: it loses A's history, where an end entry keeps it).
 
 ## References
 

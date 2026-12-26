@@ -46,13 +46,12 @@ from app.api.envelope import Envelope, context_of
 from app.api.scope import declare
 from app.api.workspace import GatedRoute, open_workspace, workspace_router
 from app.ops.dispatcher import Dispatcher
-from app.ops.op import Caller, Op
+from app.ops.op import Op
 from app.ops.registry import Registry
+from app.platform.callers import WINDOW
 from app.workspaces.access import WorkspaceKey
 
-__all__ = ["WINDOW", "op_path", "ops_routers"]
-
-WINDOW = Caller("window")
+__all__ = ["op_path", "ops_routers"]
 
 
 def op_path(op: Op[Any, Any]) -> str:

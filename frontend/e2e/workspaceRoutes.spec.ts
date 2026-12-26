@@ -45,8 +45,13 @@ test.describe('[ADR-0018] [CAP-UI-ROUTER] the workspace routes, keyboard only', 
     page,
   }) => {
     await page.emulateMedia({ colorScheme: 'light' })
+    // S0329: the Accounts page reads the ledger; its reads end before the next address is loaded (a new document
+    // cancels a read still running, which WebKit reports before the address changes)
+    const finished = (op: string) => page.waitForEvent('requestfinished', (r) => r.url().includes(`/ops/${op}`))
+    const read = Promise.all([finished('accounts.list'), finished('accounts.balances')])
     await page.goto('/accounts')
     const key = await openKey(page)
+    await read
     const other = key === 'ffffffffffffffff' ? 'eeeeeeeeeeeeeeee' : 'ffffffffffffffff'
     const asked: string[] = []
     page.on('request', (r) => {

@@ -100,7 +100,8 @@ describe('must not pass: the clash rules over the whole registry (conventions §
     expect(problems[0]).toMatch(text)
   })
   it('the same chord on two pages, or in two scopes, is no clash (⌥J on the list and on a change’s page; Esc)', () => {
-    expect(registryProblems([...base, act('accounts.next', 'page', 'accounts', { key: 'j', alt: true })])).toEqual([])
+    // S0337: Accounts has its own ⌥J now, so the planted one is on a page that has none yet
+    expect(registryProblems([...base, act('budgets.next', 'page', 'budgets', { key: 'j', alt: true })])).toEqual([])
   })
 })
 

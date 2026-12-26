@@ -142,7 +142,7 @@ Undo is a change like any other: its own entry in Activity ("Undo of 'Add 1 tran
 
 **States** (visual-language §6; board 7, 8):
 - **Loading:** nothing for 300 ms, then skeleton rows, "Still working…" after 2 s (a large list can take seconds: Part B, Risks).
-- **Empty (no change at all):** "No changes yet. Changes you or an agent save appear here, each with Undo." No button.
+- **Empty (no change at all):** "No changes yet. Changes you or an AI save appear here, each with Undo." No button. ("an AI", not "an agent": conventions §1, text that covers the AI Assistant and AI apps; S1036.)
 - **Empty (filters):** "No changes match these filters. Clear a filter or choose a longer period." with "Clear filters".
 - **Stale** (a re-read failed with rows on screen): "Could not update the activity list. Showing what was read at 14:32." with Try again; the rows stay readable; Undo and Looks right are disabled meanwhile ("Try again first: the list may be out of date.").
 - **`TRAIL_UNREADABLE`:** the error card "Finzytrack could not read its activity list." "Try again in a moment. If it keeps happening, copy the diagnostics and report a problem." Try again, Copy diagnostics.

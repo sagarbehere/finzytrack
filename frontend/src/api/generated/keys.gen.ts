@@ -49,6 +49,9 @@ export const operations = {
   '/api/w/{ws}/ops/accounts.balances': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/accounts.get': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/accounts.list': {
     get: { scope: 'ledger', writes: 'none' },
   },
@@ -82,8 +85,17 @@ export const operations = {
   '/api/w/{ws}/ops/ledger.errors': {
     get: { scope: 'ledger', writes: 'none' },
   },
+  '/api/w/{ws}/ops/metadata.vocabulary': {
+    get: { scope: 'ledger', writes: 'none' },
+  },
   '/api/w/{ws}/ops/query.sql': {
     post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.propose_check': {
+    post: { scope: 'ledger', writes: 'none' },
+  },
+  '/api/w/{ws}/ops/reconcile.status': {
+    get: { scope: 'ledger', writes: 'none' },
   },
   '/api/w/{ws}/ops/transactions.add': {
     post: { scope: 'ledger', writes: 'none' },

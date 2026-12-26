@@ -85,6 +85,8 @@ const props = defineProps<{
   treeExpanded: boolean | null
   /** The indentation per level, in CSS px. */
   treeStep: number
+  /** The row's accessible name (the table's `rowName`), on its first line; null: named by its cells. */
+  rowName?: string | null
 }>()
 
 // The virtualizer finds a measured element's index in its `data-index` attribute, set here through the DOM (the
@@ -263,6 +265,7 @@ function cellStyle(ci: number, li: number, layout: CellLayout<B, L>): Record<str
       :aria-posinset="props.treePos ?? undefined"
       :aria-setsize="props.treeSize ?? undefined"
       :aria-expanded="props.treeExpanded === null ? undefined : props.treeExpanded ? 'true' : 'false'"
+      :aria-label="li === 0 && props.rowName != null ? props.rowName : undefined"
     >
       <template v-for="(layout, ci) in props.columns" :key="layout.column.id">
         <td

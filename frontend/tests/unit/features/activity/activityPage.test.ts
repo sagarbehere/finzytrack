@@ -347,7 +347,7 @@ describe('the empty states (board 7)', () => {
   it('no change at all: "No changes yet.", no button', async () => {
     const { w } = await page(createActivityServer({ count: 0 }))
     expect(text(w)).toContain('No changes yet.')
-    expect(text(w)).toContain('Changes you or an agent save appear here.')
+    expect(text(w)).toContain('Changes you or an AI save appear here.')
     expect(w.findAll('button').some((b) => b.text() === 'Clear filters')).toBe(false)
   })
   it('filters that match nothing: the filtered words and Clear filters, which leaves All', async () => {

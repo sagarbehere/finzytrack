@@ -29,18 +29,11 @@ import pytest
 from app.changes.undo import MUTATOR, SUMMARY
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.adapters.trail_files import TrailFiles
+from app.platform.callers import Caller
 from app.platform.change_limit import ChangesPerHour
 from app.platform.engine import PreviewChange, PreviewDelta, PreviewEntry, PreviewOld, PreviewSplice
 from app.platform.errors import ChangeTouchedLaterDetails, ErrorCode, error, spec_for
-from app.platform.plans import (
-    Binding,
-    PlanCaller,
-    PlanId,
-    PlannedFile,
-    PreviewHash,
-    UndoneFacts,
-    preview_hash,
-)
+from app.platform.plans import Binding, PlanId, PlannedFile, PreviewHash, UndoneFacts, preview_hash
 from app.platform.trail import OutcomeRecord, PendingRecord, RecordedFile
 from app.workspaces.applies import ChangeMemory, WorkspaceApplies
 from app.workspaces.containers import WorkspaceContainer
@@ -63,8 +56,8 @@ pytestmark = [pytest.mark.op("changes.propose_undo"), pytest.mark.inv("INV-13"),
 
 ROOT = "/books/main.beancount"
 OTHER = "/books/2024.beancount"
-WINDOW = PlanCaller("window")
-CLAUDE = PlanCaller("agent", "Claude Desktop", "conv-1")
+WINDOW = Caller("window")
+CLAUDE = Caller("agent", "Claude Desktop", "conv-1")
 REMOVE = PreviewSplice(len(OLD), len(OLD) + 1 + len(ADDED), "\n" + ADDED, "", len(OLD))
 
 
@@ -126,7 +119,7 @@ class UndoRig(Rig):
         undoes: Sequence[int] = (),
         seq: int | None = None,
         summary: str | None = None,
-        proposer: PlanCaller = CLAUDE,
+        proposer: Caller = CLAUDE,
     ) -> PendingRecord:
         """Change `n` at place `n`: its pending record, and its outcome when `status` is a settled one (None: none,
         so it reads `unknown`)."""
@@ -636,7 +629,7 @@ def test_the_hash_binds_the_change_undone_and_every_one_of_its_facts(rig: UndoRi
     def h(binding: Binding) -> str:
         return preview_hash(K, ROOT, MUTATOR, 1, "fp", (), (), binding)
 
-    other = PlanCaller("assistant")
+    other = Caller("assistant")
     variants = [
         dataclasses.replace(b, undoes=(cid(2),)),
         dataclasses.replace(b, undoes=()),

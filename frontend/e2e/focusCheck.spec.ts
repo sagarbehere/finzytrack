@@ -30,7 +30,10 @@ test.describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] [INV-33] the focus check', () 
     page,
     demo,
   }) => {
-    await page.goto('/accounts')
+    // A page with no reads of its own: since S0329 Accounts reads its tree and balances, and again after an outside
+    // edit; in CI's WebKit the check after the edit got no answer in 30 s (the CI run on 8e64da76; S0329's 3e328f6a moved the
+    // same shape elsewhere). What this flow checks is the shell's, not a page's.
+    await page.goto('/assistant')
     await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /Accounts/ })).toBeVisible()
     const { mod } = await shortcutKeys(page)
     await page.evaluate(() => Reflect.set(window, '__ftS0206', 'kept'))
@@ -59,6 +62,6 @@ test.describe('[BL-0323] [CAP-DATA-EXTERNAL-EDIT] [INV-33] the focus check', () 
 
     expect(await page.evaluate(() => Reflect.get(window, '__ftS0206') as unknown)).toBe('kept')
     await expect(page.getByRole('alertdialog')).toHaveCount(0)
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts')
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI Assistant')
   })
 })

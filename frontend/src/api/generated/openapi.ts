@@ -248,8 +248,25 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The accounts' balances, a page at a time in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, its cleared and pending (!) parts and what a parent holds itself; also money in accounts closed now, the roots' totals and display precision. */
+        /** The accounts' balances, paged in accounts_list's order: Assets, Liabilities and Equity at the end of as_of; Income and Expenses from period_from to as_of. Per commodity, in units (never converted): with all sub-accounts, cleared and pending (!) parts and a parent's own; also money in accounts closed now with close dates, the roots' totals, precision and operating currencies. */
         get: operations["accounts_balances"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/accounts.get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One account in detail: its open (currencies, booking, metadata as written) and close, all-time counts of lines and transactions with its sub-accounts, its balance checks (Beancount's verdict and, when one fails, the ledger's balance minus the check), notes and documents (newest first, each list paged with its own cursor), its investment keys and its newest pad. */
+        get: operations["accounts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -265,7 +282,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the ledger's accounts by name, a page at a time, with their type and open and close dates; parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account. */
+        /** List the ledger's accounts by name, a page at a time, with their type, open and close dates, allowed currencies, the date of their latest line, their bank ids, and the parent each sits under; text finds an account by its name or a bank id. Parents no open names are listed too, marked declared false, for filters only: never use one as a posting's account. */
         get: operations["accounts_list"];
         put?: never;
         post?: never;
@@ -445,6 +462,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/w/{ws}/ops/metadata.vocabulary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The metadata keys an account may carry (spellings, labels, kinds, known values, when each applies) and the booking methods, with the ledger's default. */
+        get: operations["metadata_vocabulary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/w/{ws}/ops/query.sql": {
         parameters: {
             query?: never;
@@ -456,6 +490,40 @@ export interface paths {
         put?: never;
         /** Run one read-only SELECT over the ledger's views (see query.schema) with named parameters. */
         post: operations["query_sql"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/reconcile.propose_check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Propose recording a balance check: what a statement says an account held at the end of a day, one check per commodity, optionally with a pad that fills any difference. Nothing is written: the answer is a plan with its diff and any new ledger errors. An AI's check that the ledger does not agree with is refused (CHECK_DOES_NOT_AGREE). changes_apply applies it. */
+        post: operations["reconcile_propose_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/w/{ws}/ops/reconcile.status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How far each account is reconciled, per commodity, by Beancount's verdicts on its balance checks: the last day passing checks confirm, the newest failing check (the ledger's balance minus the check) and the transactions unconfirmed since. Reconciled means every commodity held in it or below it is covered by a passing check (Beancount's subtree rule). Lists only accounts with a check. */
+        get: operations["reconcile_status"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -729,13 +797,19 @@ export interface components {
         /**
          * AccountBalances
          * @description A page of `accounts.list`'s accounts with their figures (`items`, the cursors; `total` is not counted), the
-         *     roots' figures (on every page) and the precision of each commodity the page shows.
+         *     roots' figures (on every page), the precision of each commodity the page shows and the ledger's operating
+         *     currencies.
          */
         AccountBalances: {
             /** Items */
             items: components["schemas"]["AccountBalance"][];
             /** Next Cursor */
             next_cursor: string | null;
+            /**
+             * Operating Currencies
+             * @description The ledger's operating currencies (option operating_currency), in its order (S0329).
+             */
+            operating_currencies: string[];
             /** Precision */
             precision: components["schemas"]["CommodityPrecision"][];
             /** Prev Cursor */
@@ -746,19 +820,90 @@ export interface components {
             total: number | null;
         };
         /**
+         * AccountCounts
+         * @description All time, in the account and its sub-accounts: postings (`lines`), transactions, and the first and last date.
+         */
+        AccountCounts: {
+            /** First */
+            first: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Last */
+            last: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            /** Lines */
+            lines: number;
+            /** Transactions */
+            transactions: number;
+        };
+        /**
+         * AccountDetails
+         * @description One account: its kind, `declared` (false: a parent no `open` names, with no `open`), its `open` and latest
+         *     `close`, all-time counts with its sub-accounts, a page of its balance checks, notes and documents (newest first),
+         *     its recognised metadata keys, and its newest `pad`.
+         */
+        AccountDetails: {
+            /** Account Kind */
+            account_kind: string | null;
+            checks: components["schemas"]["Page_BalanceCheck_"];
+            close: components["schemas"]["CloseLine"] | null;
+            counts: components["schemas"]["AccountCounts"];
+            /** Declared */
+            declared: boolean;
+            documents: components["schemas"]["Page_AccountDocument_"];
+            last_pad: components["schemas"]["LastPad"] | null;
+            /** Name */
+            name: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            notes: components["schemas"]["Page_AccountNote_"];
+            open: components["schemas"]["OpenLine"] | null;
+            /** Recognised */
+            recognised: components["schemas"]["RecognisedKey"][];
+        };
+        /**
+         * AccountDocument
+         * @description A document of the account: `path` as Beancount has it; `source` `ledger` (a `document` line), `folder` (found
+         *     in the ledger's documents folder: remove the file there to detach it) or null (made by a plugin).
+         */
+        AccountDocument: {
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Path */
+            path: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Source */
+            source: ("ledger" | "folder") | null;
+            target: components["schemas"]["DirectiveRef"] | null;
+        };
+        /**
          * AccountItem
-         * @description One account. `declared` false: a parent that no `open` names, with no dates; use it only in filters, never as a
-         *     posting's account.
+         * @description One account. `declared` false: a parent that no `open` names, with no dates, currencies or bank ids; use it only
+         *     in filters, never as a posting's account. `currencies`: the commodities its `open` allows (null: any).
+         *     `last_line`: the date of the latest posting in it or below it (scheduled ones too; null: none). `parent` and
+         *     `segment`: where it sits in the tree (S0329).
          */
         AccountItem: {
             /** Account Kind */
             account_kind: string | null;
+            /** Bank Ids */
+            bank_ids: components["schemas"]["BankId"][];
             /** Close Date */
             close_date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
+            /** Currencies */
+            currencies: string[] | null;
             /** Declared */
             declared: boolean;
+            /** Last Line */
+            last_line: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
             /** Name */
             name: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -767,13 +912,61 @@ export interface components {
             open_date: (string & {
                 readonly __ftBrand: 'CivilDate';
             }) | null;
+            /**
+             * Parent
+             * @description The account directly above it (null: a root), one of the names this list answers (S0329).
+             */
+            parent: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            /**
+             * Reconciled Kind
+             * @description Of a kind a bank or card statement reconciles (Assets, Liabilities): the Accounts page shows its reconciliation marker (S0337). Which of them has a marker is its checks' and bank ids'.
+             */
+            reconciled_kind: boolean;
+            /**
+             * Segment
+             * @description The part of the name after its parent (a root: its whole name).
+             */
+            segment: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
         /** @enum {string} */
         AccountKind: "Assets" | "Liabilities" | "Equity" | "Income" | "Expenses";
         /**
+         * AccountMark
+         * @description One account with a balance check: `fails` when a commodity fails, `reconciled` when every commodity listed is,
+         *     else `not_reconciled` (a commodity it holds has no check).
+         */
+        AccountMark: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Commodities */
+            commodities: components["schemas"]["CommodityMark"][];
+            state: components["schemas"]["AccountState"];
+        };
+        /** AccountNote */
+        AccountNote: {
+            /** Comment */
+            comment: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            target: components["schemas"]["DirectiveRef"] | null;
+        };
+        /** @enum {string} */
+        AccountState: "fails" | "reconciled" | "not_reconciled";
+        /**
          * AccountUnknownDetails
          * @description The accounts a change names that the ledger does not declare (INV-15; S0236, `transactions.add`), each once, in
-         *     the order the request gave them. Compared exactly as written: no case folding, no Unicode normalizing.
+         *     the order the request gave them, or the one name `accounts.get` was asked for that the ledger does not have
+         *     (S0325). Compared exactly as written: no case folding, no Unicode normalizing.
          */
         AccountUnknownDetails: {
             /** Accounts */
@@ -1700,6 +1893,21 @@ export interface components {
             status: "queued" | "pending" | "applied" | "not_applied" | "unknown";
         };
         /**
+         * AppliesTo
+         * @description The accounts a field belongs to: one of `kinds` (the canonical kind, ADR-0024), and, when `cash_only`, only an
+         *     account that holds or allows no security: every commodity its `open` names and every commodity it or an account
+         *     under it has a posting in is money (an `open` that names none counts until a security is posted). A commodity is
+         *     money when the ledger marks it a currency; one with no record yet is money when it is an operating currency or a
+         *     code that was ever a country's money in ISO 4217 (EUR, or BEF), and a security otherwise (a fund's code, or gold:
+         *     XAU).
+         */
+        AppliesTo: {
+            /** Cash Only */
+            cash_only: boolean;
+            /** Kinds */
+            kinds: components["schemas"]["AccountKind"][];
+        };
+        /**
          * ApplyInput
          * @description Which kept plan to save: its id, the preview hash the caller was shown, and the keys of the new errors it accepts
          *     (exactly the plan's, or none when it has none: `ACK_REQUIRED`, `ACK_UNEXPECTED`).
@@ -1739,6 +1947,55 @@ export interface components {
             /** Units */
             units: string & {
                 readonly __ftBrand: 'Money';
+            };
+        };
+        /**
+         * BalanceCheck
+         * @description A balance check (`balance`): `day_end` is the day whose end it checks (its date is the day after), `amount` as
+         *     written, `passes` Beancount's verdict, `off_by` Beancount's difference when it fails (the ledger's balance minus
+         *     the check's amount: -157.00 means the ledger has 157.00 less), `pad` the padding that fed it, `tolerance` how far
+         *     the ledger may be off and still pass. `target` null: no file holds it (a plugin's), so nothing can edit it.
+         */
+        BalanceCheck: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Commodity */
+            commodity: string;
+            /** Day End */
+            day_end: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Off By */
+            off_by: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+            pad: components["schemas"]["PadFill"] | null;
+            /** Passes */
+            passes: boolean;
+            target: components["schemas"]["DirectiveRef"] | null;
+            /**
+             * Tolerance
+             * @description How far the ledger may be off and still pass, as Beancount computes it: the check's own ~ tolerance, else 2 x the ledger's tolerance_multiplier x one unit of the amount's last written decimal (6992.00 EUR: 0.010), else 0 for an amount written with no decimals; null when the multiplier is no number (S0328).
+             */
+            tolerance: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+        };
+        /**
+         * BankId
+         * @description A bank id on the account's `open`, its key as found (`account_number`, `ofx-bank-id`); an `ofx-bank-id` that
+         *     holds several ids, separated by spaces, gives one item per id.
+         */
+        BankId: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: string & {
+                readonly __ftBrand: 'UntrustedText';
             };
         };
         /**
@@ -1794,6 +2051,23 @@ export interface components {
             path: string;
             /** Reachable */
             reachable: boolean;
+        };
+        /**
+         * BookingItem
+         * @description One of Beancount's booking methods: its name as written on an `open`, its label, one plain line, and whether it
+         *     can be used (`why_not` says why not; null when it can).
+         */
+        BookingItem: {
+            /** Available */
+            available: boolean;
+            /** Label */
+            label: string;
+            /** Line */
+            line: string;
+            /** Method */
+            method: string;
+            /** Why Not */
+            why_not: string | null;
         };
         /**
          * BootData
@@ -2454,6 +2728,79 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /**
+         * CheckAmount
+         * @description What the statement says the account held of one commodity, with its sign as the ledger stores it (MR14:
+         *     never read from the account's kind): `{number: "-1212.65", commodity: "EUR"}` for a card that owes 1,212.65.
+         */
+        CheckAmount: {
+            /** Commodity */
+            commodity: string;
+            /** Number */
+            number: string;
+        };
+        /** CheckDoesNotAgreeError */
+        CheckDoesNotAgreeError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "CHECK_DOES_NOT_AGREE";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            /** Details */
+            details: null;
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /**
+         * CloseLine
+         * @description The account's latest `close`, with its `reason` as written (null: none).
+         */
+        CloseLine: {
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Key Digest */
+            key_digest: string | null;
+            /** Reason */
+            reason: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
+        /**
+         * ClosedAccount
+         * @description One closed account below, with the date of its `close` and what it holds itself, in each commodity it holds a
+         *     non-zero amount in (S0329, BL-0561): one term of `InClosedAccounts.units`.
+         */
+        ClosedAccount: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Close Date */
+            close_date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Units */
+            units: components["schemas"]["ClosedUnits"][];
+        };
         /** ClosedUnits */
         ClosedUnits: {
             /** Commodity */
@@ -2490,6 +2837,56 @@ export interface components {
             };
         };
         /**
+         * CommodityMark
+         * @description One commodity of an account: its state and what the marker's detail says.
+         */
+        CommodityMark: {
+            /** Commodity */
+            commodity: string;
+            /**
+             * Failing Below
+             * @description How many accounts below this one have a failing check in it (each makes it fail here too).
+             */
+            failing_below: number;
+            newest_failing: components["schemas"]["FailingCheck"] | null;
+            /**
+             * Older Failing
+             * @description How many older checks also fail.
+             */
+            older_failing: number;
+            /**
+             * Pending After Through
+             * @description How many of those are pending (!).
+             */
+            pending_after_through: number | null;
+            /**
+             * Reconciled Through
+             * @description The last day the ledger agrees with a passing check (the day before the check's date): the oldest, over the accounts (this one or below it) that hold it, have a check in it or a line in it after that day, of the newest passing check on each or above it up to this one; null when one of them has none.
+             */
+            reconciled_through: (string & {
+                readonly __ftBrand: 'CivilDate';
+            }) | null;
+            state: components["schemas"]["CommodityState"];
+            /**
+             * Through Account
+             * @description The account that check is on: this one, or one below it (null with reconciled_through).
+             */
+            through_account: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+            through_check: components["schemas"]["ThroughCheck"] | null;
+            /**
+             * Transactions Since
+             * @description Transactions after reconciled_through, up to as_of, in this commodity, that no check has confirmed: a line on this account or below it on or after the newest passing check over that line's account.
+             */
+            transactions_since: number | null;
+            /**
+             * Unchecked Holders
+             * @description How many accounts, this one or below it, hold it (or have a line in it after the date the checks give) with no check in it on themselves or on an account above them up to this one (each leaves it never_checked).
+             */
+            unchecked_holders: number;
+        };
+        /**
          * CommodityPrecision
          * @description How many decimals to show a commodity with: the ledger's display precision, else 2.
          */
@@ -2499,6 +2896,8 @@ export interface components {
             /** Digits */
             digits: number;
         };
+        /** @enum {string} */
+        CommodityState: "fails" | "reconciled" | "never_checked";
         /** CommodityTotal */
         CommodityTotal: {
             /** Commodity */
@@ -2723,6 +3122,27 @@ export interface components {
              * @enum {string}
              */
             kind: "delete";
+        };
+        /**
+         * DirectiveRef
+         * @description A reference to a directive that is not a transaction (conventions §4): what an edit or delete targets.
+         */
+        DirectiveRef: {
+            /** Account */
+            account: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Key Digest */
+            key_digest: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "balance" | "note" | "document";
         };
         /** DiscardDraft */
         DiscardDraft: {
@@ -3109,6 +3529,50 @@ export interface components {
              */
             kind: "drops_import_key";
         };
+        /**
+         * EarlierPadFillsSecurityDetails
+         * @description The older pad that would fill a new balance check with a security's units, with no cost (S2000 fix round 3,
+         *     `reconcile.propose_check`; owner, 2026-12-16: "Refuse, same as a new pad (Recommended)"): its date, the account it
+         *     pads (the checked account or one above it) and its source, and the security; the pad to change or remove first.
+         */
+        EarlierPadFillsSecurityDetails: {
+            /** Account */
+            account: string;
+            /** Commodity */
+            commodity: string;
+            /** Pad Date */
+            pad_date: string;
+            /** Source */
+            source: string;
+        };
+        /** EarlierPadFillsSecurityError */
+        EarlierPadFillsSecurityError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "EARLIER_PAD_FILLS_SECURITY";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["EarlierPadFillsSecurityDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
         /** EditSentToAddError */
         EditSentToAddError: {
             /**
@@ -3406,6 +3870,11 @@ export interface components {
             data: components["schemas"]["AccountBalances"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[AccountDetails] */
+        Envelope_AccountDetails_: {
+            data: components["schemas"]["AccountDetails"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[ActivityPage] */
         Envelope_ActivityPage_: {
             data: components["schemas"]["ActivityPage"];
@@ -3496,6 +3965,11 @@ export interface components {
             data: components["schemas"]["Page_AccountItem_"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Page[AccountMark]] */
+        Envelope_Page_AccountMark__: {
+            data: components["schemas"]["Page_AccountMark_"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[Page[TransactionBlock]] */
         Envelope_Page_TransactionBlock__: {
             data: components["schemas"]["Page_TransactionBlock_"];
@@ -3566,6 +4040,11 @@ export interface components {
             data: components["schemas"]["VersionData"];
             meta: components["schemas"]["Meta"];
         };
+        /** Envelope[Vocabulary] */
+        Envelope_Vocabulary_: {
+            data: components["schemas"]["Vocabulary"];
+            meta: components["schemas"]["Meta"];
+        };
         /** Envelope[WorkspacesData] */
         Envelope_WorkspacesData_: {
             data: components["schemas"]["WorkspacesData"];
@@ -3574,8 +4053,76 @@ export interface components {
         /** ErrorEnvelope */
         ErrorEnvelope: {
             /** Error */
-            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
+            error: components["schemas"]["ValidationFailedError"] | components["schemas"]["RouteNotFoundError"] | components["schemas"]["WorkspaceUnknownError"] | components["schemas"]["WorkspaceNotOpenError"] | components["schemas"]["WorkspaceNotReadyError"] | components["schemas"]["MirrorUnavailableError"] | components["schemas"]["MirrorNotUpdatedError"] | components["schemas"]["EngineQueueFullError"] | components["schemas"]["JobCancelledError"] | components["schemas"]["EngineStoppedError"] | components["schemas"]["EngineUnavailableError"] | components["schemas"]["ChangeOutcomeUnknownError"] | components["schemas"]["LedgerExternallyChangedError"] | components["schemas"]["LedgerChangingError"] | components["schemas"]["WritesPausedError"] | components["schemas"]["ChangeNotSavedError"] | components["schemas"]["AckRequiredError"] | components["schemas"]["AccountUnknownError"] | components["schemas"]["PadNotOfferedError"] | components["schemas"]["EarlierPadFillsSecurityError"] | components["schemas"]["CheckDoesNotAgreeError"] | components["schemas"]["EditSentToAddError"] | components["schemas"]["AckUnexpectedError"] | components["schemas"]["WriteRefusedUnintendedChangeError"] | components["schemas"]["WriteRefusedCheckFailedError"] | components["schemas"]["EncryptedFileNotEditableError"] | components["schemas"]["LedgerFileTooLargeError"] | components["schemas"]["PlanExpiredError"] | components["schemas"]["PlanUnknownError"] | components["schemas"]["PlanNotProposedByCallerError"] | components["schemas"]["PlanAlreadyConfirmedError"] | components["schemas"]["PreviewStaleError"] | components["schemas"]["TrailUnavailableError"] | components["schemas"]["ChangeNotFoundError"] | components["schemas"]["TrailUnreadableError"] | components["schemas"]["TrailRecordsDamagedError"] | components["schemas"]["TrailSetAsideFailedError"] | components["schemas"]["TrailRecordUnreadableError"] | components["schemas"]["ChangeNotAppliedError"] | components["schemas"]["ChangeNotSettledError"] | components["schemas"]["ChangeRecordedByNewerError"] | components["schemas"]["ChangeFollowedByNewerError"] | components["schemas"]["ChangeIsAnUndoError"] | components["schemas"]["ChangeAlreadyUndoneError"] | components["schemas"]["ChangeTouchedLaterError"] | components["schemas"]["ChangeTouchedLaterUndoneError"] | components["schemas"]["ChangeChangedOutsideError"] | components["schemas"]["UndoOrderUnknownError"] | components["schemas"]["UnpromotedMutatorOnRealLedgerError"] | components["schemas"]["LedgerUnavailableError"] | components["schemas"]["WsConfigInvalidError"] | components["schemas"]["NewerWorkspaceError"] | components["schemas"]["RecoveryBlockedError"] | components["schemas"]["AppConfigInvalidError"] | components["schemas"]["NewerAppStateError"] | components["schemas"]["AppConfigUnreadableError"] | components["schemas"]["WorkspaceNotOpenedError"] | components["schemas"]["OpenUnderWayError"] | components["schemas"]["SwitchBrokenError"] | components["schemas"]["ConfirmationChangedError"] | components["schemas"]["CallerNotAllowedError"] | components["schemas"]["RequestTooLargeError"] | components["schemas"]["SessionUnknownError"] | components["schemas"]["SessionHeldError"] | components["schemas"]["RequestIdReusedError"] | components["schemas"]["DraftUnknownError"] | components["schemas"]["DraftStaleError"] | components["schemas"]["DraftsFullError"] | components["schemas"]["DraftTooLargeError"] | components["schemas"]["DraftHeldError"] | components["schemas"]["DraftSavedError"] | components["schemas"]["DraftUnsettledError"] | components["schemas"]["DraftProposedError"] | components["schemas"]["TargetChangedError"] | components["schemas"]["TargetAmbiguousError"] | components["schemas"]["TargetNotEditableError"] | components["schemas"]["IdentityKeyError"] | components["schemas"]["NothingToChangeError"] | components["schemas"]["DraftUnreadableError"] | components["schemas"]["DraftNewerError"] | components["schemas"]["SessionUnreadableError"] | components["schemas"]["CursorStaleError"] | components["schemas"]["CursorMismatchError"] | components["schemas"]["QueryRefusedError"] | components["schemas"]["OperationUnknownError"] | components["schemas"]["AgentAccessOffError"] | components["schemas"]["AgentNoKeyError"] | components["schemas"]["AgentReadOnlyError"] | components["schemas"]["AgentChangeLimitError"] | components["schemas"]["AgentSwitchNotSavedError"] | components["schemas"]["AgentKeysUnavailableError"] | components["schemas"]["AgentKeysFullError"] | components["schemas"]["AgentKeyNameTakenError"] | components["schemas"]["AgentKeyUnknownError"] | components["schemas"]["AgentKeyRevokedError"] | components["schemas"]["AgentKeyNotRevokedError"] | components["schemas"]["AgentKeysNotSavedError"] | components["schemas"]["AgentKeyBlockedError"] | components["schemas"]["AgentKeyRevokeNotSavedError"] | components["schemas"]["BusyError"] | components["schemas"]["InternalError"];
             meta: components["schemas"]["Meta"];
+        };
+        /**
+         * FailingCheck
+         * @description The newest failing check: the day whose end it checks, its amount (`expected`) and Beancount's difference
+         *     (`off_by`, the ledger's balance minus the check: -157.00 means the ledger needs +157.00).
+         */
+        FailingCheck: {
+            /** Day End */
+            day_end: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Expected */
+            expected: string & {
+                readonly __ftBrand: 'Money';
+            };
+            /** Off By */
+            off_by: string & {
+                readonly __ftBrand: 'Money';
+            };
+            target: components["schemas"]["DirectiveRef"] | null;
+        };
+        /**
+         * FieldItem
+         * @description One account key Finzytrack knows. `spellings`: every spelling it reads, the kebab-case one first (write a new
+         *     value under the spelling the account already has). `kind`: `list` (one of `values`), `text`, `date` (a Beancount
+         *     date), `percent` (written as typed, `4.50%`), `account` (an existing account of `account_kinds`), `commodity`.
+         *     `values` is null for a field that is not a list, `requires` for one that needs no other key, `account_kinds` for
+         *     one that is not an account.
+         */
+        FieldItem: {
+            /** Account Kinds */
+            account_kinds: components["schemas"]["AccountKind"][] | null;
+            applies_to: components["schemas"]["AppliesTo"];
+            /** Hint */
+            hint: string;
+            /** Key */
+            key: string;
+            kind: components["schemas"]["FieldKind"];
+            /** Label */
+            label: string;
+            requires: components["schemas"]["FieldRequires"] | null;
+            /** Spellings */
+            spellings: string[];
+            /** Values */
+            values: components["schemas"]["FieldValue"][] | null;
+        };
+        /** @enum {string} */
+        FieldKind: "list" | "text" | "date" | "percent" | "account" | "commodity";
+        /**
+         * FieldRequires
+         * @description The other key the field needs, and the values of it under which the field applies: compare the account's value
+         *     with spaces trimmed and the case folded (`Savings` and ` savings ` name `savings`).
+         */
+        FieldRequires: {
+            /** Key */
+            key: string;
+            /** Values */
+            values: string[];
+        };
+        /**
+         * FieldValue
+         * @description A known value of a list field, as Finzytrack writes it, and its label.
+         */
+        FieldValue: {
+            /** Label */
+            label: string;
+            /** Value */
+            value: string;
         };
         /**
          * FileDiff
@@ -3736,13 +4283,16 @@ export interface components {
         };
         /**
          * InClosedAccounts
-         * @description What closed accounts below the account hold themselves: how many hold money, and the sums per commodity.
-         *     Closed means closed now: an account with a `close` at any date, also one after `as_of`, so at a past `as_of` this
-         *     may count money that was then in an open account.
+         * @description What closed accounts below the account hold themselves: how many hold money, the sums per commodity, and each
+         *     of those accounts by name (`items`, by name). Closed means closed now: an account with a `close` at any date, also
+         *     one after `as_of` (its `close_date` then says so), so at a past `as_of` this may count money that was then in an
+         *     open account.
          */
         InClosedAccounts: {
             /** Accounts */
             accounts: number;
+            /** Items */
+            items: components["schemas"]["ClosedAccount"][];
             /** Units */
             units: components["schemas"]["ClosedUnits"][];
         };
@@ -3888,6 +4438,20 @@ export interface components {
             path: string;
         };
         KeyName: string;
+        /**
+         * LastPad
+         * @description The account's newest `pad`: its date and the account it padded from.
+         */
+        LastPad: {
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Source */
+            source: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
         /** LedgerChangingError */
         LedgerChangingError: {
             /**
@@ -4320,20 +4884,6 @@ export interface components {
             value: string | null;
         };
         /**
-         * MetaItem
-         * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
-         */
-        MetaItem: {
-            /** Key */
-            key: string & {
-                readonly __ftBrand: 'UntrustedText';
-            };
-            /** Value */
-            value: string & {
-                readonly __ftBrand: 'UntrustedText';
-            };
-        };
-        /**
          * MetaValue
          * @description One metadata value of a new transaction or posting, typed (ADR-0026).
          */
@@ -4490,15 +5040,20 @@ export interface components {
         };
         /**
          * NewLedgerError
-         * @description A ledger error the plan would add (ADR-0067: advice, never a block), keyed for the acknowledgement: Beancount's
-         *     type and message, and the account and date of the entry it names when that entry has them (a balance assertion
-         *     does; a transaction names no one account: null).
+         * @description What a save must acknowledge (ADR-0067: never a block), keyed for the acknowledgement: either a ledger error the
+         *     plan would add (`advice` false: Beancount's type and message), or Finzytrack's own advice on the plan (`advice`
+         *     true, S2000: the ledger gets no error; its type is Finzytrack's, `BalanceCheckExists` "this account already has a
+         *     check of that commodity at the end of that day", `PadFillsMore` "the pad also fills a commodity or an account the
+         *     check does not name"), and the account and date of the entry it names when that entry has them (a balance
+         *     assertion does; a transaction names no one account: null).
          */
         NewLedgerError: {
             /** Account */
             account: (string & {
                 readonly __ftBrand: 'UntrustedText';
             }) | null;
+            /** Advice */
+            advice: boolean;
             /** Date */
             date: (string & {
                 readonly __ftBrand: 'CivilDate';
@@ -4708,6 +5263,25 @@ export interface components {
             retryable: boolean;
         };
         /**
+         * OpenLine
+         * @description The account's `open` (its earliest): `currencies` null allows any; `booking` null: the ledger's default;
+         *     `key_digest` null: no file holds it (a plugin's), so nothing can edit it.
+         */
+        OpenLine: {
+            /** Booking */
+            booking: string | null;
+            /** Currencies */
+            currencies: string[] | null;
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Key Digest */
+            key_digest: string | null;
+            /** Meta */
+            meta: components["schemas"]["app__accounts__operations__MetaItem"][];
+        };
+        /**
          * OpenRequest
          * @description `retry`: the user's Retry; `confirm`: the id of a blocked screen's offer (`RecoveryOffer.confirm`), a Retry
          *     with that action first (the module's docstring). No path and no hash: the action is the server's own report's.
@@ -4802,10 +5376,117 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             };
         };
+        /**
+         * PadFill
+         * @description The padding Beancount made for a check: the `pad`'s date and source account, and the amount it padded into
+         *     this account (null when it cannot be told).
+         */
+        PadFill: {
+            /** Date */
+            date: string & {
+                readonly __ftBrand: 'CivilDate';
+            };
+            /** Source */
+            source: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Units */
+            units: (string & {
+                readonly __ftBrand: 'Money';
+            }) | null;
+        };
+        /**
+         * PadNotOfferedDetails
+         * @description Why a `pad` is not offered with a balance check (S2000, `reconcile.propose_check`; BL-0645; conventions §1): a
+         *     pad could add a security's units with no cost. `holds_security`: the account or an account under it holds or allows
+         *     a security; `checks_security`: the check names one (owner, 2026-12-16: "Refuse Pad for a security");
+         *     `pads_security`: Beancount's own load of the plan shows the pad filling one, for a later check that fails today
+         *     (owner, 2026-12-16: "Ask Beancount, then refuse/advise"; a pad fills the next failing check of every commodity on
+         *     the account and the accounts under it).
+         */
+        PadNotOfferedDetails: {
+            /**
+             * Why
+             * @enum {string}
+             */
+            why: "holds_security" | "checks_security" | "pads_security";
+        };
+        /** PadNotOfferedError */
+        PadNotOfferedError: {
+            /**
+             * Class
+             * @constant
+             */
+            class: "contract_refused";
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            code: "PAD_NOT_OFFERED";
+            /** Correlation Id */
+            correlation_id: string;
+            /** Data Safe */
+            data_safe: boolean;
+            details: components["schemas"]["PadNotOfferedDetails"];
+            /** Issues */
+            issues: components["schemas"]["Issue"][];
+            /** Message */
+            message: string;
+            /** Next Step */
+            next_step: string;
+            /** Retry After Ms */
+            retry_after_ms: number | null;
+            /** Retryable */
+            retryable: boolean;
+        };
+        /** Page[AccountDocument] */
+        Page_AccountDocument_: {
+            /** Items */
+            items: components["schemas"]["AccountDocument"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
         /** Page[AccountItem] */
         Page_AccountItem_: {
             /** Items */
             items: components["schemas"]["AccountItem"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[AccountMark] */
+        Page_AccountMark_: {
+            /** Items */
+            items: components["schemas"]["AccountMark"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[AccountNote] */
+        Page_AccountNote_: {
+            /** Items */
+            items: components["schemas"]["AccountNote"][];
+            /** Next Cursor */
+            next_cursor: string | null;
+            /** Prev Cursor */
+            prev_cursor: string | null;
+            /** Total */
+            total: number | null;
+        };
+        /** Page[BalanceCheck] */
+        Page_BalanceCheck_: {
+            /** Items */
+            items: components["schemas"]["BalanceCheck"][];
             /** Next Cursor */
             next_cursor: string | null;
             /** Prev Cursor */
@@ -5331,6 +6012,36 @@ export interface components {
             steps?: components["schemas"]["StepInput"][] | null;
         };
         /**
+         * ProposeCheck
+         * @description A balance check to record (the module's docstring, step 1). Example: the end of 2026-11-30, the bank says
+         *     6,992.50 EUR, any difference padded from Equity:Adjustments: `{account: "Assets:Bank:Checking", day_end:
+         *     "2026-11-30", amounts: [{number: "6992.50", commodity: "EUR"}], pad_from: "Equity:Adjustments"}`.
+         */
+        ProposeCheck: {
+            /**
+             * Account
+             * @description The account the statement is for.
+             */
+            account: string;
+            /**
+             * Amounts
+             * @description What the account held at the end of that day, one amount per commodity, signed as the ledger stores it.
+             */
+            amounts: components["schemas"]["CheckAmount"][];
+            /**
+             * Day End
+             * @description The day whose end the statement's balance is for (YYYY-MM-DD). The check is written dated the next day, as Beancount reads a balance at the start of its day.
+             */
+            day_end: string;
+            /**
+             * Pad From
+             * @description Optional: an account to fill any difference from (Beancount's pad), dated day_end. It hides where a difference came from; leave it out unless the user asked for it. Offered only on an account with no accounts under it; check and pad the sub-account the difference belongs to.
+             */
+            pad_from?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /**
          * ProposeDelete
          * @description The transactions to delete, each as the caller read it.
          */
@@ -5468,6 +6179,21 @@ export interface components {
             topic: string;
         };
         /**
+         * RecognisedKey
+         * @description One of the account's own metadata keys that Finzytrack recognises (`key` in kebab case), the spelling the ledger
+         *     wrote, and whether it applies to this account (false: kept, but not used for an account like this one).
+         */
+        RecognisedKey: {
+            /** Applies */
+            applies: boolean;
+            /** Key */
+            key: string;
+            /** Spelling Found */
+            spelling_found: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+        };
+        /**
          * RecordedBreak
          * @description A reconciled balance the change breaks, as its record holds it (S0239; the `Proposal`'s `BrokenBalanceItem`, its
          *     account and commodity untrusted: a record is a file another program could write), with its account's canonical
@@ -5568,9 +6294,10 @@ export interface components {
         };
         /**
          * RecordedError
-         * @description A new ledger error the change was saved with (S0256; ADR-0067: "Saved with 1 warning accepted"), as its record
-         *     holds it: its key (as in `acknowledged_error_keys`), Beancount's type and message, and the account and date of the
-         *     entry it names (null when that entry has none). Texts untrusted.
+         * @description A new ledger error, or a piece of Finzytrack's advice, the change was saved with (S0256; ADR-0067: "Saved with 1
+         *     warning accepted"), as its record holds it: its key (as in `acknowledged_error_keys`), its type and message
+         *     (Beancount's, or for advice Finzytrack's own type, `BalanceCheckExists` or `PadFillsMore`, S2000), and the account
+         *     and date of the entry it names (null when that entry has none). Texts untrusted.
          */
         RecordedError: {
             /** Account */
@@ -6449,6 +7176,19 @@ export interface components {
             /** Targets */
             targets: components["schemas"]["HeldTargetAnswer"][];
         };
+        /**
+         * ThroughCheck
+         * @description The newest passing check: its reference (null: no file holds it), its amount as written and the padding that
+         *     fed it (a padded check counts as reconciled; the amount padded is shown).
+         */
+        ThroughCheck: {
+            /** Amount */
+            amount: string & {
+                readonly __ftBrand: 'Money';
+            };
+            pad: components["schemas"]["PadFill"] | null;
+            target: components["schemas"]["DirectiveRef"] | null;
+        };
         /** TrailRecordUnreadableError */
         TrailRecordUnreadableError: {
             /**
@@ -6653,7 +7393,7 @@ export interface components {
             /** Document Count */
             document_count: number;
             /** Documents */
-            documents: components["schemas"]["MetaItem"][];
+            documents: components["schemas"]["app__transactions__propose__MetaItem"][];
             /** Flag */
             flag: string | null;
             /** Id */
@@ -6667,7 +7407,7 @@ export interface components {
                 readonly __ftBrand: 'UntrustedText';
             })[];
             /** Metadata */
-            metadata: components["schemas"]["MetaItem"][];
+            metadata: components["schemas"]["app__transactions__propose__MetaItem"][];
             /** Narration */
             narration: string & {
                 readonly __ftBrand: 'UntrustedText';
@@ -6942,6 +7682,19 @@ export interface components {
             ledger_version: string & {
                 readonly __ftBrand: 'LedgerVersion';
             };
+        };
+        /**
+         * Vocabulary
+         * @description The account keys Finzytrack knows, in one order, and the booking methods in Beancount's order with the ledger's
+         *     own default.
+         */
+        Vocabulary: {
+            /** Booking */
+            booking: components["schemas"]["BookingItem"][];
+            /** Default Booking */
+            default_booking: string;
+            /** Fields */
+            fields: components["schemas"]["FieldItem"][];
         };
         /**
          * WorkspaceEntry
@@ -7319,6 +8072,35 @@ export interface components {
             next_step: string;
             /** Retryable */
             retryable: boolean;
+        };
+        /**
+         * MetaItem
+         * @description A metadata key and its value as the ledger writes it (an amount `10.50 USD`, a boolean `TRUE`, a date or a
+         *     number as its text; null: the key has no value).
+         */
+        app__accounts__operations__MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: (string & {
+                readonly __ftBrand: 'UntrustedText';
+            }) | null;
+        };
+        /**
+         * MetaItem
+         * @description A metadata key and its value as the mirror holds it, as text (`TRUE`/`FALSE`, `10.50 USD` for an amount).
+         */
+        app__transactions__propose__MetaItem: {
+            /** Key */
+            key: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
+            /** Value */
+            value: string & {
+                readonly __ftBrand: 'UntrustedText';
+            };
         };
     };
     responses: never;
@@ -7884,11 +8666,52 @@ export interface operations {
             };
         };
     };
+    accounts_get: {
+        parameters: {
+            query: {
+                /** @description The account's full name. */
+                account: string;
+                checks_cursor?: string | null;
+                notes_cursor?: string | null;
+                documents_cursor?: string | null;
+                /** @description The size of each list's page. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_AccountDetails_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     accounts_list: {
         parameters: {
             query?: {
                 cursor?: string | null;
                 limit?: number;
+                /** @description Only accounts whose name or bank id (account_number, an ofx-bank-id) contains this text, ASCII case ignored. */
+                text?: string | null;
             };
             header?: never;
             path: {
@@ -8273,6 +9096,37 @@ export interface operations {
             };
         };
     };
+    metadata_vocabulary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Vocabulary_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     query_sql: {
         parameters: {
             query?: never;
@@ -8295,6 +9149,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Envelope_SqlRows_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_propose_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeCheck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Proposal_"];
+                };
+            };
+            /** @description An error, in the envelope (ARCHITECTURE.md §6). */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reconcile_status: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+                /** @description Only this account (its full name). */
+                account?: string | null;
+                /** @description With account: also the accounts below it. */
+                subtree?: boolean;
+                /** @description Read the marks at the end of this day (YYYY-MM-DD): checks dated after the next day are ignored; none: every check. */
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                ws: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Envelope_Page_AccountMark__"];
                 };
             };
             /** @description An error, in the envelope (ARCHITECTURE.md §6). */

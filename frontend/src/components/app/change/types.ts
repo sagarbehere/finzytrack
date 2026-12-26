@@ -57,6 +57,8 @@ interface ShownError {
   readonly message: string
   readonly account: string | null
   readonly date: string | null
+  /** Finzytrack's own advice, not a ledger error (S2000; a proposal's only: a saved record tells it by its type). */
+  readonly advice?: boolean
 }
 
 export interface ShownDelta {

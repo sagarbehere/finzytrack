@@ -599,7 +599,7 @@ function clearFilters(): void {
               action="Clear filters"
               @action="clearFilters"
             />
-            <EmptyState v-else title="No changes yet." body="Changes you or an agent save appear here." />
+            <EmptyState v-else title="No changes yet." body="Changes you or an AI save appear here." />
           </template>
         </DataTable>
       </template>

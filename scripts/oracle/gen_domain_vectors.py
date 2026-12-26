@@ -298,7 +298,8 @@ def gen_balance(case: dict[str, Any]) -> dict[str, Any]:
     out = {"errors": messages(errors), "tolerance": num(balance_ops.get_balance_tolerance(entry, options_map)),
            "actual": num(actual), "difference": num(actual - entry.amount.number)}
     inp = {"options": options, "account": case["account"], "amount": case["amount"],
-           "tolerance": case.get("tolerance"), "ledger": text}
+           "tolerance": case.get("tolerance"), "multiplier": num(options_map["tolerance_multiplier"]),
+           "ledger": text}
     return {"input": inp, "output": out}
 
 

@@ -63,6 +63,7 @@ from app.platform.engine import (
     PreviewFile,
     PreviewOld,
     PreviewOutcome,
+    PreviewPad,
     PreviewPosting,
     PreviewSplice,
     PreviewStale,
@@ -81,7 +82,7 @@ from app.platform.engine import (
     UnlistedFolder,
 )
 
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 MAX_LINE_BYTES = 256 * 1024 * 1024
 """The protocol's line guard (S0120, ADR-0008 amendment of 2026-11-15): against a broken engine, far above any ledger
 file. A request over it is not sent (`too_large`); a reply over it is cut and is a violation; the engine refuses an
@@ -782,6 +783,7 @@ _PREVIEW = frozenset(
         "net_effect",
         "entries",
         "later",
+        "pads",
     }
 )
 CHANGE_ID = re.compile(r"[0-9a-z][0-9a-z-]{0,63}")
@@ -857,6 +859,27 @@ def _delta(value: object) -> PreviewDelta:
         account=_name(o["account"], "account"),
         commodity=_name(o["commodity"], "commodity"),
         delta=cast("str", _plain_number(o["delta"], "delta")),
+    )
+
+
+_PAD_KEYS: frozenset[str] = frozenset(
+    {"pad_date", "account", "source", "amount", "commodity", "check_account", "check_date", "new_pad", "new_check"}
+)
+
+
+def _pad(value: object) -> PreviewPad:
+    """Protocol v7 (S2000): one fill of the plan's pads (`PreviewPad`), each field as the schema checks it."""
+    o = _keys(value, _PAD_KEYS, "a pad's fill")
+    return PreviewPad(
+        pad_date=cast("str", _iso_date(o["pad_date"], "pad_date")),
+        account=_name(o["account"], "account"),
+        source=_name(o["source"], "source"),
+        amount=cast("str", _plain_number(o["amount"], "amount")),
+        commodity=_name(o["commodity"], "commodity"),
+        check_account=_name(o["check_account"], "check_account"),
+        check_date=cast("str", _iso_date(o["check_date"], "check_date")),
+        new_pad=_bool(o["new_pad"], "new_pad"),
+        new_check=_bool(o["new_check"], "new_check"),
     )
 
 
@@ -1001,6 +1024,7 @@ def _preview(result: Mapping[str, object]) -> PreviewAnswer:
         net_effect=tuple(_delta(x) for x in _list(o["net_effect"], "net_effect")),
         entries=None if o["entries"] is None else tuple(_entry(x) for x in _list(o["entries"], "entries")),
         later=_later(o["later"]),
+        pads=tuple(_pad(x) for x in _list(o["pads"], "pads")),
     )
 
 

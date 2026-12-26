@@ -18,7 +18,7 @@ from __future__ import annotations
 import functools
 import threading
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -33,7 +33,15 @@ from app.platform.trail import TrailPolicy
 from app.workspaces.applies import WorkspaceApplies
 from tests.api.support import create_app
 from tests.mcp.support import Agent, data_of, error_of
-from tests.ops.test_operations_real_engine import DEADLINE, ENGINE_VENV, call, ledger_bytes, started, stopped
+from tests.ops.test_operations_real_engine import (
+    DEADLINE,
+    ENGINE_VENV,
+    call,
+    ledger_bytes,
+    newline_of,
+    started,
+    stopped,
+)
 
 pytestmark = [
     pytest.mark.needs_process_control,
@@ -80,6 +88,7 @@ class Rig:
     key: str
     folder: Path
     log: Logged
+    newline: bytes | None = None  # the line ending `rig_newline` gave every line of the root file (S2002)
 
     def tool(self, name: str, **arguments: Any) -> dict[str, Any]:
         return self.agent.call(name, {"workspace": self.key, **arguments})
@@ -98,14 +107,31 @@ def a_key(user: main.UserContainer) -> str:
 
 @pytest.fixture
 def rig(tmp_path: Path) -> Iterator[Rig]:
+    yield from rigged(tmp_path, lambda root: root + OURS)
+
+
+def with_newline(data: bytes, nl: bytes) -> bytes:
+    """`data` with every line ended by `nl` (the demo root is CRLF in a Windows checkout, LF elsewhere; S2002)."""
+    return data.replace(b"\r\n", b"\n").replace(b"\n", nl)
+
+
+@pytest.fixture(params=[b"\n", b"\r\n"], ids=["lf", "crlf"])
+def rig_newline(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Rig]:
+    """A rig whose root file ends every line with the param, the same on every OS (S2002: S2001's test assumed LF and
+    failed on the Windows runner, where git checks the demo ledger out with CRLF)."""
+    nl: bytes = request.param
+    yield from rigged(tmp_path, lambda root: with_newline(root + OURS, nl), nl)
+
+
+def rigged(tmp_path: Path, root_bytes: Callable[[bytes], bytes], newline: bytes | None = None) -> Iterator[Rig]:
     log = Logged()
-    user = started(tmp_path, lambda root: root + OURS, log)
+    user = started(tmp_path, root_bytes, log)
     try:
         assert user.agent_switch.turn(on=True)
         key = user.current_workspace().key
         assert key is not None
         agent = Agent(create_app(lambda: user, fresh_agents=True), client=CLIENT, key=a_key(user))
-        yield Rig(user, agent, key, tmp_path / "Demo", log)
+        yield Rig(user, agent, key, tmp_path / "Demo", log, newline)
     finally:
         stopped(user)
 
@@ -178,6 +204,101 @@ def test_an_agent_applies_its_own_plan_activity_lists_it_not_reviewed_with_undo_
     text = repr(rig.log.lines)
     for sent in (REASON, PAYEE, CLIENT, KEY_NAME, "s0317-sent"):
         assert sent not in text, sent
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2001_an_agent_records_a_balance_check_on_the_real_ledger(rig_newline: Rig) -> None:
+    """S2001 (verifier F7; `balance.add` promoted, owner 2026-12-17: "Clear balance.add now (Recommended)"): an
+    agent's own check, through `reconcile_propose_check` then `changes_apply`, is saved on the workspace with no
+    test-copy mark (A-accounts AI path item 6), recorded as the agent's. Before S2001:
+    `UNPROMOTED_MUTATOR_ON_REAL_LEDGER`, nothing written. S2002: the added lines end as the file's own lines do (the
+    engine's rule, `source_edit`: its first line's ending), on an LF and on a CRLF root alike."""
+    rig = rig_newline
+    before = ledger_bytes(rig.folder)
+    amounts = [{"number": "100.00", "commodity": "USD"}]
+    plan = data_of(rig.tool("reconcile_propose_check", account="Assets:Pocket", day_end="2026-12-01", amounts=amounts))
+    assert plan["new_errors"] == []
+    applied = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert applied["status"] == "applied"
+    after = ledger_bytes(rig.folder)
+    [changed] = [p for p in after if after[p] != before.get(p)]
+    assert after[changed].startswith(before[changed])  # inserts only
+    nl = newline_of(before[changed]).encode()
+    assert nl == rig.newline  # the root really has the param's ending (S2002 verifier F1)
+    assert (b"\r\n" in before[changed]) == (nl == b"\r\n")  # and one ending throughout
+    assert after[changed][len(before[changed]) :] == nl + b"2026-12-02 balance Assets:Pocket  100.00 USD" + nl
+    got = data_of(rig.tool("changes_get", change_id=applied["change_id"]))
+    assert got["change"]["applier"]["kind"] == "agent"
+
+
+POCKET_90 = {"account": "Assets:Pocket", "day_end": "2026-12-01", "amounts": [{"number": "90.00", "commodity": "USD"}]}
+"""A check the ledger does not agree with: the statement says 90.00 USD; Assets:Pocket holds 100.00 USD then."""
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.error_code("CHECK_DOES_NOT_AGREE")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_an_agents_check_the_ledger_does_not_agree_with_is_refused_and_nothing_is_written(rig: Rig) -> None:
+    """S2003 (the broad review's E-2 and E-18; ADR-0076 decision 5: "`check: anyway` (a failing check …) is window
+    only"; A-accounts AI path item 6: "when the ledger already agrees"). Must not pass: an AI app's propose of a check
+    Beancount fails is answered with a plan whose `BalanceError` it may acknowledge and save (before S2003, on base
+    d22df986, its acknowledged apply wrote `2026-12-02 balance Assets:Pocket  90.00 USD` to the real ledger). Refused
+    `CHECK_DOES_NOT_AGREE`, nothing planned, written or recorded; its agreeing check right after is planned (the AI
+    slot is free again)."""
+    before = ledger_bytes(rig.folder)
+    err = error_of(rig.tool("reconcile_propose_check", **POCKET_90))
+    assert (err["code"], err["data_safe"]) == ("CHECK_DOES_NOT_AGREE", True)
+    assert ledger_bytes(rig.folder) == before
+    assert rig.records() == []
+    agrees = {**POCKET_90, "amounts": [{"number": "100.00", "commodity": "USD"}]}
+    plan = data_of(rig.tool("reconcile_propose_check", **agrees))
+    assert plan["new_errors"] == []
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.error_code("PLAN_NOT_PROPOSED_BY_CALLER")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_the_window_saves_a_check_that_does_not_agree_anyway_and_an_agent_cannot_apply_that_plan(
+    rig: Rig,
+) -> None:
+    """S2003: "Save anyway" stays the window's (ADR-0067, ADR-0076 decision 5). The window's propose of the same
+    check lists Beancount's `BalanceError` to acknowledge; an AI app's apply of that plan with the key acknowledged is
+    refused with nothing written (S0286: an AI applies only its own plans); the window's acknowledged apply saves it.
+    @regression-guard: it holds on the base too (the rule must not reach the window, nor open the window's plan to an
+    AI)."""
+    before = ledger_bytes(rig.folder)
+    plan = call(rig.user, "reconcile.propose_check", rig.key, POCKET_90).envelope.data
+    assert [e.type for e in plan.new_errors] == ["BalanceError"]
+    keys = [e.key for e in plan.new_errors]
+    args = {"plan_id": plan.plan_id, "preview_hash": plan.preview_hash, "acknowledged_error_keys": keys}
+    err = error_of(rig.tool("changes_apply", **args))
+    assert (err["code"], err["data_safe"]) == ("PLAN_NOT_PROPOSED_BY_CALLER", True)
+    assert ledger_bytes(rig.folder) == before
+    assert rig.records() == []
+    saved = call(rig.user, "changes.apply", rig.key, args).envelope.data
+    assert saved.status == "applied"
+    after = ledger_bytes(rig.folder)
+    assert any(b"2026-12-02 balance Assets:Pocket  90.00 USD" in data for data in after.values())
+
+
+@pytest.mark.op("reconcile.propose_check")
+@pytest.mark.op("changes.apply")
+@pytest.mark.cap("CAP-RECON-MCP")
+def test_s2003_an_agents_check_that_its_pad_makes_agree_is_saved(rig: Rig) -> None:
+    """S2003, what stays allowed: with a pad, Beancount fills the difference and the check passes, so the AI's plan has
+    no failing check and is saved (the pad is the user's asked-for write-off, shown in Activity with Undo; ADR-0076's
+    "the agent may save fixes and a write-off line"). @regression-guard: it holds on the base too (the rule must not
+    refuse a check Beancount passes)."""
+    plan = data_of(rig.tool("reconcile_propose_check", **POCKET_90, pad_from="Equity:Topups"))
+    assert plan["new_errors"] == []
+    applied = data_of(rig.tool("changes_apply", **plan_args(plan)))
+    assert applied["status"] == "applied"
+    after = ledger_bytes(rig.folder)
+    assert any(b"2026-12-01 pad Assets:Pocket Equity:Topups" in data for data in after.values())
+    assert any(b"2026-12-02 balance Assets:Pocket  90.00 USD" in data for data in after.values())
 
 
 @pytest.mark.op("changes.apply")

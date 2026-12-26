@@ -1,0 +1,215 @@
+"""The account metadata keys Finzytrack recognises: their spellings, labels, kinds and known values, and when each
+applies to an account (A-accounts G1, G2, G4, G5, T18, MR15, BI-Q2, MR3-24; ADR-0026; v0.3's `FIELDS` of
+`metadata_vocabulary.py` as the model; S0325, S0327).
+
+Recognition, never validation: nothing here refuses a key or a value. It tells which of an account's own keys are the
+investment keys (`accounts.get`'s `recognised`), under which spelling the ledger wrote each, and whether it applies to
+that account, so the details panel can say "Not used for a savings account" (v0.3 7.14) and Edit can keep a value
+under the spelling found (T18). The same records are `metadata.vocabulary`'s fields (S0327, AC1d): the label, the
+one-line hint of what the key is used for, the kind (how a form edits it), a list field's known values with their
+labels, and an account field's allowed kinds. One registry, read by the `accounts` slice (`recognised`; AC3 sends
+each set item's `spellings` from here, so the engine's rename refusal holds, S0326) and the `metadata` slice; owned
+with Investments, which extends it.
+
+- **Spellings** (ADR-0026): every key is kebab-case; the keys v0.3 wrote in snake_case before the contract
+  (`interest_rate`, `maturity_date`, `interest_account`, `dividend_of`) are read under that spelling too. An account
+  may carry both spellings of one key; each is its own recognised item (Edit says "Two spellings of …").
+- **Scope** (G5, as v0.3's metadata review; conventions §1, BL-0645, S2000): the account keys belong to an Assets
+  account that is `cash_only`, the complement of "holds or allows a security" (`app.domain.securities`, the one
+  predicate): no commodity its own `open` names and none it or an account under it has a posting in may be a security.
+  A code with no commodity row is money only when it is an operating currency or was ever a country's money in ISO
+  4217 (`app.domain.cash_codes`, the mirror's list: a new EUR or BEF account is in scope; an `open` naming gold, `XAU`,
+  or an unrowed fund code is not), so "any currency" is in scope until the account holds a security. The income keys
+  belong to an Income account. The kind is the mirror's canonical kind (ADR-0024), never read from a name.
+- **Conditions:** a key that needs another key's value applies only while the account carries that key (under any
+  spelling) with one of the listed values, compared with spaces trimmed and the case folded (v0.3: `Savings` and
+  ` savings ` name `savings`). A condition names a list key and only values on its list.
+- **Kinds:** `list` (one of the known values), `text`, `date` (a Beancount date), `percent` (written as typed,
+  `4.50%`, until Investments decides its form: BI-Q3), `account` (an existing account of `account_kinds`), `commodity`.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Final, Literal
+
+from app.domain.accounts import ASSETS, INCOME, AccountKind
+from app.domain.securities import holds_or_allows_security
+
+__all__ = [
+    "KEYS",
+    "AccountKey",
+    "FieldKind",
+    "KnownValue",
+    "Recognised",
+    "Requires",
+    "Scope",
+    "recognised",
+    "scope_kinds",
+]
+
+type Scope = Literal["cash", "income"]
+type FieldKind = Literal["list", "text", "date", "percent", "account", "commodity"]
+
+
+@dataclass(frozen=True, slots=True)
+class KnownValue:
+    """One value of a list key as Finzytrack writes it, and its label."""
+
+    value: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
+class Requires:
+    """The other key a key needs, and the values of it under which the key applies (in that key's list order)."""
+
+    key: str
+    values: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AccountKey:
+    """One recognised key: its kebab-case name, every spelling read (the kebab-case one first), which accounts it
+    belongs to, its label, hint and kind, a list key's known values, an account key's allowed kinds, and the other
+    key and values it needs (None: none)."""
+
+    key: str
+    spellings: tuple[str, ...]
+    scope: Scope
+    label: str
+    hint: str
+    kind: FieldKind
+    values: tuple[KnownValue, ...] = ()
+    requires: Requires | None = None
+    account_kinds: tuple[AccountKind, ...] = ()
+
+
+def scope_kinds(scope: Scope) -> tuple[tuple[AccountKind, ...], bool]:
+    """The canonical kinds a key of `scope` belongs to, and whether only an account whose currencies are all
+    currencies (G5; the module's docstring)."""
+    return ((ASSETS,), True) if scope == "cash" else ((INCOME,), False)
+
+
+KEYS: Final[tuple[AccountKey, ...]] = (
+    AccountKey(
+        "account-type",
+        ("account-type",),
+        "cash",
+        "Account type",
+        "Used for: grouping your cash and deposits, and interest earned, in your dashboards.",
+        "list",
+        (
+            KnownValue("checking", "Checking"),
+            KnownValue("savings", "Savings"),
+            KnownValue("cd", "CD or fixed deposit"),
+            KnownValue("bond", "Bond"),
+            KnownValue("cash", "Cash"),
+        ),
+    ),
+    AccountKey(
+        "interest-rate",
+        ("interest-rate", "interest_rate"),
+        "cash",
+        "Interest rate",
+        "Used for: the stated rate, in your dashboards.",
+        "percent",
+        requires=Requires("account-type", ("checking", "savings", "cd", "bond")),
+    ),
+    AccountKey(
+        "maturity-date",
+        ("maturity-date", "maturity_date"),
+        "cash",
+        "Matures on",
+        "Used for: the maturity date, in your dashboards.",
+        "date",
+        requires=Requires("account-type", ("cd", "bond")),
+    ),
+    AccountKey(
+        "interest-account",
+        ("interest-account", "interest_account"),
+        "cash",
+        "Interest income account",
+        "Used for: interest earned, in your dashboards. The Income account that records this account's interest.",
+        "account",
+        requires=Requires("account-type", ("savings", "cd", "bond")),
+        account_kinds=(INCOME,),
+    ),
+    AccountKey(
+        "income-type",
+        ("income-type",),
+        "income",
+        "Income type",
+        "Used for: telling interest from dividends, in your dashboards.",
+        "list",
+        (
+            KnownValue("interest", "Interest"),
+            KnownValue("dividend", "Dividend"),
+            KnownValue("capital-gains", "Capital gains"),
+            KnownValue("rental", "Rental"),
+            KnownValue("royalty", "Royalty"),
+            KnownValue("business", "Business"),
+            KnownValue("salary", "Salary"),
+            KnownValue("other", "Other"),
+        ),
+    ),
+    AccountKey(
+        "dividend-of",
+        ("dividend-of", "dividend_of"),
+        "income",
+        "Dividends of",
+        "Used for: dividends in your returns. The commodity that pays them.",
+        "commodity",
+        requires=Requires("income-type", ("dividend",)),
+    ),
+)
+"""The account keys of v0.3's vocabulary, renamed to kebab-case by ADR-0026 (MR15: the six keys Investments reads),
+with the labels of A-accounts §2 (`cd` "CD or fixed deposit", BI-Q2) and v0.3's values."""
+
+
+@dataclass(frozen=True, slots=True)
+class Recognised:
+    """One of the account's own keys that is a recognised key: its kebab-case name, the spelling the ledger wrote,
+    and whether it applies to this account."""
+
+    key: str
+    spelling_found: str
+    applies: bool
+
+
+def _folded(value: str) -> str:
+    return value.strip().casefold()
+
+
+def _known(spelling: str) -> AccountKey | None:
+    return next((k for k in KEYS if spelling in k.spellings), None)
+
+
+def recognised(
+    kind: str | None,
+    meta: Sequence[tuple[str, str]],
+    commodities: Iterable[str],
+    is_currency: Mapping[str, bool],
+    operating: Collection[str],
+) -> list[Recognised]:
+    """The recognised keys among `meta` (the `open`'s keys and values as written, in written order), each with whether
+    it applies to an account of canonical kind `kind` whose own `open` names, or whose postings and its sub-accounts'
+    hold, `commodities` (`is_currency`: the mirror's mark for the codes it has a row for; `operating`: the ledger's
+    operating currencies)."""
+    all_currencies = not holds_or_allows_security(commodities, (), is_currency, operating)
+    values: dict[str, list[str]] = {}
+    for spelling, value in meta:
+        if (known := _known(spelling)) is not None:
+            values.setdefault(known.key, []).append(_folded(value))
+    out: list[Recognised] = []
+    for spelling, _ in meta:
+        known = _known(spelling)
+        if known is None:
+            continue
+        kinds, cash_only = scope_kinds(known.scope)
+        in_scope = kind in kinds and (all_currencies or not cash_only)
+        need = known.requires
+        condition = need is None or any(v in need.values for v in values.get(need.key, ()))
+        out.append(Recognised(known.key, spelling, in_scope and condition))
+    return out

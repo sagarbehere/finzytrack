@@ -620,6 +620,17 @@ describe('S0233: the page’s keys and the `?` group "This table"', () => {
     wrapper.unmount()
     expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to'])
   })
+  it('a page may name the group after itself (S0337 BL-0633: board 11 lists the Accounts keys under "Accounts")', async () => {
+    const registry = shellRegistry()
+    const keys = [{ key: { key: 'o', alt: true }, label: 'Open the details', run: () => undefined }]
+    const { wrapper } = mountTable({ keys, keysTitle: 'Accounts' }, {}, registry)
+    await settle()
+    expect(registry.groups.value.map((g) => g.name)).toEqual(['Go to', 'Accounts'])
+    const rows = registry.groups.value.find((g) => g.name === 'Accounts')?.rows ?? []
+    expect(rows.map((r) => r.what)).toContain('Previous or next row')
+    expect(rows.map((r) => r.what)).toContain('Open the details')
+    wrapper.unmount()
+  })
   it('must not pass (O4): a page key equal to a shell chord or a table key throws in development and tests', () => {
     for (const chord of [{ key: 'k', mod: true }, { key: '?' }, { key: ' ' }, { key: 'c', mod: true }]) {
       const keys = [{ key: chord, label: 'Shadow', run: () => undefined }]

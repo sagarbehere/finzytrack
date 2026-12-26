@@ -36,10 +36,17 @@ or the last line when its file is missing, before the revision check, so a retry
 twice and never refused as stale. **The call that ended a session** keeps its answer for a repeat after the folder is
 gone (`.ended/<session_id>.json`, the last `ENDED_KEPT` of the family), so a retried discard answers its first answer
 while another caller's id stays unknown (owner, 2026-12-12, F5: "Unknown (Recommended)"); any other call on an ended
-session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (`PlanCaller.same`: kind, key
+session is `Unknown`. **A create's repeat** is found in the sessions of the very caller (`Caller.same`: kind, key
 and conversation, never the name, since S1006), never another thread's. **The revision** rises by one per applied
-call; a call naming another `expected_revision` is `Stale`. **The owner** is written as `[kind, client, conversation,
-key]`; one of three items (no key), written before S1006, still reads.
+call; a call naming another `expected_revision` is `Stale`. **The owner** (the snapshot's `owner`, a line's `by`, an
+ended record's `owner`) is written as the caller codec's object (`app.platform.callers.caller_json`, the trail's shape;
+S1035). **Formats** (shared-layer §2.8): this build writes the session file in format 2 (`FORMAT`) and reads format 1,
+whose owner is a list, `[kind, client, conversation, key]` (S1006) or three items with no key (before it); an open
+format-1 session's snapshot is written as format 2 by its next call, as every call replaces it. A line and an ended
+record carry no format and are read by their owner's shape (a list is format 1's). A snapshot of a higher format that
+holds the envelope every format keeps (an integer `format`, its folder's `id`, the store's `family`) is a later
+build's: it reads as not there (listed to nobody, every call on it `Unknown`), never as damage, so it is never removed,
+swept, folded or written. Stated limit (as S1006's): a build before S1035 reads a format-2 session as damaged.
 **One writer** (J-D1): only the owner stages into or proposes from a session; another caller's id is `Unknown`, so
 its existence is not told. **The window may discard any session of the family** (`discard`; owner, 2026-12-12: the
 user may trash an AI's session even while it works, and the AI's next call fails, so it tells the user to start
@@ -94,11 +101,10 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from functools import partial
 from pathlib import Path
-from typing import Any, BinaryIO, Final
+from typing import Any, BinaryIO, Final, cast
 
 from app.platform.adapters import session_files as files
-from app.platform.agent_keys import ID_PATTERN
-from app.platform.plans import PlanCaller
+from app.platform.callers import BadCaller, Caller, caller_json, caller_of
 from app.platform.staged import SHRINK_HEADROOM, Chart, bound_for, bytes_bound, count_key
 
 __all__ = [
@@ -132,7 +138,9 @@ ANSWERS: Final = "answers"
 ENDED: Final = ".ended"
 ENDED_KEPT: Final = 256
 """How many ended sessions of a family keep their ending call's answer for a repeat (the oldest goes first)."""
-FORMAT: Final = 1
+FORMAT: Final = 2
+"""The session file's format this build writes (S1035: the owner as the caller codec's object); it reads 1 and 2, and a
+higher one by its envelope as a later build's (`_newer`)."""
 OFFSET_BYTES: Final = 8
 TAIL_BLOCK: Final = 1 << 16
 ID: Final = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
@@ -202,7 +210,7 @@ class View:
 
     session_id: str
     family: str
-    owner: PlanCaller
+    owner: Caller
     state: str
     revision: int
     plan_id: str | None
@@ -331,22 +339,28 @@ def _earlier_of(raw: Mapping[str, Any]) -> _Earlier:
     return _Earlier(raw["a"], raw.get("h", ""))
 
 
-def _owner_json(owner: PlanCaller) -> list[str | None]:
-    return [owner.kind, owner.client, owner.conversation, owner.key]
+def _owner(raw: Any) -> Caller:
+    """An owner as written by either format, by its shape (a line's `by` and an ended record carry no format): the
+    caller codec's object (format 2), or format 1's list (`_owner_1`)."""
+    return _owner_1(raw) if isinstance(raw, list) else _owner_2(raw)
 
 
-def _owner(raw: Any) -> PlanCaller:
-    """An owner as written: `[kind, client, conversation, key]` (S1006), or the three items every session written
-    before it holds (no key: INV-21 as the K1c dispatch asks it). A key is an AI app's id (`agent` only)."""
-    if not (isinstance(raw, list) and len(raw) in (3, 4) and raw[0] in ("window", "agent", "assistant")):  # pyright: ignore[reportUnknownArgumentType]
+def _owner_2(raw: Any) -> Caller:
+    """An owner as format 2 writes it: the caller codec's object (`caller_json`, the trail's shape)."""
+    try:
+        return caller_of(raw)
+    except BadCaller:
+        raise Unreadable from None
+
+
+def _owner_1(raw: Any) -> Caller:
+    """An owner as format 1 wrote it: `[kind, client, conversation, key]` (S1006), or the three items every session
+    written before it holds (no key: INV-21 as the K1c dispatch asks it); read through the caller codec, so a kind, a
+    name and a key are held to one rule. A key is an AI app's id (`agent` only)."""
+    if not (isinstance(raw, list) and len(raw) in (3, 4)):  # pyright: ignore[reportUnknownArgumentType]
         raise Unreadable
-    kind, client, conversation = raw[:3]  # pyright: ignore[reportUnknownVariableType]
-    key = raw[3] if len(raw) == 4 else None  # pyright: ignore[reportUnknownArgumentType, reportUnknownVariableType]
-    if not all(v is None or isinstance(v, str) for v in (client, conversation)):  # pyright: ignore[reportUnknownVariableType]
-        raise Unreadable
-    if key is not None and not (kind == "agent" and isinstance(key, str) and ID_PATTERN.fullmatch(key)):
-        raise Unreadable
-    return PlanCaller(kind, client, conversation, key)  # pyright: ignore[reportUnknownArgumentType]
+    items = [*cast("list[Any]", raw), None][:4]  # three items: no key
+    return _owner_2(dict(zip(("kind", "client", "conversation", "key"), items, strict=True)))
 
 
 def _dumps(value: Any) -> bytes:
@@ -388,7 +402,7 @@ def _snapshot_json(v: View) -> dict[str, Any]:
         "format": FORMAT,
         "family": v.family,
         "id": v.session_id,
-        "owner": _owner_json(v.owner),
+        "owner": caller_json(v.owner),
         "state": v.state,
         "revision": v.revision,
         "plan": v.plan_id,
@@ -441,7 +455,7 @@ class SessionStore:
 
     # -- reads ------------------------------------------------------------------------------------------------------
 
-    def view(self, viewer: PlanCaller, session_id: str) -> View | Unknown:
+    def view(self, viewer: Caller, session_id: str) -> View | Unknown:
         """The session as `viewer` may see it: its owner, or the window reading an agent's (read-only). A damaged
         session raises `Unreadable` to the window and is `Unknown` to an AI caller (whose it is cannot be told)."""
         if not valid_id(session_id):
@@ -456,7 +470,7 @@ class SessionStore:
             return Unknown()
         return loaded.view
 
-    def views(self, viewer: PlanCaller) -> list[View | Damaged]:
+    def views(self, viewer: Caller) -> list[View | Damaged]:
         """Every session `viewer` may see, oldest first, then the damaged ones (the window only)."""
         out: list[View | Damaged] = []
         for got in self._scan():
@@ -469,7 +483,7 @@ class SessionStore:
             out, key=lambda v: ("~", "", v.session_id) if isinstance(v, Damaged) else ("", v.created, v.session_id)
         )
 
-    def remove_damaged(self, window: PlanCaller, session_id: str) -> bool:
+    def remove_damaged(self, window: Caller, session_id: str) -> bool:
         """The window removes a damaged session (its way out); False when the session reads or is not there."""
         if window.kind != "window" or not valid_id(session_id):
             return False
@@ -481,12 +495,12 @@ class SessionStore:
         return False
 
     def read_edits[T](
-        self, owner: PlanCaller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
+        self, owner: Caller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
     ) -> tuple[View, T] | Unknown:
         """`read` over the whole edit log of `owner`'s session (S1012: a family with no sources, the Transactions draft,
         keeps its state in its lines). `read` gets the session's view and `log`: each call of `log` streams the edits
         again, in revision order, `(revision, target, ops)` per edit, one line held at a time (S1012 RT-3/F2: a page of
-        a large draft costs memory for the page, never for the log). Only the owner reads it (`PlanCaller.same`);
+        a large draft costs memory for the page, never for the log). Only the owner reads it (`Caller.same`);
         another caller, an ended session and a missing one are `Unknown`. A damaged session raises `Unreadable` to the
         window and is `Unknown` to an AI caller, as `view`: so does a log `read` streams to its end whose lines are not
         1 to the revision, once each and in order, when nothing was folded away (a line lost from the middle would be a
@@ -500,12 +514,12 @@ class SessionStore:
                 raise
             return Unknown()
 
-    def edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[Edit]] | Unknown:
+    def edits(self, owner: Caller, session_id: str) -> tuple[View, list[Edit]] | Unknown:
         """The whole edit log of `owner`'s session as a list (`read_edits`, every edit held: O(log) memory)."""
         return self.read_edits(owner, session_id, lambda _v, log: list(log()))
 
     def _read_edits[T](
-        self, owner: PlanCaller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
+        self, owner: Caller, session_id: str, read: Callable[[View, Callable[[], Iterator[Edit]]], T]
     ) -> tuple[View, T] | Unknown:
         loaded = self._load(session_id)
         if loaded is None or loaded.ended or not loaded.view.owner.same(owner):
@@ -515,7 +529,7 @@ class SessionStore:
         path = self._root / session_id / EDITS
         return v, read(v, partial(_streamed, path, v.revision if whole else None))
 
-    def last_edits(self, owner: PlanCaller, session_id: str) -> tuple[View, list[tuple[str, Any]]] | Unknown:
+    def last_edits(self, owner: Caller, session_id: str) -> tuple[View, list[tuple[str, Any]]] | Unknown:
         """`owner`'s open session and the edits of its last applied line (O(1): the tail the store reads anyway; S1012:
         a draft refuses a stage after a line it cannot read, RT-4/F7, F8). Unknown and `Unreadable` as `read_edits`.
         Taken inside the session's turn, so it agrees with the call that follows."""
@@ -536,7 +550,7 @@ class SessionStore:
                 raise
             return Unknown()
 
-    def answer_of(self, owner: PlanCaller, session_id: str, request_id: str) -> Any | None:
+    def answer_of(self, owner: Caller, session_id: str, request_id: str) -> Any | None:
         """The first answer of `request_id` in `owner`'s open session (its answer file, or the last line when a crash
         lost that file); None when the session applied no such request, is not `owner`'s or is not open (S1012: a
         draft's remove names steps by the stage call that added them). `Unreadable` when the session does not read.
@@ -549,7 +563,7 @@ class SessionStore:
         earlier = self._repeat(session_id, request_id, loaded)
         return None if earlier is None else earlier.answer
 
-    def page(self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
+    def page(self, viewer: Caller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         """Drafts `start` to `start + count` of a source, each with its edits folded in (O(page + e))."""
         if not valid_id(session_id):
             return []
@@ -560,9 +574,7 @@ class SessionStore:
                 raise
             return []
 
-    def _page(
-        self, viewer: PlanCaller, session_id: str, source_id: str, start: int, count: int
-    ) -> list[dict[str, Any]]:
+    def _page(self, viewer: Caller, session_id: str, source_id: str, start: int, count: int) -> list[dict[str, Any]]:
         loaded = self._load(session_id)
         if loaded is None or loaded.ended or not _may_read(viewer, loaded.view.owner):
             return []
@@ -643,7 +655,7 @@ class SessionStore:
     # -- writes -----------------------------------------------------------------------------------------------------
 
     def create(
-        self, owner: PlanCaller, session_id: str, request_id: str, step: Step, stop: Callable[[], bool] = lambda: False
+        self, owner: Caller, session_id: str, request_id: str, step: Step, stop: Callable[[], bool] = lambda: False
     ) -> Outcome:
         """A new session of `owner`, made whole with its first call (`step` from the chart's first state), or the
         first answer of `request_id` when a session `owner` created applied it, or `Full`."""
@@ -698,7 +710,7 @@ class SessionStore:
 
     def stage(
         self,
-        owner: PlanCaller,
+        owner: Caller,
         session_id: str,
         request_id: str,
         step: Step,
@@ -708,7 +720,7 @@ class SessionStore:
         """One call on the owner's session (the module's docstring)."""
         return self._call(owner, session_id, request_id, step, expected_revision, stop, anyones=False)
 
-    def discard(self, caller: PlanCaller, session_id: str, request_id: str, step: Step) -> Outcome:
+    def discard(self, caller: Caller, session_id: str, request_id: str, step: Step) -> Outcome:
         """The family's discard (`step`, an event its chart leads to an end) by the session's owner, or by the window
         of any AI caller's session (the module's docstring, "One writer")."""
         if step.source is not None or step.edits:
@@ -717,7 +729,7 @@ class SessionStore:
 
     def _call(
         self,
-        owner: PlanCaller,
+        owner: Caller,
         session_id: str,
         request_id: str,
         step: Step,
@@ -837,7 +849,7 @@ class SessionStore:
         stop: Callable[[], bool],
         *,
         strict: bool = False,
-        by: PlanCaller | None = None,
+        by: Caller | None = None,
     ) -> tuple[Answered, bool]:
         """The call applied: its source written, its line appended (the commit point), then its answer file and the
         snapshot. `strict` (a create, inside its folder not yet in place): their failure fails the call. Answers the
@@ -869,7 +881,7 @@ class SessionStore:
         if step.plan_id != _KEEP:
             line["p"] = plan
         if by is not None:
-            line["by"] = _owner_json(by)  # the window, ending another caller's session
+            line["by"] = caller_json(by)  # the window, ending another caller's session
         if draft_bytes:
             line["u"] = draft_bytes
         answer = step.answer(after)
@@ -964,7 +976,10 @@ class SessionStore:
                 return None
             if files.kind(folder / ANSWERS) not in ("none", "folder"):
                 raise Unreadable
-            v = _view(_loads(data), session_id, self._family.name)
+            snapshot = _loads(data)
+            if _newer(snapshot, session_id, self._family.name):
+                return None  # a later build's session: not there for this build, never damaged, never written to
+            v = _view(snapshot, session_id, self._family.name)
             ahead, last, whole = _tail(folder / EDITS, v.revision)
             for line in ahead:
                 v = _applied(v, line)
@@ -1008,7 +1023,7 @@ class SessionStore:
 
     # -- an end -------------------------------------------------------------------------------------------------------
 
-    def _end(self, session_id: str, owner: PlanCaller, request_id: str, earlier: _Earlier) -> None:
+    def _end(self, session_id: str, owner: Caller, request_id: str, earlier: _Earlier) -> None:
         """An ended session: its ending answer kept for a repeat, then its folder removed (best effort, after the
         commit point). The folder goes only once the answer is kept; a removal that fails is finished by a create."""
         if self._keep_ending(session_id, owner, request_id, earlier):
@@ -1020,7 +1035,7 @@ class SessionStore:
         if last is not None and "a" in last.raw:
             self._end(loaded.view.session_id, _ender(loaded.view, last), last.q, _earlier_of(last.raw))
 
-    def _keep_ending(self, session_id: str, owner: PlanCaller, request_id: str, earlier: _Earlier) -> bool:
+    def _keep_ending(self, session_id: str, owner: Caller, request_id: str, earlier: _Earlier) -> bool:
         """The ending call's answer written to `.ended/<session_id>.json` with its place in the order the records were
         written (`n`), then the earliest past `ENDED_KEPT` removed (by that order, never by the files' times: a clock
         set back would make the newest look oldest, RT2-2); False when it could not be written."""
@@ -1029,7 +1044,7 @@ class SessionStore:
             ended.mkdir(mode=files.FOLDER_MODE, exist_ok=True)
             order = _ending_order(ended)
             n = max(order.values(), default=0) + 1
-            record = {"owner": _owner_json(owner), "q": request_id, "a": earlier.answer, "h": earlier.body, "n": n}
+            record = {"owner": caller_json(owner), "q": request_id, "a": earlier.answer, "h": earlier.body, "n": n}
             files.write_new(ended, f"{session_id}.json", (_dumps(record),))
         except (FileExistsError, files.NotDurable):
             pass  # in place (a create's sweep and the ending call may both finish one end)
@@ -1043,7 +1058,7 @@ class SessionStore:
         return True
 
     def _after_end(
-        self, owner: PlanCaller, session_id: str, request_id: str, step: Step, loaded: _Loaded | None
+        self, owner: Caller, session_id: str, request_id: str, step: Step, loaded: _Loaded | None
     ) -> Outcome:
         """A call on a session that has ended (or never was): the ending call's own repeat is answered (F5, F13), every
         other call is `Unknown`."""
@@ -1152,13 +1167,13 @@ def _ending_order(ended: Path) -> dict[str, int]:
     return order
 
 
-def _ender(v: View, last: _Line) -> PlanCaller:
+def _ender(v: View, last: _Line) -> Caller:
     """Who applied an ended session's last line: the window when it discarded another caller's session, else the
     owner."""
     return _owner(last.raw["by"]) if "by" in last.raw else v.owner
 
 
-def _prefix(owner: PlanCaller) -> str:
+def _prefix(owner: Caller) -> str:
     """A file-name-safe name of the owner's count (its creates are serialized by its creation turn)."""
     kind, who = count_key(owner)
     return f"{kind}-{hashlib.sha256((who or '').encode()).hexdigest()[:16]}"
@@ -1199,7 +1214,7 @@ def _idle_for(v: View, now: datetime, idle: timedelta) -> bool:
         return False
 
 
-def _may_read(viewer: PlanCaller, owner: PlanCaller) -> bool:
+def _may_read(viewer: Caller, owner: Caller) -> bool:
     return viewer.same(owner) or (viewer.kind == "window" and owner.kind != "window")
 
 
@@ -1241,11 +1256,23 @@ def _text(value: object) -> str:
     return value
 
 
+def _newer(raw: Any, session_id: str, family: str) -> bool:
+    """Whether the snapshot is a later build's: a format above `FORMAT` (an integer) with the envelope every format
+    keeps, its folder's `id` and the store's `family` (shared-layer §2.8, as the trail's record, INV-17). Any other
+    snapshot is read by `_view`, which calls one it cannot read damage."""
+    if not isinstance(raw, dict):
+        return False
+    snap: dict[str, Any] = raw  # pyright: ignore[reportUnknownVariableType]
+    fmt = snap.get("format")
+    return type(fmt) is int and fmt > FORMAT and snap.get("id") == session_id and snap.get("family") == family
+
+
 def _view(raw: Any, session_id: str, family: str) -> View:
     if not isinstance(raw, dict):
         raise Unreadable
     snap: dict[str, Any] = raw  # pyright: ignore[reportUnknownVariableType]
-    if snap.get("format") != FORMAT or snap.get("id") != session_id or snap.get("family") != family:
+    fmt = snap.get("format")
+    if type(fmt) is not int or fmt not in (1, 2) or snap.get("id") != session_id or snap.get("family") != family:
         raise Unreadable
     plan = snap.get("plan")
     sources = snap.get("sources")
@@ -1254,7 +1281,7 @@ def _view(raw: Any, session_id: str, family: str) -> View:
     return View(
         session_id=session_id,
         family=family,
-        owner=_owner(snap.get("owner")),
+        owner=_owner_1(snap.get("owner")) if fmt == 1 else _owner_2(snap.get("owner")),
         state=_text(snap.get("state")),
         revision=_int(snap.get("revision")),
         plan_id=plan,

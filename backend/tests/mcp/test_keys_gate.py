@@ -28,11 +28,12 @@ from pydantic import BaseModel
 from app.api import mcp_route
 from app.domain.dates import civil_date
 from app.mcp.server import INSTRUCTIONS, KEYLESS_INSTRUCTIONS, McpServer
-from app.ops.op import Caller, NoInput, query
+from app.ops.op import NoInput, query
 from app.ops.registry import Registry
 from app.platform.adapters.app_files import ReplaceFailedError, replace_app_file
 from app.platform.adapters.app_folder import AppFolder
 from app.platform.agent_keys import KEYS_FILE, AgentKeys, Blocked, Created, KeyEntry, read_keys
+from app.platform.callers import Caller
 from app.workspaces.access import Unknown
 from tests.api.support import FakeContainer, FixedAccess, create_app
 from tests.mcp.support import Agent, data_of, error_of

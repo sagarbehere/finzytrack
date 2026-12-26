@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from app.mirror.files import MirrorUnavailable
-from app.ops.op import Caller
+from app.platform.callers import Caller
 from app.workspaces.access import Current as CurrentWorkspace
 from app.workspaces.containers import PinnedRead, WorkspaceContainer
 
