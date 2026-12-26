@@ -192,7 +192,7 @@ package with the licence notices; no auto-update (CAP-DESK-AUTOUPDATE and CAP-SE
   would be the desktop's only CSP.
 - **F2. A port picked fresh at each launch loses the page's settings.** The page keeps the theme, sidebar width, table
   columns and the lost-edits flag in browser storage (`frontend/src/platform/storage.ts`, used by `app/shell/theme.ts`,
-  `sidebarWidth.ts`, `tableSettings.ts` and `unsavedFlag.ts`); storage belongs to an origin, which includes the port.
+  `sidebarWidth.ts`, `tableSettings.ts`, `unsavedFlag.ts` and `components/app/table/tablePort.ts`); storage belongs to an origin, which includes the port.
 - **F3. Under option 1 every Tauri feature in the window needs a "remote" capability** (`tauri-utils`
   `acl/capability.rs` `CapabilityRemote`). It does not need a stable port: a URLPattern such as `http://127.0.0.1:*`
   matches any port (the URLPattern standard; Tauri parses `remote.urls` with the `urlpattern` crate, `tauri-utils`
@@ -212,7 +212,7 @@ fails). Each slice has its backlog row (§2.8).
 
 | # | Item | What it is | Who needs it, and when | Weight | Estimate | Screen |
 |---|---|---|---|---|---|---|
-| SPK | Origin spike (Q1 D) | On macOS, Windows and Linux: a page on the app's scheme calls `http://127.0.0.1:<port>` with a preflight and a token header, streams an answer, and keeps its storage across launches. If it fails on any system, the slices take their A form | Before SH1b-1 | Light (spike, not shipped) | 0.5 d | no |
+| SPK | Origin spike (Q1 D) | On macOS, Windows and Linux: a page on the app's scheme calls `http://127.0.0.1:<port>` with a preflight and a token header and reads the real answers, a streamed one included (each answer carries `Access-Control-Allow-Origin` for exactly the app's origin; the preflight names the allowed methods and headers), and keeps its storage across launches. If it fails on any system, the slices take their A form | Before SH1b-1 | Light (spike, not shipped) | 0.5 d | no |
 | SH1b-1 | The supervisor's start | The shell makes the token, spawns the sidecar off the main thread, reads `FT_READY`, opens the window, injects `window.__FT_SHELL__` (frozen; the script checks the window's origin first, since Tauri runs it on every top-level navigation, in the main frame only except on Windows, where subframes get it too: Tauri's `src/webview/mod.rs`, `initialization_script`), blocks navigation off the app's origin. **D:** the window loads the app from Tauri's bundle; the API base comes from the shell; the caller gate answers the preflight for exactly the app's origin; `connect-src` gains the sidecar; the AI apps' change links (`--ui-origin`) get their desktop form or become null. **A:** the window loads from the sidecar, which serves the bundle by an allowlist with the CSP header (BL-0324's and BL-0095's obligation), `no-cache` on the page and long caching on hashed files, the cap on token-less answers in flight (S0299 R2-4), the stable port, the remote capability, and BL-0071's bundle part (the harness loads the page from the sidecar). Both: on Windows the socket gets `SO_EXCLUSIVEADDRUSE` (§8) | Every desktop user; WS0's dialogs and reveal live in this window; the owner's macOS acceptance run | Full (security surface) | D: 2-2.5 d · A: 3-3.5 d | no |
 | SH1b-2 | The shell page and the start's edges | The shell page (boards 1, 2): starting, still starting, the six start refusals in the window, a relaunch that finds the last run still closing (it waits by itself); the sidecar exits when its stdin closes, on every OS (BL-0073's parent-death exit, the same signal as SH2's stop); the app folder made private before any window (S0323 V2-1: on Linux and Windows Tauri's webview makes its data folder before the setup hook) | Every launch | Full (security: the app folder's privacy) | 1.5-2 d | boards 1, 2 |
 | SH2 | Quit and close | Closing the window quits Finzytrack on all three systems, as v0.3 did (the shell takes Tauri's `CloseRequested`, which it can prevent); then `confirmLeaveAll()`, `POST /api/app/quiesce`, the stop only after `DONE`, a changed confirmation shown again and never re-sent. **The stop is "close the sidecar's stdin" on every OS** (BL-0296: Windows has no SIGTERM, `Popen.terminate()` is `TerminateProcess`; SIGTERM stays for POSIX service managers). After `DONE` the shell waits the display delay, then ends the sidecar's process group itself and exits (no Quit now button: `DONE` means no save runs) | Every quit | Full (data: tests that a quit cuts a save only by Quit anyway, and that the next start recovers it) | 1.5-2 d | board 6 |
@@ -371,8 +371,10 @@ not. Where these texts differ from failure-modes' rows, these win.
 7. **Shell notices** (board 7): "already running with another data folder" with its next step; a settings-reset notice
    (A only, when the saved port was taken); "was reloaded" is not shown (Q5 A: the user reloaded it).
 8. **Headless sign-in** (browser, board 8): drawn for Q3 A, with its states: signing in, wrong token, the server's
-   token changed, the server does not answer, plain HTTP, Show/Hide on the field, "Remember on this browser" (on: a
-   session of 30 days; off: the session ends when the browser closes), and the narrow (phone) width.
+   token changed, the server does not answer, plain HTTP, Show/Hide on the field, "Remember on this browser" (on: the
+   cookie is kept until the server ends the session, at most 30 days after sign-in; off: the browser drops it when it
+   closes; either way the server also ends a session after an idle limit HL2 fixes: the "short-lived" of Q3 A), and the
+   narrow (phone) width.
 9. **Boot problem card** with Forget (L-Workspaces) and Copy diagnostics (board 9).
 
 ### 3.3 HL1's command-line texts (board 10)
@@ -441,6 +443,8 @@ dashboard (B-core A.3), and a pristine one is served as the current version (ADR
 | Sessions, undo records, the run file | format or version 1 (`platform/sessions.py`, `changes/undo.py`, `mcp/bridge.py` `RUN_FORMAT`) | the first format |
 | Paging cursor | `FORMAT = 2` (`ops/paging.py`) | format 1 is not read; a cursor lives only during one listing |
 | The mirror's query surface | `SURFACE_VERSION = 1` (`query/surface_gen.py`) | the mirror is a cache, rebuilt (ADR-0015) |
+
+**Ledger content read differently by v0.4** needs none either: CAP-DATA-CURRENCY-UPGRADE (v0.3's "currencies vs holdings" upgrade, which review:11 Q3 planned as a one-time reclassification of ISO codes as cash) is a read rule in v0.4, applied at every mirror build (`commodities.is_currency`, built by S0086; ADR-0025 amendment of 2026-11-08), so nothing in the ledger is rewritten and the row is cut as an upgrade step (S1036 verifier round 1, F1).
 
 None needs a consented migration: each is a first format, is read by version in place, refuses a newer one, or is
 rebuilt. ADR-0019's `APP_UPGRADE_PENDING` and `UPGRADE_PENDING` are not in the code's `AppPhase` (`boot/core.py`),
