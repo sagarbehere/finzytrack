@@ -118,10 +118,9 @@ def _rows(lines: Iterator[_Line], separator: str, skip_start: int, skip_end: int
         quoted = _quote_open(quoted, line.head if isinstance(line, _Long) else line, separator)
         yield _cut(Part.HEADER, line, separator, quoted)
     held: deque[_Line] = deque()
-    passed = 0  # the body's lines given to `csv` so far
 
     def body() -> Iterator[str]:
-        nonlocal passed
+        passed = 0  # the body's lines given to `csv` so far
         for line in lines:
             held.append(line)
             if len(held) > skip_end:
