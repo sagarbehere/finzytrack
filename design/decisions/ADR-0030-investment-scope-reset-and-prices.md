@@ -52,7 +52,7 @@ review:16 §1–§4; review:14 L5-11 and Q3; review:F §2 item 11; ADR-0025, ADR
 
 ## Amendment (2026-12-15): the Investments design (S0339)
 Recorded from the Investments design (`design/specs/verticals/I-investments.md`, "Neighbour and record changes"; committed by S0339); the owner's answers verbatim in its Reviews and its "What the owner asked for".
-1. **The Investments page and its reads convert no currency** (owner, 2026-12-13: "No conversion"); a dashboard converts only when its recipe asks (B-core's `convert`), at the Investments design's rate rule (ADR-0077).
+1. **The Investments page and its reads convert no currency** (owner, 2026-12-13: "No conversion"); a dashboard converts only when its recipe asks (B-core's `convert`), at the Investments design's rate rule (ADR-0077). (Note, S1034: the exchange rates a dashboard converts with are now fetched by Update prices and written as price lines, ADR-0025's amendment of 2026-12-20; CAP-PRICE-FX is planned for v0.4 in that part only. The Investments page and its reads still convert nothing.)
 2. **XIRR is back, all time only** (owner, 2026-12-13, IQ3: "XIRR, all-time only (Recommended)"): per holding, per account, per institution and overall per currency, with the design's method and "Cannot compute" rules; per holding and per account an atom, per institution and overall a composition whose flows a recipe may choose (owner, 2026-12-15: "Atom per holding only"). Windowed, per-class and TWR returns stay cut.
 3. **Simple total return** = total gain ÷ the total cost of every lot ever bought.
 4. **Prices on request only** (owner, 2026-12-13: "Yes, on request (Recommended)"); see ADR-0047's amendment.

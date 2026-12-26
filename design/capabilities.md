@@ -4,7 +4,7 @@
 
 Every user-visible capability of Finzytrack, with its status: `planned`, `partial`, `built`, `cut` (absent on purpose) or `deferred` (not in v0.4.0), and what it writes: `ledger`, `config` (files that are not ledger files) or `none` (BL-0049). This page is the index; each row's full description, what changes in v0.4, where it lived in v0.3, its doc page, backlog items, ADRs, code and tests are in `design/capabilities.toml` (search for the ID). Edit the `.toml`, then run `python3 scripts/gen_capabilities.py`. Rules: `design/process/PROCESS.md` ("Project memory").
 
-**Totals:** built 11, cut 29, deferred 27, partial 30, planned 275; 372 rows; release-blocking 310; writes: config 67, ledger 105, none 200.
+**Totals:** built 11, cut 29, deferred 26, partial 30, planned 276; 372 rows; release-blocking 311; writes: config 67, ledger 106, none 199.
 
 ## Setup and workspaces
 
@@ -202,7 +202,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-DASH-SEED-BALANCES | Account Balances: tree-table as of a date with the assertion check | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-HOLDINGS | Holdings & Performance: Invested, Current Value, Unrealized Gain, Value Over Time, Holdings, Market… | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-CASH | Cash & Deposits: total cash and deposits, Unattributed Interest KPI ("All interest attributed" when… | change | planned | L-B | yes | none |
-| CAP-DASH-SEED-RETURNS | Returns & Income: interest and dividends (KPI, over time, by source), realized gain (KPI, by year… | change | planned | L-B | yes | none |
+| CAP-DASH-SEED-RETURNS | Interest, Dividends & Gains (v0.3's Returns & Income; id `returns-income` kept): interest and… | change | planned | L-B | yes | none |
 | CAP-DASH-SEED-GALLERY | Widget Gallery: one example of every viz and chart type | keep | planned | L-B | yes | none |
 
 ## Catalog: compute functions
@@ -367,7 +367,7 @@ Every user-visible capability of Finzytrack, with its status: `planned`, `partia
 | CAP-PRICE-HISTORY | Price history per pair: paginated, inline edit (Enter saves, Esc cancels), delete | keep | planned | L-Investments | yes | ledger |
 | CAP-PRICE-ADD | Add a price | keep | planned | L-Investments | yes | ledger |
 | CAP-PRICE-SIDECAR | Fetched and manual prices live in `<stem>.prices.beancount`, outside the include tree | change | planned | L-Investments | yes | ledger |
-| CAP-PRICE-FX | Totals in the reporting currency via exchange rates | deferred | deferred | L-Investments | no | none |
+| CAP-PRICE-FX | Totals in the reporting currency via exchange rates | change | planned | L-B | yes | ledger |
 
 ## Documents
 
