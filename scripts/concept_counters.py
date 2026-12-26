@@ -228,6 +228,13 @@ REVIEWED: dict[Site, str] = {
     ): "a posting's cost `{per # total CUR, date, \"label\"}`, its lot date and label (S1010), not a transaction's "
     "first line; the builder's `text_of` writes it through `postings.Add` (S1021)",
     Site(
+        "ledger_engine.ledger.core.account_edit",
+        "_open_head",
+        "transaction-text",
+        "a dated line with a Beancount string put together by hand",
+    ): "an `open` entry's own date and booking string, each spliced in place on the line Beancount read (S0326, "
+    "lane/accounts; placed at its merge of `next`), not a transaction's first line",
+    Site(
         "app.content.demo.ledger_text",
         "transaction",
         "transaction-text",

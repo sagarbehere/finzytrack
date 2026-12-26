@@ -33,6 +33,7 @@ READ_ONLY_NEXT = "To let it make changes, open Finzytrack's Settings, AI apps."
 QUERIES: frozenset[str] = frozenset(
     {
         "accounts.balances",
+        "accounts.get",  # lane/accounts S0325, placed at its merge of next
         "accounts.list",
         "changes.get",
         "changes.list",
@@ -40,7 +41,9 @@ QUERIES: frozenset[str] = frozenset(
         "import.sessions.get",
         "import.sessions.list",
         "ledger.errors",
+        "metadata.vocabulary",  # lane/accounts S0327
         "query.schema",
+        "reconcile.status",  # lane/accounts S0328
         "query.sql",
         "transactions.drafts.get",  # S1012
         "transactions.get",  # S1013
@@ -56,6 +59,7 @@ CHANGES: frozenset[str] = frozenset(
         "changes.propose_undo",
         "changes.set_aside_damaged",
         "import.sessions.discard",
+        "reconcile.propose_check",  # lane/accounts S2000: a propose needs "Read and change"
         "transactions.add",
         "transactions.drafts.discard",  # S1012: a stage is not a query (S1008)
         "transactions.drafts.stage",
